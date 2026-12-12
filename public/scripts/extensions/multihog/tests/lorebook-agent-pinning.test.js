@@ -63,7 +63,8 @@ describe('router.js pin enforcement', () => {
     });
 
     it('server commits ignore deactivate for pinned entries', () => {
-        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('map(assertKnown).filter(id => !pinned.has(id))');
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8'))
+            .toMatch(/const deactivated = new Set\(\(args\.deactivate \|\| \[\]\).*\.filter\(id => !pinned\.has\(id\)\)/);
     });
 
     it('budget accounting excludes the location-owned active map root', () => {

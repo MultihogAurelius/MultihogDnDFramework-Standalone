@@ -10,7 +10,7 @@ const generationFields = ['characterCreationConnectionSource', 'characterCreatio
     'characterCreationCompletionPresetId', 'maxTokens', 'routerConnectionSource', 'routerConnectionProfileId',
     'routerCompletionPresetId', 'routerMaxTokens', 'debugMode'];
 
-async function adaptCard(card, role, view) {
+async function adaptCard(card, role, view, instructions) {
     const callerId = 'sillytavern-card-import';
     const headers = getRequestHeaders();
     const settings = view.value;
@@ -25,7 +25,12 @@ async function adaptCard(card, role, view) {
     const run = await runUtilityGeneration({
         callerId, purpose: 'SillyTavern Import', scope: 'global', headers,
         expectedGlobalRevision: view.revision, profileId: profile.id, expectedProfileRevision: profile.revision,
-        intent: { kind: callerId, role, name: card.name, card: card.payload },
+        intent: { kind: callerId, role, name: card.name, card: card.payload, ...(instructions ? { instructions } : {}) },
+    }).catch(error => {
+        if (error.code === 'INVALID_UTILITY_INTENT') {
+            throw new Error('This server does not recognize SillyTavern Import. Restart the server from the Multihog fork and open its URL.', { cause: error });
+        }
+        throw error;
     });
     const bio = run.output?.bio;
     if (typeof bio !== 'string' || !bio.trim() || /\[\/?CORE\]/i.test(bio)) throw new Error('The model did not return valid card sections.');
@@ -69,14 +74,23 @@ export function mountSillyTavernImport(panel, { onImported }) {
                 <option value="verbatim">Import verbatim as one lore block</option>
             </select>
         </label>
-        <label class="rt-npc-form-label" data-role-label>Sections to use
-            <select class="rt-npc-form-input" data-role>
-                <option value="npc">Edit NPC Sections</option>
-                <option value="pc">Edit PC Sections</option>
-            </select>
-            <span class="rt-npc-library-hint">Adaptation sends the selected card to your configured AI connection.</span>
-        </label>
+        <div data-role-label>
+            <label class="rt-npc-form-label">Sections to use
+                <select class="rt-npc-form-input" data-role>
+                    <option value="npc">Multihog NPC Sections</option>
+                    <option value="pc">Multihog PC Sections</option>
+                </select>
+            </label>
+            <a class="rt-npc-import-settings-link" data-section-settings href="#rpg_tracker_btn_edit_npc_sections">Open Lorebook Agent section settings</a>
+            <div class="rt-npc-library-hint">Adaptation sends the selected card to your configured AI connection.</div>
+        </div>
         <button type="button" class="rt-npc-generate-btn" data-preview>Preview import</button>
+        <div data-extra-preview>
+            <label class="rt-npc-form-label" data-instructions-label>Extra instructions
+                <textarea class="rt-npc-form-input" rows="4" maxlength="8000" data-instructions></textarea>
+            </label>
+            <button type="button" class="rt-npc-generate-btn" data-preview-with-instructions>Preview import with extra instructions</button>
+        </div>
         <label class="rt-npc-form-label" data-review-label>Import preview
             <textarea class="rt-npc-form-input" rows="9" readonly data-review></textarea>
         </label>
@@ -94,7 +108,12 @@ export function mountSillyTavernImport(panel, { onImported }) {
     const selected = panel.querySelector('[data-card]');
     const mode = panel.querySelector('[data-mode]');
     const role = panel.querySelector('[data-role]');
+    const sectionSettings = panel.querySelector('[data-section-settings]');
     const preview = panel.querySelector('[data-preview]');
+    const extraPreview = panel.querySelector('[data-extra-preview]');
+    const previewWithInstructions = panel.querySelector('[data-preview-with-instructions]');
+    const instructionsLabel = panel.querySelector('[data-instructions-label]');
+    const instructionsInput = panel.querySelector('[data-instructions]');
     const review = panel.querySelector('[data-review]');
     const save = panel.querySelector('[data-save]');
     const status = panel.querySelector('[data-status]');
@@ -107,6 +126,7 @@ export function mountSillyTavernImport(panel, { onImported }) {
     let embeddedPortrait = '';
     let draft;
     let busy = false;
+    let showInstructions = false;
 
     const updateControls = () => {
         cardLabel.style.display = cards.length ? '' : 'none';
@@ -114,8 +134,14 @@ export function mountSillyTavernImport(panel, { onImported }) {
         roleLabel.style.display = mode.value === 'adapt' ? '' : 'none';
         reviewLabel.style.display = draft ? '' : 'none';
         const locked = busy || Boolean(draft?.retry);
+        sectionSettings.hash = role.value === 'pc' ? 'rpg_tracker_btn_edit_pc_sections_agent' : 'rpg_tracker_btn_edit_npc_sections';
+        sectionSettings.setAttribute('aria-disabled', String(locked));
         for (const control of [source, file, chooseFile, selected, mode, role, choosePortrait, portrait]) control.disabled = locked;
         preview.disabled = locked || !cards.length;
+        extraPreview.style.display = mode.value === 'adapt' ? '' : 'none';
+        instructionsLabel.style.display = showInstructions ? '' : 'none';
+        instructionsInput.disabled = locked;
+        previewWithInstructions.disabled = preview.disabled;
         save.disabled = busy || !draft;
     };
 
@@ -134,6 +160,8 @@ export function mountSillyTavernImport(panel, { onImported }) {
 
     const clearFile = () => {
         cards = [];
+        instructionsInput.value = '';
+        showInstructions = false;
         embeddedPortrait = '';
         resetPortrait();
         selected.replaceChildren();
@@ -145,18 +173,32 @@ export function mountSillyTavernImport(panel, { onImported }) {
         fileName.textContent = '';
         role.value = source.value === 'persona' ? 'pc' : 'npc';
         fileHint.textContent = source.value === 'persona'
-            ? 'Choose a Persona Management backup JSON, a SillyTavern settings.json, or a persona saved as a card.'
-            : 'Choose a SillyTavern character card PNG or JSON. PNG cards include their portrait.';
+            ? 'Choose a Persona Management backup JSON, a SillyTavern settings.json, or a persona card. A card PNG contains the card data and the portrait.'
+            : 'Choose a SillyTavern character card PNG or JSON. The PNG image contains both the card data and the portrait.';
         clearFile();
     };
 
     source.addEventListener('change', setSource);
+    sectionSettings.addEventListener('click', event => {
+        event.preventDefault();
+        if (busy || draft?.retry) return;
+        const editor = document.getElementById(sectionSettings.hash.slice(1));
+        if (!editor) return;
+        clearDraft();
+        editor.click();
+    });
     chooseFile.addEventListener('click', () => {
         file.value = '';
         file.click();
     });
     for (const control of [selected, mode, role]) control.addEventListener('change', clearDraft);
     selected.addEventListener('change', resetPortrait);
+    selected.addEventListener('change', () => {
+        instructionsInput.value = '';
+        showInstructions = false;
+        updateControls();
+    });
+    instructionsInput.addEventListener('input', clearDraft);
     choosePortrait.addEventListener('click', () => portrait.click());
     portrait.addEventListener('change', async () => {
         const image = portrait.files[0];
@@ -209,7 +251,7 @@ export function mountSillyTavernImport(panel, { onImported }) {
         }
     });
 
-    preview.addEventListener('click', async () => {
+    const previewImport = async (instructions = '') => {
         clearDraft();
         const card = cards[Number(selected.value)];
         if (!card) return;
@@ -219,7 +261,8 @@ export function mountSillyTavernImport(panel, { onImported }) {
         try {
             if (card.name.length > 200 || /[\x00-\x1f]/.test(card.name)) throw new Error('The card name is too long or contains control characters.');
             const view = readStateComponent('global-config', { fields: generationFields });
-            const content = mode.value === 'adapt' ? await adaptCard(card, role.value, view) : buildSillyTavernLoreBlock(card.payload);
+            const content = mode.value === 'adapt' ? await adaptCard(card, role.value, view, instructions)
+                : buildSillyTavernLoreBlock(card.verbatimPayload ?? card.payload);
             if (content.length > 64_000) throw new Error('The lore block exceeds the 64,000-character card limit.');
             draft = { expectedRevision: view.revision, mutationId: generateUuid(),
                 operation: { op: 'create', uniqueName: true, name: card.name, content, keys: [card.name], portraitSrc } };
@@ -231,6 +274,22 @@ export function mountSillyTavernImport(panel, { onImported }) {
             busy = false;
             updateControls();
         }
+    };
+    preview.addEventListener('click', () => previewImport());
+    previewWithInstructions.addEventListener('click', () => {
+        if (!showInstructions) {
+            showInstructions = true;
+            updateControls();
+            instructionsInput.focus();
+            return;
+        }
+        const instructions = instructionsInput.value.trim();
+        if (!instructions) {
+            instructionsInput.focus();
+            status.textContent = 'Enter extra instructions for this preview.';
+            return;
+        }
+        return previewImport(instructions);
     });
 
     save.addEventListener('click', async () => {

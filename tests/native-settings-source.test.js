@@ -52,6 +52,17 @@ test('scheduled background failures are reported and still block subsequent gene
     await jest.advanceTimersByTimeAsync(600); expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'Commit failed' }));
     await expect(scheduler.flush()).rejects.toThrow('Commit failed');
 });
+test('a background timer before startup readiness leaves the edit for the startup flush', async () => {
+    const { scheduler, save, ready, onError } = fixture();
+    ready.mockReturnValue(false);
+    scheduler.schedule();
+    await jest.advanceTimersByTimeAsync(600);
+    expect(onError).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    ready.mockReturnValue(true);
+    await scheduler.flush();
+    expect(save).toHaveBeenCalledTimes(1);
+});
 test('releasing an older source cannot unregister the current core writer', async () => {
     const old = registerNativeSettingsFlusher(async () => 1), current = registerNativeSettingsFlusher(async () => 7);
     try { old(); expect(await flushNativeSettingsSource()).toBe(7); } finally { current(); }

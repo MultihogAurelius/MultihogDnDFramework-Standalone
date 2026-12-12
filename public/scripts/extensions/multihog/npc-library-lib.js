@@ -4,6 +4,7 @@
  */
 
 import { generateUuid } from '../../multihog/uuid.js';
+import { readSillyTavernLoreBlock } from '../../multihog/sillytavern-card-data.js';
 
 export const NPC_LIBRARY_FORMAT = 'multihog-npc';
 export const NPC_LIBRARY_PACK_FORMAT = 'multihog-npc-pack';
@@ -53,6 +54,7 @@ export function stripCampaignRelationshipLines(content) {
  */
 export function extractLibraryIdentityContent(content) {
     const text = String(content || '');
+    if (readSillyTavernLoreBlock(text) !== null) return text;
     const coreMatch = text.match(/\[CORE\][\s\S]*?\[\/CORE\]/i);
     if (coreMatch) return stripCampaignRelationshipLines(coreMatch[0]);
     return stripCampaignRelationshipLines(text);

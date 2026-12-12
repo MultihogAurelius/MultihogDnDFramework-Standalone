@@ -6,6 +6,8 @@
  * remains strictly for narrative chronicle text.
  */
 
+import { readSillyTavernLoreBlock, SILLYTAVERN_LORE_LABEL } from '../../public/scripts/multihog/sillytavern-card-data.js';
+
 const CORE_BLOCK_PATTERN = /\[CORE\]([\s\S]*?)\[\/CORE\]/i;
 const LABELED_LINE_PATTERN = /^([A-Za-z][A-Za-z0-9 \/&()'_-]{0,60}?)\s*:\s*(.*)$/;
 
@@ -247,6 +249,8 @@ export function parseCoreInnerFields(inner) {
  */
 export function splitEmbeddedCore(content) {
     const text = String(content ?? '');
+    const importedLore = readSillyTavernLoreBlock(text);
+    if (importedLore !== null) return { hasCore: true, fields: [{ key: SILLYTAVERN_LORE_LABEL, value: importedLore }], content: '' };
     const match = text.match(CORE_BLOCK_PATTERN);
     if (!match) return { hasCore: false, fields: [], content: text };
     const fields = parseCoreInnerFields(match[1]);

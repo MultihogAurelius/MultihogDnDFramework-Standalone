@@ -9,6 +9,7 @@ import { NEW_NPC_NAMING_RULE } from '../../public/scripts/extensions/multihog/sr
 import { parseGeneratedBiography } from './biography-generation.js';
 import { resolveNpcCategoryInstruction } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { formatEntityBody, readEntryFields } from '../lorebooks/entity-fields.js';
+import { readSillyTavernLoreBlock } from '../../public/scripts/multihog/sillytavern-card-data.js';
 
 const fail = message => { throw new MultihogStateError(message, 'INVALID_NPC_GENERATION_INTENT', 400); };
 const normalize = value => String(value || '').normalize('NFKC').trim().toLocaleLowerCase();
@@ -44,7 +45,8 @@ export function readNpcSource(database, userRoot, source) {
     const record = matches[0];
     if (typeof record.content !== 'string' || !record.content.trim()) fail('The selected NPC library identity is empty or malformed.');
     const original = record.content;
-    const content = original.match(/\[CORE\][\s\S]*?\[\/CORE\]/i)?.[0] || `[CORE]\n${original}\n[/CORE]`;
+    const content = readSillyTavernLoreBlock(original) !== null ? original
+        : original.match(/\[CORE\][\s\S]*?\[\/CORE\]/i)?.[0] || `[CORE]\n${original}\n[/CORE]`;
     return validateNpcDraft({ name: record.name, content, keywords: record.keys?.length ? record.keys : [record.name] });
 }
 

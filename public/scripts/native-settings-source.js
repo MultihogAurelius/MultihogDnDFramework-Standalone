@@ -42,7 +42,10 @@ export function createNativeSettingsSaveScheduler({ save, getQueue, isReady, del
         schedule() {
             if (failure) { onError(failure); return; }
             pending = true; clearTimer();
-            timer = setTimeout(() => { timer = null; void flush().catch(onError); }, delay);
+            timer = setTimeout(() => {
+                timer = null;
+                if (isReady()) void flush().catch(onError);
+            }, delay);
         },
         flush,
     };

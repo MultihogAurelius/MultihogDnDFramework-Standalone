@@ -59,21 +59,25 @@ describe('panel router view', () => {
         expect(await render()).toMatchObject({ ok: false }); expect(tokens.textContent).toBe('(unavailable)');
         expect(keys.textContent).toContain('unavailable'); expect(reportError).toHaveBeenCalledOnce();
     });
-    it('pins through an inspected intent, waits for acknowledgement, and suppresses overlapping actions', async () => {
+    it('unpins through an inspected intent, waits for acknowledgement, and suppresses overlapping actions', async () => {
         let click, finish;
         const button = { disabled: false, getAttribute: () => 'NPC:1', addEventListener: (_event, handler) => { click = handler; } };
-        const keys = { style: {}, innerHTML: '', querySelectorAll: selector => selector === '.rt-router-pin-key' ? [button] : [] };
-        const view = { scopeState: { value: { activeRouterKeys: ['NPC:1'] } }, entries: [{ id: 'NPC:1', entry: { content: 'Captain', comment: 'Sera' } }] };
+        const keys = { style: {}, innerHTML: '', querySelectorAll: selector => selector === '.rt-router-unpin-key' ? [button] : [] };
+        const view = { scopeState: { value: { pinnedRouterKeys: ['NPC:1'], activeRouterKeys: ['NPC:2'] } }, entries: [{ id: 'NPC:1', entry: { content: 'Captain', comment: 'Sera' } }] };
         const mutate = vi.fn(() => new Promise(resolve => { finish = resolve; })), refreshManifest = vi.fn(), reportError = vi.fn();
         const render = createRouterViewRenderer({ agentPanel: { querySelector: selector => ({
             '#rt-agent-router-active-keys': keys, '#rt-agent-router-log': {},
         }[selector] || null) }, escapeHtml: String, inspect: async () => view, isCurrent: () => true, readStatus: () => ({}),
             mutate, refreshScene: vi.fn(), refreshManifest, reportError });
-        await render(); const pending = click({ currentTarget: button, stopPropagation() {} });
+        await render();
+        expect(keys.innerHTML).toContain('title="Unpin"');
+        expect(keys.innerHTML).toContain('title="Deactivate"');
+        expect(keys.innerHTML).not.toContain('title="Pin"');
+        const pending = click({ currentTarget: button, stopPropagation() {} });
         expect(button.disabled).toBe(true); expect(refreshManifest).not.toHaveBeenCalled();
         await click({ currentTarget: button, stopPropagation() {} }); expect(mutate).toHaveBeenCalledOnce();
         finish({ changed: true }); await pending;
-        expect(mutate).toHaveBeenCalledWith(view, { action: 'set-pin', id: 'NPC:1', pinned: true });
+        expect(mutate).toHaveBeenCalledWith(view, { action: 'set-pin', id: 'NPC:1', pinned: false });
         expect(button.disabled).toBe(false); expect(refreshManifest).toHaveBeenCalledWith('set-pin'); expect(reportError).not.toHaveBeenCalled();
     });
     it('renders an empty router state and refreshes the linked World Progression fields', async () => {

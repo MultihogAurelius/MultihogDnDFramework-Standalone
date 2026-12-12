@@ -1,5 +1,5 @@
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
-const text = value => typeof value === 'string' ? value.trim() : '';
+const text = value => typeof value === 'string' ? value.replace(/\r\n/g, '\n').trim() : '';
 const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
@@ -44,7 +44,9 @@ export function readSillyTavernCards(payload, source) {
                 const name = text(isRecord(persona) ? persona.name : persona);
                 if (!name) return [];
                 const descriptor = Object.hasOwn(backup.persona_descriptions, avatar) ? backup.persona_descriptions[avatar] : undefined;
-                return [{ name, avatar, payload: {
+                return [{ name, avatar, verbatimPayload: {
+                    name, description: (isRecord(descriptor) ? descriptor.description : descriptor) ?? persona?.description,
+                }, payload: {
                     avatar, persona, ...(descriptor === undefined ? {} : { persona_description: descriptor }),
                     ...(backup.default_persona === avatar ? { default_persona: avatar } : {}),
                 } }];
@@ -55,7 +57,7 @@ export function readSillyTavernCards(payload, source) {
     }
 
     const card = isRecord(payload.data) ? payload.data : payload;
-    const name = text(card.name) || text(payload.name) || text(payload.char_name);
+    const name = text(card.name) || (card === payload ? text(payload.char_name) : '');
     const isCharacter = ['chara_card_v2', 'chara_card_v3'].includes(payload.spec)
         || ['description', 'personality', 'scenario', 'first_mes', 'mes_example'].some(key => typeof card[key] === 'string')
         || typeof payload.char_name === 'string';
@@ -65,10 +67,44 @@ export function readSillyTavernCards(payload, source) {
     return [{ name, payload }];
 }
 
-export const SILLYTAVERN_LORE_PREFIX = '[CORE]\nSillyTavern Lore:\n';
+export const SILLYTAVERN_LORE_LABEL = 'SillyTavern Lore';
+export const SILLYTAVERN_LORE_PREFIX = `[CORE]\n${SILLYTAVERN_LORE_LABEL}:\n`;
+const loreSuffix = '\n[/CORE]';
 
-export function buildSillyTavernLoreBlock(payload) {
-    // Keep literal CORE markers inside JSON strings from closing the enclosing block.
-    const json = JSON.stringify(payload, null, 2).replace(/\[(\/?CORE)\]/gi, '\\u005b$1]');
-    return `${SILLYTAVERN_LORE_PREFIX}${json}\n[/CORE]`;
+export function readSillyTavernLoreBlock(content) {
+    return typeof content === 'string' && content.startsWith(SILLYTAVERN_LORE_PREFIX) && content.endsWith(loreSuffix)
+        ? content.slice(SILLYTAVERN_LORE_PREFIX.length, -loreSuffix.length) : null;
+}
+
+function strings(values) {
+    return Array.isArray(values) ? values.map(text).filter(Boolean) : [];
+}
+
+export function buildSillyTavernLoreBlock(card) {
+    const src = card.data ?? card;
+    const sections = [];
+    const name = text(src.name);
+    if (name) sections.push(`Name: ${name}`);
+    const addSection = (heading, value) => {
+        if (value) sections.push(`## ${heading}\n${value}`);
+    };
+    addSection('Description', text(src.description));
+    addSection('Personality', text(src.personality));
+    addSection('Scenario', text(src.scenario));
+    addSection('First Message', text(src.first_mes));
+    addSection('Alternate Greetings', strings(src.alternate_greetings).join('\n\n'));
+    addSection('Example Dialogue', text(src.mes_example));
+
+    const entries = Array.isArray(src.character_book?.entries) ? src.character_book.entries : [];
+    const lore = [];
+    for (const entry of entries) {
+        const content = text(entry?.content);
+        if (!content || entry.enabled === false) continue;
+        const keywords = strings(entry.keys).join(', ');
+        const title = text(entry.comment) || text(entry.name) || keywords || 'Entry';
+        lore.push([`### ${title}`, keywords && `Keywords: ${keywords}`, content].filter(Boolean).join('\n'));
+    }
+    addSection('Embedded Lorebook', lore.join('\n\n'));
+    if (!sections.length) throw new Error('This card has no usable narrative text.');
+    return `${SILLYTAVERN_LORE_PREFIX}${sections.join('\n\n')}${loreSuffix}`;
 }

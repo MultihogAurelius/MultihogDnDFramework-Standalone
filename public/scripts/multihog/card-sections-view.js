@@ -3,7 +3,7 @@ import { escapeHtml } from '../extensions/multihog/memo-processor.js';
 import { escapeHtmlWithColor } from '../extensions/multihog/renderer.js';
 import { stripDungeonMapSection } from '../extensions/multihog/dungeon-reality.js';
 import { readCardSections } from './campaign-records-view.js';
-import { SILLYTAVERN_LORE_PREFIX } from './sillytavern-card-data.js';
+import { readSillyTavernLoreBlock, SILLYTAVERN_LORE_LABEL } from './sillytavern-card-data.js';
 
 const substituteDisplayMacros = text => text ? substituteParams(text) : text;
 
@@ -95,8 +95,8 @@ const sectionIcons = {
 };
 
 export const renderSectionsHtml = (rawContent, isPC = false, options = {}) => {
-    if (typeof rawContent === 'string' && rawContent.startsWith(SILLYTAVERN_LORE_PREFIX) && rawContent.endsWith('\n[/CORE]')) {
-        const lore = rawContent.slice(SILLYTAVERN_LORE_PREFIX.length, -8);
+    const lore = readSillyTavernLoreBlock(rawContent);
+    if (lore !== null) {
         return `<div><strong>SillyTavern Lore</strong><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(lore)}</pre></div>`;
     }
     const content = stripDungeonMapSection(rawContent);
@@ -124,12 +124,15 @@ export const renderSectionsHtml = (rawContent, isPC = false, options = {}) => {
                                     name === 'Flaws' ? '#ef4444' :
                                         'var(--SmartThemeEmColor, var(--SmartThemeBodyColorTextMuted, rgba(128,128,128,0.5)))'
             );
+            const body = name === SILLYTAVERN_LORE_LABEL
+                ? `<pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(lines.join('\n'))}</pre>`
+                : lines.map(l => escapeHtmlWithColor(substituteDisplayMacros(l))).join('<br>');
             html += `<div style="margin-bottom:18px;">
                     <div style="font-size:14px;font-weight:bold;color:${sectionColor};text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;display:flex;align-items:center;gap:7px;">
                         <span style="font-size:16px;">${icon}</span> ${escapeHtml(name)}
                     </div>
                     <div style="font-size:15px;line-height:1.6;color:var(--SmartThemeBodyColor, inherit);border-left:3px solid ${sectionColor}44;margin-left:3px;padding:6px 0 6px 14px;">
-                        ${lines.map(l => escapeHtmlWithColor(substituteDisplayMacros(l))).join('<br>')}
+                        ${body}
                     </div>
                 </div>`;
         }

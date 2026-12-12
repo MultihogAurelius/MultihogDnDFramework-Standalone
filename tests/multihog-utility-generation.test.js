@@ -607,6 +607,31 @@ describe('server-owned utility generation', () => {
         expect(multihog.bootstrap().global.revision).toBe(0);
     });
 
+    test.each(['npc', 'pc'])('queues the SillyTavern %s import request as sent by the browser', role => {
+        const callerId = 'sillytavern-card-import';
+        const input = {
+            callerId, purpose: 'SillyTavern Import', scope: 'global', chatId: null, expectedChatRevision: null,
+            profileId: profile.id, expectedProfileRevision: profile.revision,
+            expectedGlobalRevision: multihog.getComponent('global', 'current', 'global-config').revision,
+            policy: {}, tools: [], mutationId: 'st-import',
+            intent: { kind: callerId, role, name: 'Sera', card: { name: 'Sera', description: 'A traveler.' } },
+        };
+        const standard = multihog.queueUtilityRun(JSON.parse(JSON.stringify(input)));
+        const instructions = 'Keep the original wording about travel.';
+        const custom = multihog.queueUtilityRun({
+            ...input, mutationId: 'st-import-with-instructions', intent: { ...input.intent, instructions },
+        });
+        const original = multihog.getUtilityRun(standard.runId);
+        const adapted = multihog.getUtilityRun(custom.runId);
+        expect(original.messages).toHaveLength(2);
+        expect(adapted.messages.slice(0, 2)).toEqual(original.messages);
+        expect(adapted.messages[2]).toMatchObject({ role: 'user', content: expect.stringContaining(instructions) });
+        expect(adapted.policy.sectionHeaders).toEqual(original.policy.sectionHeaders);
+        expect(() => multihog.queueUtilityRun({
+            ...input, mutationId: 'st-import-oversized-instructions', intent: { ...input.intent, instructions: 'x'.repeat(8001) },
+        })).toThrow(expect.objectContaining({ code: 'INVALID_BIOGRAPHY_INTENT' }));
+    });
+
     test('theme intent freezes committed inputs, survives restart and retries idempotently after other global changes', () => {
         const currentTheme = Object.fromEntries(THEME_KEYS.map(key => [key, '#123456']));
         multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,

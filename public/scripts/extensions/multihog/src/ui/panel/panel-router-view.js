@@ -97,9 +97,8 @@ export function createRouterViewRenderer({
             // Pinned pills expose Unpin instead of Deactivate — deactivating a still-pinned
             // entry would just get re-activated on the next reconciliation pass.
             const actionHtml = isPinned
-                ? `<button type="button" class="rt-router-unpin-key" data-key="${escapeHtml(k)}" style="cursor:pointer; color: #34a853; font-weight: bold; padding: 0 2px;" title="Unpin">✕</button>`
-                : `<button type="button" class="rt-router-pin-key" data-key="${escapeHtml(k)}" title="Pin" aria-label="Pin lore entry" style="cursor:pointer; padding:0 2px;">📌</button>
-                   <button type="button" class="rt-router-kill-key" data-key="${escapeHtml(k)}" style="cursor:pointer; color: #ff5555; font-weight: bold; padding: 0 2px;" title="Deactivate">✕</button>`;
+                ? `<button type="button" class="rt-router-pill-action rt-router-unpin-key" data-key="${escapeHtml(k)}" title="Unpin" aria-label="Unpin lore entry">✕</button>`
+                : `<button type="button" class="rt-router-pill-action rt-router-kill-key" data-key="${escapeHtml(k)}" title="Deactivate" aria-label="Deactivate lore entry">✕</button>`;
 
             return `<span class="rt-router-pill" style="background: ${pillBg}; padding: 2px 8px; border-radius: 12px; font-size: 0.769em; border: ${pillBorder}; display: inline-flex; align-items: center; gap: 6px; cursor: help; max-width: 120px;" title="${escapeHtml(tooltipPrefix + title)}">
                     ${prefixIcon}
@@ -159,13 +158,6 @@ export function createRouterViewRenderer({
                 const target = /** @type {HTMLElement} */ (e.currentTarget);
                 const key = target.getAttribute('data-key');
                 await applyAction(target, { action: 'set-pin', id: key, pinned: false });
-            });
-        });
-        keysContainer.querySelectorAll('.rt-router-pin-key').forEach(btn => {
-            btn.addEventListener('click', async event => {
-                event.stopPropagation();
-                const button = event.currentTarget;
-                await applyAction(button, { action: 'set-pin', id: button.getAttribute('data-key'), pinned: true });
             });
         });
 
