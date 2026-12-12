@@ -27,6 +27,7 @@ export const MAP_THEME_FIELDS = Object.freeze([
     { key: 'other', label: 'Other', group: 'Assets' },
 ]);
 
+// SQLite omits palette values that match Ember. Keep this baseline for stored themes.
 export const DEFAULT_MAP_THEME = Object.freeze({
     background: '#0c0c0c',
     textbox: '#0c0c0c',
@@ -104,6 +105,14 @@ export const FACTORY_MAP_THEME_PRESETS = Object.freeze([
 ]);
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+export const DEFAULT_MAP_THEME_PRESET = FACTORY_MAP_THEME_PRESETS.find(preset => preset.id === 'factory:blueprint');
+
+export function resolveMapThemeSelection({ mapTheme, activeMapThemePresetId }) {
+    if (mapTheme == null && activeMapThemePresetId == null) {
+        return { mapTheme: { ...DEFAULT_MAP_THEME_PRESET.theme }, activeMapThemePresetId: DEFAULT_MAP_THEME_PRESET.id };
+    }
+    return { mapTheme: normalizeMapTheme(mapTheme), activeMapThemePresetId: activeMapThemePresetId ?? 'factory:ember' };
+}
 const REMOTE_IMAGE = /^https?:\/\//i;
 
 function normalizeMapThemeImage(value) {

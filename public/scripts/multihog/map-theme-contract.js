@@ -1,4 +1,4 @@
-import { DEFAULT_MAP_THEME, MAP_THEME_FIELDS, resolveMapThemePreset, normalizeMapTheme } from '../extensions/multihog/src/state/map-themes.js';
+import { DEFAULT_MAP_THEME, MAP_THEME_FIELDS, resolveMapThemePreset, resolveMapThemeSelection } from '../extensions/multihog/src/state/map-themes.js';
 
 const colors = new Set(MAP_THEME_FIELDS.map(row => row.key));
 const fail = message => { throw Object.assign(new Error(message), { code: 'INVALID_MAP_THEME', status: 400 }); };
@@ -35,7 +35,9 @@ export function validateMapThemeIntent(operation) {
 export function prepareMapThemeIntent(current, operation) {
     validateMapThemeIntent(operation);
     const presets = current.savedMapThemePresets || {}, operations = [];
-    let presetId = current.activeMapThemePresetId ?? 'factory:ember', name;
+    const selection = resolveMapThemeSelection(current);
+    const usesDefault = current.mapTheme == null && current.activeMapThemePresetId == null;
+    let presetId = selection.activeMapThemePresetId, name;
     function setTheme(theme) {
         for (const [key, value] of Object.entries(theme)) {
             const normalized = colors.has(key) ? value.toLowerCase() : value;
@@ -44,7 +46,10 @@ export function prepareMapThemeIntent(current, operation) {
                 : { type: 'set', path: ['mapTheme', key], value: normalized });
         }
     }
-    if (operation.type === 'patch') { setTheme(operation.values); presetId = ''; }
+    if (operation.type === 'patch') {
+        setTheme(usesDefault ? { ...selection.mapTheme, ...operation.values } : operation.values);
+        presetId = '';
+    }
     else if (operation.type === 'load') {
         const theme = resolveMapThemePreset(operation.presetId, presets); if (!theme) fail('The selected map theme no longer exists.');
         setTheme(theme); presetId = operation.presetId;
@@ -55,7 +60,8 @@ export function prepareMapThemeIntent(current, operation) {
             if (existing && !operation.overwrite) fail('The map theme preset already exists.');
             if (!existing && Object.keys(presets).length >= 100) fail('At most 100 map theme presets may be retained.');
             if (existing && existing !== name) operations.push({ type: 'delete', path: ['savedMapThemePresets', existing] });
-            operations.push({ type: 'set', path: ['savedMapThemePresets', name], value: normalizeMapTheme(current.mapTheme) });
+            operations.push({ type: 'set', path: ['savedMapThemePresets', name], value: selection.mapTheme });
+            if (usesDefault) setTheme(selection.mapTheme);
             presetId = `user:${name}`;
         } else {
             if (!Object.hasOwn(presets, name)) fail('The selected map theme no longer exists.');
@@ -63,8 +69,9 @@ export function prepareMapThemeIntent(current, operation) {
             if (presetId === `user:${name}`) presetId = '';
         }
     }
-    if (presetId !== (current.activeMapThemePresetId ?? 'factory:ember')) operations.push(presetId === 'factory:ember'
-        ? { type: 'delete', path: 'activeMapThemePresetId' } : { type: 'set', path: 'activeMapThemePresetId', value: presetId });
+    if (presetId !== selection.activeMapThemePresetId || (operations.length && current.activeMapThemePresetId == null)) {
+        operations.push({ type: 'set', path: 'activeMapThemePresetId', value: presetId });
+    }
     return { operations, presetId, ...(name ? { name } : {}) };
 }
 export function validMapThemeAcknowledgement(result, operation, context) {

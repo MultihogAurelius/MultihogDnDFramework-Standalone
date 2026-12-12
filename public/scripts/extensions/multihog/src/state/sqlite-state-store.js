@@ -1,6 +1,7 @@
 import { generateUuid } from '../../../../multihog/uuid.js';
 import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
+import { resolveMapThemeSelection } from './map-themes.js';
 import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.js';
 import { createTrackerHistorySnapshot } from '../../../../multihog/tracker-history-view.js';
 import { validCyoaAcknowledgement } from '../../../../multihog/cyoa-configuration-contract.js';
@@ -865,8 +866,11 @@ export function readStateComponent(component, { chatId = activeCampaignId, field
     }
     componentReadDefaults ||= freezeComponentView(buildDefaultSettings());
     const stored = global ? globalValue : campaignValues[component] || {};
+    const mapThemeSelection = global && fields.some(field => field === 'mapTheme' || field === 'activeMapThemePresetId')
+        ? resolveMapThemeSelection(stored)
+        : {};
     const value = Object.fromEntries([...new Set(fields)].flatMap(field => {
-        const source = Object.hasOwn(stored, field) ? stored : componentReadDefaults;
+        const source = Object.hasOwn(mapThemeSelection, field) ? mapThemeSelection : Object.hasOwn(stored, field) ? stored : componentReadDefaults;
         return Object.hasOwn(source, field) ? [[field, clone(source[field])]] : [];
     }));
     return freezeComponentView({ component, scopeId: global ? 'current' : chatId,

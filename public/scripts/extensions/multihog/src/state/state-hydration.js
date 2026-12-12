@@ -1,6 +1,6 @@
 import { PANEL_UI_DEFINITIONS } from '../../../../multihog/panel-ui-state.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
-import { normalizeMapTheme, normalizeSavedMapThemePresets } from './map-themes.js';
+import { resolveMapThemeSelection, normalizeSavedMapThemePresets } from './map-themes.js';
 
 const RETIRED_KEYS = Object.freeze([
     ...Object.keys(PANEL_UI_DEFINITIONS),
@@ -73,7 +73,6 @@ function normalizeCurrentSettings(settings) {
     }
 
     settings.dungeonMapRevealAll = Boolean(settings.dungeonMapRevealAll);
-    settings.mapTheme = normalizeMapTheme(settings.mapTheme);
     settings.savedMapThemePresets = normalizeSavedMapThemePresets(settings.savedMapThemePresets);
     settings.activeMapThemePresetId = typeof settings.activeMapThemePresetId === 'string'
         ? settings.activeMapThemePresetId
@@ -85,6 +84,7 @@ function normalizeCurrentSettings(settings) {
 
 /** Prepare a new authoritative view at a load boundary, never as a side effect of reading. */
 export function hydrateRuntimeView(settings) {
+    Object.assign(settings, resolveMapThemeSelection(settings));
     fillMissing(settings, buildDefaultSettings());
     for (const key of RETIRED_KEYS) delete settings[key];
     normalizeCurrentSettings(settings);

@@ -1,5 +1,5 @@
 import { Popup, POPUP_RESULT } from '../popup.js';
-import { DEFAULT_MAP_THEME, FACTORY_MAP_THEME_PRESETS, MAP_THEME_FIELDS, normalizeMapTheme, applyMapThemeToRoot } from '../extensions/multihog/src/state/map-themes.js';
+import { DEFAULT_MAP_THEME_PRESET, FACTORY_MAP_THEME_PRESETS, MAP_THEME_FIELDS, normalizeMapTheme, applyMapThemeToRoot } from '../extensions/multihog/src/state/map-themes.js';
 import { createMapThemeQueue } from './map-theme-queue.js';
 import { readMapThemePreferences } from './map-theme-editor.js';
 import { onManagedMainChanged } from './main-prompt-slot.js';
@@ -147,7 +147,7 @@ function syncMapThemeImageUi(settings) {
     }
     listen(field('preset'), 'change', () => { if (field('delete')) field('delete').disabled = !String(field('preset').value).startsWith('user:'); });
     listen(field('load'), 'click', () => { const presetId = field('preset')?.value || ''; void save(() => ({ type: 'load', presetId }), 'Map theme loaded.'); });
-    listen(field('reset'), 'click', () => { void save(() => ({ type: 'load', presetId: 'factory:ember' }), 'Map theme reset to Ember.'); });
+    listen(field('reset'), 'click', () => { void save(() => ({ type: 'load', presetId: DEFAULT_MAP_THEME_PRESET.id }), `Map theme reset to ${DEFAULT_MAP_THEME_PRESET.name}.`); });
     listen(field('save'), 'click', () => { void save(async preferences => {
         const { Popup, POPUP_RESULT } = context();
         const name = String(await Popup.show.input('Save Map Theme', 'Name this map theme preset:', 'My Map Theme') || '').trim();

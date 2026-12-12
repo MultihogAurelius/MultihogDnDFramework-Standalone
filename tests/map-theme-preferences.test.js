@@ -7,7 +7,7 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
-import { normalizeMapTheme } from '../public/scripts/extensions/multihog/src/state/map-themes.js';
+import { normalizeMapTheme, resolveMapThemeSelection } from '../public/scripts/extensions/multihog/src/state/map-themes.js';
 let root, app, chats, state, lore, chat;
 beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'theme-owner-')); app = new AppStateRepository(root); lore = new LorebookRepository(root);
@@ -19,8 +19,10 @@ const current = () => state.getComponent('global', 'current', 'global-config');
 const input = (operation, extra = {}) => ({ expectedGlobalRevision: current().revision, mutationId: crypto.randomUUID(), operation, ...extra });
 test('theme presets persist through restart, load and delete without modifying campaigns', () => {
     const campaign = state.bootstrap(chat.chatId).campaign;
+    expect(resolveMapThemeSelection(current().value).activeMapThemePresetId).toBe('factory:blueprint');
     state.commitMapTheme(input({ type: 'patch', values: { accent: '#112233' } }));
     expect(current().value.activeMapThemePresetId).toBe('');
+    expect(current().value.mapTheme.background).toBe('#071520');
     state.commitMapTheme(input({ type: 'save', name: 'Night.1', overwrite: false }));
     state.close(); state = new MultihogRepository(root);
     expect(current().value.savedMapThemePresets['Night.1'].accent).toBe('#112233');

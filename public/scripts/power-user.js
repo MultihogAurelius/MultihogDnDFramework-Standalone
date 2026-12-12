@@ -158,7 +158,7 @@ export const power_user = {
     custom_css: '',
 
     noShadows: false,
-    theme: 'Dark Lite',
+    theme: 'Multihog Dark Lite',
 
     gestures: true,
     auto_scroll_chat_to_bottom: true,

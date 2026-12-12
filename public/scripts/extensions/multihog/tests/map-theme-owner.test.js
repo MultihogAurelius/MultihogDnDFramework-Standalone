@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import { createMapThemeEditor } from '../../../multihog/map-theme-editor.js';
 import { createMapThemeQueue } from '../../../multihog/map-theme-queue.js';
 import { prepareMapThemeIntent } from '../../../multihog/map-theme-contract.js';
-import { DEFAULT_MAP_THEME } from '../src/state/map-themes.js';
+import { DEFAULT_MAP_THEME_PRESET, resolveMapThemeSelection } from '../src/state/map-themes.js';
 afterEach(() => vi.useRealTimers());
 function fixture() {
     const fence = new AbortController(), receipts = new Map();
     let revision = 2, remoteRevision = 2, remote = {}, values = {}, lost = false;
-    const view = () => ({ mapTheme: { ...DEFAULT_MAP_THEME, ...values.mapTheme }, savedMapThemePresets: values.savedMapThemePresets || {}, activeMapThemePresetId: values.activeMapThemePresetId ?? 'factory:ember' });
+    const view = () => ({ ...resolveMapThemeSelection(values), savedMapThemePresets: values.savedMapThemePresets || {} });
     const capture = vi.fn(() => ({ chat: { chatId: 'original', revision: 4 }, globalView: { revision }, campaignView: { revision: 3 } }));
     const write = vi.fn(async (operation, options) => {
         if (!receipts.has(options.mutationId)) {
@@ -60,7 +60,7 @@ it('preset dialogs retain inspected revisions and retries, but cannot change an 
     await expect(editor.commit(operation)).rejects.toThrow('lost acknowledgement');
     await expect(editor.commit({ ...operation, name: 'Other' })).rejects.toThrow('pending map theme');
     await editor.commit(operation); expect(f.write.mock.calls[1]).toEqual(f.write.mock.calls[0]);
-    expect(editor.read().savedMapThemePresets['Night.1']).toEqual(DEFAULT_MAP_THEME);
+    expect(editor.read().savedMapThemePresets['Night.1']).toEqual(DEFAULT_MAP_THEME_PRESET.theme);
     expect(editor.read().activeMapThemePresetId).toBe('user:Night.1');
 });
 it('navigation, stale revisions and substituted acknowledgements cannot publish or redirect a theme action', async () => {

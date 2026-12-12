@@ -713,7 +713,7 @@ Export/import a portable setup (`multihog-game-cartridge` format), typically inc
 
 ## Themes & Appearance
 
-Built-in visual themes: Match ST UI, Hacker, Fantasy, Hologram, Pacific Cove, Cherry Blossom, plus **Custom** via AI Theme Wizard (describe → New / Iterate / Save to library). Optional scenario art behind the tracker panel; separate backdrop options for the detached Lorebook Agent window.
+Built-in visual themes: Match Multihog Dark Lite, Hacker, Fantasy, Hologram, Pacific Cove, Cherry Blossom, plus **Custom** via AI Theme Wizard (describe → New / Iterate / Save to library). Optional scenario art behind the tracker panel; separate backdrop options for the detached Lorebook Agent window.
 
 ---
 
