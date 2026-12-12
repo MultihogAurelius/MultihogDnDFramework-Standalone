@@ -37,9 +37,15 @@ Together they solve the four core problems of LLM tabletop RP: the AI forgetting
 ---
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/ea7d9ff2-9c32-4a81-9c28-d4f11a7e26f7" width="60%" alt="Map Evolution in progress" />
+  <img src="https://github.com/user-attachments/assets/54876e76-99f8-498a-8e17-e107bfe6e347" width="100%" alt="Combat in progress" />
   <br>
-  <em>What is even Map Evolution? Well, this screenshot illustrates it quite well!</em>
+  <em>Non-combat scene; the node graph map is on the right</em>
+</p>
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/9d7303bf-1a1a-4309-b5f8-5a2d78e026e2" width="100%" alt="Combat in progress" />
+  <br>
+  <em>Some combat in progress</em>
 </p>
 
 ---
@@ -69,9 +75,9 @@ Together they solve the four core problems of LLM tabletop RP: the AI forgetting
 ---
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/9d7303bf-1a1a-4309-b5f8-5a2d78e026e2" width="100%" alt="Combat in progress" />
+  <img src="https://github.com/user-attachments/assets/ea7d9ff2-9c32-4a81-9c28-d4f11a7e26f7" width="60%" alt="Map Evolution in progress" />
   <br>
-  <em>Some combat in progress</em>
+  <em>What is even Map Evolution? Well, this screenshot illustrates it quite well!</em>
 </p>
 
 ---
