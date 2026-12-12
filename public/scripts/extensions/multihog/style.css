@@ -9636,6 +9636,13 @@ dialog .rt-dungeon-graph-asset-tip,
     border-bottom-color: #d4a940;
     background: rgba(212, 169, 64, 0.06);
 }
+.rt-npc-creator-tab-icon {
+    width: 14px;
+    height: 14px;
+    margin-inline-end: 4px;
+    object-fit: contain;
+    vertical-align: middle;
+}
 .rt-npc-creator-panel {
     flex: 1;
     overflow-y: auto;

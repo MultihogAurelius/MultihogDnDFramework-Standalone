@@ -20,6 +20,7 @@ import { isLorebookTaskRunning as isRouterRunning } from '../../../../../chat-su
 import { captureLibraryPlayerCard } from '../../../../../multihog/library-player-card.js';
 import { createNpcCreator } from '../../../../../multihog/npc-creation-client.js';
 import { createNpcLibraryEditor } from '../../../../../multihog/npc-library-editor.js';
+import { mountSillyTavernImport } from '../../../../../multihog/sillytavern-import-panel.js';
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
@@ -1141,13 +1142,21 @@ export function createPanel(dependencies) {
                 { id: 'library', label: '📚 Library' },
                 { id: 'freeform', label: '✍️ Freeform' },
                 { id: 'archetype', label: '🎭 Archetype' },
+                { id: 'sillytavern-import', label: 'SillyTavern Import', icon: '/img/logo.svg' },
             ];
             const tabBtns = {};
             const tabPanels = {};
-            for (const { id, label } of tabDefs) {
+            for (const { id, label, icon } of tabDefs) {
                 const btn = document.createElement('div');
                 btn.className = 'rt-npc-creator-tab' + (id === defaultTab ? ' active' : '');
                 btn.textContent = label;
+                if (icon) {
+                    const logo = document.createElement('img');
+                    logo.className = 'rt-npc-creator-tab-icon';
+                    logo.src = icon;
+                    logo.alt = '';
+                    btn.prepend(logo);
+                }
                 btn.dataset.tab = id;
                 tabBar.appendChild(btn);
                 tabBtns[id] = btn;
@@ -1172,6 +1181,17 @@ export function createPanel(dependencies) {
             for (const { id } of tabDefs) popup.appendChild(tabPanels[id]);
             overlay.appendChild(popup);
             overlay.addEventListener('click', (e) => { if (e.target === overlay) dismissOverlay(); });
+
+            mountSillyTavernImport(tabPanels['sillytavern-import'], {
+                async onImported() {
+                    document.dispatchEvent(new CustomEvent('rt_npc_library_updated'));
+                    try {
+                        await npcCreator.refreshDestination();
+                    } catch (error) {
+                        if (overlay.isConnected) toastr.warning(error.message, 'NPC/PC Manager');
+                    }
+                },
+            });
 
             // ── Helper: AI preview + add flow ──────────────────────────────
             const showNpcPreviewAndAdd = async (npc, toastLabel, portraitSrc = '') => {

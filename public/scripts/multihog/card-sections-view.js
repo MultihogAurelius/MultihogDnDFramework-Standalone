@@ -3,6 +3,7 @@ import { escapeHtml } from '../extensions/multihog/memo-processor.js';
 import { escapeHtmlWithColor } from '../extensions/multihog/renderer.js';
 import { stripDungeonMapSection } from '../extensions/multihog/dungeon-reality.js';
 import { readCardSections } from './campaign-records-view.js';
+import { SILLYTAVERN_LORE_PREFIX } from './sillytavern-card-data.js';
 
 const substituteDisplayMacros = text => text ? substituteParams(text) : text;
 
@@ -94,6 +95,10 @@ const sectionIcons = {
 };
 
 export const renderSectionsHtml = (rawContent, isPC = false, options = {}) => {
+    if (typeof rawContent === 'string' && rawContent.startsWith(SILLYTAVERN_LORE_PREFIX) && rawContent.endsWith('\n[/CORE]')) {
+        const lore = rawContent.slice(SILLYTAVERN_LORE_PREFIX.length, -8);
+        return `<div><strong>SillyTavern Lore</strong><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(lore)}</pre></div>`;
+    }
     const content = stripDungeonMapSection(rawContent);
     const storedFields = options.fields || [];
     const parsed = storedFields.length ? null : parseNpcSections(content, isPC);

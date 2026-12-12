@@ -1,0 +1,217 @@
+import { getRequestHeaders } from '../../script.js';
+import { getCharacterCreationConnectionSettings } from '../extensions/multihog/character-creation-connection.js';
+import { commitNpcLibraryOperations, readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { resolveNativeUtilityProfile } from '../native-generation-profile.js';
+import { buildSillyTavernLoreBlock, readSillyTavernCards, readSillyTavernPng } from './sillytavern-card-data.js';
+import { runUtilityGeneration } from './utility-generation-client.js';
+import { generateUuid } from './uuid.js';
+
+const generationFields = ['characterCreationConnectionSource', 'characterCreationConnectionProfileId',
+    'characterCreationCompletionPresetId', 'maxTokens', 'routerConnectionSource', 'routerConnectionProfileId',
+    'routerCompletionPresetId', 'routerMaxTokens', 'debugMode'];
+
+async function adaptCard(card, role, view) {
+    const callerId = 'sillytavern-card-import';
+    const headers = getRequestHeaders();
+    const settings = view.value;
+    const connection = role === 'pc' ? getCharacterCreationConnectionSettings(settings) : {
+        connectionSource: settings.routerConnectionSource ?? 'default',
+        connectionProfileId: settings.routerConnectionProfileId || '',
+        completionPresetId: settings.routerCompletionPresetId || '',
+        maxTokens: settings.routerMaxTokens || 0,
+        debugMode: settings.debugMode,
+    };
+    const profile = await resolveNativeUtilityProfile({ settings: connection, headers, profileKey: `${callerId}-${role}` });
+    const run = await runUtilityGeneration({
+        callerId, purpose: 'SillyTavern Import', scope: 'global', headers,
+        expectedGlobalRevision: view.revision, profileId: profile.id, expectedProfileRevision: profile.revision,
+        intent: { kind: callerId, role, name: card.name, card: card.payload },
+    });
+    const bio = run.output?.bio;
+    if (typeof bio !== 'string' || !bio.trim() || /\[\/?CORE\]/i.test(bio)) throw new Error('The model did not return valid card sections.');
+    return `[CORE]\n${bio}\n[/CORE]`;
+}
+
+function pngPortrait(bytes) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Could not read the PNG portrait.'));
+        reader.readAsDataURL(new Blob([bytes], { type: 'image/png' }));
+    });
+}
+
+export function mountSillyTavernImport(panel, { onImported }) {
+    panel.innerHTML = `
+        <label class="rt-npc-form-label">Source
+            <select class="rt-npc-form-input" data-source>
+                <option value="character">SillyTavern character card</option>
+                <option value="persona">SillyTavern persona</option>
+            </select>
+        </label>
+        <div>
+            <button type="button" class="rt-npc-generate-btn" data-choose-file>Choose card file</button>
+            <span class="rt-npc-library-hint" data-file-name aria-live="polite"></span>
+            <input type="file" accept=".png,.json" data-file hidden>
+        </div>
+        <div class="rt-npc-library-hint" data-file-hint></div>
+        <label class="rt-npc-form-label" data-card-label>Card
+            <select class="rt-npc-form-input" data-card></select>
+        </label>
+        <label class="rt-npc-form-label">Import mode
+            <select class="rt-npc-form-input" data-mode>
+                <option value="adapt">Adapt to Multihog card sections</option>
+                <option value="verbatim">Import verbatim as one lore block</option>
+            </select>
+        </label>
+        <label class="rt-npc-form-label" data-role-label>Sections to use
+            <select class="rt-npc-form-input" data-role>
+                <option value="npc">Edit NPC Sections</option>
+                <option value="pc">Edit PC Sections</option>
+            </select>
+            <span class="rt-npc-library-hint">Adaptation sends the selected card to your configured AI connection.</span>
+        </label>
+        <button type="button" class="rt-npc-generate-btn" data-preview>Preview import</button>
+        <label class="rt-npc-form-label" data-review-label>Import preview
+            <textarea class="rt-npc-form-input" rows="9" readonly data-review></textarea>
+        </label>
+        <button type="button" class="rt-npc-generate-btn" data-save disabled>Save to Library</button>
+        <div class="rt-npc-library-hint" role="status" data-status></div>`;
+
+    const source = panel.querySelector('[data-source]');
+    const file = panel.querySelector('[data-file]');
+    const chooseFile = panel.querySelector('[data-choose-file]');
+    const fileName = panel.querySelector('[data-file-name]');
+    const selected = panel.querySelector('[data-card]');
+    const mode = panel.querySelector('[data-mode]');
+    const role = panel.querySelector('[data-role]');
+    const preview = panel.querySelector('[data-preview]');
+    const review = panel.querySelector('[data-review]');
+    const save = panel.querySelector('[data-save]');
+    const status = panel.querySelector('[data-status]');
+    const cardLabel = panel.querySelector('[data-card-label]');
+    const roleLabel = panel.querySelector('[data-role-label]');
+    const reviewLabel = panel.querySelector('[data-review-label]');
+    const fileHint = panel.querySelector('[data-file-hint]');
+    let cards = [];
+    let portraitSrc = '';
+    let draft;
+    let busy = false;
+
+    const updateControls = () => {
+        cardLabel.style.display = cards.length ? '' : 'none';
+        roleLabel.style.display = mode.value === 'adapt' ? '' : 'none';
+        reviewLabel.style.display = draft ? '' : 'none';
+        const locked = busy || Boolean(draft?.retry);
+        for (const control of [source, file, chooseFile, selected, mode, role]) control.disabled = locked;
+        preview.disabled = locked || !cards.length;
+        save.disabled = busy || !draft;
+    };
+
+    const clearDraft = () => {
+        draft = undefined;
+        review.value = '';
+        status.textContent = '';
+        updateControls();
+    };
+
+    const clearFile = () => {
+        cards = [];
+        portraitSrc = '';
+        selected.replaceChildren();
+        clearDraft();
+    };
+
+    const setSource = () => {
+        file.value = '';
+        fileName.textContent = '';
+        role.value = source.value === 'persona' ? 'pc' : 'npc';
+        fileHint.textContent = source.value === 'persona'
+            ? 'Choose a Persona Management backup JSON, a SillyTavern settings.json, or a persona saved as a card.'
+            : 'Choose a SillyTavern character card PNG or JSON. PNG cards include their portrait.';
+        clearFile();
+    };
+
+    source.addEventListener('change', setSource);
+    chooseFile.addEventListener('click', () => {
+        file.value = '';
+        file.click();
+    });
+    for (const control of [selected, mode, role]) control.addEventListener('change', clearDraft);
+    file.addEventListener('change', async () => {
+        clearFile();
+        const upload = file.files[0];
+        if (!upload) return;
+        fileName.textContent = upload.name;
+        busy = true;
+        status.textContent = 'Reading card file…';
+        updateControls();
+        try {
+            if (upload.size > 8 * 1024 * 1024) throw new Error('Choose a file up to 8 MB.');
+            const png = /\.png$/i.test(upload.name);
+            const bytes = png ? new Uint8Array(await upload.arrayBuffer()) : null;
+            const payload = png ? readSillyTavernPng(bytes) : JSON.parse(await upload.text());
+            const imported = readSillyTavernCards(payload, source.value);
+            portraitSrc = png ? await pngPortrait(bytes) : '';
+            cards = imported;
+            const options = document.createDocumentFragment();
+            for (const [index, card] of cards.entries()) {
+                options.append(new Option(card.avatar ? `${card.name} (${card.avatar})` : card.name, String(index)));
+            }
+            selected.replaceChildren(options);
+            status.textContent = '';
+        } catch (error) {
+            status.textContent = error instanceof SyntaxError ? 'The file is not valid JSON.' : error.message;
+        } finally {
+            busy = false;
+            updateControls();
+        }
+    });
+
+    preview.addEventListener('click', async () => {
+        clearDraft();
+        const card = cards[Number(selected.value)];
+        if (!card) return;
+        busy = true;
+        status.textContent = mode.value === 'adapt' ? 'Adapting card to the configured sections…' : 'Preparing lore block…';
+        updateControls();
+        try {
+            if (card.name.length > 200 || /[\x00-\x1f]/.test(card.name)) throw new Error('The card name is too long or contains control characters.');
+            const view = readStateComponent('global-config', { fields: generationFields });
+            const content = mode.value === 'adapt' ? await adaptCard(card, role.value, view) : buildSillyTavernLoreBlock(card.payload);
+            if (content.length > 64_000) throw new Error('The lore block exceeds the 64,000-character card limit.');
+            draft = { expectedRevision: view.revision, mutationId: generateUuid(),
+                operation: { op: 'create', uniqueName: true, name: card.name, content, keys: [card.name], portraitSrc } };
+            review.value = content;
+            status.textContent = '';
+        } catch (error) {
+            status.textContent = error.message;
+        } finally {
+            busy = false;
+            updateControls();
+        }
+    });
+
+    save.addEventListener('click', async () => {
+        if (!draft || busy) return;
+        busy = true;
+        status.textContent = 'Saving to the NPC/PC Library…';
+        updateControls();
+        try {
+            const result = await commitNpcLibraryOperations([draft.operation], draft);
+            const [record] = result.records;
+            clearDraft();
+            status.textContent = `Saved "${record.name}" to the Library.`;
+            if (panel.isConnected) await onImported();
+        } catch (error) {
+            const conflict = error.code === 'REVISION_CONFLICT';
+            if (conflict) clearDraft();
+            else if (draft) draft.retry = !error.status || error.status >= 500;
+            status.textContent = error.message;
+        } finally {
+            busy = false;
+            updateControls();
+        }
+    });
+    setSource();
+}

@@ -25,7 +25,7 @@ export async function createNpcCreator(bookName) {
         if (signal.aborted || current.state !== 'loaded' || current.chatId !== identity.chatId || current.revision !== identity.revision) throw conflict();
     };
     const contract = { chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken, bookName };
-    const destination = await post('read', contract);
+    let destination = await post('read', contract);
     assertCurrent();
     const resolveSource = async ({ externalKey, libraryId }) => {
         assertCurrent();
@@ -40,6 +40,13 @@ export async function createNpcCreator(bookName) {
     };
     let pending;
     return { assertCurrent,
+        async refreshDestination() {
+            assertCurrent();
+            if (pending) throw new Error('Finish the pending NPC save before refreshing the destination.');
+            const refreshed = await post('read', contract);
+            assertCurrent();
+            if (!pending) destination = refreshed;
+        },
         async literal(selector) {
             const source = await resolveSource(selector);
             const draft = await post('source', { ...contract, source, expectedGlobalRevision: destination.globalRevision });
