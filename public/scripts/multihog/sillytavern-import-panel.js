@@ -32,12 +32,12 @@ async function adaptCard(card, role, view) {
     return `[CORE]\n${bio}\n[/CORE]`;
 }
 
-function pngPortrait(bytes) {
+function readPortrait(blob) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('Could not read the PNG portrait.'));
-        reader.readAsDataURL(new Blob([bytes], { type: 'image/png' }));
+        reader.onerror = () => reject(new Error('Could not read the portrait.'));
+        reader.readAsDataURL(blob);
     });
 }
 
@@ -58,6 +58,11 @@ export function mountSillyTavernImport(panel, { onImported }) {
         <label class="rt-npc-form-label" data-card-label>Card
             <select class="rt-npc-form-input" data-card></select>
         </label>
+        <div data-portrait-row>
+            <button type="button" class="rt-npc-generate-btn" data-choose-portrait>Choose portrait image (optional)</button>
+            <span class="rt-npc-library-hint" data-portrait-name aria-live="polite"></span>
+            <input type="file" accept="image/png,image/jpeg,image/webp" data-portrait hidden>
+        </div>
         <label class="rt-npc-form-label">Import mode
             <select class="rt-npc-form-input" data-mode>
                 <option value="adapt">Adapt to Multihog card sections</option>
@@ -82,6 +87,10 @@ export function mountSillyTavernImport(panel, { onImported }) {
     const file = panel.querySelector('[data-file]');
     const chooseFile = panel.querySelector('[data-choose-file]');
     const fileName = panel.querySelector('[data-file-name]');
+    const portraitRow = panel.querySelector('[data-portrait-row]');
+    const choosePortrait = panel.querySelector('[data-choose-portrait]');
+    const portrait = panel.querySelector('[data-portrait]');
+    const portraitName = panel.querySelector('[data-portrait-name]');
     const selected = panel.querySelector('[data-card]');
     const mode = panel.querySelector('[data-mode]');
     const role = panel.querySelector('[data-role]');
@@ -95,15 +104,17 @@ export function mountSillyTavernImport(panel, { onImported }) {
     const fileHint = panel.querySelector('[data-file-hint]');
     let cards = [];
     let portraitSrc = '';
+    let embeddedPortrait = '';
     let draft;
     let busy = false;
 
     const updateControls = () => {
         cardLabel.style.display = cards.length ? '' : 'none';
+        portraitRow.style.display = cards.length ? '' : 'none';
         roleLabel.style.display = mode.value === 'adapt' ? '' : 'none';
         reviewLabel.style.display = draft ? '' : 'none';
         const locked = busy || Boolean(draft?.retry);
-        for (const control of [source, file, chooseFile, selected, mode, role]) control.disabled = locked;
+        for (const control of [source, file, chooseFile, selected, mode, role, choosePortrait, portrait]) control.disabled = locked;
         preview.disabled = locked || !cards.length;
         save.disabled = busy || !draft;
     };
@@ -115,9 +126,16 @@ export function mountSillyTavernImport(panel, { onImported }) {
         updateControls();
     };
 
+    const resetPortrait = () => {
+        portraitSrc = embeddedPortrait;
+        portrait.value = '';
+        portraitName.textContent = embeddedPortrait ? 'Using the card’s PNG portrait.' : '';
+    };
+
     const clearFile = () => {
         cards = [];
-        portraitSrc = '';
+        embeddedPortrait = '';
+        resetPortrait();
         selected.replaceChildren();
         clearDraft();
     };
@@ -138,6 +156,28 @@ export function mountSillyTavernImport(panel, { onImported }) {
         file.click();
     });
     for (const control of [selected, mode, role]) control.addEventListener('change', clearDraft);
+    selected.addEventListener('change', resetPortrait);
+    choosePortrait.addEventListener('click', () => portrait.click());
+    portrait.addEventListener('change', async () => {
+        const image = portrait.files[0];
+        if (!image) return;
+        clearDraft();
+        busy = true;
+        updateControls();
+        try {
+            if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.type) || image.size > 8 * 1024 * 1024) {
+                throw new Error('Choose a PNG, JPEG, or WebP portrait up to 8 MB.');
+            }
+            portraitSrc = await readPortrait(image);
+            portraitName.textContent = image.name;
+        } catch (error) {
+            resetPortrait();
+            status.textContent = error.message;
+        } finally {
+            busy = false;
+            updateControls();
+        }
+    });
     file.addEventListener('change', async () => {
         clearFile();
         const upload = file.files[0];
@@ -152,7 +192,8 @@ export function mountSillyTavernImport(panel, { onImported }) {
             const bytes = png ? new Uint8Array(await upload.arrayBuffer()) : null;
             const payload = png ? readSillyTavernPng(bytes) : JSON.parse(await upload.text());
             const imported = readSillyTavernCards(payload, source.value);
-            portraitSrc = png ? await pngPortrait(bytes) : '';
+            embeddedPortrait = png ? await readPortrait(new Blob([bytes], { type: 'image/png' })) : '';
+            resetPortrait();
             cards = imported;
             const options = document.createDocumentFragment();
             for (const [index, card] of cards.entries()) {
