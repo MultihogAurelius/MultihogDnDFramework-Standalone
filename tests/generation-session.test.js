@@ -214,6 +214,15 @@ describe('foreground generation session', () => {
         f.session.detach();
     });
 
+    for (const status of ['waiting_retry', 'running']) {
+        test(`tracker retries stay out of chat during ${status}`, () => {
+            const run = { ...committed(), jobs: [{ kind: 'state-tracker', required: true, status,
+                error: { message: 'Invalid PATCH' } }] };
+            expect(describeGenerationSession({ run })).toEqual({ kind: 'idle', actions: [] });
+            expect(describeGenerationSession({ run, showReplySaved: true })).not.toHaveProperty('failures');
+        });
+    }
+
     test('an automatic retry remains visible with optional saved-reply progress turned off', () => {
         const run = { ...committed(), jobs: [{ kind: 'lorebook-agent', required: true, status: 'waiting_retry',
             error: { message: 'Provider sent invalid completion data.' } }] };

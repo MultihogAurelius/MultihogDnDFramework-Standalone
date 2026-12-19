@@ -104,7 +104,9 @@ export function describeGenerationSession({ run = null, error = null, preparing 
         text: `${blockedPrefix}Rebuilding campaign state: ${jobs.length} required jobs remain${names.length ? ' (' + names.join(', ') + ')' : ''}.`,
         actions: ['stop'], stopLabel: 'Stop rebuild', disabled: acting };
     if (isNarratorCommitted(run)) {
-        const retrying = jobs.find(job => job.status === 'waiting_retry' || (job.status === 'running' && job.error));
+        // Tracker retries stay in the terminal. Exhausted retries use the barrier above.
+        const retrying = jobs.find(job => job.kind !== 'state-tracker'
+            && (job.status === 'waiting_retry' || (job.status === 'running' && job.error)));
         if (blockedTask || retrying) {
             const job = retrying || jobs.find(job => job.status === 'running') || jobs[0];
             const progress = job?.status === 'waiting_retry' ? `Waiting to retry ${jobLabel(job.kind)}.`

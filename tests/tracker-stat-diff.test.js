@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { extractTrackerPatches, mergeTrackerPatchResponse, planTrackerPatches, spliceTrackerPatches } from '../src/multihog/tracker-stat-diff.js';
 import { mergeTrackerMemo } from '../public/scripts/extensions/multihog/memo-processor.js';
+import { buildTrackerPatchInstruction } from '../public/scripts/multihog/module-prompt.js';
 
 const modules = { character: true, party: true, spells: true };
 const player = 'Ígnis:  星 [VII]';
@@ -148,6 +149,21 @@ describe('tracker PATCH actions', () => {
     const run = (response, source = original) => apply(response, source, { modules: enabled });
     const stack = patch('DIFF', 'Group: Other Items\nItem: Healing Potion\nChange: -1', 'Inventory');
     const spend = patch('DIFF', 'Item: Focus\nChange: -1', 'Abilities', true);
+
+    test('routes by unique HP header without prompting for scope', () => {
+        expect(buildTrackerPatchInstruction(enabled)).not.toContain('Scope');
+        const slot = patch('DIFF', 'Item: Level 1 Slot\nChange: -1', 'Spells');
+        const plain = slot.replace('Scope: PLAYER\n', '');
+        expect(run(plain).memo).toBe(original.replace('10/10', '9/10'));
+        expect(run(spend.replace('Scope: PARTY\n', '')).memo).toBe(run(spend).memo);
+        expect(run(stack.replace('Scope: PLAYER\n', '')).memo).toBe(run(stack).memo);
+        expect(extractTrackerPatches(plain + '\n' + slot, true).error).toContain('Combine changes');
+        expect(extractTrackerPatches(slot.replace('Entity: ' + player + '\n', ''), true).error).toContain('expected Entity:');
+        const ambiguous = original.replace('Lyra', player);
+        expect(run(plain, ambiguous).skipped[0].reason).toBe('ambiguous-owner');
+        expect(run(plain.replace(player, 'Unknown')).skipped[0].reason).toBe('missing-owner');
+    });
+
     test('targets the right member and stack without touching other digits or endings', () => {
         expect(run(spend + '\n' + stack).memo).toBe(original.replace('2/3', '1/3').replace('x10', 'x9'));
     });

@@ -188,6 +188,23 @@ describe('grouped Status and Combat Total AC patches', () => {
         });
     }
 
+    test('accepts ADD: only as the Entry field of an ADD patch', () => {
+        const response = [
+            '[PATCH]', 'Action: ADD', 'Group ID: 1', 'Scope: PLAYER', 'Entity: Ignis',
+            'Category: Status', 'ADD: (+) Shield (+5 AC, 1 turn)', '[/PATCH]',
+            '[PATCH]', 'Action: DIFF', 'Group ID: 1', 'Scope: PLAYER', 'Entity: Ignis',
+            'Category: Combat', 'Item: Total AC', 'Change: +5', '[/PATCH]',
+        ].join('\n');
+        expect(extractTrackerPatches(response, true)).toEqual(extractTrackerPatches(response.replace('ADD:', 'Entry:'), true));
+        const result = apply(response);
+        expect(result.applied).toBe(2);
+        expect(result.memo).toContain('Total AC: 20');
+        expect(result.memo).toContain('(+) Shield (+5 AC, 1 turn)');
+        expect(extractTrackerPatches(response.replace('ADD:', 'Value:'), true).error).toContain('ADD patch expected Entry:');
+        expect(extractTrackerPatches(response.replace('Action: ADD', 'Action: REMOVE'), true).error).toContain('REMOVE patch expected Old:');
+        expect(extractTrackerPatches(response.replace('Change:', 'ADD:'), true).requests).toEqual([]);
+    });
+
     test('removes expiring status and adjusts Total AC atomically with Group ID', () => {
         const response = [
             '[PATCH]',

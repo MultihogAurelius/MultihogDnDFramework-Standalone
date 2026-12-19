@@ -7,23 +7,21 @@ const COMBAT_SIDES_PROMPT_RULE = '- COMBAT SIDES: Group combatants under ENEMIES
 const ONE_COMBATANT_PER_ENTRY_PROMPT_RULE = '- ONE ENTRY PER COMBATANT (NEVER BUNDLE): Output a separate, individual stat block for every single enemy and non-party ally — NEVER bundle or group multiple creatures into one block (e.g., never "Goblin Raiders (4)", "Bandits 1–4", or "Info: each"). Give each individual creature its own named/numbered block with its own HP and status; identical numbered grunts may share a grouped entry on the Initiative/Turn Order: line (e.g. "Goblin Raiders (22)") while every stat block stays discrete.';
 
 export function buildTrackerPatchInstruction(modules) {
-    const scopes = [modules.character && 'PLAYER', modules.party && 'PARTY'].filter(Boolean);
+    if (!modules.character && !modules.party) return '';
     const categories = [modules.spells && 'Spells', modules.abilities && 'Abilities',
         modules.character && modules.inventory && 'Inventory',
         (modules.character || modules.party) && 'Combat',
         (modules.character || modules.party) && 'Status'].filter(Boolean);
-    if (!scopes.length || !categories.length) return '';
     return `### PATCHES FOR THIS TURN
 For confirmed changes in the current narration only, use standalone blocks instead of reprinting unchanged sections. This overrides block persistence. Use the following field order, one field per line:
 [PATCH]
 Action: DIFF
-Scope: ${scopes[0]}
 Entity: Exact name from HP header without class suffix
 Category: ${categories[0]}
 ${categories[0] === 'Inventory' ? 'Group: Other Items\n' : ''}Item: ${categories[0] === 'Spells' ? 'Level 1 Slot' : categories[0] === 'Combat' ? 'Total AC' : 'Exact name'}
 Change: -1
 [/PATCH]
-Scopes: ${scopes.join(', ')}. Categories: ${categories.join(', ')}. Use only enabled categories and existing sections.
+Categories: ${categories.join(', ')}. Use only enabled categories and existing sections. Entity must uniquely identify a character in ${[modules.character && '[CHARACTER]', modules.party && '[PARTY]'].filter(Boolean).join(' or ')}.
 DIFF uses Item and signed integer Change. Spells: negative spends only at actual slot level, including upcasts. No cantrips. Abilities: exact name, final current/max per cadence. Inventory: PLAYER only, always insert Group: Gear or Group: Other Items after Category. Give the name without bullet, rarity, xN or stats. Change explicit xN stacks only. Combat: Item: Total AC with explicit signed integer Change.
 For one ability, unequipped item, or status effect, replace Item and Change with these fields in order:
 ADD: Entry (new row or status effect). REMOVE: Old (exact existing row/effect, including last stack unit). REPLACE: Old then New (same name). Use field labels like "Old: ...". Include inventory bullet, emoji, rarity and worth. Omit PARTY's Abilities: prefix.

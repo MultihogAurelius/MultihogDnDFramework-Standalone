@@ -94,23 +94,29 @@ export function extractTrackerPatches(response, enabled) {
         if (!tail) return invalid('Unknown PATCH action.');
         const fields = legacy ? [] : ['Action'];
         if (!legacy && lines[2]?.trimStart().startsWith('Group ID:')) fields.push('Group ID');
-        fields.push('Scope', 'Entity', 'Category');
+        if (legacy || lines[fields.length + 1]?.trimStart().startsWith('Scope:')) fields.push('Scope');
+        fields.push('Entity', 'Category');
         if (lines[fields.length]?.trim() === 'Category: Inventory') fields.push('Group');
         fields.push(...tail);
-        if (lines.length !== fields.length + 2 || lines[0].trim() || lines.at(-1).trim()) return invalid('Use one line per PATCH field.');
+        if (lines.length > fields.length + 2 || lines[0].trim() || lines.at(-1).trim()) return invalid('Use one line per PATCH field.');
         const data = {};
         for (const [index, field] of fields.entries()) {
-            const line = lines[index + 1].trimStart();
-            const value = line.startsWith(field + ':') ? line.slice(field.length + 1).trim() : '';
+            const line = lines[index + 1]?.trimStart() ?? '';
+            const label = action === 'ADD' && field === 'Entry' && line.startsWith('ADD:') ? 'ADD' : field;
+            if (!line.startsWith(label + ':')) {
+                const previous = index ? ` after ${fields[index - 1]}:` : '';
+                return invalid(`${action} patch expected ${field}:${previous}`);
+            }
+            const value = line.slice(label.length + 1).trim();
             const limit = ['Entry', 'Old', 'New'].includes(field) ? 512 : MAX_FIELD_LENGTH;
-            if (!value || value.length > limit || /[\r\n\u2028\u2029\0]/.test(value)) return invalid('Invalid PATCH fields or order.');
+            if (!value || value.length > limit || /[\r\n\u2028\u2029\0]/.test(value)) return invalid(`${action} patch requires a nonempty single-line ${field} value up to ${limit} characters.`);
             data[field] = value;
         }
         const { Scope: scope, Entity: entity, Category: category, Group: group, Change: amount } = data;
         const groupId = data['Group ID'] || null;
         if (groupId && !GROUP_ID_RE.test(groupId)) return invalid('Invalid PATCH Group ID.');
-        if (!['PLAYER', 'PARTY'].includes(scope) || !['Spells', 'Abilities', 'Inventory', 'Status', 'Combat'].includes(category)
-            || (legacy && category !== 'Spells') || (category === 'Inventory' && (scope !== 'PLAYER'
+        if ((scope && !['PLAYER', 'PARTY'].includes(scope)) || !['Spells', 'Abilities', 'Inventory', 'Status', 'Combat'].includes(category)
+            || (legacy && category !== 'Spells') || (category === 'Inventory' && (scope === 'PARTY'
                 || !['Gear', 'Other Items'].includes(group)))) return invalid('Unsupported PATCH scope or category.');
         const request = { action, groupId, scope, entity, category, group, item: data.Item };
         if (action === 'DIFF') {
@@ -136,7 +142,7 @@ export function extractTrackerPatches(response, enabled) {
             }
             request.item = oldName || newName;
         }
-        const key = JSON.stringify([scope, entity, category, group, request.item]);
+        const key = JSON.stringify([entity, category, group, request.item]);
         if (selectors.has(key)) return invalid('Combine changes for the same PATCH target into one command.');
         selectors.add(key);
         requests.push(request);
@@ -336,7 +342,29 @@ function resolveCombatTotalAc(lines, owner) {
         start: found.start, end: found.start + found.digits.length, expected: found.digits };
 }
 
+function locateOwner(memo, entity) {
+    const sections = trackerSections(memo);
+    let scope;
+    for (const tag of ['CHARACTER', 'PARTY']) {
+        for (const section of sectionsFor(sections, tag)) {
+            for (const line of linesIn(memo, sections, section)) {
+                if (sheetHeader(line.text)?.entity !== entity) continue;
+                if (scope) return { reason: 'ambiguous-owner' };
+                scope = tag === 'CHARACTER' ? 'PLAYER' : 'PARTY';
+            }
+        }
+    }
+    return scope ? { scope } : { reason: 'missing-owner' };
+}
+
 function resolveTarget(memo, modules, request) {
+    if (!request.scope) {
+        const owner = locateOwner(memo, request.entity);
+        if (owner.reason) return owner;
+        if (owner.scope === 'PARTY' && request.category === 'Inventory') return { reason: 'party-inventory' };
+        const target = resolveTarget(memo, modules, { ...request, scope: owner.scope });
+        return { ...target, resolvedScope: owner.scope };
+    }
     const { scope, entity, level, category } = request;
     const player = scope === 'PLAYER';
     const sheetTag = player ? 'CHARACTER' : 'PARTY';
@@ -384,7 +412,7 @@ function resolveTarget(memo, modules, request) {
 }
 
 function sameTarget(a, b) {
-    return !b.reason && a.owner === b.owner && a.counter === b.counter;
+    return !b.reason && a.resolvedScope === b.resolvedScope && a.owner === b.owner && a.counter === b.counter;
 }
 
 /** Resolve all requests against one revision. Offsets are UTF-16 string indices. */
@@ -420,7 +448,9 @@ export function spliceTrackerPatches(memo, edits) {
     return memo;
 }
 
-function relatedSections({ scope, category }) {
+function relatedSections({ scope, category, entity }, original) {
+    scope ??= locateOwner(original, entity).scope;
+    if (!scope) return ['CHARACTER', 'PARTY', 'BENCHED PARTY', category.toUpperCase()];
     if (scope === 'PARTY') return ['PARTY', 'BENCHED PARTY'];
     if (category === 'Status' || category === 'Combat') return ['CHARACTER'];
     return ['CHARACTER', category.toUpperCase()];
@@ -481,7 +511,7 @@ export function mergeTrackerPatchResponse({ original, displayed, output, modules
             if (!edit.reason || rejected.has(edit.request)) continue;
             rejected.set(edit.request, edit.reason);
             if (['insufficient-slots', 'out-of-range'].includes(edit.reason)) continue;
-            const related = relatedSections(edit.request).filter(tag => returned.has(tag));
+            const related = relatedSections(edit.request, original).filter(tag => returned.has(tag));
             const conflicting = related.filter(tag => planTrackerPatches(original, modules, [edit.request], {
                 displayed, candidate: overlayTrackerSections(original, beforeMerge, [tag], { removeMissing: true }),
             })[0].reason);
@@ -512,14 +542,14 @@ export function mergeTrackerPatchResponse({ original, displayed, output, modules
     const failedGroups = new Set();
     for (const edit of edits) {
         const reason = rejected.get(edit.request) || edit.reason
-            || (relatedSections(edit.request).some(tag => blocked.has(tag)) && 'section-conflict');
+            || (relatedSections(edit.request, original).some(tag => blocked.has(tag)) && 'section-conflict');
         if (reason && edit.request.groupId) failedGroups.add(edit.request.groupId);
     }
     const skipped = [];
     const applicable = [];
     for (const edit of edits) {
         const directReason = rejected.get(edit.request) || edit.reason
-            || (relatedSections(edit.request).some(tag => blocked.has(tag)) && 'section-conflict');
+            || (relatedSections(edit.request, original).some(tag => blocked.has(tag)) && 'section-conflict');
         const reason = directReason || (edit.request.groupId && failedGroups.has(edit.request.groupId) && 'group-failed');
         if (reason) skipped.push({ request: edit.request, reason });
         else applicable.push(edit);
@@ -540,6 +570,7 @@ export function trackerPatchNotice({ request, reason }) {
         'entry-conflict': 'The entry already exists or its text has changed.',
         'missing-group': 'The inventory group is missing or ambiguous.',
         'module-disabled': 'The required module is disabled.',
+        'party-inventory': 'Inventory patches apply only to the player.',
         'duplicate-section': 'More than one matching memo section exists.',
         'missing-section': 'A required memo section is missing.',
         'ambiguous-owner': 'More than one sheet header matches.',

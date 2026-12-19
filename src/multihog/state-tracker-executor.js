@@ -309,7 +309,7 @@ export async function executeStateTrackerJob({
         if (diffs.error) throw new MultihogStateError(diffs.error, 'TRACKER_INVALID_OUTPUT', 502);
         // A repair is relative to the candidate. Replaying a successful DIFF would spend it twice.
         if (previous && diffs.requests.some(request => request.action === 'DIFF' && previous.diffs.some(prior =>
-            prior.scope === request.scope && prior.entity === request.entity && prior.category === request.category
+            prior.entity === request.entity && prior.category === request.category
             && prior.group === request.group && prior.item === request.item && prior.change === request.change))) {
             throw new MultihogStateError('Repair repeated an applied PATCH.', 'TRACKER_INVALID_OUTPUT', 502);
         }
