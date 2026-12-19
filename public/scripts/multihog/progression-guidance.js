@@ -6,6 +6,30 @@ const spellSlotRows = Array.from({ length: 20 }, (_, i) => {
     return `| ${level} | ${counts.join(' | ')} |`;
 }).join('\n');
 
+// Long Rest and the preparation advisor can use this document without sending all of Core.
+export const spellPreparationRules = {
+    id: 'spell-preparation', title: 'Spell Preparation',
+    content: `### Spell preparation
+
+Use 2014 D&D 5e defaults unless the character sheet, player or campaign guidance specifies otherwise. After a Long Rest, offer preparation to participants who can change their prepared selection. Use class and features to decide. A casting track, spell slots or the Spellcaster archetype alone do not establish eligibility.
+
+| Class | First eligible class level | Maximum chosen leveled spells |
+| --- | --- | --- |
+| Cleric | 1 | class level + WIS modifier |
+| Druid | 1 | class level + WIS modifier |
+| Wizard | 1 | class level + INT modifier |
+| Paladin | 2 | half class level (round down) + CHA modifier |
+| Artificer (if used) | 1 | half class level (round down) + INT modifier |
+
+Use a minimum of one once eligible. Count each class separately using its own level, modifier and accessible spell tiers. Combined slots can upcast spells without unlocking higher-tier choices. Slot counts and spells learned at level-up do not determine preparation capacity.
+
+Keep cantrips and always-prepared spells outside the chosen count. Preserve feature grants such as domain, oath, Circle of the Land and artificer specialist spells. For example, a level 5 cleric with WIS +3 may choose eight spells in addition to domain spells.
+
+Bards, rangers, sorcerers, warlocks, Eldritch Knights and Arcane Tricksters normally keep their known spells. Preserve those selections when preparing another class. Respect personal spellbooks and custom restrictions when supplied. Ask about unclear homebrew rules.
+
+When revising a selection, keep slot counters, annotations and unaffected spells intact. Use names for familiar spells. Include concise mechanics in parentheses for custom spells or changes to standard spells so they remain usable without reference documents.`,
+};
+
 export const coreRules = {
     id: 'core', title: 'Multihog Core',
     content: `# Multihog Core
@@ -101,7 +125,7 @@ A level 6 Skirmisher with CON +2, DEX +4, WIS +3 and no other bonuses has Fort +
 
 ## Spellcasting
 
-Use the character's casting track independently of their combat archetype. The slot table uses the 2014 D&D 5e Wizard, Paladin, and Eldritch Knight progressions. Multihog's spells-known and cantrip grants are listed separately. There is no daily preparation and no bonus slot for a high casting score.
+Use the character's casting track independently of their combat archetype. The slot table uses the 2014 D&D 5e Wizard, Paladin, and Eldritch Knight progressions. A high casting score grants no bonus slots.
 
 | Track | First casting level | Spells and cantrips at that level | New spells at later levels |
 | --- | --- | --- | --- |
@@ -109,12 +133,15 @@ Use the character's casting track independently of their combat archetype. The s
 | Half | 2 | 2 spells, 2 cantrips | +1 each level |
 | Third | 3 | 2 spells, 2 cantrips | +1 at odd levels starting at 5 |
 
-- Every track gains one extra cantrip at level 4 and another at level 10. Keep all previously learned spells, including those learned in play. New spells must be of a tier the actor can cast.
+- Every track gains one extra cantrip at level 4 and another at level 10. For known-spell casters, apply the learning grants above and retain previously learned spells, including those learned in play.
+- For prepared casters, write the active selection on the sheet. At creation choose an initial loadout using the limits below. At level-up retain current choices and fill newly available capacity. Learning a spell does not automatically prepare it.
 - Each slot row gives the new maximums in order from spell tier 1 upward. Omitted tiers have zero slots. For example, full casting at level 5 has 4 tier-1 slots, 3 tier-2 slots, and 2 tier-3 slots. A higher slot maximum does not replace known spells or imply a rest. Carry over expended slots unless a rule or event restores them.
 
 | Character level | Full slots | Half slots | Third slots |
 | --- | --- | --- | --- |
 ${spellSlotRows}
+
+${spellPreparationRules.content}
 
 ---`,
 };
