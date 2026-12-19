@@ -1,6 +1,18 @@
 import { actorName, findMemoActorId, memoActors } from './memo-actor-identity.js';
 
-export const restContinuation = 'The Long Rest and spell preparation are complete. Resume immediately after the preparation break using the updated character sheets. Do not repeat the rest, recover resources again, change Last Rest, or offer preparation again. Advance the scene to the next decision and use the usual choices and footer settings.';
+export const restContinuation = 'The Long Rest and spell preparation are complete. The sheet includes preparation choices but still shows pre-rest time and resources. Resume at the wake-up time in the preceding narration. Do not repeat the rest or offer preparation again. Present the next decision and choices with one normal status footer reflecting recovery and elapsed time exactly once. Do not resolve player actions.';
+
+export const longRestTool = {
+    type: 'function',
+    function: {
+        name: 'long_rest',
+        description: 'Finish a successful Long Rest and pause for preparation. Call alone, without other output. Never use for an interrupted or short rest.',
+        parameters: {
+            type: 'object', additionalProperties: false, required: ['narration'],
+            properties: { narration: { type: 'string', description: 'Brief player-facing prose including who rested, elapsed time and wake-up time. No choices, status footer or markup.' } },
+        },
+    },
+};
 
 export function preparationRoster(tracker) {
     return memoActors(tracker).filter(a => ['CHARACTER', 'PARTY'].includes(a.tag)).map(a => ({

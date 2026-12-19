@@ -367,13 +367,14 @@ export class GenerationCoordinator {
             let previewType;
             for await (const event of upstream.dispatch({ ...request, signal: requestSignal, onAccounting: recordAccounting })) {
                 signal.throwIfAborted();
-                if (streamToStateTracker && (event.type === 'delta' || event.type === 'reasoning') && event.text) {
+                const advice = run.callerId === 'spell-preparation' && event.type === 'delta';
+                if (event.text && (advice || (streamToStateTracker && ['delta', 'reasoning'].includes(event.type)))) {
                     const headingLabel = event.type === 'reasoning' ? 'Reasoning' : 'Response';
-                    const heading = previewType === event.type ? '' : `\n[${headingLabel}]\n`;
-                    repository.publishLevelUpStream({
+                    const heading = advice || previewType === event.type ? '' : `\n[${headingLabel}]\n`;
+                    repository.publishUtilityPreview({
                         runId: run.id,
                         leaseToken: run.leaseToken,
-                        source: 'state_tracker',
+                        source: advice ? 'spell-preparation' : 'state_tracker',
                         attemptId,
                         text: redactSecrets(heading + event.text, request.secrets),
                     });

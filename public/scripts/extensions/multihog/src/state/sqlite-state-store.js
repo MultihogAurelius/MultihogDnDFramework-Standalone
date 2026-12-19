@@ -264,7 +264,7 @@ function enqueueGlobalFieldOperations(snapshot, expectedRevision, mutationId) {
     return globalQueue;
 }
 
-function enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRevision, mutationId) {
+function enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRevision, mutationId, restRunId) {
     const queueKey = `${chatId}\u0000${component}`;
     const prior = campaignQueues.get(queueKey) || Promise.resolve();
     const queued = prior.catch(() => {}).then(async () => {
@@ -284,7 +284,7 @@ function enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRev
         }
         if (!operations.length) return;
         const result = await postOperations('/api/multihog/campaign/commit', operations,
-            Number(campaignRevisions.get(component) || 0), { chatId, component }, mutationId);
+            Number(campaignRevisions.get(component) || 0), { chatId, component, restRunId }, mutationId);
         if (activeCampaignId === chatId) {
             campaignRevisions.set(component, Number(result.revision));
             campaignValues[component] = clone(result.value || stored);
@@ -460,7 +460,7 @@ export async function commitGlobalValues(values, { expectedRevision, mutationId 
 }
 
 /** Detached, revision-bound values; never capture a mutable whole settings facade. */
-export async function commitCampaignValues(values, { chatId = activeCampaignId, component = MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, expectedRevision, mutationId } = {}) {
+export async function commitCampaignValues(values, { chatId = activeCampaignId, component = MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, expectedRevision, mutationId, restRunId } = {}) {
     if (!values || typeof values !== 'object' || Array.isArray(values) || !Object.keys(values).length) throw new TypeError('Campaign values are required.');
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError('An inspected campaign component revision is required.');
     if (mutationId !== undefined && (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 128)) throw new TypeError('A valid campaign mutation ID is required.');
@@ -475,7 +475,7 @@ export async function commitCampaignValues(values, { chatId = activeCampaignId, 
         return [key, value === undefined || JSON.stringify(value) === JSON.stringify(baseline)
             ? { present: false } : { present: true, value: clone(value) }];
     }));
-    await enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRevision, mutationId);
+    await enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRevision, mutationId, restRunId);
     return readStateComponent(component, { chatId, fields });
 }
 

@@ -34,7 +34,7 @@ import { applyVariantDerivedState, readVariantEffect, variantEffectNeedsRebuild 
 import { queueDerivedRebuild, rebuildProfile, rewindDerivedTimeline } from '../multihog/derived-rebuild.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { isGenerationAgentKind } from '../multihog/generation-profile-selection.js';
-import { queuePostTurnPipeline } from '../multihog/post-turn-pipeline.js';
+import { deferRestJobs, queuePostTurnPipeline, resumeRestJobs } from '../multihog/post-turn-pipeline.js';
 import { promoteNarratorToolEffects, releaseAbortedNarratorToolEffects } from '../multihog/narrator-tool-store.js';
 import { composeManualTrackerPlan, validateManualTrackerOptions } from '../multihog/manual-tracker-plan.js';
 import { captureBranchBaseline, cloneBranchState } from '../multihog/branch-state.js';
@@ -2077,6 +2077,8 @@ export class ChatStateRepository {
                 });
                 const snapshot = parse(run.prompt_snapshot_json, {});
                 commitBenchReturns(this.database, chat.id, variantId, snapshot.benchReturns, { finalize: true, now });
+                const longRest = Boolean(snapshot.longRestTool && this.database.prepare(`SELECT 1 FROM multihog_narrator_tools
+                    WHERE run_id = ? AND json_extract(call_json, '$.name') = 'long_rest'`).get(runId));
                 const newText = String(cleanAssistantPayload.mes || '').slice(draft.mode === 'continue'
                     ? String(snapshot.continuationPrefix ?? snapshot.chat?.messages?.find(message => message.id === snapshot.targetMessageId)?.payload?.mes ?? '').length : 0);
                 const benchRequests = committedBenchRequests(this.database, runId, snapshot, newText);
@@ -2093,25 +2095,33 @@ export class ChatStateRepository {
                     .run(nextRevision, now, chat.id);
                 this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                     lease_token = NULL, lease_expires_at = NULL, error_json = NULL, updated_at = ?, completed_at = ?
-                    WHERE id = ?`).run(json({ messageId: run.assistant_message_id, variantId, ...(parse(draft.payload_json, {}).combatProgress?.count ? { combatTracked: true } : {}) }), now, now, job.id);
-                const jobIds = queuePostTurnPipeline(this.database, { runId, chatId: chat.id,
-                    inputRevisions: run.input_revisions_json, predecessorJobId: job.id, now });
-                this.database.prepare(`UPDATE multihog_generation_runs SET status = 'streaming',
+                    WHERE id = ?`).run(json({ messageId: run.assistant_message_id, variantId,
+                    ...(longRest ? { longRest, trackerRevision: trackerRevision ?? snapshot.components.tracker.revision } : {}),
+                    ...(parse(draft.payload_json, {}).combatProgress?.count ? { combatTracked: true } : {}) }), now, now, job.id);
+                const pipeline = { runId, chatId: chat.id,
+                    inputRevisions: run.input_revisions_json, predecessorJobId: job.id, now };
+                const jobIds = resumeRestJobs(this.database, snapshot, pipeline) ?? queuePostTurnPipeline(this.database, pipeline);
+                if (longRest) deferRestJobs(this.database, runId, now);
+                const status = longRest ? 'finalized' : 'streaming';
+                this.database.prepare(`UPDATE multihog_generation_runs SET status = ?, finalized_at = ?,
                     selected_variant_id = ?, draft_id = NULL, updated_at = ? WHERE id = ?`)
-                    .run(variantId, now, runId);
+                    .run(status, longRest ? now : null, variantId, now, runId);
                 this.database.prepare(`INSERT INTO multihog_lifecycle_events(
                     event_type, chat_id, message_id, variant_id, generation_id, chat_revision,
                     component_revisions_json, mutation_id, payload_json, committed_at
                 ) VALUES ('generation:finalized', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
                     .run(chat.id, run.assistant_message_id, variantId, runId, nextRevision,
                         run.input_revisions_json, mutationId, json({ jobs: jobIds }), now);
+                if (longRest) recordLifecycleEvent(this.database, { type: 'turn:barrier-satisfied', chatId: chat.id,
+                    messageId: run.assistant_message_id, variantId, generationId: runId, chatRevision: nextRevision,
+                    mutationId, payload: { longRest }, now });
                 if (derived && (derived.loreChanged || Object.keys(derived.componentRevisions).length)) {
                     recordLifecycleEvent(this.database, { type: 'message:variant-selected', chatId: chat.id,
                         messageId: run.assistant_message_id, variantId, generationId: runId,
                         chatRevision: nextRevision, mutationId, now, ...derived, payload: { loreChanged: derived.loreChanged } });
                 }
                 return { chatId: chat.id, revision: nextRevision, runId, messageId: run.assistant_message_id,
-                    variantId, status: 'streaming', jobs: jobIds, ...(derived || {}),
+                    variantId, status, jobs: jobIds, ...(derived || {}),
                     ...(trackerRevision ? { componentRevisions: { ...derived?.componentRevisions, tracker: trackerRevision } } : {}) };
             } });
         this.#projectSafely(response.chatId);

@@ -12,6 +12,8 @@ import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { executeLorebookAgentJob } from '../src/multihog/lorebook-agent-executor.js';
+import { restContinuation } from '../public/scripts/multihog/spell-preparation.js';
 import { composeStateTrackerMessages, executeStateTrackerJob } from '../src/multihog/state-tracker-executor.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
@@ -697,16 +699,85 @@ describe('server-owned State Tracker execution', () => {
             .toMatchObject({ status: 'succeeded', output: { skipped: 'paused', changed: false } });
     });
 
-    test.each(['N/A', '06:00, Day 2'])('signals preparation only for a newly committed Last Rest (%s)', async lastRest => {
-        const time = stamp => '[TIME]\nLast Rest: ' + stamp + '\nCurrent Time: 06:00, Day 2\n[/TIME]';
+    const restMemo = '[TIME]\nLast Rest: N/A\nCurrent Time: 06:00, Day 2\n[/TIME]';
+    async function narrateRest() {
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
             expectedRevision: 1, mutationId: 'seed-rest',
-            operations: [{ type: 'set', path: 'currentMemo', value: time('N/A') }] });
-        const { queued, job } = claimTracker();
-        await executeStateTrackerJob({ repository: multihog, chats, lore, job, directories, readSecret,
-            provider: scriptedProvider([{ type: 'delta', text: time(lastRest) }], {}) });
-        const result = multihog.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id);
-        expect(Boolean(result.output.longRest)).toBe(lastRest !== 'N/A');
+            operations: [{ type: 'set', path: 'currentMemo', value: restMemo }] });
+        const queued = queue();
+        new GenerationCoordinator(multihog).runOnce();
+        const job = multihog.claimNextJob({ kinds: ['narrator'] });
+        const narration = 'The party wakes after eight hours at 14:00.';
+        const capture = {};
+        await executeNarratorJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedProvider([{ type: 'tool_call', name: 'long_rest', id: 'rest', arguments: JSON.stringify({ narration }) }], capture) });
+        expect(capture.last.tools.map(tool => tool.function.name)).toContain('long_rest');
+        const messages = chats.getChat(chat.chatId).messages;
+        expect(messages).toHaveLength(2);
+        expect(messages.at(-1).mes).toBe(narration);
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.find(item => item.kind === 'narrator').output.longRest).toBe(true);
+        expect(run.status).toBe('finalized');
+        return run;
+    }
+
+    test('preparation before tracking belongs to the rest and rewinds across casters', async () => {
+        const rest = await narrateRest();
+        close();
+        open();
+        expect(multihog.getPendingLongRest(chat.chatId)?.id).toBe(rest.id);
+        const tracker = () => multihog.getComponent('campaign', chat.chatId, 'tracker');
+        for (const spell of ['Sleep', 'Shield']) {
+            multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+                expectedRevision: tracker().revision, mutationId: 'prepare-' + spell, restRunId: rest.id,
+                operations: [{ type: 'set', path: 'currentMemo', value: tracker().value.currentMemo + '\n' + spell },
+                    { type: 'set', path: 'lastDelta', value: spell }] });
+        }
+        const turn = chats.getChat(chat.chatId);
+        chats.commitChat({ chatId: chat.chatId, expectedRevision: turn.revision, loadToken: turn.loadToken,
+            mutationId: 'rewind-rest', operations: [{ type: 'snapshot.replace', messages: turn.messages.slice(0, -1) }] });
+        expect(tracker().value.currentMemo).toBe(restMemo);
+        expect(multihog.getPendingLongRest(chat.chatId)).toBeNull();
+        expect(tracker().value.lastDelta).toBeUndefined();
+    });
+
+    test('rest continuation resumes the original jobs with one tracker and no extra lore turn', async () => {
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: multihog.getComponent('global', 'current', 'global-config').revision, mutationId: 'rest-cadence',
+            operations: [{ type: 'set', path: 'routerEnabled', value: true }, { type: 'set', path: 'routerRunEvery', value: 2 }] });
+        const rest = await narrateRest();
+        const original = kind => rest.jobs.find(item => item.kind === kind).id;
+        expect(rest.status).toBe('finalized');
+        expect(multihog.claimNextJob({ kinds: ['map-and-relationships', 'state-tracker', 'combat-rng', 'map-updater', 'lorebook-agent'] })).toBeNull();
+        const identity = chats.getLoadIdentity(chat.chatId);
+        const continuation = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: identity.revision,
+            loadToken: identity.loadToken, mutationId: 'rest-resume', profileId: rest.profile.id,
+            mode: 'reply', targetMessageId: rest.assistantMessageId, instruction: restContinuation });
+        const finish = kind => {
+            const next = multihog.claimNextJob({ kinds: [kind] });
+            multihog.completeJob({ jobId: next.id, leaseToken: next.leaseToken });
+        };
+        finish('pre-prompt-context');
+        new GenerationCoordinator(multihog).runOnce();
+        const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+        const result = chats.finalizeGeneration({ runId: continuation.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'rest-final', payload: { name: 'Narrator', is_user: false, mes: 'Which path do you take?' } });
+        expect(result.jobs['state-tracker']).toBe(original('state-tracker'));
+        expect(multihog.getPendingLongRest(chat.chatId)).toBeNull();
+        const resumed = multihog.getGenerationRun(continuation.runId);
+        expect(resumed.promptSnapshot.longRestTool).toBeUndefined();
+        const history = JSON.stringify(composeStateTrackerMessages(multihog, chats, resumed).messages);
+        expect(history).toContain('The party wakes after eight hours');
+        expect(history).toContain('Which path do you take?');
+        finish('map-and-relationships');
+        finish('keyword-activation');
+        finish('state-tracker');
+        expect(result.jobs['map-updater']).toBe(original('map-updater'));
+        expect(result.jobs['lorebook-agent']).toBe(original('lorebook-agent'));
+        for (const kind of ['combat-rng', 'map-updater', 'world-progression', 'map-evolution']) finish(kind);
+        const agent = multihog.claimNextJob({ kinds: ['lorebook-agent'] });
+        const run = await executeLorebookAgentJob({ repository: multihog, chats, lore, job: agent, directories, readSecret });
+        expect(run.jobs.find(item => item.id === agent.id).output).toMatchObject({ skipped: 'not_due', turns: 1 });
     });
 
     test('resuming permits automatic updates on a new turn', async () => {

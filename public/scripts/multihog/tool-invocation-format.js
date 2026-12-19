@@ -83,6 +83,17 @@ export function formatToolInvocationMessage(invocations) {
     return `<details><summary>${escapeHtml(summary)}</summary><pre><code class="language-json">${escapeHtml(jsonText)}</code></pre></details>`;
 }
 
+/** Render historical internal calls without modifying the saved tool transcript. */
+export function visibleToolMessage(message) {
+    const calls = message?.extra?.tool_invocations;
+    if (!message?.is_system || !Array.isArray(calls)) return message;
+    const visible = calls.filter(item => item?.name !== 'start_combat' && item?.name !== 'long_rest');
+    if (visible.length === calls.length) return message;
+    if (!visible.length) return null;
+    return { ...message, mes: formatToolInvocationMessage(visible),
+        extra: { ...message.extra, display_text: undefined, tool_invocations: visible } };
+}
+
 /**
  * Builds the smallSysMes / toolCall system chat message for a completed tool round.
  * @param {Array<object>} invocations

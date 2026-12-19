@@ -820,7 +820,8 @@ export const multihogReady = (async function init() {
         });
         bindLevelUpDocsControls(document);
         syncPendingLevelUpBanner(document);
-        registerLongRestHandler((chatId, targetMessageId, mode) => startPreparation({
+        registerLongRestHandler((chatId, targetMessageId, mode, restRunId) => startPreparation({
+            restRunId,
             resume: mode === 'manual' ? null : callerSignal => resumeAfterRest({ chatId, targetMessageId, instruction: restContinuation, callerSignal }),
             chatId, headers: getRequestHeaders(), refresh: refreshCommittedCampaign,
             recent: () => chat.filter(m => !m.is_system && !m.extra?.isHidden).slice(-10)

@@ -306,6 +306,7 @@ router.post('/global/commit', (request, response) => {
 router.post('/campaign/commit', (request, response) => {
     try {
         response.json(repositoryFor(request).commitComponent({
+            restRunId: request.body?.restRunId,
             scope: 'campaign',
             scopeId: String(request.body?.chatId || ''),
             component: String(request.body?.component || ''),

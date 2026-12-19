@@ -1,4 +1,5 @@
 import { generateUuid } from './scripts/multihog/uuid.js';
+import { visibleToolMessage } from './scripts/multihog/tool-invocation-format.js';
 import { canSwipeMessage } from './scripts/message-swipe-policy.js';
 import { regenerateCommittedReply } from './scripts/multihog/regenerate-chat.js';
 import { submitNormalGeneration } from './scripts/multihog/normal-generation.js';
@@ -3367,7 +3368,9 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     }
     const momentDate = timestampToMoment(mes.send_date);
     const timestamp = momentDate.isValid() ? momentDate.format('LL LT') : '';
-    const messageHTML = getMessageTextHTML(mes, { messageId });
+    const visibleMessage = visibleToolMessage(mes);
+    const messageHTML = visibleMessage ? getMessageTextHTML(visibleMessage, { messageId }) : '';
+    messageElement.toggleClass('multihog-hidden-tool', !visibleMessage);
     const tokenCount = mes.extra?.token_count;
     const { timerValue, timerTitle } = formatGenerationTimer(mes.gen_started, mes.gen_finished, mes.extra?.token_count, mes.extra?.reasoning_duration, mes.extra?.time_to_first_token);
 

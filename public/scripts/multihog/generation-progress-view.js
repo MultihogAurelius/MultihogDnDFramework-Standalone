@@ -72,10 +72,12 @@ export function syncServerGenerationProgress(run) {
     syncCombatInitBannerFromRun(run);
     if (!run?.id) return;
     if (restHandler && run.status === 'finalized' && !handledRests.has(run.id)
-        && run.jobs?.some(job => job.kind === 'state-tracker' && job.status === 'succeeded' && job.output?.longRest)) {
+        && run.jobs?.some(job => ['narrator', 'state-tracker'].includes(job.kind) && job.status === 'succeeded' && job.output?.longRest)) {
         handledRests.add(run.id);
         if (handledRests.size > 128) handledRests.delete(handledRests.values().next().value);
-        restHandler(run.chatId, run.assistantMessageId, run.mode);
+        // Standalone manual tracking may have no message to rewind.
+        const restRunId = run.mode === 'manual' && !run.selectedVariantId ? undefined : run.id;
+        restHandler(run.chatId, run.assistantMessageId, run.mode, restRunId);
     }
     const trackerJob = (run.jobs || []).find(job =>
         job?.kind === 'state-tracker' && job?.status === 'succeeded' && job?.output?.levelUpTrigger);
@@ -101,6 +103,7 @@ export function syncServerGenerationProgress(run) {
     levelUpTriggerHandler?.({ chatId: run.chatId, runId: run.id, trigger: trackerJob.output.levelUpTrigger });
 }
 export function resetServerGenerationProgress() {
+    handledRests.clear();
     const activeChatId = getActiveDatabaseCampaignId();
     const wasLevelUpActive = Boolean(activeChatId && isLevelUpAgentActive(activeChatId));
     applyProgress.reset();

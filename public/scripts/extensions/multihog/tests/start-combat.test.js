@@ -24,7 +24,7 @@ import {
     START_COMBAT_TOOL_NAME,
     validateInitializedCombatBlock,
 } from '../../../multihog/combat-tool-contract.js';
-import { resolveToolDisplayName } from '../../../multihog/tool-invocation-format.js';
+import { buildToolInvocationMessage, resolveToolDisplayName, visibleToolMessage } from '../../../multihog/tool-invocation-format.js';
 import { describeGenerationActivity, latestRunningActivity } from '../../../multihog/generation-activity.js';
 import { clearCombatInitBanner, syncCombatInitBannerFromRun } from '../../../multihog/combat-init-banner.js';
 import { RT_PROMPTS } from '../constants.js';
@@ -72,6 +72,15 @@ Status: Healthy
 [/COMBAT]`;
 
 describe('start_combat contract and validation', () => {
+    it('hides stored combat drawers while keeping other calls visible and the transcript intact', () => {
+        const combat = { name: START_COMBAT_TOOL_NAME, result: 'internal initiative' };
+        expect(visibleToolMessage(buildToolInvocationMessage([combat]))).toBeNull();
+        const mixed = buildToolInvocationMessage([combat, { name: 'roll_dice', result: '12' }]);
+        const visible = visibleToolMessage(mixed);
+        expect(visible.mes).toContain('roll_dice');
+        expect(visible.mes).not.toContain('internal initiative');
+        expect(mixed.extra.tool_invocations).toHaveLength(2);
+    });
     it('honors disabled and percentile-only combat queues', () => {
         const rolls = value => batchRolls({ components: { 'global-config': { value } } }, 'slice', () => 0.5);
         expect(rolls({ rngEnabled: false })).toBe('');
@@ -376,6 +385,8 @@ describe('start_combat end-to-end Narrator execution', () => {
         const narratorRequests = requests.filter(r => r.purpose === 'narrator');
         const initRequests = requests.filter(r => r.purpose === 'combat-initializer');
         expect(narratorRequests).toHaveLength(2);
+        expect(chats.getChat(chat.chatId).messages.flatMap(message => message.extra?.tool_invocations || [])
+            .some(call => call.name === START_COMBAT_TOOL_NAME)).toBe(false);
         expect(initRequests).toHaveLength(1);
         const initializer = initRequests[0].messages.find(message => message.role === 'system').content;
         expect(initializer).toContain('HP 8–15 | AC 10–12 | Attack +0–2 | Spell DC 12–14 | Saves +0–2');

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     chatId: 'chat-lvl-1',
@@ -81,7 +81,7 @@ vi.mock('../src/state/sqlite-state-store.js', () => ({
             Object.assign(mocks.trackerValue, structuredClone(values));
             mocks.trackerRevision += 1;
         }
-        mocks.commits.push({ scope: 'campaign', component: options?.component || 'tracker', values });
+        mocks.commits.push({ scope: 'campaign', component: options?.component || 'tracker', values, restRunId: options?.restRunId });
         return { scopeId: mocks.chatId, component: options?.component || 'tracker', revision: mocks.trackerRevision, value: structuredClone(mocks.trackerValue) };
     }),
     refreshDatabaseCampaign: vi.fn(async () => {}),
@@ -144,6 +144,7 @@ function createDomHarness() {
         const node = {
             nodeType: 1,
             tagName: tagName.toUpperCase(),
+            focus() {},
             showModal() { node.open = true; },
             get ownerDocument() { return rootRef; },
             id: '',
@@ -699,19 +700,24 @@ describe('two-phase Level-Up Agent resolution', () => {
 });
 
 describe('Reference Docs UI & Pending Level-Up Banner DOM', () => {
+    beforeEach(() => {
+        vi.stubGlobal('showdown', { Converter: class { makeHtml(text) { return text; } } });
+        vi.stubGlobal('DOMPurify', { sanitize: html => html });
+    });
+    afterEach(() => vi.unstubAllGlobals());
     it('shows loading before eligibility, retries once and applies only the reviewed draft', async () => {
         const { root, body } = createDomHarness();
         vi.stubGlobal('document', root);
         const click = label => body.querySelectorAll('button').find(b => b.textContent === label).click();
         const updated = vi.fn();
         const rest = { id: 'prep-rest', chatId: mocks.chatId, status: 'finalized',
-            jobs: [{ kind: 'state-tracker', status: 'succeeded', output: { longRest: true } }] };
+            jobs: [{ kind: 'narrator', status: 'succeeded', output: { longRest: true } }] };
         mocks.trackerValue.currentMemo += '\n[SPELLS]\nLevel 1 (3/3): Shield\n[/SPELLS]';
         mocks.runUtility.mockRejectedValueOnce(new Error('Unavailable'))
             .mockResolvedValueOnce({ output: { content: 'Alden (Fighter)' } })
             .mockResolvedValueOnce({ output: { content: '[SPELLS]\nLevel 1 (3/3): Sleep\n[/SPELLS]' } });
         const resume = vi.fn(async () => expect(mocks.trackerValue.currentMemo).toContain('Homebrew'));
-        registerLongRestHandler(chatId => startPreparation({ chatId, headers: {}, recent: () => '', refresh: vi.fn(), updated, resume }));
+        registerLongRestHandler((chatId, messageId, mode, restRunId) => startPreparation({ chatId, restRunId, headers: {}, recent: () => '', refresh: vi.fn(), updated, resume }));
         try {
             syncServerGenerationProgress(rest);
             expect(body.querySelector('.rt-prep-banner').querySelector('.fa-spinner')).toBeTruthy();
@@ -724,10 +730,15 @@ describe('Reference Docs UI & Pending Level-Up Banner DOM', () => {
             const draft = body.querySelector('.rt-prep-grid').querySelectorAll('textarea')[1];
             await vi.waitFor(() => expect(draft.value).toContain('Sleep'));
             expect(mocks.commits).toHaveLength(0);
+            expect(draft.hidden).toBe(true);
+            expect(body.querySelector('.rt-prep-card').firstChild.innerHTML).toContain('rt-slot-available');
+            click('Edit text');
+            expect(draft.hidden).toBe(false);
             draft.value = draft.value.replace('Sleep', 'Homebrew');
             click('Apply preparation');
             await vi.waitFor(() => expect(updated).toHaveBeenCalledOnce());
             expect(mocks.trackerValue.currentMemo).toContain('Level 1 (3/3): Homebrew');
+            expect(mocks.commits[0].restRunId).toBe(rest.id);
             expect(mocks.runUtility).toHaveBeenCalledTimes(3);
             expect(resume).toHaveBeenCalledOnce();
             expect(body.querySelector('.rt-prep-banner')).toBeNull();

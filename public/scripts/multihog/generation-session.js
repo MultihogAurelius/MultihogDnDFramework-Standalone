@@ -284,7 +284,11 @@ export function createGenerationSession({
     async function discoverSession(session) {
         if (!session) return null;
         try {
-            const run = await discover(session.chatId, { ...transportOptions(), signal: session.signal });
+            const run = await discover(session.chatId, { ...transportOptions(), signal: session.signal,
+                onPendingRest(rest) {
+                    if (owns(session) && rest.chatId === session.chatId) view.onSnapshot?.(rest, { renderMessage: false });
+                },
+            });
             if (!owns(session)) return null;
             // A loaded, committed reply already belongs to the user; do not overwrite later edits.
             session.narratorCommitted = isNarratorCommitted(run) || run?.mode === 'rebuild';

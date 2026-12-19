@@ -28,7 +28,8 @@ import { captureEvolutionLeaves, recordEvolutionHistory, listEvolutionHistory, p
 import { commitGenerationMutation } from './generation-transaction.js';
 import { commitNarratorMessage } from '../chat-state/message-store.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
-import { isSelectedVariantForChat, recordComponentEffect, recordLoreEffect } from './variant-effects.js';
+import { longRestTool } from '../../public/scripts/multihog/spell-preparation.js';
+import { isSelectedVariantForChat, readVariantEffect, recordComponentEffect, recordLoreEffect } from './variant-effects.js';
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from '../lorebooks/scope-state.js';
 import { composePromptContributions, mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { buildDiceToolDefinitions } from '../../public/scripts/multihog/dice-tool-contract.js';
@@ -326,7 +327,7 @@ export class MultihogRepository {
     constructor(userRoot, options = {}) {
         this.userRoot = userRoot;
         this.companionStreams = new Map();
-        this.levelUpStreams = new Map();
+        this.utilityPreviews = new Map();
         this.testHooks = options.testHooks || {};
         this.memoHistoryRetentionBytes = options.memoHistoryRetentionBytes ?? HISTORY_RETENTION_BYTES;
         if (!Number.isSafeInteger(this.memoHistoryRetentionBytes) || this.memoHistoryRetentionBytes < 0
@@ -1844,7 +1845,7 @@ export class MultihogRepository {
         } });
     }
 
-    commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null }) {
+    commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null, restRunId }) {
         this.#assertTarget(scope, scopeId, component);
         if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && Array.isArray(operations)
             && operations.some(operation => ['routerModules', 'routerCustomTags'].includes(pathParts(operation.path)[0]))) {
@@ -1885,6 +1886,7 @@ export class MultihogRepository {
             throw new MultihogStateError('A mutationId, expectedRevision, and operations are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         const request = { scope, scopeId, component, expectedRevision, operations,
+            ...(restRunId !== undefined ? { restRunId } : {}),
             ...(variantId ? { variantId } : {}) };
         const requestChecksum = checksum(request);
         const now = Date.now();
@@ -1915,6 +1917,27 @@ export class MultihogRepository {
                 return response;
             }
             if (scope === CAMPAIGN_SCOPE) assertNoCompanionRun(this.database, scopeId);
+            // Extend the rest's effect across casters without absorbing intervening edits.
+            if (restRunId !== undefined) {
+                const rest = typeof restRunId === 'string' && this.database.prepare(`SELECT r.selected_variant_id AS owner,
+                    json_extract(j.output_json, '$.trackerRevision') AS initialRevision
+                    FROM multihog_generation_runs r JOIN multihog_generation_jobs j ON j.run_id = r.id
+                    WHERE r.id = ? AND r.chat_id = ? AND r.status = 'finalized'
+                    AND j.kind IN ('state-tracker', 'narrator') AND j.status = 'succeeded' AND json_extract(j.output_json, '$.longRest') = 1`)
+                    .get(restRunId, scopeId);
+                const fields = rest?.owner && readVariantEffect(this.database, rest.owner)?.components?.tracker?.fields;
+                if (scope !== CAMPAIGN_SCOPE || component !== MULTIHOG_COMPONENTS.TRACKER || variantId
+                    || !rest?.owner || (!fields?.currentMemo && rest.initialRevision !== expectedRevision)
+                    || operations.some(op => !['currentMemo', 'lastDelta'].includes(op.path))) {
+                    throw new MultihogStateError('Long Rest is no longer available.', 'VARIANT_TARGET_CONFLICT', 409);
+                }
+                const current = this.getComponent(scope, scopeId, component).value;
+                if (['currentMemo', 'lastDelta'].some(key => fields?.[key] && checksum(fields[key].after) !== checksum(
+                    Object.hasOwn(current, key) ? { present: true, value: current[key] } : { present: false }))) {
+                    throw new MultihogStateError('Sheet changed since Long Rest.', 'VARIANT_TARGET_CONFLICT', 409);
+                }
+                variantId = rest.owner;
+            }
             const response = this.#applyComponentWrite({ scope, scopeId, component, expectedRevision,
                 mutationId, operations, variantId }, now);
             const responseJson = serialize(response);
@@ -2294,36 +2317,36 @@ export class MultihogRepository {
         } else {
             this.companionStreams.delete(row.id);
         }
-        if (row.caller_id === 'level-up-agent') {
-            const stream = this.readLevelUpStream(row.id);
+        if (['level-up-agent', 'spell-preparation'].includes(row.caller_id)) {
+            const stream = this.readUtilityPreview(row.id);
             if (stream) run.stream = stream;
         }
         return run;
     }
 
-    publishLevelUpStream({ runId, leaseToken, source = 'state_tracker', attemptId, text }) {
+    publishUtilityPreview({ runId, leaseToken, source = 'state_tracker', attemptId, text }) {
         const chunk = String(text || '');
         if (!chunk) return;
         const row = this.database.prepare('SELECT caller_id, status, lease_token, attempt_count FROM multihog_utility_runs WHERE id = ?')
             .get(String(runId || ''));
-        if (row?.caller_id !== 'level-up-agent' || row.status !== 'running' || row.lease_token !== leaseToken) return;
+        if (!['level-up-agent', 'spell-preparation'].includes(row?.caller_id) || row.status !== 'running' || row.lease_token !== leaseToken) return;
         const key = String(runId);
         const resolvedAttemptId = String(attemptId || `${key}:${Number(row.attempt_count || 1)}`);
-        const previous = this.levelUpStreams.get(key);
+        const previous = this.utilityPreviews.get(key);
         const sameAttempt = previous?.attemptId === resolvedAttemptId;
         const limit = 32_768;
-        this.levelUpStreams.delete(key);
-        this.levelUpStreams.set(key, {
+        this.utilityPreviews.delete(key);
+        this.utilityPreviews.set(key, {
             source,
             attemptId: resolvedAttemptId,
             end: (sameAttempt ? previous.end : 0) + chunk.length,
             text: ((sameAttempt ? previous.text : '') + chunk).slice(-limit),
         });
-        while (this.levelUpStreams.size > 16) this.levelUpStreams.delete(this.levelUpStreams.keys().next().value);
+        while (this.utilityPreviews.size > 16) this.utilityPreviews.delete(this.utilityPreviews.keys().next().value);
     }
 
-    readLevelUpStream(runId) {
-        return this.levelUpStreams.get(String(runId || '')) || null;
+    readUtilityPreview(runId) {
+        return this.utilityPreviews.get(String(runId || '')) || null;
     }
 
     publishCompanionStream({ runId, leaseToken, content, reasoning = false }) {
@@ -2594,6 +2617,17 @@ export class MultihogRepository {
         const row = this.database.prepare(`SELECT id FROM multihog_generation_runs
             WHERE chat_id = ? AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')
             ORDER BY created_at DESC, id DESC LIMIT 1`).get(String(chatId || ''));
+        return row ? this.getGenerationRun(row.id) : null;
+    }
+
+    getPendingLongRest(chatId) {
+        const row = this.database.prepare(`SELECT r.id FROM multihog_generation_runs r
+            JOIN multihog_variant_selection s ON s.variant_id = r.selected_variant_id AND s.message_id = r.assistant_message_id
+            JOIN multihog_generation_jobs j ON j.run_id = r.id AND j.kind = 'state-tracker'
+            WHERE r.chat_id = ? AND r.status = 'finalized' AND j.status = 'cancelled'
+            AND json_extract(j.output_json, '$.deferred') = 'long-rest'
+            AND r.assistant_message_id = (SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal DESC LIMIT 1)`)
+            .get(chatId, chatId);
         return row ? this.getGenerationRun(row.id) : null;
     }
 
@@ -2950,6 +2984,7 @@ export class MultihogRepository {
                 snapshotDraft.diceTools = buildDiceToolDefinitions(resolvedSettings);
                 const startCombatTool = buildStartCombatToolDefinition(resolvedSettings);
                 if (startCombatTool) snapshotDraft.startCombatTool = startCombatTool;
+                if (composed.allowLongRest) snapshotDraft.longRestTool = longRestTool;
                 snapshotDraft.accounting = measurePromptSnapshot(snapshotDraft);
                 const promptSnapshot = { ...snapshotDraft, checksum: checksum(snapshotDraft) };
                 // Inherit only the mode. Grants and waiting state belong to a single turn.

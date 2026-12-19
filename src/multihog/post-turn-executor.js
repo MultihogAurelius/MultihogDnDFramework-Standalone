@@ -1,6 +1,7 @@
 import { keywordHits } from './lore-keywords.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
+import { restContinuation } from '../../public/scripts/multihog/spell-preparation.js';
 import {
     syncDungeonRealityState,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
@@ -33,7 +34,10 @@ function asObject(value) {
 function turnMessages(chats, run) {
     const chat = chats?.getChat?.(run.chatId);
     const messages = chat?.messages || [];
-    const assistant = messages.find(message => message.message_id === run.assistantMessageId);
+    const reply = messages.find(message => message.message_id === run.assistantMessageId);
+    const rest = run.promptSnapshot?.instruction === restContinuation
+        && messages.find(message => message.message_id === run.promptSnapshot.targetMessageId);
+    const assistant = rest && reply ? { ...reply, mes: [rest.mes, reply.mes].join('\n') } : reply;
     const user = messages.find(message => message.message_id === run.userMessageId);
     return { chat, messages, assistant, user };
 }

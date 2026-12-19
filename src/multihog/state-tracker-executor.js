@@ -78,8 +78,11 @@ function turnLines(chats, run) {
     const chat = chats?.getChat?.(run.chatId);
     const messages = chat?.messages || [];
     const user = messages.find(message => message.message_id === run.userMessageId);
+    const restId = run.promptSnapshot?.instruction === restContinuation ? run.promptSnapshot.targetMessageId : null;
     const intermediaries = messages.filter(message =>
-        !message.is_user && !message.is_system && message.extra?.tool_intermediary_for === run.assistantMessageId && text(message.mes));
+        !message.is_user && !message.is_system && text(message.mes)
+        && (message.extra?.tool_intermediary_for === run.assistantMessageId
+            || (restId && (message.message_id === restId || message.extra?.tool_intermediary_for === restId))));
     const assistant = messages.find(message => message.message_id === run.assistantMessageId);
     return [user, ...intermediaries, assistant].filter(Boolean).map(message => {
         const name = message.is_user ? 'Player' : (message.name || 'Narrator');
@@ -153,6 +156,9 @@ export function composeStateTrackerMessages(repository, chats, run, sliceText) {
         'The framework alone accounts for XP and levels. Preserve existing character and party progression lines verbatim.',
         `## TRACKER STATE 0 (Current)\n${currentMemo || '(empty)'}`,
         `## NARRATIVE HISTORY (This turn)\n${history}`,
+        run.promptSnapshot?.instruction === restContinuation
+            ? 'Process the completed Long Rest once, including elapsed time, Last Rest and resource recovery. The current sheet already includes all preparation choices. Preserve prepared spells for every caster while restoring available slots.'
+            : '',
         statusDurationPlan?.targetClock ? `## VERIFIED TARGET TIME\n${statusDurationPlan.targetClock.raw}` : '',
         expiringBlock,
         'On recruitment preserve custom mechanics and wording. For generated companions suggest a name, level and cumulative XP within the starting range.',
@@ -514,8 +520,7 @@ export async function executeStateTrackerJob({
             memoLength: merged.length,
             levelUp: false,
             levelUpTrigger: null,
-            ...(['append', 'reply', 'manual'].includes(run.mode) && run.promptSnapshot?.manualPlan?.options?.mode !== 'character-setup'
-                && run.promptSnapshot?.instruction !== restContinuation
+            ...(run.mode === 'manual' && run.promptSnapshot?.manualPlan?.options?.mode !== 'character-setup'
                 && /\bLast Rest:\s*\S/i.test(priorMemo) && trackerRestChanged(priorMemo, merged) ? { longRest: true } : {}),
             ...(composed.durationEligible ? {
                 statusDurationApplied: duration.applied,

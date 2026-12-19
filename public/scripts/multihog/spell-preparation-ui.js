@@ -6,6 +6,43 @@ import { runUtilityGeneration } from './utility-generation-client.js';
 import { generateUuid } from './uuid.js';
 import { applyDraft, eligibleCasters, preparationRoster, proposal, spellTarget } from './spell-preparation.js';
 
+import { renderSpellGroups } from '../extensions/multihog/renderer.js';
+
+function spellCard(text) {
+    const card = node('div', '', 'rt-prep-card');
+    const body = text.trim().replace(/^\[SPELLS\]|\[\/SPELLS\]$/gi, '');
+    for (const line of body.split(/\r?\n/)) {
+        const value = line.trim().replace(/^Spells?:\s*/i, '');
+        if (!value) continue;
+        const row = node('div');
+        // Keep custom lines intact and avoid allocating unbounded model-supplied pip counts.
+        if (/^(Cantrips?|Level\s*\d+)\b/i.test(value) && !/\/\d{3,}/.test(value)) {
+            row.innerHTML = globalThis.DOMPurify.sanitize(renderSpellGroups(value), { ADD_ATTR: ['target'] });
+        } else {
+            row.textContent = line;
+        }
+        card.append(row);
+    }
+    return card;
+}
+
+function message(log, player, text) {
+    const bubble = node('article', '', player ? 'rt-prep-user' : 'rt-prep-advisor');
+    const body = node('div', text);
+    bubble.append(node('strong', player ? 'You' : '✦ Spell advisor'), body);
+    log.append(bubble);
+    while (log.childElementCount > 40) log.firstChild.remove();
+    log.scrollTop = log.scrollHeight;
+    return body;
+}
+
+function renderAdvice(body, markdown, converter) {
+    body.innerHTML = globalThis.DOMPurify.sanitize(converter.makeHtml(markdown), {
+        ALLOWED_TAGS: ['p', 'br', 'em', 'strong', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr', 'del'],
+        ALLOWED_ATTR: [],
+    });
+}
+
 let active;
 
 function node(tag, text = '', className = '') {
@@ -22,7 +59,7 @@ function button(text, action) {
     return item;
 }
 
-export function startPreparation({ chatId, headers, recent, refresh, updated, resume }) {
+export function startPreparation({ chatId, restRunId, headers, recent, refresh, updated, resume }) {
     if (getChatIdentity().chatId !== chatId || getChatIdentity().state !== 'loaded') return;
     active?.abort();
     const controller = new AbortController();
@@ -52,7 +89,7 @@ export function startPreparation({ chatId, headers, recent, refresh, updated, re
         return readStateComponent('tracker', { chatId, fields: ['currentMemo', 'memoActorBindings'] });
     }
 
-    async function ask(tracker, intent, requestSignal) {
+    async function ask(tracker, intent, requestSignal, onRun) {
         const profile = await resolveLevelUpProfile({ headers });
         requestSignal.throwIfAborted();
         if (inspect().revision !== tracker.revision) throw new Error('Sheet changed. Retry with the latest sheet.');
@@ -63,7 +100,7 @@ export function startPreparation({ chatId, headers, recent, refresh, updated, re
             expectedCampaignRevision: readStateComponent('campaign-config', { chatId, fields: [] }).revision,
             expectedTrackerRevision: tracker.revision, profileId: profile.id, expectedProfileRevision: profile.revision,
             intent: { actor: '', history: '', draft: '', request: '', recent: recent(), ...intent },
-            headers, signal: requestSignal,
+            headers, signal: requestSignal, onRun,
         });
         requestSignal.throwIfAborted();
         if (inspect().revision !== tracker.revision) throw new Error('Sheet changed. Retry with the latest sheet.');
@@ -139,7 +176,8 @@ export function startPreparation({ chatId, headers, recent, refresh, updated, re
             const requestSignal = AbortSignal.any([signal, session.signal]);
             const log = node('div', '', 'rt-prep-log');
             log.setAttribute('role', 'log');
-            log.append(node('p', 'Ask about a spell, plan with your party, or choose Recommend for a complete loadout. Only Apply preparation changes your sheet.'));
+            const converter = new globalThis.showdown.Converter({ headerLevelStart: 4, noHeaderId: true, tables: true, simpleLineBreaks: true });
+            message(log, false, 'What are we facing tomorrow? Tell me your plan, ask about a spell, or choose Recommend for a full loadout.');
             const draft = node('textarea', '', 'text_pole');
             draft.value = target.text;
             const initial = draft.value;
@@ -151,9 +189,16 @@ export function startPreparation({ chatId, headers, recent, refresh, updated, re
             const status = node('div');
             status.setAttribute('role', 'status');
             let history = '';
-            const send = button('Ask advisor', () => discuss(input.value.trim()));
+            const send = button('Send', () => discuss(input.value.trim()));
             const recommend = button('Recommend', () => discuss('Recommend a loadout. ' + input.value.trim()));
             input.maxLength = 3950;
+            input.rows = 2;
+            input.autofocus = true;
+            input.addEventListener('keydown', event => {
+                if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+                event.preventDefault();
+                send.click();
+            });
             const cancel = button('Cancel', () => {
                 if (draft.value !== initial && !globalThis.confirm('Discard this preparation draft?')) return;
                 session.abort();
@@ -174,7 +219,7 @@ export function startPreparation({ chatId, headers, recent, refresh, updated, re
                     const prior = tracker.value.currentMemo;
                     const currentMemo = applyDraft(prior, target, draft.value, actor.player);
                     await commitCampaignValues({ currentMemo, lastDelta: computeDelta(prior, currentMemo) },
-                        { component: 'tracker', chatId, expectedRevision: tracker.revision, mutationId: generateUuid() });
+                        { component: 'tracker', chatId, restRunId, expectedRevision: tracker.revision, mutationId: generateUuid() });
                     if (signal.aborted) return;
                     eligible = eligible.filter(a => a !== actor);
                     close();
@@ -192,37 +237,82 @@ export function startPreparation({ chatId, headers, recent, refresh, updated, re
                 send.disabled = recommend.disabled = apply.disabled = input.disabled = value;
             }
             async function discuss(request) {
-                if (!request) return;
+                if (!request || send.disabled) return;
                 const original = draft.value;
                 const version = editVersion;
+                const typed = input.value;
+                input.value = '';
                 busy(true);
-                status.textContent = 'Consulting your advisor…';
+                status.textContent = '';
+                message(log, true, request);
+                const answer = message(log, false, 'Thinking…');
+                let shown = '';
+                function display(text) {
+                    if (text === shown) return;
+                    shown = text;
+                    const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 48;
+                    renderAdvice(answer, text, converter);
+                    if (follow) log.scrollTop = log.scrollHeight;
+                }
                 try {
-                    const reply = await ask(tracker, { kind: 'spell-advice', actor: actor.label, request, history, draft: original }, requestSignal);
+                    const reply = await ask(tracker, { kind: 'spell-advice', actor: actor.label, request, history, draft: original }, requestSignal, run => {
+                        const text = run.stream?.text;
+                        if (text && run.status === 'running') {
+                            display(text.split(/\[SPELLS\]/i)[0].replace(/(?:```\w*\s*)?\[[^\]]*$/i, '').trim() || 'Preparing spells…');
+                        }
+                    });
                     requestSignal.throwIfAborted();
                     const next = proposal(reply, actor.player);
                     const changed = editVersion !== version;
-                    if (next && !changed) draft.value = next;
+                    if (next && !changed) {
+                        draft.value = next;
+                        showPreview();
+                    }
                     status.textContent = next && changed ? 'Kept your newer edits. The suggestion is in the conversation.'
                         : !next && /\[\/?SPELLS\]/i.test(reply) ? 'Unclear proposal. Kept the draft.' : '';
-                    log.append(node('strong', request), node('p', reply));
-                    while (log.childElementCount > 40) log.firstChild.remove();
-                    log.scrollTop = log.scrollHeight;
+                    const prose = next ? reply.replace(/(?:```\w*\s*)?\[SPELLS\][\s\S]*?\[\/SPELLS\](?:\s*```)?/i, '').trim() : reply;
+                    display(prose || (changed ? 'Suggested spells' : 'I’ve updated the proposal.'));
+                    if (next && changed) answer.append(spellCard(next));
                     history = (history + '\nPlayer: ' + request + '\nAdvisor: ' + reply).slice(-16000);
-                    input.value = '';
                 } catch (error) {
-                    status.textContent = error.message;
+                    answer.textContent = error.message;
+                    input.value = typed;
                 } finally {
                     busy(false);
+                    if (!requestSignal.aborted && draft.hidden) input.focus({ preventScroll: true });
                 }
             }
-            const conversation = node('section');
-            conversation.append(log, input, send, recommend);
-            const preview = node('label', 'Proposed preparation');
-            preview.append(draft);
+            const conversation = node('section', '', 'rt-prep-chat');
+            const composer = node('div', '', 'rt-prep-composer');
+            const actions = node('div', '', 'rt-prep-actions');
+            actions.append(recommend, send);
+            composer.append(input, actions);
+            conversation.append(log, composer);
+            const preview = node('section', '', 'rt-prep-preview');
+            const heading = node('div', '', 'rt-prep-actions');
+            const content = node('div', '', 'rt-prep-content');
+            const toggle = button('Edit text', () => {
+                if (!draft.hidden) return showPreview();
+                draft.hidden = false;
+                content.hidden = true;
+                toggle.textContent = 'Preview';
+                draft.focus();
+            });
+            function showPreview() {
+                draft.hidden = true;
+                content.hidden = false;
+                toggle.textContent = 'Edit text';
+                content.replaceChildren(spellCard(draft.value));
+            }
+            draft.setAttribute('aria-label', 'Edit proposed preparation');
+            showPreview();
+            heading.append(node('strong', 'Proposed preparation'), toggle);
+            preview.append(heading, content, draft, node('small', 'Your sheet changes only when you apply.'));
             const grid = node('div', '', 'rt-prep-grid');
             grid.append(conversation, preview);
-            dialog.replaceChildren(node('h3', 'Spell preparation · ' + actor.label), grid, status, cancel, apply);
+            const footer = node('footer', '', 'rt-prep-actions');
+            footer.append(status, cancel, apply);
+            dialog.replaceChildren(node('h3', 'Spell preparation · ' + actor.label), grid, footer);
         }
         if (eligible.length === 1) edit(eligible[0]);
         else picker();

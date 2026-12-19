@@ -164,9 +164,12 @@ router.get('/active', (request, response) => {
         if (!chatId) throw new MultihogStateError('chatId is required.', 'CHAT_ID_REQUIRED', 400);
         // Validate ownership/existence even when this chat has no active run.
         const identity = chatIdentity(request, chatId);
-        const run = multihog(request).getActiveGenerationRun(chatId);
+        const repository = multihog(request);
+        const run = repository.getActiveGenerationRun(chatId);
+        const pendingRest = !run && repository.getPendingLongRest(chatId);
         response.set('Cache-Control', 'no-store');
-        response.json({ run: run ? publicGenerationRun(run, identity) : null });
+        response.json({ run: run ? publicGenerationRun(run, identity) : null,
+            ...(pendingRest ? { pendingRest: publicGenerationRun(pendingRest, identity) } : {}) });
     } catch (error) { sendError(response, error); }
 });
 

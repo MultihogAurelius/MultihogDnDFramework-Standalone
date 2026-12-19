@@ -984,6 +984,7 @@ export function getServerGeneration(runId, options = {}) {
 
 export async function getActiveServerGeneration(chatId, options = {}) {
     const result = await getJson(`/api/generation/active?chatId=${encodeURIComponent(chatId)}`, options);
+    if (result?.pendingRest) options.onPendingRest?.(result.pendingRest);
     return result?.run || null;
 }
 

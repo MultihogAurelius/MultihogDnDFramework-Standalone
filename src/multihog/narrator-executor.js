@@ -125,7 +125,10 @@ function buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDu
 }
 
 function roundInterruptMessages({ run, avatar, content, reasoning, reasoningDuration, genStarted, invocations, api, model }) {
+    invocations = invocations.filter(item => item.name !== START_COMBAT_TOOL_NAME);
+    if (!invocations.length && !content.trim()) return [];
     const intermediary = buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDuration, genStarted, api, model });
+    if (!invocations.length) return intermediary ? [intermediary] : [];
     const drawer = buildToolInvocationMessage(invocations, {
         api,
         model,
@@ -194,9 +197,15 @@ export async function executeNarratorJob({
     let batchStarted = false;
     // Replay any stored tool calls from a resumed run.
     const missingStoredInvocations = [];
+    let restNarration;
     for (const stored of readNarratorToolResults(repository.database, run.id)) {
         if (stored.call.name === 'internal_combat_slice') continue;
+        if (stored.call.name === 'long_rest') {
+            restNarration = stored.result.narration;
+            continue;
+        }
         messages = appendToolMessages(messages, stored.call, stored.result);
+        if (stored.call.name === START_COMBAT_TOOL_NAME) continue;
         if (!seenInvocationIds.has(stored.call.id)) {
             missingStoredInvocations.push(toInvocation({
                 call: stored.call,
@@ -253,6 +262,10 @@ export async function executeNarratorJob({
     for (const name of DICE_TOOL_NAMES) delete activeTools[name];
     delete activeTools[BENCH_TOOL_NAME];
     delete activeTools[START_COMBAT_TOOL_NAME];
+    delete activeTools.long_rest;
+    if (run.promptSnapshot.longRestTool && !isLiveCombatActive()) {
+        activeTools.long_rest = { definition: run.promptSnapshot.longRestTool };
+    }
     Object.assign(activeTools, createNarratorDiceTools(run.promptSnapshot));
     if (run.promptSnapshot.startCombatTool && !isLiveCombatActive()) {
         Object.assign(activeTools, createNarratorStartCombatTool(run.promptSnapshot, {
@@ -358,6 +371,11 @@ export async function executeNarratorJob({
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
         const latest = repository.getGenerationRun(run.id);
         if (latest.status === 'aborted') return { status: 'aborted' };
+        if (restNarration) {
+            payload.mes = restNarration;
+            streamed = true;
+            break;
+        }
         if (draft.payload?.combatProgress?.done) {
             payload = draft.payload;
             streamed = true;
@@ -452,6 +470,20 @@ export async function executeNarratorJob({
         }
         await flushPending(true);
 
+        const rest = pendingTools.find(call => call.name === 'long_rest');
+        if (rest) {
+            const narration = parseToolArguments(rest.arguments)?.narration;
+            if (!activeTools.long_rest || batch || isLiveCombatActive() || pendingTools.length !== 1
+                || typeof narration !== 'string' || !narration.trim() || narration.length > 8000
+                || /<choices\b|\(Status:\s*\d/im.test(narration)) {
+                throw new MultihogStateError('Call long_rest alone with brief wake-up narration and no footer or choices.', 'INVALID_LONG_REST', 422);
+            }
+            const call = { ...rest, id: rest.id || `${run.id}:rest` };
+            const result = commitNarratorTool(repository, { job, call, renderResult: () => ({ narration: narration.trim() }) });
+            payload.mes = result.narration;
+            streamed = true;
+            break;
+        }
         if (batch && !pendingTools.length) {
             const beat = payload.mes.slice(prefix.length).trim();
             if (!beat || finishReason === 'length') throw new MultihogStateError('Incomplete combat narration.', 'NARRATOR_EMPTY_RESPONSE', 502);
@@ -547,8 +579,10 @@ export async function executeNarratorJob({
                 let toolError = false;
                 if (call.name === START_COMBAT_TOOL_NAME) {
                     const combatNowActive = isLiveCombatActive();
-                    if (combatNowActive) delete activeTools[START_COMBAT_TOOL_NAME];
-                    else toolError = true;
+                    if (combatNowActive) {
+                        delete activeTools[START_COMBAT_TOOL_NAME];
+                        delete activeTools.long_rest;
+                    } else toolError = true;
                 }
                 reportProgress(toolError ? 'tool-failed' : 'tool-finished');
                 messages = appendToolMessages(messages, call, result);

@@ -73,9 +73,32 @@ describe('server-owned utility generation', () => {
         }));
         const run = multihog.getUtilityRun(queued.runId);
         expect(run.status).toBe('queued');
+        expect(run.messages[0].content).toContain('Assume active party members rested together');
+        expect(run.messages[0].content).toContain('Druids, Clerics, Wizards and Artificers prepare spells from class level 1');
+        expect(run.messages[0].content).toContain('include both the Fire Wizard and the Druid');
         expect(run.messages[1].content).toContain('### Spell preparation');
         expect(run.messages[1].content).not.toContain('## Ability scores');
         expect(run.policy.jsonSchema).toBeUndefined();
+    });
+
+    test('spell preparation streams only response text before completion', async () => {
+        const queued = multihog.queueUtilityRun(request({
+            callerId: 'spell-preparation', purpose: 'Spell Preparation', messages: undefined, policy: {},
+            expectedGlobalRevision: 0, expectedCampaignRevision: 0, expectedTrackerRevision: 0,
+            intent: { kind: 'rest-eligibility', actor: '', recent: '', draft: '', history: '', request: '' },
+        }));
+        let preview;
+        const provider = { async *dispatch() {
+            yield { type: 'reasoning', text: 'Private' };
+            yield { type: 'delta', text: 'NO' };
+            preview = multihog.getUtilityRun(queued.runId).stream;
+            yield { type: 'delta', text: 'NE' };
+            yield { type: 'done', finishReason: 'stop' };
+        } };
+        const worker = new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value' });
+        await worker.waitForIdle();
+        expect(preview).toMatchObject({ text: 'NO', source: 'spell-preparation' });
+        expect(multihog.getUtilityRun(queued.runId).output.content).toBe('NONE');
     });
 
     function themeRequest(overrides = {}) {
