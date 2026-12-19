@@ -285,7 +285,7 @@ Cantrips: Light, Mage Hand
 Level 1 (4/4): Hunter's Mark, Longstrider, Detect Magic
 Level 2 (3/3): Pass Without Trace, Lesser Restoration
 [/SPELLS]`,
-  time: `${TIME_ROWS} Current time and day grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 10:00 PM, Day 0'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
+  time: `${TIME_ROWS} Current time and day grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 10:00 PM, Day 0'). Do not decrement out-of-combat status durations; the framework counts them down from the clock.
 
 Format:
 Last Rest: HH:MM AM/PM, Day N
@@ -324,21 +324,21 @@ QUEST: The Missing Sheep
 - Do not output the MOOD field — the engine calculates and injects it automatically.
 - When a quest completes or fails, set STATUS to completed or failed on that quest.
 - When the player clearly completes an objective, mark it as OBJ_COMPLETED.`,
-  time_24h: `${TIME_ROWS} Current time and day grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 22:00, Day 0'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
+  time_24h: `${TIME_ROWS} Current time and day grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 22:00, Day 0'). Do not decrement out-of-combat status durations; the framework counts them down from the clock.
 
 Format (24-hour clock, NO AM/PM):
 Last Rest: HH:MM, Day N
 Current Time: HH:MM, Day N
 
 'Last Rest' is ONLY triggered on Long Rest, NOT Short Rest (when Hit Dice, etc, are spent.) If the [TIME] delta between PREVIOUS STATE MEMO and your current update is only an hour, it is a Short Rest.`,
-  time_ddmmyy: `${TIME_ROWS} Current time and date grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 10:00 PM, 01 Jan 2026'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
+  time_ddmmyy: `${TIME_ROWS} Current time and date grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 10:00 PM, 01 Jan 2026'). Do not decrement out-of-combat status durations; the framework counts them down from the clock.
 
 Format:
 Last Rest: HH:MM AM/PM, DD MMM YYYY
 Current Time: HH:MM AM/PM, DD MMM YYYY
 
 'Last Rest' is ONLY triggered on Long Rest, NOT Short Rest (when Hit Dice, etc, are spent.) If the [TIME] delta between PREVIOUS STATE MEMO and your current update is only an hour, it is a Short Rest.`,
-  time_ddmmyy_24h: `${TIME_ROWS} Current time and date grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 22:00, 01 Jan 2026'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
+  time_ddmmyy_24h: `${TIME_ROWS} Current time and date grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 22:00, 01 Jan 2026'). Do not decrement out-of-combat status durations; the framework counts them down from the clock.
 
 Format (24-hour clock, NO AM/PM):
 Last Rest: HH:MM, DD MMM YYYY

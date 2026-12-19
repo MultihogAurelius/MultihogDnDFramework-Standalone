@@ -1,3 +1,5 @@
+import { extractEffectIdentity, splitStatusEffects } from './tracker-status-duration.js';
+
 const COMMAND_TAG = /\[[ \t]*\/?[ \t]*(?:STAT_DIFF|PATCH)(?=[ \t\]\r\n]|$)[^\]\r\n]*(?:\]|$)/gim;
 const SECTION_TAG = /\[(\/)?([^\][\r\n]+)\]/g;
 const ACTION_FIELDS = new Map([
@@ -9,6 +11,8 @@ const ACTION_FIELDS = new Map([
 const MAX_COMMANDS = 16;
 const MAX_FIELD_LENGTH = 160;
 const REST_LAST_LINE = /^Last Rest:[ \t]*(.*)$/im;
+const HEALTHY_STATUS_RE = /^(?:healthy|none|n\/a|-|—)$/i;
+const GROUP_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 export function hasTrackerPatchCollision(memo, customFields) {
     return /\[\s*\/?\s*(?:STAT_DIFF|PATCH)\s*\]/i.test(memo)
@@ -89,6 +93,7 @@ export function extractTrackerPatches(response, enabled) {
         const tail = ACTION_FIELDS.get(action);
         if (!tail) return invalid('Unknown PATCH action.');
         const fields = legacy ? [] : ['Action'];
+        if (!legacy && lines[2]?.trimStart().startsWith('Group ID:')) fields.push('Group ID');
         fields.push('Scope', 'Entity', 'Category');
         if (lines[fields.length]?.trim() === 'Category: Inventory') fields.push('Group');
         fields.push(...tail);
@@ -102,19 +107,26 @@ export function extractTrackerPatches(response, enabled) {
             data[field] = value;
         }
         const { Scope: scope, Entity: entity, Category: category, Group: group, Change: amount } = data;
-        if (!['PLAYER', 'PARTY'].includes(scope) || !['Spells', 'Abilities', 'Inventory'].includes(category)
+        const groupId = data['Group ID'] || null;
+        if (groupId && !GROUP_ID_RE.test(groupId)) return invalid('Invalid PATCH Group ID.');
+        if (!['PLAYER', 'PARTY'].includes(scope) || !['Spells', 'Abilities', 'Inventory', 'Status', 'Combat'].includes(category)
             || (legacy && category !== 'Spells') || (category === 'Inventory' && (scope !== 'PLAYER'
                 || !['Gear', 'Other Items'].includes(group)))) return invalid('Unsupported PATCH scope or category.');
-        const request = { action, scope, entity, category, group, item: data.Item };
+        const request = { action, groupId, scope, entity, category, group, item: data.Item };
         if (action === 'DIFF') {
             request.change = Number(amount);
             if (!/^[+-]\d+$/.test(amount) || !Number.isSafeInteger(request.change) || !request.change) return invalid('Invalid PATCH change.');
             if (category === 'Spells') {
                 request.level = Number(data.Item.match(/^Level ([1-9]\d*) Slot$/)?.[1]);
                 if (!Number.isSafeInteger(request.level) || request.change > 0) return invalid('Only spell-slot expenditure is supported.');
+            } else if (category === 'Combat') {
+                if (data.Item !== 'Total AC') return invalid('Only Total AC is supported for Combat DIFF.');
+            } else if (category === 'Status') {
+                return invalid('Use ADD, REMOVE, or REPLACE for Status patches.');
             }
         } else {
             if (category === 'Spells') return invalid('Use complete sections for spell selection.');
+            if (category === 'Combat') return invalid('Only DIFF is supported for Combat patches.');
             request.old = data.Old;
             request.entry = data.Entry || data.New;
             const oldName = data.Old && entryName(category, data.Old);
@@ -161,6 +173,13 @@ const INVENTORY_PREFIX = /^- [^\s[\]<>]+ \[(?:Common|Uncommon|Rare|Epic|Legendar
 const ABILITY_COUNT = /; (\d+)\/(\d+) per (?:short rest|long rest|day|combat)\)$/;
 
 function entryName(category, entry) {
+    if (category === 'Status') {
+        if (/[[\]<>]/.test(entry)) return null;
+        const split = splitStatusEffects(entry, 0);
+        if (!split || split.length !== 1) return null;
+        const id = extractEffectIdentity(split[0].text);
+        return id && !HEALTHY_STATUS_RE.test(id) ? id : null;
+    }
     // Only canonical unequipped rows can be created or removed. Never accept
     // extra tags, equipment flags or a second entry inside replacement text.
     if (category === 'Inventory') {
@@ -240,15 +259,94 @@ function resolveEntry(memo, lines, section, owner, request) {
     return { owner, counter: row, oldValue, maximum, start, end: start + match[1].length, expected: match[1] };
 }
 
+function resolveStatusEffect(memo, lines, owner, request) {
+    const statusRows = lines.filter(line => /^[ \t]*Status:/i.test(line.text));
+    if (statusRows.length !== 1) return { reason: statusRows.length ? 'duplicate-row' : 'missing-row' };
+    const row = statusRows[0];
+    const colonIndex = row.text.indexOf(':');
+    const rawValue = row.text.slice(colonIndex + 1);
+    const valueOffset = row.start + colonIndex + 1;
+    const trimmed = rawValue.trim();
+    const rowText = row.text.trim();
+    const isHealthy = !trimmed || HEALTHY_STATUS_RE.test(trimmed);
+
+    if (request.action === 'ADD') {
+        if (isHealthy) {
+            const leading = rawValue.length - rawValue.trimStart().length;
+            if (!trimmed) {
+                return { owner, counter: rowText, start: valueOffset, end: valueOffset + rawValue.length,
+                    expected: rawValue, newValue: ' ' + request.entry };
+            }
+            const start = valueOffset + leading;
+            return { owner, counter: rowText, start, end: start + trimmed.length,
+                expected: trimmed, newValue: request.entry };
+        }
+        const effects = splitStatusEffects(rawValue, valueOffset);
+        if (!effects) return { reason: 'invalid-counter' };
+        if (effects.some(effect => extractEffectIdentity(effect.text) === request.item)) {
+            return { reason: 'entry-conflict' };
+        }
+        const last = effects[effects.length - 1];
+        return { owner, counter: rowText, start: last.end, end: last.end, expected: '', newValue: ', ' + request.entry };
+    }
+
+    if (isHealthy) return { reason: 'missing-row' };
+    const effects = splitStatusEffects(rawValue, valueOffset);
+    if (!effects) return { reason: 'invalid-counter' };
+    const matches = effects.filter(effect => extractEffectIdentity(effect.text) === request.item);
+    if (matches.length !== 1) return { reason: matches.length ? 'duplicate-row' : 'missing-row' };
+    const target = matches[0];
+    if (target.text !== request.old) return { reason: 'entry-conflict' };
+
+    if (request.action === 'REPLACE') {
+        return { owner, counter: rowText, start: target.start, end: target.end,
+            expected: target.text, newValue: request.entry };
+    }
+
+    // REMOVE
+    if (effects.length === 1) {
+        return { owner, counter: rowText, start: target.start, end: target.end,
+            expected: target.text, newValue: 'Healthy' };
+    }
+    const index = effects.indexOf(target);
+    if (index === 0) {
+        const next = effects[1];
+        return { owner, counter: rowText, start: target.start, end: next.start,
+            expected: memo.slice(target.start, next.start), newValue: '' };
+    }
+    const prev = effects[index - 1];
+    return { owner, counter: rowText, start: prev.end, end: target.end,
+        expected: memo.slice(prev.end, target.end), newValue: '' };
+}
+
+function resolveCombatTotalAc(lines, owner) {
+    const matches = [];
+    for (const line of lines) {
+        for (const match of line.text.matchAll(/\bTotal AC(?:[ \t]*:[ \t]*|[ \t]+)(\d+)\b/gi)) {
+            const prefixLen = match[0].length - match[1].length;
+            matches.push({ line, match, start: line.start + match.index + prefixLen, digits: match[1] });
+        }
+    }
+    if (matches.length !== 1) return { reason: matches.length ? 'duplicate-row' : 'missing-row' };
+    const found = matches[0];
+    const oldValue = Number(found.digits);
+    if (!Number.isSafeInteger(oldValue) || oldValue < 0) return { reason: 'invalid-counter' };
+    return { owner, counter: found.line.text.trim(), oldValue, maximum: Number.MAX_SAFE_INTEGER,
+        start: found.start, end: found.start + found.digits.length, expected: found.digits };
+}
+
 function resolveTarget(memo, modules, request) {
     const { scope, entity, level, category } = request;
     const player = scope === 'PLAYER';
     const sheetTag = player ? 'CHARACTER' : 'PARTY';
-    const resourceTag = player ? category.toUpperCase() : 'PARTY';
-    if (!modules[category.toLowerCase()] || !modules[sheetTag.toLowerCase()]) return { reason: 'module-disabled' };
+    const inlineSheetCategory = category === 'Status' || category === 'Combat';
+    const resourceTag = player && !inlineSheetCategory ? category.toUpperCase() : sheetTag;
+    if (!modules[sheetTag.toLowerCase()] || (!inlineSheetCategory && !modules[category.toLowerCase()])) {
+        return { reason: 'module-disabled' };
+    }
     const sections = trackerSections(memo);
     const sheets = sectionsFor(sections, sheetTag);
-    const resourceSections = player ? sectionsFor(sections, resourceTag) : sheets;
+    const resourceSections = player && !inlineSheetCategory ? sectionsFor(sections, resourceTag) : sheets;
     if (sheets.length > 1 || resourceSections.length > 1) return { reason: 'duplicate-section' };
     if (sheets.length !== 1 || resourceSections.length !== 1) return { reason: 'missing-section' };
     const lines = linesIn(memo, sections, sheets[0]);
@@ -261,7 +359,11 @@ function resolveTarget(memo, modules, request) {
     if (!matches[0]?.owner) return { reason: 'missing-owner' };
     const header = matches[0];
     const nextHeader = headers[headers.indexOf(header) + 1];
-    const resourceLines = player ? linesIn(memo, sections, resourceSections[0]) : lines.slice(header.index + 1, nextHeader?.index);
+    const resourceLines = player && !inlineSheetCategory
+        ? linesIn(memo, sections, resourceSections[0])
+        : lines.slice(header.index + 1, nextHeader?.index);
+    if (category === 'Status') return resolveStatusEffect(memo, resourceLines, header.owner, request);
+    if (category === 'Combat') return resolveCombatTotalAc(resourceLines, header.owner);
     if (category !== 'Spells') return resolveEntry(memo, resourceLines, resourceSections[0], header.owner, request);
     const prefix = player ? /^[ \t]*Level[ \t]+(\d+)\b/i : /^[ \t]*Spells:[ \t]*Level[ \t]+(\d+)\b/i;
     const rows = resourceLines.flatMap(line => {
@@ -297,7 +399,8 @@ export function planTrackerPatches(original, modules, requests, { displayed = or
         if (!sameTarget(source, target)) return { request, reason: 'section-conflict' };
         if (request.action !== 'DIFF') return { request, ...target };
         const newValue = target.oldValue + request.change;
-        if (!Number.isSafeInteger(newValue) || newValue < (request.category === 'Inventory' ? 1 : 0) || newValue > target.maximum) {
+        const minimum = request.category === 'Inventory' ? 1 : 0;
+        if (!Number.isSafeInteger(newValue) || newValue < minimum || newValue > target.maximum) {
             return { request, reason: request.category === 'Spells' ? 'insufficient-slots' : 'out-of-range' };
         }
         return { request, ...target, newValue };
@@ -317,7 +420,9 @@ export function spliceTrackerPatches(memo, edits) {
 }
 
 function relatedSections({ scope, category }) {
-    return scope === 'PLAYER' ? ['CHARACTER', category.toUpperCase()] : ['PARTY', 'BENCHED PARTY'];
+    if (scope === 'PARTY') return ['PARTY', 'BENCHED PARTY'];
+    if (category === 'Status' || category === 'Combat') return ['CHARACTER'];
+    return ['CHARACTER', category.toUpperCase()];
 }
 
 export function omitTrackerSections(memo, tags) {
@@ -403,15 +508,26 @@ export function mergeTrackerPatchResponse({ original, displayed, output, modules
     inspect(result.memo);
     if (blocked.size !== blockedCount) result = merge();
     const edits = planTrackerPatches(original, modules, requests, { displayed, candidate: result.memo });
-    const skipped = [];
-    const applicable = [];
+    const failedGroups = new Set();
     for (const edit of edits) {
         const reason = rejected.get(edit.request) || edit.reason
             || (relatedSections(edit.request).some(tag => blocked.has(tag)) && 'section-conflict');
+        if (reason && edit.request.groupId) failedGroups.add(edit.request.groupId);
+    }
+    const skipped = [];
+    const applicable = [];
+    for (const edit of edits) {
+        const directReason = rejected.get(edit.request) || edit.reason
+            || (relatedSections(edit.request).some(tag => blocked.has(tag)) && 'section-conflict');
+        const reason = directReason || (edit.request.groupId && failedGroups.has(edit.request.groupId) && 'group-failed');
         if (reason) skipped.push({ request: edit.request, reason });
         else applicable.push(edit);
     }
-    const memo = spliceTrackerPatches(result.memo, applicable);
+    // Check if any applicable grouped edits overlap/conflict before splicing.
+    let memo = spliceTrackerPatches(result.memo, applicable);
+    if (memo === null && applicable.some(edit => edit.request.groupId)) {
+        return { ...result, memo: null, invalid: true, applied: 0, skipped };
+    }
     return { ...result, memo, invalid: memo === null, applied: applicable.length, skipped };
 }
 
@@ -433,6 +549,7 @@ export function trackerPatchNotice({ request, reason }) {
         'displayed-target-changed': 'The displayed counter differs from the saved memo.',
         'section-conflict': 'The returned sheet conflicts with the saved resource row.',
         'insufficient-slots': 'There are too few available slots.',
+        'group-failed': 'Another edit in the same Group ID failed.',
     };
     return `${target} unchanged. ${details[reason]} Review the sheet manually.`;
 }
