@@ -54,8 +54,21 @@ export const CHARACTER_PROGRESSION_PROMPT_RULE = 'PLAYER PROGRESSION: In [CHARAC
 
 export const PARTY_PROGRESSION_PROMPT_RULE = 'PARTY PROGRESSION: Put `Level: N | XP: current/next` immediately below each member’s HP header. Use cumulative XP and the next threshold from PARTY_XP_TABLE. Preserve each established progression line verbatim when re-emitting a sheet or moving a member between [PARTY] and [BENCHED PARTY]. For a new member, use their established level and XP, or the XP floor for their starting level if they have no prior XP. For an existing sheet with missing progression, use established values only and preserve any `XP from awards:` tally until the baseline is confirmed. During turn updates, leave XP awards and advancement to the server and Level-Up Agent.';
 
+const TIME_ROWS = 'Write exactly two unbulleted rows in the order shown. Zero-pad hours and minutes. Preserve Last Rest until a completed Long Rest.';
+
+const SHEET_ROWS = `Start each sheet with exactly one HP header. Keep the name, class and field labels stable. Write each field on its own unbulleted line in the order shown. Use unsigned integers without spaces or grouping in HP and HD counters. Keep zero counts. Separate multiple status effects with a comma and space outside parentheses. Use Status: Healthy when clear.`;
+
+function abilityRows(combat = false) {
+    const suffix = combat ? 'current/max' : 'current/max per cadence';
+    return `One non-spell ability per line. Use Name (effect) or Name (effect; ${suffix}). Include trigger, cost and save DC when applicable. Reserve the final semicolon for the counter. Avoid nested parentheses and keep new names distinct within the sheet. ${combat ? 'Combat-only pools have no reset suffix.' : 'Use short rest, long rest, day or combat for cadence.'} Omit counters for passive and at-will abilities. Track a shared pool once and reference it by name.`;
+}
+
+const SPELL_ROWS = `Write cantrips first without a counter, then one row per slot level in ascending order. Separate spell names with comma and space. Never combine levels or repeat a slot pool. Spend the actual slot level used, including upcasts. Keep exhausted rows at 0/max and preserve spell names and order on slot changes.`;
+
+const ENTITY_RESOURCES = `Repeat the Abilities: prefix on each ability row. Repeat Spells: on each spell row. ${SPELL_ROWS}`;
+
 export const DEFAULT_STOCK_PROMPTS = {
-  character: `Main character's core stats. MECHANICS ONLY: Never include Identity, Background, Appearance, personality, biography, or other narrative/lore fields in [CHARACTER]. Use this format:
+  character: `Main character's core stats. MECHANICS ONLY: Never include Identity, Background, Appearance, personality, biography, or other narrative/lore fields in [CHARACTER]. ${SHEET_ROWS}
 [CHARACTER]
 {{user}} (Class): current/max HP
 Combat: BAB: +X | Ranged (1 attack / 2 attacks / 3 attacks): +X or +C/+D | Melee (1 attack / 2 attacks / 3 attacks): +X, +A/+B, or +A/+B/+C | Base AC: X | Total AC: Z
@@ -74,7 +87,8 @@ AC CALCULATION: Calculate Total AC as Base AC (usually 10 + DEX modifier) plus t
 ${ATTACK_TOTAL_FORMULA_HINT}
 FEATS: Record acquired feats under \`Feats: Feat_Name (Effect), Feat2 (Effect)\` directly below \`Traits:\` — never mix feats into \`Traits:\` or \`Gear:\`. Omit the \`Feats:\` line entirely if the character has no feats.
 Upon LEVEL UP, incorporate attribute changes.`,
-  party: `Companion/Party members. MECHANICS ONLY: Never include Identity, Background, Appearance, personality, biography, or other narrative/lore fields in [PARTY]. Use this format for each member:
+  party: `Companion/Party members. MECHANICS ONLY: Never include Identity, Background, Appearance, personality, biography, or other narrative/lore fields in [PARTY]. ${SHEET_ROWS}
+Separate members with one blank line. ${abilityRows()} ${ENTITY_RESOURCES}
 Name (Class): current/max HP
 Level: N | XP: current/next
 Combat: BAB: +X | Ranged (1 attack / 2 attacks / 3 attacks): +X or +C/+D | Melee (1 attack / 2 attacks / 3 attacks): +X, +A/+B, or +A/+B/+C | Base AC: X | Total AC: Z
@@ -85,7 +99,7 @@ Saves: Fort +X | Ref +X | Will +X
 Skills: Skill1 +X, Skill2 +X
 Traits: Trait1 (effect), Trait2 (effect)
 Feats: Feat_Name (Effect) (optional — include only when the member has feats)
-Abilities: Ability1 (specific trigger/action, mechanical effect, save/DC if any; uses remaining/max), Ability2 (specific effect; uses remaining/max)
+Abilities: Ability Name (effect; current/max per cadence)
 Spells: Cantrips: Spell1, Spell2
 Spells: Level N (avail/max): Spell1, Spell2
 HD: dX (current/max)
@@ -103,7 +117,9 @@ TRIGGERS:
 
 PERSISTENCE: If [PARTY] changes, you MUST output the ENTIRE block (all remaining members), per standard BLOCK PERSISTENCE rules. If it had no changes this turn, omit it entirely from your output.
 
-Example: [PARTY]Elara (Ranger): 26/45 HP
+Example:
+[PARTY]
+Elara (Ranger): 26/45 HP
 Level: 3 | XP: 900/2700
 Combat: BAB: +3 | Ranged (1 attack): +6 | Melee (1 attack): +4 | Base AC: 13 | Total AC: 15
 Gear: Shortbow (1d6+3 Piercing) | Leather Armor (+2 AC)
@@ -112,10 +128,10 @@ Attr: STR 12 (+1), DEX 16 (+3), CON 14 (+2), INT 10 (+0), WIS 14 (+2), CHA 12 (+
 Saves: Fort +3 | Ref +5 | Will +2
 Skills: Athletics +3, Perception +5
 Traits: Natural Explorer (ignore difficult terrain)
-Abilities: Archer's Focus (1/1, +2 attack)
+Abilities: Archer's Focus (Gain +2 attack; 1/1 per combat)
 Spells: Cantrips: Mage Hand
 Spells: Level 1 (2/2): Hunter's Mark, Goodberry
-HD: d10 (5/5)
+HD: d10 (3/3)
 Status: Healthy
 [/PARTY]
 
@@ -126,7 +142,7 @@ ${PARTY_PROGRESSION_PROMPT_RULE}
 SPELL AND ABILITY USE: track PARTY spell slots and ability use accurately.`,
   'benched party': `Members temporarily separated from {{user}}. The server records departures and moves their full [PARTY] sheets.
 
-When a benched member physically reunites with {{user}}, emit [UNBENCH] Name inside a closed [BENCHED PARTY] block. An overdue absence or rescue hook alone is still a separation. Omit the block on other turns. If other active members' stats changed, update those members in [PARTY].
+When a benched member physically reunites with {{user}}, emit one [UNBENCH] Name line per returning member using the exact stored name inside a closed [BENCHED PARTY] block. An overdue absence or rescue hook alone is still a separation. Omit the block on other turns. If other active members' stats changed, update those members in [PARTY].
 
 [BENCHED PARTY]
 [UNBENCH] Gareth
@@ -139,13 +155,16 @@ Group combatant stat blocks under ENEMIES: and NON-PARTY ALLIES: headers, with E
 
 Output one separate stat block per individual combatant (never bundle multiple enemies or allies into a single block) using the fields in this exact order. Choose MARTIAL or CASTER Att/def + Spells rules below — never mix styles on the same combatant.
 
+Keep distinct combatant labels stable across rounds. Start each block with one unbulleted HP header. Separate blocks with one blank line.
+${abilityRows(true)} ${ENTITY_RESOURCES}
+
 COMBAT ROUND X
 Initiative/Turn Order: CombatantA (20) -> CombatantB (14) -> PartyMember (9) -> CombatantC (4)
 ENEMIES:
 Name: current/max HP
 Att/def: (see MARTIAL or CASTER)
 Saves: Fort +X, Ref +X, Will +X
-Abilities: Ability1 (effect), Ability2 (effect)
+Abilities: Ability Name (effect; current/max)
 Spells: (CASTER only — one line per spell level, same format as [PARTY])
 Other: Trait1 (description), Trait2 (description)
 Status: Effect (duration)
@@ -160,7 +179,7 @@ Example:
 Bandit: 18/18 HP
 Att/def: Longsword (1 attack, +5 / 1d8+2 Slashing) | Scale Mail (AC: 15)
 Saves: Fort +4, Ref +2, Will +1
-Abilities: Pack Tactics
+Abilities: Pack Tactics (Gain advantage when an ally threatens the target)
 Other: Soldier Tier
 Status: Healthy
 
@@ -172,7 +191,7 @@ Example:
 Cultist Acolyte: 15/15 HP
 Att/def: Spell Atk +4 | Spell DC 14 | Dagger (1 attack, +1 / 1d4-1 Piercing) | Robes (AC: 11)
 Saves: Fort +1, Ref +2, Will +3
-Abilities: Spellcasting
+Abilities: Arcane Ward (Reduce incoming damage by 3; 1/1)
 Spells: Cantrips: Fire Bolt, Prestidigitation
 Spells: Level 1 (2/2): Magic Missile, Shield
 Other: Soldier Tier Spellcaster
@@ -217,6 +236,7 @@ Organize into two sections using plain-text headers:
 - Gear: — weapons, armor, and worn/equipped items
 - Other Items: — potions, tools, miscellaneous loot, and currency
 
+Use one "- " line per item or stack. For stacks put xN immediately after the stable item name, before stats and worth. Keep x1 when one remains. Change only N on partial consumption. Use one currency row per denomination. Keep enhancement bonuses, dice, quantities and worth distinct.
 MANDATORY FORMAT FOR EVERY ITEM:
 - Every item MUST have a rarity classification tag: [Common], [Uncommon], [Rare], [Epic], [Legendary], or [Artifact]
 - Every item MUST have a thematic emoji prefix before the rarity tag
@@ -234,12 +254,13 @@ Gear:
 - 🗡️ [Rare] [E] Flame Dagger +1 (1d6+2 Fire, +1 to hit) (~350 GP)
 - 🛡️ [Common] Iron Buckler (AC +2) (~15 GP)
 Other Items:
-- 🧪 [Uncommon] Healing Potion (Restores 2d4+2 HP) (~50 GP)
+- 🧪 [Uncommon] Healing Potion x3 (Restores 2d4+2 HP) (~50 GP)
 - 🪢 [Common] Rope, 50 ft (~1 GP)
 - 💰 1,200 GP
 [/INVENTORY]`,
   abilities: `Non-spell class features and active abilities ONLY (e.g. Lay on Hands, Action Surge). NEVER mix these with spells.
-Format each entry strictly as: \`Ability Name (brief description)\`
+${abilityRows()}
+No bullets or field prefixes. Format each entry strictly as: \`Ability Name (brief description)\`
 
 USE-LIMITED ABILITIES:
 - MUST end inside the parentheses with \`; current/max per <cadence>\` (cadence: \`short rest\`, \`long rest\`, \`day\`, or \`combat\`).
@@ -252,18 +273,19 @@ AT-WILL & PASSIVE ABILITIES:
 - Never mix a frequency limit with at-will (if it has a daily cap, track it as \`1/1 per day\`).
 
 Examples:
-- Death Grip (Drag a creature within 30 ft adjacent or pull 10 ft, Fort DC 13 negates; 3/3 per long rest)
-- Wraith Step (Move 30 ft through shadow without provoking opportunity attacks; 1/2 per short rest)
-- Second Wind (Recover 1d10+1 HP as a bonus action; 0/1 per short rest)
-- Dread Aura (Living creatures within 10 ft take -1 on saves vs fear)`,
-  spells: `Spell slots and spells known, grouped by level. Format each line as: \`Level N (avail/max): Spell1, Spell2\`. For cantrips, use \`Cantrips: Spell1, Spell2\`. Track slot usage accurately. NEVER mix these with abilities.
+Death Grip (Drag a creature within 30 ft adjacent or pull 10 ft, Fort DC 13 negates; 3/3 per long rest)
+Wraith Step (Move 30 ft through shadow without provoking opportunity attacks; 1/2 per short rest)
+Second Wind (Recover 1d10+1 HP as a bonus action; 0/1 per short rest)
+Dread Aura (Living creatures within 10 ft take -1 on saves vs fear)`,
+  spells: `Spell slots and spells known, grouped by level. ${SPELL_ROWS} No bullets or Spells: prefixes. Format each line as: \`Level N (avail/max): Spell1, Spell2\`. For cantrips, use \`Cantrips: Spell1, Spell2\`. Track slot usage accurately. NEVER mix these with abilities.
 
 Example:
 [SPELLS]
+Cantrips: Light, Mage Hand
 Level 1 (4/4): Hunter's Mark, Longstrider, Detect Magic
 Level 2 (3/3): Pass Without Trace, Lesser Restoration
 [/SPELLS]`,
-  time: `Current time and day grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 10:00 PM, Day 0'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
+  time: `${TIME_ROWS} Current time and day grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 10:00 PM, Day 0'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
 
 Format:
 Last Rest: HH:MM AM/PM, Day N
@@ -272,6 +294,7 @@ Current Time: HH:MM AM/PM, Day N
 'Last Rest' is ONLY triggered on Long Rest, NOT Short Rest (when Hit Dice, etc, are spent.) If the [TIME] delta between PREVIOUS STATE MEMO and your current update is only an hour, it is a Short Rest.`,
   quests: `Track quests using the [QUESTS] block. Only add a quest if {{user}} clearly takes on a task, even self-imposed. A quest/task simply being listed or offered does not mean it is accepted. The engine archives completed and failed quests automatically — output only active quests in [QUESTS].
 
+Preserve existing quest IDs, objective wording and row order on progress updates. Keep OBJ_TOTAL immediately below its counted objective and consistent with the denominator. Change only the numerator for incremental progress.
 Format each quest exactly as shown. NEVER deviate from this format, even if the narrative presents quests in a different one:
 
 QUEST: The Missing Sheep
@@ -301,21 +324,21 @@ QUEST: The Missing Sheep
 - Do not output the MOOD field — the engine calculates and injects it automatically.
 - When a quest completes or fails, set STATUS to completed or failed on that quest.
 - When the player clearly completes an objective, mark it as OBJ_COMPLETED.`,
-  time_24h: `Current time and day grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 22:00, Day 0'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
+  time_24h: `${TIME_ROWS} Current time and day grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 22:00, Day 0'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
 
 Format (24-hour clock, NO AM/PM):
 Last Rest: HH:MM, Day N
 Current Time: HH:MM, Day N
 
 'Last Rest' is ONLY triggered on Long Rest, NOT Short Rest (when Hit Dice, etc, are spent.) If the [TIME] delta between PREVIOUS STATE MEMO and your current update is only an hour, it is a Short Rest.`,
-  time_ddmmyy: `Current time and date grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 10:00 PM, 01 Jan 2026'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
+  time_ddmmyy: `${TIME_ROWS} Current time and date grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 10:00 PM, 01 Jan 2026'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
 
 Format:
 Last Rest: HH:MM AM/PM, DD MMM YYYY
 Current Time: HH:MM AM/PM, DD MMM YYYY
 
 'Last Rest' is ONLY triggered on Long Rest, NOT Short Rest (when Hit Dice, etc, are spent.) If the [TIME] delta between PREVIOUS STATE MEMO and your current update is only an hour, it is a Short Rest.`,
-  time_ddmmyy_24h: `Current time and date grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 22:00, 01 Jan 2026'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
+  time_ddmmyy_24h: `${TIME_ROWS} Current time and date grabbed from the status footer. Also track time of the last rest (only on Long Rest, e.g. 'Last Rest: 22:00, 01 Jan 2026'). Use this to track out-of-combat buff durations by comparing to the PRIOR MEMO's time.
 
 Format (24-hour clock, NO AM/PM):
 Last Rest: HH:MM, DD MMM YYYY
@@ -344,16 +367,28 @@ export function resolveTimePromptDisplayTag(key) {
 
 // Existing campaigns can hold a verbatim copy of the previous factory prompt.
 // Resolve only that exact default, leaving edited prompts and stored settings intact.
-const previousCombatPrompt = DEFAULT_STOCK_PROMPTS.combat.replace(NPC_TIER_BANDS, `- TIER BANDS for creating enemies on user request if there's no current narrative to record them from (keep Attack/Spell DC within the declared tier — do not mix bands):
+// Reconstruct the prior shipped text for exact matching only. Custom modules stay intact.
+const priorCombatLayout = DEFAULT_STOCK_PROMPTS.combat
+    .replace(/Keep distinct combatant labels[\s\S]*?COMBAT ROUND X/, 'COMBAT ROUND X')
+    .replace('Abilities: Ability Name (effect; current/max)', 'Abilities: Ability1 (effect), Ability2 (effect)')
+    .replace(/Abilities: Pack Tactics .*/, 'Abilities: Pack Tactics')
+    .replace(/Abilities: Arcane Ward .*/, 'Abilities: Spellcasting');
+const previousTierBands = `- TIER BANDS for creating enemies on user request if there's no current narrative to record them from (keep Attack/Spell DC within the declared tier — do not mix bands):
   Minion: Attack +0–2 | Spell DC 12–14
   Soldier: Attack +3–6 | Spell DC 14–18
   Elite: Attack +7–10 | Spell DC 18–23
   Boss: Attack +11–15 | Spell DC 23–28
-  Legendary: Attack +16–20+ | Spell DC 28–33+`);
+  Legendary: Attack +16–20+ | Spell DC 28–33+`;
+
+const priorCombatPrompts = new Set([
+    priorCombatLayout,
+    priorCombatLayout.replace(NPC_TIER_BANDS, previousTierBands),
+    DEFAULT_STOCK_PROMPTS.combat.replace(NPC_TIER_BANDS, previousTierBands),
+]);
 
 export function resolveCombatPrompt(value) {
     const prompt = String(value ?? '').trim();
-    return !prompt || prompt.replace(/\r\n/g, '\n') === previousCombatPrompt.trim()
+    return !prompt || priorCombatPrompts.has(prompt.replace(/\r\n/g, '\n'))
         ? DEFAULT_STOCK_PROMPTS.combat : prompt;
 }
 
@@ -558,7 +593,7 @@ Context includes "World Progression" reports (background/off-screen macro events
 </world_progression>
 
 <[PARTY]_mechanics>
-On joining: state *(Name joins the party)* and declare their profile:
+On joining: state *(Name joins the party)* and declare their profile. Omit inapplicable rows. ${abilityRows()} ${ENTITY_RESOURCES}
 [PARTY]
 Name (Class): current/max HP
 Level: N | XP: current/next
@@ -568,10 +603,12 @@ Gear: Primary_Weapon (Damage_Die + Mod / Type) | Armor_Name (+Y AC)
 Proficiencies: Category1, Category2
 Attr: STR X (mod), DEX X (mod), CON X (mod), INT X (mod), WIS X (mod), CHA X (mod)
 Saves: Fort +X | Ref +X | Will +X
-Key Skills: Skill_Name +X
+Skills: Skill_Name +X
 Traits: Trait_Name (Effect)
 Feats: Feat_Name (Effect) (optional — include only when the member has feats)
-Spells: Cantrips, spell slots by level (if applicable)
+Abilities: Ability Name (effect; current/max per cadence)
+Spells: Cantrips: Spell1, Spell2
+Spells: Level N (avail/max): Spell1, Spell2
 HD: dX (current/max)
 Status: Condition
 [/PARTY]
@@ -838,7 +875,7 @@ Context includes "World Progression" reports (background/off-screen macro events
 </world_progression>
 
 <[PARTY]_mechanics>
-On joining: state *(Name joins the party)* and declare their profile:
+On joining: state *(Name joins the party)* and declare their profile. Omit inapplicable rows. ${abilityRows()} ${ENTITY_RESOURCES}
 [PARTY]
 Name (Class): current/max HP
 Level: N | XP: current/next
@@ -848,10 +885,12 @@ Gear: Primary_Weapon (Damage_Die + Mod / Type) | Armor_Name (+Y AC)
 Proficiencies: Category1, Category2
 Attr: STR X (mod), DEX X (mod), CON X (mod), INT X (mod), WIS X (mod), CHA X (mod)
 Saves: Fort +X | Ref +X | Will +X
-Key Skills: Skill_Name +X
+Skills: Skill_Name +X
 Traits: Trait_Name (Effect)
 Feats: Feat_Name (Effect) (optional — include only when the member has feats)
-Spells: Cantrips, spell slots by level (if applicable)
+Abilities: Ability Name (effect; current/max per cadence)
+Spells: Cantrips: Spell1, Spell2
+Spells: Level N (avail/max): Spell1, Spell2
 HD: dX (current/max)
 Status: Condition
 [/PARTY]

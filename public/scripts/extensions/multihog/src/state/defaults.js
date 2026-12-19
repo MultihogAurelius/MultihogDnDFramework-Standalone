@@ -76,6 +76,13 @@ Mandatory Starting Sounds: First Name Root: '{{random:a,e,i,o,u,ba,be,bi,bo,bu,c
 Procedure: Treat the roots as the starting sound or prefix. Append natural syllables or traditional suffixes that fit the local culture and genre setting you identified. Ensure the final result is pronounceable and sounds like an authentic, ordinary name for this specific region. 
 Anti-Echo Diversity: Do not rely on default high-frequency placeholder names. The first and last names must not rhyme or share similar suffixes. Output the final name naturally in the narrative without revealing the roots, style prompts, or generation process. Do not rename existing characters.]`;
 
+const MEMO_EDIT_RULES = `<list_formatting>
+Use each module's own row format for new entries. Never apply a generic bullet or counter format across sections.
+When returning a complete section, copy unchanged lines verbatim, including order, whitespace, annotations and custom fields. Never reformat an existing sheet just to match an example.
+Locate a resource by section, exact owner and exact field, ability name or slot level. Never guess between duplicate matches. Leave ambiguous entries unchanged.
+For current/max counters use ungrouped nonnegative integers with no spaces around /. On expenditure or recovery change only current, within 0..max. Preserve max, cadence, dice, modifiers and description. Keep depleted counters at 0/max. Preserve established progression and custom formats.
+</list_formatting>`;
+
 /**
 
  * Builds a fresh copy of every settings default at an explicit load boundary.
@@ -403,13 +410,7 @@ NEVER ignore a module.
 7. Output ONLY the changed sections (or NO_CHANGES_DETECTED). No preamble, no explanation, no commentary.
 8. Decrement/increment resources such as spell slots if they clearly are spent or gained even if the narrator doesn't explicitly mention that a slot/resource was expended.
 </rules>
-<list_formatting>
-For sections with multiple items ([ABILITIES], [INVENTORY], [SPELLS], [PARTY]):
-1. Use a bulleted list with \`-\`.
-2. Format: \`- Name (Resource/Max, Effect Description)\`.
-3. If no resource tracker is needed, use: \`- Name (Effect Description)\`.
-4. The parentheses MUST contain the resource count FIRST, followed by a comma, then the description.
-</list_formatting>
+${MEMO_EDIT_RULES}
 <buff_debuff_logic>
 Duration Tracking: Record all durations explicitly. Use turns for combat (e.g., for 3 turns) and H:M for narrative time (e.g., 1h 30m).
 Restoration Anchors: When a buff or debuff modifies a base statistic (AC, Attributes, etc.), record the base value directly in the respective field—e.g., 'AC 18 (base 13)'.
@@ -1427,13 +1428,7 @@ NEVER ignore a module.
 8. No preamble, no explanation, no commentary. Output ONLY the state memo sections.
 9. Decrement/increment resources such as spell slots if they clearly are spent or gained even if the narrator doesn't explicitly mention that a slot/resource was expended.
 </rules>
-<list_formatting>
-For sections with multiple items ([ABILITIES], [INVENTORY], [SPELLS], [PARTY]):
-1. Use a bulleted list with \`-\`.
-2. Format: \`- Name (Resource/Max, Effect Description)\`.
-3. If no resource tracker is needed, use: \`- Name (Effect Description)\`.
-4. The parentheses MUST contain the resource count FIRST, followed by a comma, then the description.
-</list_formatting>
+${MEMO_EDIT_RULES}
 <buff_debuff_logic>
 Duration Tracking: Record all durations explicitly. Use turns for combat (e.g., for 3 turns) and H:M for narrative time (e.g., 1h 30m).
 Restoration Anchors: When a buff or debuff modifies a base statistic (AC, Attributes, etc.), record the base value directly in the respective field—e.g., 'AC 18 (base 13)'.
