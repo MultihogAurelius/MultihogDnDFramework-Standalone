@@ -145,6 +145,7 @@ export function extractFooterClockTime(assistantText) {
     const found = [];
     for (const line of candidates) {
         const unwrapped = line.replace(/^[*_]+|[*_]+$/g, '').trim();
+        if (!/^Level\s+\d+\s*\|/i.test(unwrapped)) continue;
         const parts = unwrapped.split('|').map(part => part.trim()).filter(Boolean);
         for (const part of parts) {
             if (/^Location:/i.test(part) || /^Status:/i.test(part) || /^XP:/i.test(part) || /^Level\s+\d+/i.test(part)) {
@@ -467,7 +468,7 @@ export function isStatusDurationTurnEligible({ run, sliceText, currentMemo, sett
 /**
  * Reconcile a planned countdown against a candidate memo after the tracker model
  * returns. Splices only untouched surviving timers and reports any unresolved
- * expiring effects verbatim still present in the candidate.
+ * expiring effects still present with unchanged time in the candidate.
  */
 export function reconcileStatusDurations(candidateMemo, plan) {
     const candidate = String(candidateMemo || '');
@@ -479,23 +480,23 @@ export function reconcileStatusDurations(candidateMemo, plan) {
     const byKey = new Map(scanned.entries.map(item => [item.key, item]));
     const unresolved = [];
     const edits = [];
-    const notices = [...plan.notices];
+    const notices = [...new Set([...plan.notices, ...scanned.notices])];
 
-    if (plan.elapsedMinutes > 0) {
+    if (plan.elapsedMinutes > 0 || plan.expiring.length) {
         for (const item of plan.expiring) {
             const match = byKey.get(item.key);
-            // If the exact expiring effect still appears verbatim in the candidate, it was not resolved.
-            if (match && match.effectText === item.effectText) {
+            // Reformatting the same remaining time does not renew an effect.
+            if (match && match.remainingMinutes === item.remainingMinutes) {
                 unresolved.push(item);
             }
         }
 
         for (const item of plan.surviving) {
             const match = byKey.get(item.key);
-            if (!match) continue; // Removed / dispelled / replaced by tracker
+            if (!match || !plan.elapsedMinutes) continue; // Removed / dispelled / replaced by tracker
             // Only decrement if the duration text is still unchanged (untouched or echoed verbatim).
             // Never double-decrement a refreshed or explicitly adjusted duration.
-            if (match.durationText === item.durationText && match.remainingMinutes === item.remainingMinutes) {
+            if (match.remainingMinutes === item.remainingMinutes) {
                 edits.push({
                     start: match.durationStart,
                     end: match.durationEnd,

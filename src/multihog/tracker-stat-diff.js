@@ -282,7 +282,7 @@ function resolveStatusEffect(memo, lines, owner, request) {
                 expected: trimmed, newValue: request.entry };
         }
         const effects = splitStatusEffects(rawValue, valueOffset);
-        if (!effects) return { reason: 'invalid-counter' };
+        if (!effects?.length) return { reason: 'invalid-counter' };
         if (effects.some(effect => extractEffectIdentity(effect.text) === request.item)) {
             return { reason: 'entry-conflict' };
         }
@@ -322,7 +322,8 @@ function resolveStatusEffect(memo, lines, owner, request) {
 function resolveCombatTotalAc(lines, owner) {
     const matches = [];
     for (const line of lines) {
-        for (const match of line.text.matchAll(/\bTotal AC(?:[ \t]*:[ \t]*|[ \t]+)(\d+)\b/gi)) {
+        if (!/^[ \t]*Combat:/i.test(line.text)) continue;
+        for (const match of line.text.matchAll(/(?:^[ \t]*Combat:|\|)[ \t]*Total AC(?:[ \t]*:[ \t]*|[ \t]+)(\d+)(?=[ \t]*(?:\||$))/gi)) {
             const prefixLen = match[0].length - match[1].length;
             matches.push({ line, match, start: line.start + match.index + prefixLen, digits: match[1] });
         }

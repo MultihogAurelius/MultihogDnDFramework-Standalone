@@ -1083,17 +1083,15 @@ export function parseQuestsFromText(text) {
         // Objectives: OBJ_ACTIVE, OBJ_COMPLETED/OBJ_DONE, or OBJ_FAILED lines
         // Robust: handles both one-per-line and comma-separated objectives on a single line
         const objectives = [];
-        const objRe = /^\s*(OBJ_ACTIVE|OBJ_DONE|OBJ_COMPLETED|OBJ_FAILED):\s*(.+)$/gmi;
-        // Read OBJ_TOTAL lines into a map keyed by order index for assignment below
-        const objTotals = [];
-        const objTotalRe = /^\s*OBJ_TOTAL:\s*(\d+)$/gmi;
-        let objTotalMatch;
-        while ((objTotalMatch = objTotalRe.exec(block)) !== null) {
-            objTotals.push(parseInt(objTotalMatch[1], 10));
-        }
-        let objMatch;
+        const objRe = /^\s*(OBJ_ACTIVE|OBJ_DONE|OBJ_COMPLETED|OBJ_FAILED):\s*(.+)(?:\r?\n[ \t]*OBJ_TOTAL:[ \t]*(\d+)[ \t]*)?$/gmi;
+        const objRows = [...block.matchAll(objRe)];
+        // An adjacent OBJ_TOTAL belongs to its objective. Retain the positional
+        // fallback for older memos with detached totals.
+        const attachedTotalEnds = new Set(objRows.filter(row => row[3] !== undefined).map(row => row.index + row[0].length));
+        const objTotals = [...block.matchAll(/^[ \t]*OBJ_TOTAL:[ \t]*(\d+)[ \t]*$/gmi)]
+            .map(row => attachedTotalEnds.has(row.index + row[0].length) ? undefined : parseInt(row[1], 10));
         let objIdx = 0;
-        while ((objMatch = objRe.exec(block)) !== null) {
+        for (const objMatch of objRows) {
             const tag = objMatch[1].toUpperCase();
             const isDone = (tag === 'OBJ_DONE' || tag === 'OBJ_COMPLETED');
             const isFailed = (tag === 'OBJ_FAILED');
@@ -1107,7 +1105,7 @@ export function parseQuestsFromText(text) {
                 ? rawContent.split(/,\s*(?=\S)/)   // split on ", " boundaries
                 : [rawContent];
 
-            for (const part of parts) {
+            for (const [partIdx, part] of parts.entries()) {
                 const p = part.trim();
                 if (!p) continue;
                 const isOptional = /\(optional\)$/i.test(p);
@@ -1115,7 +1113,7 @@ export function parseQuestsFromText(text) {
                 let objText = p.replace(/\s*\((required|optional)\)\s*$/i, '').trim();
                 // Extract inline [progress/total] counter, e.g. "Collect mushrooms [4/6]"
                 let progress = undefined;
-                let total = objTotals[objIdx] ?? undefined;
+                let total = partIdx === 0 && objMatch[3] !== undefined ? parseInt(objMatch[3], 10) : objTotals[objIdx];
                 const progressMatch = objText.match(/\[(\d+)\/(\d+)\]\s*$/);
                 if (progressMatch) {
                     progress = parseInt(progressMatch[1], 10);

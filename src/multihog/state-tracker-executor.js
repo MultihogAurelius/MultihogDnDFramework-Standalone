@@ -291,7 +291,7 @@ export async function executeStateTrackerJob({
     }
 
     const initialMessages = [...composed.messages, ...modelCorrection(job.error?.code === 'TRACKER_INVALID_OUTPUT' ? job.error : null)];
-    let responseText = await dispatchTracker(initialMessages);
+    const responseText = await dispatchTracker(initialMessages);
 
     // The pause may have been committed while the provider was streaming.
     // No tracker effects are applied after that policy change.
@@ -303,9 +303,16 @@ export async function executeStateTrackerJob({
     const exactMemo = String(tracker.value.currentMemo || '');
     const collision = hasTrackerPatchCollision(exactMemo, composed.settings?.customFields ?? settings.customFields);
 
-    function applyTrackerResponse(rawText) {
+    function applyTrackerResponse(rawText, previous = null) {
+        const baseMemo = previous?.result.memo ?? exactMemo;
         const diffs = collision ? { requests: [], memo: rawText } : extractTrackerPatches(rawText, composed.statDiffEnabled);
         if (diffs.error) throw new MultihogStateError(diffs.error, 'TRACKER_INVALID_OUTPUT', 502);
+        // A repair is relative to the candidate. Replaying a successful DIFF would spend it twice.
+        if (previous && diffs.requests.some(request => request.action === 'DIFF' && previous.diffs.some(prior =>
+            prior.scope === request.scope && prior.entity === request.entity && prior.category === request.category
+            && prior.group === request.group && prior.item === request.item && prior.change === request.change))) {
+            throw new MultihogStateError('Repair repeated an applied PATCH.', 'TRACKER_INVALID_OUTPUT', 502);
+        }
         let cleaned = cleanTrackerOutput(diffs.memo);
         if (composed.statDiffCollision) cleaned = omitTrackerSections(cleaned, new Set(['STAT_DIFF', 'PATCH'])).trim();
         const hasTaggedSection = /\[[^\]/][^\]]*\][\s\S]*?\[\/[^\]]+\]/.test(cleaned);
@@ -334,7 +341,7 @@ export async function executeStateTrackerJob({
         const preserveExact = diffs.requests.length > 0 || composed.statDiffCollision;
         const mergeSections = (base, output) => {
             const merge = mergeTrackerMemo(base, output, { ...composed.memoPolicy, allowBench: false,
-                combatDefeatedUi: tracker.value.combatDefeatedUi || [] });
+                combatDefeatedUi: previous?.result.combatDefeatedUi ?? tracker.value.combatDefeatedUi ?? [] });
             let mergedMemo = merge.memo;
             if ((preserveExact ? extractMemoSection(output, 'CHARACTER') : outputSheet) || suppliedXp) {
                 const authoritativeXp = suppliedXp ?? priorXp;
@@ -345,30 +352,36 @@ export async function executeStateTrackerJob({
                 }
             }
             const reconciled = reconcileTrackerMemo(foldLegacyPlayerXp(mergedMemo),
-                composed.quests, { ...composed.memoPolicy, checkDeadlines: true });
+                previous?.result.quests ?? composed.quests, { ...composed.memoPolicy, checkDeadlines: true });
             return { ...reconciled, combatDefeatedUi: merge.combatDefeatedUi,
                 memo: run.mode === 'manual' ? reconciled.memo : preserveTrackedXp(tracker.value, reconciled.memo) };
         };
         const priorMemo = preserveExact ? exactMemo : exactMemo.trim();
-        const result = preserveExact ? mergeTrackerPatchResponse({
-            original: exactMemo, displayed: composed.displayedMemo, output: trackerMemo, modules: composed.settings.modules,
+        const result = previous || preserveExact ? mergeTrackerPatchResponse({
+            original: baseMemo, displayed: previous ? baseMemo : composed.displayedMemo, output: trackerMemo, modules: composed.settings.modules,
             requests: diffs.requests, mergeSections,
-            unchanged: { memo: exactMemo, quests: tracker.value.quests || [], combatDefeatedUi: tracker.value.combatDefeatedUi || [] },
+            unchanged: previous?.result ?? { memo: exactMemo, quests: tracker.value.quests || [], combatDefeatedUi: tracker.value.combatDefeatedUi || [] },
             hasBenchCommands,
         }) : mergeSections(composed.currentMemo, trackerMemo);
         if (result.invalid) throw new MultihogStateError('PATCH targets overlap or cannot be verified.', 'TRACKER_INVALID_OUTPUT', 502);
-        return { result, commands, preserveExact, priorMemo, rawText };
+        if (previous) {
+            result.applied += previous.result.applied ?? 0;
+            result.skipped = [...(previous.result.skipped ?? []), ...result.skipped];
+        }
+        const appliedDiffs = diffs.requests.filter(request => request.action === 'DIFF'
+            && !result.skipped?.some(skip => skip.request === request));
+        return { result, diffs: appliedDiffs, commands: previous?.commands ?? commands, preserveExact: previous?.preserveExact || preserveExact,
+            priorMemo: previous?.priorMemo ?? priorMemo };
     }
 
-    function evaluateStatusDurations(applied) {
+    function evaluateStatusDurations(applied, prePlan = composed.statusDurationPlan) {
         if (!composed.durationEligible) {
             return { memo: applied.result.memo, applied: 0, notices: [], unresolved: [], clockError: null, activePlan: null };
         }
-        const prePlan = composed.statusDurationPlan;
         const returnedClock = extractMemoClockTime(applied.result.memo);
         if (prePlan?.targetClock) {
-            const clockMismatch = returnedClock.status === 'ok'
-                && (returnedClock.time.kind !== prePlan.targetClock.kind
+            const clockMismatch = returnedClock.status !== 'ok'
+                || (returnedClock.time.kind !== prePlan.targetClock.kind
                     || returnedClock.time.minutes !== prePlan.targetClock.minutes);
             const reconciled = reconcileStatusDurations(applied.result.memo, prePlan);
             return {
@@ -392,7 +405,7 @@ export async function executeStateTrackerJob({
                     activePlan: null,
                 };
             }
-            const postPlan = planStatusDurations(exactMemo, comparison.elapsedMinutes);
+            const postPlan = { ...planStatusDurations(exactMemo, comparison.elapsedMinutes), targetClock: returnedClock.time };
             const reconciled = reconcileStatusDurations(applied.result.memo, postPlan);
             return {
                 memo: reconciled.memo,
@@ -419,9 +432,9 @@ export async function executeStateTrackerJob({
     // At most one focused repair request for unresolved expirations or contradictory clock.
     if (composed.durationEligible && (duration.unresolved.length > 0 || duration.clockError)) {
         const repairParts = [
-            'Repair only the unresolved items below without replaying the turn. Preserve unrelated fields.',
+            'Return only corrections to the current candidate memo. All earlier changes are already applied. Do not repeat patches or relationship commands. Preserve unrelated fields.',
             `## ORIGINAL MEMO\n${exactMemo || '(empty)'}`,
-            `## CANDIDATE RESPONSE\n${responseText}`,
+            `## CURRENT CANDIDATE MEMO\n${applied.result.memo}`,
         ];
         if (duration.activePlan?.targetClock) {
             repairParts.push(`## VERIFIED TARGET TIME\n${duration.activePlan.targetClock.raw}`);
@@ -440,9 +453,8 @@ export async function executeStateTrackerJob({
         if (combatSlice && repairSkipReason) throw new MultihogStateError('Combat tracker paused.', 'COMBAT_PAUSED', 409);
         if (repairSkipReason) return completeSkippedTracker(repository, job, repairSkipReason);
 
-        responseText = repairText;
-        applied = applyTrackerResponse(repairText);
-        duration = evaluateStatusDurations(applied);
+        applied = applyTrackerResponse(repairText, applied);
+        duration = evaluateStatusDurations(applied, duration.activePlan ?? composed.statusDurationPlan);
         if (duration.unresolved.length > 0 || duration.clockError) {
             throw new MultihogStateError(
                 duration.unresolved.length

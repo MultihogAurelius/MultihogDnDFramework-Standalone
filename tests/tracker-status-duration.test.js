@@ -85,6 +85,7 @@ describe('clock parsing and footer extraction', () => {
             '*Level 1 | 04:25 PM, Day 1*',
         ].join('\n');
         expect(extractFooterClockTime(ambiguous).status).toBe('ambiguous');
+        expect(extractFooterClockTime('The letter says meet at 17:00, Day 4.').status).toBe('missing');
         expect(extractFooterClockTime('Just narrative with no footer.').status).toBe('missing');
     });
 
@@ -143,6 +144,10 @@ describe('status duration planner and reconciliation', () => {
         const plan = planStatusDurations(baseMemo, 2);
         const refreshed = baseMemo.replace('8h 0m', '8h 0m'); // echoed unchanged -> needs 1 decrement
         expect(reconcileStatusDurations(refreshed, plan).memo).toContain('7h 58m');
+
+        const reformatted = baseMemo.replace('8h 0m', '480m ');
+        expect(reconcileStatusDurations(reformatted, plan).memo).toContain('7h 58m');
+        expect(reconcileStatusDurations(reformatted, planStatusDurations(baseMemo, 480)).unresolved).toHaveLength(1);
 
         const replaced = baseMemo.replace('8h 0m', '7h 45m'); // different duration -> no second decrement
         expect(reconcileStatusDurations(replaced, plan).memo).toContain('7h 45m');
@@ -203,6 +208,8 @@ describe('grouped Status and Combat Total AC patches', () => {
             'Change: -3',
             '[/PATCH]',
         ].join('\n');
+        const notes = baseMemo.replace('Combat:', 'Notes:');
+        expect(apply(response, notes).memo).toBe(notes);
         const result = apply(response);
         expect(result.applied).toBe(2);
         expect(result.skipped).toEqual([]);
@@ -443,6 +450,30 @@ describe('State Tracker executor status countdown integration', () => {
         expect(saved).toContain('Current Time: 12:20 AM, Day 2');
         expect(saved).toContain('Status: Healthy');
         expect(saved).toContain('Total AC: 12');
+    });
+
+    test('keeps the first response clock and HP through a focused expiry repair', async () => {
+        const job = await seedTurn(null);
+        const responses = [
+            baseMemo.replace('04:20 PM, Day 1', '12:20 AM, Day 2').replace('24/24 HP', '19/24 HP'),
+            '[PATCH]\nAction: REMOVE\nGroup ID: armor\nScope: PLAYER\nEntity: Ignis\nCategory: Status\nOld: (+) Mage Armor (+3 AC, 8h 0m)\n[/PATCH]\n[PATCH]\nAction: DIFF\nGroup ID: armor\nScope: PLAYER\nEntity: Ignis\nCategory: Combat\nItem: Total AC\nChange: -3\n[/PATCH]',
+        ];
+        const provider = { async *dispatch() { yield { type: 'delta', text: responses.shift() }; } };
+        await executeStateTrackerJob({ repository: multihog, chats, lore, job, provider, directories, readSecret: () => SECRET });
+        const saved = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo;
+        expect(saved).toContain('12:20 AM, Day 2');
+        expect(saved).toContain('19/24 HP');
+        expect(saved).toContain('Status: Healthy');
+        expect(saved).toContain('Total AC: 12');
+    });
+
+    test('rejects a repair replaying an already applied AC change', async () => {
+        const job = await seedTurn('12:20 AM, Day 2');
+        const patch = '[PATCH]\nAction: DIFF\nScope: PLAYER\nEntity: Ignis\nCategory: Combat\nItem: Total AC\nChange: -3\n[/PATCH]';
+        const provider = { async *dispatch() { yield { type: 'delta', text: patch }; } };
+        await expect(executeStateTrackerJob({ repository: multihog, chats, lore, job, provider, directories,
+            readSecret: () => SECRET })).rejects.toThrow('Repair repeated an applied PATCH');
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).toBe(baseMemo);
     });
 
     test('preserves prior clock and sheet if expiry remains unresolved after single repair', async () => {

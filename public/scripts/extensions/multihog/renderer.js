@@ -96,7 +96,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
 
         switch (rule.renderType) {
             case 'pills':
-                return `<div class="rt-entity-sub-line rt-units-container">${labelHtml} ${renderPills(value, rule.color)}</div>`;
+                return `<div class="rt-entity-sub-line rt-units-container">${labelHtml} ${renderPills(value, rule.color, options.abilityCounters)}</div>`;
             case 'badge': {
                 const badgeColorStyle = rule.color ? ` style="${makeColorTintStyle(rule.color)}"` : '';
                 return `<div class="rt-entity-sub-line rt-units-container">${labelHtml} <span class="rt-unit-pill no-desc"${badgeColorStyle}><span class="rt-unit-name">${escapeHtmlWithColor(value)}</span></span></div>`;
@@ -866,7 +866,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
                 if (key === 'feats' && parseFeatsField(val).length === 0) return '';
                 if (ruleType === 'hd_pips') return renderHDPips(val);
                 if (ruleType === 'spell_group') return renderSpellGroups(val);
-                return renderSubFieldByRule({ renderType: ruleType }, line);
+                return renderSubFieldByRule({ renderType: ruleType }, line, null, { abilityCounters: key === 'abilities' });
             }
         }
 
@@ -1080,7 +1080,12 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
         return parsePillItems(value, { omitEmptySentinels: true });
     }
 
-    const renderPills = (text, customColor = null) => {
+    // Stock abilities end with "; current/max" and an optional reset cadence.
+    // Older rows can put "uses" before the count or start with the count.
+    const ABILITY_COUNTER_SUFFIX_RX = /;\s*(?:uses?\s+)?(\d+\s*\/\s*\d+)(?:\s+per\s+(?:short rest|long rest|day|combat))?$/i;
+    const LEGACY_ABILITY_COUNTER_RX = /^(\d+\s*\/\s*\d+)(?=\s*(?:$|,|\bper\b|\buses?\b))/i;
+
+    const renderPills = (text, customColor = null, abilityCounters = false) => {
         const colorStyle = customColor ? ` style="${makeColorTintStyle(customColor)}"` : '';
         return parsePillItems(text).map(item => {
             let pillClass = 'rt-unit-pill';
@@ -1090,9 +1095,11 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
             if (item.description) {
                 // Extract resource count if present (e.g., "2/3")
                 let iconHtml = '';
-                const resourceMatch = item.description.match(/(\d+)\s*\/\s*(\d+)/);
-                if (resourceMatch) {
-                    iconHtml = `<span class="rt-unit-icon">${escapeHtmlWithColor(resourceMatch[0])}</span>`;
+                const counter = abilityCounters
+                    ? (item.description.match(ABILITY_COUNTER_SUFFIX_RX) ?? item.description.match(LEGACY_ABILITY_COUNTER_RX))?.[1]
+                    : item.description.match(/\d+\s*\/\s*\d+/)?.[0];
+                if (counter) {
+                    iconHtml = `<span class="rt-unit-icon">${escapeHtmlWithColor(counter)}</span>`;
                 }
 
                 return `<span class="${pillClass}"${colorStyle}>
@@ -2035,9 +2042,9 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     if (isColonFormat) {
                         abilityResults.push(renderAbilityLine(l));
                     } else {
-                        // Old comma-separated pill format — wrap in a container div
+                        // Parenthesized abilities and legacy comma-separated lists use the same pills.
                         abilityResults.push(
-                            `<div class="rt-entity-sub-line rt-units-container">${renderPills(l)}</div>`
+                            `<div class="rt-entity-sub-line rt-units-container">${renderPills(l, null, true)}</div>`
                         );
                     }
                 }

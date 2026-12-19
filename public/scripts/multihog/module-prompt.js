@@ -10,8 +10,8 @@ export function buildTrackerPatchInstruction(modules) {
     const scopes = [modules.character && 'PLAYER', modules.party && 'PARTY'].filter(Boolean);
     const categories = [modules.spells && 'Spells', modules.abilities && 'Abilities',
         modules.character && modules.inventory && 'Inventory',
-        (modules.character || modules.party) && 'Status',
-        (modules.character || modules.party) && 'Combat'].filter(Boolean);
+        (modules.character || modules.party) && 'Combat',
+        (modules.character || modules.party) && 'Status'].filter(Boolean);
     if (!scopes.length || !categories.length) return '';
     return `### PATCHES FOR THIS TURN
 For confirmed changes in the current narration only, use standalone blocks instead of reprinting unchanged sections. This overrides block persistence. Use the following field order, one field per line:
@@ -20,7 +20,7 @@ Action: DIFF
 Scope: ${scopes[0]}
 Entity: Exact name from HP header without class suffix
 Category: ${categories[0]}
-${categories[0] === 'Inventory' ? 'Group: Other Items\n' : ''}Item: ${categories[0] === 'Spells' ? 'Level 1 Slot' : 'Exact name'}
+${categories[0] === 'Inventory' ? 'Group: Other Items\n' : ''}Item: ${categories[0] === 'Spells' ? 'Level 1 Slot' : categories[0] === 'Combat' ? 'Total AC' : 'Exact name'}
 Change: -1
 [/PATCH]
 Scopes: ${scopes.join(', ')}. Categories: ${categories.join(', ')}. Use only enabled categories and existing sections.
