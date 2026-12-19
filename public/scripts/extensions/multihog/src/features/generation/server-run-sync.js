@@ -145,6 +145,9 @@ export function createServerRunSync({ getActiveChatId, setTrackerBusy, setAgentB
                     : job.status === 'failed' ? job.error?.message || 'State Tracker failed; use Retry or Stop.'
                         : job.status === 'cancelled' ? 'Remaining Tracker work was stopped.' : `State Tracker: ${job.status}.`;
             onTrackerProgress(type, content, { ...metadata, jobId: job.id });
+            if (job.status === 'succeeded') {
+                for (const notice of job.output?.statDiffNotices || []) onTrackerProgress('result', notice, { ...metadata, jobId: job.id });
+            }
         }
         for (const [id, entry] of seen) {
             if (id === run.id || entry.terminal) continue;

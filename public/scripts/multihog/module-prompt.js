@@ -6,6 +6,21 @@ const DEFEATED_COMBATANTS_PROMPT_RULE = '- DEFEATED COMBATANTS: Mark defeated en
 const COMBAT_SIDES_PROMPT_RULE = '- COMBAT SIDES: Group combatants under ENEMIES: and NON-PARTY ALLIES: headers, with enemies first. NON-PARTY ALLIES are allied combatants who are NOT listed in [PARTY]. Never put any [PARTY] member in [COMBAT]. Include both headers when non-party allies are present; otherwise include ENEMIES: only.';
 const ONE_COMBATANT_PER_ENTRY_PROMPT_RULE = '- ONE ENTRY PER COMBATANT (NEVER BUNDLE): Output a separate, individual stat block for every single enemy and non-party ally — NEVER bundle or group multiple creatures into one block (e.g., never "Goblin Raiders (4)", "Bandits 1–4", or "Info: each"). Give each individual creature its own named/numbered block with its own HP and status; identical numbered grunts may share a grouped entry on the Initiative/Turn Order: line (e.g. "Goblin Raiders (22)") while every stat block stays discrete.';
 
+export function buildSpellSlotDiffInstruction(modules) {
+    const scopes = [modules.character && 'PLAYER', modules.party && 'PARTY'].filter(Boolean);
+    if (!modules.spells || !scopes.length) return '';
+    return `### SPELL-SLOT SPENDING IN THIS TURN
+This output contract takes precedence over section-only output and block persistence for spell-slot expenditures. For a confirmed cast that spends an existing slot in this turn’s committed narration, output a standalone command:
+[STAT_DIFF]
+Scope: ${scopes[0]}
+Entity: Exact caster name from the HP header, without the class suffix
+Category: Spells
+Item: Level 1 Slot
+Change: -1
+[/STAT_DIFF]
+Allowed scopes: ${scopes.join(', ')}. PLAYER uses CHARACTER and SPELLS. PARTY uses the named active member’s Spells row. Use the actual slot level spent, including upcasts. Combine spends on the same row into one negative integer. Exclude cantrips, uncertain or proposed actions, past events, slot gains, and Long Rest effects. Keep rest recovery and structural changes in complete affected sections. When also changing the same sheet structurally, copy the old slot counter verbatim so the command can apply it once. A command alone counts as a change. Other changed sections and authorized commands may accompany it. Output NO_CHANGES_DETECTED by itself only when there is no change.`;
+}
+
 export function buildModulesInstructionText(settings) {
     let modulesText = '';
     const promptsMap = settings.stockPrompts || DEFAULT_STOCK_PROMPTS;

@@ -98,6 +98,20 @@ describe('server-owned run status', () => {
         expect(onTrackerProgress.mock.calls.every(([type]) => type === 'error')).toBe(true);
     });
 
+    it('shows skipped spell-slot edits once in the Tracker terminal for the active chat', () => {
+        const onTrackerProgress = vi.fn();
+        const apply = createServerRunSync({ getActiveChatId: () => 'chat-1', setTrackerBusy: () => {}, setAgentBusy: () => {}, onTrackerProgress });
+        const notice = 'Lyra · level 1 slot unchanged. There are too few available slots. Review the sheet manually.';
+        const result = run('finalized', [{ id: 'tracker-1', kind: 'state-tracker', status: 'succeeded',
+            output: { changed: false, statDiffNotices: [notice] } }], { updatedAt: 1 });
+        apply({ ...result, chatId: 'other-chat' });
+        expect(onTrackerProgress).not.toHaveBeenCalled();
+        apply(result);
+        apply({ ...result, updatedAt: 2 });
+        expect(onTrackerProgress).toHaveBeenCalledTimes(2);
+        expect(onTrackerProgress).toHaveBeenLastCalledWith('result', notice, expect.objectContaining({ jobId: 'tracker-1' }));
+    });
+
     it('reports only actively running terminal tabs and clears them on finish or reset', () => {
         const tabs = [];
         const apply = createServerRunSync({

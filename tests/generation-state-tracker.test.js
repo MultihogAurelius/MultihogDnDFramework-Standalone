@@ -77,14 +77,14 @@ describe('server-owned State Tracker execution', () => {
         fs.rmSync(directories.root, { recursive: true, force: true });
     });
 
-    function queue() {
+    function queue(suffix = '') {
         const profile = multihog.saveGenerationProfile({
             name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
             secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'create-profile',
         });
         return chats.queueGeneration({
             chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
-            mutationId: 'queue-tracker-turn',
+            mutationId: 'queue-tracker-turn' + suffix,
             userMessage: { name: 'Player', is_user: true, mes: 'Walk the bank toward the ford.' },
             profileId: profile.id,
         });
@@ -220,15 +220,15 @@ describe('server-owned State Tracker execution', () => {
         }
     });
 
-    function finalizeTurn(mes = 'Cormac follows the gravel lip downstream.') {
-        const queued = queue();
+    function finalizeTurn(mes = 'Cormac follows the gravel lip downstream.', suffix = '') {
+        const queued = queue(suffix);
         const pre = multihog.claimNextJob();
         multihog.completeJob({ jobId: pre.id, leaseToken: pre.leaseToken });
         new GenerationCoordinator(multihog).runOnce();
         const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
         chats.finalizeGeneration({
             runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
-            mutationId: 'finalize-tracker-turn',
+            mutationId: 'finalize-tracker-turn' + suffix,
             payload: { name: 'Narrator', is_user: false, mes },
         });
         return queued;
@@ -468,6 +468,164 @@ describe('server-owned State Tracker execution', () => {
             expectedRevision: global.revision, mutationId,
             operations: [{ type: 'set', path: 'paused', value: paused }] });
     }
+
+    describe('automatic spell-slot diffs', () => {
+        const memo = '  🐉 Custom notes\r\n\r\n[CHARACTER]\r\nÍgnis (Mage): 20/20 HP\r\n[/CHARACTER]\r\n'
+            + '[SPELLS]\r\nLevel 1 (10/10): Shield  \r\n[/SPELLS]\r\n\r\n'
+            + '[PARTY]\r\n- Lyra (Bard): 18/18 HP\r\nSpells: Level 1 (10/10): Healing Word\r\n[/PARTY]\r\n  ';
+        const command = '[STAT_DIFF]\nScope: PLAYER\nEntity: Ígnis\nCategory: Spells\nItem: Level 1 Slot\nChange: -1\n[/STAT_DIFF]';
+        const read = () => multihog.getComponent('campaign', chat.chatId, 'tracker');
+        const save = value => multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: read().revision, mutationId: randomUUID(), operations: [{ type: 'set', path: 'currentMemo', value }] });
+        const execute = (job, provider = scriptedProvider([{ type: 'delta', text: command }])) =>
+            executeStateTrackerJob({ repository: multihog, chats, lore, job, provider, directories, readSecret });
+        let previousFlag;
+
+        beforeEach(() => {
+            previousFlag = process.env.MULTIHOG_TRACKER_STAT_DIFFS;
+            process.env.MULTIHOG_TRACKER_STAT_DIFFS = '1';
+            save(memo);
+        });
+
+        afterEach(() => {
+            if (previousFlag === undefined) delete process.env.MULTIHOG_TRACKER_STAT_DIFFS;
+            else process.env.MULTIHOG_TRACKER_STAT_DIFFS = previousFlag;
+        });
+
+        test('commits exact bytes, re-acknowledges the same write, and spends again for a later reply', async () => {
+            const queued = finalizeTurn('Ígnis casts Shield.');
+            const run = multihog.getGenerationRun(queued.runId);
+            expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).toContain('[STAT_DIFF]');
+            process.env.MULTIHOG_TRACKER_STAT_DIFFS = '0';
+            expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).not.toContain('[STAT_DIFF]');
+            process.env.MULTIHOG_TRACKER_STAT_DIFFS = '1';
+            new GenerationCoordinator(multihog, { chats, lore }).runOnce();
+            const job = multihog.claimNextJob({ kinds: ['state-tracker'] });
+            let completion;
+            const originalComplete = multihog.completeJob.bind(multihog);
+            const spy = jest.spyOn(multihog, 'completeJob').mockImplementation(request => {
+                completion = request;
+                return originalComplete(request);
+            });
+            const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'other-campaign' });
+            await expect(execute(job, { async *dispatch() {
+                multihog.testHooks.afterCommit = () => { throw new Error('lost acknowledgement'); };
+                yield { type: 'delta', text: command };
+            } })).rejects.toThrow('lost acknowledgement');
+            spy.mockRestore();
+            close();
+            open();
+            const written = read();
+            expect(written.value.currentMemo).toBe(memo.replace('10/10): Shield', '9/10): Shield'));
+            expect(written.value.lastDelta).toContain('9/10');
+            expect(multihog.getComponent('campaign', other.chatId, 'tracker').revision).toBe(0);
+            expect(multihog.completeJob(completion).jobs.find(row => row.id === job.id).output.statDiffApplied).toBe(1);
+            expect(read()).toEqual(written);
+            await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+                provider: scriptedProvider([{ type: 'delta', text: 'NO_CHANGES_DETECTED' }]) }).waitForIdle();
+            chat = { ...chat, ...chats.getLoadIdentity(chat.chatId) };
+            finalizeTurn('Ígnis casts Shield again.', '-later');
+            new GenerationCoordinator(multihog, { chats, lore }).runOnce();
+            await execute(multihog.claimNextJob({ kinds: ['state-tracker'] }));
+            expect(read().value.currentMemo).toBe(memo.replace('10/10): Shield', '8/10): Shield'));
+        });
+
+        test('refuses an expired lease and a distinct job for an already handled reply', async () => {
+            const { job } = claimTracker();
+            await expect(execute(job, { async *dispatch() {
+                multihog.database.prepare('UPDATE multihog_generation_jobs SET lease_expires_at = 0 WHERE id = ?').run(job.id);
+                yield { type: 'delta', text: command };
+            } })).rejects.toMatchObject({ code: 'GENERATION_JOB_LEASE_CONFLICT' });
+            expect(read().value.currentMemo).toBe(memo);
+            expect(multihog.claimNextJob({ kinds: ['state-tracker'] })).toBeNull();
+            multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
+            const retry = multihog.claimNextJob({ kinds: ['state-tracker'] });
+            await execute(retry);
+            const committed = read();
+            const id = randomUUID();
+            const leaseToken = randomUUID();
+            multihog.database.prepare(`INSERT INTO multihog_generation_jobs(
+                id, run_id, chat_id, kind, status, lease_token, lease_expires_at, created_at, updated_at)
+                VALUES (?, ?, ?, 'state-tracker', 'running', ?, ?, ?, ?)`)
+                .run(id, job.runId, chat.chatId, leaseToken, Date.now() + 60_000, Date.now(), Date.now());
+            await expect(execute({ ...job, id, leaseToken })).rejects.toMatchObject({ code: 'TRACKER_STAT_DIFF_CONFLICT', status: 409 });
+            expect(read()).toEqual(committed);
+        });
+
+        test('surfaces a concurrent hand edit and prevents retry against the refreshed revision', async () => {
+            const { job } = claimTracker();
+            const handEdit = memo.replace('20/20 HP', '19/20 HP') + '\r\nα Custom annotation';
+            const provider = { async *dispatch() {
+                save(handEdit);
+                yield { type: 'delta', text: command };
+            } };
+            const error = await execute(job, provider).catch(failure => failure);
+            expect(error).toMatchObject({ code: 'TRACKER_STAT_DIFF_CONFLICT', status: 409 });
+            multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: { code: error.code, message: error.message } });
+            expect(() => multihog.retryGeneration(job.runId)).toThrow('Review the memo');
+            expect(read().value.currentMemo).toBe(handEdit);
+        });
+
+        test('retains the inspected revision if the lease expires before the conflict is acknowledged', async () => {
+            const { job } = claimTracker();
+            const handEdit = memo.replace('10/10): Shield', '7/10): Shield');
+            await expect(execute(job, { async *dispatch() {
+                save(handEdit);
+                multihog.database.prepare('UPDATE multihog_generation_jobs SET lease_expires_at = 0 WHERE id = ?').run(job.id);
+                yield { type: 'delta', text: command };
+            } })).rejects.toMatchObject({ code: 'GENERATION_JOB_LEASE_CONFLICT' });
+            expect(multihog.claimNextJob({ kinds: ['state-tracker'] })).toBeNull();
+            multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
+            const retry = multihog.claimNextJob({ kinds: ['state-tracker'] });
+            const dispatch = jest.fn();
+            await expect(execute(retry, { dispatch })).rejects.toMatchObject({ code: 'TRACKER_STAT_DIFF_CONFLICT', status: 409 });
+            expect(dispatch).not.toHaveBeenCalled();
+            expect(read().value.currentMemo).toBe(handEdit);
+        });
+
+        test('preserves a custom tag collision and reports skipped edits outside the memo', async () => {
+            const custom = memo + '\r\n[STAT_DIFF]\r\nCustom record  \r\n[/STAT_DIFF]\r\n';
+            save(custom);
+            const { job } = claimTracker();
+            const capture = {};
+            const run = await execute(job, scriptedProvider([{ type: 'delta', text: command }], capture));
+            expect(capture.last.messages[0].content).not.toContain('SPELL-SLOT SPENDING IN THIS TURN');
+            expect(run.jobs.find(row => row.id === job.id).output.statDiffNotices).toEqual([expect.stringContaining('custom memo field')]);
+            expect(read().value.currentMemo).toBe(custom);
+        });
+
+        test('commits a diff alongside an ordinary section and keeps relationship commands out of the memo', async () => {
+            multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+                expectedRevision: 0, mutationId: 'enable-tracker-relationships',
+                operations: [{ type: 'set', path: 'npcRelationshipUpdateMode', value: 'state_tracker' }] });
+            multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',
+                expectedRevision: 0, mutationId: 'tracker-campaign-preferences',
+                operations: [{ type: 'set', path: 'npcRelationshipBars', value: true },
+                    { type: 'set', path: 'systemPromptTemplate', value: 'Keep my custom tracker instruction. {{modulesText}}' }] });
+            const { job } = claimTracker();
+            const capture = {};
+            const response = command + '\n[RELATIONS]\nfriendship +1 Aster\n[/RELATIONS]\n[TIME]Day 1, 08:15[/TIME]';
+            const run = await execute(job, scriptedProvider([{ type: 'delta', text: response }], capture));
+            const output = run.jobs.find(row => row.id === job.id).output;
+            expect(output).toMatchObject({ statDiffApplied: 1, relationshipCommands: 1 });
+            expect(capture.last.messages[0].content).toContain('Keep my custom tracker instruction.');
+            expect(read().value.currentMemo).toBe(memo.replace('10/10): Shield', '9/10): Shield')
+                + '\n\n[TIME]\nDay 1, 08:15\n[/TIME]');
+        });
+
+        test('reports an exhausted pool and rejects malformed envelopes before any write', async () => {
+            const exhausted = memo.replace('10/10): Shield', '0/10): Shield');
+            save(exhausted);
+            const { job } = claimTracker();
+            const before = read();
+            await expect(execute(job, scriptedProvider([{ type: 'delta', text: command + '\nNO_CHANGES_DETECTED' }])))
+                .rejects.toMatchObject({ code: 'TRACKER_INVALID_OUTPUT' });
+            expect(read()).toEqual(before);
+            const run = await execute(job);
+            expect(run.jobs.find(row => row.id === job.id).output.statDiffNotices[0]).toContain('too few available slots');
+            expect(read()).toEqual(before);
+        });
+    });
 
     for (const [timing, pauseBefore, pauseAfter] of [
         ['before the turn', () => setTrackerPaused(true, 'pause-before-turn'), () => {}],

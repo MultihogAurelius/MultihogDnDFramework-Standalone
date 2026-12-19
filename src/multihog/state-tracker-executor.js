@@ -22,6 +22,10 @@ import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
 import { measurePromptText } from './prompt-accounting.js';
+import { buildSpellSlotDiffInstruction } from '../../public/scripts/multihog/module-prompt.js';
+import {
+    extractStatDiffs, hasStatDiffCollision, mergeSpellSlotResponse, omitTrackerSections, statDiffNotice,
+} from './tracker-stat-diff.js';
 import { buildRelationshipEffects } from './relationship-effects.js';
 import { getNpcRelationshipMax } from '../../public/scripts/extensions/multihog/src/state/relationship-math.js';
 import { buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES }
@@ -75,7 +79,7 @@ function turnLines(chats, run) {
 export function composeStateTrackerMessages(repository, chats, run, sliceText) {
     const trackerDocument = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
     const settings = trackerSettings(repository, run);
-    const prepared = reconcileTrackerMemo(text(settings.currentMemo), settings.quests || [],
+    const prepared = reconcileTrackerMemo(text(trackerDocument.value.currentMemo), trackerDocument.value.quests || [],
         { checkDeadlines: true, questsFrustration: !!settings.syspromptModules?.questsFrustration });
     const currentMemo = prepared.memo;
     const modulesText = buildModulesInstructionText(settings);
@@ -90,6 +94,14 @@ export function composeStateTrackerMessages(repository, chats, run, sliceText) {
     }
     if (settings.useDdMmYyFormat) systemPrompt = normalizeCalendarDates(systemPrompt.replace(/DD\/MM\/YYYY/gi, 'DD MMM YYYY'));
     const direct = text(settings.stateTrackerDirectPrompt);
+    const statDiffTurn = process.env.MULTIHOG_TRACKER_STAT_DIFFS === '1' && sliceText == null && !direct
+        && !settings.fullReviewStateMode && ['append', 'reply'].includes(run.mode)
+        && run.assistantMessage?.revision && run.selectedVariantId && !isCombatMemoActive(currentMemo);
+    const slotInstruction = statDiffTurn ? buildSpellSlotDiffInstruction(settings.modules) : '';
+    const statDiffCollision = Boolean(slotInstruction)
+        && hasStatDiffCollision(trackerDocument.value.currentMemo, settings.customFields);
+    const statDiffEnabled = Boolean(slotInstruction) && !statDiffCollision;
+    if (statDiffEnabled) systemPrompt += '\n\n' + slotInstruction;
     const economyAnchor = text(settings.economyAnchor);
     const history = stripAwards(sliceText || turnLines(chats, run).join('\n\n') || '(no committed turn text)');
     const userPrompt = [
@@ -109,6 +121,9 @@ export function composeStateTrackerMessages(repository, chats, run, sliceText) {
         relationshipSettings: settings,
         relationshipCommands,
         currentMemo,
+        statDiffEnabled,
+        statDiffCollision,
+        displayedMemo: settings.useDdMmYyFormat ? normalizeCalendarDates(currentMemo) : currentMemo,
         quests: prepared.quests,
         trackerDocument,
         messages: [
@@ -182,19 +197,25 @@ export async function executeStateTrackerJob({
     readSecret, sliceText, endCombat, signal,
 }) {
     const run = getJobGenerationRun(repository, job);
+    const combatSlice = sliceText != null;
     if (run.status === 'aborted') return { status: 'aborted' };
     const settings = trackerSettings(repository, run);
     const skipReason = trackerSkipReason(repository, run, settings);
-    if (!sliceText && run.jobs?.some(item => item.kind === 'narrator' && item.output?.combatTracked)) {
+    if (!combatSlice && run.jobs?.some(item => item.kind === 'narrator' && item.output?.combatTracked)) {
         return completeSkippedTracker(repository, job, 'combat_already_tracked');
     }
-    if (sliceText && skipReason) throw new MultihogStateError('Combat tracker paused.', 'COMBAT_PAUSED', 409);
+    if (combatSlice && skipReason) throw new MultihogStateError('Combat tracker paused.', 'COMBAT_PAUSED', 409);
     if (skipReason) return completeSkippedTracker(repository, job, skipReason);
     const generationProfile = generationProfileFor(run, STATE_TRACKER_JOB_KIND);
     resolveProviderEndpoint(generationProfile);
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const composed = run.mode === 'manual' ? composeManualTrackerMessages(repository, run, job)
         : composeStateTrackerMessages(repository, chats, run, sliceText);
+    const statDiffInput = composed.statDiffEnabled || job.payload?.trackerStatDiffInput
+        ? repository.sealTrackerStatDiffInput({ jobId: job.id, leaseToken: job.leaseToken,
+            source: job.payload?.trackerStatDiffInput || { expectedRevision: composed.trackerDocument.revision,
+                messageRevision: run.assistantMessage.revision } })
+        : null;
     const profile = {
         ...generationProfile,
         config: { ...asObject(generationProfile.config), stream: true },
@@ -220,16 +241,21 @@ export async function executeStateTrackerJob({
     // The pause may have been committed while the provider was streaming.
     // No tracker effects are applied after that policy change.
     const completionSkipReason = trackerSkipReason(repository, run, settings);
-    if (sliceText && completionSkipReason) throw new MultihogStateError('Combat tracker paused.', 'COMBAT_PAUSED', 409);
+    if (combatSlice && completionSkipReason) throw new MultihogStateError('Combat tracker paused.', 'COMBAT_PAUSED', 409);
     if (completionSkipReason) return completeSkippedTracker(repository, job, completionSkipReason);
 
-    const cleaned = cleanTrackerOutput(text);
+    const collision = hasStatDiffCollision(composed.trackerDocument.value.currentMemo,
+        composed.settings?.customFields ?? settings.customFields);
+    const diffs = collision ? { requests: [], memo: text } : extractStatDiffs(text, composed.statDiffEnabled);
+    if (diffs.error) throw new MultihogStateError(diffs.error, 'TRACKER_INVALID_OUTPUT', 502);
+    let cleaned = cleanTrackerOutput(diffs.memo);
+    if (composed.statDiffCollision) cleaned = omitTrackerSections(cleaned, new Set(['STAT_DIFF'])).trim();
     const hasTaggedSection = /\[[^\]/][^\]]*\][\s\S]*?\[\/[^\]]+\]/.test(cleaned);
     const noChanges = /^NO_CHANGES_DETECTED$/i.test(cleaned);
     const benchCommands = extractBenchCommands(cleaned);
     const hasBenchCommands = composed.memoPolicy.modules?.party !== false && composed.memoPolicy.modules?.['benched party'] !== false
         && benchCommands.unbenches.length;
-    if ((sliceText || run.mode === 'manual') && !noChanges && !hasTaggedSection && !hasBenchCommands) {
+    if ((combatSlice || run.mode === 'manual') && !noChanges && !hasTaggedSection && !hasBenchCommands) {
         throw new MultihogStateError('Return changed memo sections with matching tags, for example [CHARACTER]…[/CHARACTER]. If there is no change, return NO_CHANGES_DETECTED.',
             'TRACKER_INVALID_OUTPUT', 502);
     }
@@ -247,32 +273,45 @@ export async function executeStateTrackerJob({
     }
     const commands = composed.relationshipCommands === false ? [] : parsed.commands;
     const trackerMemo = endCombat ? memo.replace(/\[COMBAT\][\s\S]*?\[\/COMBAT\]/gi, '') + '\n[COMBAT]END_COMBAT[/COMBAT]' : memo;
-    const merge = mergeTrackerMemo(composed.currentMemo, trackerMemo, { ...composed.memoPolicy, allowBench: false,
-        combatDefeatedUi: composed.trackerDocument.value.combatDefeatedUi || [] });
-    let mergedMemo = merge.memo;
-    if (outputSheet || suppliedXp) {
-        const authoritativeXp = suppliedXp ?? priorXp;
-        const mergedXp = parseXpProgression(extractMemoSection(mergedMemo, 'CHARACTER'));
-        if (authoritativeXp?.level !== mergedXp?.level || authoritativeXp?.currentXp !== mergedXp?.currentXp
-            || authoritativeXp?.xpThreshold !== mergedXp?.xpThreshold) {
-            mergedMemo = writeCharacterProgression(mergedMemo, authoritativeXp);
-        }
-    }
-    const reconciled = reconcileTrackerMemo(foldLegacyPlayerXp(mergedMemo),
-        composed.quests, { ...composed.memoPolicy, checkDeadlines: true });
     const tracker = composed.trackerDocument;
-    const merged = run.mode === 'manual' ? reconciled.memo : preserveTrackedXp(tracker.value, reconciled.memo);
-    const priorMemo = String(tracker.value.currentMemo || '').trim();
+    const exactMemo = String(tracker.value.currentMemo || '');
+    const preserveExact = diffs.requests.length > 0 || composed.statDiffCollision;
+    const mergeSections = (base, output) => {
+        const merge = mergeTrackerMemo(base, output, { ...composed.memoPolicy, allowBench: false,
+            combatDefeatedUi: tracker.value.combatDefeatedUi || [] });
+        let mergedMemo = merge.memo;
+        if ((preserveExact ? extractMemoSection(output, 'CHARACTER') : outputSheet) || suppliedXp) {
+            const authoritativeXp = suppliedXp ?? priorXp;
+            const mergedXp = parseXpProgression(extractMemoSection(mergedMemo, 'CHARACTER'));
+            if (authoritativeXp?.level !== mergedXp?.level || authoritativeXp?.currentXp !== mergedXp?.currentXp
+                || authoritativeXp?.xpThreshold !== mergedXp?.xpThreshold) {
+                mergedMemo = writeCharacterProgression(mergedMemo, authoritativeXp);
+            }
+        }
+        const reconciled = reconcileTrackerMemo(foldLegacyPlayerXp(mergedMemo),
+            composed.quests, { ...composed.memoPolicy, checkDeadlines: true });
+        return { ...reconciled, combatDefeatedUi: merge.combatDefeatedUi,
+            memo: run.mode === 'manual' ? reconciled.memo : preserveTrackedXp(tracker.value, reconciled.memo) };
+    };
+    const priorMemo = preserveExact ? exactMemo : exactMemo.trim();
+    const result = preserveExact ? mergeSpellSlotResponse({
+        original: exactMemo, displayed: composed.displayedMemo, output: trackerMemo, modules: composed.settings.modules,
+        requests: diffs.requests, mergeSections,
+        unchanged: { memo: exactMemo, quests: tracker.value.quests || [], combatDefeatedUi: tracker.value.combatDefeatedUi || [] },
+        hasBenchCommands,
+    }) : mergeSections(composed.currentMemo, trackerMemo);
+    if (result.invalid) throw new MultihogStateError('STAT_DIFF targets overlap or cannot be verified.', 'TRACKER_INVALID_OUTPUT', 502);
+    const merged = result.memo;
     const operations = [];
-    if (JSON.stringify(merge.combatDefeatedUi) !== JSON.stringify(tracker.value.combatDefeatedUi || [])) {
-        operations.push({ type: 'set', path: 'combatDefeatedUi', value: merge.combatDefeatedUi });
+    if (JSON.stringify(result.combatDefeatedUi) !== JSON.stringify(tracker.value.combatDefeatedUi || [])) {
+        operations.push({ type: 'set', path: 'combatDefeatedUi', value: result.combatDefeatedUi });
     }
     if (merged !== priorMemo) {
         operations.push({ type: 'set', path: 'currentMemo', value: merged },
             { type: 'set', path: 'lastDelta', value: computeDelta(priorMemo, merged) });
     }
-    if (JSON.stringify(reconciled.quests) !== JSON.stringify(tracker.value.quests || [])) {
-        operations.push({ type: 'set', path: 'quests', value: reconciled.quests });
+    if (JSON.stringify(result.quests) !== JSON.stringify(tracker.value.quests || [])) {
+        operations.push({ type: 'set', path: 'quests', value: result.quests });
     }
     if (isCombatMemoActive(priorMemo) && !isCombatMemoActive(merged)) {
         const schedule = tracker.value.combatSchedule;
@@ -283,10 +322,11 @@ export async function executeStateTrackerJob({
     const relationships = buildRelationshipEffects(tracker.value, commands,
         lore?.catalog?.({ scopeId: composed.scopeId }) || [], composed.relationshipSettings);
     operations.push(...relationships.operations);
-    if (sliceText) return { operations, revision: tracker.revision };
+    if (combatSlice) return { operations, revision: tracker.revision };
     return repository.completeJob({
         jobId: job.id,
         leaseToken: job.leaseToken,
+        ...(statDiffInput ? { trackerStatDiff: statDiffInput } : {}),
         componentWrites: operations.length ? [{
             component: MULTIHOG_COMPONENTS.TRACKER,
             expectedRevision: tracker.revision,
@@ -300,6 +340,9 @@ export async function executeStateTrackerJob({
             memoLength: merged.length,
             levelUp: false,
             levelUpTrigger: null,
+            ...(preserveExact ? { statDiffApplied: result.applied,
+                statDiffNotices: composed.statDiffCollision ? ['Spell-slot diffs are disabled because STAT_DIFF is already a custom memo field.']
+                    : result.skipped.map(statDiffNotice) } : {}),
         },
     });
 }

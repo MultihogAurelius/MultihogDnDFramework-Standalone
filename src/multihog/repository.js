@@ -124,7 +124,7 @@ const JOB_DEPENDENCIES_READY = `NOT EXISTS (
     WHERE parent.id IS NULL OR parent.status NOT IN ('succeeded', 'waived')
 )`;
 const RETRY_DELAYS_MS = Object.freeze([1_000, 5_000, 30_000]);
-const NON_RETRYABLE_GENERATION_ERRORS = new Set(['COMBAT_PAUSED', 'COMBAT_LIMIT', 'COMBAT_CONFLICT', 'PROVIDER_SECRET_MISSING', 'NARRATOR_OUTPUT_LIMIT', 'WORLD_SKELETON_SOURCE_REQUIRED', 'PLAYER_BUBBLE_FROZEN']);
+const NON_RETRYABLE_GENERATION_ERRORS = new Set(['COMBAT_PAUSED', 'COMBAT_LIMIT', 'COMBAT_CONFLICT', 'PROVIDER_SECRET_MISSING', 'NARRATOR_OUTPUT_LIMIT', 'WORLD_SKELETON_SOURCE_REQUIRED', 'PLAYER_BUBBLE_FROZEN', 'TRACKER_STAT_DIFF_CONFLICT']);
 const RECOVERY_TABLES = Object.freeze([
     'multihog_image_media',
     'multihog_evolution_history',
@@ -3060,8 +3060,59 @@ export class MultihogRepository {
         }
     }
 
+    #checkTrackerStatDiff(job, run, source) {
+        const conflict = message => {
+            throw new MultihogStateError(message, 'TRACKER_STAT_DIFF_CONFLICT', 409);
+        };
+        if (job.kind !== 'state-tracker' || !['append', 'reply'].includes(run.mode) || !run.selectedVariantId || !run.assistantMessageId) {
+            conflict('The Tracker spell-slot update has no eligible committed turn.');
+        }
+        const selected = this.database.prepare(`SELECT v.source_run_id, m.revision
+            FROM multihog_variant_selection s
+            JOIN multihog_message_variants v ON v.id = s.variant_id
+            JOIN chat_messages m ON m.message_id = s.message_id AND m.chat_id = v.chat_id
+            JOIN chats c ON c.id = m.chat_id AND c.deleted_at IS NULL
+            WHERE v.chat_id = ? AND s.message_id = ? AND s.variant_id = ?`)
+            .get(job.chat_id, run.assistantMessageId, run.selectedVariantId);
+        if (selected?.source_run_id !== run.id || selected.revision !== source.messageRevision) {
+            conflict('The source reply changed while the Tracker was running. Review the sheet manually.');
+        }
+        // A foreground append/reply owns a fresh assistant UUID and its committed variant.
+        // Jobs are retained with that owning run, so a second job cannot spend the same event.
+        const handled = this.database.prepare(`SELECT 1
+            FROM multihog_generation_jobs
+            WHERE run_id = ? AND chat_id = ? AND kind = 'state-tracker' AND status = 'succeeded' AND id <> ?
+            LIMIT 1`).get(run.id, job.chat_id, job.id);
+        if (handled) conflict('The Tracker already handled this committed reply.');
+        if (this.getComponent(CAMPAIGN_SCOPE, job.chat_id, MULTIHOG_COMPONENTS.TRACKER).revision !== source.expectedRevision) {
+            conflict('The memo changed while the Tracker was running. Review the slot count manually.');
+        }
+    }
+
+    /** Pin the inspected Tracker revision across expired leases and worker restarts. */
+    sealTrackerStatDiffInput({ jobId, leaseToken, source }) {
+        return commitGenerationMutation(this, {
+            mutationId: `tracker-stat-diff-input:${jobId}:${leaseToken}`,
+            request: { action: 'tracker-stat-diff.input', jobId, leaseToken, source },
+            apply: () => {
+                const now = Date.now();
+                const job = this.database.prepare(`SELECT * FROM multihog_generation_jobs
+                    WHERE id = ? AND status = 'running' AND lease_token = ? AND lease_expires_at > ?`).get(jobId, leaseToken, now);
+                if (!job) throw new MultihogStateError('Generation job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
+                const payload = parse(job.payload_json, {});
+                const input = payload.trackerStatDiffInput || source;
+                this.#checkTrackerStatDiff(job, this.getGenerationRun(job.run_id), input);
+                if (!payload.trackerStatDiffInput) {
+                    this.database.prepare('UPDATE multihog_generation_jobs SET payload_json = ?, updated_at = ? WHERE id = ?')
+                        .run(serialize({ ...payload, trackerStatDiffInput: input }), now, jobId);
+                }
+                return input;
+            },
+        });
+    }
+
     completeJob({ jobId, leaseToken, output = null, error = null, validated = false, componentWrites = [], scopeWrite = null,
-        loreWrite = null, loreRepository = null, componentChecks = [], loreChecks = null }) {
+        loreWrite = null, loreRepository = null, componentChecks = [], loreChecks = null, trackerStatDiff = null }) {
         if (!Array.isArray(componentChecks) || componentChecks.length > 7
             || new Set(componentChecks.map(check => check?.component)).size !== componentChecks.length
             || componentChecks.some(check => !Object.values(MULTIHOG_COMPONENTS).includes(check?.component)
@@ -3076,7 +3127,9 @@ export class MultihogRepository {
                     || new Set(loreChecks.expectedScopeBookIds).size !== loreChecks.expectedScopeBookIds.length
                     || loreChecks.expectedScopeBookIds.some(id => !Number.isSafeInteger(id) || id < 1)))
                 || Object.values(loreChecks.expectedBookRevisions).some(revision => !Number.isInteger(revision) || revision < 0)))
-            || (error && (componentChecks.length || loreChecks))) {
+            || (trackerStatDiff && (!Number.isSafeInteger(trackerStatDiff.expectedRevision) || trackerStatDiff.expectedRevision < 0
+                || !Number.isSafeInteger(trackerStatDiff.messageRevision) || trackerStatDiff.messageRevision < 1))
+            || (error && (componentChecks.length || loreChecks || trackerStatDiff))) {
             throw new MultihogStateError('Job input checks must contain bounded inspected revisions.', 'INVALID_JOB_INPUT_CHECKS', 400);
         }
         if (!Array.isArray(componentWrites) || componentWrites.length > 7
@@ -3090,7 +3143,7 @@ export class MultihogRepository {
             request: { action: 'job.complete', jobId, leaseToken, output, error,
                 ...(componentWrites.length ? { componentWrites } : {}), ...(scopeWrite ? { scopeWrite } : {}),
                 ...(componentChecks.length ? { componentChecks } : {}), ...(loreChecks ? { loreChecks } : {}),
-                ...(loreWrite ? { loreWrite } : {}) }, apply: () => {
+                ...(loreWrite ? { loreWrite } : {}), ...(trackerStatDiff ? { trackerStatDiff } : {}) }, apply: () => {
                 const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
                 if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
                 if (job.status !== 'running' || job.lease_token !== leaseToken || Number(job.lease_expires_at) <= now) {
@@ -3106,6 +3159,15 @@ export class MultihogRepository {
                 }
                 if (!error) {
                     const run = this.getGenerationRun(job.run_id);
+                    if (trackerStatDiff) {
+                        const sealed = parse(job.payload_json, {}).trackerStatDiffInput;
+                        if (sealed?.expectedRevision !== trackerStatDiff.expectedRevision
+                            || sealed?.messageRevision !== trackerStatDiff.messageRevision) {
+                            throw new MultihogStateError('The Tracker spell-slot input changed. Review the sheet manually.',
+                                'TRACKER_STAT_DIFF_CONFLICT', 409);
+                        }
+                        this.#checkTrackerStatDiff(job, run, sealed);
+                    }
                     const effectTarget = componentWrites.length || scopeWrite || loreWrite || loreChecks
                         ? getJobGenerationRun(this, run.jobs.find(item => item.id === job.id)) : run;
                     // Read-only dependencies are checked under the same write lock
@@ -3515,6 +3577,10 @@ export class MultihogRepository {
                 this.#assertGenerationActionRevision(run, expectedRevision);
                 if (run.status !== 'barrier_failed') {
                     throw new MultihogStateError('Only a failed turn barrier can be retried.', 'GENERATION_RETRY_NOT_FAILED', 409);
+                }
+                if (run.jobs.some(job => job.status === 'failed' && job.error?.code === 'TRACKER_STAT_DIFF_CONFLICT')) {
+                    throw new MultihogStateError('The Tracker could not commit these slot changes. Review the memo and waive the failed job to continue.',
+                        'TRACKER_STAT_DIFF_CONFLICT', 409);
                 }
                 if (run.jobs.some(job => job.kind === 'narrator' && job.status === 'failed')) {
                     this.#restoreNarratorDraft(runId, now);
