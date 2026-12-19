@@ -40,6 +40,7 @@ const CONNECTION_PROVIDERS = Object.freeze({
     custom: { provider: 'custom', secretKey: 'api_key_custom' },
 });
 export const AGENT_CONNECTION_BINDINGS = Object.freeze({
+    'combat-initializer': ['combatInitializerConnectionSource', 'combatInitializerConnectionProfileId', 'combatInitializerCompletionPresetId'],
     'state-tracker': ['connectionSource', 'connectionProfileId', 'completionPresetId'],
     'lorebook-agent': ['routerConnectionSource', 'routerConnectionProfileId', 'routerCompletionPresetId'],
     'map-architect': ['mapArchitectConnectionSource', 'mapArchitectConnectionProfileId', 'mapArchitectCompletionPresetId'],

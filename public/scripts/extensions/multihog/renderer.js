@@ -1587,8 +1587,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
                         if (useUnitFrames) {
                             const hpBar = `<div class="rt-hp-bar-wrap${unknownHp ? ' rt-hp-unknown' : ''}" title="Click to recolor HP · ${escapeHtml(label)}" data-recolor-id="${escapeHtml(barId)}" data-recolor-current="${escapeHtml(barBg)}" data-recolor-explicit-color="${inlineBarRule?.color ? 'true' : 'false'}"${animationData}><div class="rt-hp-bar" style="width:${pct.toFixed(1)}%;background:${barBg};"></div></div>`;
-                            const inlineStatus = status.match(/(?:^|\|)\s*status:\s*([^|]+)/i)?.[1]?.trim() || '';
-                            unitFrames.set(lastEntityIdx, { name, hpBar, label, status: inlineStatus, headerLength: results[lastEntityIdx].length });
+                            unitFrames.set(lastEntityIdx, { name, hpBar, label, headerLength: results[lastEntityIdx].length });
                         }
 
                         if (status) {
@@ -1659,8 +1658,6 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 frame.xp = progression;
                                 continue;
                             }
-                            const statusMatch = line.match(/^Status:\s*(.+)/i);
-                            if (statusMatch) frame.status = statusMatch[1].trim();
                         }
                         if (tag === 'COMBAT' && isResolvedCombatantStatusLine(line)) {
                             defeatedCombatants.add(currentEntity.toLocaleLowerCase());
@@ -1694,11 +1691,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         </div>` : '';
                         html = `<div class="rt-unit-frame">
                             <div class="rt-unit-frame-heading"><div class="rt-entity-name">${escapeHtmlWithColor(frame.name)}</div></div>
-                            <div class="rt-unit-frame-meta">
-                                <span class="rt-unit-frame-compact-hp rt-hp-label">${escapeHtml(frame.label)} HP</span>
-                                ${xp ? `<span class="rt-unit-frame-level">Lv ${escapeHtml(String(xp.level))}</span>` : ''}
-                                ${frame.status ? `<span class="rt-unit-frame-status">Status: <span>${escapeHtml(frame.status)}</span></span>` : ''}
-                            </div>
+                            <span class="rt-unit-frame-compact-hp rt-hp-label">${escapeHtml(frame.label)} HP</span>
                             <div class="rt-unit-frame-bars"><div class="rt-unit-frame-hp">${frame.hpBar}<div class="rt-unit-frame-bar-label"><span>HP: ${escapeHtml(frame.label)}</span></div></div>${xpBar}</div>
                         </div>${html.slice(frame.headerLength)}`;
                     }

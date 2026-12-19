@@ -50,6 +50,21 @@ export const AGENT_CONNECTION_SETUPS = [
         },
     },
     {
+        key: 'combat_initializer',
+        label: 'Combat Initializer & Combat Narrator',
+        settingsKeys: {
+            connectionSource: 'combatInitializerConnectionSource',
+            connectionProfileId: 'combatInitializerConnectionProfileId',
+            completionPresetId: 'combatInitializerCompletionPresetId',
+        },
+        ui: {
+            source: '#rpg_combat_initializer_connection_source',
+            profile: '#rpg_combat_initializer_connection_profile',
+            preset: '#rpg_combat_initializer_completion_preset',
+            profileGroup: '#rpg_combat_initializer_profile_group',
+        },
+    },
+    {
         key: 'lorebook_agent',
         label: 'Lorebook Agent',
         settingsKeys: {
@@ -69,58 +84,20 @@ export const AGENT_CONNECTION_SETUPS = [
         },
     },
     {
-        key: 'character_creation',
-        label: 'Character Creation & Starting Modes',
+        key: 'world_progression',
+        label: 'World Progression',
         settingsKeys: {
-            connectionSource: 'characterCreationConnectionSource',
-            connectionProfileId: 'characterCreationConnectionProfileId',
-            completionPresetId: 'characterCreationCompletionPresetId',
+            connectionSource: 'worldConnectionSource',
+            connectionProfileId: 'worldConnectionProfileId',
+            completionPresetId: 'worldCompletionPresetId',
 
         },
         ui: {
-            source: '#rt-character-creation-connection-source',
-            profile: '#rt-character-creation-connection-profile',
-            preset: '#rt-character-creation-completion-preset',
+            source: '#rpg_world_connection_source',
+            profile: '#rpg_world_connection_profile',
+            preset: '#rpg_world_completion_preset',
 
-            profileGroup: '#rt-character-creation-profile-group',
-
-
-        },
-    },
-    {
-        key: 'adventure_companion',
-        label: 'Adventure Companion',
-        settingsKeys: {
-            connectionSource: 'adventureCompanionConnectionSource',
-            connectionProfileId: 'adventureCompanionConnectionProfileId',
-            completionPresetId: 'adventureCompanionCompletionPresetId',
-
-        },
-        ui: {
-            source: '#rpg_adventure_companion_connection_source',
-            profile: '#rpg_adventure_companion_connection_profile',
-            preset: '#rpg_adventure_companion_completion_preset',
-
-            profileGroup: '#rpg_adventure_companion_profile_group',
-
-
-        },
-    },
-    {
-        key: 'game_system_wizard',
-        label: 'Game System Wizard',
-        settingsKeys: {
-            connectionSource: 'gameSystemWizardConnectionSource',
-            connectionProfileId: 'gameSystemWizardConnectionProfileId',
-            completionPresetId: 'gameSystemWizardCompletionPresetId',
-
-        },
-        ui: {
-            source: '#rpg_gs_wizard_connection_source',
-            profile: '#rpg_gs_wizard_connection_profile',
-            preset: '#rpg_gs_wizard_completion_preset',
-
-            profileGroup: '#rpg_gs_wizard_profile_group',
+            profileGroup: '#rpg_world_profile_group',
 
 
         },
@@ -183,20 +160,20 @@ export const AGENT_CONNECTION_SETUPS = [
         },
     },
     {
-        key: 'world_progression',
-        label: 'World Progression',
+        key: 'character_creation',
+        label: 'Character Creation & Progression',
         settingsKeys: {
-            connectionSource: 'worldConnectionSource',
-            connectionProfileId: 'worldConnectionProfileId',
-            completionPresetId: 'worldCompletionPresetId',
+            connectionSource: 'characterCreationConnectionSource',
+            connectionProfileId: 'characterCreationConnectionProfileId',
+            completionPresetId: 'characterCreationCompletionPresetId',
 
         },
         ui: {
-            source: '#rpg_world_connection_source',
-            profile: '#rpg_world_connection_profile',
-            preset: '#rpg_world_completion_preset',
+            source: '#rt-character-creation-connection-source',
+            profile: '#rt-character-creation-connection-profile',
+            preset: '#rt-character-creation-completion-preset',
 
-            profileGroup: '#rpg_world_profile_group',
+            profileGroup: '#rt-character-creation-profile-group',
 
 
         },
@@ -221,18 +198,41 @@ export const AGENT_CONNECTION_SETUPS = [
         },
     },
     {
-        key: 'level_up',
-        label: 'Level-Up Agent',
+        key: 'adventure_companion',
+        label: 'Adventure Companion',
         settingsKeys: {
-            connectionSource: 'levelUpConnectionSource',
-            connectionProfileId: 'levelUpConnectionProfileId',
-            completionPresetId: 'levelUpCompletionPresetId',
+            connectionSource: 'adventureCompanionConnectionSource',
+            connectionProfileId: 'adventureCompanionConnectionProfileId',
+            completionPresetId: 'adventureCompanionCompletionPresetId',
+
         },
         ui: {
-            source: '#rpg_level_up_connection_source',
-            profile: '#rpg_level_up_connection_profile',
-            preset: '#rpg_level_up_completion_preset',
-            profileGroup: '#rpg_level_up_profile_group',
+            source: '#rpg_adventure_companion_connection_source',
+            profile: '#rpg_adventure_companion_connection_profile',
+            preset: '#rpg_adventure_companion_completion_preset',
+
+            profileGroup: '#rpg_adventure_companion_profile_group',
+
+
+        },
+    },
+    {
+        key: 'game_system_wizard',
+        label: 'Game System Wizard',
+        settingsKeys: {
+            connectionSource: 'gameSystemWizardConnectionSource',
+            connectionProfileId: 'gameSystemWizardConnectionProfileId',
+            completionPresetId: 'gameSystemWizardCompletionPresetId',
+
+        },
+        ui: {
+            source: '#rpg_gs_wizard_connection_source',
+            profile: '#rpg_gs_wizard_connection_profile',
+            preset: '#rpg_gs_wizard_completion_preset',
+
+            profileGroup: '#rpg_gs_wizard_profile_group',
+
+
         },
     },
 ];

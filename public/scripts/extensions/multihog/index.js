@@ -662,7 +662,7 @@ function scheduleAutoApply() {
 
 const CONNECTION_SETTINGS_UI = [
     { key: 'state_tracker', control: '#rpg_tracker_connection_source', slot: '#rpg_connection_slot_state_tracker', label: 'State Tracker' },
-    { key: 'combat_override', control: '#rpg_combat_api_override', slot: '#rpg_connection_slot_combat_override', label: 'Combat API Override' },
+    { key: 'combat_initializer', control: '#rpg_combat_initializer_connection_source', slot: '#rpg_connection_slot_combat_initializer', label: 'Combat Initializer & Combat Narrator' },
     { key: 'lorebook_agent', control: '#rpg_tracker_router_source', slot: '#rpg_connection_slot_lorebook_agent', label: 'Lorebook Agent' },
     { key: 'adventure_companion', control: '#rpg_adventure_companion_connection_source', slot: '#rpg_connection_slot_adventure_companion', label: 'Adventure Companion' },
     { key: 'game_system_wizard', control: '#rpg_gs_wizard_connection_source', slot: '#rpg_connection_slot_game_system_wizard', label: 'Game System Wizard' },
@@ -671,7 +671,6 @@ const CONNECTION_SETTINGS_UI = [
     { key: 'map_evolution', control: '#rpg_map_evolution_connection_source', slot: '#rpg_connection_slot_map_evolution', label: 'Map Evolution' },
     { key: 'world_progression', control: '#rpg_world_connection_source', slot: '#rpg_connection_slot_world_progression', label: 'World Progression' },
     { key: 'portraits', control: '#rpg_portrait_connection_source', slot: '#rpg_connection_slot_portraits', label: 'Portrait Generation' },
-    { key: 'level_up', control: '#rpg_level_up_connection_source', slot: '#rpg_connection_slot_level_up', label: 'Level-Up Agent' },
 ];
 
 function normalizeCentralConnectionDrawer(drawer, key, label) {
@@ -722,7 +721,7 @@ function organizeConnectionSettingsUI() {
     normalizeCentralConnectionDrawer(
         document.getElementById('rpg_character_creation_connection_drawer'),
         'character_creation',
-        'Character Creation & Starting Modes',
+        'Character Creation & Progression',
     );
 }
 

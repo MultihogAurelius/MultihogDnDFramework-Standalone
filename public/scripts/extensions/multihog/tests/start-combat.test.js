@@ -235,7 +235,7 @@ describe('start_combat end-to-end Narrator execution', () => {
         });
     }
 
-    function queueTurn(text = 'We step onto the bridge.') {
+    function queueTurn(text = 'We step onto the bridge.', bindings = {}) {
         const currentChat = chats.getLoadIdentity(chat.chatId);
         const queued = chats.queueGeneration({
             chatId: chat.chatId,
@@ -244,7 +244,7 @@ describe('start_combat end-to-end Narrator execution', () => {
             mutationId: crypto.randomUUID(),
             userMessage: { is_user: true, mes: text },
             profileId: narratorProfile.id,
-            agentProfileIds: { 'state-tracker': trackerProfile.id },
+            agentProfileIds: { 'state-tracker': trackerProfile.id, ...bindings },
         });
         new GenerationCoordinator(repository).runOnce();
         const job = repository.claimNextJob({ kinds: ['narrator'] });
@@ -325,8 +325,12 @@ describe('start_combat end-to-end Narrator execution', () => {
         expect((endsEarly ? tracker.combatAftermath : tracker.combatSchedule).encounterId).toBe(queued.runId);
     });
 
-    it('initializes Round 1 via the fast profile, commits SQLite state, unmounts start_combat, and returns the anti-stutter result', async () => {
-        const { queued, job } = queueTurn();
+    it.each([false, true])('initializes Round 1 (custom initializer = %s), commits SQLite state, unmounts start_combat, and returns the anti-stutter result', async (custom) => {
+        const bindings = custom ? { 'combat-initializer': repository.saveGenerationProfile({
+            name: 'Initializer', provider: 'openrouter', config: { model: 'combat/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'combat-profile',
+        }).id } : {};
+        const { queued, job } = queueTurn(undefined, bindings);
         const requests = [];
         const provider = {
             async *dispatch(request) {
@@ -376,7 +380,7 @@ describe('start_combat end-to-end Narrator execution', () => {
         const initializer = initRequests[0].messages.find(message => message.role === 'system').content;
         expect(initializer).toContain('HP 8–15 | AC 10–12 | Attack +0–2 | Spell DC 12–14 | Saves +0–2');
         expect(initializer).toContain('Only adjust fields directly affected by an explicitly established change');
-        expect(initRequests[0].profile.config.model).toBe('fast/tracker-model');
+        expect(initRequests[0].profile.config.model).toBe(custom ? 'combat/model' : 'narrator/model');
         expect(narratorRequests[0].tools.map(t => t.function.name)).toContain(START_COMBAT_TOOL_NAME);
         expect(narratorRequests[1].tools.map(t => t.function.name)).not.toContain(START_COMBAT_TOOL_NAME);
 

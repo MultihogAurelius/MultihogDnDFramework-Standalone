@@ -8,9 +8,9 @@ const mocks = vi.hoisted(() => ({
     campaignRevision: 3,
     trackerRevision: 5,
     globalValue: {
-        levelUpConnectionSource: 'default',
-        levelUpConnectionProfileId: '',
-        levelUpCompletionPresetId: '',
+        characterCreationConnectionSource: 'default',
+        characterCreationConnectionProfileId: '',
+        characterCreationCompletionPresetId: '',
         levelUpMaxTokens: 0,
         levelUpReferenceDocs: [],
     },
@@ -328,9 +328,9 @@ beforeEach(() => {
     mocks.campaignRevision = 3;
     mocks.trackerRevision = 5;
     mocks.globalValue = {
-        levelUpConnectionSource: 'default',
-        levelUpConnectionProfileId: '',
-        levelUpCompletionPresetId: '',
+        characterCreationConnectionSource: 'default',
+        characterCreationConnectionProfileId: '',
+        characterCreationCompletionPresetId: '',
         levelUpMaxTokens: 0,
         levelUpReferenceDocs: [],
     };
@@ -488,8 +488,8 @@ describe('Level-Up connection profile routing & fallback', () => {
         const defaultResolved = await resolveLevelUpProfile();
         expect(defaultResolved.id).toBe('resolved:default:default');
 
-        mocks.globalValue.levelUpConnectionSource = 'profile';
-        mocks.globalValue.levelUpConnectionProfileId = 'heavy-reasoning-1';
+        mocks.globalValue.characterCreationConnectionSource = 'profile';
+        mocks.globalValue.characterCreationConnectionProfileId = 'heavy-reasoning-1';
         const dedicated = await resolveLevelUpProfile();
         expect(dedicated.id).toBe('resolved:profile:heavy-reasoning-1');
 

@@ -66,7 +66,7 @@ describe('General & UI settings', () => {
         expect(connections).toBeGreaterThan(general);
         expect(gameSystems).toBeGreaterThan(connections);
         const connectionsMarkup = settingsMarkup.slice(connections, gameSystems);
-        const modelGuidance = 'A cheap, lightweight model such as DeepSeek Flash (or even Qwen 4 35B A3B locally) should do fine for all of these, though some benefit from more horsepower. Experiment.';
+        const modelGuidance = 'Consider a stronger model for combat setup, character creation, and leveling up.';
         const introMarkup = connectionsMarkup.match(/<div class="rt-connections-models-intro">([\s\S]*?)<\/div>/)?.[1];
         expect(introMarkup).toContain('Configure the model connection used by each Multihog feature.');
         expect(introMarkup).toContain('Agents use Main API or a saved SQLite generation profile.');
@@ -76,7 +76,7 @@ describe('General & UI settings', () => {
     it('provides one central slot for every feature connection', () => {
         [
             'rpg_connection_slot_state_tracker',
-            'rpg_connection_slot_combat_override',
+            'rpg_connection_slot_combat_initializer',
             'rpg_connection_slot_lorebook_agent',
             'rpg_connection_slot_character_creation',
             'rpg_connection_slot_adventure_companion',
@@ -124,7 +124,7 @@ describe('General & UI settings', () => {
 
     it('uses the same chevron across settings drawers and keeps State Tracker utility labels centered', () => {
         expect(settingsMarkup).toContain('<b>Connection Settings</b>');
-        expect(settingsMarkup).toContain('<b>Combat API Override</b>');
+        expect(settingsMarkup).toContain('<b>Combat Initializer</b>');
         expect(settingsMarkup).toContain('<b>Core Prompt</b>');
         const drawerIconClasses = [...settingsMarkup.matchAll(/class="(inline-drawer-icon [^"]+)"/g)]
             .map(([, classes]) => classes);

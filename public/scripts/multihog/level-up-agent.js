@@ -70,7 +70,7 @@ export function registerLevelUpChatBridge(bridge) {
 }
 
 /**
- * Resolve the dedicated Level-Up connection profile, falling back cleanly to the
+ * Resolve the shared character creation connection profile, falling back cleanly to the
  * default/utility connection whenever no dedicated profile is configured or available.
  */
 export async function resolveLevelUpProfile({
@@ -80,16 +80,16 @@ export async function resolveLevelUpProfile({
 } = {}) {
     const global = read('global-config', {
         fields: [
-            'levelUpConnectionSource',
-            'levelUpConnectionProfileId',
-            'levelUpCompletionPresetId',
+            'characterCreationConnectionSource',
+            'characterCreationConnectionProfileId',
+            'characterCreationCompletionPresetId',
             'levelUpMaxTokens',
         ],
     });
     const settings = global.value || {};
-    const source = String(settings.levelUpConnectionSource || 'default');
-    const profileId = String(settings.levelUpConnectionProfileId || '').trim();
-    const presetId = String(settings.levelUpCompletionPresetId || '').trim();
+    const source = String(settings.characterCreationConnectionSource || 'default');
+    const profileId = String(settings.characterCreationConnectionProfileId || '').trim();
+    const presetId = String(settings.characterCreationCompletionPresetId || '').trim();
     const maxTokens = Number(settings.levelUpMaxTokens) > 0 ? Number(settings.levelUpMaxTokens) : 0;
 
     if (source === 'profile' && profileId) {
@@ -105,7 +105,7 @@ export async function resolveLevelUpProfile({
                 },
             });
         } catch (error) {
-            console.warn('[Multihog] Dedicated Level-Up profile unavailable; falling back to default connection:', error);
+            console.warn('[Multihog] Character creation profile unavailable; falling back to default connection:', error);
         }
     }
 

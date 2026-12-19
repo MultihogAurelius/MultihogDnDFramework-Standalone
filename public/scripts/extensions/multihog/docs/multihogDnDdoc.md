@@ -87,7 +87,9 @@ Model names, prices, availability, and tool support change often, so choose from
 - **State Tracker:** prioritize faithful structured updates and enough output budget for the memo. Local or smaller models are usable; enable **Full Review Mode** if they drop unchanged modules.
 - **Lorebook Agent and map agents:** use models that follow structured instructions reliably and support the tool interface used by those agents. A fast model keeps background work responsive.
 - **Adventure Companion:** choose a capable conversational model that can interpret indirect requests and reliably invoke its supported actions.
-- **Combat API Override:** if the main narrator is slow in combat, configure a faster model to take over while `[COMBAT]` is active.
+- **Character Creation & Progression:** character creation, starting modes, and level-up share a profile and preset.
+- **Combat Initializer:** chooses the model that builds encounters. It defaults to the Narrator and can use a separate saved profile under Connections → Combat.
+- **Combat Narrator override:** if the main narrator is slow in combat, configure a faster model to take over while `[COMBAT]` is active.
 
 There is no fixed model list that stays current for every provider or setup. Check current provider capabilities and pricing, then try the model with the specific Multihog job you want it to handle.
 
@@ -190,7 +192,7 @@ After a completed narrator generation, the server runs a durable campaign-update
 1. Campaign sync captures map cues, narrator relationship annotations, and any bench departures.
 2. Multihog scans the user's message and narrator reply for campaign lore keywords in the active lore scope.
 3. **State Tracker** pass (throttled by “run every N”; default every turn) — parses the new narrative and updates the memo.
-4. **Combat API Override** sync (switch/restore narrator profile if combat started/ended).
+4. **Combat Narrator override** sync (switch/restore narrator profile if combat started/ended).
 5. Dynamic RNG prompt sync (Hybrid mode combat boundary).
 6. **Map Updater** occupancy (if Persistent Maps is on and its run-every threshold is met).
 7. **World Progression** TIME check (deterministic; see that section).
@@ -322,7 +324,7 @@ Bench returns use a server-side d20 check. A natural 20 or beating the DC by 10 
 
 ### Combat detection
 
-Combat is considered active when a non-empty `[COMBAT]…[/COMBAT]` block exists and is not `END_COMBAT`. That gate drives Hybrid’s tool↔queue switch and Combat API Override.
+Combat is considered active when a non-empty `[COMBAT]…[/COMBAT]` block exists and is not `END_COMBAT`. That gate drives Hybrid’s tool↔queue switch and Combat Narrator override.
 
 ### d100 mode
 
@@ -517,7 +519,7 @@ State Tracker can use Main API, a Connection **Profile**, or dedicated Ollama/Op
 
 Adventure Companion has a separate connection selector with the same Main API / Profile / Ollama / OpenAI choices, so changing the Companion model does not change State Tracker.
 
-**Combat API Override** switches the **main narrator** connection profile (not the State Extractor) while combat is active, then restores the baseline when combat ends.
+**Combat Narrator override** switches the **main narrator** connection profile (not the State Extractor) while combat is active, then restores the baseline when combat ends.
 
 ### Full Review Mode
 

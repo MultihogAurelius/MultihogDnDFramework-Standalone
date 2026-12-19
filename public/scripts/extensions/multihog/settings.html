@@ -280,7 +280,7 @@
                     <div class="rt-connections-models-intro">
                         <p>Configure the model connection used by each Multihog feature. These are global settings. <b>Main API</b> uses your current SillyTavern connection.</p>
                         <p>Agents use Main API or a saved SQLite generation profile. Provider discovery and credentials belong in API Connections.</p>
-                        <p>A cheap, lightweight model such as DeepSeek Flash (or even Qwen 4 35B A3B locally) should do fine for all of these, though some benefit from more horsepower. Experiment.</p>
+                        <p>Lightweight models work well for routine tracking. Consider a stronger model for combat setup, character creation, and leveling up.</p>
                     </div>
 
                     <button type="button" id="multihog_generation_profiles" class="menu_button interactable">Saved generation profiles</button>
@@ -291,10 +291,9 @@
                             <span>Core Gameplay</span>
                         </h3>
                         <div id="rpg_connection_slot_state_tracker" class="rt-connection-drawer-slot"></div>
-                        <div id="rpg_connection_slot_combat_override" class="rt-connection-drawer-slot"></div>
+                        <div id="rpg_connection_slot_combat_initializer" class="rt-connection-drawer-slot"></div>
                         <div id="rpg_connection_slot_lorebook_agent" class="rt-connection-drawer-slot"></div>
                         <div id="rpg_connection_slot_world_progression" class="rt-connection-drawer-slot"></div>
-                        <div id="rpg_connection_slot_level_up" class="rt-connection-drawer-slot"></div>
                     </section>
 
                     <section class="rt-connection-category" data-connection-category="maps" aria-labelledby="rpg_connection_cat_maps">
@@ -316,12 +315,12 @@
                             <div class="inline-drawer rt-character-creation-connection-controls" id="rpg_character_creation_connection_drawer">
                                 <div class="inline-drawer-toggle inline-drawer-header rt-centered-drawer-header" style="font-size: 0.88em;">
                                     <i class="fa-solid fa-user-pen" style="margin-right: 6px; opacity: 0.65;"></i>
-                                    <b>Character Creation &amp; Starting Modes</b>
+                                    <b>Character Creation &amp; Progression</b>
                                     <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
                                 </div>
                                 <div class="inline-drawer-content">
                                     <div class="flex-container flexFlowColumn gap-1">
-                                        <div style="font-size: 0.75em; opacity: 0.6; line-height: 1.35; margin-bottom: 4px;">Shared by Character Creator, Instant Action, and Other Ways to Begin.</div>
+                                        <div style="font-size: 0.75em; opacity: 0.6; line-height: 1.35; margin-bottom: 4px;">Shared by Character Creator, Level-Up Agent, Instant Action, and Other Ways to Begin.</div>
                                         <label style="font-size: 0.8em;">Connection Source</label>
                                         <select id="rt-character-creation-connection-source" class="text_pole" style="font-size: 0.8em;">
                                             <option value="default">Main API</option>
@@ -353,7 +352,7 @@
                     <div class="rt-connection-apply-all" id="rpg_connection_apply_all_box">
                         <b>Apply Connection Setup to All</b>
                         <div class="rt-connection-apply-all-help">
-                            Choose one feature's connection setup, then apply it to every Multihog connection below (State Tracker, Lorebook Agent, Character Creation, maps, portraits, and the rest). Combat API Override is left alone.
+                            Copy one connection to all agents, including the Combat Initializer. The Combat Narrator override stays unchanged.
                         </div>
                         <div class="rt-connection-apply-all-row">
                             <select id="rpg_connection_apply_all_source" class="text_pole" aria-label="Connection setup to copy"></select>
@@ -919,12 +918,28 @@
 
                         <div class="inline-drawer">
                             <div class="inline-drawer-toggle inline-drawer-header rt-centered-drawer-header">
-                                <b>Combat API Override</b>
+                                <b>Combat Initializer &amp; Combat Narrator</b>
                                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
                             </div>
                             <div class="inline-drawer-content">
+                                <div class="flex-container flexFlowColumn gap-1">
+                                    <b>Combat Initializer</b>
+                                    <small>Builds combatant stats when an encounter starts. A stronger reasoning model can help here.</small>
+                                    <label>Connection Source</label>
+                                    <select id="rpg_combat_initializer_connection_source" class="text_pole">
+                                        <option value="default">Main API</option>
+                                        <option value="profile">Saved SQLite profile</option>
+                                    </select>
+                                    <div id="rpg_combat_initializer_profile_group" style="display: none;">
+                                        <select id="rpg_combat_initializer_connection_profile" class="text_pole"></select>
+                                    </div>
+                                    <label>Preset</label>
+                                    <select id="rpg_combat_initializer_completion_preset" class="text_pole"></select>
+                                </div>
+                                <hr>
+                                <b>Combat Narrator</b>
                                 <div id="rpg_combat_profile_config_block" class="flex-container flexFlowColumn gap-1">
-                                    <small style="display: block; font-size: 0.72em; opacity: 0.55; line-height: 1.35; margin-bottom: 4px;">Selects a dedicated server-owned <b>Narrator</b> profile during combat. SillyTavern's active connection is never changed.</small>
+                                    <small style="display: block; font-size: 0.72em; opacity: 0.55; line-height: 1.35; margin-bottom: 4px;">Uses the regular Narrator unless you enable a separate profile for active combat. This does not affect the Combat Initializer.</small>
                                     <label class="checkbox_label">
                                         <input id="rpg_tracker_combat_profile_auto_switch" type="checkbox" />
                                         <span>Use Combat Narrator Profile</span>
@@ -1039,37 +1054,7 @@
                             </div>
                         </div>
                     </div>
-                    <div class="inline-drawer">
-                        <div class="inline-drawer-toggle inline-drawer-header" style="font-size: 0.88em;">
-                            <i class="fa-solid fa-angles-up" style="margin-right: 6px; opacity: 0.6;"></i>
-                            <b>Level-Up Agent &amp; Reference Docs</b>
-                            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
-                        </div>
-                        <div class="inline-drawer-content">
-                            <div class="flex-container flexFlowColumn gap-1">
-                                <div class="inline-drawer">
-                                    <div class="inline-drawer-toggle inline-drawer-header rt-centered-drawer-header">
-                                        <b>Connection Settings</b>
-                                        <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
-                                    </div>
-                                    <div class="inline-drawer-content">
-                                        <div class="flex-container flexFlowColumn gap-1">
-                                            <label>Connection Source</label>
-                                            <select id="rpg_level_up_connection_source" class="text_pole">
-                                                <option value="default">Main API</option>
-                                                <option value="profile">Saved SQLite profile</option>
-                                            </select>
-                                            <div id="rpg_level_up_profile_group" style="display: none;">
-                                                <select id="rpg_level_up_connection_profile" class="text_pole"></select>
-                                            </div>
-                                            <label>Preset</label>
-                                            <select id="rpg_level_up_completion_preset" class="text_pole"></select>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+
                     </div>
 
 

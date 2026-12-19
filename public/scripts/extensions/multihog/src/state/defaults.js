@@ -160,9 +160,9 @@ export function buildDefaultSettings() {
         characterCreationConnectionSource: "default",
         characterCreationConnectionProfileId: "",
         characterCreationCompletionPresetId: "",
-        levelUpConnectionSource: "default",
-        levelUpConnectionProfileId: "",
-        levelUpCompletionPresetId: "",
+        combatInitializerConnectionSource: "default",
+        combatInitializerConnectionProfileId: "",
+        combatInitializerCompletionPresetId: "",
         levelUpMaxTokens: 0,
         levelUpReferenceDocs: [],
         progressionLibrary: [],
@@ -174,7 +174,13 @@ export function buildDefaultSettings() {
         // Off by default so existing rendering is byte-for-byte unchanged until opted in.
         displayGroupsEnabled: false,
         displayGroupsShowGaps: false,
-        displayGroups: [],
+        displayGroups: [{
+            id: 'extended-character',
+            name: 'Extended Character',
+            icon: '🧙🏻‍♂️',
+            enabled: false,
+            members: ['CHARACTER', 'SPELLS', 'ABILITIES'],
+        }],
 
         maxTokens: 0,
 

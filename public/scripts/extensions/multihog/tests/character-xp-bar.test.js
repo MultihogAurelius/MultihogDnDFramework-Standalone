@@ -33,7 +33,7 @@ describe('character XP bar', () => {
         expect(html).toContain('data-xp-level="3"');
     });
 
-    it('shows inline or legacy XP beside status in stacked, tabbed and detached Character views', () => {
+    it('shows level and status once in stacked, tabbed and detached Character views', () => {
         rendererSettings.blockOrder = ['XP', 'CHARACTER', 'TIME'];
         const sheet = '[CHARACTER]\nIgnis (Fire Wizard): 12/12 HP\nStatus: Healthy\n[/CHARACTER]';
         const legacy = memo + '\n' + sheet;
@@ -43,8 +43,9 @@ describe('character XP bar', () => {
                 expect(html).not.toContain('data-tag="XP"');
                 expect(html.match(/data-xp-current="1200"/g)).toHaveLength(1);
                 expect(html).toContain('class="rt-xp-row rt-unit-frame-xp"');
-                expect(html).toContain('class="rt-unit-frame-level">Lv 3');
-                expect(html).toContain('Status: <span>Healthy</span>');
+                expect(html.match(/>Lv 3</g)).toHaveLength(1);
+                expect(html.match(/Status:/g)).toHaveLength(1);
+                expect(html).toMatch(/class="rt-entity-sub-label">Status:<\/span>[^\n]*>Healthy</);
             }
         }
         expect(renderMemoAsCards(sheet, null, {})).not.toContain('data-xp-current');

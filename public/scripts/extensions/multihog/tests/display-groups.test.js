@@ -59,7 +59,21 @@ describe('Display Groups BETA safety and planning', () => {
         const settings = rendererSettings;
         expect(settings.displayGroupsEnabled).toBe(false);
         expect(settings.displayGroupsShowGaps).toBe(false);
-        expect(settings.displayGroups).toEqual([]);
+        expect(settings.displayGroups).toEqual([{
+            id: 'extended-character',
+            name: 'Extended Character',
+            icon: '🧙🏻‍♂️',
+            enabled: false,
+            members: ['CHARACTER', 'SPELLS', 'ABILITIES'],
+        }]);
+        const [extendedCharacter] = settings.displayGroups;
+        const tags = ['CHARACTER', 'ABILITIES', 'SPELLS'];
+        expect(buildDisplayGroupRenderPlan(tags, settings.displayGroups, true)).toEqual(
+            tags.map(tag => ({ kind: 'module', tag })),
+        );
+        expect(buildDisplayGroupRenderPlan(tags, [{ ...extendedCharacter, enabled: true }], true)).toMatchObject([
+            { kind: 'group', tags: ['CHARACTER', 'SPELLS', 'ABILITIES'] },
+        ]);
         expect(buildDisplayGroupRenderPlan(['A', 'B'], [{ id: 'g', name: 'G', members: ['A', 'B'] }], false)).toEqual([
             { kind: 'module', tag: 'A' },
             { kind: 'module', tag: 'B' },

@@ -9,21 +9,11 @@ import {
 } from '../src/state/connection-setups.js';
 
 describe('connection setup apply-to-all', () => {
-    it('lists every Multihog agent connection except Combat API Override', () => {
+    it('lists Apply to All sources in Connections drawer order', () => {
         const keys = AGENT_CONNECTION_SETUPS.map((entry) => entry.key);
-        expect(keys).toEqual([
-            'state_tracker',
-            'lorebook_agent',
-            'character_creation',
-            'adventure_companion',
-            'game_system_wizard',
-            'map_architect',
-            'map_runtime',
-            'map_evolution',
-            'world_progression',
-            'portraits',
-            'level_up',
-        ]);
+        const markup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
+        const drawers = [...markup.matchAll(/id="rpg_connection_slot_(\w+)"/g)].map(match => match[1]);
+        expect(keys).toEqual(drawers);
         expect(keys).not.toContain('combat_override');
         expect(findAgentConnectionSetup('state_tracker')?.label).toBe('State Tracker');
     });
@@ -60,9 +50,9 @@ describe('connection setup apply-to-all', () => {
             portraitConnectionSource: 'default',
             portraitConnectionProfileId: '',
             portraitCompletionPresetId: '',
-            levelUpConnectionSource: 'default',
-            levelUpConnectionProfileId: '',
-            levelUpCompletionPresetId: '',
+            combatInitializerConnectionSource: 'default',
+            combatInitializerConnectionProfileId: '',
+            combatInitializerCompletionPresetId: '',
             combatConnectionProfileId: 'combat-keep',
             combatCompletionPresetId: 'combat-preset-keep',
             combatProfileAutoSwitch: true,

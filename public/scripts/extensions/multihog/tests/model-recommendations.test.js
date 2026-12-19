@@ -18,7 +18,7 @@ describe('model recommendation guidance', () => {
         expect(documentation).toContain('choose from your provider\'s current catalog');
         expect(documentation).toMatch(/Narrator \/ GM:.*support function calling/);
         expect(documentation).toMatch(/Lorebook Agent and map agents:.*structured instructions/);
-        expect(documentation).toMatch(/Combat API Override:.*configure a faster model/);
+        expect(documentation).toMatch(/Combat Narrator override:.*configure a faster model/);
         expect(lorebookHelp).toContain('treat these as tentative options');
 
         for (const filename of guidanceFiles) {

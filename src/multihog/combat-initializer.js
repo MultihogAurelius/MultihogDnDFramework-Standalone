@@ -25,7 +25,6 @@ import { commitNarratorTool, readNarratorToolResults } from './narrator-tool-sto
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { MultihogStateError } from './errors.js';
 
-const STATE_TRACKER_PROFILE_KIND = 'state-tracker';
 const COMBAT_INIT_LEASE_MS = 5 * 60 * 1000;
 
 function asObject(value) {
@@ -169,7 +168,7 @@ export async function executeStartCombatTool(rawArgs, context = {}) {
         MULTIHOG_COMPONENTS.TRACKER,
         MULTIHOG_COMPONENTS.SCHEDULER,
     ]));
-    const generationProfile = generationProfileFor(run, STATE_TRACKER_PROFILE_KIND);
+    const generationProfile = generationProfileFor(run, 'combat-initializer');
     resolveProviderEndpoint(generationProfile);
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const profile = {

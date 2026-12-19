@@ -25,14 +25,15 @@ it('individual choices write only their owning primitive and retain exact retry 
     expect(f.write).toHaveBeenCalledTimes(2); expect(f.write.mock.calls[1]).toEqual(f.write.mock.calls[0]);
     expect(f.write.mock.calls[0][0]).toEqual({ connectionProfileId: 'saved-id' }); expect(f.values().connectionProfileId).toBe('saved-id');
 });
-it('Apply to All is one explicit field set, excludes Combat, and retries without deriving another mutation', async () => {
+it('Apply to All is one explicit field set, excludes the Combat Narrator, and retries without deriving another mutation', async () => {
     const f = fixture(); await f.preferences.set('connectionProfileId', 'saved-id'); await f.preferences.set('connectionSource', 'profile'); f.lose();
     await expect(f.preferences.applyAll('state_tracker')).rejects.toThrow('lost acknowledgement');
     const response = await f.preferences.applyAll('state_tracker'); expect(response.appliedCount).toBe(10);
     expect(f.write.mock.calls.at(-1)).toEqual(f.write.mock.calls.at(-2));
     const changed = f.write.mock.calls.at(-1)[0]; expect(Object.keys(changed)).toHaveLength(30);
     expect(changed).toMatchObject({ characterCreationConnectionProfileId: 'saved-id', routerConnectionSource: 'profile' });
-    expect(Object.keys(changed).some(key => key.startsWith('combat'))).toBe(false);
+    expect(changed.combatInitializerConnectionProfileId).toBe('saved-id');
+    for (const key of ['combatConnectionProfileId', 'combatCompletionPresetId', 'combatProfileAutoSwitch']) expect(changed).not.toHaveProperty(key);
 });
 it('invalid choices, incomplete profiles and a pre-stage failure cannot leave a fake pending change', async () => {
     const f = fixture(); await expect(f.preferences.set('openaiKey', 'secret')).rejects.toThrow('owning connection');
