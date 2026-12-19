@@ -1,14 +1,19 @@
-const COMMAND_TAG = /\[[ \t]*\/?[ \t]*STAT_DIFF(?=[ \t\]\r\n]|$)[^\]\r\n]*(?:\]|$)/gim;
+const COMMAND_TAG = /\[[ \t]*\/?[ \t]*(?:STAT_DIFF|PATCH)(?=[ \t\]\r\n]|$)[^\]\r\n]*(?:\]|$)/gim;
 const SECTION_TAG = /\[(\/)?([^\][\r\n]+)\]/g;
-const FIELDS = ['Scope', 'Entity', 'Category', 'Item', 'Change'];
+const ACTION_FIELDS = new Map([
+    ['DIFF', ['Item', 'Change']],
+    ['ADD', ['Entry']],
+    ['REMOVE', ['Old']],
+    ['REPLACE', ['Old', 'New']],
+]);
 const MAX_COMMANDS = 16;
 const MAX_FIELD_LENGTH = 160;
 const REST_LAST_LINE = /^Last Rest:[ \t]*(.*)$/im;
 
-export function hasStatDiffCollision(memo, customFields) {
-    return /\[\s*\/?\s*STAT_DIFF\s*\]/i.test(memo)
+export function hasTrackerPatchCollision(memo, customFields) {
+    return /\[\s*\/?\s*(?:STAT_DIFF|PATCH)\s*\]/i.test(memo)
         || (Array.isArray(customFields) && customFields.some(field => typeof field?.tag === 'string'
-            && field.tag.trim().toUpperCase() === 'STAT_DIFF'));
+            && ['STAT_DIFF', 'PATCH'].includes(field.tag.trim().toUpperCase())));
 }
 
 /**
@@ -44,19 +49,19 @@ function invalid(reason) {
 }
 
 /** Strip standalone commands before ordinary memo output is interpreted. */
-export function extractStatDiffs(response, enabled) {
+export function extractTrackerPatches(response, enabled) {
     const tags = [];
     for (const tag of response.matchAll(COMMAND_TAG)) {
-        if (!enabled) return invalid('STAT_DIFF is unavailable for this Tracker turn.');
-        if (tags.length >= MAX_COMMANDS * 2) return invalid('Too many STAT_DIFF commands.');
+        if (!enabled) return invalid('PATCH is unavailable for this Tracker turn.');
+        if (tags.length >= MAX_COMMANDS * 2) return invalid('Too many PATCH commands.');
         tags.push(tag);
     }
     const unwrapped = response.replace(/<\/?memo>/gi, '').trim();
     const noChange = /^NO_CHANGES_DETECTED\b/im.test(unwrapped);
     if (enabled && noChange && !/^NO_CHANGES_DETECTED$/i.test(unwrapped)) return invalid('NO_CHANGES_DETECTED must appear alone.');
-    if (tags.length % 2) return invalid('STAT_DIFF tags must be paired.');
+    if (tags.length % 2) return invalid('PATCH tags must be paired.');
     if (!tags.length) return { requests: [], memo: response };
-    const sections = trackerSections(response).filter(section => section.tag !== 'STAT_DIFF');
+    const sections = trackerSections(response).filter(section => !['STAT_DIFF', 'PATCH'].includes(section.tag));
     const pairedOpenings = new Set(sections.map(section => section.start));
     const unclosed = [...response.matchAll(/^[ \t]*(\[[A-Z][A-Z_ ]*\])[ \t]*\r?$/gm)]
         .map(match => match.index + match[0].indexOf(match[1]))
@@ -69,38 +74,60 @@ export function extractStatDiffs(response, enabled) {
         const start = tags[i].index;
         const close = tags[i + 1].index;
         const after = close + tags[i + 1][0].length;
-        if (tags[i][0] !== '[STAT_DIFF]' || tags[i + 1][0] !== '[/STAT_DIFF]'
+        const legacy = tags[i][0] === '[STAT_DIFF]';
+        if ((!legacy && tags[i][0] !== '[PATCH]') || tags[i + 1][0] !== (legacy ? '[/STAT_DIFF]' : '[/PATCH]')
             || sections.some(section => start < section.end && after > section.start)
             || unclosed.some(offset => offset < start)
             || response.slice(response.lastIndexOf('\n', start - 1) + 1, start).trim()
             || response.slice(after, response.indexOf('\n', after) < 0 ? undefined : response.indexOf('\n', after)).trim()) {
-            return invalid('Return each STAT_DIFF as a standalone block outside memo sections.');
+            return invalid('Return each PATCH as a standalone block outside memo sections.');
         }
         const body = response.slice(start + tags[i][0].length, close);
-        if (body.length > FIELDS.length * (MAX_FIELD_LENGTH + 24)) return invalid('STAT_DIFF fields are too long.');
+        if (body.length > 2400) return invalid('PATCH fields are too long.');
         const lines = body.split(/\r?\n/);
-        if (lines.length !== FIELDS.length + 2 || lines[0].trim() || lines.at(-1).trim()) {
-            return invalid('STAT_DIFF requires exactly five single-line fields.');
+        const action = legacy ? 'DIFF' : lines[1]?.match(/^Action: (.+)$/)?.[1];
+        const tail = ACTION_FIELDS.get(action);
+        if (!tail) return invalid('Unknown PATCH action.');
+        const fields = legacy ? [] : ['Action'];
+        fields.push('Scope', 'Entity', 'Category');
+        if (lines[fields.length]?.trim() === 'Category: Inventory') fields.push('Group');
+        fields.push(...tail);
+        if (lines.length !== fields.length + 2 || lines[0].trim() || lines.at(-1).trim()) return invalid('Use one line per PATCH field.');
+        const data = {};
+        for (const [index, field] of fields.entries()) {
+            const line = lines[index + 1].trimStart();
+            const value = line.startsWith(field + ':') ? line.slice(field.length + 1).trim() : '';
+            const limit = ['Entry', 'Old', 'New'].includes(field) ? 512 : MAX_FIELD_LENGTH;
+            if (!value || value.length > limit || /[\r\n\u2028\u2029\0]/.test(value)) return invalid('Invalid PATCH fields or order.');
+            data[field] = value;
         }
-        const values = FIELDS.map((field, j) => {
-            const line = lines[j + 1];
-            const colon = line.indexOf(':');
-            return colon >= 0 && line.slice(0, colon).trim() === field ? line.slice(colon + 1).trim() : '';
-        });
-        if (values.some(value => !value || value.length > MAX_FIELD_LENGTH || /[\r\n\u2028\u2029]/.test(value))) {
-            return invalid('Use the required STAT_DIFF fields in order.');
+        const { Scope: scope, Entity: entity, Category: category, Group: group, Change: amount } = data;
+        if (!['PLAYER', 'PARTY'].includes(scope) || !['Spells', 'Abilities', 'Inventory'].includes(category)
+            || (legacy && category !== 'Spells') || (category === 'Inventory' && (scope !== 'PLAYER'
+                || !['Gear', 'Other Items'].includes(group)))) return invalid('Unsupported PATCH scope or category.');
+        const request = { action, scope, entity, category, group, item: data.Item };
+        if (action === 'DIFF') {
+            request.change = Number(amount);
+            if (!/^[+-]\d+$/.test(amount) || !Number.isSafeInteger(request.change) || !request.change) return invalid('Invalid PATCH change.');
+            if (category === 'Spells') {
+                request.level = Number(data.Item.match(/^Level ([1-9]\d*) Slot$/)?.[1]);
+                if (!Number.isSafeInteger(request.level) || request.change > 0) return invalid('Only spell-slot expenditure is supported.');
+            }
+        } else {
+            if (category === 'Spells') return invalid('Use complete sections for spell selection.');
+            request.old = data.Old;
+            request.entry = data.Entry || data.New;
+            const oldName = data.Old && entryName(category, data.Old);
+            const newName = request.entry && entryName(category, request.entry);
+            if ((data.Old && !oldName) || (request.entry && !newName) || (oldName && newName && oldName !== newName)) {
+                return invalid('Use one named PATCH entry. Keep the name stable on replacement.');
+            }
+            request.item = oldName || newName;
         }
-        const [scope, entity, category, item, amount] = values;
-        const change = Number(amount);
-        const level = Number(item.match(/^Level ([1-9]\d*) Slot$/)?.[1]);
-        if (!['PLAYER', 'PARTY'].includes(scope) || category !== 'Spells' || !Number.isSafeInteger(level)
-            || !/^-\d+$/.test(amount) || !Number.isSafeInteger(change) || change >= 0) {
-            return invalid('STAT_DIFF currently supports only confirmed spell-slot expenditure.');
-        }
-        const key = JSON.stringify([scope, entity, level]);
-        if (selectors.has(key)) return invalid('Combine spends for the same STAT_DIFF target into one command.');
+        const key = JSON.stringify([scope, entity, category, group, request.item]);
+        if (selectors.has(key)) return invalid('Combine changes for the same PATCH target into one command.');
         selectors.add(key);
-        requests.push({ scope, entity, item, level, change });
+        requests.push(request);
         memo += response.slice(end, start);
         end = after;
     }
@@ -130,16 +157,100 @@ function sheetHeader(line) {
     return boundary && { owner, entity: boundary.trim().replace(/[ \t]+\([^()]+\)$/, '') };
 }
 
-function resolveSlot(memo, modules, { scope, entity, level }) {
+const INVENTORY_PREFIX = /^- [^\s[\]<>]+ \[(?:Common|Uncommon|Rare|Epic|Legendary|Artifact)\] /u;
+const ABILITY_COUNT = /; (\d+)\/(\d+) per (?:short rest|long rest|day|combat)\)$/;
+
+function entryName(category, entry) {
+    // Only canonical unequipped rows can be created or removed. Never accept
+    // extra tags, equipment flags or a second entry inside replacement text.
+    if (category === 'Inventory') {
+        if (!INVENTORY_PREFIX.test(entry)) return null;
+        const body = entry.replace(INVENTORY_PREFIX, '');
+        if (/[[\]<>]/.test(body)) return null;
+        const match = body.match(/^([^()]+?)(?: x([1-9]\d*))?(?: \([^()]+\))* \(~[^()]+\)$/);
+        if (!match || / x\d+\b/.test(match[1]) || (match[2] && !Number.isSafeInteger(Number(match[2])))) return null;
+        return match[1].trim();
+    }
+    if (/[[\]<>]/.test(entry)) return null;
+    const name = entry.match(/^([^();]+) \([^()]+\)$/)?.[1]?.trim();
+    const count = entry.match(ABILITY_COUNT);
+    if ((entry.includes(';') || /\d+\/\d+/.test(entry)) && (!count || Number(count[1]) > Number(count[2])
+        || !Number.isSafeInteger(Number(count[2])) || entry.split(';').length !== 2)) return null;
+    return name;
+}
+
+function resolveEntry(memo, lines, section, owner, request) {
+    const { category, scope, group, item, action } = request;
+    const inventory = category === 'Inventory';
+    const prefix = scope === 'PARTY' ? 'Abilities: ' : '';
+    let anchor = section.bodyStart;
+    if (inventory) {
+        const headers = lines.filter(line => line.text.trim() === group + ':');
+        if (headers.length !== 1) return { reason: 'missing-group' };
+        const index = lines.indexOf(headers[0]);
+        const next = lines.findIndex((line, i) => i > index && /^(Gear|Other Items):$/.test(line.text.trim()));
+        lines = lines.slice(index + 1, next < 0 ? undefined : next);
+        anchor = headers[0].start + headers[0].text.length;
+    } else if (prefix) {
+        const row = lines.find(line => line.text.trim().startsWith('Abilities:'))
+            || lines.find(line => /^(Spells|HD|Status):/.test(line.text.trim()));
+        if (!row) return { reason: 'missing-row' };
+        anchor = row.start;
+    }
+    const matches = [];
+    for (const line of lines) {
+        const text = line.text.trim();
+        if (!text.startsWith(prefix)) continue;
+        const entry = text.slice(prefix.length);
+        if (entryName(category, entry) === item) {
+            matches.push({ ...line, entry });
+        } else {
+            // A noncanonical namesake (including equipped gear) makes the
+            // selection unsafe even if one canonical row also matches.
+            const label = inventory ? entry.replace(INVENTORY_PREFIX, '').replace(/^\[E\] /, '') : entry.replace(/^[-*] /, '');
+            if (label.startsWith(item) && /^(?:$| \(| x\d+\b|:)/.test(label.slice(item.length))) {
+                return { reason: 'entry-conflict' };
+            }
+        }
+    }
+    if (action === 'ADD') {
+        if (matches.length) return { reason: 'entry-conflict' };
+        const eol = memo.slice(section.start, section.end).match(/\r?\n/)?.[0] || '\n';
+        const newValue = prefix ? prefix + request.entry + eol : eol + request.entry + (/^[\r\n]/.test(memo.slice(anchor)) ? '' : eol);
+        return { owner, start: anchor, end: anchor, expected: '', newValue };
+    }
+    if (matches.length !== 1) return { reason: matches.length ? 'duplicate-row' : 'missing-row' };
+    const line = matches[0];
+    const row = line.text.trim();
+    const offset = line.start + line.text.indexOf(line.entry);
+    if (action !== 'DIFF') {
+        if (line.entry !== request.old) return { reason: 'entry-conflict' };
+        if (action === 'REPLACE') return { owner, counter: row, start: offset, end: offset + line.entry.length,
+            expected: line.entry, newValue: request.entry };
+        const end = line.start + line.text.length;
+        const after = end + (memo.slice(end).match(/^\r?\n/)?.[0].length || 0);
+        return { owner, counter: row, start: line.start, end: after, expected: memo.slice(line.start, after), newValue: '' };
+    }
+    const match = inventory ? line.entry.split(' (')[0].match(/ x([1-9]\d*)$/) : line.entry.match(ABILITY_COUNT);
+    if (!match || (!inventory && (line.entry.match(/\d+\/\d+/g) || []).length !== 1)) return { reason: 'invalid-counter' };
+    const oldValue = Number(match[1]);
+    const maximum = inventory ? Number.MAX_SAFE_INTEGER : Number(match[2]);
+    if (!Number.isSafeInteger(maximum) || oldValue > maximum) return { reason: 'invalid-counter' };
+    const start = offset + match.index + 2;
+    return { owner, counter: row, oldValue, maximum, start, end: start + match[1].length, expected: match[1] };
+}
+
+function resolveTarget(memo, modules, request) {
+    const { scope, entity, level, category } = request;
     const player = scope === 'PLAYER';
     const sheetTag = player ? 'CHARACTER' : 'PARTY';
-    const slotTag = player ? 'SPELLS' : 'PARTY';
-    if (!modules.spells || !modules[sheetTag.toLowerCase()]) return { reason: 'module-disabled' };
+    const resourceTag = player ? category.toUpperCase() : 'PARTY';
+    if (!modules[category.toLowerCase()] || !modules[sheetTag.toLowerCase()]) return { reason: 'module-disabled' };
     const sections = trackerSections(memo);
     const sheets = sectionsFor(sections, sheetTag);
-    const slotSections = player ? sectionsFor(sections, slotTag) : sheets;
-    if (sheets.length > 1 || slotSections.length > 1) return { reason: 'duplicate-section' };
-    if (sheets.length !== 1 || slotSections.length !== 1) return { reason: 'missing-section' };
+    const resourceSections = player ? sectionsFor(sections, resourceTag) : sheets;
+    if (sheets.length > 1 || resourceSections.length > 1) return { reason: 'duplicate-section' };
+    if (sheets.length !== 1 || resourceSections.length !== 1) return { reason: 'missing-section' };
     const lines = linesIn(memo, sections, sheets[0]);
     const headers = lines.flatMap(({ text }, index) => {
         const header = sheetHeader(text);
@@ -150,9 +261,10 @@ function resolveSlot(memo, modules, { scope, entity, level }) {
     if (!matches[0]?.owner) return { reason: 'missing-owner' };
     const header = matches[0];
     const nextHeader = headers[headers.indexOf(header) + 1];
-    const slotLines = player ? linesIn(memo, sections, slotSections[0]) : lines.slice(header.index + 1, nextHeader?.index);
+    const resourceLines = player ? linesIn(memo, sections, resourceSections[0]) : lines.slice(header.index + 1, nextHeader?.index);
+    if (category !== 'Spells') return resolveEntry(memo, resourceLines, resourceSections[0], header.owner, request);
     const prefix = player ? /^[ \t]*Level[ \t]+(\d+)\b/i : /^[ \t]*Spells:[ \t]*Level[ \t]+(\d+)\b/i;
-    const rows = slotLines.flatMap(line => {
+    const rows = resourceLines.flatMap(line => {
         const match = line.text.match(prefix);
         return match && Number(match[1]) === level ? [{ ...line, prefixLength: match[0].length }] : [];
     });
@@ -164,47 +276,48 @@ function resolveSlot(memo, modules, { scope, entity, level }) {
     const maximum = Number(counter[4]);
     if (!Number.isSafeInteger(oldValue) || !Number.isSafeInteger(maximum) || oldValue > maximum) return { reason: 'invalid-counter' };
     const start = row.start + row.prefixLength + counter[1].length;
-    return { start, end: start + counter[2].length, digits: counter[2], counter: counter[0], oldValue, maximum,
+    return { start, end: start + counter[2].length, expected: counter[2], counter: counter[0], oldValue, maximum,
         owner: header.owner, row: row.text.trim() };
 }
 
-function sameSlot(a, b) {
+function sameTarget(a, b) {
     return !b.reason && a.owner === b.owner && a.counter === b.counter;
 }
 
 /** Resolve all requests against one revision. Offsets are UTF-16 string indices. */
-export function planSpellSlotDiffs(original, modules, requests, { displayed = original, candidate = original } = {}) {
+export function planTrackerPatches(original, modules, requests, { displayed = original, candidate = original } = {}) {
     return requests.map(request => {
-        const source = resolveSlot(original, modules, request);
+        const source = resolveTarget(original, modules, request);
         if (source.reason) return { request, reason: source.reason };
         if (displayed !== original) {
-            const visible = resolveSlot(displayed, modules, request);
-            if (!sameSlot(source, visible) || source.row !== visible.row) return { request, reason: 'displayed-target-changed' };
+            const visible = resolveTarget(displayed, modules, request);
+            if (!sameTarget(source, visible) || source.row !== visible.row) return { request, reason: 'displayed-target-changed' };
         }
-        const target = candidate === original ? source : resolveSlot(candidate, modules, request);
-        if (!sameSlot(source, target)) return { request, reason: 'section-conflict' };
+        const target = candidate === original ? source : resolveTarget(candidate, modules, request);
+        if (!sameTarget(source, target)) return { request, reason: 'section-conflict' };
+        if (request.action !== 'DIFF') return { request, ...target };
         const newValue = target.oldValue + request.change;
-        if (!Number.isSafeInteger(newValue) || newValue < 0 || newValue > target.maximum) {
-            return { request, reason: 'insufficient-slots' };
+        if (!Number.isSafeInteger(newValue) || newValue < (request.category === 'Inventory' ? 1 : 0) || newValue > target.maximum) {
+            return { request, reason: request.category === 'Spells' ? 'insufficient-slots' : 'out-of-range' };
         }
         return { request, ...target, newValue };
     });
 }
 
-/** Verify all original digits and overlapping spans before applying any splice. */
-export function spliceSpellSlotDiffs(memo, edits) {
-    const descending = [...edits].sort((a, b) => b.start - a.start);
+/** Verify all original text and overlapping spans before applying any splice. */
+export function spliceTrackerPatches(memo, edits) {
+    const descending = [...edits].reverse().sort((a, b) => b.start - a.start || b.end - a.end);
     let nextStart = memo.length;
     for (const edit of descending) {
-        if (edit.end > nextStart || memo.slice(edit.start, edit.end) !== edit.digits) return null;
+        if (edit.end > nextStart || memo.slice(edit.start, edit.end) !== edit.expected) return null;
         nextStart = edit.start;
     }
     for (const edit of descending) memo = memo.slice(0, edit.start) + edit.newValue + memo.slice(edit.end);
     return memo;
 }
 
-function slotSectionsFor(scope) {
-    return scope === 'PLAYER' ? ['CHARACTER', 'SPELLS'] : ['PARTY', 'BENCHED PARTY'];
+function relatedSections({ scope, category }) {
+    return scope === 'PLAYER' ? ['CHARACTER', category.toUpperCase()] : ['PARTY', 'BENCHED PARTY'];
 }
 
 export function omitTrackerSections(memo, tags) {
@@ -247,7 +360,7 @@ function trackerRestChanged(original, candidate) {
 }
 
 /** Validate returned sheets before normalization and again against the final merge. */
-export function mergeSpellSlotResponse({ original, displayed, output, modules, requests, mergeSections, unchanged, hasBenchCommands }) {
+export function mergeTrackerPatchResponse({ original, displayed, output, modules, requests, mergeSections, unchanged, hasBenchCommands }) {
     const returned = new Set(topLevelSections(output).map(section => section.tag));
     if (hasBenchCommands) {
         returned.add('PARTY');
@@ -258,12 +371,12 @@ export function mergeSpellSlotResponse({ original, displayed, output, modules, r
     const rejected = new Map();
     const blocked = new Set();
     const inspect = beforeMerge => {
-        for (const edit of planSpellSlotDiffs(original, modules, requests, { displayed, candidate: beforeMerge })) {
+        for (const edit of planTrackerPatches(original, modules, requests, { displayed, candidate: beforeMerge })) {
             if (!edit.reason || rejected.has(edit.request)) continue;
             rejected.set(edit.request, edit.reason);
-            if (edit.reason === 'insufficient-slots') continue;
-            const related = slotSectionsFor(edit.request.scope).filter(tag => returned.has(tag));
-            const conflicting = related.filter(tag => planSpellSlotDiffs(original, modules, [edit.request], {
+            if (['insufficient-slots', 'out-of-range'].includes(edit.reason)) continue;
+            const related = relatedSections(edit.request).filter(tag => returned.has(tag));
+            const conflicting = related.filter(tag => planTrackerPatches(original, modules, [edit.request], {
                 displayed, candidate: overlayTrackerSections(original, beforeMerge, [tag], { removeMissing: true }),
             })[0].reason);
             for (const tag of conflicting.length ? conflicting : related) blocked.add(tag);
@@ -289,33 +402,36 @@ export function mergeSpellSlotResponse({ original, displayed, output, modules, r
     const blockedCount = blocked.size;
     inspect(result.memo);
     if (blocked.size !== blockedCount) result = merge();
-    const edits = planSpellSlotDiffs(original, modules, requests, { displayed, candidate: result.memo });
+    const edits = planTrackerPatches(original, modules, requests, { displayed, candidate: result.memo });
     const skipped = [];
     const applicable = [];
     for (const edit of edits) {
         const reason = rejected.get(edit.request) || edit.reason
-            || (slotSectionsFor(edit.request.scope).some(tag => blocked.has(tag)) && 'section-conflict');
+            || (relatedSections(edit.request).some(tag => blocked.has(tag)) && 'section-conflict');
         if (reason) skipped.push({ request: edit.request, reason });
         else applicable.push(edit);
     }
-    const memo = spliceSpellSlotDiffs(result.memo, applicable);
+    const memo = spliceTrackerPatches(result.memo, applicable);
     return { ...result, memo, invalid: memo === null, applied: applicable.length, skipped };
 }
 
-export function statDiffNotice({ request, reason }) {
-    const target = `${request.entity} · ${request.item.toLowerCase()}`;
-    if (reason === 'long-rest') return `${target} spend skipped. Long Rest uses the complete-section update.`;
+export function trackerPatchNotice({ request, reason }) {
+    const target = `${request.entity} · ${request.category === 'Spells' ? request.item.toLowerCase() : request.item}`;
+    if (reason === 'long-rest') return `${target} patch skipped. Long Rest uses the complete-section update.`;
     const details = {
+        'out-of-range': 'The requested count is outside its allowed range.',
+        'entry-conflict': 'The entry already exists or its text has changed.',
+        'missing-group': 'The inventory group is missing or ambiguous.',
         'module-disabled': 'The required module is disabled.',
         'duplicate-section': 'More than one matching memo section exists.',
         'missing-section': 'A required memo section is missing.',
         'ambiguous-owner': 'More than one sheet header matches.',
-        'missing-owner': 'The named caster was not found.',
-        'duplicate-row': 'More than one slot row matches.',
-        'missing-row': 'The slot row was not found.',
-        'invalid-counter': 'The slot counter is invalid.',
+        'missing-owner': 'The named owner was not found.',
+        'duplicate-row': 'More than one resource row matches.',
+        'missing-row': 'The resource row was not found.',
+        'invalid-counter': 'The resource counter is invalid.',
         'displayed-target-changed': 'The displayed counter differs from the saved memo.',
-        'section-conflict': 'The returned sheet conflicts with the saved slot row.',
+        'section-conflict': 'The returned sheet conflicts with the saved resource row.',
         'insufficient-slots': 'There are too few available slots.',
     };
     return `${target} unchanged. ${details[reason]} Review the sheet manually.`;

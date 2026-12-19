@@ -65,7 +65,7 @@ function fixture(initialTarget = { state: 'loaded', chatId: 'a' }) {
         'skeleton_atmosphere', 'skeleton_atmosphere_lookback', 'skeleton_factions', 'skeleton_locations', 'skeleton_conflicts', 'skeleton_system_prompt', 'btn_reset_skeleton_prompt']) {
         const node = new Control(); node.style = {}; nodes.set('#rpg_world_progression_' + suffix, node);
     }
-    for (const id of ['full_review_mode', 'full_review_note', 'core_prompt', 'user_prompt_suffix', 'btn_reset_prompt', 'router_prompt', 'router_agent_context']) {
+    for (const id of ['full_review_mode', 'patch_enabled', 'full_review_note', 'core_prompt', 'user_prompt_suffix', 'btn_reset_prompt', 'router_prompt', 'router_agent_context']) {
         const node = new Control(); node.style = {}; nodes.set('#rpg_tracker_' + id, node);
     }
     for (const [id, key, kind] of AGENT_POLICY_CONTROLS) {
@@ -401,6 +401,18 @@ describe('owning Tracker and Lore prompt inputs', () => {
 });
 
 describe('native agent configuration ownership', () => {
+    it('defaults PATCH on and saves the opt-out as a global setting', async () => {
+        const f = fixture();
+        const toggle = f.nodes.get('#rpg_tracker_patch_enabled');
+        expect(toggle.checked).toBe(true);
+        expect(f.write).not.toHaveBeenCalled();
+        toggle.checked = false;
+        toggle.dispatchEvent(new Event('change'));
+        await vi.waitFor(() => expect(f.write).toHaveBeenCalledExactlyOnceWith(
+            'global-config', { trackerPatchEnabled: false }, expect.objectContaining({ expectedRevision: 3 }),
+        ));
+        expect(toggle.checked).toBe(false);
+    });
     it('shares the canonical Skeleton prompt with factory defaults without changing any shipped text', () => {
         expect(buildDefaultSettings().worldProgressionSkeletonSystemPrompt).toBe(DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT);
         expect(DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT).toHaveLength(1267);

@@ -22,9 +22,9 @@ import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
 import { measurePromptText } from './prompt-accounting.js';
-import { buildSpellSlotDiffInstruction } from '../../public/scripts/multihog/module-prompt.js';
+import { buildTrackerPatchInstruction } from '../../public/scripts/multihog/module-prompt.js';
 import {
-    extractStatDiffs, hasStatDiffCollision, mergeSpellSlotResponse, omitTrackerSections, statDiffNotice,
+    extractTrackerPatches, hasTrackerPatchCollision, mergeTrackerPatchResponse, omitTrackerSections, trackerPatchNotice,
 } from './tracker-stat-diff.js';
 import { buildRelationshipEffects } from './relationship-effects.js';
 import { getNpcRelationshipMax } from '../../public/scripts/extensions/multihog/src/state/relationship-math.js';
@@ -94,14 +94,14 @@ export function composeStateTrackerMessages(repository, chats, run, sliceText) {
     }
     if (settings.useDdMmYyFormat) systemPrompt = normalizeCalendarDates(systemPrompt.replace(/DD\/MM\/YYYY/gi, 'DD MMM YYYY'));
     const direct = text(settings.stateTrackerDirectPrompt);
-    const statDiffTurn = process.env.MULTIHOG_TRACKER_STAT_DIFFS === '1' && sliceText == null && !direct
+    const statDiffTurn = settings.trackerPatchEnabled && sliceText == null && !direct
         && !settings.fullReviewStateMode && ['append', 'reply'].includes(run.mode)
         && run.assistantMessage?.revision && run.selectedVariantId && !isCombatMemoActive(currentMemo);
-    const slotInstruction = statDiffTurn ? buildSpellSlotDiffInstruction(settings.modules) : '';
-    const statDiffCollision = Boolean(slotInstruction)
-        && hasStatDiffCollision(trackerDocument.value.currentMemo, settings.customFields);
-    const statDiffEnabled = Boolean(slotInstruction) && !statDiffCollision;
-    if (statDiffEnabled) systemPrompt += '\n\n' + slotInstruction;
+    const patchInstruction = statDiffTurn ? buildTrackerPatchInstruction(settings.modules) : '';
+    const statDiffCollision = Boolean(patchInstruction)
+        && hasTrackerPatchCollision(trackerDocument.value.currentMemo, settings.customFields);
+    const statDiffEnabled = Boolean(patchInstruction) && !statDiffCollision;
+    if (statDiffEnabled) systemPrompt += '\n\n' + patchInstruction;
     const economyAnchor = text(settings.economyAnchor);
     const history = stripAwards(sliceText || turnLines(chats, run).join('\n\n') || '(no committed turn text)');
     const userPrompt = [
@@ -244,12 +244,12 @@ export async function executeStateTrackerJob({
     if (combatSlice && completionSkipReason) throw new MultihogStateError('Combat tracker paused.', 'COMBAT_PAUSED', 409);
     if (completionSkipReason) return completeSkippedTracker(repository, job, completionSkipReason);
 
-    const collision = hasStatDiffCollision(composed.trackerDocument.value.currentMemo,
+    const collision = hasTrackerPatchCollision(composed.trackerDocument.value.currentMemo,
         composed.settings?.customFields ?? settings.customFields);
-    const diffs = collision ? { requests: [], memo: text } : extractStatDiffs(text, composed.statDiffEnabled);
+    const diffs = collision ? { requests: [], memo: text } : extractTrackerPatches(text, composed.statDiffEnabled);
     if (diffs.error) throw new MultihogStateError(diffs.error, 'TRACKER_INVALID_OUTPUT', 502);
     let cleaned = cleanTrackerOutput(diffs.memo);
-    if (composed.statDiffCollision) cleaned = omitTrackerSections(cleaned, new Set(['STAT_DIFF'])).trim();
+    if (composed.statDiffCollision) cleaned = omitTrackerSections(cleaned, new Set(['STAT_DIFF', 'PATCH'])).trim();
     const hasTaggedSection = /\[[^\]/][^\]]*\][\s\S]*?\[\/[^\]]+\]/.test(cleaned);
     const noChanges = /^NO_CHANGES_DETECTED$/i.test(cleaned);
     const benchCommands = extractBenchCommands(cleaned);
@@ -294,13 +294,13 @@ export async function executeStateTrackerJob({
             memo: run.mode === 'manual' ? reconciled.memo : preserveTrackedXp(tracker.value, reconciled.memo) };
     };
     const priorMemo = preserveExact ? exactMemo : exactMemo.trim();
-    const result = preserveExact ? mergeSpellSlotResponse({
+    const result = preserveExact ? mergeTrackerPatchResponse({
         original: exactMemo, displayed: composed.displayedMemo, output: trackerMemo, modules: composed.settings.modules,
         requests: diffs.requests, mergeSections,
         unchanged: { memo: exactMemo, quests: tracker.value.quests || [], combatDefeatedUi: tracker.value.combatDefeatedUi || [] },
         hasBenchCommands,
     }) : mergeSections(composed.currentMemo, trackerMemo);
-    if (result.invalid) throw new MultihogStateError('STAT_DIFF targets overlap or cannot be verified.', 'TRACKER_INVALID_OUTPUT', 502);
+    if (result.invalid) throw new MultihogStateError('PATCH targets overlap or cannot be verified.', 'TRACKER_INVALID_OUTPUT', 502);
     const merged = result.memo;
     const operations = [];
     if (JSON.stringify(result.combatDefeatedUi) !== JSON.stringify(tracker.value.combatDefeatedUi || [])) {
@@ -341,8 +341,8 @@ export async function executeStateTrackerJob({
             levelUp: false,
             levelUpTrigger: null,
             ...(preserveExact ? { statDiffApplied: result.applied,
-                statDiffNotices: composed.statDiffCollision ? ['Spell-slot diffs are disabled because STAT_DIFF is already a custom memo field.']
-                    : result.skipped.map(statDiffNotice) } : {}),
+                statDiffNotices: composed.statDiffCollision ? ['Patches are disabled because PATCH or STAT_DIFF is already a custom memo field.']
+                    : result.skipped.map(trackerPatchNotice) } : {}),
         },
     });
 }

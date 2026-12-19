@@ -198,8 +198,8 @@ describe('server-owned State Tracker execution', () => {
 
         async function verifyNextRound() {
             // Isolate the next generation from unrelated background jobs.
-            multihog.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded' WHERE run_id = ?`).run(queued.runId);
-            multihog.database.prepare(`UPDATE multihog_generation_runs SET status = 'finalized' WHERE id = ?`).run(queued.runId);
+            multihog.database.prepare('UPDATE multihog_generation_jobs SET status = \'succeeded\' WHERE run_id = ?').run(queued.runId);
+            multihog.database.prepare('UPDATE multihog_generation_runs SET status = \'finalized\' WHERE id = ?').run(queued.runId);
             close();
             open();
             const identity = chats.getLoadIdentity(chat.chatId);
@@ -278,7 +278,8 @@ describe('server-owned State Tracker execution', () => {
             expectedRevision: tracker.revision, mutationId: 'new-committed-state',
             operations: [{ type: 'set', path: 'currentMemo', value: '[TIME]\nDay 1, 07:00\n[/TIME]' }] });
         const composed = composeStateTrackerMessages(multihog, chats, multihog.getGenerationRun(queued.runId));
-        expect(composed.messages[0].content).toBe('Original immutable Tracker instruction');
+        expect(composed.messages[0].content).toMatch(/^Original immutable Tracker instruction\n\n/);
+        expect(composed.messages[0].content).not.toContain('Instruction for future turns only');
         expect(composed.messages[1].content).toContain('Day 1, 07:00');
         expect(composed.messages[1].content).not.toContain('Day 1, 06:00');
     });
@@ -479,26 +480,43 @@ describe('server-owned State Tracker execution', () => {
             expectedRevision: read().revision, mutationId: randomUUID(), operations: [{ type: 'set', path: 'currentMemo', value }] });
         const execute = (job, provider = scriptedProvider([{ type: 'delta', text: command }])) =>
             executeStateTrackerJob({ repository: multihog, chats, lore, job, provider, directories, readSecret });
-        let previousFlag;
-
         beforeEach(() => {
-            previousFlag = process.env.MULTIHOG_TRACKER_STAT_DIFFS;
-            process.env.MULTIHOG_TRACKER_STAT_DIFFS = '1';
             save(memo);
         });
 
-        afterEach(() => {
-            if (previousFlag === undefined) delete process.env.MULTIHOG_TRACKER_STAT_DIFFS;
-            else process.env.MULTIHOG_TRACKER_STAT_DIFFS = previousFlag;
+        test('uses the saved PATCH toggle for both the queued prompt and response parser', async () => {
+            const setPatchEnabled = (value, expectedRevision) => multihog.commitComponent({
+                scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision, mutationId: randomUUID(),
+                operations: [{ type: 'set', path: 'trackerPatchEnabled', value }],
+            });
+            setPatchEnabled(false, 0);
+            const { queued, job } = claimTracker();
+            setPatchEnabled(true, 1);
+            const run = multihog.getGenerationRun(queued.runId);
+            expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).not.toContain('[PATCH]');
+            await expect(execute(job)).rejects.toMatchObject({ code: 'TRACKER_INVALID_OUTPUT' });
+            expect(read().value.currentMemo).toBe(memo);
+        });
+
+        test('commits PATCH actions alongside a spell spend in the same revision', async () => {
+            const original = memo + '\r\n[ABILITIES]\r\nFocus (Gain 1d6; 2/3 per day)\r\n[/ABILITIES]';
+            save(original);
+            const { job } = claimTracker();
+            const text = [
+                command.replace('[STAT_DIFF]', '[PATCH]\nAction: DIFF').replace('[/STAT_DIFF]', '[/PATCH]'),
+                '[PATCH]\nAction: ADD\nScope: PLAYER\nEntity: Ígnis\nCategory: Abilities\nEntry: Sight (See 60 ft)\n[/PATCH]',
+            ].join('\n');
+            const prior = read();
+            await execute(job, scriptedProvider([{ type: 'delta', text }]));
+            expect(read().revision).toBe(prior.revision + 1);
+            expect(read().value.currentMemo).toBe(original.replace('10/10): Shield', '9/10): Shield')
+                .replace('[ABILITIES]', '[ABILITIES]\r\nSight (See 60 ft)'));
         });
 
         test('commits exact bytes, re-acknowledges the same write, and spends again for a later reply', async () => {
             const queued = finalizeTurn('Ígnis casts Shield.');
             const run = multihog.getGenerationRun(queued.runId);
-            expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).toContain('[STAT_DIFF]');
-            process.env.MULTIHOG_TRACKER_STAT_DIFFS = '0';
-            expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).not.toContain('[STAT_DIFF]');
-            process.env.MULTIHOG_TRACKER_STAT_DIFFS = '1';
+            expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).toContain('[PATCH]');
             new GenerationCoordinator(multihog, { chats, lore }).runOnce();
             const job = multihog.claimNextJob({ kinds: ['state-tracker'] });
             let completion;
@@ -589,8 +607,18 @@ describe('server-owned State Tracker execution', () => {
             const { job } = claimTracker();
             const capture = {};
             const run = await execute(job, scriptedProvider([{ type: 'delta', text: command }], capture));
-            expect(capture.last.messages[0].content).not.toContain('SPELL-SLOT SPENDING IN THIS TURN');
+            expect(capture.last.messages[0].content).not.toContain('PATCHES FOR THIS TURN');
             expect(run.jobs.find(row => row.id === job.id).output.statDiffNotices).toEqual([expect.stringContaining('custom memo field')]);
+            expect(read().value.currentMemo).toBe(custom);
+        });
+
+        test('preserves a custom PATCH block without interpreting it as an action', async () => {
+            const custom = memo + '\r\n[PATCH]\r\nArchived notes\r\n[/PATCH]';
+            save(custom);
+            const { job } = claimTracker();
+            const capture = {};
+            await execute(job, scriptedProvider([{ type: 'delta', text: '[PATCH]\nOther notes\n[/PATCH]' }], capture));
+            expect(capture.last.messages[0].content).not.toContain('PATCHES FOR THIS TURN');
             expect(read().value.currentMemo).toBe(custom);
         });
 
@@ -912,8 +940,8 @@ describe('server-owned State Tracker execution', () => {
         const job = multihog.claimNextJob({ kinds: ['state-tracker'] });
         multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
             error: { code: 'MANUAL_FAILED', message: 'Please retry.' } });
-        multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'failed', attempt_count = 4 WHERE id = ?").run(job.id);
-        multihog.database.prepare("UPDATE multihog_generation_runs SET status = 'barrier_failed' WHERE id = ?").run(queued.runId);
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET status = \'failed\', attempt_count = 4 WHERE id = ?').run(job.id);
+        multihog.database.prepare('UPDATE multihog_generation_runs SET status = \'barrier_failed\' WHERE id = ?').run(queued.runId);
         const identity = chats.getLoadIdentity(chat.chatId);
         expect(() => chats.queueGeneration({ chatId: chat.chatId, expectedRevision: identity.revision,
             loadToken: identity.loadToken, mutationId: 'blocked-after-manual', userMessage: { is_user: true, mes: 'Continue' } }))
@@ -957,8 +985,8 @@ describe('server-owned State Tracker execution', () => {
         const turn = finalizeTurn();
         const prior = multihog.getGenerationRun(turn.runId);
         // This fixture isolates the manual task from the preceding completed turn barrier.
-        multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'succeeded' WHERE run_id = ?").run(turn.runId);
-        multihog.database.prepare("UPDATE multihog_generation_runs SET status = 'finalized' WHERE id = ?").run(turn.runId);
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET status = \'succeeded\' WHERE run_id = ?').run(turn.runId);
+        multihog.database.prepare('UPDATE multihog_generation_runs SET status = \'finalized\' WHERE id = ?').run(turn.runId);
         const queued = chats.queueTrackerTask(manualRequest());
         expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBe(prior.selectedVariantId);
         const before = multihog.getComponent('campaign', chat.chatId, 'tracker');
@@ -987,7 +1015,7 @@ describe('server-owned State Tracker execution', () => {
             yield { type: 'delta', text: '[TIME]\nDay 1, 09:00\n[/TIME]' };
         } };
         await expect(executeStateTrackerJob({ repository: multihog, chats, lore, job, provider,
-            directories, readSecret })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+            directories, readSecret })).rejects.toMatchObject({ code: 'TRACKER_STAT_DIFF_CONFLICT', status: 409 });
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
             .toContain('Hand edit must survive');
         expect(multihog.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id).status).toBe('running');

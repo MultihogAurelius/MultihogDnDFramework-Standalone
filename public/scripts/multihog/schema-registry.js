@@ -99,7 +99,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'customSysprompt', 'customSyspromptLibrary', 'customTheme', 'cyoaVisualConfig',
     'dayNightCycleEnabled', 'debugMode', 'debugBenchEta', 'directPromptContext', 'displayGroups',
     'displayGroupsEnabled', 'displayGroupsShowGaps', 'enablePortraits', 'enabled',
-    'experimentalNpcImport', 'fontSize', 'fullAuditMaxTokens', 'fullReviewStateMode',
+    'experimentalNpcImport', 'fontSize', 'fullAuditMaxTokens', 'fullReviewStateMode', 'trackerPatchEnabled',
     'fullViewSections', 'gameCartridges', 'gameSystemDatabase', 'gameSystemWizardCompletionPresetId',
     'gameSystemWizardConnectionProfileId', 'gameSystemWizardConnectionSource', 'gameSystemWizardInjectLore', 'gameSystemWizardInjectMemo',
     'gameSystemWizardInjectModulePrompts', 'gameSystemWizardLookback', 'gameSystemWizardLookbackAll', 'gameSystemWizardModuleExampleKeys',

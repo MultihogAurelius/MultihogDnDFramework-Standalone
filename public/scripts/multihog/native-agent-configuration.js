@@ -37,6 +37,7 @@ const controls = [
     ...NPC_CARD_CONTROLS,
     ...AGENT_POLICY_CONTROLS,
     ['rpg_tracker_full_review_mode', 'fullReviewStateMode', 'checkbox'],
+    ['rpg_tracker_patch_enabled', 'trackerPatchEnabled', 'checkbox'],
     ['rpg_tracker_core_prompt', 'systemPromptTemplate', 'text'],
     ['rpg_tracker_user_prompt_suffix', 'userPromptSuffix', 'text'],
     ['rpg_tracker_router_prompt', 'routerSystemPromptTemplate', 'text'],
@@ -294,8 +295,9 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             if (kind === 'position-role') {
                 for (const option of node.options) option.selected = Number(option.value) === values[key]
                     && (values[key] !== 4 || Number(option.dataset.role) === values[AGENT_POSITION_ROLES[key]]);
-            } else if (['checkbox', 'portrait-npcs', 'image-toggle'].includes(kind)) node.checked = Boolean(values[key]);
-            else if (['rng-d100', 'rng-flag'].includes(kind)) node.checked = Boolean(values[key]);
+            } else if (['checkbox', 'portrait-npcs', 'image-toggle'].includes(kind)) {
+                node.checked = Boolean(values[key] ?? (key === 'trackerPatchEnabled'));
+            } else if (['rng-d100', 'rng-flag'].includes(kind)) node.checked = Boolean(values[key]);
             else if (kind === 'rng-mode') node.checked = rngMode(values) === mode;
             else if (kind === 'choice-radio') node.checked = values[key] === mode;
             else if (kind === 'choice-button') node.classList.toggle('active', values[key] === mode);

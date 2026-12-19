@@ -338,6 +338,7 @@ export function buildDefaultSettings() {
          *  reliability on weaker models that struggle with delta/BLOCK PERSISTENCE
          *  tracking. Any custom Core Prompt edits are ignored while this is on. */
         fullReviewStateMode: false,
+        trackerPatchEnabled: true,
 
         onboardingCustomInstructions: "",
 
