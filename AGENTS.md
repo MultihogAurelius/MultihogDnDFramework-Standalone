@@ -54,6 +54,16 @@ Preserve these rules:
 - Keep receipts, histories, transcripts, WAL growth, and backups bounded.
 - Preserve unknown JSON fields and extension metadata when normalizing or projecting records.
 
+## Plain-text memo
+
+**Strict in what we instruct, tolerant in what we accept, precise in what we modify.**
+
+The memo is the character sheet. Keep it readable and freely editable as plain text. Players can add custom fields, rules, and annotations without registering them or editing JSON.
+
+- Never require memo contents to match a schema or pass a parser before players can edit or save them. Keep SQLite as the sole storage authority and preserve all revision checks.
+- Automated edits may use recognizable patterns. Change only the intended value and preserve all other text and formatting. For example, spending a spell slot changes only the available count in the intended caster’s spell level line.
+- If an automated edit cannot identify a unique target, leave the text intact, report the skipped edit, and keep manual editing available.
+
 ## Chat identity and safety
 
 A chat’s immutable UUID is its identity. Its display name is mutable metadata.
