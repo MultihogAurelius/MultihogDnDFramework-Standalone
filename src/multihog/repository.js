@@ -118,6 +118,11 @@ const MAX_UTILITY_REQUEST_BYTES = 2 * 1024 * 1024;
 const MAX_UTILITY_RUNS = 1_000;
 const UTILITY_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 export const DEFAULT_JOB_LEASE_MS = 30_000;
+const JOB_DEPENDENCIES_READY = `NOT EXISTS (
+    SELECT 1 FROM json_each(j.dependencies_json) dep
+    LEFT JOIN multihog_generation_jobs parent ON parent.id = dep.value
+    WHERE parent.id IS NULL OR parent.status NOT IN ('succeeded', 'waived')
+)`;
 const RETRY_DELAYS_MS = Object.freeze([1_000, 5_000, 30_000]);
 const NON_RETRYABLE_GENERATION_ERRORS = new Set(['COMBAT_PAUSED', 'COMBAT_LIMIT', 'COMBAT_CONFLICT', 'PROVIDER_SECRET_MISSING', 'NARRATOR_OUTPUT_LIMIT', 'WORLD_SKELETON_SOURCE_REQUIRED', 'PLAYER_BUBBLE_FROZEN']);
 const RECOVERY_TABLES = Object.freeze([
@@ -2455,6 +2460,57 @@ export class MultihogRepository {
         return this.getUtilityRun(result.runId);
     }
 
+    /** Called inside the chat delete transaction. Failed jobs and their blocked dependents are idle. */
+    static cancelTurnsForDelete(database, chatId, confirmedIds, now) {
+        // Query children by their own chat binding. Never follow a Companion output into another chat.
+        const generations = database.prepare(`SELECT id, draft_id AS draftId, selected_variant_id AS selectedVariantId
+            FROM multihog_generation_runs r WHERE chat_id = ? AND (
+                status IN ('queued', 'streaming', 'awaiting_client_tool')
+                OR (status = 'barrier_failed' AND EXISTS (
+                    SELECT 1 FROM multihog_generation_jobs j WHERE j.run_id = r.id AND (
+                        j.status IN ('running', 'awaiting_client_tool')
+                        OR (j.status IN ('queued', 'waiting_retry') AND ${JOB_DEPENDENCIES_READY})
+                    )
+                ))
+            )`).all(chatId);
+        const companions = database.prepare(`SELECT id, output_json FROM multihog_utility_runs
+            WHERE chat_id = ? AND caller_id = 'companion-turn' AND status IN ('queued', 'running', 'waiting_retry')`).all(chatId);
+        const runIds = [...generations, ...companions].map(run => run.id);
+        if (runIds.some(id => !confirmedIds.includes(id))) return { confirmationRequired: runIds };
+
+        // Deletion discards drafts, including paused combat, and can stop post-turn work.
+        for (const run of generations) this.#cancelGeneration(database, run, now);
+        for (const run of companions) this.#cancelUtility(database, run, now);
+        return { cancelledRunIds: runIds };
+    }
+
+    static #cancelGeneration(database, run, now, saveReply = null) {
+        const runId = run.id;
+        const result = database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
+        WHERE id = ? AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')`).run(now, runId);
+        if (result.changes && !run.selectedVariantId) releaseAbortedNarratorToolEffects(database, runId);
+        if (result.changes && run.draftId) saveReply?.();
+        database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
+        lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE run_id = ?
+        AND status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool', 'failed')`).run(now, now, runId);
+        if (run.draftId) {
+            database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(run.draftId);
+            database.prepare('UPDATE multihog_generation_runs SET draft_id = NULL WHERE id = ?').run(runId);
+        }
+        return result;
+    }
+
+    static #cancelUtility(database, run, now) {
+        database.prepare(`UPDATE multihog_utility_runs SET status = 'cancelled', next_attempt_at = NULL,
+            lease_token = NULL, lease_expires_at = NULL,
+            messages_json = CASE WHEN caller_id = 'companion-turn' THEN '[]' ELSE messages_json END,
+            tools_json = CASE WHEN caller_id = 'companion-turn' THEN '[]' ELSE tools_json END,
+            policy_json = CASE WHEN caller_id = 'companion-turn' THEN '{}' ELSE policy_json END,
+            output_json = CASE WHEN caller_id = 'companion-turn' THEN ? ELSE output_json END,
+            updated_at = ?, completed_at = ? WHERE id = ?`)
+            .run(serialize({ actions: parse(run.output_json, {})?.results || [] }), now, now, run.id);
+    }
+
     abortUtilityRun({ runId, mutationId }) {
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
         const now = Date.now();
@@ -2479,14 +2535,7 @@ export class MultihogRepository {
                             WHERE id = ? AND status <> 'finalized'`).run(now, childRunId);
                     }
                 }
-                this.database.prepare(`UPDATE multihog_utility_runs SET status = 'cancelled', next_attempt_at = NULL,
-                    lease_token = NULL, lease_expires_at = NULL,
-                    messages_json = CASE WHEN caller_id = 'companion-turn' THEN '[]' ELSE messages_json END,
-                    tools_json = CASE WHEN caller_id = 'companion-turn' THEN '[]' ELSE tools_json END,
-                    policy_json = CASE WHEN caller_id = 'companion-turn' THEN '{}' ELSE policy_json END,
-                    output_json = CASE WHEN caller_id = 'companion-turn' THEN ? ELSE output_json END,
-                    updated_at = ?, completed_at = ? WHERE id = ?`)
-                    .run(serialize({ actions: parse(run.output_json, {})?.results || [] }), now, now, run.id);
+                MultihogRepository.#cancelUtility(this.database, run, now);
                 return { runId: run.id, aborted: true, childJobIds };
             },
         });
@@ -2943,11 +2992,7 @@ export class MultihogRepository {
                     SELECT 1 FROM multihog_generation_runs r
                     WHERE r.id = j.run_id AND r.status != 'aborted'
                   )
-                  AND NOT EXISTS (
-                    SELECT 1 FROM json_each(j.dependencies_json) dep
-                    LEFT JOIN multihog_generation_jobs parent ON parent.id = dep.value
-                    WHERE parent.id IS NULL OR parent.status NOT IN ('succeeded', 'waived')
-                  )
+                  AND ${JOB_DEPENDENCIES_READY}
                 ORDER BY j.created_at, j.id LIMIT 1`);
         // Idle polls must not write receipts, recovery frames or WAL pages.
         const expired = this.database.prepare(`SELECT id FROM multihog_generation_jobs
@@ -3621,17 +3666,8 @@ export class MultihogRepository {
             throw new MultihogStateError('The reply is committed. Required post-turn work must finish or be explicitly waived.',
                 'TURN_BARRIER_ABORT_REJECTED', 409);
         }
-        const result = this.database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
-        WHERE id = ? AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')`).run(now, runId);
-        if (result.changes && !run.selectedVariantId) releaseAbortedNarratorToolEffects(this.database, runId);
-        if (result.changes && preserveReply && run.draftId) this.#saveInterruptedNarratorReply(run, now, pendingDraft);
-        this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
-        lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE run_id = ?
-        AND status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool', 'failed')`).run(now, now, runId);
-        if (run.draftId) {
-            this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(run.draftId);
-            this.database.prepare('UPDATE multihog_generation_runs SET draft_id = NULL WHERE id = ?').run(runId);
-        }
+        const result = MultihogRepository.#cancelGeneration(this.database, run, now,
+            preserveReply ? () => this.#saveInterruptedNarratorReply(run, now, pendingDraft) : null);
         if (result.changes) this.#recordRunLifecycle(runId, 'generation:failed', mutationId, { status: 'aborted' }, now);
         this.#maintainGenerationHistoryWithinTransaction(now, runId);
         return { aborted: Boolean(result.changes) };

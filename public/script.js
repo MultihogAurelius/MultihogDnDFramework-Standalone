@@ -1404,77 +1404,115 @@ export async function getCharacters() {
     }
 }
 
-async function delChat(chatfile, identity = getChatIdentity()) {
+async function deleteChatInteractively(identity) {
+    const confirmCancel = async () => {
+        const choice = await callGenericPopup(t`This chat is still generating. Deleting it will stop the unfinished turn.`,
+            POPUP_TYPE.CONFIRM, null, { okButton: t`Cancel generation and delete`, cancelButton: t`Keep chat`, defaultResult: POPUP_RESULT.NEGATIVE });
+        return choice === POPUP_RESULT.AFFIRMATIVE;
+    };
+    try {
+        return await deleteSqliteChat({ headers: getRequestHeaders(), identity, confirmCancel });
+    } catch (error) {
+        if (error.code === 'CHAT_NOT_FOUND') {
+            toastr.warning(t`This chat no longer exists. Refresh the chat list.`);
+        } else if (['REVISION_CONFLICT', 'LOAD_TOKEN_REQUIRED', 'CHAT_DELETE_CONFIRMATION_REQUIRED'].includes(error.code)) {
+            toastr.warning(t`This chat changed. Refresh the chat list and review it before deleting.`);
+        } else {
+            toastr.error(t`Could not confirm deletion. Check your connection and reload the chat list.`);
+        }
+        return null;
+    }
+}
+
+async function delChat(chatfile, identity, interactive) {
     const name = chatfile.replace('.jsonl', '');
     const deletingCurrent = identity.chatId === getCurrentChatId();
-    await deleteSqliteChat({ headers: getRequestHeaders(), identity });
-    if (deletingCurrent) {
+    const avatar = characters[this_chid]?.avatar;
+    const view = getChatViewSignal();
+    if (interactive) {
+        if (!await deleteChatInteractively(identity)) return false;
+    } else {
+        await deleteSqliteChat({ headers: getRequestHeaders(), identity });
+    }
+    let refreshHistory = !view.aborted;
+    if (deletingCurrent && avatar && characters[this_chid]?.avatar === avatar && getChatIdentity().state === 'unloaded') {
         chat_metadata = {};
-        await replaceCurrentChat();
+        refreshHistory = await replaceCurrentChat() !== false;
     }
     await eventSource.emit(event_types.CHAT_DELETED, { chatId: identity.chatId, name });
+    return refreshHistory;
 }
 
 /**
  * Deletes a character chat by its name.
  * @param {string} characterId Character ID to delete chat for
  * @param {string} fileName Name of the chat file to delete (without .jsonl extension)
- * @returns {Promise<void>} A promise that resolves when the chat is deleted.
+ * @param {{chatId: string, revision: number, loadToken: string}} [identity] Selected Recent Chats row.
+ * @returns {Promise<boolean>} Whether the chat was deleted.
  */
-export async function deleteCharacterChatByName(characterId, fileName) {
-    // Make sure all the data is loaded.
-    await unshallowCharacter(characterId);
+export async function deleteCharacterChatByName(characterId, fileName, identity) {
+    const avatar = characters[characterId]?.avatar;
+    if (!avatar) return false;
+    const view = getChatViewSignal();
 
-    /** @type {Character} */
-    const character = characters[characterId];
-    if (!character) {
-        console.warn(`Character with ID ${characterId} not found.`);
-        return;
-    }
-
-    const chatsResponse = await fetch('/api/characters/chats', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ avatar_url: character.avatar, simple: true }),
-    });
-    if (!chatsResponse.ok) throw new Error('Failed to list chats before deletion.');
-    const chats = Object.values(await chatsResponse.json());
-    const target = chats.find(item => String(item.name || item.file_name).replace(/\.jsonl$/i, '') === fileName);
-    if (!target) return;
-    await deleteSqliteChat({ headers: getRequestHeaders(), identity: {
-        chatId: target.chat_id || target.file_id,
-        name: fileName,
-        revision: Number(target.revision),
-        loadToken: target.load_token,
-    } });
-
-    if (fileName === character.chat) {
-        const remainingResponse = await fetch('/api/characters/chats', {
+    if (identity) {
+        if (!await deleteChatInteractively(identity)) return false;
+    } else {
+        // Name-only callers do not authorize stopping an active turn.
+        await unshallowCharacter(characterId);
+        const chatsResponse = await fetch('/api/characters/chats', {
             method: 'POST',
             headers: getRequestHeaders(),
-            body: JSON.stringify({ avatar_url: character.avatar }),
+            body: JSON.stringify({ avatar_url: avatar, simple: true }),
         });
-        const remaining = Object.values(await remainingResponse.json());
-        remaining.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
-        const newChatName = remaining.length && typeof remaining[0] === 'object'
-            ? remaining[0].file_name.replace('.jsonl', '') : `${character.name} - ${humanizedDateTime()}`;
-        await updateRemoteChatName(characterId, newChatName);
+        if (!chatsResponse.ok) throw new Error('Failed to list chats before deletion.');
+        const chats = Object.values(await chatsResponse.json());
+        const target = chats.find(item => String(item.name || item.file_name).replace(/\.jsonl$/i, '') === fileName);
+        if (!target) return false;
+        identity = { chatId: target.chat_id || target.file_id, revision: Number(target.revision), loadToken: target.load_token };
+        await deleteSqliteChat({ headers: getRequestHeaders(), identity });
     }
 
-    await eventSource.emit(event_types.CHAT_DELETED, { chatId: target.chat_id || target.file_id, name: fileName });
+    // The roster can be replaced or reordered while either prompt or the list request is open.
+    const selected = character => character.avatar === avatar && character.chat === fileName;
+    if (!view.aborted && characters.some(selected)) {
+        try {
+            const remainingResponse = await fetch('/api/characters/chats', {
+                method: 'POST',
+                headers: getRequestHeaders(),
+                body: JSON.stringify({ avatar_url: avatar }),
+            });
+            if (!remainingResponse.ok) throw new Error('Failed to list remaining chats.');
+            const remaining = Object.values(await remainingResponse.json());
+            remaining.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
+            const index = characters.findIndex(selected);
+            if (!view.aborted && index !== -1) {
+                const newChatName = remaining[0]?.file_name?.replace(/\.jsonl$/i, '') || `${characters[index].name} - ${humanizedDateTime()}`;
+                await updateRemoteChatName(String(index), newChatName);
+            }
+        } catch {
+            toastr.warning(t`Chat deleted. Refresh the list to select another chat.`);
+        }
+    }
+
+    await eventSource.emit(event_types.CHAT_DELETED, { chatId: identity.chatId, name: fileName });
+    return true;
 }
 
 export async function replaceCurrentChat() {
+    const avatar = characters[this_chid].avatar;
     await clearChat({ clearData: true });
+    const view = getChatViewSignal();
 
     const chatsResponse = await fetch('/api/characters/chats', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ avatar_url: characters[this_chid].avatar }),
+        body: JSON.stringify({ avatar_url: avatar }),
     });
 
     if (chatsResponse.ok) {
         const chats = Object.values(await chatsResponse.json());
+        if (view.aborted || characters[this_chid]?.avatar !== avatar) return false;
         chats.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
 
         if (chats.length && typeof chats[0] === 'object') {
@@ -10720,9 +10758,6 @@ jQuery(async function () {
      * @returns {Promise<void>}
      */
     async function handleDeleteChat(chatFile, group, fromSlashCommand = false, identity = null) {
-        // Close past chat popup.
-        $('#select_chat_cross').trigger('click');
-
         const loaderHandle = loader.show({
             slug: 'chat-delete',
             title: t`Delete Chat`,
@@ -10733,9 +10768,11 @@ jQuery(async function () {
         try {
             if (group) {
                 await deleteGroupChat(group, chatFile);
-            } else {
-                await delChat(`${chatFile}.jsonl`, identity || getChatIdentity());
+            } else if (!await delChat(`${chatFile}.jsonl`, identity || getChatIdentity(), !fromSlashCommand)) {
+                await loaderHandle.hide();
+                return;
             }
+            $('#select_chat_cross').trigger('click');
         } catch (error) {
             loaderHandle.hide();
             throw error;
@@ -10745,9 +10782,12 @@ jQuery(async function () {
             $('#options').hide();  // Hide option popup menu.
             await loaderHandle.hide();
         } else {  // Open the history view again after 2 seconds (delay to avoid edge cases for deleting last chat).
+            const view = getChatViewSignal();
             setTimeout(async function () {
-                $('#option_select_chat').trigger('click');
-                $('#options').hide();  // Hide option popup menu.
+                if (!view.aborted) {
+                    $('#option_select_chat').trigger('click');
+                    $('#options').hide();
+                }
                 await loaderHandle.hide();
             }, 2000);
         }

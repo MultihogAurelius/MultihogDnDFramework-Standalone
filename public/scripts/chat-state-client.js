@@ -437,15 +437,39 @@ export async function renameSqliteChat({ name, headers, identity = getChatIdenti
     return result;
 }
 
-export async function deleteSqliteChat({ headers, identity = getChatIdentity() }) {
-    const mutationId = generateUuid();
-    const body = { chatId: identity.chatId, expectedRevision: identity.revision,
-        loadToken: identity.loadToken, mutationId };
-    await outboxWrite({ mutationId, url: '/api/chats/delete', body, chatId: identity.chatId, createdAt: Date.now() });
-    const result = await post('/api/chats/delete', body, headers);
-    await outboxDelete(mutationId);
-    if (current.chatId === identity.chatId) clearChatIdentity();
-    return result;
+function deleteRefused(error) {
+    return [400, 404, 409, 428].includes(error?.status) && !!error.code;
+}
+
+export async function deleteSqliteChat({ headers, identity = getChatIdentity(), confirmCancel = null }) {
+    const target = { chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken };
+    const url = '/api/chats/delete';
+    async function attempt(cancelRunIds) {
+        const mutationId = generateUuid();
+        const body = { ...target, mutationId, cancelRunIds };
+        await outboxWrite({ mutationId, url, body, chatId: target.chatId, createdAt: Date.now() });
+        try {
+            const result = await post(url, body, headers);
+            if (!result.deleted || result.chatId !== target.chatId) throw new Error('Chat deletion could not be verified.');
+            await outboxDelete(mutationId);
+            if (current.chatId === target.chatId) clearChatIdentity();
+            return result;
+        } catch (error) {
+            // A refused request must not be retried on reload after the user chose to keep the chat.
+            // Retain ambiguous network failures for the existing mutation receipt check.
+            if (deleteRefused(error)) await outboxDelete(mutationId);
+            throw error;
+        }
+    }
+
+    try {
+        return await attempt();
+    } catch (error) {
+        const runIds = error.details?.runIds;
+        if (!confirmCancel || error.code !== 'CHAT_DELETE_CONFIRMATION_REQUIRED' || !Array.isArray(runIds) || !runIds.length) throw error;
+        if (!await confirmCancel()) return null;
+        return attempt(runIds);
+    }
 }
 
 export async function reconcileChatOutbox(headers) {
@@ -464,11 +488,13 @@ export async function reconcileChatOutbox(headers) {
             }
             const result = await post(record.url, record.body, headers);
             await outboxDelete(record.mutationId);
-            if (record.chatId && current.chatId === record.chatId && result?.revision) {
+            if (record.url === '/api/chats/delete') {
+                if (current.chatId === record.chatId && result.deleted) clearChatIdentity();
+            } else if (record.chatId && current.chatId === record.chatId && result?.revision) {
                 setLoadedChatIdentity({ ...current, ...result });
             }
         } catch (error) {
-            if (isEphemeralChatOutboxRecord(record)) {
+            if (isEphemeralChatOutboxRecord(record) || (record.url === '/api/chats/delete' && deleteRefused(error))) {
                 await outboxDelete(record.mutationId);
                 continue;
             }

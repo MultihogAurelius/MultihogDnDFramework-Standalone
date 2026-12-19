@@ -368,7 +368,7 @@ async function sendWelcomePanel(chats, expand = false) {
             });
         });
         fragment.querySelectorAll('.recentChat .deleteChat').forEach((deleteButton) => {
-            deleteButton.addEventListener('click', (event) => {
+            deleteButton.addEventListener('click', async (event) => {
                 event.stopPropagation();
                 const chatItem = deleteButton.closest('.recentChat');
                 if (!chatItem) {
@@ -376,9 +376,13 @@ async function sendWelcomePanel(chats, expand = false) {
                 }
                 const avatarId = chatItem.getAttribute('data-avatar');
                 const fileName = chatItem.getAttribute('data-file');
-                if (avatarId && fileName) {
-                    void deleteRecentCharacterChat(avatarId, fileName);
+                const chatId = chatItem.getAttribute('data-chat-id');
+                const selected = chats.find(c => c.chat_id === chatId && c.avatar === avatarId);
+                if (!selected || !fileName) {
+                    toastr.warning(t`Refresh the chat list before deleting this chat.`);
+                    return;
                 }
+                await deleteRecentCharacterChat(selected);
             });
         });
         fragment.querySelectorAll('.recentChat .pinChat').forEach((pinButton) => {
@@ -476,27 +480,28 @@ async function renameRecentCharacterChat(avatarId, fileName) {
 
 /**
  * Deletes a recent character chat.
- * @param {string} avatarId Avatar file name
- * @param {string} fileName Chat file name
+ * @param {RecentChat} selected The exact entry displayed when Delete was clicked.
  */
-async function deleteRecentCharacterChat(avatarId, fileName) {
-    const characterId = characters.findIndex(x => x.avatar === avatarId);
-    if (characterId === -1) {
-        console.error(`Character not found for avatar ID: ${avatarId}`);
-        return;
-    }
+async function deleteRecentCharacterChat(selected) {
+    const { avatar: avatarId, chat_name: fileName, chat_id: chatId, revision, load_token: loadToken } = selected;
     try {
         const confirm = await callGenericPopup(t`Delete the Chat File?`, POPUP_TYPE.CONFIRM);
         if (!confirm) {
             console.log('Deletion cancelled by user');
             return;
         }
-        await deleteCharacterChatByName(String(characterId), fileName);
-        await refreshWelcomeScreen();
+        const characterId = characters.findIndex(x => x.avatar === avatarId);
+        if (characterId === -1) {
+            toastr.warning(t`The narrator has changed. Refresh the chat list before deleting.`);
+            return;
+        }
+        const deleted = await deleteCharacterChatByName(String(characterId), fileName, { chatId, revision, loadToken });
+        if (!deleted) return;
+        if (!getCurrentChatId()) await refreshWelcomeScreen();
         toastr.success(t`Chat deleted.`);
     } catch (error) {
         console.error('Error deleting recent character chat:', error);
-        toastr.error(t`Failed to delete recent chat. See console for details.`);
+        toastr.error(t`Could not update Recent Chats. Refresh the list to check whether the chat was deleted.`);
     }
 }
 
@@ -599,6 +604,9 @@ async function openRecentChatsSettingsPopup() {
  * @returns {Promise<RecentChat[]>} List of recent chats
  *
  * @typedef {object} RecentChat
+ * @property {string} chat_id Stable chat ID
+ * @property {number} revision Displayed chat revision
+ * @property {string} load_token Token for the displayed revision
  * @property {string} file_name Name of the chat file
  * @property {string} chat_name Name of the chat (without extension)
  * @property {string} file_size Size of the chat file

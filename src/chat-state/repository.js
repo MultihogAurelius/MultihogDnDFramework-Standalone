@@ -1148,23 +1148,30 @@ export class ChatStateRepository {
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
     }
 
-    deleteChat({ chatId, expectedRevision, mutationId, loadToken }) {
+    deleteChat({ chatId, expectedRevision, mutationId, loadToken, cancelRunIds = [] }) {
         const id = String(chatId || '');
         this.#verifyLoadToken(loadToken, id, expectedRevision);
-        const rowBefore = this.#chatRow(id);
-        const projectionPath = this.#projectionPath(rowBefore);
-        const response = this.#mutation({ mutationId, chatId: id,
-            payload: { action: 'chat.delete', chatId: id, expectedRevision }, apply: () => {
-                const row = this.#chatRow(id);
-                if (Number(row.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(row.revision));
-                this.#assertNoUnresolvedGeneration(id);
-                const now = Date.now();
-                this.database.prepare(`UPDATE chats SET deleted_at = ?, revision = revision + 1,
-                    projection_dirty = 1, updated_at = ? WHERE id = ?`).run(now, now, id);
-                this.database.prepare(`INSERT OR REPLACE INTO chat_projection_tombstones(projection_path, created_at)
-                    VALUES (?, ?)`).run(projectionPath, now);
-                return { chatId: id, revision: expectedRevision + 1, deleted: true };
-            } });
+        if (!Array.isArray(cancelRunIds) || cancelRunIds.some(value => typeof value !== 'string')) {
+            throw new ChatStateError('Expected generation IDs for cancellation.', 'INVALID_CANCEL_RUN_IDS', 400);
+        }
+        const payload = { action: 'chat.delete', chatId: id, expectedRevision };
+        if (cancelRunIds.length) payload.cancelRunIds = cancelRunIds;
+        const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
+            const row = this.#chatRow(id);
+            if (Number(row.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(row.revision));
+            const now = Date.now();
+            const { confirmationRequired, cancelledRunIds } = MultihogRepository.cancelTurnsForDelete(this.database, id, cancelRunIds, now);
+            if (confirmationRequired) {
+                throw new ChatStateError('This chat is still generating. Cancel generation and delete the chat?',
+                    'CHAT_DELETE_CONFIRMATION_REQUIRED', 409, { runIds: confirmationRequired });
+            }
+            this.database.prepare(`UPDATE chats SET deleted_at = ?, revision = revision + 1,
+                projection_dirty = 1, updated_at = ? WHERE id = ?`).run(now, now, id);
+            this.database.prepare(`INSERT OR REPLACE INTO chat_projection_tombstones(projection_path, created_at)
+                VALUES (?, ?)`).run(this.#projectionPath(row), now);
+            return { chatId: id, revision: expectedRevision + 1, deleted: true,
+                ...(cancelledRunIds.length ? { cancelledRunIds } : {}) };
+        } });
         this.#processProjectionTombstones();
         return response;
     }

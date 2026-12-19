@@ -115,6 +115,10 @@ export function readAgentPreviews(userRoot, runId) {
     return coordinators.get(userRoot)?.readAgentPreviews(runId) || [];
 }
 
+export function signalTurnCancellation(userRoot, runIds) {
+    coordinators.get(userRoot)?.signalCancellation(runIds);
+}
+
 export function commitRuntimePower(userRoot, input) {
     const coordinator = coordinators.get(userRoot);
     return coordinator ? coordinator.commitRuntimePower(input) : getMultihogRepository(userRoot).commitRuntimePower(input);
