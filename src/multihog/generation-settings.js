@@ -28,6 +28,8 @@ export function generationSettings(repository, run, stateComponents) {
     });
     // Detach nested values: prompt preparation may normalize settings in memory.
     const settings = Object.assign(buildDefaultSettings(), structuredClone(Object.assign({}, ...configuration, ...state)));
+    // Older global snapshots may still contain the retired cross-chat toggle.
+    settings.trackerPatchEnabled = snapshot[MULTIHOG_COMPONENTS.TRACKER_CONFIG]?.value?.trackerPatchEnabled === true;
     const storedModules = settings.routerModules || {};
     settings.routerModules = {};
     for (const [id, defaults] of Object.entries(DEFAULT_MODULES)) settings.routerModules[id] = { ...structuredClone(defaults), ...storedModules[id] };

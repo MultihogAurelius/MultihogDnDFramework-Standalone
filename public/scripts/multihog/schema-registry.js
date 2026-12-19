@@ -8,6 +8,7 @@
 export const MULTIHOG_COMPONENTS = Object.freeze({
     GLOBAL_CONFIG: 'global-config',
     CAMPAIGN_CONFIG: 'campaign-config',
+    TRACKER_CONFIG: 'tracker-config',
     TRACKER: 'tracker',
     SCHEDULER: 'scheduler',
     MAP: 'map',
@@ -64,6 +65,7 @@ const COMPONENT_KEYS = Object.freeze({
         'visualReferences', 'unassignedVisualReferences', 'visualReferencesByEntryId', 'visualReferencesByActorId', 'visualReferencesBySubjectId',
     ]),
     [MULTIHOG_COMPONENTS.COMPANION]: Object.freeze(['adventureCompanion']),
+    [MULTIHOG_COMPONENTS.TRACKER_CONFIG]: Object.freeze(['trackerPatchEnabled']),
     [MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]: Object.freeze([
         'syspromptSectionOrder', 'syspromptModules', 'cyoaConfig', 'narrativePacing', 'combatManual',
         'npcRelationshipBars', 'rngEnabled', 'diceFunctionTool', 'diceD100Mode', 'benchTriggerMode',
@@ -99,7 +101,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'customSysprompt', 'customSyspromptLibrary', 'customTheme', 'cyoaVisualConfig',
     'dayNightCycleEnabled', 'debugMode', 'debugBenchEta', 'directPromptContext', 'displayGroups',
     'displayGroupsEnabled', 'displayGroupsShowGaps', 'enablePortraits', 'enabled',
-    'experimentalNpcImport', 'fontSize', 'fullAuditMaxTokens', 'fullReviewStateMode', 'trackerPatchEnabled',
+    'experimentalNpcImport', 'fontSize', 'fullAuditMaxTokens', 'fullReviewStateMode',
     'fullViewSections', 'gameCartridges', 'gameSystemDatabase', 'gameSystemWizardCompletionPresetId',
     'gameSystemWizardConnectionProfileId', 'gameSystemWizardConnectionSource', 'gameSystemWizardInjectLore', 'gameSystemWizardInjectMemo',
     'gameSystemWizardInjectModulePrompts', 'gameSystemWizardLookback', 'gameSystemWizardLookbackAll', 'gameSystemWizardModuleExampleKeys',

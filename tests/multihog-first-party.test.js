@@ -61,7 +61,7 @@ describe('first-party Multihog state', () => {
         fs.rmSync(directories.root, { recursive: true, force: true });
     });
 
-    test('starts first-party components empty and never imports legacy documents', () => {
+    test('starts with only the new-chat PATCH preference and never imports legacy documents', () => {
         app.commitDocument({
             type: 'multihog-global', key: 'current', expectedRevision: 0, mutationId: 'legacy-global',
             value: { mustNotImport: true },
@@ -72,7 +72,9 @@ describe('first-party Multihog state', () => {
         });
         const bootstrap = multihog.bootstrap(chat.chatId);
         expect(bootstrap.global).toMatchObject({ revision: 0, value: {} });
-        for (const component of Object.values(bootstrap.campaign)) {
+        const { 'tracker-config': trackerConfig, ...remaining } = bootstrap.campaign;
+        expect(trackerConfig).toMatchObject({ revision: 1, value: { trackerPatchEnabled: true } });
+        for (const component of Object.values(remaining)) {
             expect(component).toMatchObject({ revision: 0, value: {} });
         }
         expect(fs.existsSync(path.join(directories.root, 'backups', 'user-state', 'user-state-pre-stage-1d.sqlite3'))).toBe(false);

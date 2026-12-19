@@ -730,6 +730,7 @@ export class ChatStateRepository {
                 }
                 throw error;
             }
+            preferences['tracker-config'] = { trackerPatchEnabled: true };
             const componentRevisions = this.#initializeCampaignPreferences(chatId, preferences, mutationId, now);
             for (const item of prepared) insertMessage(this.database, chatId, item.messageId, item.ordinal, item.payload, now);
             this.database.prepare(`INSERT INTO chat_owner_state(owner_id, current_chat_id, revision, updated_at)

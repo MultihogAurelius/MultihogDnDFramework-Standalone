@@ -27,10 +27,11 @@ function fixture(initialTarget = { state: 'loaded', chatId: 'a' }) {
         worldProgressionConsolidateInterval: 7, worldProgressionExclusionList: '', worldProgressionSkeletonAtmosphereSummary: 'Existing source',
         worldProgressionSkeletonAtmosphereLookback: 30, worldProgressionSkeletonFactions: 4,
         worldProgressionSkeletonLocations: 4, worldProgressionSkeletonConflicts: 3 },
+    'tracker-config': {},
     'campaign-config': { worldProgressionHistoryLookback: 0, worldProgressionLookback: 20, worldProgressionLocationRandomize: true,
         worldProgressionInjectionPosition: 4, worldProgressionInjectionRole: 0, worldProgressionInjectionDepth: 3,
         systemPromptTemplate: 'Custom Core', userPromptSuffix: 'Custom Suffix' } };
-    const revisions = { 'global-config': 3, map: 4, 'campaign-config': 5 };
+    const revisions = { 'tracker-config': 0, 'global-config': 3, map: 4, 'campaign-config': 5 };
     Object.assign(values['global-config'], { enabled: true, routerEnabled: true, routerPaused: false, lookbackSinceLastUser: true,
         lookbackMessages: 2, trackerHistoryCount: 1, fullAuditMaxTokens: 32000, stateTrackerRunEvery: 1, stateTrackerSwipeRollback: true,
         routerLookbackSinceLastRun: true, routerLookbackSinceLastUser: false, routerRunEvery: 3, routerMaxTurns: 5, routerMaxActivations: 12,
@@ -401,17 +402,17 @@ describe('owning Tracker and Lore prompt inputs', () => {
 });
 
 describe('native agent configuration ownership', () => {
-    it('defaults PATCH on and saves the opt-out as a global setting', async () => {
+    it('leaves PATCH off for legacy campaigns and saves opt-in per chat', async () => {
         const f = fixture();
         const toggle = f.nodes.get('#rpg_tracker_patch_enabled');
-        expect(toggle.checked).toBe(true);
+        expect(toggle.checked).toBe(false);
         expect(f.write).not.toHaveBeenCalled();
-        toggle.checked = false;
+        toggle.checked = true;
         toggle.dispatchEvent(new Event('change'));
         await vi.waitFor(() => expect(f.write).toHaveBeenCalledExactlyOnceWith(
-            'global-config', { trackerPatchEnabled: false }, expect.objectContaining({ expectedRevision: 3 }),
+            'tracker-config', { trackerPatchEnabled: true }, expect.objectContaining({ expectedRevision: 0 }),
         ));
-        expect(toggle.checked).toBe(false);
+        expect(toggle.checked).toBe(true);
     });
     it('shares the canonical Skeleton prompt with factory defaults without changing any shipped text', () => {
         expect(buildDefaultSettings().worldProgressionSkeletonSystemPrompt).toBe(DEFAULT_WORLD_SKELETON_SYSTEM_PROMPT);

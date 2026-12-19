@@ -484,14 +484,24 @@ describe('server-owned State Tracker execution', () => {
             save(memo);
         });
 
+        test('legacy chats ignore the old global PATCH setting', () => {
+            const { queued } = claimTracker();
+            const run = multihog.getGenerationRun(queued.runId);
+            const components = run.promptSnapshot.components;
+            delete components['tracker-config'];
+            components['global-config'] = { value: { trackerPatchEnabled: true } };
+            expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).not.toContain('[PATCH]');
+        });
+
         test('uses the saved PATCH toggle for both the queued prompt and response parser', async () => {
             const setPatchEnabled = (value, expectedRevision) => multihog.commitComponent({
-                scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision, mutationId: randomUUID(),
+                scope: 'campaign', scopeId: chat.chatId, component: 'tracker-config', expectedRevision, mutationId: randomUUID(),
                 operations: [{ type: 'set', path: 'trackerPatchEnabled', value }],
             });
-            setPatchEnabled(false, 0);
+            expect(multihog.getComponent('campaign', chat.chatId, 'tracker-config').value.trackerPatchEnabled).toBe(true);
+            setPatchEnabled(false, 1);
             const { queued, job } = claimTracker();
-            setPatchEnabled(true, 1);
+            setPatchEnabled(true, 2);
             const run = multihog.getGenerationRun(queued.runId);
             expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).not.toContain('[PATCH]');
             await expect(execute(job)).rejects.toMatchObject({ code: 'TRACKER_INVALID_OUTPUT' });

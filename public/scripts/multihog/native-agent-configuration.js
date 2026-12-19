@@ -296,7 +296,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                 for (const option of node.options) option.selected = Number(option.value) === values[key]
                     && (values[key] !== 4 || Number(option.dataset.role) === values[AGENT_POSITION_ROLES[key]]);
             } else if (['checkbox', 'portrait-npcs', 'image-toggle'].includes(kind)) {
-                node.checked = Boolean(values[key] ?? (key === 'trackerPatchEnabled'));
+                node.checked = Boolean(values[key]);
             } else if (['rng-d100', 'rng-flag'].includes(kind)) node.checked = Boolean(values[key]);
             else if (kind === 'rng-mode') node.checked = rngMode(values) === mode;
             else if (kind === 'choice-radio') node.checked = values[key] === mode;

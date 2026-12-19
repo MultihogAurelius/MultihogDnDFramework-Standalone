@@ -51,12 +51,12 @@ test.each(['character', 'group'])('%s creation captures its configured scale wit
     setDefault(300);
     const global = state.getComponent('global', 'current', 'global-config');
     const input = request({ kind }), result = chats.createChat(input);
-    expect(result.componentRevisions).toEqual({ tracker: 1 });
+    expect(result.componentRevisions).toEqual({ 'tracker-config': 1, tracker: 1 });
     expect(state.getComponent('campaign', result.chatId, 'tracker')).toMatchObject({ revision: 1, value: { npcRelationshipMax: 300 } });
     expect(state.getComponent('global', 'current', 'global-config')).toEqual(global);
     const events = state.database.prepare('SELECT event_type, component_revisions_json FROM multihog_lifecycle_events WHERE mutation_id = ? ORDER BY sequence').all(input.mutationId);
     expect(events.map(row => row.event_type)).toEqual(['campaign:changed', 'chat:committed']);
-    for (const event of events) expect(JSON.parse(event.component_revisions_json)).toEqual({ tracker: 1 });
+    for (const event of events) expect(JSON.parse(event.component_revisions_json)).toEqual({ 'tracker-config': 1, tracker: 1 });
 });
 
 test('factory scales remain sparse and existing campaigns never inherit later default changes', () => {
@@ -69,7 +69,7 @@ test('factory scales remain sparse and existing campaigns never inherit later de
     expect(state.getComponent('campaign', implicit.chatId, 'tracker').revision).toBe(0);
     setDefault(150);
     const factory = chats.createChat(request());
-    expect(factory).not.toHaveProperty('componentRevisions');
+    expect(factory.componentRevisions).toEqual({ 'tracker-config': 1 });
     expect(state.getComponent('campaign', factory.chatId, 'tracker').revision).toBe(0);
 });
 
@@ -89,7 +89,7 @@ test.each(['character', 'group'])('%s New Chat inherits saved preferences into a
     const read = (id, component) => state.getStoredComponent('campaign', id, component).value;
     expect(target.chatId).not.toBe(source.chatId);
     expect(chats.getChat(target.chatId).messages).toEqual([]);
-    expect(target.componentRevisions).toEqual({ 'campaign-config': 1, tracker: 1, scheduler: 1, map: 1 });
+    expect(target.componentRevisions).toEqual({ 'tracker-config': 1, 'campaign-config': 1, tracker: 1, scheduler: 1, map: 1 });
     expect(read(target.chatId, 'campaign-config')).toEqual({ narrativePacing: 'high_agency', rngEnabled: false,
         routerDirectPrompt: 'Use the campaign rules.' });
     expect(read(target.chatId, 'tracker')).toEqual({ npcRelationshipMax: 300 });
@@ -107,10 +107,13 @@ test.each(['character', 'group'])('%s New Chat inherits saved preferences into a
 
 test('a source with sparse preferences keeps its factory settings when the global defaults change', () => {
     const source = chats.createChat(request());
+    setCampaignFields(source.chatId, 'tracker-config', { trackerPatchEnabled: false });
     setDefault(400);
     setNarratorDefaults({ narrativePacing: 'downtime' });
     const target = chats.createChat(request({ preferenceSource: preferenceSource(source) }));
-    expect(target).not.toHaveProperty('componentRevisions');
+    expect(target.componentRevisions).toEqual({ 'tracker-config': 1 });
+    const patchEnabled = id => state.getComponent('campaign', id, 'tracker-config').value.trackerPatchEnabled;
+    expect([patchEnabled(source.chatId), patchEnabled(target.chatId)]).toEqual([false, true]);
     expect(scale(target.chatId)).toBe(150);
     expect(state.getStoredComponent('campaign', target.chatId, 'campaign-config').value).toEqual({});
 });
@@ -133,7 +136,7 @@ test('new character and group chats capture narrator defaults while existing cha
     setNarratorDefaults({ narrativePacing: 'shorter_outputs', rngEnabled: false, npcRelationshipBars: true,
         syspromptModules: { quests: false, party_bench: false } });
     const first = chats.createChat(request());
-    expect(first.componentRevisions).toEqual({ tracker: 1, 'campaign-config': 1 });
+    expect(first.componentRevisions).toEqual({ 'tracker-config': 1, tracker: 1, 'campaign-config': 1 });
     setNarratorDefaults({ narrativePacing: 'downtime' });
     close(); open();
     const next = chats.createChat(request({ kind: 'group' }));
@@ -153,6 +156,7 @@ test('new character and group chats capture narrator defaults while existing cha
 test.each([150, 300])('branches inherit source scale %s instead of the current new-chat default', initial => {
     setDefault(initial);
     const source = chats.createChat(request());
+    setCampaignFields(source.chatId, 'tracker-config', { trackerPatchEnabled: false });
     setDefault(400);
     const messageId = chats.getChat(source.chatId).messages[0].message_id;
     const branch = chats.branchChat({ sourceChatId: source.chatId, throughMessageId: messageId,
@@ -160,6 +164,7 @@ test.each([150, 300])('branches inherit source scale %s instead of the current n
         loadToken: source.loadToken, mutationId: crypto.randomUUID() });
     expect(scale(source.chatId)).toBe(initial);
     expect(scale(branch.chatId)).toBe(initial);
+    expect(state.getComponent('campaign', branch.chatId, 'tracker-config').value.trackerPatchEnabled).toBe(false);
     expect(scale(chats.createChat(request()).chatId)).toBe(400);
 });
 
