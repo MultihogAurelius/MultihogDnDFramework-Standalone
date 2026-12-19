@@ -2556,6 +2556,9 @@ export class MultihogRepository {
                     throw new MultihogStateError('Only a failed utility run can be retried.', 'UTILITY_RETRY_CONFLICT', 409);
                 }
                 if (run.caller_id === 'companion-turn') {
+                    if (!this.database.prepare('SELECT 1 FROM chats WHERE id = ? AND deleted_at IS NULL').get(run.chat_id)) {
+                        throw new MultihogStateError('The campaign is unavailable.', 'CHAT_NOT_FOUND', 404);
+                    }
                     const progress = parse(run.output_json, {});
                     if (progress?.childRunId) {
                         this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', attempt_count = 0,

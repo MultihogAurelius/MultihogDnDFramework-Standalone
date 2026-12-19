@@ -238,11 +238,14 @@ describe('durable server Companion loop', () => {
         expect(state.getUtilityRun(queued.runId).status).toBe('cancelled');
     });
 
-    test('an idle failed Companion alone does not require cancellation to delete', () => {
+    test('an idle failed Companion allows deletion and rejects a delayed retry', () => {
         const queued = queue();
         state.database.prepare('UPDATE multihog_utility_runs SET status = ? WHERE id = ?').run('failed', queued.runId);
         expect(chats.deleteChat({ chatId: chat.chatId, expectedRevision: chat.revision,
             loadToken: chat.loadToken, mutationId: 'delete' }).deleted).toBe(true);
+        expect(() => state.retryUtilityRun({ runId: queued.runId, mutationId: 'late-retry' }))
+            .toThrow(expect.objectContaining({ code: 'CHAT_NOT_FOUND' }));
+        expect(state.getUtilityRun(queued.runId).status).toBe('failed');
     });
 
     test('cancel stops the owned child and preserves already acknowledged transcript data', async () => {
