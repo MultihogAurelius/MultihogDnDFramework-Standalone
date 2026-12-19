@@ -9,6 +9,7 @@ import sanitize from 'sanitize-filename';
 import _ from 'lodash';
 import { getChatStateRepository, getChatStateStatus } from '../chat-state/registry.js';
 import { ChatStateError } from '../chat-state/errors.js';
+import { signalTurnCancellation } from '../multihog/registry.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
 
 import validateAvatarUrlMiddleware from '../middleware/validateFileName.js';
@@ -767,7 +768,9 @@ router.post('/delete', validateAvatarUrlMiddleware, function (request, response)
             || !Number.isInteger(request.body?.expectedRevision) || !request.body?.loadToken) {
             return response.status(428).json({ error: 'Revisioned chat delete contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
         }
-        return response.json({ ok: true, ...sqliteChats(request).deleteChat(request.body) });
+        const result = sqliteChats(request).deleteChat(request.body);
+        if (result.cancelledRunIds?.length) signalTurnCancellation(request.user.directories.root, result.cancelledRunIds);
+        return response.json({ ok: true, ...result });
     } catch (error) {
         return sendChatStateError(response, error);
     }

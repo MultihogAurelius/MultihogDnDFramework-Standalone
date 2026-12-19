@@ -11,6 +11,35 @@ const request = { chatId, name, kind: 'character', ownerKey: 'Game Master', meta
 const response = body => ({ ok: true, status: 200, json: async () => body });
 afterEach(() => { globalThis.fetch = originalFetch; clearChatIdentity(); });
 
+const cancelChallenge = { ...response({ code: 'CHAT_DELETE_CONFIRMATION_REQUIRED', details: { runIds: ['turn'] } }),
+    ok: false, status: 409 };
+
+test('delete waits for explicit cancellation and never redirects the retry to a newly selected chat', async () => {
+    setLoadedChatIdentity(receipt);
+    global.fetch = jest.fn().mockResolvedValueOnce(cancelChallenge)
+        .mockResolvedValueOnce(response({ deleted: true, chatId, revision: 2 }));
+    const confirmCancel = jest.fn(async () => {
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        setLoadedChatIdentity({ ...receipt, chatId: 'another-chat' });
+        return true;
+    });
+    await deleteSqliteChat({ headers: {}, confirmCancel });
+    const [first, retry] = global.fetch.mock.calls.map(([, options]) => JSON.parse(options.body));
+    expect(first.cancelRunIds).toBeUndefined();
+    expect(retry).toEqual({ ...first, mutationId: expect.any(String), cancelRunIds: ['turn'] });
+    expect(retry.mutationId).not.toEqual(first.mutationId);
+    expect(getChatIdentity().chatId).toBe('another-chat');
+});
+
+test('declining cancellation leaves the loaded chat intact and noninteractive callers cannot consent', async () => {
+    setLoadedChatIdentity(receipt);
+    global.fetch = jest.fn().mockResolvedValue(cancelChallenge);
+    await expect(deleteSqliteChat({ headers: {}, confirmCancel: async () => false })).resolves.toBeNull();
+    await expect(deleteSqliteChat({ headers: {} })).rejects.toMatchObject({ code: 'CHAT_DELETE_CONFIRMATION_REQUIRED' });
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(getChatIdentity()).toMatchObject(receipt);
+});
+
 test('retrying a blank campaign create sends the same UUID and mutation without activating it early', async () => {
     globalThis.fetch = jest.fn().mockRejectedValueOnce(new Error('Lost acknowledgement')).mockResolvedValueOnce(response(receipt));
     await expect(createSqliteChat({ ...request, activate: false })).rejects.toThrow('Lost acknowledgement');
@@ -37,10 +66,50 @@ test('creation rejects an acknowledgement for a different chat before publishing
     expect(getChatIdentity().state).toBe('unloaded');
 });
 
-function newCharacterChatAction(saveChatConditional) {
+function chatActionSource(action) {
     const source = readFileSync(new URL('../public/script.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-    const start = source.indexOf('export async function doNewChat(');
-    const action = source.slice(start, source.indexOf('\n}', start) + 2).replace('export ', '');
+    const start = source.indexOf(`export async function ${action}(`);
+    return source.slice(start, source.indexOf('\n}', start) + 2).replace('export ', '');
+}
+
+test('a newer History selection wins while the deleted chat’s replacement list is loading', async () => {
+    const characters = [{ avatar: 'a.png', chat: name }];
+    const dependencies = {
+        characters, this_chid: 0, getChatViewSignal, clearChat: invalidateChatView, getRequestHeaders: () => ({}),
+        $: () => ({ val: jest.fn() }), saveCharacterDebounced: jest.fn(), beginChatLoad, getChat: jest.fn(),
+        fetch: async () => {
+            characters[0].chat = 'My selection';
+            beginChatLoad('My selection', 'other');
+            return response([{ file_name: 'Automatic fallback' }]);
+        },
+    };
+    const action = chatActionSource('replaceCurrentChat');
+    const replace = new Function(...Object.keys(dependencies), `${action}; return replaceCurrentChat;`)(...Object.values(dependencies));
+    await replace();
+    expect(characters[0].chat).toBe('My selection');
+    expect(getChatIdentity().chatId).toBe('other');
+});
+
+test('refreshing the narrator list during delete cannot redirect the remaining chat selection', async () => {
+    const characters = [{ avatar: 'a.png', chat: name }, { avatar: 'b.png', chat: name }];
+    const updateRemoteChatName = jest.fn();
+    const dependencies = {
+        characters, updateRemoteChatName, getChatViewSignal, getRequestHeaders: () => ({}),
+        deleteChatInteractively: async () => ({ chatId, deleted: true }), unshallowCharacter: jest.fn(),
+        eventSource: { emit: jest.fn() }, event_types: { CHAT_DELETED: 'chat-deleted' },
+        fetch: async () => {
+            characters.reverse();
+            return response([{ file_name: 'Remaining' }]);
+        },
+    };
+    const action = chatActionSource('deleteCharacterChatByName');
+    const remove = new Function(...Object.keys(dependencies), `${action}; return deleteCharacterChatByName;`)(...Object.values(dependencies));
+    expect(await remove('0', name, receipt)).toBe(true);
+    expect(updateRemoteChatName).toHaveBeenCalledWith('1', 'Remaining');
+});
+
+function newCharacterChatAction(saveChatConditional) {
+    const action = chatActionSource('doNewChat');
     const dependencies = {
         getChatIdentity, getChatViewSignal, createSqliteChat, deleteSqliteChat, saveChatConditional, setLoadedChatIdentity,
         waitUntilCondition: jest.fn(), debounce_timeout: { extended: 0 }, getRequestHeaders: () => ({}),

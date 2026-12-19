@@ -375,6 +375,77 @@ describe('durable generation bookkeeping', () => {
             expect(multihog.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
         });
 
+    function deleteRequest() {
+        const current = chats.getChat(chat.chatId);
+        return { chatId: chat.chatId, expectedRevision: current.revision, loadToken: current.loadToken, mutationId: 'delete' };
+    }
+
+    test.each(['narrator', 'state-tracker'])('can delete a chat after a failed %s without retrying the turn', kind => {
+        const queued = queue();
+        new GenerationCoordinator(multihog).runOnce();
+        if (kind === 'state-tracker') {
+            const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+            chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+                mutationId: 'finalize', payload: { mes: 'The gate opens.' } });
+        }
+        let job;
+        while ((job = multihog.claimNextJob())) {
+            multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
+                error: job.kind === kind ? { code: 'INJECTED' } : undefined });
+            multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
+        }
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('barrier_failed');
+        const request = deleteRequest();
+        const result = chats.deleteChat(request);
+        expect(result.deleted).toBe(true);
+        close();
+        open();
+        expect(chats.deleteChat(request)).toEqual(result);
+        expect(chats.getChat(chat.chatId, { includeDeleted: true }).revision).toBe(request.expectedRevision + 1);
+    });
+
+    test('cancel and delete targets only confirmed runs of the selected chat and rolls back on failure', () => {
+        const { queued, job } = accountingFixture();
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Campaign',
+            messages: [], mutationId: 'other-chat' });
+        const sibling = chats.queueGeneration({ chatId: other.chatId, expectedRevision: other.revision,
+            loadToken: other.loadToken, mutationId: 'other-turn', userMessage: { is_user: true, mes: 'Wait.' } });
+        const request = deleteRequest();
+        const challenge = expect.objectContaining({ status: 409, code: 'CHAT_DELETE_CONFIRMATION_REQUIRED',
+            details: { runIds: [queued.runId] } });
+        expect(() => chats.deleteChat(request)).toThrow(challenge);
+        expect(() => chats.deleteChat({ ...request, cancelRunIds: [sibling.runId] })).toThrow(challenge);
+        const confirmed = { ...request, cancelRunIds: [queued.runId] };
+        chats.database.exec(`CREATE TEMP TRIGGER fail_delete BEFORE UPDATE OF deleted_at ON chats
+            BEGIN SELECT RAISE(ABORT, 'injected failure'); END`);
+        expect(() => chats.deleteChat(confirmed)).toThrow('injected failure');
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(j => j.id === job.id).status).toBe('running');
+        expect(chats.getChat(chat.chatId).drafts).toHaveLength(1);
+        chats.database.exec('DROP TRIGGER fail_delete');
+        expect(chats.deleteChat(confirmed)).toMatchObject({ deleted: true, cancelledRunIds: [queued.runId] });
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('aborted');
+        expect(chats.getChat(chat.chatId, { includeDeleted: true }).drafts).toHaveLength(0);
+        expect(multihog.getGenerationRun(sibling.runId).status).toBe('queued');
+        expect(chats.getChat(other.chatId).deletedAt).toBeNull();
+    });
+
+    test('a failed turn with independently runnable work still asks before cancelling it', () => {
+        const queued = queue();
+        multihog.database.prepare('UPDATE multihog_generation_runs SET status = ? WHERE id = ?').run('barrier_failed', queued.runId);
+        const request = deleteRequest();
+        expect(() => chats.deleteChat(request)).toThrow(expect.objectContaining({ code: 'CHAT_DELETE_CONFIRMATION_REQUIRED' }));
+        expect(multihog.claimNextJob().runId).toBe(queued.runId);
+    });
+
+    test('a confirmed delete cancels combat instead of pausing the draft', () => {
+        const { queued } = accountingFixture();
+        chats.database.prepare('UPDATE chat_stream_drafts SET payload_json = ? WHERE draft_id = ?')
+            .run(JSON.stringify({ combatProgress: true }), queued.draftId);
+        expect(multihog.getGenerationRun(queued.runId).draft.payload.combatProgress).toBe(true);
+        expect(chats.deleteChat({ ...deleteRequest(), cancelRunIds: [queued.runId] }).deleted).toBe(true);
+        expect(multihog.getGenerationRun(queued.runId)).toMatchObject({ status: 'aborted', draftId: null });
+    });
+
     test('resumes failed post-turn work without leaving the completed turn queued forever', () => {
         const queued = queue();
         const prePrompt = multihog.claimNextJob();

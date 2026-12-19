@@ -220,6 +220,34 @@ describe('durable server Companion loop', () => {
         expect(state.database.prepare('SELECT count(*) AS n FROM multihog_generation_runs').get().n).toBe(1);
         expect(history()).toHaveLength(2);
     });
+    test('deletion confirms the Companion and its child together, then cancels both', async () => {
+        const queued = queue();
+        await step(model({ name: 'command_state_tracker', args: { instruction: 'Correct time.' } }));
+        await step(model(null));
+        const childId = state.getUtilityRun(queued.runId).output.childRunId;
+        const current = chats.getChat(chat.chatId);
+        const request = { chatId: chat.chatId, expectedRevision: current.revision, loadToken: current.loadToken, mutationId: 'delete' };
+        expect(() => chats.deleteChat({ ...request, cancelRunIds: [queued.runId] })).toThrow(expect.objectContaining({
+            code: 'CHAT_DELETE_CONFIRMATION_REQUIRED', details: { runIds: expect.arrayContaining([childId, queued.runId]) },
+        }));
+        expect(state.getUtilityRun(queued.runId).status).not.toBe('cancelled');
+        expect(state.getGenerationRun(childId).status).not.toBe('aborted');
+        const result = chats.deleteChat({ ...request, cancelRunIds: [queued.runId, childId] });
+        expect(result.deleted).toBe(true);
+        expect(state.getGenerationRun(childId).status).toBe('aborted');
+        expect(state.getUtilityRun(queued.runId).status).toBe('cancelled');
+    });
+
+    test('an idle failed Companion allows deletion and rejects a delayed retry', () => {
+        const queued = queue();
+        state.database.prepare('UPDATE multihog_utility_runs SET status = ? WHERE id = ?').run('failed', queued.runId);
+        expect(chats.deleteChat({ chatId: chat.chatId, expectedRevision: chat.revision,
+            loadToken: chat.loadToken, mutationId: 'delete' }).deleted).toBe(true);
+        expect(() => state.retryUtilityRun({ runId: queued.runId, mutationId: 'late-retry' }))
+            .toThrow(expect.objectContaining({ code: 'CHAT_NOT_FOUND' }));
+        expect(state.getUtilityRun(queued.runId).status).toBe('failed');
+    });
+
     test('cancel stops the owned child and preserves already acknowledged transcript data', async () => {
         const queued = queue();
         await step(model({ name: 'command_state_tracker', args: { instruction: 'Correct time.' } }));

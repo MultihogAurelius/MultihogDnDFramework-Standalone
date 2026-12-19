@@ -12,6 +12,7 @@ const { initializeChatStateRoot, closeChatStateRepository } = await import('../s
 const { initializeMultihogRoot, closeMultihogRepository } = await import('../src/multihog/registry.js');
 const { closeLorebookRepository } = await import('../src/lorebooks/registry.js');
 const { router } = await import('../src/endpoints/generation.js');
+const { router: chatsRouter } = await import('../src/endpoints/chats.js');
 const { router: multihogRouter } = await import('../src/endpoints/multihog.js');
 const { createLifecycleFeed } = await import('../public/scripts/multihog/lifecycle-client.js');
 
@@ -104,6 +105,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         app.use(express.json());
         app.use((request, _response, next) => { request.user = { directories }; next(); });
         app.use('/api/generation', router);
+        app.use('/api/chats', chatsRouter);
         app.use('/api/multihog', multihogRouter);
         server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
         url = `http://127.0.0.1:${server.address().port}/api/generation`;
@@ -977,6 +979,26 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
         expect(multihog.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     }, 15_000);
+
+    test('chat deletion signals the active worker only after explicit confirmation and commit', async () => {
+        const { body: turn } = await queue();
+        const request = await started;
+        const { chatId, revision, loadToken } = chats.getChat(chat.chatId);
+        const remove = (mutationId, cancelRunIds) => fetch(new URL('/api/chats/delete', url), {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chatId, expectedRevision: revision, loadToken, mutationId, cancelRunIds }),
+        });
+        const challenge = await remove('delete');
+        expect(challenge.status).toBe(409);
+        const { code, details } = await challenge.json();
+        expect(code).toBe('CHAT_DELETE_CONFIRMATION_REQUIRED');
+        expect(details.runIds).toEqual([turn.runId]);
+        expect(request.signal.aborted).toBe(false);
+        const confirmed = await remove('confirm-delete', details.runIds);
+        expect(confirmed.status).toBe(200);
+        expect(request.signal.aborted).toBe(true);
+        expect(chats.getChat(chatId, { includeDeleted: true })).toMatchObject({ drafts: [], revision: revision + 1 });
+    });
 
     test('the public abort route cancels the actual worker instead of only changing its database status', async () => {
         const queued = await queue();
