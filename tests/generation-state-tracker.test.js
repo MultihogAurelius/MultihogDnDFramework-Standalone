@@ -1105,4 +1105,62 @@ describe('server-owned State Tracker execution', () => {
         expect(captureWith.last.messages[1].content).toContain('1 Gold Crown ≈ $100 USD');
         expect(captureWith.last.messages[1].content).toContain('Price the salvaged spyglass.');
     });
+
+    test('applies standalone PATCH diffs on an opted-in direct prompt without a committed turn', async () => {
+        const memo = [
+            '[CHARACTER]',
+            'Ignis (Fire Wizard): 12/12 HP',
+            'Status: (+) Mage Armor (+3 AC, 7h 47m), (+) Bardic Inspiration (+1d6 to one attack roll, 10m)',
+            '[/CHARACTER]',
+            '[SPELLS]',
+            'Cantrips: Fire Bolt',
+            'Level 1 (2/3): Shield, Magic Missile',
+            '[/SPELLS]',
+        ].join('\n');
+        const trackerRev = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).revision;
+        multihog.commitComponent({
+            scope: 'campaign',
+            scopeId: chat.chatId,
+            component: MULTIHOG_COMPONENTS.TRACKER,
+            expectedRevision: trackerRev,
+            mutationId: 'seed-direct-patch-memo',
+            operations: [{ type: 'set', path: 'currentMemo', value: memo }],
+        });
+        const queued = chats.queueTrackerTask({
+            ...manualRequest({ mode: 'direct', instruction: 'Remove Bardic Inspiration and spend a Level 1 slot.', usePatches: true }),
+            mutationId: 'manual-direct-with-patches',
+        });
+        const patchResponse = [
+            '[PATCH]',
+            'Action: REMOVE',
+            'Entity: Ignis',
+            'Category: Status',
+            'Old: (+) Bardic Inspiration (+1d6 to one attack roll, 10m)',
+            '[/PATCH]',
+            '[PATCH]',
+            'Action: DIFF',
+            'Entity: Ignis',
+            'Category: Spells',
+            'Item: Level 1 Slot',
+            'Change: -1',
+            '[/PATCH]',
+        ].join('\n');
+        const capture = {};
+        await new GenerationCoordinator(multihog, {
+            chats, lore, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: patchResponse }], capture),
+        }).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.status).toBe('finalized');
+        expect(run.jobs.find(job => job.kind === 'state-tracker')?.output).toMatchObject({
+            changed: true,
+            statDiffApplied: 2,
+            statDiffNotices: [],
+        });
+        expect(capture.last.messages[0].content).toContain('PATCHES FOR THIS TURN');
+        const updatedMemo = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo;
+        expect(updatedMemo).toContain('Status: (+) Mage Armor (+3 AC, 7h 47m)\n');
+        expect(updatedMemo).not.toContain('Bardic Inspiration');
+        expect(updatedMemo).toContain('Level 1 (1/3): Shield, Magic Missile');
+    });
 });

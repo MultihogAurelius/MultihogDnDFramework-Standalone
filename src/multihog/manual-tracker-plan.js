@@ -15,12 +15,14 @@ import { readHistoryBlob } from './tracker-history.js';
 import { memoHistoryText } from './memo-actors.js';
 import { buildApplyLibraryCardAsPcPrompt } from '../../public/scripts/extensions/multihog/npc-library-lib.js';
 import { enabledProgressionGuidance, guidanceText } from '../../public/scripts/multihog/progression-guidance.js';
+import { buildTrackerPatchInstruction } from '../../public/scripts/multihog/module-prompt.js';
+import { hasTrackerPatchCollision } from './tracker-stat-diff.js';
 
 const MAX_PLAN_BYTES = 16 * 1024 * 1024;
 
 export function validateManualTrackerOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
-        || Object.keys(value).some(key => !['mode', 'instruction', 'lookback', 'systemPromptMode', 'attachProgressionDocs', 'libraryId', 'expectedGlobalRevision', 'expectedTrackerRevision'].includes(key))) {
+        || Object.keys(value).some(key => !['mode', 'instruction', 'lookback', 'systemPromptMode', 'attachProgressionDocs', 'usePatches', 'libraryId', 'expectedGlobalRevision', 'expectedTrackerRevision'].includes(key))) {
         throw new ChatStateError('Invalid manual Tracker options.', 'INVALID_AGENT_OPTIONS', 400);
     }
     const { mode = 'update', instruction = '', lookback = null,
@@ -29,7 +31,8 @@ export function validateManualTrackerOptions(value = {}) {
         || Buffer.byteLength(instruction) > 64 * 1024 || (['direct', 'character-setup'].includes(mode) && !instruction.trim())
         || (lookback !== null && (!Number.isSafeInteger(lookback) || lookback < 0 || lookback > 10000))
         || !Object.values(DIRECT_PROMPT_SYSTEM_MODES).includes(systemPromptMode)
-        || (value.attachProgressionDocs !== undefined && (mode !== 'direct' || typeof value.attachProgressionDocs !== 'boolean'))) {
+        || (value.attachProgressionDocs !== undefined && (mode !== 'direct' || typeof value.attachProgressionDocs !== 'boolean'))
+        || (value.usePatches !== undefined && (mode !== 'direct' || typeof value.usePatches !== 'boolean'))) {
         throw new ChatStateError('Invalid manual Tracker mode, instruction or lookback.', 'INVALID_AGENT_OPTIONS', 400);
     }
     if (mode === 'library-player') {
@@ -41,7 +44,9 @@ export function validateManualTrackerOptions(value = {}) {
             expectedGlobalRevision: value.expectedGlobalRevision, expectedTrackerRevision: value.expectedTrackerRevision };
     }
     if (value.libraryId !== undefined || value.expectedGlobalRevision !== undefined || value.expectedTrackerRevision !== undefined) throw new ChatStateError('Library fields require the library Player Card action.', 'INVALID_AGENT_OPTIONS', 400);
-    return { mode, instruction, lookback, systemPromptMode, ...(value.attachProgressionDocs ? { attachProgressionDocs: true } : {}) };
+    return { mode, instruction, lookback, systemPromptMode,
+        ...(value.attachProgressionDocs ? { attachProgressionDocs: true } : {}),
+        ...(value.usePatches ? { usePatches: true } : {}) };
 }
 
 /** Compile UI intent from committed database rows; no browser transcript or prompt snapshot is accepted. */
@@ -85,6 +90,12 @@ export function composeManualTrackerPlan(database, chatId, options) {
         system += '\n\n' + buildStateTrackerRelationshipCommandInstruction(getNpcRelationshipMax(settings),
             options.mode === 'audit', settings.npcRelationshipStateTrackerPrompt);
     }
+    const patchInstruction = options.mode === 'direct' && options.usePatches
+        ? buildTrackerPatchInstruction(settings.modules || {}) : '';
+    const statDiffCollision = Boolean(patchInstruction)
+        && hasTrackerPatchCollision(String(settings.currentMemo || ''), settings.customFields);
+    const statDiffEnabled = Boolean(patchInstruction) && !statDiffCollision;
+    if (statDiffEnabled) system += '\n\n' + patchInstruction;
     if (options.mode === 'audit') system = system
         .replace(/Only output sections that actually changed/gi, 'Perform a full audit of the narrative history and output the COMPLETE state for all enabled modules')
         .replace(/Omit unchanged sections entirely/gi, 'Do NOT omit any section; output a complete, verified state memo');
@@ -148,6 +159,8 @@ export function composeManualTrackerPlan(database, chatId, options) {
     const progressionGuidance = options.mode === 'direct' && options.attachProgressionDocs
         ? guidanceText(enabledProgressionGuidance(settings.progressionLibrary, settings.progressionSettings)) : '';
     const plan = { system, lore, economyAnchor, chunks, options, contextTokens, priorMemos, progressionGuidance,
+        ...(options.usePatches ? { statDiffEnabled, statDiffCollision,
+            statDiffModules: settings.modules || {}, statDiffCustomFields: settings.customFields } : {}),
         memoPolicy: { modules: { party: settings.modules?.party !== false, 'benched party': settings.modules?.['benched party'] !== false },
             questsFrustration: !!settings.syspromptModules?.questsFrustration },
         relationshipMax: getNpcRelationshipMax(settings), scopeId,

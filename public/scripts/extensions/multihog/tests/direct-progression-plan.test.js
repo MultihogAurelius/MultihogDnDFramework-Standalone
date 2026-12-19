@@ -53,3 +53,33 @@ it('freezes only enabled progression documents for an opted-in direct prompt', (
     expect(() => validateManualTrackerOptions({ ...options, attachProgressionDocs: 'yes' })).toThrow();
     expect(() => validateManualTrackerOptions({ mode: 'update', attachProgressionDocs: true })).toThrow();
 });
+
+it('freezes PATCH settings for an opted-in direct prompt and gates collisions', () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-patches-'));
+    const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+        groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
+    app = new AppStateRepository(root);
+    lore = new LorebookRepository(root);
+    chats = new ChatStateRepository(directories, { importExisting: false });
+    state = new MultihogRepository(root);
+    const chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Patches', mutationId: 'create' });
+    function set(scope, scopeId, component, field, value) {
+        state.commitComponent({ scope, scopeId, component, expectedRevision: state.getComponent(scope, scopeId, component).revision,
+            mutationId: crypto.randomUUID(), operations: [{ type: 'set', path: field, value }] });
+    }
+    const options = { mode: 'direct', instruction: 'Spend one slot' };
+    const plan = opts => composeManualTrackerPlan(state.database, chat.chatId, validateManualTrackerOptions(opts));
+    expect(plan(options).system).not.toContain('PATCHES FOR THIS TURN');
+    expect(plan(options).statDiffEnabled).toBeUndefined();
+    const enabled = plan({ ...options, usePatches: true });
+    expect(enabled.statDiffEnabled).toBe(true);
+    expect(enabled.statDiffCollision).toBe(false);
+    expect(enabled.system).toContain('PATCHES FOR THIS TURN');
+    set('campaign', chat.chatId, 'tracker', 'currentMemo', '[PATCH]\nCustom note\n[/PATCH]');
+    const collided = plan({ ...options, usePatches: true });
+    expect(collided.statDiffEnabled).toBe(false);
+    expect(collided.statDiffCollision).toBe(true);
+    expect(collided.system).not.toContain('PATCHES FOR THIS TURN');
+    expect(() => validateManualTrackerOptions({ ...options, usePatches: 'yes' })).toThrow();
+    expect(() => validateManualTrackerOptions({ mode: 'update', usePatches: true })).toThrow();
+});

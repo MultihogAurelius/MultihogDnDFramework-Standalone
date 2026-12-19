@@ -484,6 +484,10 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass, ui = read
                         <input type="checkbox" id="rt-direct-progression-docs">
                         <span>Progression docs</span>
                     </label>
+                    <label class="rt-direct-progression-toggle" title="Allow the tracker to return [PATCH] diffs instead of full sections">
+                        <input type="checkbox" id="rt-direct-use-patches">
+                        <span>PATCH diffs</span>
+                    </label>
                     <button class="rpg-tracker-prompt-send" id="rpg-tracker-prompt-send" title="Send instruction">▶</button>
                 </div>
             </div>

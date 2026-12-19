@@ -17,8 +17,8 @@ it('forwards only explicit direct intent and waits for the durable task result b
     let finish;
     submit.mockReturnValue(new Promise(resolve => { finish = resolve; }));
     const connection = { profileId: 'profile-uuid' };
-    const pending = sendDirectPrompt('Correct the quest', { systemPromptMode: 'modules_only', connectionSettings: connection });
-    expect(submit).toHaveBeenCalledWith({ mode: 'direct', instruction: 'Correct the quest', systemPromptMode: 'modules_only' }, connection, undefined);
+    const pending = sendDirectPrompt('Correct the quest', { systemPromptMode: 'modules_only', usePatches: true, connectionSettings: connection });
+    expect(submit).toHaveBeenCalledWith({ mode: 'direct', instruction: 'Correct the quest', usePatches: true, systemPromptMode: 'modules_only' }, connection, undefined);
     expect(toast.success).not.toHaveBeenCalled(); expect(toast.info).not.toHaveBeenCalled();
     finish({ status: 'finalized', changed: true, runId: 'run-uuid' });
     expect(await pending).toMatchObject({ success: true, changed: true, runId: 'run-uuid' });

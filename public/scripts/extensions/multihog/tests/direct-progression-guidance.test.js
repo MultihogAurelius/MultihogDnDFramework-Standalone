@@ -3,10 +3,11 @@ import { coreRules, enabledProgressionGuidance, guidanceText } from '../../../mu
 import { buildPanelMarkup } from '../src/ui/panel/panel-markup.js';
 
 describe('direct progression guidance', () => {
-    it('offers an unchecked toggle in the direct prompt bar', () => {
+    it('offers unchecked progression docs and PATCH diffs toggles in the direct prompt bar', () => {
         const markup = buildPanelMarkup({ settings: { currentMemo: '' }, ui: {} });
         const bar = markup.slice(markup.indexOf('id="rpg-tracker-prompt-bar"'), markup.indexOf('id="rpg-tracker-prompt-send"'));
         expect(bar).toContain('type="checkbox" id="rt-direct-progression-docs"');
+        expect(bar).toContain('type="checkbox" id="rt-direct-use-patches"');
         expect(bar).not.toContain('checked');
     });
 

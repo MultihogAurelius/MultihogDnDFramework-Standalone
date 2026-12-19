@@ -218,8 +218,15 @@ function composeManualTrackerMessages(repository, run, job) {
         throw new MultihogStateError('The memo and this audit chunk exceed the configured context budget. Increase it before retrying.',
             'TRACKER_CONTEXT_TOO_LARGE', 413);
     }
+    const exactMemo = String(trackerDocument.value.currentMemo || '');
     return { currentMemo, quests: prepared.quests, trackerDocument, memoPolicy: plan.memoPolicy, relationshipCommands: plan.relationshipCommands,
         scopeId: plan.scopeId || run.chatId, relationshipSettings: { npcRelationshipMax: plan.relationshipMax },
+        ...(plan.statDiffEnabled !== undefined ? {
+            statDiffEnabled: Boolean(plan.statDiffEnabled),
+            statDiffCollision: Boolean(plan.statDiffCollision),
+            displayedMemo: exactMemo,
+            settings: { modules: plan.statDiffModules || {}, customFields: plan.statDiffCustomFields },
+        } : {}),
         messages: [{ role: 'system', content: plan.system }, { role: 'user', content: user }] };
 }
 
@@ -260,7 +267,7 @@ export async function executeStateTrackerJob({
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const composed = run.mode === 'manual' ? composeManualTrackerMessages(repository, run, job)
         : composeStateTrackerMessages(repository, chats, run, sliceText);
-    const statDiffInput = composed.statDiffEnabled || job.payload?.trackerStatDiffInput
+    const statDiffInput = run.mode !== 'manual' && (composed.statDiffEnabled || job.payload?.trackerStatDiffInput)
         ? repository.sealTrackerStatDiffInput({ jobId: job.id, leaseToken: job.leaseToken,
             source: job.payload?.trackerStatDiffInput || { expectedRevision: composed.trackerDocument.revision,
                 messageRevision: run.assistantMessage.revision } })
@@ -320,7 +327,7 @@ export async function executeStateTrackerJob({
         const benchCommands = extractBenchCommands(cleaned);
         const hasBenchCommands = composed.memoPolicy.modules?.party !== false && composed.memoPolicy.modules?.['benched party'] !== false
             && benchCommands.unbenches.length;
-        if ((combatSlice || run.mode === 'manual') && !noChanges && !hasTaggedSection && !hasBenchCommands) {
+        if ((combatSlice || run.mode === 'manual') && !noChanges && !hasTaggedSection && !hasBenchCommands && !diffs.requests.length) {
             throw new MultihogStateError('Return changed memo sections with matching tags, for example [CHARACTER]…[/CHARACTER]. If there is no change, return NO_CHANGES_DETECTED.',
                 'TRACKER_INVALID_OUTPUT', 502);
         }
