@@ -16,6 +16,7 @@ import { memoHistoryText } from './memo-actors.js';
 import { buildApplyLibraryCardAsPcPrompt } from '../../public/scripts/extensions/multihog/npc-library-lib.js';
 import { enabledProgressionGuidance, guidanceText } from '../../public/scripts/multihog/progression-guidance.js';
 import { buildTrackerPatchInstruction } from '../../public/scripts/multihog/module-prompt.js';
+import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { hasTrackerPatchCollision } from './tracker-stat-diff.js';
 
 const MAX_PLAN_BYTES = 16 * 1024 * 1024;
@@ -90,10 +91,11 @@ export function composeManualTrackerPlan(database, chatId, options) {
         system += '\n\n' + buildStateTrackerRelationshipCommandInstruction(getNpcRelationshipMax(settings),
             options.mode === 'audit', settings.npcRelationshipStateTrackerPrompt);
     }
-    const patchInstruction = options.mode === 'direct' && options.usePatches
+    const memoText = String(settings.currentMemo || '');
+    const patchInstruction = options.mode === 'direct' && options.usePatches && !isCombatMemoActive(memoText)
         ? buildTrackerPatchInstruction(settings.modules || {}) : '';
     const statDiffCollision = Boolean(patchInstruction)
-        && hasTrackerPatchCollision(String(settings.currentMemo || ''), settings.customFields);
+        && hasTrackerPatchCollision(memoText, settings.customFields);
     const statDiffEnabled = Boolean(patchInstruction) && !statDiffCollision;
     if (statDiffEnabled) system += '\n\n' + patchInstruction;
     if (options.mode === 'audit') system = system

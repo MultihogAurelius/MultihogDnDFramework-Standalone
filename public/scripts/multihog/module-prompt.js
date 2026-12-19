@@ -31,7 +31,7 @@ export function buildTrackerPatchInstruction(modules) {
     return `### PATCHES FOR THIS TURN
 For confirmed changes in the current narration only, use standalone [PATCH] blocks instead of reprinting unchanged sections. This overrides block persistence. Always set \`Action:\` to the exact action (\`DIFF\`, \`ADD\`, \`REMOVE\`, or \`REPLACE\`), one field per line, in the exact order shown. Never mix fields from different actions (never put \`Entry:\`, \`ADD:\`, \`REMOVE:\`, \`Old:\`, or \`New:\` inside \`Action: DIFF\`).
 
-Allowed categories: ${categories.join(', ')}. Use only enabled categories and existing sections. \`Entity:\` must be the exact name from the HP header without its class suffix and must uniquely identify a character in ${ownerTargets}.
+Allowed categories: ${categories.join(', ')}. Use only enabled categories and existing sections. \`Entity:\` must be the exact name from the HP header without its class suffix and must uniquely identify a character in ${ownerTargets} (NEVER use [PATCH] for [COMBAT] enemies or non-party allies; use full [COMBAT] sections for those).
 
 1. \`Action: DIFF\` (${diffCategories.join(', ')} only — NEVER \`Status\`):
 [PATCH]

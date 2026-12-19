@@ -75,6 +75,11 @@ it('freezes PATCH settings for an opted-in direct prompt and gates collisions', 
     expect(enabled.statDiffEnabled).toBe(true);
     expect(enabled.statDiffCollision).toBe(false);
     expect(enabled.system).toContain('PATCHES FOR THIS TURN');
+    set('campaign', chat.chatId, 'tracker', 'currentMemo', '[COMBAT]\nCOMBAT ROUND 1\n[/COMBAT]');
+    const inCombat = plan({ ...options, usePatches: true });
+    expect(inCombat.statDiffEnabled).toBe(false);
+    expect(inCombat.statDiffCollision).toBe(false);
+    expect(inCombat.system).not.toContain('PATCHES FOR THIS TURN');
     set('campaign', chat.chatId, 'tracker', 'currentMemo', '[PATCH]\nCustom note\n[/PATCH]');
     const collided = plan({ ...options, usePatches: true });
     expect(collided.statDiffEnabled).toBe(false);
