@@ -132,6 +132,8 @@ import {
     syncLevelUpChoiceButtonStates,
 } from '../../../multihog/level-up-choices.js';
 import { buildLevelUpPayload } from '../../../../../src/multihog/level-up-generation.js';
+import { startPreparation } from '../../../multihog/spell-preparation-ui.js';
+import { registerLongRestHandler } from '../../../multihog/generation-progress-view.js';
 
 function createDomHarness() {
     let rootRef = null;
@@ -142,6 +144,7 @@ function createDomHarness() {
         const node = {
             nodeType: 1,
             tagName: tagName.toUpperCase(),
+            showModal() { node.open = true; },
             get ownerDocument() { return rootRef; },
             id: '',
             className: '',
@@ -696,6 +699,86 @@ describe('two-phase Level-Up Agent resolution', () => {
 });
 
 describe('Reference Docs UI & Pending Level-Up Banner DOM', () => {
+    it('shows loading before eligibility, retries once and applies only the reviewed draft', async () => {
+        const { root, body } = createDomHarness();
+        vi.stubGlobal('document', root);
+        const click = label => body.querySelectorAll('button').find(b => b.textContent === label).click();
+        const updated = vi.fn();
+        const rest = { id: 'prep-rest', chatId: mocks.chatId, status: 'finalized',
+            jobs: [{ kind: 'state-tracker', status: 'succeeded', output: { longRest: true } }] };
+        mocks.trackerValue.currentMemo += '\n[SPELLS]\nLevel 1 (3/3): Shield\n[/SPELLS]';
+        mocks.runUtility.mockRejectedValueOnce(new Error('Unavailable'))
+            .mockResolvedValueOnce({ output: { content: 'Alden (Fighter)' } })
+            .mockResolvedValueOnce({ output: { content: '[SPELLS]\nLevel 1 (3/3): Sleep\n[/SPELLS]' } });
+        const resume = vi.fn(async () => expect(mocks.trackerValue.currentMemo).toContain('Homebrew'));
+        registerLongRestHandler(chatId => startPreparation({ chatId, headers: {}, recent: () => '', refresh: vi.fn(), updated, resume }));
+        try {
+            syncServerGenerationProgress(rest);
+            expect(body.querySelector('.rt-prep-banner').querySelector('.fa-spinner')).toBeTruthy();
+            syncServerGenerationProgress(rest);
+            await vi.waitFor(() => expect(body.querySelector('.rt-prep-banner').firstChild.textContent).toBe('Unavailable'));
+            click('Retry');
+            await vi.waitFor(() => expect(body.querySelector('.rt-prep-banner').firstChild.textContent).toContain('Alden'));
+            click('Prepare spells');
+            click('Recommend');
+            const draft = body.querySelector('.rt-prep-grid').querySelectorAll('textarea')[1];
+            await vi.waitFor(() => expect(draft.value).toContain('Sleep'));
+            expect(mocks.commits).toHaveLength(0);
+            draft.value = draft.value.replace('Sleep', 'Homebrew');
+            click('Apply preparation');
+            await vi.waitFor(() => expect(updated).toHaveBeenCalledOnce());
+            expect(mocks.trackerValue.currentMemo).toContain('Level 1 (3/3): Homebrew');
+            expect(mocks.runUtility).toHaveBeenCalledTimes(3);
+            expect(resume).toHaveBeenCalledOnce();
+            expect(body.querySelector('.rt-prep-banner')).toBeNull();
+        } finally {
+            registerLongRestHandler(null);
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('keeps a stale preparation from restoring a spent slot and lets the player dismiss', async () => {
+        const { root, body } = createDomHarness();
+        vi.stubGlobal('document', root);
+        const click = label => body.querySelectorAll('button').find(b => b.textContent === label).click();
+        mocks.trackerValue.currentMemo += '\n[SPELLS]\nLevel 1 (3/3): Shield\n[/SPELLS]';
+        mocks.runUtility.mockResolvedValueOnce({ output: { content: 'Alden (Fighter)' } });
+        try {
+            startPreparation({ chatId: mocks.chatId, headers: {}, recent: () => '', refresh: vi.fn(), updated: vi.fn() });
+            await vi.waitFor(() => expect(body.querySelector('.rt-prep-banner').firstChild.textContent).toContain('Alden'));
+            click('Prepare spells');
+            mocks.trackerRevision++;
+            mocks.trackerValue.currentMemo = mocks.trackerValue.currentMemo.replace('3/3', '2/3');
+            click('Apply preparation');
+            await vi.waitFor(() => expect(body.querySelector('dialog').querySelector('[role=status]').textContent).toContain('Sheet changed'));
+            click('Cancel');
+            click('Keep current');
+            expect(mocks.commits).toHaveLength(0);
+            expect(mocks.runUtility).toHaveBeenCalledOnce();
+            expect(body.querySelector('.rt-prep-banner')).toBeNull();
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('resumes automatically when nobody prepares and retries only narration on failure', async () => {
+        const { root, body } = createDomHarness();
+        vi.stubGlobal('document', root);
+        const resume = vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({});
+        mocks.runUtility.mockResolvedValueOnce({ output: { content: 'NONE' } });
+        try {
+            startPreparation({ chatId: mocks.chatId, headers: {}, recent: () => '', refresh: vi.fn(), updated: vi.fn(), resume });
+            await vi.waitFor(() => expect(body.querySelector('.rt-prep-banner').firstChild.textContent).toBe('Offline'));
+            body.querySelectorAll('button').find(b => b.textContent === 'Retry continuation').click();
+            await vi.waitFor(() => expect(body.querySelector('.rt-prep-banner')).toBeNull());
+            expect(resume).toHaveBeenCalledTimes(2);
+            expect(mocks.runUtility).toHaveBeenCalledOnce();
+            expect(mocks.commits).toHaveLength(0);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('adds, edits, toggles, uploads, and deletes reference docs in SQLite', async () => {
         const { root, container } = createDomHarness();
         bindLevelUpDocsControls(root);

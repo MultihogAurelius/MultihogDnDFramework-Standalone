@@ -324,7 +324,7 @@ export function bindLevelUpDocsControls(root = globalThis.document, {
         note.textContent = loaded
             ? (shared
                 ? 'Select shared guidance documents in priority order. Pending level-up choices keep their proposal until regenerated.'
-                : `Select personal guidance documents for ${targetName} in priority order. Pending level-up choices keep their proposal until regenerated.`)
+                : `Check a document title for Level Up or select Spell Preparation for ${targetName}. You can enable both. Pending level-up choices keep their proposal until regenerated.`)
             : statusNotes[snapshot.status];
         list.appendChild(note);
         if (!snapshot.chatId && snapshot.status === 'unloaded') {
@@ -353,6 +353,19 @@ export function bindLevelUpDocsControls(root = globalThis.document, {
             text.textContent = (toggle.checked ? (order(doc) + 1) + '. ' : '') + doc.title;
             title.append(toggle, text);
             row.appendChild(title);
+            if (!shared && doc !== coreRules) {
+                const prep = document.createElement('label');
+                const box = document.createElement('input');
+                const ids = preference.preparationDocs || [];
+                box.type = 'checkbox';
+                box.checked = ids.includes(doc.id);
+                box.disabled = toggle.disabled;
+                box.addEventListener('change', () => save(() => changeActor({
+                    preparationDocs: box.checked ? [...ids, doc.id] : ids.filter(id => id !== doc.id),
+                })));
+                prep.append(box, ' Spell Preparation');
+                row.appendChild(prep);
+            }
             if (toggle.checked && order(doc) > 0) row.appendChild(createButton('Move up', '', () => {
                 const ids = [...selected];
                 const index = order(doc);

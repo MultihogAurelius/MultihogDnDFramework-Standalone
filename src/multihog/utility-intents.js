@@ -1,4 +1,5 @@
 import { MultihogStateError } from './errors.js';
+import { validatePreparationIntent, buildPreparationPayload } from './spell-preparation.js';
 import { buildThemeGenerationPayload, validateThemeIntent } from './theme-generation.js';
 import { buildCustomFieldGenerationPayload, validateCustomFieldIntent } from './custom-field-generation.js';
 import { buildModuleEditPayload, validateModuleEditIntent } from './module-generation.js';
@@ -46,6 +47,7 @@ const definitions = {
     'adventure-wizard-integration': { purpose: 'Adventure World Integration', scopes: ['campaign'], kind: 'adventure-integration', error: 'INVALID_ADVENTURE_INTEGRATION_INTENT', validate: validateAdventureIntegrationIntent, build: buildAdventureIntegrationPayload },
     'adventure-wizard-economy': { purpose: 'Adventure Economy Anchor', scopes: ['campaign'], kind: 'adventure-economy', error: 'INVALID_ADVENTURE_ECONOMY_INTENT', validate: validateAdventureEconomyIntent, build: buildAdventureEconomyPayload },
     'adventure-wizard-scenario': { purpose: 'Adventure Initial Scenario', scopes: ['campaign'], kind: 'adventure-scenario', error: 'INVALID_ADVENTURE_SCENARIO_INTENT', validate: validateAdventureScenarioIntent, build: buildAdventureScenarioPayload },
+    'spell-preparation': { purpose: 'Spell Preparation', scopes: ['campaign'], kinds: ['rest-eligibility', 'spell-advice'], tracker: true, error: 'INVALID_PREPARATION_INTENT', validate: validatePreparationIntent, build: buildPreparationPayload },
     'level-up-agent': { purpose: 'Level-Up Agent', scopes: ['campaign'], kinds: ['level-up', 'level-up-resolve'], tracker: true, error: 'INVALID_LEVEL_UP_INTENT', validate: validateLevelUpIntent, build: buildLevelUpPayload },
 };
 

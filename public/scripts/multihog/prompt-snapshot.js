@@ -9,6 +9,7 @@ import { normalizeCalendarDates } from './calendar-date.js';
  */
 
 import { buildCyoaModeBlock, STATE_MEMO_INJECT_PREAMBLE } from '../extensions/multihog/constants.js';
+import { restContinuation } from './spell-preparation.js';
 import { memoForGmContext } from '../extensions/multihog/memo-processor.js';
 import { stripSupersededChoicesFromChatPrompt } from '../extensions/multihog/src/features/cyoa-prompt-history.js';
 import {
@@ -381,7 +382,11 @@ export function composePromptContributions(snapshot, options = {}) {
     if (enabled && memo) {
         add('memo', `${STATE_MEMO_INJECT_PREAMBLE}\n\n## TRACKER STATE 0 (Current)\n${memoForPrompt(memo, { ...settings, overdueBenchNames: source.overdueBenchNames })}`);
         if (settings.syspromptModules?.quests !== false) add('quests', formatQuests(memo));
-        add('footer-reminder', footerReminder(settings, source, memo));
+        const restPause = !settings.paused && ['append', 'reply'].includes(source.mode)
+            && source.instruction !== restContinuation && /^Last Rest:[ \t]*\S/im.test(memo)
+            ? 'LONG REST EXCEPTION (overrides all choice requirements): Only when a Long Rest actually completes this turn, narrate waking and the opportunity to prepare spells or gear. Stop there before the next event or decision. Omit all choices and <choices> markup for this reply. Keep the usual status footer with the new time. The player will finish preparations separately. Never pause for a mention, interrupted rest, short rest or an already completed rest.'
+            : '';
+        add('footer-reminder', [footerReminder(settings, source, memo), restPause].filter(Boolean).join('\n'));
     }
     add('maps', formatMaps(source, settings));
     if (!source.skipWIAN && (isLorebookAgentRuntimeActive(settings) || loreEntries(source).length)) {

@@ -2412,6 +2412,15 @@ export function submitGroupMemberTurn({ speakerAvatar, text, fromComposer, optio
         text, source: fromComposer ? 'send' : 'group-turn', hasAttachments: fromComposer && hasPendingMessageMedia(), options });
 }
 
+export function resumeAfterRest({ chatId, targetMessageId, instruction, callerSignal }) {
+    const tail = chat.at(-1);
+    if (callerSignal.aborted || getChatIdentity().chatId !== chatId || !targetMessageId
+        || tail?.message_id !== targetMessageId || tail.is_user || tail.is_system) {
+        throw new Error('The rest is no longer the latest reply. Continue from the current chat.');
+    }
+    return submitThroughServerGeneration({ mode: 'reply', source: 'rest-complete', instruction, targetMessageId, callerSignal });
+}
+
 registerUserMessageSubmitter(async ({ text, source }) => {
     return submitThroughServerGeneration({ text, source });
 });

@@ -12769,3 +12769,13 @@ dialog.popup.rt-help-popup {
     text-align: start;
     vertical-align: top;
 }
+
+.rt-pending-levelup-banner.rt-prep-banner { background: #8561bc30; border-color: #b19ddb90; }
+.rt-prep-dialog { width: min(94vw, 960px); max-height: 88dvh; overflow: auto; padding: 1.25rem; color: var(--SmartThemeBodyColor); background: var(--SmartThemeBlurTintColor, #21202a); backdrop-filter: blur(24px); border: 1px solid #b19ddb90; border-radius: 12px; }
+.rt-prep-dialog::backdrop { background: #0008; }
+.rt-prep-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 1rem; }
+.rt-prep-grid > * { min-width: 0; }
+.rt-prep-grid textarea { width: 100%; min-height: 5rem; resize: vertical; }
+.rt-prep-grid label textarea { height: 40dvh; }
+.rt-prep-log { max-height: 32dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rt-prep-dialog button, .rt-prep-banner button { display: inline-flex; white-space: nowrap; width: max-content; margin: 4px; }

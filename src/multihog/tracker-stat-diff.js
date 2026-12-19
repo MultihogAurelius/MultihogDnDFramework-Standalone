@@ -561,7 +561,7 @@ function overlayTrackerSections(original, replacement, tags, { removeMissing = f
     return result + tail;
 }
 
-function trackerRestChanged(original, candidate) {
+export function trackerRestChanged(original, candidate) {
     const lastRest = memo => sectionsFor(trackerSections(memo), 'TIME').map(section =>
         memo.slice(section.bodyStart, section.bodyEnd).match(REST_LAST_LINE)?.[1]?.trim());
     const prior = lastRest(original);

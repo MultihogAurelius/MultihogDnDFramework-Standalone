@@ -697,6 +697,18 @@ describe('server-owned State Tracker execution', () => {
             .toMatchObject({ status: 'succeeded', output: { skipped: 'paused', changed: false } });
     });
 
+    test.each(['N/A', '06:00, Day 2'])('signals preparation only for a newly committed Last Rest (%s)', async lastRest => {
+        const time = stamp => '[TIME]\nLast Rest: ' + stamp + '\nCurrent Time: 06:00, Day 2\n[/TIME]';
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: 1, mutationId: 'seed-rest',
+            operations: [{ type: 'set', path: 'currentMemo', value: time('N/A') }] });
+        const { queued, job } = claimTracker();
+        await executeStateTrackerJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: time(lastRest) }], {}) });
+        const result = multihog.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id);
+        expect(Boolean(result.output.longRest)).toBe(lastRest !== 'N/A');
+    });
+
     test('resuming permits automatic updates on a new turn', async () => {
         setTrackerPaused(true, 'pause');
         setTrackerPaused(false, 'resume');

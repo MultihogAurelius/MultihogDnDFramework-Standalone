@@ -123,7 +123,10 @@ import {
     clearTrackerDocument,
     refreshTrackerHistory,
 } from './src/state/sqlite-state-store.js';
-import { registerLevelUpTriggerHandler, resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
+import { registerLevelUpTriggerHandler, registerLongRestHandler, resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
+import { startPreparation } from '../../multihog/spell-preparation-ui.js';
+import { resumeAfterRest } from '../../../script.js';
+import { restContinuation } from '../../multihog/spell-preparation.js';
 import { refreshImmersionView, resetSceneView } from './src/ui/panel/panel-scene-view.js';
 import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
 import { bindRelationshipFeedback } from '../../multihog/relationship-feedback.js';
@@ -817,6 +820,16 @@ export const multihogReady = (async function init() {
         });
         bindLevelUpDocsControls(document);
         syncPendingLevelUpBanner(document);
+        registerLongRestHandler((chatId, targetMessageId, mode) => startPreparation({
+            resume: mode === 'manual' ? null : callerSignal => resumeAfterRest({ chatId, targetMessageId, instruction: restContinuation, callerSignal }),
+            chatId, headers: getRequestHeaders(), refresh: refreshCommittedCampaign,
+            recent: () => chat.filter(m => !m.is_system && !m.extra?.isHidden).slice(-10)
+                .map(m => m.name + ': ' + m.mes).join('\n').slice(-10000),
+            updated() {
+                syncMemoView();
+                refreshRenderedView();
+            },
+        }));
         registerLevelUpTriggerHandler(({ chatId, runId, trigger }) => {
             void offerCommittedLevelUps({ chatId, runId, variantId: trigger.variantId })
                 .catch(error => toastr.error(error.message, 'Level-Up Agent'));

@@ -12,6 +12,12 @@ let serverAgentBusy = false;
 let serverWorkingTabs = new Set();
 let levelUpDetectedHandler = null;
 let levelUpTriggerHandler = null;
+let restHandler;
+const handledRests = new Set();
+
+export function registerLongRestHandler(handler) {
+    restHandler = handler;
+}
 const detectedLevelUpRuns = new Set();
 const handledLevelUpRuns = new Set();
 
@@ -65,6 +71,12 @@ export function syncServerGenerationProgress(run) {
     applyProgress(run);
     syncCombatInitBannerFromRun(run);
     if (!run?.id) return;
+    if (restHandler && run.status === 'finalized' && !handledRests.has(run.id)
+        && run.jobs?.some(job => job.kind === 'state-tracker' && job.status === 'succeeded' && job.output?.longRest)) {
+        handledRests.add(run.id);
+        if (handledRests.size > 128) handledRests.delete(handledRests.values().next().value);
+        restHandler(run.chatId, run.assistantMessageId, run.mode);
+    }
     const trackerJob = (run.jobs || []).find(job =>
         job?.kind === 'state-tracker' && job?.status === 'succeeded' && job?.output?.levelUpTrigger);
 

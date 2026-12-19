@@ -1,5 +1,10 @@
 # Working on the Multihog Fork
 
+## Principal Design Philosophy
+**Low fucking around, high ROI per input.** During play, the user is not to fiddle with menus such as manually preparing spells from complete D&D references. Instead, such operations are done through AI wizards. The program must leverage AI where possible instead of putting the user through manual, microscopic knob-tweaking. Similarly, character creation is rough and archetype-based instead of playing Pathfinder: Kingmaker. Inherent model knowledge and intelligence is leveraged to provide ready-made, streamlined options to the user. The assumption is that anyone can use the program without knowing anything about D&D, and the program must be flexible beyond D&D, with the plugged-in model improvising any amount of homebrew.
+
+The program offers deep mechanics but expects very little D&D domain knowledge. AI carries that load for the user.
+
 ## Repository structure
 
 This repository is a SillyTavern fork with Multihog integrated under:

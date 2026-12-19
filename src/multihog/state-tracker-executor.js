@@ -23,8 +23,9 @@ import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from
 import { generationProfileFor } from './generation-profile-selection.js';
 import { measurePromptText } from './prompt-accounting.js';
 import { buildTrackerPatchInstruction } from '../../public/scripts/multihog/module-prompt.js';
+import { restContinuation } from '../../public/scripts/multihog/spell-preparation.js';
 import {
-    extractTrackerPatches, hasTrackerPatchCollision, mergeTrackerPatchResponse, omitTrackerSections, trackerPatchNotice,
+    extractTrackerPatches, hasTrackerPatchCollision, mergeTrackerPatchResponse, omitTrackerSections, trackerPatchNotice, trackerRestChanged,
 } from './tracker-stat-diff.js';
 import {
     STATUS_DURATION_RULE,
@@ -513,6 +514,9 @@ export async function executeStateTrackerJob({
             memoLength: merged.length,
             levelUp: false,
             levelUpTrigger: null,
+            ...(['append', 'reply', 'manual'].includes(run.mode) && run.promptSnapshot?.manualPlan?.options?.mode !== 'character-setup'
+                && run.promptSnapshot?.instruction !== restContinuation
+                && /\bLast Rest:\s*\S/i.test(priorMemo) && trackerRestChanged(priorMemo, merged) ? { longRest: true } : {}),
             ...(composed.durationEligible ? {
                 statusDurationApplied: duration.applied,
                 statusDurationNotices: duration.notices,

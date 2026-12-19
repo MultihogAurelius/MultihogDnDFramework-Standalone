@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, test } from '@jest/globals';
+import { restContinuation } from '../public/scripts/multihog/spell-preparation.js';
 
 import {
     composeNarratorMessages,
@@ -23,6 +24,17 @@ function sequentialRandom() {
 }
 
 describe('first-party prompt composer', () => {
+    test('asks the narrator to yield once at a long rest and resumes with the updated sheet', () => {
+        const snapshot = { mode: 'append', components: {
+            tracker: { value: { currentMemo: '[TIME]\nLast Rest: N/A\n[/TIME]\n[SPELLS]\nLevel 1 (3/3): Sleep\n[/SPELLS]' } },
+        } };
+        const prompt = input => composeNarratorMessages(input).map(m => m.content).join('\n');
+        expect(prompt(snapshot)).toContain('LONG REST EXCEPTION');
+        const reply = prompt({ ...snapshot, mode: 'reply', instruction: restContinuation });
+        expect(reply).not.toContain('LONG REST EXCEPTION');
+        expect(reply).toContain(restContinuation);
+        expect(reply).toContain('Sleep');
+    });
     test('shows omitted legacy prompts as disabled without changing the saved order', () => {
         const order = [
             { identifier: 'main', enabled: true },

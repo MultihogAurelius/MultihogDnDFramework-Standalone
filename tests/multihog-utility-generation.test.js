@@ -65,6 +65,19 @@ describe('server-owned utility generation', () => {
         };
     }
 
+    test('rest eligibility uses the compact server-owned guidance and plain text', () => {
+        const queued = multihog.queueUtilityRun(request({
+            callerId: 'spell-preparation', purpose: 'Spell Preparation', messages: undefined, policy: {},
+            expectedGlobalRevision: 0, expectedCampaignRevision: 0, expectedTrackerRevision: 0,
+            intent: { kind: 'rest-eligibility', actor: '', recent: '', draft: '', history: '', request: '' },
+        }));
+        const run = multihog.getUtilityRun(queued.runId);
+        expect(run.status).toBe('queued');
+        expect(run.messages[1].content).toContain('### Spell preparation');
+        expect(run.messages[1].content).not.toContain('## Ability scores');
+        expect(run.policy.jsonSchema).toBeUndefined();
+    });
+
     function themeRequest(overrides = {}) {
         return { callerId: 'theme-wizard', purpose: 'Theme Wizard', scope: 'global',
             profileId: profile.id, expectedProfileRevision: profile.revision, expectedGlobalRevision: 0,
