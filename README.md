@@ -35,6 +35,15 @@ The primary components are:
 ---
 
 <p align="center">
+  <img src="https://github.com/user-attachments/assets/e3c50006-da61-4243-a631-ee4b88fd7dfb" width="100%" alt="Combat in progress" />
+  <br>
+  <em>All the various agents</em>
+</p>
+
+
+---
+
+<p align="center">
   <img src="https://github.com/user-attachments/assets/54876e76-99f8-498a-8e17-e107bfe6e347" width="100%" alt="Combat in progress" />
   <br>
   <em>Non-combat scene; the node graph map is on the right</em>
