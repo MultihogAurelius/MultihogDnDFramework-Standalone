@@ -204,6 +204,71 @@ describe('tracker PATCH actions', () => {
         expect(result.memo).toBe(original.replace('x10', 'x9'));
         expect(result.skipped[0].reason).toBe('section-conflict');
     });
+    test('instructs explicit actions, signed DIFF changes, and no double-spend for active buffs', () => {
+        const prompt = buildTrackerPatchInstruction(enabled);
+        for (const action of ['Action: DIFF', 'Action: ADD', 'Action: REMOVE', 'Action: REPLACE']) {
+            expect(prompt).toContain(action);
+        }
+        expect(prompt).toContain('NEVER `Status`');
+        expect(prompt).toContain('NEVER `Spells` or `Combat`');
+        expect(prompt).toContain('nonzero signed integer');
+        expect(prompt).toContain('do not decrement the granter\'s ability or spell slot');
+        expect(prompt).not.toContain('Scope');
+        const minimal = buildTrackerPatchInstruction({ character: true });
+        expect(minimal).toContain('Category: Combat');
+        expect(minimal).not.toContain('Category: Spells');
+        expect(minimal).not.toContain('Inventory (player only)');
+        expect(minimal).not.toContain('For `Abilities`');
+    });
+
+    test('reports patch number, target, offending line, and multiple errors within retry bounds', () => {
+        const attempt1 = [
+            '[PATCH]', 'Action: DIFF', 'Entity: Ignis', 'Category: Status',
+            'REMOVE: (+) Bardic Inspiration (+1d6 to one attack roll, ability check, or saving throw, 10m)', '[/PATCH]',
+            '[PATCH]', 'Action: DIFF', 'Entity: Liora Reed', 'Category: Abilities',
+            'Item: Bardic Inspiration', 'Change: -1', '[/PATCH]',
+        ].join('\n');
+        const err1 = extractTrackerPatches(attempt1, true).error;
+        expect(err1).toContain('PATCH #1 (Ignis / Status)');
+        expect(err1).toContain('expected Item: after Category:');
+        expect(err1).toContain('Got "REMOVE:');
+        expect(err1).toContain('Set Action: REMOVE instead of Action: DIFF.');
+        expect(err1).not.toContain('PATCH #2');
+
+        const attempt2 = [
+            '[PATCH]', 'Action: REMOVE', 'Entity: Ignis', 'Category: Status',
+            'Old: (+) Bardic Inspiration (+1d6 to one attack roll, ability check, or saving throw, 10m)', '[/PATCH]',
+            '[PATCH]', 'Action: DIFF', 'Entity: Liora Reed', 'Category: Abilities',
+            'Item: Bardic Inspiration', 'Change: 1/3 per long rest', '[/PATCH]',
+        ].join('\n');
+        const err2 = extractTrackerPatches(attempt2, true).error;
+        expect(err2).toContain('PATCH #2 (Liora Reed / Abilities)');
+        expect(err2).toContain('Invalid PATCH change "1/3 per long rest"');
+
+        const attempt3 = [
+            '[PATCH]', 'Action: DIFF', 'Entity: Ignis', 'Category: Status',
+            'REMOVE: (+) Bardic Inspiration (+1d6 to one attack roll, ability check, or saving throw, 10m)', '[/PATCH]',
+            '[PATCH]', 'Action: DIFF', 'Entity: Liora Reed', 'Category: Abilities',
+            'REPLACE: Bardic Inspiration (Grant an ally 1d6; 2/3 per long rest)',
+            'New: Bardic Inspiration (Grant an ally 1d6; 1/3 per long rest)', '[/PATCH]',
+        ].join('\n');
+        const err3 = extractTrackerPatches(attempt3, true).error;
+        expect(err3).toContain('PATCH #1 (Ignis / Status)');
+        expect(err3).toContain('PATCH #2 (Liora Reed / Abilities)');
+        expect(err3).toContain('Set Action: REPLACE instead of Action: DIFF.');
+        expect(err3.length).toBeLessThanOrEqual(1000);
+
+        const statusDiff = ['[PATCH]', 'Action: DIFF', 'Entity: Ignis', 'Category: Status', 'Item: Mage Armor', 'Change: -1', '[/PATCH]'].join('\n');
+        expect(extractTrackerPatches(statusDiff, true).error).toContain('Use Action: ADD, REMOVE, or REPLACE for Status patches (not DIFF).');
+
+        const manyBad = Array.from({ length: 6 }, (_, i) =>
+            ['[PATCH]', 'Action: DIFF', `Entity: Hero ${i + 1}`, 'Category: Abilities', 'Item: Focus', 'Change: bad', '[/PATCH]'].join('\n'),
+        ).join('\n');
+        const manyErr = extractTrackerPatches(manyBad, true).error;
+        expect(manyErr.split('\n')).toHaveLength(4);
+        expect(manyErr.length).toBeLessThanOrEqual(1000);
+    });
+
     test('rejects injection, duplicate targets, disabled actions and invalid counts', () => {
         for (const bad of [patch('ADD', 'Entry: Sight ([UNBENCH] Bob)'), patch('DELETE', 'Old: ' + focus),
             stack + '\n' + stack, patch('ADD', 'Entry: Sight (See)\nExtra: x'), patch('REMOVE', 'Old: ' + focus, 'Spells')]) {

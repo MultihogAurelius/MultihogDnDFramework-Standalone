@@ -8,24 +8,66 @@ const ONE_COMBATANT_PER_ENTRY_PROMPT_RULE = '- ONE ENTRY PER COMBATANT (NEVER BU
 
 export function buildTrackerPatchInstruction(modules) {
     if (!modules.character && !modules.party) return '';
+    const ownerTargets = [modules.character && '[CHARACTER]', modules.party && '[PARTY]'].filter(Boolean).join(' or ');
     const categories = [modules.spells && 'Spells', modules.abilities && 'Abilities',
         modules.character && modules.inventory && 'Inventory',
         (modules.character || modules.party) && 'Combat',
         (modules.character || modules.party) && 'Status'].filter(Boolean);
+    const diffCategories = categories.filter(category => category !== 'Status');
+    const entryCategories = categories.filter(category => category !== 'Spells' && category !== 'Combat');
+    const diffLines = [
+        modules.spells && '  - Spells: `Item: Level N Slot`, negative signed integer `Change:` (actual slot level spent, including upcasts; no cantrips).',
+        modules.abilities && '  - Abilities: `Item:` exact ability name only, signed integer `Change:` (e.g. `-1`). The existing row must end with `; current/max per cadence`.',
+        modules.character && modules.inventory && '  - Inventory (player only): insert `Group: Gear` or `Group: Other Items` right after `Category: Inventory`. `Item:` name without bullet, emoji, rarity, `xN`, or stats; signed integer `Change:` for explicit `xN` stacks only (min `x1`; use `Action: REMOVE` for the last unit).',
+        '  - Combat: `Item: Total AC`, signed integer `Change:` (e.g. `+3` or `-3`).',
+    ].filter(Boolean);
+    const exampleCategory = modules.spells ? 'Spells' : modules.abilities ? 'Abilities' : 'Combat';
+    const exampleItem = exampleCategory === 'Spells' ? 'Level 1 Slot' : exampleCategory === 'Combat' ? 'Total AC' : 'Exact ability name';
+    const entryNotes = [
+        modules.character && modules.inventory && 'For `Inventory` (player only, unequipped items only), insert `Group: Gear` or `Group: Other Items` right after `Category: Inventory`. Include the leading `- `, emoji, rarity tag, and worth; omit `[E]`.',
+        modules.abilities && 'For `Abilities`, omit `[PARTY]`\'s `Abilities:` prefix; use `Name (effect)` or `Name (effect; current/max per cadence)`.',
+        'For `Status`, pass one status effect only (never the full `Status:` line).',
+    ].filter(Boolean);
     return `### PATCHES FOR THIS TURN
-For confirmed changes in the current narration only, use standalone blocks instead of reprinting unchanged sections. This overrides block persistence. Use the following field order, one field per line:
+For confirmed changes in the current narration only, use standalone [PATCH] blocks instead of reprinting unchanged sections. This overrides block persistence. Always set \`Action:\` to the exact action (\`DIFF\`, \`ADD\`, \`REMOVE\`, or \`REPLACE\`), one field per line, in the exact order shown. Never mix fields from different actions (never put \`Entry:\`, \`ADD:\`, \`REMOVE:\`, \`Old:\`, or \`New:\` inside \`Action: DIFF\`).
+
+Allowed categories: ${categories.join(', ')}. Use only enabled categories and existing sections. \`Entity:\` must be the exact name from the HP header without its class suffix and must uniquely identify a character in ${ownerTargets}.
+
+1. \`Action: DIFF\` (${diffCategories.join(', ')} only — NEVER \`Status\`):
 [PATCH]
 Action: DIFF
-Entity: Exact name from HP header without class suffix
-Category: ${categories[0]}
-${categories[0] === 'Inventory' ? 'Group: Other Items\n' : ''}Item: ${categories[0] === 'Spells' ? 'Level 1 Slot' : categories[0] === 'Combat' ? 'Total AC' : 'Exact name'}
+Entity: Exact name
+Category: ${exampleCategory}
+Item: ${exampleItem}
 Change: -1
 [/PATCH]
-Categories: ${categories.join(', ')}. Use only enabled categories and existing sections. Entity must uniquely identify a character in ${[modules.character && '[CHARACTER]', modules.party && '[PARTY]'].filter(Boolean).join(' or ')}.
-DIFF uses Item and signed integer Change. Spells: negative spends only at actual slot level, including upcasts. No cantrips. Abilities: exact name, final current/max per cadence. Inventory: PLAYER only, always insert Group: Gear or Group: Other Items after Category. Give the name without bullet, rarity, xN or stats. Change explicit xN stacks only. Combat: Item: Total AC with explicit signed integer Change.
-For one ability, unequipped item, or status effect, replace Item and Change with these fields in order:
-ADD: Entry (new row or status effect). REMOVE: Old (exact existing row/effect, including last stack unit). REPLACE: Old then New (same name). Use field labels like "Old: ...". Include inventory bullet, emoji, rarity and worth. Omit PARTY's Abilities: prefix.
-Status and its dependent stat changes (such as Total AC) must share the same optional Group ID line immediately after Action (e.g. "Group ID: 1") so they succeed or fail together.
+\`Change:\` is ALWAYS a nonzero signed integer like \`-1\` or \`+3\` (never \`1/3 per long rest\`).
+${diffLines.join('\n')}
+
+2. \`Action: ADD\`, \`Action: REMOVE\`, or \`Action: REPLACE\` (${entryCategories.join(', ')} only — NEVER \`Spells\` or \`Combat\`):
+[PATCH]
+Action: ADD
+Entity: Exact name
+Category: Status
+Entry: (+) Effect Name (effect, duration)
+[/PATCH]
+[PATCH]
+Action: REMOVE
+Entity: Exact name
+Category: Status
+Old: (+) Exact Existing Effect (effect, duration)
+[/PATCH]
+[PATCH]
+Action: REPLACE
+Entity: Exact name
+Category: Status
+Old: (+) Exact Existing Effect (old effect, duration)
+New: (+) Exact Existing Effect (new effect, duration)
+[/PATCH]
+${entryNotes.join('\n')}
+
+Status and its dependent stat changes (such as \`Total AC\`) must share the same optional \`Group ID:\` line immediately after \`Action:\` (e.g. \`Group ID: 1\`) so they succeed or fail together.
+Consuming or expending an already-active \`Status\` buff (such as Bardic Inspiration) removes it from the holder's \`Status\` only — do not decrement the granter's ability or spell slot unless a new use is granted this turn.
 Combine changes per target. Never double-apply in a returned section. Copy patched rows unchanged if also returning that sheet. Use complete sections for Long Rest, equipment, spell selection, complex or dependent changes. Never replay past events. A command alone counts as a change. Output NO_CHANGES_DETECTED alone only for no change.`;
 }
 

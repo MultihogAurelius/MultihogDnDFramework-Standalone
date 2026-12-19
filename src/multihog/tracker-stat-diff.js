@@ -72,9 +72,27 @@ export function extractTrackerPatches(response, enabled) {
         .filter(start => !pairedOpenings.has(start) && !tags.some(tag => tag.index === start));
     const requests = [];
     const selectors = new Set();
+    const errors = [];
+    let errorLength = 0;
+    const preview = (text, max = 80) => {
+        const clean = String(text || '').replace(/[\r\n\u2028\u2029\0]+/g, ' ');
+        return clean.length > max ? clean.slice(0, max - 3) + '...' : clean;
+    };
+    const patchLabel = (number, data = {}) => {
+        const target = [preview(data.Entity, 48), preview(data.Category, 24)].filter(Boolean).join(' / ');
+        return `PATCH #${number}${target ? ` (${target})` : ''}`;
+    };
+    const addError = message => {
+        if (errors.length >= 4) return;
+        const added = (errors.length ? 1 : 0) + message.length;
+        if (errors.length && errorLength + added > 950) return;
+        errors.push(message);
+        errorLength += added;
+    };
     let memo = '';
     let end = 0;
     for (let i = 0; i < tags.length; i += 2) {
+        const patchNumber = i / 2 + 1;
         const start = tags[i].index;
         const close = tags[i + 1].index;
         const after = close + tags[i + 1][0].length;
@@ -84,71 +102,126 @@ export function extractTrackerPatches(response, enabled) {
             || unclosed.some(offset => offset < start)
             || response.slice(response.lastIndexOf('\n', start - 1) + 1, start).trim()
             || response.slice(after, response.indexOf('\n', after) < 0 ? undefined : response.indexOf('\n', after)).trim()) {
-            return invalid('Return each PATCH as a standalone block outside memo sections.');
+            addError(`${patchLabel(patchNumber)}: Return each PATCH as a standalone block outside memo sections.`);
+            continue;
         }
         const body = response.slice(start + tags[i][0].length, close);
-        if (body.length > 2400) return invalid('PATCH fields are too long.');
+        if (body.length > 2400) {
+            addError(`${patchLabel(patchNumber)}: PATCH fields are too long.`);
+            continue;
+        }
         const lines = body.split(/\r?\n/);
         const action = legacy ? 'DIFF' : lines[1]?.match(/^Action: (.+)$/)?.[1];
         const tail = ACTION_FIELDS.get(action);
-        if (!tail) return invalid('Unknown PATCH action.');
+        if (!tail) {
+            const rawAction = legacy ? 'DIFF' : lines[1]?.trim() || '';
+            addError(`${patchLabel(patchNumber)}: Unknown PATCH action${rawAction ? ` ${JSON.stringify(preview(rawAction))}` : ''}. Expected Action: DIFF, ADD, REMOVE, or REPLACE.`);
+            continue;
+        }
         const fields = legacy ? [] : ['Action'];
         if (!legacy && lines[2]?.trimStart().startsWith('Group ID:')) fields.push('Group ID');
         if (legacy || lines[fields.length + 1]?.trimStart().startsWith('Scope:')) fields.push('Scope');
         fields.push('Entity', 'Category');
         if (lines[fields.length]?.trim() === 'Category: Inventory') fields.push('Group');
         fields.push(...tail);
-        if (lines.length > fields.length + 2 || lines[0].trim() || lines.at(-1).trim()) return invalid('Use one line per PATCH field.');
+        if (lines.length > fields.length + 2 || lines[0].trim() || lines.at(-1).trim()) {
+            addError(`${patchLabel(patchNumber)}: Use one line per PATCH field with no extra or blank lines.`);
+            continue;
+        }
         const data = {};
+        let fieldError = false;
         for (const [index, field] of fields.entries()) {
             const line = lines[index + 1]?.trimStart() ?? '';
             const label = action === 'ADD' && field === 'Entry' && line.startsWith('ADD:') ? 'ADD' : field;
             if (!line.startsWith(label + ':')) {
                 const previous = index ? ` after ${fields[index - 1]}:` : '';
-                return invalid(`${action} patch expected ${field}:${previous}`);
+                const found = line ? ` Got ${JSON.stringify(preview(line))}.` : ' Line was missing.';
+                const mismatchedAction = action === 'DIFF' && field === 'Item'
+                    ? { ADD: 'ADD', Entry: 'ADD', REMOVE: 'REMOVE', Old: 'REMOVE or REPLACE', REPLACE: 'REPLACE', New: 'REPLACE' }[line.split(':')[0]]
+                    : null;
+                const hint = mismatchedAction
+                    ? ` Set Action: ${mismatchedAction} instead of Action: DIFF.`
+                    : action === 'DIFF' && data.Category === 'Status'
+                        ? ' Use Action: ADD, REMOVE, or REPLACE for Status patches.'
+                        : '';
+                addError(`${patchLabel(patchNumber, data)}: ${action} patch expected ${field}:${previous}${found}${hint}`);
+                fieldError = true;
+                break;
             }
             const value = line.slice(label.length + 1).trim();
             const limit = ['Entry', 'Old', 'New'].includes(field) ? 512 : MAX_FIELD_LENGTH;
-            if (!value || value.length > limit || /[\r\n\u2028\u2029\0]/.test(value)) return invalid(`${action} patch requires a nonempty single-line ${field} value up to ${limit} characters.`);
+            if (!value || value.length > limit || /[\r\n\u2028\u2029\0]/.test(value)) {
+                addError(`${patchLabel(patchNumber, data)}: ${action} patch requires a nonempty single-line ${field} value up to ${limit} characters.`);
+                fieldError = true;
+                break;
+            }
             data[field] = value;
         }
+        if (fieldError) continue;
         const { Scope: scope, Entity: entity, Category: category, Group: group, Change: amount } = data;
         const groupId = data['Group ID'] || null;
-        if (groupId && !GROUP_ID_RE.test(groupId)) return invalid('Invalid PATCH Group ID.');
+        if (groupId && !GROUP_ID_RE.test(groupId)) {
+            addError(`${patchLabel(patchNumber, data)}: Invalid PATCH Group ID ${JSON.stringify(preview(groupId, 40))}.`);
+            continue;
+        }
         if ((scope && !['PLAYER', 'PARTY'].includes(scope)) || !['Spells', 'Abilities', 'Inventory', 'Status', 'Combat'].includes(category)
             || (legacy && category !== 'Spells') || (category === 'Inventory' && (scope === 'PARTY'
-                || !['Gear', 'Other Items'].includes(group)))) return invalid('Unsupported PATCH scope or category.');
+                || !['Gear', 'Other Items'].includes(group)))) {
+            addError(`${patchLabel(patchNumber, data)}: Unsupported PATCH scope or category.`);
+            continue;
+        }
         const request = { action, groupId, scope, entity, category, group, item: data.Item };
         if (action === 'DIFF') {
             request.change = Number(amount);
-            if (!/^[+-]\d+$/.test(amount) || !Number.isSafeInteger(request.change) || !request.change) return invalid('Invalid PATCH change.');
+            if (!/^[+-]\d+$/.test(amount) || !Number.isSafeInteger(request.change) || !request.change) {
+                addError(`${patchLabel(patchNumber, data)}: Invalid PATCH change ${JSON.stringify(preview(amount, 40))}. Expected a nonzero signed integer such as -1 or +3.`);
+                continue;
+            }
             if (category === 'Spells') {
                 request.level = Number(data.Item.match(/^Level ([1-9]\d*) Slot$/)?.[1]);
-                if (!Number.isSafeInteger(request.level) || request.change > 0) return invalid('Only spell-slot expenditure is supported.');
+                if (!Number.isSafeInteger(request.level) || request.change > 0) {
+                    addError(`${patchLabel(patchNumber, data)}: Only spell-slot expenditure is supported (Item: Level N Slot, negative signed integer Change).`);
+                    continue;
+                }
             } else if (category === 'Combat') {
-                if (data.Item !== 'Total AC') return invalid('Only Total AC is supported for Combat DIFF.');
+                if (data.Item !== 'Total AC') {
+                    addError(`${patchLabel(patchNumber, data)}: Only Total AC is supported for Combat DIFF.`);
+                    continue;
+                }
             } else if (category === 'Status') {
-                return invalid('Use ADD, REMOVE, or REPLACE for Status patches.');
+                addError(`${patchLabel(patchNumber, data)}: Use Action: ADD, REMOVE, or REPLACE for Status patches (not DIFF).`);
+                continue;
             }
         } else {
-            if (category === 'Spells') return invalid('Use complete sections for spell selection.');
-            if (category === 'Combat') return invalid('Only DIFF is supported for Combat patches.');
+            if (category === 'Spells') {
+                addError(`${patchLabel(patchNumber, data)}: Use complete sections for spell selection.`);
+                continue;
+            }
+            if (category === 'Combat') {
+                addError(`${patchLabel(patchNumber, data)}: Only Action: DIFF is supported for Combat patches.`);
+                continue;
+            }
             request.old = data.Old;
             request.entry = data.Entry || data.New;
             const oldName = data.Old && entryName(category, data.Old);
             const newName = request.entry && entryName(category, request.entry);
             if ((data.Old && !oldName) || (request.entry && !newName) || (oldName && newName && oldName !== newName)) {
-                return invalid('Use one named PATCH entry. Keep the name stable on replacement.');
+                addError(`${patchLabel(patchNumber, data)}: Use one named PATCH entry. Keep the name stable on replacement.`);
+                continue;
             }
             request.item = oldName || newName;
         }
         const key = JSON.stringify([entity, category, group, request.item]);
-        if (selectors.has(key)) return invalid('Combine changes for the same PATCH target into one command.');
+        if (selectors.has(key)) {
+            addError(`${patchLabel(patchNumber, data)}: Combine changes for the same PATCH target into one command.`);
+            continue;
+        }
         selectors.add(key);
         requests.push(request);
         memo += response.slice(end, start);
         end = after;
     }
+    if (errors.length) return invalid(errors.join('\n'));
     return { requests, memo: memo + response.slice(end) };
 }
 
