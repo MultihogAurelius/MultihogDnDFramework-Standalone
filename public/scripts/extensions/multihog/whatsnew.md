@@ -107,3 +107,203 @@ Instead of doing everyone's turn in the same output, the engine is now able to s
 ![Combat batching settings](./whatsnew-assets/combat-settings.png)
 
 ---
+
+<!-- patch-id: combat-tool-level-ups -->
+<!-- title: Combat by Tool Call, Level-Ups & Map Creation -->
+
+I've made some serious improvements to the reliability of the engine.
+
+## Combat by Tool Call
+
+<img width="767" height="107" alt="image" src="https://github.com/user-attachments/assets/ed59da63-872a-460e-ae7e-9ce4b13d1ab2" />
+
+Combat is now triggered via a start_combat tool instead of the narrator having to clunkily declare the enemy/ally stats as part of its normal output. It calls the tool, then directly writes the enemy stats into the State Tracker and rolls initiative. This makes it 100% reliable that it correctly "remembers" to declare the stats.
+
+## Deterministic Level-Ups
+
+Leveling up no longer depends on the narrator remembering to level you up but is handled deterministically via code. When your level simply increases in the State Tracker, the level-up sequence is automatically initiated:
+
+<img width="760" height="115" alt="image" src="https://github.com/user-attachments/assets/7123c6af-5aed-47c1-a4ce-194355fd2836" />
+<img width="767" height="368" alt="image" src="https://github.com/user-attachments/assets/28fd5d65-0e88-46e6-8ada-8d3e6aab7a0f" />
+
+## Map Updater Initiates Map Creation
+
+No longer is it the narrator's job to initiate map creation. Now the Map Updater agent checks whether a map should be created on every turn. This unburdens the narrator significantly because it allowed me to cut down the main system prompt by about a third. If the Map Updater thinks a map is warranted, it calls the Map Architect, who then creates the map based on a large context.
+
+## Passing Extra Parameters
+
+<img width="553" height="85" alt="image" src="https://github.com/user-attachments/assets/cfa39b09-7462-4b52-90a4-5819bd7f7d80" />
+
+I added this option in AI Response Configuration to pass extra parameters that there may not be sliders for.
+
+<!-- patch-id: create-adventure-economy -->
+<!-- title: Create Adventure, Economy Anchor & Responses API -->
+
+## Create Adventure
+
+I added a brand new way to start an adventure. This is a powerful wizard that pre-creates a world, then connects these entities narratively, creates an economy anchor, creates your character, and finally outputs a starting message. The starting message is configured so that it doesn't just drop you in the deep end but comes with an explanation of your character's job, standing, etc. The prompt includes "Who You Are" and "What You Know" sections to get you to grips with the scenario:
+
+---
+
+<p align="center">
+<img width="527" height="581" alt="image" src="https://github.com/user-attachments/assets/f7d1669a-218a-4125-a09c-3d1100f3313a" />
+</p>
+
+<p align="center">
+<img width="767" height="921" alt="image" src="https://github.com/user-attachments/assets/674f3da1-b439-4803-929e-c5af19905764" />
+</p>
+
+---
+
+## Economy Anchor
+
+Along with the character/world creation, an economy anchor is now generated. The purpose of this is to anchor the prices of the world so that the LLM doesn't just wing it and come up with wildly fluctuating prices for tasks, items, etc. Money actually means something when it has reference points.
+
+<p align="center">
+<img width="550" height="167" alt="image" src="https://github.com/user-attachments/assets/7b15c614-8932-418a-86af-c6a37f393a0c" />
+</p>
+
+## Responses API
+
+<img width="305" height="47" alt="image" src="https://github.com/user-attachments/assets/8dfada9b-3db8-4a70-ba34-0699cb9bbecc" />
+
+The new responses/v1 OpenAI API is now supported and can be enabled in the API Connections menu. Newer (GPT-6 series and onward) OpenAI models don't work with reasoning and tool calls enabled at the same time on the completions API. This solves that problem.
+
+## "max" vs "xhigh" Reasoning Toggle
+
+<img width="565" height="224" alt="image" src="https://github.com/user-attachments/assets/5ccf2d94-920f-43ab-9b5a-08801f545aa0" />
+
+I added this "Send Maximum as" toggle to the AI Response Configuration menu. Some models expect the "max" parameter for maximum reasoning, and others expect "xhigh." This control allows you to send the parameter that actually corresponds to the model you're using.
+
+<!-- patch-id: curveballs-portraits -->
+<!-- title: Curveballs & Portrait Settings -->
+
+I've been doing further testing with Map Evolution and World Progression regarding their ability to produce interesting dynamism and variety. Previously, they would already produce compelling storylines, but their output would sometimes stall into repetitive loops. I figured out a solution to this problem: external RNG.
+
+## Curveballs
+
+Now, both Map Evolution and World Progression have new settings:
+
+<p align="center">
+<img width="48%" alt="image" src="https://github.com/user-attachments/assets/77dd6ab4-63d6-488b-aad1-173dd201d896" />
+<img width="413" height="479" alt="image" src="https://github.com/user-attachments/assets/f3edf750-90a4-4fb6-803a-33c8942fd852" />
+</p>
+
+The rolls are made by the code backend automatically when either system runs. They don't burden the LLMs in any way with tool calls or anything of the sort. The LLMs only receive the final result of the roll(s) as a prompt injection.
+
+The defaults are what I found to be good when running dozens of short and long instances of the Map Evolution Sandbox and World Progression. But the customization is there.
+
+## Portrait Settings
+
+I moved the portraits out of the General & Visuals settings out into their own "Portraits" section. I feel like they're important enough to have their own. I also renamed General & Visual to General & UI.
+
+I also made lots of other small changes and fixes to the settings, improving them overall.
+
+<img width="880" height="738" alt="image" src="https://github.com/user-attachments/assets/362f3639-00fe-4e24-9771-2eea50878897" />
+
+<!-- patch-id: party-benching -->
+<!-- title: What is Benching? -->
+
+This will serve as an explanation of the benching system in general.
+
+## What is Benching?
+
+The party benching system is an important part of Multihog D&D Framework. It makes it possible for party members to go off on their own and then return. You can, for instance play as a delegator who sends underlings off on tasks. This works by the GM either calling a tool or outputting an inline tag parsed by regex:
+
+---
+
+<p align="center">
+<img width="734" height="185" alt="image" src="https://github.com/user-attachments/assets/15c09cc9-e5d8-4186-968e-ab0e2b0bdb9c" />
+<br />
+<em>Methods how the GM benches party members</em>
+</p>
+
+---
+
+Eventually, they will return. This happens deterministically via code. When current time >= return time, the party member returns. The GM receives a prompt injection that tells it to narrate the return of the NPC. This guarantees the GM never forgets to return a benched NPC. Previously I just had it in the system prompt for the GM to return a benched NPC without any code backend, relying on its fallible attention. So I improved the system here by making it deterministic.
+
+That's cool and all, but not that impressive by itself. How do we make it interesting? By introducing two variables:
+
+1. Success/failure
+2. Possible early return
+
+Both of these exist in Multihog now.
+
+---
+
+<p align="center">
+<img width="517" height="127" alt="image" src="https://github.com/user-attachments/assets/c4bf7ecd-d708-476a-b5dc-ba453a370880" />
+<br />
+<em>Benched party UI</em>
+</p>
+
+---
+
+## Success and Failure
+
+Whenever an NPC returns from a benching, the backend automatically rolls a D20. The DC (difficulty class) of the roll is based on a number set by the GM at the time of benching. This is derived from the innate difficulty of the task as well as the skills/suitability of the NPC for it. Upon return, the GM receives the roll result (success/failure and by how much), and it will then narrate/improvise a logical way the NPC succeeded or failed. This introduces interesting dynamism to the benches. It pays to actually send someone on a task they have the skills for.
+
+## Early Returns/Interrupted Benching
+
+There's a small (12% chance) for an NPC to return early. This makes it so that if the GM says "ETA 3 hours," it really is just an estimate. It's not deterministically ALWAYS 3 hours.
+
+---
+
+<p align="center">
+<img width="1340" height="980" alt="image" src="https://github.com/user-attachments/assets/2c0ad39c-ef3d-4588-8d92-32e9bb0467f9" />
+<br />
+<em>Glimmerling returns. The chain of thought shows how the roll failed on return, impacting the outcome</em>
+</p>
+
+---
+
+## The Bottom Line
+
+Systemic features such as this—and especially Map Evolution, which I will continue working on an have many improvements in mind for—are really what make Multihog what it is.
+
+All of this should be automatic. You don't need to ask for the GM to bench a party member. It should just understand to do it based on context.
+
+<!-- patch-id: character-world-imports -->
+<!-- title: Character Card, Persona & World Imports -->
+
+## Character Card and Persona Imports
+
+I added a new, fourth option to the NPC/PC Manager (accessed from Lorebook Agent,) "SillyTavern Import."
+
+---
+
+<p align="center">
+<img width="344" height="391" alt="image" src="https://github.com/user-attachments/assets/324acd37-4424-4796-88f5-795f0cbad840" />
+</p>
+
+---
+
+This allows you to easily import from ST. You can either have AI adapt your Cards and Personas to the Multihog Sections format (accessed under Lorebook Agent settings) or import the lore verbatim. These characters are then accessed from the library in the same menu.
+
+## World Import
+
+You can additionally import worlds in Lorebook Agent from the Import World button. You can either paste stuff in or select SillyTavern World Info JSON files or Character Cards. It also supports chunking to prevent issues with massive books.
+
+---
+
+<p align="center">
+<img width="468" height="88" alt="image" src="https://github.com/user-attachments/assets/3dedde88-605a-416c-9b33-f5087e665438" />
+</p>
+
+---
+
+<p align="center">
+<img width="767" height="415" alt="image" src="https://github.com/user-attachments/assets/5dd9cb05-ce83-40c1-8c88-5d93cec4ad05" />
+</p>
+
+---
+
+<p align="center">
+<img width="465" height="185" alt="image" src="https://github.com/user-attachments/assets/7dd1f939-d088-4adf-8ea1-79e06eaab560" />
+</p>
+
+---
+
+## Default Port
+
+The default port is now 8100 instead of 8000, meaning it's convenient to run ST and Multihog simultaneously.

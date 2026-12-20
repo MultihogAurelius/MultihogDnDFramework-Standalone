@@ -54,7 +54,10 @@ async function showNotes() {
         const content = document.createElement('div');
         content.className = 'rt-whatsnew-content';
         content.innerHTML = `
-            <h1>What's New</h1>
+            <header>
+                <h1>What's New</h1>
+                <a href="https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions" target="_blank" rel="noopener noreferrer">GitHub Discussions <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+            </header>
             <nav aria-label="Patch notes">
                 <select aria-label="Choose an entry"></select>
                 <button type="button" class="menu_button">Newer</button>
