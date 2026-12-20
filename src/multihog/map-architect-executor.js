@@ -409,7 +409,7 @@ export async function executeManualArchitectJob(context) {
             verify();
         }
         return await runCreateAreaMap(args, { ...context, run, reportProgress, completeMap: complete,
-            referenceContext: references, manualCreation: true, mapCurrentLocation });
+            targetEntryId: plan.args.siteId, referenceContext: references, manualCreation: true, mapCurrentLocation });
     } catch (error) {
         context.signal?.throwIfAborted();
         if (error instanceof MultihogStateError) throw error;

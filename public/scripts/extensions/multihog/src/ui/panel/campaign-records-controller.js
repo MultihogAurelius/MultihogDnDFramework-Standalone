@@ -1180,11 +1180,11 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                     }
 
                                     if (dungeonRealityEnabled && isLocBook) {
-                                        const isLocationRoot = !(node.parent && node.parent.name);
+                                        const canCreateMap = node.item?.id && !node.parent?.parent?.name;
                                         if (node.item?.has_dungeon_map) {
-                                            dungeonMapBadgeHtml = `<span class="rt-dungeon-map-actions"><button class="rt-dungeon-map-badge" type="button" title="View private dungeon map (alpha) attached to this root Location"><i class="fa-solid fa-map-location-dot"></i> MAP</button><button class="rt-dungeon-map-delete" type="button" title="Remove the private map from this Location (keeps CORE)"><i class="fa-solid fa-xmark"></i></button></span>`;
-                                        } else if (isLocationRoot) {
-                                            dungeonMapBadgeHtml = `<span class="rt-dungeon-map-actions"><button class="rt-dungeon-map-create" type="button" title="Create a private map for this location root"><i class="fa-solid fa-plus"></i> MAP</button></span>`;
+                                            dungeonMapBadgeHtml = `<span class="rt-dungeon-map-actions"><button class="rt-dungeon-map-badge" type="button" title="View private dungeon map (alpha) attached to this Location"><i class="fa-solid fa-map-location-dot"></i> MAP</button><button class="rt-dungeon-map-delete" type="button" title="Remove the private map from this Location (keeps CORE)"><i class="fa-solid fa-xmark"></i></button></span>`;
+                                        } else if (canCreateMap) {
+                                            dungeonMapBadgeHtml = `<span class="rt-dungeon-map-actions"><button class="rt-dungeon-map-create" type="button" title="Create a private map for this location"><i class="fa-solid fa-plus"></i> MAP</button></span>`;
                                         }
                                     }
 

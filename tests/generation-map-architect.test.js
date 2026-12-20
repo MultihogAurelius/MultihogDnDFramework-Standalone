@@ -433,6 +433,21 @@ describe('server-owned CreateAreaMap tool', () => {
         expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
     });
 
+    test('mapping a second-tier location preserves its parent and skips a namesake elsewhere', async () => {
+        const { created: [other, parent, child] } = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'locations', operations: [
+            { op: 'create', book: 'Locations', category: 'LOC', label: SITE },
+            { op: 'create', book: 'Locations', category: 'LOC', label: 'Ashenvale' },
+            { op: 'create', book: 'Locations', category: 'LOC', label: SITE, parentId: '$created:1' },
+        ] });
+        const queued = chats.queueArchitectTask(manualRequest({ mode: 'infer', siteId: child.id, lookback: 0 }));
+        await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret, provider: briefProvider({}) }).waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).jobs[0].output).toMatchObject({ entryId: child.id });
+        expect(lore.getMap(child.id).document.site).toBe(SITE);
+        expect(lore.getMap(other.id)).toBeFalsy();
+        expect(lore.getMap(parent.id)).toBeFalsy();
+        expect(lore.catalog({ scopeId: chat.chatId }).find(row => row.id === child.id).parentId).toBe(parent.id);
+    });
+
     test('inference reads canonical scoped location and selected book bodies from SQLite at every pass', async () => {
         lore.replaceBook('An atlas with a mutable name', { entries: { 0: { uid: 0, key: [SITE], comment: SITE,
             content: '[CORE]\nEstablished flooded ruin.\n[/CORE]', extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });

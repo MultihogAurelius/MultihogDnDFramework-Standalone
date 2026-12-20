@@ -184,7 +184,7 @@ describe('panel builder', () => {
         const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         expect(source).toContain('node.item?.has_dungeon_map');
         expect(source).toContain('rt-dungeon-map-badge');
-        expect(source).toContain('View private dungeon map (alpha) attached to this root Location');
+        expect(source).toContain('View private dungeon map (alpha) attached to this Location');
         expect(source).toContain('openDungeonMapPopup');
         expect(source).toContain('openDungeonMapReadablePopup');
         expect(source).toContain('rt-dungeon-map-delete');
@@ -194,7 +194,7 @@ describe('panel builder', () => {
         expect(source).toContain('siteId: node.item.id');
         expect(source).not.toContain('runMapArchitect');
         expect(source).not.toContain('allowOffsite: true');
-        expect(source).toContain('Create a private map for this location root');
+        expect(source).toContain('Create a private map for this location');
         expect(source).toContain('Remove the private map from this Location (keeps CORE)');
         expect(source).not.toContain('startUserRequestedAreaMapGeneration');
         expect(source).not.toContain('renderDungeonMapReadableHtml');
