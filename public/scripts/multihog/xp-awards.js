@@ -1,6 +1,6 @@
 import { actorName } from './memo-actor-identity.js';
 
-const tag = /\[XP:(?<target>[^:|[\]\r\n]+):(?<amount>\d+)\|(?<detail>[^[\]\r\n]+)\]|(?<open>\*{1,2}|_{1,2}|)\(\s*(?:Party\s+XP\s*:?\s*\+?(?<p1>\d+)|XP\s*:?\s*\+(?<p2>\d+)|\+(?<p3>\d+)\s+(?:Party\s+)?XP)\s*[:|\-–—]\s*(?<reason>[^()\r\n]+(?:\([^()\r\n]*\)[^()\r\n]*)*)\)\k<open>/gi;
+const tag = /(?<tagStyle>\*{1,3}|_{1,3}|)\[XP:(?<target>[^:|[\]\r\n]+):(?<amount>\d+)\|(?<detail>[^[\]\r\n]+)\]\k<tagStyle>|(?<open>\*{1,2}|_{1,2}|)\(\s*(?:Party\s+XP\s*:?\s*\+?(?<p1>\d+)|XP\s*:?\s*\+(?<p2>\d+)|\+(?<p3>\d+)\s+(?:Party\s+)?XP)\s*[:|\-–—]\s*(?<reason>[^()\r\n]+(?:\([^()\r\n]*\)[^()\r\n]*)*)\)\k<open>/gi;
 
 function extractAward(groups) {
     if (groups.target !== undefined) {

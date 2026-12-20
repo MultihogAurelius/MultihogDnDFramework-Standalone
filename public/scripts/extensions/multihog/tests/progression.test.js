@@ -179,6 +179,15 @@ it.each([
     expect(formatAwards(line)).toBe(`**+${amount.toLocaleString()} XP for the party** — ${reason.replace(/[\p{P}\p{S}]/gu, char => `&#${char.codePointAt(0)};`)}`);
 });
 
+it.each(['', '*', '**', '***', '_', '__', '___'])('accepts canonical XP tags with %s emphasis', style => {
+    const line = `${style}[XP:PARTY:50|Diagnosed the stag’s black-iron wound]${style}`;
+    expect(allocateAwards(line, roster, 'shared')[0]).toMatchObject({
+        name: 'party', amount: 50, reason: 'Diagnosed the stag’s black-iron wound',
+    });
+    expect(stripAwards(`Story.\n${line}`)).toBe('Story.\n');
+    expect(formatAwards(line)).toBe('**+50 XP for the party** — Diagnosed the stag&#8217;s black&#45;iron wound');
+});
+
 it('does not double-match canonical tags or match plain XP prose', () => {
     const wrapped = '*(XP: [XP:PARTY:40|Backed the Open Road charter])*';
     expect(allocateAwards(wrapped, roster, 'shared')).toHaveLength(1);
