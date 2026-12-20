@@ -1,7 +1,24 @@
 import { describe, expect, test } from '@jest/globals';
 import { extractTrackerPatches, mergeTrackerPatchResponse, planTrackerPatches, spliceTrackerPatches } from '../src/multihog/tracker-stat-diff.js';
 import { mergeTrackerMemo } from '../public/scripts/extensions/multihog/memo-processor.js';
-import { buildTrackerPatchInstruction } from '../public/scripts/multihog/module-prompt.js';
+import { buildModulesInstructionText, buildTrackerPatchInstruction } from '../public/scripts/multihog/module-prompt.js';
+
+test('marks custom modules and game systems as full sections even without format instructions', () => {
+    const text = buildModulesInstructionText({
+        modules: { character: true }, stockPrompts: { character: 'Hero' },
+        gameSystems: [{ customFieldTag: 'MANA' }],
+        customFields: [
+            { enabled: true, tag: 'mana', prompt: 'Track spell points.' },
+            { enabled: true, tag: 'Debt' },
+            { enabled: false, tag: 'Hidden' },
+        ],
+    });
+    expect(text).toContain('[CHARACTER]: Hero');
+    expect(text).toContain('[MANA] (custom, full section only, no PATCH): Track spell points.');
+    expect(text).toContain('[DEBT] (custom, full section only, no PATCH)');
+    expect(text).not.toContain('[HIDDEN]');
+    expect(buildTrackerPatchInstruction({ character: true })).toContain('Never use any PATCH action for custom modules or game systems');
+});
 
 const modules = { character: true, party: true, spells: true };
 const player = 'Ígnis:  星 [VII]';

@@ -29,6 +29,8 @@ export function buildTrackerPatchInstruction(modules) {
         'For `Status`, pass one status effect only (never the full `Status:` line).',
     ].filter(Boolean);
     return `### PATCHES FOR THIS TURN
+Only built-in modules support [PATCH]. Never use any PATCH action for custom modules or game systems, even if a field resembles an allowed category. Return each changed custom section in full, preserving unchanged entries.
+
 For confirmed changes in the current narration only, use standalone [PATCH] blocks instead of reprinting unchanged sections. This overrides block persistence. Always set \`Action:\` to the exact action (\`DIFF\`, \`ADD\`, \`REMOVE\`, or \`REPLACE\`), one field per line, in the exact order shown. Never mix fields from different actions (never put \`Entry:\`, \`ADD:\`, \`REMOVE:\`, \`Old:\`, or \`New:\` inside \`Action: DIFF\`).
 
 Allowed categories: ${categories.join(', ')}. Use only enabled categories and existing sections. \`Entity:\` must be the exact name from the HP header without its class suffix and must uniquely identify a character in ${ownerTargets} (NEVER use [PATCH] for [COMBAT] enemies or non-party allies; use full [COMBAT] sections for those).
@@ -153,12 +155,10 @@ export function buildModulesInstructionText(settings) {
 
     const enabledCustomFields = (settings.customFields || []).filter(f => f.enabled && f.tag && f.tag.toUpperCase() !== 'XP');
     if (enabledCustomFields.length > 0) {
-        modulesText += '\n### CUSTOM MODULES\n';
+        modulesText += '\n### CUSTOM MODULES AND GAME SYSTEMS\n';
         enabledCustomFields.forEach(f => {
             const instruction = buildModuleFormatInstruction(f);
-            if (instruction) {
-                modulesText += `- [${f.tag.toUpperCase()}]: ${instruction}\n`;
-            }
+            modulesText += `- [${f.tag.toUpperCase()}] (custom, full section only, no PATCH)${instruction ? ': ' + instruction : ''}\n`;
         });
     }
     return modulesText.trim();
