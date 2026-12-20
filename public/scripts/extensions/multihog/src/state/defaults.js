@@ -185,7 +185,7 @@ export function buildDefaultSettings() {
             name: 'Extended Character',
             icon: '🧙🏻‍♂️',
             enabled: true,
-            members: ['CHARACTER', 'SPELLS', 'ABILITIES'],
+            members: ['CHARACTER', 'ABILITIES', 'SPELLS'],
         }],
 
         maxTokens: 0,

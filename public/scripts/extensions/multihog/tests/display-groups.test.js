@@ -64,7 +64,7 @@ describe('Display Groups BETA safety and planning', () => {
             name: 'Extended Character',
             icon: '🧙🏻‍♂️',
             enabled: true,
-            members: ['CHARACTER', 'SPELLS', 'ABILITIES'],
+            members: ['CHARACTER', 'ABILITIES', 'SPELLS'],
         }]);
         const [extendedCharacter] = settings.displayGroups;
         const tags = ['CHARACTER', 'ABILITIES', 'SPELLS'];
@@ -72,7 +72,7 @@ describe('Display Groups BETA safety and planning', () => {
             tags.map(tag => ({ kind: 'module', tag })),
         );
         expect(buildDisplayGroupRenderPlan(tags, settings.displayGroups, settings.displayGroupsEnabled)).toMatchObject([
-            { kind: 'group', tags: ['CHARACTER', 'SPELLS', 'ABILITIES'] },
+            { kind: 'group', tags: ['CHARACTER', 'ABILITIES', 'SPELLS'] },
         ]);
         expect(buildDisplayGroupRenderPlan(['A', 'B'], [{ id: 'g', name: 'G', members: ['A', 'B'] }], false)).toEqual([
             { kind: 'module', tag: 'A' },
