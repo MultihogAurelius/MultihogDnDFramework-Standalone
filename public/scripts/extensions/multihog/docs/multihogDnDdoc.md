@@ -83,7 +83,7 @@ Built-in context compression: **[Summaryception](https://github.com/Lodactio/Ext
 
 Model names, prices, availability, and tool support change often, so choose from your provider's current catalog based on what each job needs:
 
-- **Narrator / GM:** prioritize writing quality and enough context for the campaign. The model must support function calling if you use Hybrid RNG tool rolls or the `CreateAreaMap` tool opener. Pre-Seeded Only RNG and the text-command map opener do not require tool calls.
+- **Narrator / GM:** prioritize writing quality and enough context for the campaign. The model must support function calling for Hybrid RNG tool rolls. Persistent Maps are handled by the post-turn Map Agent.
 - **State Tracker:** prioritize faithful structured updates and enough output budget for the memo. Local or smaller models are usable; enable **Full Review Mode** if they drop unchanged modules.
 - **Lorebook Agent and map agents:** use models that follow structured instructions reliably and support the tool interface used by those agents. A fast model keeps background work responsive.
 - **Adventure Companion:** choose a capable conversational model that can interpret indirect requests and reliably invoke its supported actions.
@@ -101,7 +101,7 @@ There is no fixed model list that stays current for every provider or setup. Che
 
 1. **Connect Your Narrator:** Open **API Connections** (plug icon in the top bar) and hook up a **Chat Completion** model. Set context and maximum response limits to values your provider and model support; reserve enough output for complete State Tracker memos. Enable reasoning in **AI Response Configuration** if your model supports it and benefits from it.
 2. **Connect Background Agents:** Open **Multihog's connection settings** (boar icon in the top bar → **Connections & Models**) and assign a fast, cheap model to the State Tracker, Lorebook Agent, and other background agents. **Summaryception's** connection lives under **Extensions → Summaryception**.
-3. **Choose Your Preferences in Narrator Configuration (Optional):** On the onboarding screen's **Narrator Configuration** drawer, choose your **Pacing/Output Length**, **RNG**, **Quests**, and **Optional Components** (then apply to the system prompt if needed). Hybrid RNG tool rolls and Persistent Maps (`CreateAreaMap`) use function calling by default. Prefer skipping tool calls? Switch the Map Architect opener to **Text command** under **Narrator Configuration** (or Multihog Settings → Persistent Maps → Map Architect) and use **Pre-Seeded Only** RNG — or disable Persistent Maps under **Game Systems / Components**.
+3. **Choose Your Preferences in Narrator Configuration (Optional):** On the onboarding screen's **Narrator Configuration** drawer, choose your **Pacing/Output Length**, **RNG**, **Quests**, and **Optional Components** (then apply to the system prompt if needed). Hybrid RNG tool rolls use function calling by default. Use **Pre-Seeded Only** RNG to avoid narrator roll tool calls. Persistent Maps run through the post-turn Map Agent and can be disabled under **Game Systems / Components**.
 4. **Roll Your Character:** Pick one of the starting options on the onboarding screen — **Create Adventure** to generate a world (and optionally your character) with connected Lorebook Agent entries and an opening scene, **Instant Action** to drop straight in without creating a world, **Character Creator** for granular control (and can be combined with Create Adventure), or **Other Ways to Begin** for a middle-ground character build.
 5. **Set Up Image Generation (Optional):** Configure image generation under **Portraits** in Multihog Settings.
 
@@ -114,6 +114,8 @@ Multihog ships with a D&D-inspired ruleset built for any setting. Unlike a 1-on-
 Use **Narrator Configuration** in the right-hand panel to set the narrator’s **name** and **picture**. Open **Narrator Library** to create or switch narrators. The **Legacy SillyTavern Prompt Fields** drawer lets you edit the card’s Description and First Message. **Save as Scenario** copies those fields into a new scenario.
 
 Use **AI Response Configuration → System Prompt Editor** to inspect the assembled prompt (or edit it manually when Custom System Prompt mode is active).
+
+Under **AI Response Configuration**, **Extra Request Parameters (JSON)** lets you pass provider parameters without a dedicated slider. Enter a JSON object such as `{"smoothing_factor": 0.25}`. The field validates JSON and ignores reserved request fields such as the model, messages and tool definitions.
 
 ### Starting Options: Create Adventure, Instant Action, Character Creator & Other Ways to Begin
 
@@ -194,7 +196,7 @@ After a completed narrator generation, the server runs a durable campaign-update
 3. **State Tracker** pass (throttled by “run every N”; default every turn) — parses the new narrative and updates the memo.
 4. **Combat Narrator override** sync (switch/restore narrator profile if combat started/ended).
 5. Dynamic RNG prompt sync (Hybrid mode combat boundary).
-6. **Map Updater** occupancy (if Persistent Maps is on and its run-every threshold is met).
+6. **Map Agent** checks for map creation, building population or occupancy updates when Persistent Maps is on.
 7. **World Progression** TIME check (deterministic; see that section).
 8. **Map Evolution** — checks the configured interval and site-exit cadence for its map pool (8 hours by default for other maps, 1 hour for the current map; current map, N maps, every due mapped site by default, or a selected checklist), lazily interpreting relevant unconsumed World Report prose when a map actually evolves.
 9. **Lorebook Agent** tick / pass when its “run every N” threshold is met.
@@ -503,6 +505,28 @@ Each actor has an Assisted, Automatic or Manual level-up mode. Players default t
 
 Switching swipes restores recorded recipients, rolls and choices without duplicate XP. Editing narration leaves credited XP unchanged. Document changes affect future advancement; explicitly regenerate pending choices to use new guidance. Use Raw View or State Tracker Direct Prompt for corrections, preserving unrelated custom facts.
 
+### State Tracker PATCH diffs
+
+For supported built-in sections, the tracker can report a targeted change without repeating an entire sheet. An ability use can be represented as
+
+~~~text
+[PATCH]
+Action: DIFF
+Entity: Liora Reed
+Category: Abilities
+Item: Bardic Inspiration
+Change: -1
+[/PATCH]
+~~~
+
+The tracker also supports ADD, REMOVE and REPLACE for eligible entries. Targets must identify the intended player or party member uniquely. Custom modules and complex changes still use full sections. Consuming a buff removes it from its holder without spending the grantor's resource again. The Direct Prompt bar offers a **PATCH diffs** toggle.
+
+### Spell preparation after a Long Rest
+
+After a successful Long Rest, the spell preparation advisor checks the player and active party for characters who can change prepared spells. Eligibility follows class features and selected progression guidance; having spell slots alone does not qualify a character. If anyone qualifies, choose **Prepare spells** or **Keep current**. Select a character to chat with the advisor, ask for a recommendation, edit the draft and choose **Apply preparation** to save it. Repeat for other eligible characters and finish to resume play.
+
+Multihog Core includes preparation guidance for clerics, druids, wizards, paladins and artificers, using each class's level and relevant ability modifier. Cantrips and always-prepared spells remain outside the chosen count. Supply your own progression document for homebrew rules. The advisor uses the Character Creation & Progression connection. If the spell section cannot be uniquely identified or the sheet changes during preparation, retry or use Raw View to edit it manually.
+
 ### Tracker UI essentials
 
 - **Rendered panel** — HP bars, spell pips, status pills, inventory badges, etc.
@@ -643,7 +667,7 @@ For a one-off instruction to Lorebook Agent, open **Terminal/Direct Prompt** in 
 
 ## Persistent Maps
 
-Enable Persistent Maps under **Components**. New maps need either function calling (`CreateAreaMap`) or the **Text command** opener available beside the component setting (the same control lives under Settings → Persistent Maps → Map Architect). Turning the component off also stops Map Architect, Map Updater, and Map Evolution API calls.
+Enable Persistent Maps under **Components**. The post-turn Map Agent handles creation and spatial updates. Turning the component off also stops automatic map-agent and Map Evolution calls.
 
 It gives dangerous DUNGEON sites and significant low-risk INTERIOR sites an objective room-scale layout, while towns and cities use a district-scale SETTLEMENT skeleton. Ordinary settlement structures are BUILDING assets without peer maps; they are lightweight containers populated on first entry rather than by Map Architect. Props are OBJECT assets. The map is current truth at its own scale. Child Location entries are player-observable history, not a second competing map.
 
@@ -651,10 +675,8 @@ The Adventure Companion cannot flip the Components checkbox or open Visuals/Map 
 
 ### How a map is created
 
-1. The narrator requests a map **once** while crossing into, or immediately after establishing entry into, an unmapped high-risk site (`kind: DUNGEON`), significant low-risk multi-room site (`kind: INTERIOR`), or town/city/village (`kind: SETTLEMENT`). Default threats are HIGH, LOW, and MODERATE respectively. Ordinary settlement buildings are not mapped merely because the party enters, owns, rents, or visits them.
-   - **Tool call (default):** `CreateAreaMap`. Requires function calling. The platform pauses the turn until Map Architect returns.
-   - **Text command:** Narrator Configuration → Components (when Persistent Maps is on) or Settings → Persistent Maps → Map Architect → **Text command**. The narrator may narrate the crossing, then emits a `[CREATE_AREA_MAP]...[/CREATE_AREA_MAP]` block (site, entrance, kind, scale, threat, detailed private `prompt`, separate `brief_description`, optional settlement-only include array) and stops. The prompt guides generation but is not stored as the gateway description. Scale is size; threat (`NONE` / `LOW` / `MODERATE` / `HIGH` / `DEADLY`) is site danger, never party level.
-2. A dedicated **Map Architect** agent (own connection, model, lookback — default 12 recent chat messages, and per-pass output budget) builds a complete version-3 JSON map in two atomic stages. The first request outputs only areas, fixed geometry, knowledge, and reciprocal connections; it contains no asset contract. After that topology validates and locks, a separate customizable content-placement request returns only the asset array against those exact area IDs. Nothing is stored until the merged map validates. Map Architect, Map Updater, and Map Evolution output budgets default to 25,000 tokens and remain configurable. Map Architect and Map Evolution stream their replies — there is no Multihog idle timeout — so a long OpenRouter / nano-gpt job is not dropped after ~60s of silence while the model is still writing.
+1. After a normal turn, the **Map Agent** checks the recent narration, location footer and existing map context. It selects no action, updates an existing map, populates a settlement building or creates a map for a qualifying dungeon, interior or settlement. An unmapped qualifying parent settlement can be mapped when the party enters a minor location within it. The narrator describes the scene naturally and does not need to call a map tool.
+2. For a new map, the agent gathers the context needed to generate the site through the server-owned `CreateAreaMap` tool. Creation is limited to one map per turn. Map generation validates the layout and assets before saving. Map Agent connections and prompts can be configured under Multihog Settings → Persistent Maps.
 3. A validator checks site/entrance identity, kind, scale, stable IDs, asset references, reciprocal passages, and that every room or district is reachable from the entrance. Invalid output gets up to two correction passes and is never partially saved.
 4. On success, JSON is stored in the **root Location** lorebook entry as a hidden `[MAP]` block. The narrator only receives compact private prose, not the raw JSON.
 
@@ -709,7 +731,7 @@ The Visuals/Map tab does **not** require Real-Time Visualization or location sce
 
 ### Map Architect settings
 
-Settings → **Persistent Maps** (left rail, just below Lorebook Agent): three connections (Map Architect, Map Updater, and Map Evolution), then nested drawers for **Map Architect** (opener: tool call vs text command, story lookback, output budget, architect prompt), **Map Updater** (run every N messages, occupancy prompt), and **Map Evolution** (the **Map Evolution Sandbox** button at the top, last/next in-world schedule with Override and Reset Timeline, 8-hour default interval for other maps and 1-hour for the current map, optional per-map hours on the site list, story lookback of recent chat supplied to every due map (default 20 user turns; 0 skips; the prompt applies only facts relevant to each site), maps-per-tick scope, checklist, and evolution prompt). The displayed schedule summarizes the per-site Last Evolved clocks using each map's own interval; every actual request uses the selected map's own clock to compute elapsed time and combines it with that map's retained Evolution trajectory and open causal threads (killed-by, occupations, and other attributed events). **Reset Timeline** clears those per-site Last Evolved clocks but deliberately keeps the retained Evolution history/backlog and threads. The **Map Evolution Sandbox** is the balancing tool: advance or set `[TIME]`, spawn or kill entities with cause and actor, evolve one map, simulate N ticks without playing through the campaign, or undo/redo the last Evolution or Simulate pass (restores the map, `[TIME]`, Last Evolved, and Evolution memory, then optionally runs that same pass again). The Lorebook Agent panel has a collapsible **Map Evolution** drawer beside **World Progression** with its ON/OFF badge, the **Map Evolution Sandbox** button at the top, Last evolved / Next evolution readout, other-maps and current-map intervals, automatic scope for scheduled passes (current map, N maps, every due map, or selected maps), randomization/count controls where applicable, **Evolve Now**, and **Reset Timeline**. Its **Evolve Now** runs the current mapped site immediately; the map inspector's Run Now remains scoped to only the site being viewed, while the automatic scope governs scheduled passes. World Progression has a matching agent-panel drawer with its interval, locations-per-report control, and **Fire Now** action. Connection profile, model, and preset are under **Connections & Models**, with shortcuts on the Persistent Maps tab. The full map-authoring spec is **not** stuffed into every GM prompt — only the short `CreateAreaMap` or `[CREATE_AREA_MAP]` opener contract is. The header play button (**Run Research Now**) still expands into **Lorebook Agent**, **Map Updater**, or **Map Evolution** for broader manual passes.
+Settings → **Persistent Maps** (left rail, just below Lorebook Agent): three connections (Map Architect, Map Updater, and Map Evolution), then nested drawers for **Map Architect** (story lookback, output budget and architect prompt), **Map Updater** (run every N messages, occupancy prompt), and **Map Evolution** (the **Map Evolution Sandbox** button at the top, last/next in-world schedule with Override and Reset Timeline, 8-hour default interval for other maps and 1-hour for the current map, optional per-map hours on the site list, story lookback of recent chat supplied to every due map (default 20 user turns; 0 skips; the prompt applies only facts relevant to each site), maps-per-tick scope, checklist, and evolution prompt). The displayed schedule summarizes the per-site Last Evolved clocks using each map's own interval; every actual request uses the selected map's own clock to compute elapsed time and combines it with that map's retained Evolution trajectory and open causal threads (killed-by, occupations, and other attributed events). **Reset Timeline** clears those per-site Last Evolved clocks but deliberately keeps the retained Evolution history/backlog and threads. The **Map Evolution Sandbox** is the balancing tool: advance or set `[TIME]`, spawn or kill entities with cause and actor, evolve one map, simulate N ticks without playing through the campaign, or undo/redo the last Evolution or Simulate pass (restores the map, `[TIME]`, Last Evolved, and Evolution memory, then optionally runs that same pass again). The Lorebook Agent panel has a collapsible **Map Evolution** drawer beside **World Progression** with its ON/OFF badge, the **Map Evolution Sandbox** button at the top, Last evolved / Next evolution readout, other-maps and current-map intervals, automatic scope for scheduled passes (current map, N maps, every due map, or selected maps), randomization/count controls where applicable, **Evolve Now**, and **Reset Timeline**. Its **Evolve Now** runs the current mapped site immediately; the map inspector's Run Now remains scoped to only the site being viewed, while the automatic scope governs scheduled passes. World Progression has a matching agent-panel drawer with its interval, locations-per-report control, and **Fire Now** action. Connection profile, model, and preset are under **Connections & Models**, with shortcuts on the Persistent Maps tab. The full map-authoring specification is supplied to the Map Agent. The narrator receives read-only map context. The header play button (**Run Research Now**) still expands into **Lorebook Agent**, **Map Updater**, or **Map Evolution** for broader manual passes.
 
 ---
 
@@ -825,7 +847,7 @@ Configurable narrator-side behaviors include:
 - **Narrative Pacing** modes: Normal (no length instructions), Shorter Outputs (modest length), High-Agency, and Downtime
 - **Benched Party** handling (ties into WP eligibility)
 - **Relationship Tracking** sections in the GM prompt
-- **Persistent Maps**: hidden maps for dungeons (room-scale) and towns/cities (district-scale); `CreateAreaMap` or the text-command opener
+- **Persistent Maps**: hidden maps for dungeons and significant interiors (room-scale) and towns/cities (district-scale), created by the post-turn Map Agent
 - **CYOA** choice presentation
 - End-of-output footer reminders so the GM closes turns in the format the State Tracker expects
 
@@ -867,8 +889,8 @@ The framework’s backbone is still **time + memo + optional lore/world layers**
 | Wrong campaign data or setup in a new chat | Check that Chat-Linked Mode and **Lock Control Room & Modules to each chat** are enabled. GLOBAL items intentionally share activation; CHAT-BOUND items restore that chat's saved setup. Lock-off mode is a temporary carry-over bypass. |
 | Tracker formatting broken after paste | Use the State Tracker 💬 Direct Prompt: “Reformat this sheet to stock module layout.” |
 | Modules disappear / drift on a local or small tracker model | Enable **Full Review Mode** (State Tracker & Modules, below Enable State Tracker). Delta-only updates are hard for weaker models; Full Review dumps every enabled module each pass. Also raise response length. |
-| Visuals/Map tab missing | Location images **or** being inside a mapped site should show it — Real-Time Visualization is not required. Confirm **Persistent Maps** is on under Components, function calling **or** the text-command opener is set if you still need a first map, and the footer location is a whole mapped segment (not a nearby mention). |
-| CreateAreaMap never fires / no map is stored | Tool opener: function calling must be enabled and the narrator must call `CreateAreaMap` once before entry. Text opener: Settings → Map Architect → **Text command**; the narrator must emit `[CREATE_AREA_MAP]...[/CREATE_AREA_MAP]` and stop. Map Architect failures are real errors and must not be retried in the same turn. |
+| Visuals/Map tab missing | Location images **or** being inside a mapped site should show it — Real-Time Visualization is not required. Confirm **Persistent Maps** is on under Components and the footer location identifies the site (not a nearby mention). |
+| No map is stored | Confirm Persistent Maps is enabled and the location is a qualifying site. Check the post-turn Map Agent connection and its logs for generation or validation errors. The narrator does not need to call CreateAreaMap. |
 
 ---
 
