@@ -118,7 +118,7 @@ Infer entrance, kind, scale, threat, prompt, and brief_description from USER BRI
 
 KIND
 - SETTLEMENT = the city/town/village as a whole, district-scale. Never an alley, house, shop, rooftop, or street as the site.
-- DUNGEON = a high-risk interior: dungeon, ruin, lair, or trapped complex. Wilderness, roads, and countryside are not mapped.
+- DUNGEON = a coherent exploration site indoors or outdoors. In a hostile forest or contested pass, use local terrain features as rooms. Connect them with plausible routes where cover, detection, hazards and bypasses matter. Preserve established landmarks and outcomes. Keep the scale local so entire exploration sites never collapse into single travel nodes.
 - INTERIOR = a significant lower-risk multi-room site such as a palace, headquarters, monastery, safehouse, or recurring base.
 
 SCALE is size, not danger: SMALL, MEDIUM, or LARGE.

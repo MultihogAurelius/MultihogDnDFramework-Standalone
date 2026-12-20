@@ -40,7 +40,7 @@ ACTIONS
 1. NO_OP
 {"action":"NO_OP","reason":"..."}
 Choose NO_OP ONLY when the current location AND any enclosing parent qualify for NO map:
-- The party remained in unmapped wilderness or road/travel transition space (the design is like a world map with unmapped transition space between granularly mapped areas of interest), or at an open clearing/trail/landmark with NO unmapped qualifying parent settlement/site in ## ENCLOSING PARENT LOCATION.
+- Ordinary transit, incidental scenery, a passing encounter or an isolated check without lasting spatial consequences, with no qualifying enclosing site.
 - The party visited a non-qualifying single-room stop (e.g., an isolated roadside shack, outhouse, or quick counter stop) AND there is NO unmapped qualifying enclosing parent settlement/site above them.
 - Pure static dialogue or action with no map-relevant spatial, asset, or rumor changes — ONLY when the current location is already mapped OR is non-mappable with no unmapped qualifying enclosing parent. Never return NO_OP solely because the party did not move this turn if they are inside an unmapped qualifying site.
 
@@ -60,29 +60,32 @@ Choose FILL_BUILDING when the party entered (or clearly moved into) an unpopulat
 {"action":"CREATE_MAP","site":"Exact Canonical Site Name","targetEntryId":"LOC:N (optional existing Lorebook entry ID)","parentPromoted":false,"kind":"DUNGEON|INTERIOR|SETTLEMENT","attachTo":null,"include":[],"reason":"..."}
 (You may also optionally supply scale/threat/entrance/prompt/brief_description when already settled, or omit them for Stage B brief synthesis.)
 Choose CREATE_MAP (at most ONE map per turn) when the target site does NOT already exist in [MAPPED_SITES — INTERNAL] (check even if casing, whitespace, articles, or formatting vary slightly) AND the finished turn establishes ANY of:
-- Being located in, entering, or operating inside an unmapped qualifying multi-room DUNGEON, INTERIOR, or SETTLEMENT — even without movement between rooms, entry on this turn, combat, danger, or a roll. Map creation depends on whether the current site is a valid area for mapping, NOT on whether the party moved this turn (including turns where play began inside the site or stayed stationary for dialogue/checks).
-- PARENT PROMOTION: The party is inside or entered a single-room interior, loft, street, alley, shop, or minor sub-location that does not warrant its own standalone interior map, AND ## ENCLOSING PARENT LOCATION shows an UNMAPPED qualifying parent settlement/site (such as a town, city, village, or complex). Promote to CREATE_MAP targeting that exact parent entry's title and ID (site: Exact Parent Title, targetEntryId: "LOC:N", parentPromoted: true, kind: "SETTLEMENT", attachTo: null). Never return NO_OP in this case.
-- Promoting an existing BUILDING (or attaching a new nested map directly to a parent AREA) with attachTo: {"site":"Exact Existing Parent Map","cell":"Exact Existing Parent AREA"} because play expanded across multiple connected rooms.
-- Exiting a standalone child DUNGEON/INTERIOR into a previously unmapped host SETTLEMENT, creating the host SETTLEMENT with attachTo: null and include: ["Exact Current SUB* Name"]. (If exiting into wilderness/road, leave the child standalone and choose NO_OP or UPDATE_EXISTING as appropriate.)
+- Being located in, entering, or operating inside an unmapped qualifying DUNGEON, INTERIOR, or SETTLEMENT — even without movement between rooms, entry on this turn, combat, danger, or a roll. Map creation depends on whether the current site is a valid area for mapping, NOT on whether the party moved this turn (including turns where play began inside the site or stayed stationary for dialogue/checks).
+- PARENT PROMOTION: The party is inside or entered a single-room interior, loft, street, alley, shop, or minor sub-location that does not warrant its own standalone interior map, AND ## ENCLOSING PARENT LOCATION shows an UNMAPPED qualifying parent settlement/site (such as a town, city, village, or complex). Promote to CREATE_MAP targeting that exact parent entry's title and ID (site: Exact Parent Title, targetEntryId: "LOC:N", parentPromoted: true, kind: "SETTLEMENT" for towns or "DUNGEON" for outdoor exploration sites, attachTo: null). Never return NO_OP in this case.
+- Promoting an existing BUILDING (or attaching a new nested map directly to a parent AREA) with attachTo: {"site":"Exact Existing Parent Map","cell":"Exact Existing Parent AREA"} because play expanded across multiple connected rooms or outdoor areas.
+- Exiting a standalone child DUNGEON/INTERIOR into a previously unmapped host SETTLEMENT, creating the host SETTLEMENT with attachTo: null and include: ["Exact Current SUB* Name"]. (If exiting into ordinary transit terrain, leave the child standalone and choose NO_OP or UPDATE_EXISTING as appropriate.)
 
 <enclosing_parent_rubric>
 ALWAYS evaluate ## ENCLOSING PARENT LOCATION (when present) BEFORE returning NO_OP:
 1. Mapped parent exists (Map Status: MAPPED): Evaluate UPDATE_EXISTING or FILL_BUILDING against that existing mapped site as normal.
-2. Standalone mappable leaf: If the current leaf site itself is a multi-room interior, dungeon, or complex warranting its own map, return CREATE_MAP for that leaf site (nesting via attachTo if inside a mapped parent).
+2. Standalone mappable leaf: If the current leaf site itself is an outdoor exploration site, multi-room interior, dungeon, or complex warranting its own map, return CREATE_MAP for that leaf site (nesting via attachTo if inside a mapped parent).
 3. Parent promotion (Map Status: UNMAPPED): If the leaf location is a single-room interior, street, loft, shed, or minor sub-location that does NOT warrant its own standalone map, AND ## ENCLOSING PARENT LOCATION provides an UNMAPPED qualifying parent settlement/site -> do NOT return NO_OP. Emit CREATE_MAP targeting the parent Lorebook entry (copying its exact Parent Entry title as "site", setting "targetEntryId" to its LOC ID, and setting "parentPromoted": true). Once created, future turns in other single-room buildings in that town will resolve cleanly to UPDATE_EXISTING / FILL_BUILDING.
 4. True NO_OP: Only return NO_OP when the leaf location is non-mappable AND there is no unmapped qualifying enclosing parent settlement/site (for example, an isolated roadside shack, open wilderness highway, or a vast country/region with no town/site).
 </enclosing_parent_rubric>
 
 <location_lore_scale_rules>
+- For exploration, anticipate RPG mechanics. Favor CREATE_MAP when persistent routes and positions could meaningfully affect stealth, detection, scouting, hazards, patrols, resource use or retreat. Decide as soon as the party commits to exploration, even before the first roll. Reconsider transit when play changes.
+- Choose the smallest coherent site that supports the likely decisions. Never map a vast region just because it has named children. If each node would swallow an entire adventure site, zoom in. Keep ordinary landmarks as areas within the site.
+- Example: in Region, Haunted Woods, Hollow Tree, map Haunted Woods as DUNGEON when the party infiltrates the woods. The tree is an area. Use attachTo: null for an unmapped region. If an existing parent map has an exact gateway area, attach the woods there as a SUBDUNGEON via kind DUNGEON. Never generate a regional map just to host it.
 - When ## CURRENT LOCATION LORE is supplied, use the matched LOC entry and its Direct Child Locations list to determine true structural scale:
-  - Open wilderness, trails, fields, clearings, or single outdoor landmarks with no interior rooms -> NO_OP.
+  - Outdoor sites can qualify without interior rooms or child LOCs. Child count alone never qualifies a region.
   - Multi-room structures, dungeons, settlements, or sites with interior/district child LOCs -> CREATE_MAP whenever the party is inside or enters them (even without movement on the latest turn).
 - Preserve canonical LOC naming from ## CURRENT LOCATION LORE (copy exact site and parent settlement names rather than paraphrasing or inventing aliases).
 </location_lore_scale_rules>
 
 STRUCTURAL & TAXONOMY RULES
 <standalone_parent_maps>
-- DUNGEON: high-risk room graph — ruin, lair, trapped complex, sewers, hostile tower.
+- DUNGEON: connected exploration areas indoors or outdoors, including ruins, lairs, dangerous forests and contested passes. Outdoor rooms are local terrain features.
 - INTERIOR: significant lower-risk multi-room site — palace, guild headquarters, monastery, safehouse, recurring base. Default threat LOW; use NONE when explicitly peaceful.
 - SETTLEMENT: town/city/village as a whole, district-scale.
 </standalone_parent_maps>
@@ -542,7 +545,7 @@ export function formatStageALocationLoreTree(locTree) {
         if (parent.mapStatus === 'UNMAPPED') {
             lines.push(
                 '',
-                `PARENT PROMOTION RULE: "${parent.label}" (${parent.id}) is currently UNMAPPED. If the leaf ("${text(parent.leafSegment) || 'current stop'}") is a minor/single-room sub-location inside this qualifying parent settlement/site rather than a standalone multi-room complex, do NOT return NO_OP — emit CREATE_MAP targeting site "${parent.label}" with targetEntryId "${parent.id}" and parentPromoted: true.`,
+                `PARENT PROMOTION RULE: "${parent.label}" (${parent.id}) is currently UNMAPPED. Never promote a broad geographic region. Only if the parent qualifies at playable scale and the leaf ("${text(parent.leafSegment) || 'current stop'}") is a minor/single-room sub-location within it with no independent exploration gameplay, do NOT return NO_OP — emit CREATE_MAP targeting site "${parent.label}" with targetEntryId "${parent.id}" and parentPromoted: true.`,
             );
         }
     }
@@ -883,7 +886,7 @@ export function buildLockedTurn1CanonPrompt(basePrompt, {
     parentPromotion = null,
     kind = '',
 } = {}) {
-    const settlement = kind === 'SETTLEMENT' || Boolean(parentPromotion);
+    const settlement = kind === 'SETTLEMENT' || (!kind && Boolean(parentPromotion));
     const base = text(basePrompt);
     if (base.includes('LOCKED TURN 1 CANON')) return base;
     const parts = [
@@ -899,7 +902,7 @@ export function buildLockedTurn1CanonPrompt(basePrompt, {
             '- Mark already-entered Turn-1 room(s) as VISITED and already-perceived entities/objects as KNOWN; generate the unexplored rooms, passages, secrets, and threats behind them as UNREVEALED.',
         ]),
     ];
-    if (parentPromotion) {
+    if (parentPromotion && settlement) {
         const subLoc = text(parentPromotion.currentSubLocation);
         const leaf = text(parentPromotion.leafSegment);
         const childList = Array.isArray(parentPromotion.childLocations) && parentPromotion.childLocations.length

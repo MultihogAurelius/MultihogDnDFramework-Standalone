@@ -81,7 +81,7 @@ ${story || '(No additional recent context.)'}
 ${references || 'USER-SELECTED REFERENCE CONTEXT\n(none selected)'}
 
 Infer entrance, kind, scale, threat, a complete private generation prompt, a brief description, and optional extra keywords as the GM would before calling CreateAreaMap.
-SETTLEMENT = the city/town/village as a whole. DUNGEON = a high-risk room graph. INTERIOR = a significant lower-risk multi-room site such as a palace, headquarters, monastery, safehouse, or recurring base.
+SETTLEMENT = the city/town/village as a whole. DUNGEON = a connected exploration site indoors or outdoors. Choose a playable site within a region, with natural landmarks as outdoor rooms. INTERIOR = a significant lower-risk multi-room site such as a palace, headquarters, monastery, safehouse, or recurring base.
 ${intent.kind ? `The requested kind is locked: ${intent.kind}.` : ''}
 Do not include the site name in keywords. Output only the JSON object.`;
     try {
@@ -168,7 +168,7 @@ export async function synthesizePostTurnCreateBrief({
         `NARRATOR: ${briefText(turnInfo?.narratorMessage) || '(none)'}`,
         ...(parentPromotion ? [
             '',
-            'PARENT-PROMOTED SETTLEMENT SEEDING',
+            `PARENT-PROMOTED ${lockedKind} SEEDING`,
             `Promoted Parent Entry: ${briefText(parentPromotion.label)} (${briefText(parentPromotion.entryId)})`,
             `Known Child Locations: ${Array.isArray(parentPromotion.childLocations) && parentPromotion.childLocations.length ? parentPromotion.childLocations.join(', ') : '(none)'}`,
             `Party Current Sub-Location: ${briefText(parentPromotion.currentSubLocation) || briefText(parentPromotion.leafSegment) || '(at parent level)'}`,
@@ -181,7 +181,7 @@ export async function synthesizePostTurnCreateBrief({
         '',
         lockedKind === 'SETTLEMENT'
             ? 'Use the current district or street as entrance. If the party is inside a building, use the name of its surrounding district alone. Preserve the exact building name and party position in the brief. Identify established districts and landmarks. Indoor people and objects remain scene context. Do not turn the building interior into a district.'
-            : 'Use the starting room as entrance. Preserve established rooms, exits, occupants, objects and the exact party position in their original locations.',
+            : 'Use the starting room or outdoor area as entrance. Preserve established rooms, exits, occupants, objects and the exact party position in their original locations.',
     ].join('\n');
 
     let raw = '';

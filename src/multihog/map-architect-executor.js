@@ -54,7 +54,7 @@ const CREATE_AREA_MAP_PARAMETERS = Object.freeze({
     properties: {
         site: { type: 'string', description: 'Name of the map being created. Reuse the exact established site name, even if already inside. Invent a name only for an unnamed site. On entry, copy this exact name into the footer. Never translate an already-mapped name.' },
         entrance: { type: 'string', description: 'Exact first area inside the new map: a gate, threshold, landing, door, square, or docks. Never translate it. Explicit offsite attachment leaves it UNREVEALED; active-location creation marks it VISITED.' },
-        kind: { type: 'string', enum: ['DUNGEON', 'SETTLEMENT', 'INTERIOR'], description: 'DUNGEON = high-risk room-scale site. INTERIOR = significant lower-risk multi-room site. SETTLEMENT = city/town/village district-scale graph.' },
+        kind: { type: 'string', enum: ['DUNGEON', 'SETTLEMENT', 'INTERIOR'], description: 'DUNGEON = indoor or outdoor exploration site. INTERIOR = significant lower-risk multi-room site. SETTLEMENT = city/town/village district-scale graph.' },
         scale: { type: 'string', enum: ['SMALL', 'MEDIUM', 'LARGE'], description: 'Geographic size, not danger. DUNGEON: SMALL 4-7 rooms, MEDIUM 7-12, LARGE 12-20. SETTLEMENT: SMALL 4-7 districts, MEDIUM 6-10, LARGE 8-14.' },
         threat: { type: 'string', enum: ['NONE', 'LOW', 'MODERATE', 'HIGH', 'DEADLY'], description: 'Site danger for occupancy and trap density. NONE forbids invented active danger. Independent of party level and scale.' },
         prompt: { type: 'string', description: 'Complete private map-generation guidance: purpose/history, topology, expected inhabitants or danger, tone, and anything that must not be contradicted. This can be detailed. Prompt facts do not by themselves grant player knowledge.' },
@@ -74,7 +74,7 @@ const CREATE_AREA_MAP_PARAMETERS = Object.freeze({
     required: ['site', 'entrance', 'kind', 'scale', 'threat', 'prompt', 'brief_description', 'attachTo', 'include'],
 });
 
-const CREATE_AREA_MAP_DESCRIPTION = 'Create and save one private objective map. LOC IDs alone never establish a map. Skip single-room stops. If play spans connected rooms of an unmapped site, call before narration even when already inside. Use INTERIOR for peaceful multi-room play. You are also a soft map editor: a map may be created and attached from anywhere, without moving the player and without first creating a BUILDING. For every SETTLEMENT or standalone map, set attachTo to null. For a nested map, set attachTo.site to the exact existing parent map and attachTo.cell to the exact parent AREA that receives the gateway. site names the new child map; attachTo.cell names where it belongs, so similar names such as Cellar Crypt and Cellar Crypt Dungeon remain different. Example: site="Cellar Crypt Dungeon", attachTo={site:"Malarkey Monument", cell:"Cellar Crypt"}. Request only DUNGEON, INTERIOR, or SETTLEMENT; runtime creates/promotes the appropriate SUB* gateway, canonical path, host metadata, and inactive-parent edit. Explicit attachTo never changes the Location footer or implies entry. Nesting is limited to three mapped levels. If attachTo is null while a mapped site is active, runtime may use the active cell as shorthand. Never create placeholder structures, move the party merely to authorize creation, map OBJECT props/wilderness/roads/districts, or call again after success. include[] remains creation-only for a new SETTLEMENT that absorbs exact standalone DUNGEON/INTERIOR peers.';
+const CREATE_AREA_MAP_DESCRIPTION = 'Create and save one private objective map. LOC IDs alone never establish a map. Skip single-room stops. Favor DUNGEON when persistent spatial choices could support RPG mechanics such as stealth, scouting, hazards or retreat. Map the smallest coherent site, such as a hostile forest within a region. Keep individual landmarks as areas. If play spans connected rooms of an unmapped site, call before narration even when already inside. Use INTERIOR for peaceful multi-room play. You are also a soft map editor: a map may be created and attached from anywhere, without moving the player and without first creating a BUILDING. For every SETTLEMENT or standalone map, set attachTo to null. For a nested map, set attachTo.site to the exact existing parent map and attachTo.cell to the exact parent AREA that receives the gateway. site names the new child map; attachTo.cell names where it belongs, so similar names such as Cellar Crypt and Cellar Crypt Dungeon remain different. Example: site="Cellar Crypt Dungeon", attachTo={site:"Malarkey Monument", cell:"Cellar Crypt"}. Request only DUNGEON, INTERIOR, or SETTLEMENT; runtime creates/promotes the appropriate SUB* gateway, canonical path, host metadata, and inactive-parent edit. Explicit attachTo never changes the Location footer or implies entry. Nesting is limited to three mapped levels. If attachTo is null while a mapped site is active, runtime may use the active cell as shorthand. Never create placeholder structures, move the party merely to authorize creation, map OBJECT props/vast regions/ordinary transit routes/districts, or call again after success. include[] remains creation-only for a new SETTLEMENT that absorbs exact standalone DUNGEON/INTERIOR peers.';
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -103,13 +103,13 @@ function wrapFailure(error) {
 function kindBrief(kind) {
     if (kind === 'SETTLEMENT') return 'SETTLEMENT = the city/town/village as a whole, district-scale; ordinary structures are BUILDING assets, while zero to two strongly justified future peer sites may organically be SUBDUNGEON/SUBINTERIOR assets.';
     if (kind === 'INTERIOR') return 'INTERIOR = a significant low-risk multi-room site with a stable room graph.';
-    return 'DUNGEON = a high-risk room-scale site; populate rooms fully.';
+    return 'DUNGEON = a local exploration site. Populate rooms or outdoor areas fully.';
 }
 
 function topologyKindBrief(kind) {
     if (kind === 'SETTLEMENT') return 'SETTLEMENT = the city, town, village, or camp as a district-scale graph.';
     if (kind === 'INTERIOR') return 'INTERIOR = a significant low-risk multi-room site with a stable room graph.';
-    return 'DUNGEON = a high-risk room-scale site with a complete hidden interior graph.';
+    return 'DUNGEON = a local exploration site with a complete hidden graph of rooms or outdoor terrain features.';
 }
 
 function threatBrief(threat, kind) {

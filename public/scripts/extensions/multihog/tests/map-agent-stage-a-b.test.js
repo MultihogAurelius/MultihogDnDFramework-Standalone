@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MULTIHOG_COMPONENTS } from '../../../multihog/schema-registry.js';
 import {
     MAP_AGENT_ACTIONS,
+    buildLockedTurn1CanonPrompt,
+    DEFAULT_MAP_AGENT_CLASSIFIER_SYSTEM_PROMPT,
     STAGE_A_MAX_CHILD_LOCS,
     compactLocationSnippet,
     findDirectChildLocations,
@@ -124,6 +126,19 @@ function makeDungeonTopology(site = 'Ashen Cistern', entrance = 'Gate Landing') 
 function blob(request) {
     return (request.messages || []).map(message => String(message.content || '')).join('\n');
 }
+
+it('keeps outdoor exploration at site scale when a landmark promotes its enclosing dungeon', () => {
+    expect(DEFAULT_MAP_AGENT_CLASSIFIER_SYSTEM_PROMPT).toContain('smallest coherent site');
+    expect(DEFAULT_MAP_AGENT_CLASSIFIER_SYSTEM_PROMPT).toContain('even before the first roll');
+    const prompt = buildLockedTurn1CanonPrompt('', {
+        site: 'Whispering Woods', kind: 'DUNGEON', entrance: 'Hollowed Trunk',
+        currentFooter: 'Ashenvale, Whispering Woods, Hollowed Trunk',
+        parentPromotion: { label: 'Whispering Woods', leafSegment: 'Hollowed Trunk' },
+    });
+    expect(prompt).toContain('LOCKED ROOM 1 CANON');
+    expect(prompt).not.toContain('SETTLEMENT SEEDING');
+    expect(prompt).not.toContain('district');
+});
 
 describe('Map Agent Stage A LOC tree and Stage B lazy context hydration', () => {
     let directories;
@@ -767,7 +782,7 @@ describe('Map Agent Stage A LOC tree and Stage B lazy context hydration', () => 
             // Multi-turn earlier history preserved!
             expect(text).toContain('Ask the dockhand about the Syndicate');
         }
-        expect(blob(briefReq)).toContain('Use the starting room as entrance');
+        expect(blob(briefReq)).toContain('Use the starting room or outdoor area as entrance');
         expect(blob(topoReq)).toContain('LOCKED ROOM 1 CANON');
         expect(blob(topoReq)).toContain('LOCKED TURN 1 CANON');
         expect(blob(placeReq)).toContain('LOCKED TURN 1 CANON');
