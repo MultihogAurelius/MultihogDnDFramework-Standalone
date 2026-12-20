@@ -169,8 +169,9 @@ export async function executeNarratorJob({
     if (!run.draftId) {
         throw new MultihogStateError('Narrator jobs require a durable stream draft.', 'DRAFT_NOT_FOUND', 404);
     }
-    resolveProviderEndpoint(run.profile);
-    const secrets = resolveGenerationSecrets(directories, run.profile?.secretRefs, { readSecret });
+    const narratorProfile = run.profile.combatNarrator ?? run.profile;
+    resolveProviderEndpoint(narratorProfile);
+    const secrets = resolveGenerationSecrets(directories, narratorProfile?.secretRefs, { readSecret });
     const invoke = (name) => testHooks[name]?.();
 
     let draft = currentDraft(chats, run);
@@ -178,8 +179,8 @@ export async function executeNarratorJob({
         if (isRunAborted()) return { status: 'aborted' };
         throw new MultihogStateError('Narrator jobs require a durable stream draft.', 'DRAFT_NOT_FOUND', 404);
     }
-    const api = String(run.profile?.provider || '');
-    const model = String(run.profile?.config?.model || '');
+    const api = String(narratorProfile?.provider || '');
+    const model = String(narratorProfile?.config?.model || '');
     const avatar = run.promptSnapshot.groupSpeaker?.avatar;
     const interruptMessages = Array.isArray(draft.payload?.interruptMessages)
         ? structuredClone(draft.payload.interruptMessages)
@@ -188,12 +189,15 @@ export async function executeNarratorJob({
         Array.isArray(msg?.extra?.tool_invocations) ? msg.extra.tool_invocations.map(item => item.id) : []));
     let dirtyInterrupts = false;
 
+    const liveTracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER).value;
     const composeOptions = {
+        userMessageId: run.userMessageId,
+        combatSchedule: isCombatMemoActive(liveTracker.currentMemo) ? liveTracker.combatSchedule : null,
         resolveMedia: references => resolvePromptMedia(directories.root, references),
         includeReasoningContinuity: true,
     };
     let messages = composeNarratorMessages(run.promptSnapshot, composeOptions);
-    const initialMessageCount = messages.length;
+    let initialMessageCount = messages.length;
     let batchStarted = false;
     // Replay any stored tool calls from a resumed run.
     const missingStoredInvocations = [];
@@ -410,7 +414,7 @@ export async function executeNarratorJob({
             purpose: 'narrator',
             runId: run.id,
             jobId: job.id,
-            profile: run.profile,
+            profile: narratorProfile,
             secrets,
             messages: batch ? [...messages, batch.instruction] : messages,
             tools: batch?.closing ? [] : buildRegisteredTools(),
@@ -582,6 +586,13 @@ export async function executeNarratorJob({
                     if (combatNowActive) {
                         delete activeTools[START_COMBAT_TOOL_NAME];
                         delete activeTools.long_rest;
+                        const schedule = repository.getComponent('campaign', run.chatId, 'tracker').value.combatSchedule;
+                        if (schedule?.summary) {
+                            composeOptions.combatSchedule = schedule;
+                            const base = composeNarratorMessages(run.promptSnapshot, composeOptions);
+                            messages = [...base, ...messages.slice(initialMessageCount)];
+                            initialMessageCount = base.length;
+                        }
                     } else toolError = true;
                 }
                 reportProgress(toolError ? 'tool-failed' : 'tool-finished');

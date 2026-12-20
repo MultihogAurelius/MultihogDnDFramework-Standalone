@@ -56,13 +56,20 @@ it('navigates to literal connection keys without selector interpolation or delay
     }
     vi.stubGlobal('HTMLElement', Element);
     const connections = new Element(''), creator = new Element('character_creation'), literal = new Element('x"] #unrelated');
-    const query = vi.fn(() => [literal]);
+    const combat = new Element('combat_initializer');
+    const profile = { focus: vi.fn(), scrollIntoView: vi.fn() };
+    const query = vi.fn(() => [literal, combat]);
     vi.stubGlobal('document', { getElementById: id => ({ rpg_connections_models_drawer: connections,
+        rpg_tracker_combat_profile_auto_switch: profile,
         rpg_character_creation_connection_drawer: creator })[id] || null, querySelectorAll: query });
     openConnectionsModelsSettings(literal.dataset.connectionKey);
     expect(query).toHaveBeenCalledWith('#rt-settings-overlay .rt-central-connection-drawer');
     expect(literal.classList.add).toHaveBeenCalledWith('open'); expect(literal.scrollIntoView).toHaveBeenCalledOnce();
     openConnectionsModelsSettings('character_creation'); expect(creator.scrollIntoView).toHaveBeenCalledOnce();
+    openConnectionsModelsSettings('combat_narrator');
+    expect(combat.classList.add).toHaveBeenCalledWith('open');
+    expect(profile.focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(profile.scrollIntoView).toHaveBeenCalledOnce();
     openConnectionsModelsSettings('unknown'); expect(connections.scrollIntoView).toHaveBeenCalledOnce();
     expect(store.commit).not.toHaveBeenCalled();
 });

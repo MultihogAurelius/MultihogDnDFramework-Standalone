@@ -22,22 +22,22 @@ function syncControls(doc, banner, run, job, waiting, control) {
         group.className = 'rt-batch-controls';
         const label = doc.createElement('label');
         label.className = 'rt-batch-size-label';
-        label.textContent = 'Next turn';
+        label.textContent = 'Actors per output/turn';
         const input = doc.createElement('input');
         input.className = 'text_pole rt-batch-size';
         input.type = 'number';
         input.min = '1';
         input.max = String(MAX_COMBAT_BATCH_SIZE);
         input.step = '1';
-        input.title = 'NPCs per batch for future turns. Shared with Game Systems.';
-        input.setAttribute('aria-label', 'Combat batch size for future turns');
+        input.title = '1 = Turn by turn. Higher values set NPCs per batch for future turns. Shared with Game Settings.';
         label.appendChild(input);
         group.appendChild(label);
         for (const name of ['mode', 'next']) {
             const button = doc.createElement('button');
             button.type = 'button';
             button.className = 'menu_button rt-batch-' + name;
-            group.appendChild(button);
+            if (name === 'next' && run.draft.payload.combatProgress.batchSize === 1) banner.appendChild(button);
+            else group.appendChild(button);
         }
         banner.appendChild(group);
     }
@@ -62,13 +62,13 @@ function syncControls(doc, banner, run, job, waiting, control) {
             size.disabled = false;
         }
     };
-    const next = group.querySelector('.rt-batch-next');
+    const next = banner.querySelector('.rt-batch-next');
     const manual = Boolean(job.payload?.combatManual);
     mode.textContent = manual ? 'Manual' : 'Auto';
     mode.setAttribute('aria-label', 'Automatically continue combat batches');
     mode.setAttribute('aria-pressed', String(!manual));
     mode.title = (manual ? 'Resume automatic batches' : 'Pause after the current batch') + '. Saved for this chat.';
-    next.textContent = 'Next batch';
+    next.textContent = activeSize === 1 ? 'Next actor' : 'Next batch';
     next.hidden = !waiting;
     const submit = async action => {
         if (mode.disabled) return;
@@ -112,13 +112,17 @@ export function syncCombatInitBannerFromRun(run, root = globalThis.document, {
     const job = run.jobs?.find(item => item.kind === 'narrator');
     const progress = run.draft?.payload?.combatProgress;
     const waiting = progress && job?.status === 'awaiting_client_tool' && job.payload?.combatWaiting;
-    if (!waiting && (activity?.source !== 'combat-initializer' || activity.type !== 'progress')) {
+    const hasActivity = activity?.source === 'combat-initializer' && activity.type === 'progress';
+    let banner = root.querySelector?.(`#${BANNER_ID}`) || null;
+    // Resuming queues the narrator before the next actor's activity arrives.
+    const advancing = progress && !progress.done && ['queued', 'running', 'waiting_retry', 'awaiting_client_tool'].includes(job?.status)
+        && banner?.getAttribute('data-run-id') === run.id;
+    if (!waiting && !hasActivity && !advancing) {
         clearCombatInitBanner(root);
         return null;
     }
 
     const doc = root.ownerDocument || root;
-    let banner = root.querySelector?.(`#${BANNER_ID}`) || null;
     if (!banner) {
         banner = doc.createElement('div');
         banner.id = BANNER_ID;
@@ -145,16 +149,24 @@ export function syncCombatInitBannerFromRun(run, root = globalThis.document, {
         }
     }
 
+    banner.setAttribute('data-run-id', run.id);
     banner.setAttribute('aria-busy', String(!waiting));
     banner.querySelector('.rt-combat-init-spinner').hidden = Boolean(waiting);
     if (progress && !progress.done && job) syncControls(doc, banner, run, job, waiting, control);
-    else banner.querySelector('.rt-batch-controls')?.remove();
+    else {
+        banner.querySelector('.rt-batch-next')?.remove();
+        banner.querySelector('.rt-batch-controls')?.remove();
+    }
+    if (!waiting && !hasActivity) return banner;
     const textNode = banner.querySelector?.('.rt-combat-init-text');
     if (textNode) {
-        textNode.textContent = waiting ? `⚔ Batch ${progress.count} complete`
-            : run.activity?.at(-1)?.stage === 'combat-batch' ? `⚔ ${activity.content}` : `⚔ Combat Initializing — ${activity.content}`;
+        const latest = run.activity?.at(-1);
+        textNode.textContent = waiting && progress.batchSize === 1
+            ? '⚔ ' + (latest?.stage === 'combat-batch' && latest.detail || 'Action complete')
+            : waiting ? `⚔ Batch ${progress.count} complete`
+            : latest?.stage === 'combat-batch' ? `⚔ ${activity.content}` : `⚔ Combat Initializing — ${activity.content}`;
     }
 
-    if (textNode && progress?.batchSize) textNode.textContent += ` · ${progress.batchSize} NPCs max this turn`;
+    if (textNode && progress?.batchSize > 1) textNode.textContent += ` · ${progress.batchSize} NPCs max this turn`;
     return banner;
 }

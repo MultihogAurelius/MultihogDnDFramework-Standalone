@@ -14,13 +14,13 @@ describe('General & UI settings', () => {
         const primaryHeaders = [
             '<b>General &amp; UI</b>',
             '<b>Connections &amp; Models</b>',
-            '<b>Game Systems & Customization</b>',
+            '<b>Game Settings</b>',
+            '<b>Customization</b>',
             '<b>State Tracker & Modules</b>',
             '<b>Lorebook Agent</b>',
             '<b>Persistent Maps</b>',
             '<b>World Progression</b>',
             '<b>Adventure Companion</b>',
-            '<b>Multihog Help</b>',
         ];
         const expectedDepth = divDepthAt(primaryHeaders[0]);
 
@@ -35,6 +35,23 @@ describe('General & UI settings', () => {
         const portraits = '<div id="rpg_portrait_config_block" data-settings-tab="portraits"';
         expect(settingsMarkup).toContain(portraits);
         expect(divDepthAt(portraits)).toBe(divDepthAt('<div class="inline-drawer" id="rpg_connections_models_drawer">'));
+    });
+
+    it('groups gameplay drawers separately from customization tools', () => {
+        const start = settingsMarkup.indexOf('<b>Game Settings</b>');
+        const split = settingsMarkup.indexOf('<b>Customization</b>');
+        const end = settingsMarkup.indexOf('<b>State Tracker & Modules</b>');
+        const game = settingsMarkup.slice(start, split);
+        const tools = settingsMarkup.slice(split, end);
+        for (const name of ['Character Progression Settings', 'Combat Settings', 'Narrator Configuration']) {
+            const header = '<b>' + name + '</b>';
+            expect(game).toContain(header);
+            expect(divDepthAt(header)).toBe(divDepthAt('<b>Combat Settings</b>'));
+        }
+        for (const id of ['rpg_gs_wizard_connection_source', 'rpg_tracker_btn_game_system_wizard',
+            'rpg_tracker_btn_manage_game_systems', 'rpg_tracker_btn_control_room', 'rpg_tracker_btn_manage_cartridges']) {
+            expect(tools).toContain('id="' + id + '"');
+        }
     });
 
     it('keeps narrator creation available in Core & Branching', () => {
@@ -60,7 +77,7 @@ describe('General & UI settings', () => {
     it('places Connections & Models immediately after General & UI', () => {
         const general = settingsMarkup.indexOf('<b>General &amp; UI</b>');
         const connections = settingsMarkup.indexOf('<b>Connections &amp; Models</b>');
-        const gameSystems = settingsMarkup.indexOf('<b>Game Systems & Customization</b>');
+        const gameSystems = settingsMarkup.indexOf('<b>Game Settings</b>');
 
         expect(general).toBeGreaterThanOrEqual(0);
         expect(connections).toBeGreaterThan(general);
@@ -139,7 +156,7 @@ describe('General & UI settings', () => {
 
     it('keeps portrait-specific drawers and the emergency purge within the Portraits tab', () => {
         const portraitsStart = settingsMarkup.indexOf('data-settings-tab="portraits"');
-        const gameSystemsStart = settingsMarkup.indexOf('<b>Game Systems & Customization</b>');
+        const gameSystemsStart = settingsMarkup.indexOf('<b>Game Settings</b>');
         const portraitsMarkup = settingsMarkup.slice(portraitsStart, gameSystemsStart);
 
         expect(portraitsMarkup).toContain('<b>Portraits LLM Connection</b>');
@@ -178,12 +195,8 @@ describe('General & UI settings', () => {
         ].forEach((id) => expect(companionMarkup).toContain(`id="${id}"`));
     });
 
-    it('offers the Tutorial Mode shortcut at the top of Multihog Help', () => {
-        const helpMarkup = settingsMarkup.split('<b>Multihog Help</b>')[1];
-        const firstHelpSection = helpMarkup.split('</section>')[0];
-        expect(firstHelpSection).toContain('id="rt-help-open-companion"');
-        const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-        expect(indexSource).toMatch(/\$\('#rt-help-open-companion'\)\.on\('click', function \(\) \{\s*closeSettingsOverlay\(\);\s*void openAdventureCompanion\(\{ tutorialMode: true \}\);/);
+    it('omits the retired help drawer', () => {
+        expect(settingsMarkup).not.toContain('<b>Multihog Help</b>');
     });
 
     it('places Persistent Maps directly below Lorebook Agent', () => {

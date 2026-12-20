@@ -274,7 +274,11 @@ export async function executeStartCombatTool(rawArgs, context = {}) {
                 const nextMemo = reconciled.memo;
                 const next = {
                     ...prior,
-                    combatSchedule: createSchedule(initiative.entries, run.id, run.assistantMessageId),
+                    combatSchedule: {
+                        ...createSchedule(initiative.entries, run.id, run.assistantMessageId),
+                        ...(run.promptSnapshot?.components?.['global-config']?.value?.isolateCombatContext !== false
+                            ? { summary: parsedArgs.value.context } : {}),
+                    },
                     currentMemo: nextMemo,
                     lastDelta: computeDelta(priorMemo.trim(), nextMemo),
                     combatDefeatedUi: [],

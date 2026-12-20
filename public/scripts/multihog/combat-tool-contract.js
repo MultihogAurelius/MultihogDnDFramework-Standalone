@@ -53,6 +53,12 @@ export function buildStartCombatToolDefinition(settings = {}) {
     if (settings.enabled === false || settings.paused) return null;
     if (settings.modules?.combat === false) return null;
     if (isCombatMemoActive(settings.currentMemo)) return null;
+    if (settings.isolateCombatContext !== false) {
+        const tool = structuredClone(START_COMBAT_TOOL);
+        tool.function.description = 'Initialize combat with the rough enemy/ally cast and a self-contained summary of the pre-combat conversation in context.';
+        tool.function.parameters.properties.context.description = 'Summarize the lead-up in at most 2000 characters. This replaces earlier chat throughout combat. Include stakes, relationships, location, positioning, hazards, enemy tier, relevant prior events and unresolved player intent. Distinguish pending actions from completed ones.';
+        return tool;
+    }
     return START_COMBAT_TOOL;
 }
 

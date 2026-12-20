@@ -23,7 +23,7 @@ describe('portrait story lookback', () => {
     it('exposes portrait story lookback controls in the Portraits tab', () => {
         const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
         const portraitsStart = settingsMarkup.indexOf('data-settings-tab="portraits"');
-        const gameSystemsStart = settingsMarkup.indexOf('<b>Game Systems & Customization</b>');
+        const gameSystemsStart = settingsMarkup.indexOf('<b>Game Settings</b>');
         const portraitsMarkup = settingsMarkup.slice(portraitsStart, gameSystemsStart);
 
         expect(portraitsMarkup).toContain('id="rpg_tracker_portrait_use_story_lookback"');

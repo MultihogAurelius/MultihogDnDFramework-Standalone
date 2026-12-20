@@ -529,7 +529,22 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     if (system.length) messages.push({ role: 'system', content: joinContents(system) });
     appendLegacy('beforeHistory');
     const settings = mergeSnapshotSettings(snapshot);
-    const rawHistory = chatMessages(snapshot, options.resolveMedia, {
+    const schedule = Object.hasOwn(options, 'combatSchedule') ? options.combatSchedule : snapshot.components?.tracker?.value?.combatSchedule;
+    if (!schedule?.summary && snapshot.startCombatTool && settings.isolateCombatContext !== false) {
+        messages.push({ role: 'system', content: 'When calling start_combat, use its context field for a self-contained summary of the lead-up, including tactical setup and any pending player action. It will replace earlier chat during combat.' });
+    }
+    let historySource = snapshot;
+    if (schedule?.summary && schedule.startMessageId) {
+        const rows = snapshot.chat?.messages || [];
+        const start = rows.findIndex(row => row.id === schedule.startMessageId);
+        // The opening assistant message is still a draft. Its tool exchange is
+        // appended by the executor, and the summary carries the triggering intent.
+        const combatRows = start >= 0 ? rows.slice(start)
+            : schedule.encounterId === snapshot.runId ? [] : rows.filter(row => row.id === options.userMessageId);
+        historySource = { ...snapshot, chat: { ...snapshot.chat, messages: combatRows } };
+        messages.push({ role: 'system', content: 'Pre-combat summary (background only, current state takes precedence):\n' + schedule.summary });
+    }
+    const rawHistory = chatMessages(historySource, options.resolveMedia, {
         includeReasoningContinuity: Boolean(options.includeReasoningContinuity),
     });
     const history = userCore.some(item => item.kind === 'cyoa') && settings.cyoaConfig?.stripOldChoicesFromPrompt !== false

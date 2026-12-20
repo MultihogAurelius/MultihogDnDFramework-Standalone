@@ -132,7 +132,7 @@ export function createGenerationSession({
     view = {}, getIdentity = getChatIdentity, getViewSignal = getChatViewSignal,
     discover = getActiveServerGeneration, start = startServerGeneration, startTracker = startServerTrackerTask, follow = followGenerationEvents,
     startEvolution = startServerEvolutionTask, startLorebook = startServerLorebookTask, startUpdater = startServerUpdaterTask, startWorld = startServerWorldTask, startArchitect = startServerArchitectTask,
-    read = getServerGeneration, abort = abortServerGeneration, retry = retryServerGeneration,
+    read = getServerGeneration, abort = abortServerGeneration, retry = retryServerGeneration, resolveCombatProfile,
     waive = continueServerGenerationStale, adoptIdentity = applyRunSnapshotToChatIdentity,
     requestOptions = () => ({}), showReplySaved = () => false,
 } = {}) {
@@ -410,7 +410,13 @@ export function createGenerationSession({
                 const cancelPostTurn = run.mode !== 'manual' && run.mode !== 'rebuild' && isNarratorCommitted(run);
                 await abort(run.id, cancelPostTurn ? { ...options, cancelPostTurn: true } : options);
             }
-            else if (action === 'retry') await retry(run.id, options);
+            else if (action === 'retry') {
+                if (resolveCombatProfile && REQUIRED_FAILURES(run).some(job => ['COMBAT_LIMIT', 'COMBAT_PAUSED'].includes(job.error?.code))) {
+                    options.combatProfileId = await resolveCombatProfile();
+                    if (!owns(session)) return false;
+                }
+                await retry(run.id, options);
+            }
             else if (action === 'continue-stale') {
                 const jobIds = REQUIRED_FAILURES(run).map(job => job.id);
                 const inputRevisions = structuredClone(run.inputRevisions || {});

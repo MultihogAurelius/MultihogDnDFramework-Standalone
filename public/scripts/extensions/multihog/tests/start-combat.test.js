@@ -91,11 +91,11 @@ describe('start_combat contract and validation', () => {
 
     it('gates tool availability on enabled, paused, combat module, and combatActive state', () => {
         expect(buildStartCombatToolDefinition({ enabled: true, modules: { combat: true }, currentMemo: BASE_MEMO }))
-            .toBe(START_COMBAT_TOOL);
+            .toMatchObject({ function: { description: expect.stringContaining('self-contained summary') } });
         expect(buildStartCombatToolDefinition({
             enabled: true,
             modules: { combat: true },
-            currentMemo: `${BASE_MEMO}\n\n[COMBAT]\nEND_COMBAT\n[/COMBAT]`,
+            isolateCombatContext: false, currentMemo: `${BASE_MEMO}\n\n[COMBAT]\nEND_COMBAT\n[/COMBAT]`,
         })).toBe(START_COMBAT_TOOL);
         expect(buildStartCombatToolDefinition({
             enabled: true,
@@ -288,12 +288,53 @@ describe('start_combat end-to-end Narrator execution', () => {
             expectedRevision: 0,
             mutationId: 'narrator-profile',
         });
+        repository.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',
+            expectedRevision: 0, mutationId: 'auto', operations: [{ type: 'set', path: 'combatManual', value: false }] });
+        repository.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: 0, mutationId: 'batch', operations: [{ type: 'set', path: 'combatBatchSize', value: 4 }] });
         setTrackerMemo(BASE_MEMO);
     });
 
     afterEach(() => {
         close();
         fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    it('isolates the opening and resolves eight enemies individually without hitting the batch limit', async () => {
+        repository.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: repository.getComponent('global', 'current', 'global-config').revision, mutationId: crypto.randomUUID(),
+            operations: [{ type: 'set', path: 'combatBatchSize', value: 1 }, { type: 'set', path: 'isolateCombatContext', value: true }] });
+        const { job, queued } = queueTurn('Unique opening text');
+        const example = VALID_INIT_RESPONSE.split('ENEMIES:\n')[1].split('Goblin Raider Two:')[0];
+        const cards = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight']
+            .map(number => example.replace('Raider One', 'Raider ' + number)).join('');
+        const requests = [];
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'combat-initializer') {
+                    yield { type: 'delta', text: '[COMBAT]\nCOMBAT ROUND 1\nENEMIES:\n' + cards + '[/COMBAT]' };
+                } else if (request.purpose === 'state-tracker') {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                } else if (requests.push(request) === 1) {
+                    expect(JSON.stringify(request.messages)).toContain('Unique opening text');
+                    yield { type: 'tool_call', id: 'ambush', name: START_COMBAT_TOOL_NAME,
+                        arguments: JSON.stringify({ enemies: ['8 Goblin Raiders'], context: 'Bridge ambush.' }) };
+                } else yield { type: 'delta', text: 'An arrow flies.' };
+            },
+        };
+        const rolls = [5, 1, 19, 18, 17, 16, 15, 14, 13, 12];
+        await executeNarratorJob({ repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key',
+            testHooks: { rollInitiativeDie: () => rolls.shift() } });
+        expect(requests).toHaveLength(9);
+        const turns = repository.getGenerationRun(queued.runId).activity.filter(item => item.detail?.startsWith('Round '));
+        expect(turns.length).toBeGreaterThan(0);
+        for (const turn of turns) expect(turn.detail).toMatch(/^Round 1 — Goblin Raider [^/]+’s turn$/);
+        expect(JSON.stringify(requests[0].tools)).toContain('pre-combat conversation');
+        for (const request of requests.slice(1)) {
+            expect(JSON.stringify(request.messages)).not.toContain('Unique opening text');
+            expect(request.messages.some(row => row.content?.includes('Pre-combat summary'))).toBe(true);
+            expect(request.messages.at(-1).content).toContain('only the named combatant');
+        }
     });
 
     it.each([false, true])('batches an opening ambush and closes after an unexpected victory (%s)', async endsEarly => {
@@ -648,6 +689,37 @@ function createBannerDomHarness() {
 }
 
 describe('combat-init banner and generation-activity', () => {
+    it.each([1, 9])('updates the same banner across combat actions with batch size %i', async batchSize => {
+        const { doc } = createBannerDomHarness();
+        const progress = { count: 1, batchSize };
+        const job = { id: 'job', kind: 'narrator', attempts: 1, payload: { combatManual: true, combatWaiting: true } };
+        const render = (status, detail) => syncCombatInitBannerFromRun({
+            id: 'run', chatId: 'chat', jobs: [{ ...job, status }],
+            draft: { payload: { combatProgress: progress } },
+            activity: detail ? [{ jobId: job.id, attempt: 1, source: 'combat-initializer', stage: 'combat-batch', detail }] : [],
+        }, doc, { getActiveChatId: () => 'chat', control: () => {} });
+        const banner = render('awaiting_client_tool', 'First action');
+        const label = banner.querySelector('.rt-combat-init-text');
+        const previous = label.textContent;
+        const next = banner.querySelector('.rt-batch-next');
+        await next.onclick();
+        job.payload.combatWaiting = false;
+        for (const status of ['queued', 'running', 'awaiting_client_tool', 'waiting_retry']) {
+            expect(render(status)).toBe(banner);
+            expect(label.textContent).toBe(previous);
+            expect(next.hidden).toBe(true);
+        }
+        expect(render('running', 'Second action')).toBe(banner);
+        expect(label.textContent).toContain('Second action');
+        job.payload.combatManual = false;
+        expect(render('running')).toBe(banner);
+        expect(render('running', 'Third action')).toBe(banner);
+        expect(label.textContent).toContain('Third action');
+        progress.done = true;
+        expect(render('running')).toBeNull();
+        expect(doc.querySelector('#rt-combat-init-banner')).toBeNull();
+    });
+
     it('offers manual stepping only while a combat batch is waiting', async () => {
         const { doc } = createBannerDomHarness();
         const actions = [];

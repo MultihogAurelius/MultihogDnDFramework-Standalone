@@ -977,10 +977,6 @@ export const multihogReady = (async function init() {
             openAdventureCompanion();
         });
 
-        $('#rt-help-open-companion').on('click', function () {
-            closeSettingsOverlay();
-            void openAdventureCompanion({ tutorialMode: true });
-        });
 
         $('#rpg_tracker_create_game_master_card').on('click', async function () {
             const btn = /** @type {HTMLButtonElement} */ (this);

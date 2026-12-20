@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { completeCombatFooter } from '../../../multihog/prompt-snapshot.js';
+import { composeNarratorMessages, completeCombatFooter } from '../../../multihog/prompt-snapshot.js';
 import { planCombat, createSchedule, combatDirective } from '../../../multihog/combat-batches.js';
 
 const run = { id: 'turn', assistantMessageId: 'message' };
@@ -12,6 +12,28 @@ function fixture(size, opening = true) {
 }
 
 describe('combat scheduling', () => {
+    it('resolves the player alone before wrapping to the first enemy', () => {
+        const tracker = fixture(1, false);
+        const first = planCombat(tracker, run, { batchSize: 1 });
+        expect(first.slice).toMatchObject([{ role: 'player', round: 2 }]);
+        expect(combatDirective(first, 0)).toContain('No NPC turns');
+        const last = planCombat(tracker, run, { batchSize: 1, count: 1, cursor: first.slice[0].id, round: 2 });
+        expect(last.slice).toMatchObject([{ name: 'Raider 1', round: 3 }]);
+        expect(combatDirective(last, 1)).toContain('Return control in round 3');
+    });
+
+    it('retains encounter history and restores older chat without mutating it', () => {
+        const snapshot = { contributions: [{ kind: 'main', content: 'Rules' }], chat: { messages: [
+            { id: 'old', payload: { mes: 'Old story' } },
+            { id: 'start', payload: { mes: 'Fight begins' } },
+            { id: 'new', payload: { mes: 'I parry', is_user: true } },
+        ] } };
+        const isolated = JSON.stringify(composeNarratorMessages(snapshot, { combatSchedule: { startMessageId: 'start', summary: 'The ambush' } }));
+        expect(isolated).not.toContain('Old story');
+        for (const text of ['Fight begins', 'I parry', 'The ambush']) expect(isolated).toContain(text);
+        expect(JSON.stringify(composeNarratorMessages(snapshot))).toContain('Old story');
+    });
+
     it('skips dead enemies but schedules a dramatic boss death save', () => {
         const tracker = fixture(3);
         tracker.currentMemo = tracker.currentMemo.replaceAll('3/3 HP', '0/3 HP').replace('Raider 2: 0/3 HP', 'Raider 2: 0/3 HP\nBoss Death Saves: Yes');
@@ -45,8 +67,8 @@ describe('combat scheduling', () => {
     it.each([0, 1, 4, 5, 7, 12, 13, 18, 36, 37])('bounds %i actors', size => {
         const plan = planCombat(fixture(size), run);
         expect(plan.queue).toHaveLength(size);
-        expect(plan.slice).toHaveLength(Math.min(4, size));
-        expect(plan.final).toBe(size <= 4);
+        expect(plan.slice).toHaveLength(Math.min(1, size));
+        expect(plan.final).toBe(size <= 1);
     });
 
     it('wraps within a slice and preserves mandatory checks', () => {
@@ -54,13 +76,13 @@ describe('combat scheduling', () => {
         tracker.combatSchedule.actors.push({ id: 'party', role: 'party', name: 'Sera', total: 5 });
         tracker.currentMemo += '\n[PARTY]\nSera: 0/10 HP\n[/PARTY]';
         tracker.currentMemo = tracker.currentMemo.replace('Raider 1: 3/3 HP', 'Raider 1: ? HP');
-        const plan = planCombat(tracker, run);
+        const plan = planCombat(tracker, run, { batchSize: 4 });
         expect(plan.slice[0]).toMatchObject({ name: 'Sera', round: 2, type: 'death save only' });
         expect(plan.slice[1]).toMatchObject({ name: 'Raider 1', round: 3, type: 'act' });
         expect(combatDirective(plan, 0)).toContain('Do NOT');
         expect(combatDirective(plan, 0)).not.toContain('Raider 4');
         tracker.currentMemo = tracker.currentMemo.replace('Raider 6: 3/3 HP', 'Raider 6: 0/3 HP | Status: Dead');
-        const next = planCombat(tracker, run, { cursor: plan.slice.at(-1).id, round: 3 });
+        const next = planCombat(tracker, run, { batchSize: 4, cursor: plan.slice.at(-1).id, round: 3 });
         expect(next.queue.map(item => item.name)).toEqual(['Raider 4', 'Raider 5', 'Raider 7']);
         expect(combatDirective(next, 1)).toContain('updated CYOA');
     });
@@ -68,7 +90,10 @@ describe('combat scheduling', () => {
     it('recovers unambiguous groups and rejects missing player boundaries', () => {
         const tracker = fixture(7);
         delete tracker.combatSchedule;
-        expect(planCombat(tracker, run).queue).toHaveLength(7);
+        const plan = planCombat(tracker, run);
+        expect(plan.slice).toMatchObject([{ role: 'player' }]);
+        expect(plan.queue).toHaveLength(8);
+        expect(planCombat(tracker, run, { batchSize: 4 }).queue).toHaveLength(7);
         tracker.currentMemo = tracker.currentMemo.replace('Hero (12)', 'Missing (12)');
         expect(planCombat(tracker, run)).toBeNull();
     });

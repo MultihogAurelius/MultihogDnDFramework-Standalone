@@ -2,6 +2,7 @@ import { NARRATIVE_PACING_MODES } from './narrator-defaults.js';
 import { COMBAT_BATCH_SIZE, MAX_COMBAT_BATCH_SIZE } from './combat-settings.js';
 
 export const PANEL_CONFIGURATION_CONTROLS = Object.freeze([
+    ['rpg_isolate_combat_context', 'isolateCombatContext', 'checkbox'],
     ['rpg_combat_batch_size', 'combatBatchSize', 'number', 1, MAX_COMBAT_BATCH_SIZE, COMBAT_BATCH_SIZE],
     ['rt-cleanup-threshold-inp', 'routerCleanupTokenThreshold', 'number', 50, 5000, 300],
     ['rt-cleanup-every-inp', 'routerCleanupEvery', 'number', 0, 100, 0],

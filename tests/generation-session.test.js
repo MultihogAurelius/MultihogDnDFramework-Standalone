@@ -269,6 +269,17 @@ describe('foreground generation session', () => {
         expect(f.transport.abort).not.toHaveBeenCalled();
     });
 
+    test('Continue Combat resolves the current narrator when clicked', async () => {
+        let profile = 'original';
+        const paused = { ...running(), status: 'barrier_failed',
+            jobs: [{ kind: 'narrator', status: 'failed', required: true, error: { code: 'COMBAT_PAUSED' } }] };
+        const f = fixture({ discover: async () => paused, resolveCombatProfile: async () => profile });
+        await f.session.open();
+        profile = 'replacement';
+        await f.session.act('retry');
+        expect(f.transport.retry).toHaveBeenCalledWith('run-A', expect.objectContaining({ combatProfileId: profile }));
+    });
+
     test('failed jobs survive reload as actionable state, with no automatic retry or toast', async () => {
         const f = fixture({ discover: jest.fn(async () => blocked()) }); await f.session.open();
         expect(f.view.onStatus).toHaveBeenLastCalledWith(describeGenerationSession({ run: blocked() }), blocked());

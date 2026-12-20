@@ -40,15 +40,19 @@ export function prepareBatch(repository, run, job, draft, used) {
         repository.recordGenerationActivity({ job, source: 'combat-initializer', stage: 'batch-fallback', detail: 'Ambiguous initiative. Using normal resolution.' });
         return null;
     }
-    if (!progress && plan.final) return null;
+    if (!progress && plan.final && (plan.batchSize !== 1 || !plan.slice.length)) return null;
     if (active && !plan) paused('Invalid combat position.');
     const count = progress?.count || 0;
     const closing = !plan?.slice?.length;
-    if (!closing && Math.max(used, progress?.segment || 0) >= MAX_COMBAT_SLICES) paused('Combat paused at the batch limit.', 'COMBAT_LIMIT');
+    const limit = plan?.batchSize === 1 ? Math.max(MAX_COMBAT_SLICES, plan.schedule.actors.length) : MAX_COMBAT_SLICES;
+    if (!closing && Math.max(used, progress?.segment || 0) >= limit) paused('Combat paused at the batch limit.', 'COMBAT_LIMIT');
     const prefix = String(draft.payload.mes || '').slice(0, progress?.length || 0);
     const directive = combatDirective(plan, count);
     const rolls = closing ? '' : progress?.rolls ?? batchRolls(run.promptSnapshot, run.id + '-' + (count + 1), undefined, plan.slice.length);
-    const detail = closing ? 'Concluding combat…' : 'Round ' + plan.slice[0].round + ' — Resolving combat batch ' + (count + 1) + '/' + (count + plan.totalRemaining) + '…';
+    const actor = plan?.slice[0];
+    const detail = closing ? 'Concluding combat…'
+        : plan.batchSize === 1 ? 'Round ' + actor.round + ' — ' + actor.name + '’s turn'
+            : 'Round ' + actor.round + ' — Resolving combat batch ' + (count + 1) + '/' + (count + plan.totalRemaining) + '…';
     repository.recordGenerationActivity({ job, source: 'combat-initializer', stage: 'combat-batch', detail });
     return { plan, closing, prefix, count, revision: tracker.revision, progress, rolls, instruction: {
         role: 'system', content: [directive, 'Latest authoritative state:', tracker.value.currentMemo,

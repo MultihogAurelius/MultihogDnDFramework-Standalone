@@ -1208,8 +1208,9 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
         categoryRenderOptions: {},
 
         combatProfileAutoSwitch: false,
+        isolateCombatContext: true,
         combatBatchSize: COMBAT_BATCH_SIZE,
-        combatManual: false,
+        combatManual: true,
 
         combatConnectionProfileId: "",
 

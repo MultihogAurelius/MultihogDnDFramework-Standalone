@@ -24,14 +24,14 @@ import {
 const TAB_DEFS = [
     { id: 'general', icon: 'fa-gears', label: 'General & UI', match: /General\s*&\s*UI/i },
     { id: 'connections', icon: 'fa-plug', label: 'Connections', match: /Connections/i },
+    { id: 'gamesystems', icon: 'fa-dice-d20', label: 'Game Settings', match: /Game Settings/i },
+    { id: 'customization', icon: 'fa-sliders', label: 'Customization', match: /Customization/i },
     { id: 'portraits', icon: 'fa-image', label: 'Portraits' },
-    { id: 'gamesystems', icon: 'fa-dice-d20', label: 'Game Systems', match: /Game Systems/i },
     { id: 'statetracker', icon: 'fa-brain', label: 'State Tracker', match: /State Tracker/i },
     { id: 'agent', icon: 'fa-route', label: 'Lorebook Agent', match: /Lorebook Agent/i },
     { id: 'maparchitect', icon: 'fa-map', label: 'Persistent Maps', match: /Persistent Maps/i },
     { id: 'worldprog', icon: 'fa-globe', label: 'World Progression', match: /World Progression/i },
     { id: 'companion', icon: 'fa-comments', label: 'Adventure Companion', match: /Adventure Companion/i },
-    { id: 'help', icon: 'fa-book-open', label: 'Multihog Help', match: /Multihog Help/i },
 ];
 
 let _lastTab = 'general';
@@ -419,12 +419,17 @@ export function openConnectionsModelsSettings(targetKey = '') {
     openSettingsOverlay('connections');
     const connectionsDrawer = document.getElementById('rpg_connections_models_drawer');
     setSettingsDrawerOpen(connectionsDrawer);
-    const targetDrawer = targetKey === 'character_creation'
+    const narratorProfile = targetKey === 'combat_narrator'
+        ? document.getElementById('rpg_tracker_combat_profile_auto_switch')
+        : null;
+    const drawerKey = targetKey === 'combat_narrator' ? 'combat_initializer' : targetKey;
+    const targetDrawer = drawerKey === 'character_creation'
         ? document.getElementById('rpg_character_creation_connection_drawer')
         : [...document.querySelectorAll('#rt-settings-overlay .rt-central-connection-drawer')]
-            .find(drawer => drawer.dataset.connectionKey === targetKey);
+            .find(drawer => drawer.dataset.connectionKey === drawerKey);
     setSettingsDrawerOpen(targetDrawer);
-    (targetDrawer || connectionsDrawer)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    narratorProfile?.focus({ preventScroll: true });
+    (narratorProfile || targetDrawer || connectionsDrawer)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
 }
 
 export function closeSettingsOverlay() {

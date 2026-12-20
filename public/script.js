@@ -1979,7 +1979,28 @@ function reportServerGenerationFailure(error) {
 
 const generationDraftDisplay = createGenerationDraftDisplay();
 let lastResponsesApiNoticeRunId;
+async function resolveTurnNarrator(multihogSettings) {
+    const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
+        .map(([name, index]) => [name, openai_settings?.[index]])
+        .filter(([, preset]) => preset && typeof preset === 'object'));
+    const profileId = await resolveNarratorGenerationProfile({
+        settings: multihogSettings,
+        headers: getRequestHeaders(),
+        connection: {
+            mainApi: main_api,
+            chatCompletionSettings: oai_settings,
+            model: main_api === 'openai' ? getChatCompletionModel() : '',
+            mediaCapabilities: getInlineMediaSupport(),
+        },
+        presetsByName,
+    });
+    if (!profileId) throw Object.assign(new Error('No server-owned generation profile is available for the active connection.'),
+        { code: 'NO_GENERATION_PROFILE' });
+    return { profileId, presetsByName };
+}
+
 const generationSession = createGenerationSession({
+    resolveCombatProfile: async () => (await resolveTurnNarrator(await readFirstPartyGenerationConfiguration())).profileId,
     requestOptions: () => ({ headers: getRequestHeaders() }),
     showReplySaved: () => appStateClient.startupReady
         && readStateComponent('global-config', { fields: ['showReplySavedBanner'] }).value.showReplySavedBanner === true,
@@ -2362,22 +2383,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         }
         const multihogSettings = await readFirstPartyGenerationConfiguration();
         if (signal.aborted) return { detached: true };
-        const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
-            .map(([name, index]) => [name, openai_settings?.[index]])
-            .filter(([, preset]) => preset && typeof preset === 'object'));
-        profileId = await resolveNarratorGenerationProfile({
-            settings: multihogSettings,
-            headers: getRequestHeaders(),
-            connection: {
-                mainApi: main_api,
-                chatCompletionSettings: oai_settings,
-                model: main_api === 'openai' ? getChatCompletionModel() : '',
-                mediaCapabilities: getInlineMediaSupport(),
-            },
-            presetsByName,
-        });
-        if (!profileId) throw Object.assign(new Error('No server-owned generation profile is available for the active connection.'),
-            { code: 'NO_GENERATION_PROFILE' });
+        const { profileId, presetsByName } = await resolveTurnNarrator(multihogSettings);
         if (signal.aborted) return { detached: true };
         agentProfileIds = await syncAgentGenerationProfiles({
             settings: multihogSettings,

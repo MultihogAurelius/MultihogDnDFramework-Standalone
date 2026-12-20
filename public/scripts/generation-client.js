@@ -974,8 +974,8 @@ export function abortServerGeneration(runId, { expectedRevision, mutationId = ge
     }, options);
 }
 
-export function retryServerGeneration(runId, { expectedRevision, mutationId = generateUuid(), ...options } = {}) {
-    return postJson(`/api/generation/${runId}/retry`, { expectedRevision, mutationId }, options);
+export function retryServerGeneration(runId, { combatProfileId, expectedRevision, mutationId = generateUuid(), ...options } = {}) {
+    return postJson(`/api/generation/${runId}/retry`, { expectedRevision, mutationId, combatProfileId }, options);
 }
 
 export function getServerGeneration(runId, options = {}) {

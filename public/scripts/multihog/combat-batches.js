@@ -80,6 +80,9 @@ export function planCombat(tracker, run, progress = {}) {
     let round = progress.round ?? (Number(extractCombatBlock(memo)?.match(/COMBAT ROUND\s+(\d+)/i)?.[1]) || 1);
     const queue = [];
     const stopped = action(live.get(player.id)) !== 'act' || !cards.some(card => card.role === 'enemies' && action(card));
+    if (batchSize === 1 && !opening && !progress.count && progress.cursor == null && !stopped) {
+        queue.push({ ...player, round, type: 'resolve the submitted player action once' });
+    }
     for (let i = start; i < start + actors.length; i++) {
         if (i === actors.length) round++;
         const actor = actors[i % actors.length];
@@ -98,7 +101,11 @@ export function combatDirective(plan, count) {
     if (!plan?.slice?.length) return 'Closing beat only. No actions, rolls, new mechanical changes or repeated events. Offer choices only if the player can act.';
     return [
         'COMBAT BATCH ' + (count + 1) + '/' + (count + plan.totalRemaining) + ' overrides normal combat instructions.',
-        count || plan.opening ? 'Do not replay the player action.' : 'Resolve the submitted player action once before these turns.',
+        plan.batchSize === 1
+            ? plan.slice[0].role === 'player'
+                ? 'Resolve ONLY the submitted player action and immediate consequences. No NPC turns. Do not invent further player decisions.'
+                : 'Resolve only the named combatant. Do not replay or invent a player action or take another combatant’s turn.'
+            : count || plan.opening ? 'Do not replay the player action.' : 'Resolve the submitted player action once before these turns.',
         'Enemies die immediately at 0 HP without death saves unless explicitly marked "Boss Death Saves: Yes".',
         'Before the first NPC and after each action, check whether combat is over. Honor an explicit exit from combat mode, successful escape, surrender, or no remaining active opposition. A failed escape alone does not end combat.',
         'If combat ends, immediately skip ALL remaining turns, even the entire list. Narrate the outcome, then put <end_combat/> on its own line and give normal noncombat choices and footer. This overrides all batch limits below. Never fill turns with standby actions or HP recaps.',

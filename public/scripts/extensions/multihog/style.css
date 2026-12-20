@@ -12763,6 +12763,11 @@ dialog.popup.rt-help-popup {
 .rt-combat-init-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin-bottom: 6px; border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.14); font-size: 0.85em; transition: border-color 150ms ease, background-color 150ms ease; }
 .rt-combat-init-spinner { flex: 0 0 auto; display: inline-flex; align-items: center; color: #f87171; }
 .rt-combat-init-text { flex: 1 1 220px; min-width: 0; font-weight: 600; }
+.rt-combat-init-banner:has(> .rt-batch-next) { justify-content: flex-start; }
+.rt-combat-init-banner:has(> .rt-batch-next) .rt-combat-init-text { flex: 0 1 auto; }
+.rt-combat-init-banner > .rt-batch-next { flex: none; width: max-content; white-space: nowrap; margin: 0; }
+.rt-combat-init-banner > .rt-batch-next[hidden] { display: none; }
+.rt-combat-init-banner > .rt-batch-next + .rt-batch-controls { margin-left: auto; }
 .rt-batch-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .rt-batch-size-label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .rt-batch-size-label .rt-batch-size { width: 4.5em; margin: 0; }

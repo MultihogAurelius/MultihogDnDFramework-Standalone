@@ -8,6 +8,7 @@ import { appendCompanionTranscript, assertNoCompanionRun, finishCompanionRun, sa
 import { releaseAbortedNarratorToolEffects } from './narrator-tool-store.js';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { createDatabaseBackup } from '../app-state/backup.js';
 
 import { MULTIHOG_COMPONENTS, stateAuthorityForKey } from '../../public/scripts/multihog/schema-registry.js';
 import { validEvolutionCurveballSettings } from '../../public/scripts/extensions/multihog/map-evolution-curveballs.js';
@@ -321,6 +322,40 @@ function applyOperations(current, operations) {
         throw new MultihogStateError(`Unsupported component operation: ${operation.type}`, 'INVALID_OPERATION', 400);
     }
     return value;
+}
+
+// Run before starting the generation coordinator. Missing fields inherit the new defaults.
+export async function migrateCombatDefaults(app) {
+    const marker = 'turn-by-turn-combat-v1';
+    if (app.getMetadata(marker)) return;
+    const db = app.database;
+    const candidates = db.prepare(`SELECT * FROM multihog_components WHERE
+        (component_name = 'global-config' AND (json_type(payload, '$.combatBatchSize') IS NOT NULL
+            OR json_type(payload, '$.isolateCombatContext') IS NOT NULL))
+        OR (component_name = 'campaign-config' AND json_type(payload, '$.combatManual') IS NOT NULL)`);
+    const changes = [];
+    for (const row of candidates.iterate()) {
+        const config = componentRow(row);
+        const defaults = config.scope === GLOBAL_SCOPE ? { combatBatchSize: 1, isolateCombatContext: true } : { combatManual: true };
+        if (Object.entries(defaults).some(([key, value]) => config.value[key] !== value)) {
+            changes.push({ ...config, payload: serialize({ ...config.value, ...defaults }) });
+        }
+    }
+    if (changes.length) await createDatabaseBackup(app);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+        const update = db.prepare(`UPDATE multihog_components SET payload = ?, checksum = ?, revision = revision + 1,
+            mutation_id = ?, updated_at = ? WHERE scope_type = ? AND scope_id = ? AND component_name = ? AND revision = ?`);
+        for (const { payload, scope, scopeId, component, revision } of changes) {
+            const result = update.run(payload, checksum(payload), crypto.randomUUID(), Date.now(), scope, scopeId, component, revision);
+            if (!result.changes) throw new Error('Combat preferences changed during migration.');
+        }
+        app.setMetadata(marker, '1');
+        db.exec('COMMIT');
+    } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+    }
 }
 
 export class MultihogRepository {
@@ -2988,7 +3023,7 @@ export class MultihogRepository {
                 snapshotDraft.accounting = measurePromptSnapshot(snapshotDraft);
                 const promptSnapshot = { ...snapshotDraft, checksum: checksum(snapshotDraft) };
                 // Inherit only the mode. Grants and waiting state belong to a single turn.
-                if (components[MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]?.value?.combatManual === true) {
+                if (components[MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]?.value?.combatManual !== false) {
                     this.database.prepare(`UPDATE multihog_generation_jobs SET
                         payload_json = json_set(payload_json, '$.combatManual', json('true'))
                         WHERE run_id = ? AND kind = 'narrator' AND status = 'queued'`).run(run.id);
@@ -3614,15 +3649,27 @@ export class MultihogRepository {
         }
     }
 
-    retryGeneration(runId, { expectedRevision, mutationId = `generation-retry:${crypto.randomUUID()}` } = {}) {
+    retryGeneration(runId, { combatProfileId, expectedRevision, mutationId = `generation-retry:${crypto.randomUUID()}` } = {}) {
         const now = Date.now();
         const result = commitGenerationMutation(this, {
             mutationId,
-            request: { action: 'generation.retry', runId, ...(expectedRevision === undefined ? {} : { expectedRevision }) }, apply: () => {
+            request: { action: 'generation.retry', runId, ...(combatProfileId === undefined ? {} : { combatProfileId }), ...(expectedRevision === undefined ? {} : { expectedRevision }) }, apply: () => {
                 const run = this.getGenerationRun(runId);
                 this.#assertGenerationActionRevision(run, expectedRevision);
                 if (run.status !== 'barrier_failed') {
                     throw new MultihogStateError('Only a failed turn barrier can be retried.', 'GENERATION_RETRY_NOT_FAILED', 409);
+                }
+                if (combatProfileId !== undefined) {
+                    if (!run.draft?.payload?.combatProgress || !run.jobs.some(job => job.kind === 'narrator'
+                        && job.status === 'failed' && ['COMBAT_PAUSED', 'COMBAT_LIMIT'].includes(job.error?.code))) {
+                        throw new MultihogStateError('Combat is not paused.', 'COMBAT_CONTROL_CONFLICT', 409);
+                    }
+                    const profile = typeof combatProfileId === 'string' && profileRow(this.database.prepare(
+                        'SELECT * FROM multihog_generation_profiles WHERE id = ?').get(combatProfileId));
+                    if (!profile) throw new MultihogStateError('Combat narrator profile not found.', 'GENERATION_PROFILE_NOT_FOUND', 404);
+                    // Keep the original fallback for the tracker and other jobs.
+                    this.database.prepare(`UPDATE multihog_generation_runs SET profile_snapshot_json =
+                        json_set(profile_snapshot_json, '$.combatNarrator', json(?)) WHERE id = ?`).run(JSON.stringify(profile), runId);
                 }
                 if (run.jobs.some(job => job.status === 'failed' && job.error?.code === 'TRACKER_STAT_DIFF_CONFLICT')) {
                     throw new MultihogStateError('The Tracker could not commit these slot changes. Review the memo and waive the failed job to continue.',

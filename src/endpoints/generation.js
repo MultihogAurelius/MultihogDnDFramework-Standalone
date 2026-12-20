@@ -229,7 +229,9 @@ router.post('/:runId/abort', (request, response) => {
 
 router.post('/:runId/retry', (request, response) => {
     try {
-        const result = multihog(request).retryGeneration(String(request.params.runId || ''), actionContract(request));
+        const result = multihog(request).retryGeneration(String(request.params.runId || ''), {
+            ...actionContract(request), combatProfileId: request.body?.combatProfileId,
+        });
         response.json(publicActionResult(request, result));
     }
     catch (error) { sendError(response, error); }

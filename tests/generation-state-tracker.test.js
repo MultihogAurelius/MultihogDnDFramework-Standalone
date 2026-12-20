@@ -15,7 +15,7 @@ import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js
 import { executeLorebookAgentJob } from '../src/multihog/lorebook-agent-executor.js';
 import { restContinuation } from '../public/scripts/multihog/spell-preparation.js';
 import { composeStateTrackerMessages, executeStateTrackerJob } from '../src/multihog/state-tracker-executor.js';
-import { MultihogRepository } from '../src/multihog/repository.js';
+import { migrateCombatDefaults, MultihogRepository } from '../src/multihog/repository.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
 import { composeNarratorMessages } from '../public/scripts/multihog/prompt-snapshot.js';
@@ -79,6 +79,29 @@ describe('server-owned State Tracker execution', () => {
         fs.rmSync(directories.root, { recursive: true, force: true });
     });
 
+    test('combat defaults migrate all chats once and preserve subsequent opt-outs', async () => {
+        const other = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Other', messages: [], mutationId: 'other' });
+        const ids = [chat.chatId, other.chatId];
+        const choose = revision => {
+            multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+                expectedRevision: revision, mutationId: randomUUID(), operations: [
+                    { type: 'set', path: 'combatBatchSize', value: 7 }, { type: 'set', path: 'isolateCombatContext', value: false },
+                ] });
+            for (const scopeId of ids) multihog.commitComponent({ scope: 'campaign', scopeId, component: 'campaign-config',
+                expectedRevision: revision, mutationId: randomUUID(), operations: [{ type: 'set', path: 'combatManual', value: false }] });
+        };
+        choose(0);
+        await migrateCombatDefaults(app);
+        expect(multihog.bootstrap().global.value).toMatchObject({ combatBatchSize: 1, isolateCombatContext: true });
+        for (const id of ids) expect(multihog.getComponent('campaign', id, 'campaign-config').value.combatManual).toBe(true);
+        choose(2);
+        close();
+        open();
+        await migrateCombatDefaults(app);
+        expect(multihog.bootstrap().global.value).toMatchObject({ combatBatchSize: 7, isolateCombatContext: false });
+        for (const id of ids) expect(multihog.getComponent('campaign', id, 'campaign-config').value.combatManual).toBe(false);
+    });
+
     function queue(suffix = '') {
         const profile = multihog.saveGenerationProfile({
             name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
@@ -98,7 +121,9 @@ describe('server-owned State Tracker execution', () => {
         const setSize = value => multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
             expectedRevision: multihog.getComponent('global', 'current', 'global-config').revision, mutationId: randomUUID(),
             operations: [{ type: 'set', path: 'combatBatchSize', value }] });
-        if (size === 10) setSize(batchSize);
+        setSize(batchSize);
+        if (size !== 8) multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',
+            expectedRevision: 0, mutationId: 'auto', operations: [{ type: 'set', path: 'combatManual', value: false }] });
         const names = Array.from({ length: size }, (_, i) => 'Bandit ' + (i + 1));
         const memo = ['[XP]Level: 1 | XP: 0/300[/XP]', '[CHARACTER]', 'Hero: 10/10 HP', '[/CHARACTER]', '[COMBAT]', 'COMBAT ROUND 1',
             'Initiative/Turn Order: Hero (20) -> ' + names.map(name => name + ' (10)').join(' -> '),
@@ -111,6 +136,9 @@ describe('server-owned State Tracker execution', () => {
         const calls = [];
         let fail = true;
         const provider = { async *dispatch(request) {
+            if (size === 13 && calls.includes('state-tracker')) {
+                assert.equal(request.profile.config.model, request.purpose === 'narrator' ? 'test/replacement' : 'test/model');
+            }
             calls.push(request.purpose);
             if (request.purpose === 'state-tracker') {
                 if (fail) { fail = false; yield { type: 'delta', text: 'invalid' }; }
@@ -140,14 +168,18 @@ describe('server-owned State Tracker execution', () => {
             multihog.abortGeneration(queued.runId);
             close();
             open();
-            multihog.retryGeneration(queued.runId);
+            const replacement = multihog.saveGenerationProfile({
+                name: 'Replacement', provider: 'openrouter', config: { model: 'test/replacement' },
+                secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'replacement',
+            });
+            multihog.retryGeneration(queued.runId, { combatProfileId: replacement.id });
             job = multihog.claimNextJob({ kinds: ['narrator'] });
         }
         const control = (action, count, turn = queued) => multihog.setCombatBatchMode(turn.runId, {
             action, count, mutationId: randomUUID(), expectedRevision: chats.getLoadIdentity(chat.chatId).revision,
         });
         if (size === 8) {
-            control('manual', 0);
+            // Unconfigured chats pause by default.
             await execute();
             control('next', 1);
             job = multihog.claimNextJob({ kinds: ['narrator'] });

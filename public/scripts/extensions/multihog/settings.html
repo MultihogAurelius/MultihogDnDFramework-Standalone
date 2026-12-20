@@ -627,15 +627,193 @@
                 </button>
             </div>
 
-            <!-- SUB-DRAWER 3: GAME SYSTEMS & CUSTOMIZATION -->
+            <!-- GAME SETTINGS -->
             <div class="inline-drawer">
                 <div class="inline-drawer-toggle inline-drawer-header">
                     <i class="fa-solid fa-hat-wizard" style="margin-right: 8px; opacity: 0.7;"></i>
-                    <b>Game Systems & Customization</b>
+                    <b>Game Settings</b>
                     <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
                 </div>
                 <div class="inline-drawer-content">
                     <div class="flex-container flexFlowColumn gap-1">
+
+                        <div class="inline-drawer" id="rpg_narrator_config_block">
+                            <div class="inline-drawer-toggle inline-drawer-header">
+                                <i class="fa-solid fa-feather" style="margin-right: 6px; opacity: 0.65;" aria-hidden="true"></i>
+                                <b>Narrator Configuration</b>
+                                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
+                            </div>
+                            <div class="inline-drawer-content">
+                                <small id="rpg_narrator_config_scope"></small>
+                                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 4px;">
+                                    <span style="font-size: 0.85em; font-weight: bold; opacity: 0.8;">Pacing/Output Length</span>
+                                    <button class="rt-narrative-pacing-help" style="background: none; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: inherit; font-size: 0.72em; opacity: 0.7; padding: 1px 7px; cursor: pointer;">What are these?</button>
+                                </div>
+                                <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 8px; padding-left: 5px;">
+                                    <label class="checkbox_label"><input type="radio" name="rpg_narrative_pacing" value="normal" id="rpg_narrative_pacing_normal" /><span>Normal (no length instructions)</span></label>
+                                    <label class="checkbox_label"><input type="radio" name="rpg_narrative_pacing" value="shorter_outputs" id="rpg_narrative_pacing_shorter_outputs" /><span>Shorter Outputs</span></label>
+                                    <label class="checkbox_label"><input type="radio" name="rpg_narrative_pacing" value="high_agency" id="rpg_narrative_pacing_high_agency" /><span>High-Agency Mode</span></label>
+                                    <label class="checkbox_label"><input type="radio" name="rpg_narrative_pacing" value="downtime" id="rpg_narrative_pacing_downtime" /><span>Downtime/Slice of Life Mode</span></label>
+                                </div>
+                                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 4px;">
+                                    <span style="font-size: 0.85em; font-weight: bold; opacity: 0.8;">RNG</span>
+                                    <button class="rt-rng-help-icon" style="background: none; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: inherit; font-size: 0.72em; opacity: 0.7; padding: 1px 7px; cursor: pointer;">What are these?</button>
+                                </div>
+                                <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 8px; padding-left: 5px;">
+                                    <label class="checkbox_label"><input type="radio" name="rpg_sysprompt_rng_mode" value="hybrid" id="rpg_rng_hybrid" /><span>Pre-Seeded + Tool Calls (Recommended without CYOA Mode or with cheap models)</span></label>
+                                    <label class="checkbox_label"><input type="radio" name="rpg_sysprompt_rng_mode" value="legacy" id="rpg_rng_legacy" /><span>Pre-Seeded Only (Recommended with CYOA Mode)</span></label>
+                                    <label class="checkbox_label"><input type="radio" name="rpg_sysprompt_rng_mode" value="none" id="rpg_rng_none" /><span>No RNG (LLM makes up numbers, not recommended)</span></label>
+                                </div>
+
+                                <details style="margin-top: 8px; border-top: 1px dashed rgba(255,255,255,0.1); padding-top: 6px; padding-left: 5px;">
+                                    <summary style="font-size: 0.82em; font-weight: bold; opacity: 0.8; cursor: pointer; outline: none; user-select: none; padding-bottom: 2px;">⚙️ Advanced RNG Settings</summary>
+                                    <div style="margin-top: 6px; display: flex; flex-direction: column; gap: 6px; cursor: default;">
+
+                                        <div style="margin-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.06); padding-bottom: 8px;">
+                                            <label class="checkbox_label">
+                                                <input id="rpg_tracker_legacy_dice" type="checkbox" />
+                                                <span>Legacy Dice Logic (Vanilla)</span>
+                                                <i class="fa-solid fa-circle-question interactable" title="Uses the vanilla SillyTavern RollTheDice tool with no DC commitment before the roll."></i>
+                                            </label>
+                                        </div>
+
+                                        <div style="margin-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.06); padding-bottom: 8px;">
+                                            <label class="checkbox_label" title="Uses d100 instead of d20 for all rolls. Swaps RollTheDice ➔ RollTheDiceD100 and generates RNG_QUEUE_d100 pre-seeded values in 1-100 range. Ideal for percentage-based systems.">
+                                                <input id="rpg_tracker_dice_d100_mode" type="checkbox" />
+                                                <span>🎲 d100 Mode <i class="fa-solid fa-circle-question" style="opacity:0.6;font-size:0.85em;" title="Uses d100 instead of d20 for all rolls. Swaps RollTheDice ➔ RollTheDiceD100 and generates RNG_QUEUE_d100 pre-seeded values in 1-100 range. Ideal for percentage-based systems."></i></span>
+                                            </label>
+                                            <small style="display: block; margin-top: 4px; opacity: 0.65; font-style: italic; line-height: 1.2; font-weight: normal;">
+                                                ⚠️ Note: d100 Mode is not officially supported by the stock system prompt beyond basic <tt>&lt;rng_system&gt;</tt> tag adaptations. You may need to manually customize your system prompt content to fully support this mode using the <b>System Prompt Control Room</b> under Customization.
+                                            </small>
+                                        </div>
+
+                                        <div style="margin-bottom: 4px;">
+                                            <span style="font-size: 0.72em; font-weight: bold; opacity: 0.65; text-transform: uppercase; letter-spacing: 0.5px;">Registered RNG Tools</span>
+                                        </div>
+                                        <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 6px; padding-left: 5px;">
+                                            <label class="checkbox_label" title="Registers RollTheDice — skill/attack checks (1d20 vs DC) and percentage / existence checks (1d100, compare lte).">
+                                                <input id="rpg_rng_tool_d20" type="checkbox" />
+                                                <span>RollTheDice (unified Tool)</span>
+                                            </label>
+                                            <label class="checkbox_label" title="Registers RollTheDiceD100 for global d100 Mode / percentage-based rulesets (roll-under). Not required for existence checks when RollTheDice is enabled.">
+                                                <input id="rpg_rng_tool_d100" type="checkbox" />
+                                                <span>RollTheDiceD100 (d100 Mode Tool)</span>
+                                            </label>
+                                            <label class="checkbox_label" title="Injects [RNG_QUEUE] pre-seeded rolls (d20 format, length 12) during combat context.">
+                                                <input id="rpg_rng_queue_d20" type="checkbox" />
+                                                <span>[RNG_QUEUE] (d20 Queue)</span>
+                                            </label>
+                                            <label class="checkbox_label" title="Injects [RNG_QUEUE_d100] pre-seeded rolls (d100 format, length 30) during combat context.">
+                                                <input id="rpg_rng_queue_d100" type="checkbox" />
+                                                <span>[RNG_QUEUE_d100] (d100 Queue)</span>
+                                            </label>
+                                        </div>
+
+                                    </div>
+                                </details>
+
+                                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 2px;">
+                                    <span style="font-size: 0.85em; font-weight: bold; opacity: 0.8;">Quests</span>
+                                    <button id="rt_quests_hardcore_help" style="background: none; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: inherit; font-size: 0.72em; opacity: 0.7; padding: 1px 7px; cursor: pointer;">What are these?</button>
+                                </div>
+                                <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 12px; padding-left: 5px;">
+                                    <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_quests" /><span>Enable Quests</span></label>
+                                    <div id="rpg_quests_options" class="flex-container flexFlowColumn gap-1" style="padding-left: 20px; display: none;">
+                                        <label class="checkbox_label"><input type="checkbox" id="rpg_quests_deadlines" /><span>Deadlines</span></label>
+                                        <div id="rpg_quests_frustration_wrap" style="padding-left: 20px; display: none;">
+                                            <label class="checkbox_label"><input type="checkbox" id="rpg_quests_frustration" /><span style="opacity: 0.9;">↳ Frustration (Experimental)</span></label>
+                                        </div>
+                                        <label class="checkbox_label"><input type="checkbox" id="rpg_quests_show_archive" checked /><span>Show completed/failed quests</span></label>
+                                    </div>
+                                </div>
+
+                                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 2px;">
+                                    <span style="font-size: 0.85em; font-weight: bold; opacity: 0.8;">Components</span>
+                                    <button id="rt_components_help" style="background: none; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: inherit; font-size: 0.72em; opacity: 0.7; padding: 1px 7px; cursor: pointer;">What are these?</button>
+                                </div>
+                                <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 8px; padding-left: 5px;">
+                                    <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_loot" /><span>🎲 Loot Rolls</span></label>
+                                    <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_random_events" /><span>🌍 Random Event Rolls</span></label>
+                                    <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_resting" /><span>💤 Resting Restrictions (=&gt;9h between rests)</span></label>
+                                    <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_party_bench" /><span>⛺ Benched Party</span></label>
+                                    <label for="rpg_bench_trigger_mode">Party bench trigger</label>
+                                    <select class="text_pole" id="rpg_bench_trigger_mode">
+                                        <option value="tag">Inline Tag</option>
+                                        <option value="tool">Tool Call</option>
+                                    </select>
+                                    <label class="checkbox_label" title="Builds district-scale settlements and room-scale dungeons or significant interiors. Settlement buildings remain assets unless CreateAreaMap explicitly promotes them."><input type="checkbox" id="rpg_sysprompt_mod_dungeon_reality_and_hidden_mapping" /><span>🗺️ Persistent Maps</span></label>
+                                    <div style="display:flex;align-items:center;gap:4px;">
+                                    <label class="checkbox_label" style="flex:1;" title="Injects CYOA choice instructions (and active pacing tags) into the user-message context every turn, just above the RNG queue — not into Main system prompt. Prior CYOA/pacing copies are stripped first."><input type="checkbox" id="rpg_sysprompt_mod_cyoa_mode" /><span>🧭 CYOA Mode (action choices every turn)</span></label>
+                                    <button id="rpg_cyoa_settings_btn" class="menu_button interactable" style="padding:1px 7px;font-size:11px;flex-shrink:0;" title="CYOA Settings"><i class="fa-solid fa-gear"></i></button>
+                                    </div>
+                                    <div style="display:flex;align-items:center;gap:4px;">
+                                    <label class="checkbox_label" style="flex:1;"><input type="checkbox" id="rpg_sysprompt_mod_npc_rel_bars" /><span>💞 Relationship System (Friendship &amp; Affection)</span></label>
+                                    <button id="rpg_relationship_settings_btn" class="menu_button interactable" style="padding:1px 7px;font-size:11px;flex-shrink:0;" title="Relationship System Settings"><i class="fa-solid fa-gear"></i></button>
+                                    </div>
+                                </div>
+                                <button id="rpg_tracker_btn_update_sysprompt_general" class="menu_button interactable"
+                                    style="width: 100%; margin-top: 6px; background: rgba(0, 200, 140, 0.18); border-color: #00c88c;"
+                                    title="Refreshes Main from committed Multihog configuration. Managed Main updates automatically after successful saves.">
+                                    <i class="fa-solid fa-arrow-up-from-bracket"></i> Refresh Main Preview
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="inline-drawer">
+                            <div class="inline-drawer-toggle inline-drawer-header">
+                                <i class="fa-solid fa-shield-halved" style="margin-right: 6px; opacity: 0.65;" aria-hidden="true"></i>
+                                <b>Combat Settings</b>
+                                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
+                            </div>
+                            <div class="inline-drawer-content">
+                                <div class="flex-container flexFlowColumn gap-1">
+                                    <div class="flex-container alignItemsCenter" style="flex-wrap: wrap;">
+                                        <label for="rpg_combat_batch_size" style="flex: none; width: fit-content;"><b>Combat pacing</b></label>
+                                        <select id="rpg_combat_batch_size" class="text_pole" style="flex: 0 1 auto; width: auto; max-width: 100%;">
+                                            <option value="1" selected>Turn by turn</option>
+                                            <option value="2">2 NPCs per batch</option>
+                                            <option value="3">3 NPCs per batch</option>
+                                            <option value="4">4 NPCs per batch</option>
+                                            <option value="5">5 NPCs per batch</option>
+                                            <option value="6">6 NPCs per batch</option>
+                                            <option value="7">7 NPCs per batch</option>
+                                            <option value="8">8 NPCs per batch</option>
+                                            <option value="9">9 NPCs per batch</option>
+                                            <option value="10">10 NPCs per batch</option>
+                                            <option value="11">11 NPCs per batch</option>
+                                            <option value="12">12 NPCs per batch</option>
+                                            <option value="13">13 NPCs per batch</option>
+                                            <option value="14">14 NPCs per batch</option>
+                                            <option value="15">15 NPCs per batch</option>
+                                            <option value="16">16 NPCs per batch</option>
+                                            <option value="17">17 NPCs per batch</option>
+                                            <option value="18">18 NPCs per batch</option>
+                                            <option value="19">19 NPCs per batch</option>
+                                            <option value="20">20 NPCs per batch</option>
+                                            <option value="21">21 NPCs per batch</option>
+                                            <option value="22">22 NPCs per batch</option>
+                                            <option value="23">23 NPCs per batch</option>
+                                            <option value="24">24 NPCs per batch</option>
+                                        </select>
+                                    </div>
+                                    <small>Turn by turn resolves your action first, then each combatant individually. Choose Auto or Manual in the combat banner. Larger batches use fewer AI calls. Pacing applies to all chats from the next turn.</small>
+                                    <label class="flex-container alignItemsCenter" style="margin-top: 8px;">
+                                        <input id="rpg_isolate_combat_context" type="checkbox" checked>
+                                        <b>Isolate combat context</b>
+                                    </label>
+                                    <small>When combat starts, the narrator replaces earlier chat with a summary and keeps all combat messages in view. Full chat history returns after combat.</small>
+                                    <div class="rt-connection-shortcut" style="margin-top: 8px; flex-wrap: wrap;">
+                                        <span style="flex: 1 1 180px;">
+                                            <b>Combat Narrator</b>
+                                            <small>Choose a dedicated model to narrate combat. Your regular Narrator takes over again when combat ends.</small>
+                                        </span>
+                                        <button type="button" class="menu_button interactable rt-connection-shortcut-button" data-connection-target="combat_narrator" aria-label="Configure Combat Narrator connection" style="white-space: nowrap;">
+                                            <i class="fa-solid fa-plug" aria-hidden="true"></i> Configure
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
 
                         <div class="inline-drawer">
                             <div class="inline-drawer-toggle inline-drawer-header">
@@ -649,129 +827,19 @@
                                 <dialog id="rt-progression-dialog" aria-label="Progression Manager"></dialog>
                             </div>
                         </div>
+                    </div>
+                </div>
+            </div>
 
-                        <label class="flex-container alignItemsCenter" for="rpg_combat_batch_size">
-                            <b>Combat batch size</b>
-                            <input id="rpg_combat_batch_size" class="text_pole" type="number" min="1" max="24" step="1" value="4" style="width: 5em;">
-                            <span>NPCs per batch</span>
-                        </label>
-                        <small>1–24, default 4. Smaller batches give the model fewer actions to track. Larger batches reduce calls. Applies to all chats from the next turn.</small>
-                        <div id="rpg_narrator_config_block" style="border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 8px 10px; margin-bottom: 6px;">
-                            <small style="display: block; margin-bottom: 6px; font-weight: bold; opacity: 0.9;">Narrator Configuration</small>
-                            <small id="rpg_narrator_config_scope"></small>
-                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 4px;">
-                                <span style="font-size: 0.85em; font-weight: bold; opacity: 0.8;">Pacing/Output Length</span>
-                                <button class="rt-narrative-pacing-help" style="background: none; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: inherit; font-size: 0.72em; opacity: 0.7; padding: 1px 7px; cursor: pointer;">What are these?</button>
-                            </div>
-                            <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 8px; padding-left: 5px;">
-                                <label class="checkbox_label"><input type="radio" name="rpg_narrative_pacing" value="normal" id="rpg_narrative_pacing_normal" /><span>Normal (no length instructions)</span></label>
-                                <label class="checkbox_label"><input type="radio" name="rpg_narrative_pacing" value="shorter_outputs" id="rpg_narrative_pacing_shorter_outputs" /><span>Shorter Outputs</span></label>
-                                <label class="checkbox_label"><input type="radio" name="rpg_narrative_pacing" value="high_agency" id="rpg_narrative_pacing_high_agency" /><span>High-Agency Mode</span></label>
-                                <label class="checkbox_label"><input type="radio" name="rpg_narrative_pacing" value="downtime" id="rpg_narrative_pacing_downtime" /><span>Downtime/Slice of Life Mode</span></label>
-                            </div>
-                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 4px;">
-                                <span style="font-size: 0.85em; font-weight: bold; opacity: 0.8;">RNG</span>
-                                <button class="rt-rng-help-icon" style="background: none; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: inherit; font-size: 0.72em; opacity: 0.7; padding: 1px 7px; cursor: pointer;">What are these?</button>
-                            </div>
-                            <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 8px; padding-left: 5px;">
-                                <label class="checkbox_label"><input type="radio" name="rpg_sysprompt_rng_mode" value="hybrid" id="rpg_rng_hybrid" /><span>Pre-Seeded + Tool Calls (Recommended without CYOA Mode or with cheap models)</span></label>
-                                <label class="checkbox_label"><input type="radio" name="rpg_sysprompt_rng_mode" value="legacy" id="rpg_rng_legacy" /><span>Pre-Seeded Only (Recommended with CYOA Mode)</span></label>
-                                <label class="checkbox_label"><input type="radio" name="rpg_sysprompt_rng_mode" value="none" id="rpg_rng_none" /><span>No RNG (LLM makes up numbers, not recommended)</span></label>
-                            </div>
-
-                            <details style="margin-top: 8px; border-top: 1px dashed rgba(255,255,255,0.1); padding-top: 6px; padding-left: 5px;">
-                                <summary style="font-size: 0.82em; font-weight: bold; opacity: 0.8; cursor: pointer; outline: none; user-select: none; padding-bottom: 2px;">⚙️ Advanced RNG Settings</summary>
-                                <div style="margin-top: 6px; display: flex; flex-direction: column; gap: 6px; cursor: default;">
-
-                                    <div style="margin-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.06); padding-bottom: 8px;">
-                                        <label class="checkbox_label">
-                                            <input id="rpg_tracker_legacy_dice" type="checkbox" />
-                                            <span>Legacy Dice Logic (Vanilla)</span>
-                                            <i class="fa-solid fa-circle-question interactable" title="Uses the vanilla SillyTavern RollTheDice tool with no DC commitment before the roll."></i>
-                                        </label>
-                                    </div>
-                                    
-                                    <div style="margin-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.06); padding-bottom: 8px;">
-                                        <label class="checkbox_label" title="Uses d100 instead of d20 for all rolls. Swaps RollTheDice ➔ RollTheDiceD100 and generates RNG_QUEUE_d100 pre-seeded values in 1-100 range. Ideal for percentage-based systems.">
-                                            <input id="rpg_tracker_dice_d100_mode" type="checkbox" />
-                                            <span>🎲 d100 Mode <i class="fa-solid fa-circle-question" style="opacity:0.6;font-size:0.85em;" title="Uses d100 instead of d20 for all rolls. Swaps RollTheDice ➔ RollTheDiceD100 and generates RNG_QUEUE_d100 pre-seeded values in 1-100 range. Ideal for percentage-based systems."></i></span>
-                                        </label>
-                                        <small style="display: block; margin-top: 4px; opacity: 0.65; font-style: italic; line-height: 1.2; font-weight: normal;">
-                                            ⚠️ Note: d100 Mode is not officially supported by the stock system prompt beyond basic <tt>&lt;rng_system&gt;</tt> tag adaptations. You may need to manually customize your system prompt content to fully support this mode using the <b>System Prompt Control Room</b> under Game Systems & Customization settings.
-                                        </small>
-                                    </div>
-
-                                    <div style="margin-bottom: 4px;">
-                                        <span style="font-size: 0.72em; font-weight: bold; opacity: 0.65; text-transform: uppercase; letter-spacing: 0.5px;">Registered RNG Tools</span>
-                                    </div>
-                                    <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 6px; padding-left: 5px;">
-                                        <label class="checkbox_label" title="Registers RollTheDice — skill/attack checks (1d20 vs DC) and percentage / existence checks (1d100, compare lte).">
-                                            <input id="rpg_rng_tool_d20" type="checkbox" />
-                                            <span>RollTheDice (unified Tool)</span>
-                                        </label>
-                                        <label class="checkbox_label" title="Registers RollTheDiceD100 for global d100 Mode / percentage-based rulesets (roll-under). Not required for existence checks when RollTheDice is enabled.">
-                                            <input id="rpg_rng_tool_d100" type="checkbox" />
-                                            <span>RollTheDiceD100 (d100 Mode Tool)</span>
-                                        </label>
-                                        <label class="checkbox_label" title="Injects [RNG_QUEUE] pre-seeded rolls (d20 format, length 12) during combat context.">
-                                            <input id="rpg_rng_queue_d20" type="checkbox" />
-                                            <span>[RNG_QUEUE] (d20 Queue)</span>
-                                        </label>
-                                        <label class="checkbox_label" title="Injects [RNG_QUEUE_d100] pre-seeded rolls (d100 format, length 30) during combat context.">
-                                            <input id="rpg_rng_queue_d100" type="checkbox" />
-                                            <span>[RNG_QUEUE_d100] (d100 Queue)</span>
-                                        </label>
-                                    </div>
-
-                                </div>
-                            </details>
-
-                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 2px;">
-                                <span style="font-size: 0.85em; font-weight: bold; opacity: 0.8;">Quests</span>
-                                <button id="rt_quests_hardcore_help" style="background: none; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: inherit; font-size: 0.72em; opacity: 0.7; padding: 1px 7px; cursor: pointer;">What are these?</button>
-                            </div>
-                            <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 12px; padding-left: 5px;">
-                                <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_quests" /><span>Enable Quests</span></label>
-                                <div id="rpg_quests_options" class="flex-container flexFlowColumn gap-1" style="padding-left: 20px; display: none;">
-                                    <label class="checkbox_label"><input type="checkbox" id="rpg_quests_deadlines" /><span>Deadlines</span></label>
-                                    <div id="rpg_quests_frustration_wrap" style="padding-left: 20px; display: none;">
-                                        <label class="checkbox_label"><input type="checkbox" id="rpg_quests_frustration" /><span style="opacity: 0.9;">↳ Frustration (Experimental)</span></label>
-                                    </div>
-                                    <label class="checkbox_label"><input type="checkbox" id="rpg_quests_show_archive" checked /><span>Show completed/failed quests</span></label>
-                                </div>
-                            </div>
-
-                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 2px;">
-                                <span style="font-size: 0.85em; font-weight: bold; opacity: 0.8;">Components</span>
-                                <button id="rt_components_help" style="background: none; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: inherit; font-size: 0.72em; opacity: 0.7; padding: 1px 7px; cursor: pointer;">What are these?</button>
-                            </div>
-                            <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 8px; padding-left: 5px;">
-                                <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_loot" /><span>🎲 Loot Rolls</span></label>
-                                <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_random_events" /><span>🌍 Random Event Rolls</span></label>
-                                <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_resting" /><span>💤 Resting Restrictions (=&gt;9h between rests)</span></label>
-                                <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_party_bench" /><span>⛺ Benched Party</span></label>
-                                <label for="rpg_bench_trigger_mode">Party bench trigger</label>
-                                <select class="text_pole" id="rpg_bench_trigger_mode">
-                                    <option value="tag">Inline Tag</option>
-                                    <option value="tool">Tool Call</option>
-                                </select>
-                                <label class="checkbox_label" title="Builds district-scale settlements and room-scale dungeons or significant interiors. Settlement buildings remain assets unless CreateAreaMap explicitly promotes them."><input type="checkbox" id="rpg_sysprompt_mod_dungeon_reality_and_hidden_mapping" /><span>🗺️ Persistent Maps</span></label>
-                                <div style="display:flex;align-items:center;gap:4px;">
-                                <label class="checkbox_label" style="flex:1;" title="Injects CYOA choice instructions (and active pacing tags) into the user-message context every turn, just above the RNG queue — not into Main system prompt. Prior CYOA/pacing copies are stripped first."><input type="checkbox" id="rpg_sysprompt_mod_cyoa_mode" /><span>🧭 CYOA Mode (action choices every turn)</span></label>
-                                <button id="rpg_cyoa_settings_btn" class="menu_button interactable" style="padding:1px 7px;font-size:11px;flex-shrink:0;" title="CYOA Settings"><i class="fa-solid fa-gear"></i></button>
-                                </div>
-                                <div style="display:flex;align-items:center;gap:4px;">
-                                <label class="checkbox_label" style="flex:1;"><input type="checkbox" id="rpg_sysprompt_mod_npc_rel_bars" /><span>💞 Relationship System (Friendship &amp; Affection)</span></label>
-                                <button id="rpg_relationship_settings_btn" class="menu_button interactable" style="padding:1px 7px;font-size:11px;flex-shrink:0;" title="Relationship System Settings"><i class="fa-solid fa-gear"></i></button>
-                                </div>
-                            </div>
-                            <button id="rpg_tracker_btn_update_sysprompt_general" class="menu_button interactable"
-                                style="width: 100%; margin-top: 6px; background: rgba(0, 200, 140, 0.18); border-color: #00c88c;"
-                                title="Refreshes Main from committed Multihog configuration. Managed Main updates automatically after successful saves.">
-                                <i class="fa-solid fa-arrow-up-from-bracket"></i> Refresh Main Preview
-                            </button>
-                        </div>
-
+            <!-- CUSTOMIZATION -->
+            <div class="inline-drawer">
+                <div class="inline-drawer-toggle inline-drawer-header">
+                    <i class="fa-solid fa-sliders" style="margin-right: 8px; opacity: 0.7;" aria-hidden="true"></i>
+                    <b>Customization</b>
+                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
+                </div>
+                <div class="inline-drawer-content">
+                    <div class="flex-container flexFlowColumn gap-1">
                         <div style="font-weight: bold; font-size: 0.85em; opacity: 0.8; margin-bottom: 4px; margin-top: 4px;">Game System Wizard</div>
                         <div style="font-size: 0.78em; opacity: 0.6; line-height: 1.4; margin-bottom: 6px;">
                             Describe a mechanic (e.g. "radiation zones", "farming sim", "construction skill", "faction reputation") and the wizard drafts a matching GM sysprompt section and, if needed, a linked tracker module — both editable together as one bundle.
@@ -805,13 +873,13 @@
                             </div>
                         </div>
 
-                        <div style="display: flex; gap: 6px;">
+                        <div style="display: flex; flex-wrap: wrap; gap: 6px;">
                             <button id="rpg_tracker_btn_game_system_wizard" class="menu_button interactable"
-                                style="flex: 1; background: rgba(180, 100, 255, 0.15); border-color: rgba(180, 100, 255, 0.4);" title="Design a new Game System with AI">
+                                style="flex: 1 0 max-content; white-space: nowrap; background: rgba(180, 100, 255, 0.15); border-color: rgba(180, 100, 255, 0.4);" title="Design a new Game System with AI">
                                 <i class="fa-solid fa-hat-wizard"></i> Game System Wizard
                             </button>
                             <button id="rpg_tracker_btn_manage_game_systems" class="menu_button interactable"
-                                style="flex: 1; background: rgba(50, 150, 255, 0.15); border-color: rgba(50, 150, 255, 0.4);" title="View, toggle, edit, delete, or export/import your Game Systems">
+                                style="flex: 1 0 max-content; white-space: nowrap; background: rgba(50, 150, 255, 0.15); border-color: rgba(50, 150, 255, 0.4);" title="View, toggle, edit, delete, or export/import your Game Systems">
                                 <i class="fa-solid fa-list-check"></i> Manage Game Systems
                             </button>
                         </div>
@@ -2131,50 +2199,6 @@
                             </div>
                         </div>
                     </div>
-                </div>
-            </div>
-
-            <div class="inline-drawer">
-                <div class="inline-drawer-toggle inline-drawer-header">
-                    <i class="fa-solid fa-book-open" aria-hidden="true"></i>
-                    <b>Multihog Help</b>
-                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
-                </div>
-                <div class="inline-drawer-content">
-                    <section class="rt-help-section">
-                        <article class="rt-help-article">
-                            <div class="rt-settings-action-row">
-                                <span>Ask the Adventure Companion about Multihog with Tutorial Mode enabled.</span>
-                                <button id="rt-help-open-companion" type="button" class="menu_button rt-settings-action-button">Open Adventure Companion</button>
-                            </div>
-                        </article>
-                    </section>
-                    <section id="rt-help-sillytavern-changes" class="rt-help-section">
-                        <h3>Coming from SillyTavern?</h3>
-                        <article class="rt-help-article">
-                            <h4>Personas have been replaced by PC Cards</h4>
-                            <p>Multihog uses Lorebook Agent’s Player Character (PC) Cards for your character’s identity. If you have no PC Card in Lorebook Agent, Multihog uses the name from State Tracker’s <code>[CHARACTER]</code> block. To create a card from that sheet, select <strong>Create PC Card</strong>.</p>
-                        </article>
-                        <article class="rt-help-article">
-                            <h4>Import SillyTavern characters and personas</h4>
-                            <p>In <strong>Campaign Records</strong>, open <strong>NPC/PC Manager</strong> from the NPCs header and select <strong>SillyTavern Import</strong>. Choose a character card PNG or JSON, or choose a persona from a Persona Management backup or your SillyTavern <code>settings.json</code>. A character card PNG contains both its card data and its portrait. You can also attach a separate portrait.</p>
-                            <p>Choose <strong>Adapt to Multihog card sections</strong> to use AI with your configured NPC or PC sections, or <strong>Import verbatim as one lore block</strong> to keep the original character text and enabled embedded lore. Preview the result, then select <strong>Save to Library</strong>. From the Library, you can add the card as an NPC or play as that character.</p>
-                            <p>To bring a lorebook with a character, select <strong>Link to World Info</strong> on the character in SillyTavern, choose the lorebook, then export the character card. In Multihog, preview it using <strong>Import verbatim as one lore block</strong>. Check <strong>Embedded Lorebook</strong> for the enabled entries, including their titles, keywords, and original text.</p>
-                        </article>
-                        <article class="rt-help-article">
-                            <h4>Chat Completion formatting has moved</h4>
-                            <p>Multihog removed the Text Completion interface and its “A” button. The settings from that menu that apply to Chat Completion are now under <strong>Chat Formatting</strong> at the top of <strong>User Settings</strong>.</p>
-                        </article>
-                        <article class="rt-help-article">
-                            <h4>Scenario Library</h4>
-                            <p>Open a new chat and select <strong>Choose Scenario</strong> to pick or create a scenario. Initial Scenario / Lore goes into the Game Master’s prompt. Set up your character, then press <strong>Start</strong> to have the Game Master write the opening, or send your own first action.</p>
-                            <p>To edit a narrator’s original Description or First Message, open <strong>Legacy SillyTavern Prompt Fields</strong> in Narrator Configuration. Use <strong>Save as Scenario</strong> to copy those fields to the library.</p>
-                        </article>
-                        <article class="rt-help-article">
-                            <h4>SillyTavern’s menus have been heavily debloated</h4>
-                            <p>SillyTavern’s menus have been heavily debloated to remove outdated legacy fossil toggles and fields, keeping only the controls relevant to modern workflows.</p>
-                        </article>
-                    </section>
                 </div>
             </div>
         </div>
