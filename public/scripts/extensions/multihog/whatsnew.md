@@ -39,8 +39,8 @@ I've improved the UI in many places. One example is the Map Architect banner:
 
 I hope you enjoy these improvements! I sure do.
 
-<!-- patch-id: party-progression-batched-combat-2026-12-18 -->
-<!-- title: Dec 18, 2026 · Party Levels & Batched Combat -->
+<!-- patch-id: party-progression-batched-combat-2026-12-19 -->
+<!-- title: Dec 19, 2026 · Party Levels & Batched Combat -->
 
 ## Party Levels
 
@@ -109,7 +109,7 @@ Instead of doing everyone's turn in the same output, the engine is now able to s
 ---
 
 <!-- patch-id: combat-tool-level-ups -->
-<!-- title: Combat by Tool Call, Level-Ups & Map Creation -->
+<!-- title: Dec 18, 2026 · Combat by Tool Call, Level-Ups & Map Creation -->
 
 I've made some serious improvements to the reliability of the engine.
 
@@ -137,7 +137,7 @@ No longer is it the narrator's job to initiate map creation. Now the Map Updater
 I added this option in AI Response Configuration to pass extra parameters that there may not be sliders for.
 
 <!-- patch-id: create-adventure-economy -->
-<!-- title: Create Adventure, Economy Anchor & Responses API -->
+<!-- title: Dec 17, 2026 · Create Adventure, Economy Anchor & Responses API -->
 
 ## Create Adventure
 
@@ -176,7 +176,7 @@ The new responses/v1 OpenAI API is now supported and can be enabled in the API C
 I added this "Send Maximum as" toggle to the AI Response Configuration menu. Some models expect the "max" parameter for maximum reasoning, and others expect "xhigh." This control allows you to send the parameter that actually corresponds to the model you're using.
 
 <!-- patch-id: curveballs-portraits -->
-<!-- title: Curveballs & Portrait Settings -->
+<!-- title: Dec 15, 2026 · Curveballs & Portrait Settings -->
 
 I've been doing further testing with Map Evolution and World Progression regarding their ability to produce interesting dynamism and variety. Previously, they would already produce compelling storylines, but their output would sometimes stall into repetitive loops. I figured out a solution to this problem: external RNG.
 
@@ -202,7 +202,7 @@ I also made lots of other small changes and fixes to the settings, improving the
 <img width="880" height="738" alt="image" src="https://github.com/user-attachments/assets/362f3639-00fe-4e24-9771-2eea50878897" />
 
 <!-- patch-id: party-benching -->
-<!-- title: What is Benching? -->
+<!-- title: Dec 13, 2026 · What is Benching? -->
 
 This will serve as an explanation of the benching system in general.
 
@@ -264,7 +264,7 @@ Systemic features such as this—and especially Map Evolution, which I will cont
 All of this should be automatic. You don't need to ask for the GM to bench a party member. It should just understand to do it based on context.
 
 <!-- patch-id: character-world-imports -->
-<!-- title: Character Card, Persona & World Imports -->
+<!-- title: Dec 12, 2026 · Character Card, Persona & World Imports -->
 
 ## Character Card and Persona Imports
 
