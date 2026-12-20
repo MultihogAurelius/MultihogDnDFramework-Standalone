@@ -10,6 +10,7 @@ export function renderGenerationStatus(container, status, onAction) {
     rendered.set(container, key);
     container.hidden = status.kind === 'idle';
     container.dataset.status = status.kind;
+    container.dataset.theme = status.theme || '';
     container.replaceChildren();
     if (container.hidden) return;
     const document = container.ownerDocument;

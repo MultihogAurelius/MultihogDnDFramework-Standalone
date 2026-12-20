@@ -873,6 +873,63 @@ body .panelControlBar {
 .generation-session-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .generation-session-actions .menu_button { width: max-content; white-space: nowrap; flex: none; }
 
+#generation-session-status[data-theme="map-architect"] {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 6px;
+    border-radius: 6px;
+    color: #fff4dc;
+    background:
+        linear-gradient(100deg, #102522ed, #102522ab 38%, #10252255 63%, #091d20df),
+        url("img/map-architect-chart.svg") 64% center / 640px 100px no-repeat,
+        linear-gradient(120deg, #153937, #245756 65%, #102929);
+    text-shadow: 0 1px 3px #061416;
+}
+
+#generation-session-status[data-theme="map-architect"][data-status="working"] {
+    border-color: #bca47699;
+}
+
+#generation-session-status[data-theme="map-architect"] > i {
+    color: #ffda91;
+    font-size: 1.15em;
+}
+
+#generation-session-status[data-theme="map-architect"] > span {
+    flex: 1 1 min(16em, calc(100% - 2em - 8px));
+    overflow-wrap: anywhere;
+}
+
+#generation-session-status[data-theme="map-architect"] > ul {
+    flex-basis: 100%;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+#generation-session-status[data-theme="map-architect"] .generation-session-actions {
+    margin-left: auto;
+}
+
+#generation-session-status[data-theme="map-architect"] .generation-session-actions:empty {
+    display: none;
+}
+
+#generation-session-status[data-theme="map-architect"] .menu_button {
+    margin: 0;
+    padding: 5px 12px;
+    border: 1px solid #d5bd8777;
+    border-radius: 8px;
+    color: inherit;
+    background: #0c191af2;
+}
+
+#generation-session-status[data-theme="map-architect"] .menu_button:is(:hover, :focus-visible):enabled {
+    background: #294846;
+    border-color: #ffda91;
+}
+
 #send_form {
     display: flex;
     flex-wrap: wrap;

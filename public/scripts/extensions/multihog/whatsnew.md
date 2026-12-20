@@ -1,6 +1,46 @@
-<!-- patch-id: party-progression-batched-combat-2026-12-18 -->
+<!-- patch-id: spell-prep-state-tracker-2026-12-20 -->
+<!-- title: Dec 20, 2026 · Spell Prep, State Tracker & UI -->
 
-# What's New
+## Spell Prep
+
+Now when you initiate a long rest, the narrator calls a tool to initiate a special spell preparation sequence to choose what spells you want equipped:
+
+<img width="1346" height="980" alt="Screenshot 2026-12-20 181705" src="https://github.com/user-attachments/assets/14f197fa-a517-4961-91fc-429fb3fcf773" />
+
+The spell prep wizard then autonomously figures out which characters, if any are eligible for spell preparation. When you choose to prepare spells, a chat window opens with an agent who can guide you as to what spells to prepare. When you're done chatting, you press "Apply preparation," and the choices are locked in. This brings the engine one step closer to actual D&D, and I feel it's quite an important part.
+
+The spell prep wizard uses the Multihog Core document (Multihog Settings -> Game Systems -> Character Progression Settings ->Progression documents & character settings) to ensure how many spells you're allowed to prep for each character per spell level. You're able to supply your own document (as with leveling up guidance for the level-up wizard.)
+
+<img width="838" height="605" alt="Screenshot 2026-12-20 181733" src="https://github.com/user-attachments/assets/ce9d9ac5-e038-45dc-9815-c734cca26938" />
+
+## State Tracker [PATCH] Diffs
+
+I've changed the way the State Tracker works. Previously whenever it made a change, it had to re-output the entire section. For example, if something in [PARTY] changed, it had to re-output the whole [PARTY] block. I've changed it to support diffs by using PATCH commands. For example:
+
+```
+[PATCH]
+Action: DIFF
+Entity: Liora Reed
+Category: Abilities
+Item: Bardic Inspiration
+Change: -1
+[/PATCH]
+```
+
+This uses much less tokens and ultimately is more reliable.
+
+## Better UI
+
+I've improved the UI in many places. One example is the Map Architect banner:
+
+<p align="center">
+<img width="769" height="76" alt="image" src="https://github.com/user-attachments/assets/ca76704e-42a9-4b49-8379-6b07ef4ac205" />
+</p>
+
+I hope you enjoy these improvements! I sure do.
+
+<!-- patch-id: party-progression-batched-combat-2026-12-18 -->
+<!-- title: Dec 18, 2026 · Party Levels & Batched Combat -->
 
 ## Party Levels
 

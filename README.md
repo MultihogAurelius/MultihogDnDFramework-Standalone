@@ -1,10 +1,10 @@
 # Multihog D&D Framework
 
-*A Systemic RPG Engine.*
+*A Systemic Multi-Agent RPG Engine*
 
 Multihog D&D Framework is back better than ever and this time on its own fork, with a large refactor to use SQLite as the storage layer.
 
-This is a systemic RPG engine built for systems nerds, not writers. **It's more akin to something like The Sims 3, Dwarf Fortress, or the A-Life system from S.T.A.L.K.E.R.** If you get a kick out of the systemic chaos of Far Cry 5 or enjoy the systemic interactions in something like RimWorld, this is probably up your alley. I am building an AI RP/game system that "plays itself" by way of causal systems bouncing like billiard balls and causing interesting interactions. You act in that world, but you don't have to be the one who initiates activity necessarily.
+This is a systemic multi-agent RPG engine built for systems nerds, not writers. **It's more akin to something like The Sims 3, Dwarf Fortress, or the A-Life system from S.T.A.L.K.E.R.** If you get a kick out of the systemic chaos of Far Cry 5 or enjoy the systemic interactions in something like RimWorld, this is probably up your alley. I am building an AI RP/game system that "plays itself" by way of causal systems bouncing like billiard balls and causing interesting interactions. You act in that world, but you don't have to be the one who initiates activity necessarily.
 
 But I am also conscious of **efficiency**, which means that this is not some bloated monstrosity where the author slaps on "cool features" without any sense of constraint. This philosophy also inspired me to cut a lot of features I consider obsolete in SillyTavern, making it smoother to use (AI Response Configuration shown in the final screenshot.)
 

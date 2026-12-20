@@ -2426,6 +2426,21 @@
     max-width: 65.8vw;
 }
 .rt-whatsnew-content { max-width: 1100px; margin: auto; overflow-wrap: anywhere; }
+.rt-whatsnew-content nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, #555);
+}
+.rt-whatsnew-content nav select { flex: 1 1 24em; min-width: 0; margin: 0; }
+.rt-whatsnew-content nav .menu_button { flex: none; width: max-content; white-space: nowrap; margin: 0; padding: 5px 12px; }
+.rt-whatsnew-content nav button:disabled { opacity: 0.45; cursor: default; }
+.rt-whatsnew-content pre { overflow-x: auto; }
+@media (max-width: 800px) {
+    .popup.rt-whatsnew-popup { width: 95vw; max-width: 95vw; }
+}
 .rt-whatsnew-content img { display: block; width: auto; max-width: 100%; height: auto; margin: 12px auto; }
 .rt-whatsnew-content hr { border: 0; border-top: 1px solid var(--SmartThemeBorderColor, #555); margin: 20px 0; opacity: 0.7; }
 .rt-whatsnew-content h2 { margin-top: 1.4em; }

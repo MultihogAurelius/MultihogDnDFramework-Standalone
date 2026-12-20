@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="100" viewBox="0 0 640 100" fill="none">
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <path d="M0 20V0H20" stroke="#91dacb" stroke-opacity=".22"/>
+    </pattern>
+    <path id="coast" d="M-10 73Q25 84 54 62T120 50C166 62 146 20 194 24S246 3 260-12"/>
+    <g id="land" stroke="#8fd0b1">
+      <use href="#coast" y="6" opacity=".25"/>
+      <use href="#coast" y="12" opacity=".12"/>
+      <use href="#coast" stroke-width="2"/>
+      <use href="#coast" y="-6" opacity=".55"/>
+      <use href="#coast" y="-14" opacity=".4"/>
+      <use href="#coast" y="-25" opacity=".25"/>
+      <use href="#coast" y="-38" opacity=".15"/>
+    </g>
+    <path id="point" d="M0-45 6-7 0 0-6-7Z M0-45V0L-6-7Z" fill="#ffda91" fill-rule="evenodd"/>
+    <g id="rose">
+      <use href="#point"/><use href="#point" transform="rotate(90)"/>
+      <use href="#point" transform="rotate(180)"/><use href="#point" transform="rotate(270)"/>
+    </g>
+  </defs>
+  <path fill="url(#grid)" d="M0 0H640V100H0Z"/>
+  <use href="#land"/>
+  <use href="#land" transform="translate(640 100) rotate(180)"/>
+  <g stroke="#ffda91">
+    <path d="M95 115Q119 70 191 67T282 15 M357 85Q423 22 468 36T569-9" stroke-dasharray="4 5"/>
+    <circle cx="191" cy="67" r="3" fill="#ffda91"/>
+    <circle cx="468" cy="36" r="3" fill="#ffda91"/>
+    <g transform="translate(320 50) rotate(15)">
+      <circle r="35"/><circle r="31" stroke-dasharray="1 3" stroke-width="4"/>
+      <circle r="25"/><use href="#rose" transform="rotate(45) scale(.62)"/>
+      <use href="#rose"/><circle r="4" fill="#143537"/>
+    </g>
+  </g>
+</svg>

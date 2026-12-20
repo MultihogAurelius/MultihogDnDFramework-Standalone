@@ -36,9 +36,9 @@ describe('foreground generation session', () => {
     test('shows the map tool phase in chat even with the progress banner disabled while gating non-map activities', () => {
         const run = { ...running(), jobs: [{ id: 'narrator', status: 'running', attempts: 2 }],
             activity: [{ jobId: 'narrator', attempt: 2, source: 'map-architect', stage: 'placement' }] };
-        expect(describeGenerationSession({ run })).toMatchObject({ kind: 'working', icon: 'fa-screwdriver-wrench',
+        expect(describeGenerationSession({ run })).toMatchObject({ kind: 'working', theme: 'map-architect', icon: 'fa-compass',
             text: 'Map Architect · Populating the map…', actions: [] });
-        expect(describeGenerationSession({ run, showReplySaved: true })).toMatchObject({ kind: 'working', icon: 'fa-screwdriver-wrench',
+        expect(describeGenerationSession({ run, showReplySaved: true })).toMatchObject({ kind: 'working', theme: 'map-architect', icon: 'fa-compass',
             text: 'Map Architect · Populating the map…', actions: [] });
         run.jobs[0].attempts = 3;
         expect(describeGenerationSession({ run })).toEqual({ kind: 'idle', actions: [] });
@@ -485,14 +485,14 @@ describe('foreground generation session', () => {
 
     test('manual map-architect runs stay visible across preparing, queued, active, and retry states with progress banner disabled', async () => {
         expect(describeGenerationSession({ preparing: true, run: { mode: 'manual', agentKind: 'map-architect' } }))
-            .toMatchObject({ kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Starting map generation…', actions: [] });
+            .toMatchObject({ kind: 'working', theme: 'map-architect', icon: 'fa-compass', text: 'Map Architect · Starting map generation…', actions: [] });
         expect(describeGenerationSession({ preparing: true, run: { mode: 'manual', agentKind: 'state-tracker' } }))
             .toEqual({ kind: 'idle', actions: [] });
 
         const queued = { ...committed(), mode: 'manual', agentKind: 'map-architect',
             jobs: [{ id: 'arch-1', kind: 'map-architect', required: true, status: 'queued' }] };
         expect(describeGenerationSession({ run: queued })).toMatchObject({
-            kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Generating a map…',
+            kind: 'working', theme: 'map-architect', icon: 'fa-compass', text: 'Map Architect · Generating a map…',
             actions: ['stop'], stopLabel: 'Stop map generation',
         });
 
@@ -500,7 +500,7 @@ describe('foreground generation session', () => {
             jobs: [{ id: 'arch-1', kind: 'map-architect', required: true, status: 'waiting_retry',
                 error: { message: 'Gateway timeout' } }] };
         expect(describeGenerationSession({ run: retrying })).toMatchObject({
-            kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Waiting to retry map generation…',
+            kind: 'working', theme: 'map-architect', icon: 'fa-compass', text: 'Map Architect · Waiting to retry map generation…',
             failures: [{ kind: 'Map Architect', message: 'Gateway timeout' }],
             actions: ['stop'], stopLabel: 'Stop map generation',
         });
@@ -510,14 +510,14 @@ describe('foreground generation session', () => {
         const f = fixture({ startArchitect: jest.fn(() => startGate.promise) });
         const pending = f.session.submitArchitect({ options: {} });
         expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({
-            kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Starting map generation…', actions: [],
+            kind: 'working', theme: 'map-architect', icon: 'fa-compass', text: 'Map Architect · Starting map generation…', actions: [],
         }), expect.objectContaining({ mode: 'manual', agentKind: 'map-architect' }));
 
         // Server queue ack omits agentKind and jobs; the banner must stay visible without flickering to idle.
         startGate.resolve({ ...updates, runId: 'run-A', chatId: 'A', revision: 4, mode: 'manual', status: 'streaming' });
         await tick();
         expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({
-            kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Generating a map…',
+            kind: 'working', theme: 'map-architect', icon: 'fa-compass', text: 'Map Architect · Generating a map…',
             actions: ['stop'], stopLabel: 'Stop map generation',
         }), expect.objectContaining({ id: 'run-A', mode: 'manual', agentKind: 'map-architect' }));
 
@@ -527,7 +527,7 @@ describe('foreground generation session', () => {
         updates.push(topologySnapshot);
         await tick();
         expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({
-            kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Designing the map layout…',
+            kind: 'working', theme: 'map-architect', icon: 'fa-compass', text: 'Map Architect · Designing the map layout…',
             actions: ['stop'], stopLabel: 'Stop map generation',
         }), topologySnapshot);
 

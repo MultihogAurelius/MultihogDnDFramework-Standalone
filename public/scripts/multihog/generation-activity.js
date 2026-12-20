@@ -1,9 +1,9 @@
 const mapStages = {
-    'tool-start': ['tool', 'Creating a map… This is still running and may take a while because maps are relatively large JSON objects. Open Terminal/Direct Prompt in Lorebook Agent and enable Token Stream to follow progress.'],
+    'tool-start': ['tool', 'Creating a map…'],
     brief: ['progress', 'Preparing the map brief…'],
     topology: ['progress', 'Designing the map layout…'],
     'topology-correction': ['progress', 'Correcting the map layout…'],
-    placement: ['progress', detail => `${detail ? `Populating the map (${detail})…` : 'Populating the map…'} This is still running and may take a while because maps are relatively large JSON objects. Open Terminal/Direct Prompt in Lorebook Agent and enable Token Stream to follow progress.`],
+    placement: ['progress', detail => detail ? `Populating the map (${detail})…` : 'Populating the map…'],
     'placement-correction': ['progress', detail => detail ? `Correcting map contents (${detail})…` : 'Correcting map contents…'],
     reuse: ['progress', 'Using an existing map…'],
     save: ['progress', 'Saving the map…'],

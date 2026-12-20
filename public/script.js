@@ -860,7 +860,7 @@ async function firstLoadInit() {
 
     const splashTagline = document.createElement('p');
     splashTagline.className = 'splash-tagline';
-    splashTagline.textContent = 'Multihog D&D Framework: A Systemic RPG Engine.';
+    splashTagline.textContent = 'Multihog D&D Framework: A Systemic Multi-Agent RPG Engine';
 
     initLoaderOverlay.prepend(splashLogo);
     initLoaderOverlay.appendChild(splashMessage);

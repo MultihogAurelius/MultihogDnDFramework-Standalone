@@ -32,7 +32,7 @@ export function describeGenerationSession({ run = null, error = null, preparing 
         actions: ['reconnect'], disabled: acting };
     if (preparing) {
         if (isMapArchitectRun(run)) {
-            return { kind: 'working', icon: 'fa-screwdriver-wrench',
+            return { kind: 'working', theme: 'map-architect', icon: 'fa-compass',
                 text: 'Map Architect · Starting map generation…', actions: [] };
         }
         if (!showReplySaved) return { kind: 'idle', actions: [] };
@@ -53,6 +53,7 @@ export function describeGenerationSession({ run = null, error = null, preparing 
             : replySaved ? requiredWorkFailed : 'Generation failed. Retry this turn or stop it.';
         return {
             kind: 'blocked', text: blockedPrefix + message,
+            ...(isMapArchitectRun(run) ? { theme: 'map-architect', icon: 'fa-circle-exclamation' } : {}),
             failures: failed.map(job => ({ kind: jobLabel(job.kind), message: job.error?.message || job.error?.code || 'Failed' })),
             actions: ['retry', ...(replySaved && failed.length
                 && failed.every(job => !UNWAIVABLE_JOBS.has(job.kind)) ? ['continue-stale'] : []),
@@ -72,9 +73,10 @@ export function describeGenerationSession({ run = null, error = null, preparing 
         const isMapActivity = activity.source === 'map-architect';
         if (!showReplySaved && !blockedTask && run.mode !== 'rebuild' && !isMapActivity) return { kind: 'idle', actions: [] };
         const icon = activity.type === 'finish' ? 'fa-circle-check'
-            : activity.type === 'error' ? 'fa-circle-exclamation' : 'fa-screwdriver-wrench';
+            : activity.type === 'error' ? 'fa-circle-exclamation' : isMapActivity ? 'fa-compass' : 'fa-screwdriver-wrench';
         const stoppable = run.mode === 'manual' || run.mode === 'rebuild' || isNarratorCommitted(run);
         return { kind: 'working', icon, text: `${blockedPrefix}${activity.label} · ${activity.content}`,
+            ...(isMapActivity ? { theme: 'map-architect' } : {}),
             actions: stoppable ? ['stop'] : [],
             ...(run.mode === 'rebuild' ? { stopLabel: 'Stop rebuild' }
                 : run.mode === 'manual' && isMapArchitectRun(run) ? { stopLabel: 'Stop map generation' }
@@ -90,7 +92,7 @@ export function describeGenerationSession({ run = null, error = null, preparing 
             const failures = retrying?.error?.message ? [{ kind: 'Map Architect', message: retrying.error.message }] : [];
             const detail = retrying?.status === 'waiting_retry' ? 'Waiting to retry map generation…'
                 : retrying ? 'Retrying map generation…' : 'Generating a map…';
-            return { kind: 'working', icon: 'fa-screwdriver-wrench',
+            return { kind: 'working', theme: 'map-architect', icon: 'fa-compass',
                 text: `${blockedPrefix}Map Architect · ${detail}`,
                 ...(failures.length ? { failures } : {}),
                 actions: ['stop'], stopLabel: 'Stop map generation', disabled: acting };
