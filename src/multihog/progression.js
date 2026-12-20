@@ -146,7 +146,7 @@ export function applyAwards(tracker, actors, awards, previous, variantId, messag
         }
         const xp = actor.xp + delta;
         if (!Number.isSafeInteger(xp) || xp < 0) throw new ChatStateError('Review the edited XP total.', 'XP_CONFLICT', 409);
-        next.currentMemo = next.currentMemo.slice(0, position) + xp + next.currentMemo.slice(position + digits.length);
+        next.currentMemo = next.currentMemo.slice(0, position) + (digits.includes(',') ? xp.toLocaleString('en-US') : xp) + next.currentMemo.slice(position + digits.length);
         if (actor.partial || !Number.isInteger(level) || level < 1 || level > 20) continue;
         // The current companion sheet can carry a threshold from an older campaign or a hand edit.
         // If a later level is earned in the same award, the shared table governs that transition.
@@ -228,7 +228,7 @@ export function trackCompanionXpCrossings(prior, value, trackerRunId, config = {
 }
 
 // Called inside the owning chat mutation, after the outer response has been assembled.
-export function commitAwards(db, { chatId, messageId, variantId, text, now, mutationId, returns = [], snapshot, edit = false }) {
+export function commitAwards(db, { chatId, messageId, variantId, rewards = [], now, mutationId, returns = [], snapshot, trackerJob = false, edit = false, notices = [] }) {
     const chat = db.prepare('SELECT metadata_json, revision FROM chats WHERE id = ?').get(chatId);
     const previous = readVariantEffect(db, variantId)?.progression;
     if (edit && !previous) return;
@@ -255,7 +255,16 @@ export function commitAwards(db, { chatId, messageId, variantId, text, now, muta
     const original = progressionRoster(components?.tracker?.value || tracker, playerId, narratorPlayerName);
     const roster = previous?.roster || original.map(({ id, label, player, benched }) => ({ id, label, player, benched }));
     const mode = previous?.mode || config.distribution || 'shared';
-    const awards = allocateAwards(text, roster, mode, previous?.awards);
+    // Edits and continuations inherit the prior credits. Only newly tracked text adds awards.
+    const awards = [...previous?.awards || []];
+    for (const reward of rewards) {
+        const [award] = allocateAwards([reward], roster, mode);
+        if (!award || Object.keys(award.grants).some(id => actors.filter(actor => actor.id === id).length !== 1)) {
+            notices.push(`Skipped ${reward.amount} XP for ${reward.target}. Check the active roster and Party XP setting.`);
+            continue;
+        }
+        awards.push(award);
+    }
     const bench = [...previous?.bench || []];
     for (const { timerId } of returns) {
         if (bench.some(entry => entry.timerId === timerId)) continue;
@@ -277,7 +286,7 @@ export function commitAwards(db, { chatId, messageId, variantId, text, now, muta
     if (!updated.changes) throw new ChatStateError('Tracker changed.', 'REVISION_CONFLICT', 409);
     recordComponentEffect(db, { chatId, variantId, component: 'tracker', before: tracker, after: next,
         paths: ['currentMemo', 'progressionQueue', 'pendingLevelUp'], now });
-    recordLifecycleEvent(db, { type: 'campaign:changed', chatId, variantId, messageId, chatRevision: chat.revision + 1,
+    recordLifecycleEvent(db, { type: 'campaign:changed', chatId, variantId, messageId, chatRevision: trackerJob ? chat.revision : chat.revision + 1,
         componentRevisions: { tracker: row.revision + 1 }, mutationId, now });
     return row.revision + 1;
 }

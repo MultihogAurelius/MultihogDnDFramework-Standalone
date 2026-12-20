@@ -39,7 +39,7 @@ export function formatAwards(text) {
     });
 }
 
-export function allocateAwards(text, roster, mode = 'shared', previous = []) {
+export function allocateAwards(rewards, roster, mode = 'shared', previous = []) {
     const awards = [];
     const remaining = previous.slice();
     const active = roster.filter(actor => !actor.benched);
@@ -47,11 +47,9 @@ export function allocateAwards(text, roster, mode = 'shared', previous = []) {
     const softSplit = mode === 'split' || mode === 'individual';
     const playerOnly = mode === 'player-only';
     const partyRecipients = playerOnly ? eligible.filter(actor => actor.player) : eligible;
-    for (const match of String(text).matchAll(tag)) {
-        const { target, amount: raw, reason: detail } = extractAward(match.groups);
+    for (const { target, amount, reason: detail } of rewards) {
         const name = actorName(target);
         const reason = detail.trim();
-        const amount = Number(raw);
         if (!validAward(name, amount, reason)) continue;
         const index = remaining.findIndex(entry => entry.name === name && entry.amount === amount && entry.reason === reason);
         if (index >= 0) {

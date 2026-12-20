@@ -53,10 +53,10 @@ function invalid(reason) {
 }
 
 /** Strip standalone commands before ordinary memo output is interpreted. */
-export function extractTrackerPatches(response, enabled) {
+export function extractTrackerPatches(response, enabled, xpEnabled = false) {
     const tags = [];
     for (const tag of response.matchAll(COMMAND_TAG)) {
-        if (!enabled) return invalid('PATCH is unavailable for this Tracker turn.');
+        if (!enabled && !xpEnabled) return invalid('PATCH is unavailable for this Tracker turn.');
         if (tags.length >= MAX_COMMANDS * 2) return invalid('Too many PATCH commands.');
         tags.push(tag);
     }
@@ -164,7 +164,15 @@ export function extractTrackerPatches(response, enabled) {
             addError(`${patchLabel(patchNumber, data)}: Invalid PATCH Group ID ${JSON.stringify(preview(groupId, 40))}.`);
             continue;
         }
-        if ((scope && !['PLAYER', 'PARTY'].includes(scope)) || !['Spells', 'Abilities', 'Inventory', 'Status', 'Combat'].includes(category)
+        if (category === 'XP' ? !xpEnabled : !enabled) {
+            addError(`${patchLabel(patchNumber, data)}: This PATCH category is unavailable for this turn.`);
+            continue;
+        }
+        if (category === 'XP' && (legacy || action !== 'DIFF' || scope || groupId || !amount.startsWith('+'))) {
+            addError(`${patchLabel(patchNumber, data)}: Use a standalone positive XP DIFF without Scope or Group ID.`);
+            continue;
+        }
+        if ((scope && !['PLAYER', 'PARTY'].includes(scope)) || !['Spells', 'Abilities', 'Inventory', 'Status', 'Combat', 'XP'].includes(category)
             || (legacy && category !== 'Spells') || (category === 'Inventory' && (scope === 'PARTY'
                 || !['Gear', 'Other Items'].includes(group)))) {
             addError(`${patchLabel(patchNumber, data)}: Unsupported PATCH scope or category.`);

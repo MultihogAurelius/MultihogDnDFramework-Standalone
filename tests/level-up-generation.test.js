@@ -1,3 +1,7 @@
+function xpPatch(amount, reason, target = 'PARTY') {
+    return `[PATCH]\nAction: DIFF\nEntity: ${target}\nCategory: XP\nItem: ${reason}\nChange: +${amount}\n[/PATCH]`;
+}
+
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -155,7 +159,7 @@ describe('server-owned Level-Up Agent pipeline', () => {
         const { chatId } = chat;
         const tracker = () => multihog.getComponent('campaign', chatId, 'tracker');
         const memo = '[XP]Level: 3 | XP: 2695/2700[/XP]\n[CHARACTER]Gaelan: 26/26 HP | DEX 17[/CHARACTER]';
-        await finalizeTrackerTurn(memo, 'NO_CHANGES_DETECTED', queued ? '[XP:PARTY:5|Discovery]' : 'Discovery');
+        await finalizeTrackerTurn(memo, queued ? xpPatch(5, 'Discovery') : 'NO_CHANGES_DETECTED', queued ? '[XP:PARTY:5|Discovery]' : 'Discovery');
         const before = tracker();
         const original = chats.getChat(chatId).messages;
         const commit = (mutationId, op) => {
@@ -213,10 +217,28 @@ describe('server-owned Level-Up Agent pipeline', () => {
         expect(tracker().value).toEqual({ ...before.value, pendingLevelUp: null });
     });
 
-    test('only final Narrator awards queue levels and the tracker cannot duplicate them', async () => {
+    test('credits explicit prose through the tracker and reports an unresolved recipient', async () => {
+        const result = await finalizeTrackerTurn(
+            '[CHARACTER]Iris: 8/8 HP\nLevel: 1 | XP: 0/300[/CHARACTER]',
+            xpPatch(50, 'Diagnosed the wound') + '\n' + xpPatch(20, 'Assisted', 'Unknown'),
+            'The party earns fifty experience points for diagnosing the wound. Unknown earns twenty for assisting.',
+        );
+        const output = result.jobs.find(job => job.kind === 'state-tracker').output;
+        expect(output.statDiffApplied).toBe(1);
+        expect(output.statDiffNotices).toEqual([expect.stringContaining('Unknown')]);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('XP: 50/300');
+    });
+
+    test('a narrator tag alone cannot credit XP', async () => {
+        await finalizeTrackerTurn('[CHARACTER]Iris: 8/8 HP\nLevel: 1 | XP: 0/300[/CHARACTER]',
+            'NO_CHANGES_DETECTED', '[XP:PARTY:300|Door]');
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('XP: 0/300');
+    });
+
+    test('tracker XP patches queue levels without accepting rewritten sheet totals', async () => {
         const result = await finalizeTrackerTurn(
             '[XP]Level: 1 | XP: 0/300[/XP]\n[CHARACTER]Alden: 20/20 HP[/CHARACTER]\n[PARTY]Lyra: 10/10 HP\nLevel: 1 | XP: 0/300[/PARTY]',
-            '[CHARACTER]Alden: 19/20 HP\nLevel: 9 | XP: 48000/64000[/CHARACTER]',
+            '[CHARACTER]Alden: 19/20 HP\nLevel: 9 | XP: 48000/64000[/CHARACTER]' + '\n' + xpPatch(300, 'Door') + '\n' + xpPatch(600, 'Vault'),
             'First [XP:PARTY:300|Door] then [XP:PARTY:600|Vault]',
         );
         expect(result.jobs.find(j => j.kind === 'state-tracker').output.levelUp).toBe(true);
@@ -231,13 +253,13 @@ describe('server-owned Level-Up Agent pipeline', () => {
     test('resolves a selected companion ahead of the first queued actor', async () => {
         await finalizeTrackerTurn(
             '[CHARACTER]Alden: 20/20 HP[/CHARACTER]\n[PARTY]Lyra: 10/10 HP\nLevel: 1 | XP: 0/300[/PARTY]\n[XP]Level: 1 | XP: 0/300[/XP]',
-            'NO_CHANGES_DETECTED',
+            xpPatch(300, 'Door'),
             '[XP:PARTY:300|Door]',
         );
         const { chatId } = chat;
         const before = multihog.getComponent('campaign', chatId, 'tracker');
         const queue = before.value.progressionQueue;
-        const companion = queue[1];
+        const companion = queue.find(item => !item.player);
         expect(companion).toMatchObject({ player: false, newLevel: 2 });
         const current = chats.getChat(chatId);
         const currentMemo = before.value.currentMemo.replace('Level: 1 | XP: 300/300[/PARTY]', 'Level: 2 | XP: 300/900[/PARTY]');
@@ -247,12 +269,12 @@ describe('server-owned Level-Up Agent pipeline', () => {
                 type: 'level-up.append',
                 payload: { mes: 'Lyra reaches level 2.', is_user: false, is_system: true,
                     extra: { multihogLevelUp: true, levelUpPhase: 'resolved', targetLevel: 2, actorId: companion.actorId } },
-                levelUpUpdate: { expectedRevision: before.revision, values: { currentMemo, progressionQueue: [queue[0]], pendingLevelUp: null } },
+                levelUpUpdate: { expectedRevision: before.revision, values: { currentMemo, progressionQueue: queue.filter(item => item.player), pendingLevelUp: null } },
             }],
         });
         expect(multihog.getComponent('campaign', chatId, 'tracker').value).toMatchObject({
             currentMemo,
-            progressionQueue: [queue[0]],
+            progressionQueue: queue.filter(item => item.player),
             earnedLevels: { [companion.actorId]: [{ newLevel: 2 }] },
         });
     });
@@ -269,7 +291,7 @@ describe('server-owned Level-Up Agent pipeline', () => {
         const narration = '[XP:Kieran Coppervein:50|Examined the ford-soldier\'s corpse]';
         await finalizeTrackerTurn(
             `[CHARACTER]${heading} (Necromancer): 32/32 HP[/CHARACTER]\n[XP]Total: 6,500 / 14,000 XP (Level 5)[/XP]`,
-            'NO_CHANGES_DETECTED',
+            xpPatch(50, 'Examined the ford-soldier\'s corpse', 'Kieran Coppervein'),
             narration,
         );
         const tracker = multihog.getComponent('campaign', chat.chatId, 'tracker').value;
@@ -285,7 +307,7 @@ describe('server-owned Level-Up Agent pipeline', () => {
         await finalizeTrackerTurn(
             '[CHARACTER]Alden: 20/20 HP[/CHARACTER]\n[XP]Level: 3 | XP: 900/2700[/XP]\n'
                 + '[PARTY]Elara (Ranger): 26/45 HP\nLevel: 3 | XP: 2650/2700\nKael (Fighter): 40/40 HP\nLevel: 3 | XP: 900/2700[/PARTY]',
-            '[PARTY]Elara (Ranger): 25/45 HP\nLevel: 3 | XP: 2800/2700\nKael (Fighter): 40/40 HP\nLevel: 3 | XP: 900/2700[/PARTY]',
+            '[PARTY]Elara (Ranger): 25/45 HP\nLevel: 3 | XP: 2800/2700\nKael (Fighter): 40/40 HP\nLevel: 3 | XP: 900/2700[/PARTY]' + '\n' + xpPatch(50, 'Found the vault', 'Elara'),
             '[XP:Elara:50|Found the vault]',
         );
         const { value } = multihog.getComponent('campaign', chat.chatId, 'tracker');
@@ -298,7 +320,7 @@ describe('server-owned Level-Up Agent pipeline', () => {
         const { chatId } = chat;
         const tracker = () => multihog.getComponent('campaign', chatId, 'tracker');
         const memo = '[PARTY]Ilthara Sunquill (Wizard): 13/13 HP\nLevel: 2 | XP: 290/300[/PARTY]';
-        await finalizeTrackerTurn(memo, 'NO_CHANGES_DETECTED', '[XP:PARTY:50|Discovery]');
+        await finalizeTrackerTurn(memo, xpPatch(50, 'Discovery'), '[XP:PARTY:50|Discovery]');
         expect(tracker().value.progressionQueue).toMatchObject([{ player: false, previousLevel: 2, newLevel: 3,
             currentXp: 340, xpThreshold: 300, nextThreshold: 2700 }]);
         const edit = (value, mutationId) => multihog.commitComponent({ scope: 'campaign', scopeId: chatId, component: 'tracker',
@@ -308,7 +330,7 @@ describe('server-owned Level-Up Agent pipeline', () => {
         const raised = edit(memo.replace('290', '2500'), 'raise-ilthara-xp');
         expect(raised.value.progressionQueue).toEqual([]);
         edit(memo.replace('290', '295'), 'correct-ilthara-xp');
-        await finalizeTrackerTurn(undefined, 'NO_CHANGES_DETECTED', '[XP:PARTY:15|Discovery]');
+        await finalizeTrackerTurn(undefined, xpPatch(15, 'Discovery'), '[XP:PARTY:15|Discovery]');
 
         const advance = (currentMemo, mutationId) => {
             const current = chats.getChat(chatId);
@@ -327,7 +349,7 @@ describe('server-owned Level-Up Agent pipeline', () => {
         expect(tracker().value).toMatchObject({ currentMemo: advanced, progressionQueue: [] });
         edit(memo.replace('290', '295'), 'rewind-ilthara');
         expect(tracker().value.progressionQueue).toEqual([]);
-        const replay = await finalizeTrackerTurn(undefined, 'NO_CHANGES_DETECTED', '[XP:PARTY:15|Another discovery]');
+        const replay = await finalizeTrackerTurn(undefined, xpPatch(15, 'Another discovery'), '[XP:PARTY:15|Another discovery]');
         expect(replay.jobs.find(job => job.kind === 'state-tracker').output.levelUpTrigger)
             .toMatchObject({ label: 'Ilthara Sunquill (Wizard)', newLevel: 3, currentXp: 310 });
         expect(tracker().value.progressionQueue).toMatchObject([{ previousLevel: 2, newLevel: 3, currentXp: 310 }]);
@@ -340,7 +362,7 @@ describe('server-owned Level-Up Agent pipeline', () => {
         multihog.commitComponent({ scope: 'campaign', scopeId: chatId, component: 'campaign-config',
             expectedRevision: 0, mutationId: 'roll-hp', operations: [{ type: 'set', path: 'progressionSettings', value: { hpMode: 'higher' } }] });
         await finalizeTrackerTurn('[XP]Level: 1 | XP: 0/300[/XP]\n[CHARACTER]Iris: 8/8 HP\nArchetype: Martial[/CHARACTER]',
-            'NO_CHANGES_DETECTED', '[XP:PARTY:300|Door]');
+            xpPatch(300, 'Door'), '[XP:PARTY:300|Door]');
         const read = () => multihog.getComponent('campaign', chatId, 'tracker').value;
         const earned = read().progressionQueue[0];
         expect(earned.advice.rolls).toHaveLength(2);
@@ -356,9 +378,9 @@ describe('server-owned Level-Up Agent pipeline', () => {
         expect(read().currentMemo).toContain('XP: 300/300');
     });
 
-    test('edits retain rolls, reverse only lost awards and reject stale advancement', async () => {
+    test('prose edits preserve tracker awards and stale advancement is rejected', async () => {
         await finalizeTrackerTurn('[XP]Level: 1 | XP: 0/300[/XP]\n[CHARACTER]Iris: 8/8 HP\nArchetype: Martial\nSongcraft **night**[/CHARACTER]',
-            'NO_CHANGES_DETECTED', '[XP:PARTY:900|Discovery]');
+            xpPatch(900, 'Discovery'), '[XP:PARTY:900|Discovery]');
         const chatId = chat.chatId;
         const tracker = () => multihog.getComponent('campaign', chatId, 'tracker');
         const edit = (mes, mutationId) => {
@@ -382,10 +404,10 @@ describe('server-owned Level-Up Agent pipeline', () => {
         expect(() => resolve(before)).toThrow();
         resolve(after);
         edit('A smaller discovery [XP:PARTY:300|Discovery]', 'edit-less');
-        expect(tracker().value.progressionQueue).toHaveLength(0);
+        expect(tracker().value.progressionQueue).toHaveLength(1);
         edit('No discovery.', 'edit-none');
         expect(tracker().value.currentMemo).toContain('Songcraft **night**');
-        expect(tracker().value.progressionQueue).toMatchObject([{ newLevel: 2, reverse: true }]);
+        expect(tracker().value.currentMemo).toContain('XP: 900');
     });
 
     test('older chats receive server-owned progression on the next narrator turn', async () => {
@@ -397,7 +419,7 @@ describe('server-owned Level-Up Agent pipeline', () => {
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',
             expectedRevision: 0, mutationId: 'old-config', operations: [{ type: 'set', path: 'progressionSettings', value: {} }] });
         await finalizeTrackerTurn('[CHARACTER]Iris: 8/8 HP[/CHARACTER]\n[XP]Level: 1 | XP: 0/300[/XP]',
-            'NO_CHANGES_DETECTED', '[XP:PARTY:300|Door]');
+            xpPatch(300, 'Door'), '[XP:PARTY:300|Door]');
         const { value } = multihog.getComponent('campaign', chat.chatId, 'tracker');
         const { playerId } = chats.getChat(chat.chatId).metadata.multihogProgression;
         expect(playerId).toBeTruthy();

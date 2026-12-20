@@ -1,6 +1,5 @@
 import { preserveTrackedXp } from './progression.js';
 import { guidance, guidanceText } from '../../public/scripts/multihog/progression-guidance.js';
-import { stripAwards } from '../../public/scripts/multihog/xp-awards.js';
 import { extractMemoSection, foldLegacyPlayerXp, isProgressionOnly, parseXpBlock, parseXpProgression, writeCharacterProgression } from '../../public/scripts/multihog/player-xp.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { modelCorrection } from './model-correction.js';
@@ -86,7 +85,13 @@ function turnLines(chats, run) {
     const assistant = messages.find(message => message.message_id === run.assistantMessageId);
     return [user, ...intermediaries, assistant].filter(Boolean).map(message => {
         const name = message.is_user ? 'Player' : (message.name || 'Narrator');
-        return `${name}: ${text(message.mes)}`;
+        const content = text(message.mes);
+        if (message === assistant && run.mode === 'continue') {
+            const snapshot = run.promptSnapshot;
+            const prefix = snapshot.continuationPrefix ?? snapshot.chat?.messages?.find(item => item.id === snapshot.targetMessageId)?.payload?.mes;
+            if (prefix && content.startsWith(prefix)) return `${name} (new continuation): ${content.slice(prefix.length)}`;
+        }
+        return `${name}: ${content}`;
     }).filter(line => line.length > 8);
 }
 
@@ -151,9 +156,32 @@ export function composeStateTrackerMessages(repository, chats, run, sliceText) {
     }
     const expiringBlock = statusDurationPlan?.expiring?.length ? formatExpiringBlock(statusDurationPlan.expiring) : '';
     const economyAnchor = text(settings.economyAnchor);
-    const history = stripAwards(sliceText || turnLines(chats, run).join('\n\n') || '(no committed turn text)');
+    const history = sliceText ?? (turnLines(chats, run).join('\n\n') || '(no committed turn text)');
+    const xpEnabled = (sliceText != null || (['append', 'reply', 'continue', 'swipe'].includes(run.mode)
+        && Boolean(run.assistantMessage?.revision && run.selectedVariantId)))
+        && !hasTrackerPatchCollision(trackerDocument.value.currentMemo, settings.customFields);
+    const distribution = run.promptSnapshot?.components?.['campaign-config']?.value?.progressionSettings?.distribution || 'shared';
+    const xpTarget = {
+        shared: 'Shared: use PARTY even for a solo achievement. Each active member receives the full amount.',
+        split: 'Split: use PARTY and the original total. The server divides the award.',
+        individual: 'Individual: use one patch per named recipient. Use their exact roster name including class if ambiguous. Use PARTY only for an explicitly collective award.',
+        'player-only': 'Player-only: use PARTY for the player reward. Ignore companion rewards.',
+    };
+    if (xpEnabled) systemPrompt += `
+
+XP awards are a separate allowed DIFF category even when other patches are unavailable. For each explicit NEW XP reward in the final narrator reply (or current combat slice), return one standalone block outside memo sections, for example:
+[PATCH]
+Action: DIFF
+Entity: ${distribution === 'individual' ? 'Nimue Mortis' : 'PARTY'}
+Category: XP
+Item: Diagnosed the wound
+Change: +50
+[/PATCH]
+Read meaning regardless of punctuation, Markdown or prose. ${xpTarget[distribution] || xpTarget.shared} Item is the brief reason. Copy the full positive integer amount before distribution. Never infer rewards from accomplishments, player requests, examples, past awards, totals, thresholds, or hypothetical rewards. Never repeat a reward. Combine awards with identical recipient and reason into one sum. Only report new continuation text. Leave sheet XP and levels unchanged. An XP patch alone is a valid response.`;
     const userPrompt = [
-        'The framework alone accounts for XP and levels. Preserve existing character and party progression lines verbatim.',
+        xpEnabled
+            ? 'Report explicit narrator rewards with XP DIFF patches only. The server calculates totals and levels. Preserve progression lines verbatim.'
+            : 'Preserve existing character and party progression lines verbatim.',
         `## TRACKER STATE 0 (Current)\n${currentMemo || '(empty)'}`,
         `## NARRATIVE HISTORY (This turn)\n${history}`,
         run.promptSnapshot?.instruction === restContinuation
@@ -174,6 +202,7 @@ export function composeStateTrackerMessages(repository, chats, run, sliceText) {
         relationshipSettings: settings,
         relationshipCommands,
         currentMemo,
+        xpEnabled,
         statDiffEnabled,
         statDiffCollision,
         durationEligible,
@@ -317,10 +346,15 @@ export async function executeStateTrackerJob({
     const exactMemo = String(tracker.value.currentMemo || '');
     const collision = hasTrackerPatchCollision(exactMemo, composed.settings?.customFields ?? settings.customFields);
 
+    const xpAwards = [];
     function applyTrackerResponse(rawText, previous = null) {
         const baseMemo = previous?.result.memo ?? exactMemo;
-        const diffs = collision ? { requests: [], memo: rawText } : extractTrackerPatches(rawText, composed.statDiffEnabled);
+        const diffs = collision ? { requests: [], memo: rawText } : extractTrackerPatches(rawText, composed.statDiffEnabled, composed.xpEnabled && !previous);
         if (diffs.error) throw new MultihogStateError(diffs.error, 'TRACKER_INVALID_OUTPUT', 502);
+        for (const request of diffs.requests) {
+            if (request.category === 'XP') xpAwards.push({ target: request.entity, amount: request.change, reason: request.item });
+        }
+        diffs.requests = diffs.requests.filter(request => request.category !== 'XP');
         // A repair is relative to the candidate. Replaying a successful DIFF would spend it twice.
         if (previous && diffs.requests.some(request => request.action === 'DIFF' && previous.diffs.some(prior =>
             prior.entity === request.entity && prior.category === request.category
@@ -328,13 +362,14 @@ export async function executeStateTrackerJob({
             throw new MultihogStateError('Repair repeated an applied PATCH.', 'TRACKER_INVALID_OUTPUT', 502);
         }
         let cleaned = cleanTrackerOutput(diffs.memo);
+        if (!cleaned && xpAwards.length && !previous) cleaned = 'NO_CHANGES_DETECTED';
         if (composed.statDiffCollision) cleaned = omitTrackerSections(cleaned, new Set(['STAT_DIFF', 'PATCH'])).trim();
         const hasTaggedSection = /\[[^\]/][^\]]*\][\s\S]*?\[\/[^\]]+\]/.test(cleaned);
         const noChanges = /^NO_CHANGES_DETECTED$/i.test(cleaned);
         const benchCommands = extractBenchCommands(cleaned);
         const hasBenchCommands = composed.memoPolicy.modules?.party !== false && composed.memoPolicy.modules?.['benched party'] !== false
             && benchCommands.unbenches.length;
-        if ((combatSlice || run.mode === 'manual') && !noChanges && !hasTaggedSection && !hasBenchCommands && !diffs.requests.length) {
+        if ((combatSlice || run.mode === 'manual') && !noChanges && !hasTaggedSection && !hasBenchCommands && !diffs.requests.length && !xpAwards.length) {
             throw new MultihogStateError('Return changed memo sections with matching tags, for example [CHARACTER]…[/CHARACTER]. If there is no change, return NO_CHANGES_DETECTED.',
                 'TRACKER_INVALID_OUTPUT', 502);
         }
@@ -352,7 +387,7 @@ export async function executeStateTrackerJob({
         }
         const commands = composed.relationshipCommands === false ? [] : parsed.commands;
         const trackerMemo = endCombat ? memo.replace(/\[COMBAT\][\s\S]*?\[\/COMBAT\]/gi, '') + '\n[COMBAT]END_COMBAT[/COMBAT]' : memo;
-        const preserveExact = diffs.requests.length > 0 || composed.statDiffCollision;
+        const preserveExact = xpAwards.length > 0 || diffs.requests.length > 0 || composed.statDiffCollision;
         const mergeSections = (base, output) => {
             const merge = mergeTrackerMemo(base, output, { ...composed.memoPolicy, allowBench: false,
                 combatDefeatedUi: previous?.result.combatDefeatedUi ?? tracker.value.combatDefeatedUi ?? [] });
@@ -502,10 +537,12 @@ export async function executeStateTrackerJob({
     const relationships = buildRelationshipEffects(tracker.value, commands,
         lore?.catalog?.({ scopeId: composed.scopeId }) || [], composed.relationshipSettings);
     operations.push(...relationships.operations);
-    if (combatSlice) return { operations, revision: tracker.revision };
+    if (combatSlice) return { operations, revision: tracker.revision, xpAwards };
     return repository.completeJob({
         jobId: job.id,
         leaseToken: job.leaseToken,
+        ...(xpAwards.length ? { trackerXp: { awards: xpAwards, expectedRevision: composed.trackerDocument.revision,
+            messageRevision: run.assistantMessage.revision } } : {}),
         ...(statDiffInput ? { trackerStatDiff: statDiffInput } : {}),
         componentWrites: operations.length ? [{
             component: MULTIHOG_COMPONENTS.TRACKER,
@@ -513,7 +550,7 @@ export async function executeStateTrackerJob({
             operations,
         }] : [],
         output: {
-            changed: operations.length > 0,
+            changed: operations.length > 0 || xpAwards.length > 0,
             relationshipCommands: commands.length,
             relationshipApplied: relationships.applied,
             unresolvedRelationships: relationships.unresolved,
@@ -526,7 +563,7 @@ export async function executeStateTrackerJob({
                 statusDurationApplied: duration.applied,
                 statusDurationNotices: duration.notices,
             } : {}),
-            ...(preserveExact ? { statDiffApplied: result.applied,
+            ...(preserveExact ? { statDiffApplied: (result.applied || 0) + xpAwards.length,
                 statDiffNotices: composed.statDiffCollision ? ['Patches are disabled because PATCH or STAT_DIFF is already a custom memo field.']
                     : result.skipped.map(trackerPatchNotice) } : {}),
         },

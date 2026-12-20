@@ -52,14 +52,14 @@ it('binds a pasted companion once and retains grants through renames', () => {
     const bindings = reconcileMemoActorBindings({}, currentMemo);
     const [id] = Object.keys(bindings);
     const roster = memoActors({ currentMemo }).map(actor => ({ ...actor, id }));
-    const text = '[XP: nimue   mortis :50|Lock]';
+    const text = [{ target: ' nimue   mortis ', amount: 50, reason: 'Lock' }];
     const awards = allocateAwards(text, roster, 'individual');
     expect(awards[0].grants).toEqual({ [id]: 50 });
     expect(allocateAwards(text, [], 'shared', awards)).toEqual(awards);
     expect(allocateAwards(text, [...roster, ...roster])).toEqual([]);
-    expect(allocateAwards('[XP:Unknown:50|Lock]', roster)).toEqual([]);
-    expect(allocateAwards('+50 XP [XP:PARTY:9007199254740992|Huge]', roster)).toEqual([]);
-    expect(stripAwards(text + 'story')).toBe('story');
+    expect(allocateAwards([{ target: 'Unknown', amount: 50, reason: 'Lock' }], roster)).toEqual([]);
+    expect(allocateAwards([{ target: 'PARTY', amount: 9007199254740992, reason: 'Huge' }], roster)).toEqual([]);
+    expect(stripAwards('[XP: nimue   mortis :50|Lock]story')).toBe('story');
     expect(reconcileMemoActorBindings({ currentMemo, memoActorBindings: bindings },
         currentMemo.replaceAll('PARTY', 'BENCHED PARTY'))).toEqual(bindings);
 });
@@ -79,11 +79,11 @@ it('renders XP amount, recipient and reason through chat Markdown', () => {
 it('matches a unique companion name and requires a qualifier when active names collide', () => {
     const ranger = { id: 'a', label: 'Elara (Ranger)' };
     const cleric = { id: 'b', label: 'Elara (Cleric)' };
-    const award = '[XP:Elara:50|Found the vault]';
+    const award = [{ target: 'Elara', amount: 50, reason: 'Found the vault' }];
     expect(allocateAwards(award, [ranger, { ...cleric, benched: true }])[0].grants).toEqual({ a: 50 });
     expect(allocateAwards(award, [ranger, cleric])).toEqual([]);
     expect(allocateAwards(award, [ranger, { id: 'player', label: 'Elara', player: true }])).toEqual([]);
-    expect(allocateAwards('[XP:Elara (Cleric):50|Found the vault]', [ranger, cleric], 'individual')[0].grants).toEqual({ b: 50 });
+    expect(allocateAwards([{ target: 'Elara (Cleric)', amount: 50, reason: 'Found the vault' }], [ranger, cleric], 'individual')[0].grants).toEqual({ b: 50 });
 });
 
 it('adds companion progression instructions to a saved party module prompt', () => {
@@ -131,13 +131,13 @@ const player = { id: 'player', label: 'Kieran', player: true };
 const companion = { id: 'nimue', label: 'Nimue Mortis (Wizard)' };
 const benched = { id: 'elara', label: 'Elara (Ranger)', benched: true };
 const roster = [player, companion, benched];
-const partyAward = '[XP:PARTY:100|Found the vault]';
-const namedAward = '[XP:Nimue Mortis:50|Picked the lock]';
+const partyAward = [{ target: 'PARTY', amount: 100, reason: 'Found the vault' }];
+const namedAward = [{ target: 'Nimue Mortis', amount: 50, reason: 'Picked the lock' }];
 
 it('gives the full Shared award to each active member, even for a named tag', () => {
     expect(allocateAwards(partyAward, roster)[0].grants).toEqual({ player: 100, nimue: 100 });
     expect(allocateAwards(namedAward, roster, 'shared')[0].grants).toEqual({ player: 50, nimue: 50 });
-    expect(allocateAwards('[XP:Elara:50|Picked the lock]', roster, 'shared')).toEqual([]);
+    expect(allocateAwards([{ target: 'Elara', amount: 50, reason: 'Picked the lock' }], roster, 'shared')).toEqual([]);
 });
 
 it.each([
@@ -145,7 +145,7 @@ it.each([
     [5, 2, 4], [5, 4, 3], [1, 4, 1],
 ])('splits %i XP across %i active members for %i XP each', (amount, count, share) => {
     const active = [player, ...Array.from({ length: count - 1 }, (_, index) => ({ id: `companion-${index}` }))];
-    const awards = allocateAwards(`[XP:PARTY:${amount}|Found the vault]`, [...active, benched], 'split');
+    const awards = allocateAwards([{ target: 'PARTY', amount, reason: 'Found the vault' }], [...active, benched], 'split');
     expect(awards[0].grants).toEqual(Object.fromEntries(active.map(actor => [actor.id, share])));
 });
 
@@ -159,7 +159,7 @@ it('uses the soft split as a fallback for party tags in Individual mode', () => 
 
 it('awards only the player in Player-only mode', () => {
     expect(allocateAwards(partyAward, roster, 'player-only')[0].grants).toEqual({ player: 100 });
-    expect(allocateAwards('[XP:Kieran:50|Picked the lock]', roster, 'player-only')[0].grants).toEqual({ player: 50 });
+    expect(allocateAwards([{ target: 'Kieran', amount: 50, reason: 'Picked the lock' }], roster, 'player-only')[0].grants).toEqual({ player: 50 });
     expect(allocateAwards(namedAward, roster, 'player-only')).toEqual([]);
 });
 
@@ -172,42 +172,24 @@ it.each([
     ['*(XP +50: Saved the merchant)*', 50, 'Saved the merchant'],
     ['*(+50 XP: Saved the merchant)*', 50, 'Saved the merchant'],
 ])('accepts shorthand party XP format %s', (line, amount, reason) => {
-    const awards = allocateAwards(line, roster, 'shared');
-    expect(awards).toHaveLength(1);
-    expect(awards[0]).toMatchObject({ name: 'party', amount, reason, grants: { player: amount, nimue: amount } });
     expect(stripAwards(`Story.\n\n${line}`)).toBe('Story.\n\n');
     expect(formatAwards(line)).toBe(`**+${amount.toLocaleString()} XP for the party** — ${reason.replace(/[\p{P}\p{S}]/gu, char => `&#${char.codePointAt(0)};`)}`);
 });
 
 it.each(['', '*', '**', '***', '_', '__', '___'])('accepts canonical XP tags with %s emphasis', style => {
     const line = `${style}[XP:PARTY:50|Diagnosed the stag’s black-iron wound]${style}`;
-    expect(allocateAwards(line, roster, 'shared')[0]).toMatchObject({
-        name: 'party', amount: 50, reason: 'Diagnosed the stag’s black-iron wound',
-    });
     expect(stripAwards(`Story.\n${line}`)).toBe('Story.\n');
     expect(formatAwards(line)).toBe('**+50 XP for the party** — Diagnosed the stag&#8217;s black&#45;iron wound');
 });
 
 it.each(['', '*', '**', '***', '_', '__', '___'])('accepts parenthesized XP tags with %s emphasis', style => {
     const line = `${style}(XP:PARTY:50|Diagnosed the stag’s black-iron wound)${style}`;
-    expect(allocateAwards(line, roster, 'shared')[0]).toMatchObject({
-        name: 'party', amount: 50, reason: 'Diagnosed the stag’s black-iron wound',
-    });
     expect(stripAwards(`Story.\n${line}`)).toBe('Story.\n');
     expect(formatAwards(line)).toBe('**+50 XP for the party** — Diagnosed the stag&#8217;s black&#45;iron wound');
 });
 
-it('accepts named parenthesized awards and parentheses in reasons', () => {
-    expect(allocateAwards('(XP:Nimue Mortis:50|Examined the wound (left flank))', roster, 'individual')[0])
-        .toMatchObject({ name: 'nimue mortis', amount: 50, reason: 'Examined the wound (left flank)' });
-    expect(allocateAwards('(XP:PARTY:0|No award)', roster)).toEqual([]);
-});
-
-it('does not double-match canonical tags or match plain XP prose', () => {
-    const wrapped = '*(XP: [XP:PARTY:40|Backed the Open Road charter])*';
-    expect(allocateAwards(wrapped, roster, 'shared')).toHaveLength(1);
-    expect(allocateAwards('(XP: 100/300)', roster, 'shared')).toEqual([]);
-    expect(allocateAwards('*(He remembered his XP: +50 from before)*', roster, 'shared')).toEqual([]);
-    expect(allocateAwards('*(Party XP: 0 | No award)*', roster, 'shared')).toEqual([]);
-    expect(formatAwards('*(Party XP: 0 | No award)*')).toBe('*(Party XP: 0 | No award)*');
+it('ignores zero XP and plain prose when formatting chat', () => {
+    for (const line of ['(XP: 100/300)', '*(He remembered his XP: +50 from before)*', '*(Party XP: 0 | No award)*']) {
+        expect(formatAwards(line)).toBe(line);
+    }
 });

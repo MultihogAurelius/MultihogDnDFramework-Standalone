@@ -63,7 +63,7 @@ export async function commitBatch(context, batch, draft, payload, sliceText) {
     const { plan, count, progress } = batch;
     repository.recordGenerationActivity({ job, source: 'combat-initializer', stage: 'combat-batch', detail: 'Updating combat state…' });
     const endCombat = payload.combatProgress.endCombat;
-    const { operations, revision } = await executeStateTrackerJob({ ...context, sliceText, endCombat });
+    const { operations, revision, xpAwards } = await executeStateTrackerJob({ ...context, sliceText, endCombat });
     signal?.throwIfAborted();
     if (revision !== batch.revision) paused('Tracker revision conflict.', 'COMBAT_CONFLICT');
     const last = plan.slice.at(-1);
@@ -73,6 +73,7 @@ export async function commitBatch(context, batch, draft, payload, sliceText) {
     const nextProgress = { count: count + 1, batchSize: plan.batchSize, segment, cursor: last.id, round: last.round, acted,
         revision: revision + 1, length: payload.mes.length };
     const nextPayload = { ...payload, combatProgress: endCombat ? { count: count + 1, done: true, revision: revision + 1 } : nextProgress };
+    nextPayload.combatProgress.xpAwards = [...progress?.xpAwards || [], ...xpAwards];
     commitNarratorTool(repository, {
         job, call: { id: 'batch-' + count, name: 'internal_combat_slice', arguments: JSON.stringify(endCombat ? { endCombat } : plan.slice) },
         combatCheckpoint: { revision, draftRevision: draft.revision, payload: nextPayload },

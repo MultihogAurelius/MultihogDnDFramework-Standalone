@@ -102,7 +102,7 @@ import { readStoredMap } from '../lorebooks/map-store.js';
 import { buildLocationPath, descendantEntryRowIds } from '../lorebooks/location-tree.js';
 import { formatEntityBody, readEntryFields, splitEmbeddedCore } from '../lorebooks/entity-fields.js';
 import { normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
-import { progressionRoster, reconcileCompanionProgression, trackCompanionXpCrossings } from './progression.js';
+import { commitAwards, progressionRoster, reconcileCompanionProgression, trackCompanionXpCrossings } from './progression.js';
 
 const GLOBAL_SCOPE = 'global';
 const CAMPAIGN_SCOPE = 'campaign';
@@ -3095,12 +3095,12 @@ export class MultihogRepository {
         }
     }
 
-    #checkTrackerStatDiff(job, run, source) {
+    #checkTrackerStatDiff(job, run, source, xpOnly = false) {
         const conflict = message => {
             throw new MultihogStateError(message, 'TRACKER_STAT_DIFF_CONFLICT', 409);
         };
-        if (job.kind !== 'state-tracker' || !['append', 'reply'].includes(run.mode) || !run.selectedVariantId || !run.assistantMessageId) {
-            conflict('The Tracker spell-slot update has no eligible committed turn.');
+        if (job.kind !== 'state-tracker' || (xpOnly ? !['append', 'reply', 'continue', 'swipe'].includes(run.mode) : !['append', 'reply'].includes(run.mode)) || !run.selectedVariantId || !run.assistantMessageId) {
+            conflict('The Tracker patch has no eligible committed turn.');
         }
         const selected = this.database.prepare(`SELECT v.source_run_id, m.revision
             FROM multihog_variant_selection s
@@ -3120,7 +3120,7 @@ export class MultihogRepository {
             LIMIT 1`).get(run.id, job.chat_id, job.id);
         if (handled) conflict('The Tracker already handled this committed reply.');
         if (this.getComponent(CAMPAIGN_SCOPE, job.chat_id, MULTIHOG_COMPONENTS.TRACKER).revision !== source.expectedRevision) {
-            conflict('The memo changed while the Tracker was running. Review the slot count manually.');
+            conflict('The memo changed while the Tracker was running. Review the sheet manually.');
         }
     }
 
@@ -3147,7 +3147,7 @@ export class MultihogRepository {
     }
 
     completeJob({ jobId, leaseToken, output = null, error = null, validated = false, componentWrites = [], scopeWrite = null,
-        loreWrite = null, loreRepository = null, componentChecks = [], loreChecks = null, trackerStatDiff = null }) {
+        loreWrite = null, loreRepository = null, componentChecks = [], loreChecks = null, trackerStatDiff = null, trackerXp = null }) {
         if (!Array.isArray(componentChecks) || componentChecks.length > 7
             || new Set(componentChecks.map(check => check?.component)).size !== componentChecks.length
             || componentChecks.some(check => !Object.values(MULTIHOG_COMPONENTS).includes(check?.component)
@@ -3178,7 +3178,7 @@ export class MultihogRepository {
             request: { action: 'job.complete', jobId, leaseToken, output, error,
                 ...(componentWrites.length ? { componentWrites } : {}), ...(scopeWrite ? { scopeWrite } : {}),
                 ...(componentChecks.length ? { componentChecks } : {}), ...(loreChecks ? { loreChecks } : {}),
-                ...(loreWrite ? { loreWrite } : {}), ...(trackerStatDiff ? { trackerStatDiff } : {}) }, apply: () => {
+                ...(loreWrite ? { loreWrite } : {}), ...(trackerXp ? { trackerXp } : {}), ...(trackerStatDiff ? { trackerStatDiff } : {}) }, apply: () => {
                 const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ?').get(String(jobId || ''));
                 if (!job) throw new MultihogStateError('Generation job not found.', 'GENERATION_JOB_NOT_FOUND', 404);
                 if (job.status !== 'running' || job.lease_token !== leaseToken || Number(job.lease_expires_at) <= now) {
@@ -3194,6 +3194,7 @@ export class MultihogRepository {
                 }
                 if (!error) {
                     const run = this.getGenerationRun(job.run_id);
+                    if (trackerXp) this.#checkTrackerStatDiff(job, run, trackerXp, true);
                     if (trackerStatDiff) {
                         const sealed = parse(job.payload_json, {}).trackerStatDiffInput;
                         if (sealed?.expectedRevision !== trackerStatDiff.expectedRevision
@@ -3315,6 +3316,16 @@ export class MultihogRepository {
                         }, now);
                         componentRevisions[result.component] = result.revision;
                     }
+                    if (trackerXp) {
+                        const notices = [];
+                        const revision = commitAwards(this.database, { chatId: job.chat_id, messageId: run.assistantMessageId,
+                            variantId: run.selectedVariantId, rewards: trackerXp.awards, snapshot: run.promptSnapshot,
+                            mutationId: 'job-xp:' + job.id, trackerJob: true, notices, now });
+                        output = { ...output, changed: Boolean(componentWrites.length || revision),
+                            statDiffApplied: output.statDiffApplied - notices.length,
+                            statDiffNotices: [...output.statDiffNotices, ...notices] };
+                        if (revision) componentRevisions[MULTIHOG_COMPONENTS.TRACKER] = revision;
+                    }
                     if (componentRevisions[MULTIHOG_COMPONENTS.TRACKER] && run.promptSnapshot?.manualPlan?.options?.mode === 'character-setup') {
                         this.#recordRunLifecycle(job.run_id, 'character:setup', `character-setup:${job.id}`, {}, now);
                     }
@@ -3326,13 +3337,13 @@ export class MultihogRepository {
                     const trigger = job.kind === 'state-tracker' && run.mode !== 'rebuild'
                         && this.getComponent(CAMPAIGN_SCOPE, job.chat_id, MULTIHOG_COMPONENTS.TRACKER).value?.progressionQueue?.find(item =>
                             !item.reverse && (item.trackerRunId === run.id || (run.selectedVariantId && item.variantId === run.selectedVariantId)));
-                    const committedOutput = componentWrites.length || scopeWrite || loreWrite || trigger ? { ...output,
+                    const committedOutput = componentWrites.length || trackerXp || scopeWrite || loreWrite || trigger ? { ...output,
                         ...(trigger ? { levelUp: true, levelUpTrigger: trigger } : {}),
                         ...(evolutionBefore ? { evolutionUndoAvailable, evolutionHistoryId: evolutionUndoAvailable ? evolutionHistoryId : null } : {}),
                         ...(loreResult ? { changed: loreResult.affectedIds.length > 0, affectedIds: loreResult.affectedIds,
                             created: loreResult.created, revisions: loreResult.revisions,
                             undoAvailable: loreResult.undoAvailable, projection: loreResult.projection } : {}),
-                        ...(componentWrites.length ? { componentRevisions } : {}), ...(scopeWrite ? { scopeRevision } : {}) } : output;
+                        ...(Object.keys(componentRevisions).length ? { componentRevisions } : {}), ...(scopeWrite ? { scopeRevision } : {}) } : output;
                     this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                     error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
                     WHERE id = ?`).run(serialize(committedOutput), now, now, job.id);

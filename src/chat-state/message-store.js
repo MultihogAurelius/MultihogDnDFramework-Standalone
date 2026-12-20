@@ -90,7 +90,7 @@ export function replaceMessage(database, chatId, messageId, payload, now, option
     if (!result.changes) throw new ChatStateError(`Message not found: ${messageId}`, 'MESSAGE_NOT_FOUND', 404);
     const variantId = insertVariant(database, chatId, messageId, serialized, now, options);
     if (!options && !clean.is_user && !clean.is_system) {
-        commitAwards(database, { chatId, messageId, variantId, text: clean.mes, edit: true, mutationId: crypto.randomUUID(), now });
+        commitAwards(database, { chatId, messageId, variantId, edit: true, mutationId: crypto.randomUUID(), now });
     }
 }
 

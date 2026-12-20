@@ -114,7 +114,10 @@ describe('server-owned State Tracker execution', () => {
             calls.push(request.purpose);
             if (request.purpose === 'state-tracker') {
                 if (fail) { fail = false; yield { type: 'delta', text: 'invalid' }; }
-                else yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                else if (size === 7) {
+                    const first = request.messages.at(-1).content.includes('BoundaryAward');
+                    yield { type: 'delta', text: `[PATCH]\nAction: DIFF\nEntity: PARTY\nCategory: XP\nItem: Strike\nChange: +${first ? 100 : 200}\n[/PATCH]` };
+                } else yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
             } else if (earlyExit) {
                 assert.ok(request.messages.at(-1).content.includes('<end_combat/>'));
                 yield { type: 'delta', text: 'You escape.\n<end_com' };
@@ -235,6 +238,21 @@ describe('server-owned State Tracker execution', () => {
         });
         return queued;
     }
+
+    test.each([
+        ['shared', 'PARTY', 'Shared:'],
+        ['split', 'PARTY', 'Split:'],
+        ['individual', 'Nimue Mortis', 'Individual:'],
+        ['player-only', 'PARTY', 'Player-only:'],
+    ])('shows the original reward and %s XP patch instructions', (distribution, entity, rule) => {
+        const reward = ' ***(XP:PARTY:50|Diagnosed the wound)***';
+        const run = multihog.getGenerationRun(finalizeTurn(reward).runId);
+        run.promptSnapshot.components['campaign-config'] = { value: { progressionSettings: { distribution } } };
+        const { messages } = composeStateTrackerMessages(multihog, chats, run);
+        expect(messages[0].content).toContain(`Entity: ${entity}\nCategory: XP`);
+        expect(messages[0].content).toContain(rule);
+        expect(messages.at(-1).content).toContain(reward.trim());
+    });
 
     test('composes a tracker prompt from the committed memo and this turn', () => {
         const queued = finalizeTurn();
@@ -492,7 +510,7 @@ describe('server-owned State Tracker execution', () => {
             const components = run.promptSnapshot.components;
             delete components['tracker-config'];
             components['global-config'] = { value: { trackerPatchEnabled: true } };
-            expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).not.toContain('[PATCH]');
+            expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).not.toContain('PATCHES FOR THIS TURN');
         });
 
         test('uses the saved PATCH toggle for both the queued prompt and response parser', async () => {
@@ -505,7 +523,7 @@ describe('server-owned State Tracker execution', () => {
             const { queued, job } = claimTracker();
             setPatchEnabled(true, 2);
             const run = multihog.getGenerationRun(queued.runId);
-            expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).not.toContain('[PATCH]');
+            expect(composeStateTrackerMessages(multihog, chats, run).messages[0].content).not.toContain('PATCHES FOR THIS TURN');
             await expect(execute(job)).rejects.toMatchObject({ code: 'TRACKER_INVALID_OUTPUT' });
             expect(read().value.currentMemo).toBe(memo);
         });

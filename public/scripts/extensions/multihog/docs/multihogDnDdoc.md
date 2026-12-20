@@ -439,7 +439,7 @@ Clock + last long rest. Format variants exist (12h/24h, Day N vs DD MMM YYYY). U
 
 #### Character progression
 
-The player sheet in `[CHARACTER]` and each companion sheet track cumulative XP on the `Level: N | XP: current/next` line directly below HP. The companion’s progression bar appears on their expanded roster sheet. The framework accounts for awards when the Narrator's completed response commits. The managed GM prompt selects the award format from the campaign’s Party XP setting. Use a unique active name for individual awards. If two active companions share a name, use the full roster label, such as `Elara (Ranger)`, to identify one. Chat displays the award amount, recipient, and reason. Plain narration alone grants no XP.
+The player sheet in `[CHARACTER]` and each companion sheet track cumulative XP on the `Level: N | XP: current/next` line directly below HP. The companion’s progression bar appears on their expanded roster sheet. The State Tracker reports rewards after narration. Pausing or disabling it also pauses automatic XP. The managed GM prompt selects the award format from the campaign’s Party XP setting. Use a unique active name for individual awards. If two active companions share a name, use the full roster label, such as `Elara (Ranger)`, to identify one. Chat displays the award amount, recipient, and reason. A clear award in prose also counts.
 
 #### `[QUESTS]`
 
@@ -454,7 +454,7 @@ With Deadlines + Frustration enabled, overdue NPC quests decay giver mood via `F
 
 ### Party levels and XP awards
 
-Party members have their own levels and XP alongside the player. The Narrator marks awards in its response, for example `*(XP: [XP:PARTY:40|Backed the Open Road charter])*`. Code parses the structured tag and applies the award deterministically according to the Party XP setting. The State Tracker does not need to infer XP gains from prose.
+Party members have their own levels and XP alongside the player. The Narrator marks awards in its response, for example `*(XP: [XP:PARTY:40|Backed the Open Road charter])*`. The State Tracker reads explicit rewards regardless of punctuation and reports them through XP DIFF patches. The server applies the Party XP setting and checks level thresholds. XP reporting works independently of the optional sheet patch toggle.
 
 <p align="center">
 <img width="530" height="304" alt="Party progression in the State Tracker" src="https://github.com/user-attachments/assets/dd6a0fd6-de0f-47df-b56c-bf0100864ee8" />
@@ -501,7 +501,7 @@ Each actor has an Assisted, Automatic or Manual level-up mode. Players default t
 
 **Multihog Core** includes lookup tables for ability modifiers, archetypes, BAB, saves, HP, advancement grants, and spell slots. Standard sheets record each ability score with its signed modifier, such as `DEX 18 (+4)`. An explicit modifier in the memo takes precedence. Features occur at level 1 and even levels, feats at 1, 3 and multiples of 3, and attribute points every 4 levels. Casting progression is independent of combat archetype. HP gains preserve damage taken, and permanent CON changes account for each recorded level with a minimum 1 HP contribution. Permanent INT changes affect future skill ranks.
 
-Swipes and edits reconcile awards against the selected response. Switching back restores recorded recipients, rolls and choices without duplicate XP. If an award is removed, only advancement no longer earned is reversed. Document changes affect future advancement; explicitly regenerate pending choices to use new guidance. Use Raw View or State Tracker Direct Prompt for corrections, preserving unrelated custom facts.
+Switching swipes restores recorded recipients, rolls and choices without duplicate XP. Editing narration leaves credited XP unchanged. Document changes affect future advancement; explicitly regenerate pending choices to use new guidance. Use Raw View or State Tracker Direct Prompt for corrections, preserving unrelated custom facts.
 
 ### Tracker UI essentials
 

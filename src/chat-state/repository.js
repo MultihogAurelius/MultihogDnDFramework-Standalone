@@ -2085,7 +2085,7 @@ export class ChatStateRepository {
                 const permanentDepartures = parsePermanentDepartures(newText);
                 const nextRevision = Number(chat.revision) + 1;
                 const awardRevision = commitAwards(this.database, { chatId: chat.id, messageId: run.assistant_message_id,
-                    variantId, text: cleanAssistantPayload.mes, returns: snapshot.benchReturns, snapshot, mutationId, now });
+                    variantId, rewards: parse(draft.payload_json, {}).combatProgress?.xpAwards, returns: snapshot.benchReturns, snapshot, mutationId, now });
                 const trackerRevision = commitPartyDepartures(this.database, { chatId: chat.id, variantId,
                     requests: benchRequests, departures: permanentDepartures, mutationId, runId,
                     messageId: run.assistant_message_id, chatRevision: nextRevision, now }) ?? awardRevision;
