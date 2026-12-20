@@ -129,6 +129,8 @@ Saves: Fort +3 | Ref +5 | Will +2
 Skills: Athletics +3, Perception +5
 Traits: Natural Explorer (ignore difficult terrain)
 Abilities: Archer's Focus (Gain +2 attack; 1/1 per combat)
+Abilities: Quick Step (Move 10 ft without provoking opportunity attacks; 2/2 per short rest)
+Abilities: Darkvision (See in darkness up to 60 ft)
 Spells: Cantrips: Mage Hand
 Spells: Level 1 (2/2): Hunter's Mark, Goodberry
 HD: d10 (3/3)

@@ -1670,7 +1670,16 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                             defeatedCombatants.add(currentEntity.toLocaleLowerCase());
                         }
                         if (!isCombatCompact || /^status:/i.test(line)) {
-                            results[lastEntityIdx] += renderLineInEntityContext(tag, line, currentEntity, rawLine);
+                            // Keep separate memo rows for counter edits, but share one label on party cards.
+                            if ((tag === 'PARTY' || tag === 'BENCHED PARTY') && /^Abilities:\s*\S/i.test(rawLine) && !rawLine.includes('((')) {
+                                const pills = [renderPills(rawLine.slice(10).trim(), null, true)];
+                                while (/^Abilities:\s*\S/i.test(lines[i + 1]) && !lines[i + 1].includes('((')) {
+                                    pills.push(renderPills(lines[++i].slice(10).trim(), null, true));
+                                }
+                                results[lastEntityIdx] += `<div class="rt-entity-sub-line rt-units-container"><span class="rt-entity-sub-label">Abilities:</span> ${pills.join(' ')}</div>`;
+                            } else {
+                                results[lastEntityIdx] += renderLineInEntityContext(tag, line, currentEntity, rawLine);
+                            }
                         }
                     } else {
                         // No active entity: render as a standalone card line

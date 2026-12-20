@@ -178,14 +178,13 @@ export function buildDefaultSettings() {
         panelLayoutMode: 'stack',   // 'stack' = classic vertical stack | 'tabs' = compact tab mode (Character/Combat pinned, rest behind tabs)
 
         // Global, display-only virtual hosts for related tracker modules.
-        // Off by default so existing rendering is byte-for-byte unchanged until opted in.
-        displayGroupsEnabled: false,
+        displayGroupsEnabled: true,
         displayGroupsShowGaps: false,
         displayGroups: [{
             id: 'extended-character',
             name: 'Extended Character',
             icon: '🧙🏻‍♂️',
-            enabled: false,
+            enabled: true,
             members: ['CHARACTER', 'SPELLS', 'ABILITIES'],
         }],
 

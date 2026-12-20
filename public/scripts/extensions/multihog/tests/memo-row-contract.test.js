@@ -73,6 +73,7 @@ describe('stock memo row contracts', () => {
                 'Abilities: Arcane Ward (Block 1/2 damage; 1/3)',
             ];
             const [entity] = blockToItems(tag, sheet.join('\n'));
+            if (tag.endsWith('PARTY')) expect(entity.match(/Abilities:/g)).toHaveLength(1);
             expect(entity).toContain('class="rt-unit-icon">0/2</span>');
             expect(entity).toContain('class="rt-unit-icon">1/3</span>');
             expect(entity).not.toContain('class="rt-unit-icon">1/2</span>');

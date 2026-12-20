@@ -55,23 +55,23 @@ beforeEach(() => {
 });
 
 describe('Display Groups BETA safety and planning', () => {
-    it('is off by default and returns the original flat render plan unchanged', () => {
+    it('groups Extended Character by default and preserves the flat plan when disabled', () => {
         const settings = rendererSettings;
-        expect(settings.displayGroupsEnabled).toBe(false);
+        expect(settings.displayGroupsEnabled).toBe(true);
         expect(settings.displayGroupsShowGaps).toBe(false);
         expect(settings.displayGroups).toEqual([{
             id: 'extended-character',
             name: 'Extended Character',
             icon: '🧙🏻‍♂️',
-            enabled: false,
+            enabled: true,
             members: ['CHARACTER', 'SPELLS', 'ABILITIES'],
         }]);
         const [extendedCharacter] = settings.displayGroups;
         const tags = ['CHARACTER', 'ABILITIES', 'SPELLS'];
-        expect(buildDisplayGroupRenderPlan(tags, settings.displayGroups, true)).toEqual(
+        expect(buildDisplayGroupRenderPlan(tags, [{ ...extendedCharacter, enabled: false }], true)).toEqual(
             tags.map(tag => ({ kind: 'module', tag })),
         );
-        expect(buildDisplayGroupRenderPlan(tags, [{ ...extendedCharacter, enabled: true }], true)).toMatchObject([
+        expect(buildDisplayGroupRenderPlan(tags, settings.displayGroups, settings.displayGroupsEnabled)).toMatchObject([
             { kind: 'group', tags: ['CHARACTER', 'SPELLS', 'ABILITIES'] },
         ]);
         expect(buildDisplayGroupRenderPlan(['A', 'B'], [{ id: 'g', name: 'G', members: ['A', 'B'] }], false)).toEqual([

@@ -21,7 +21,7 @@ describe('explicit state view hydration', () => {
         const custom = 'My prompt with {{user}} and unchanged spacing.\n';
         const view = { mapEvolutionIntervalHours: 999, mapEvolutionSystemPrompt: custom };
         expect(hydrateRuntimeView(view)).toBe(view);
-        expect(view.displayGroupsEnabled).toBe(false);
+        expect(view.displayGroupsEnabled).toBe(true);
         expect(view.mapEvolutionIntervalHours).toBe(168);
         expect(view.mapEvolutionSystemPrompt).toBe(custom);
     });
