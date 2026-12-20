@@ -1,7 +1,7 @@
 import {
     moment,
 } from '../lib.js';
-import { chat, closeMessageEditor, event_types, eventSource, main_api, messageFormatting, saveChatConditional, saveChatDebounced, saveSettingsDebounced, substituteParams, syncMesToSwipe, updateMessageBlock } from '../script.js';
+import { chat, closeMessageEditor, event_types, eventSource, main_api, saveChatConditional, saveChatDebounced, saveSettingsDebounced, substituteParams, syncMesToSwipe, updateMessageBlock } from '../script.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
 import { getCurrentLocale, t, translate } from './i18n.js';
 import { macros, MacroCategory } from './macros/macro-system.js';
@@ -15,7 +15,7 @@ import { commonEnumProviders, enumIcons } from './slash-commands/SlashCommandCom
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { textgen_types, textgenerationwebui_settings } from './textgen-settings.js';
-import { applyStreamFadeIn } from './util/stream-fadein.js';
+import { stripAwards } from './multihog/xp-awards.js';
 import { copyText, escapeRegex, isFalseBoolean, isTrueBoolean, setDatasetProperty, stringToRange, trimSpaces } from './utils.js';
 
 /**
@@ -581,12 +581,16 @@ export class ReasoningHandler {
         const hasStoredReasoning = Boolean(this.reasoningDisplayText || this.reasoning);
         const hasReasoningContent = Boolean(String(rawReasoning ?? '').trim());
         setDatasetProperty(this.messageReasoningDetailsDom, 'hasContent', hasReasoningContent ? 'true' : null);
-        const displayReasoning = messageFormatting(reasoning, '', false, false, messageId, {}, true);
-
-        if (power_user.stream_fade_in) {
-            applyStreamFadeIn(this.messageReasoningContentDom, displayReasoning);
-        } else {
-            this.messageReasoningContentDom.innerHTML = displayReasoning;
+        // Keep streamed reasoning in one text node, even for long fenced code blocks.
+        const displayReasoning = stripAwards(reasoning ?? '');
+        const content = this.messageReasoningContentDom;
+        const node = content.firstChild;
+        if (node instanceof Text && !node.nextSibling && displayReasoning.startsWith(node.data)) {
+            if (displayReasoning.length > node.length) {
+                node.appendData(displayReasoning.slice(node.length));
+            }
+        } else if (node || displayReasoning) {
+            content.textContent = displayReasoning;
         }
 
         // Update tooltip for hidden reasoning edit

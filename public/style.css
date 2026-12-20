@@ -418,6 +418,7 @@ input[type='checkbox']:focus-visible {
 
 .mes_reasoning {
     display: block;
+    white-space: pre-wrap;
     border-left: 2px solid var(--reasoning-body-color);
     border-radius: 2px;
     padding: 5px;
