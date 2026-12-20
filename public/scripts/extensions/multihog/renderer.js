@@ -506,6 +506,16 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
         return `<div class="rt-entity-sub-line"><span class="rt-entity-sub-label">HD:</span> <span>${pipsHtml}</span></div>`;
     }
 
+    function renderSpellLinks(spellList) {
+        return splitSmart(spellList).map(label => {
+            const { name, desc } = splitTrailingParen(label);
+            const slug = name.toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-');
+            const attributes = desc ? 'class="rt-spell-name rt-spell-detail"' : 'class="rt-spell-name" title="View spell on Wikidot"';
+            const tooltip = desc ? `<span class="rt-unit-descr">(${escapeHtmlWithColor(desc)})</span>` : '';
+            return `<a href="https://dnd5e.wikidot.com/spell:${slug}" target="_blank" ${attributes}>${escapeHtmlWithColor(name)}${tooltip}</a>`;
+        }).join('');
+    }
+
     export function renderSpellGroups(val) {
         const isCompound = /\|/.test(val) && /(?:Level\s*\d+|Cantrips?)/i.test(val);
         const groups = isCompound ? val.split(/\s*\|\s*/) : [val];
@@ -521,14 +531,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
                 pipsHtml = `<span class="rt-slot-pips">${Array.from({ length: maxSlots }, (_, i) =>
                     `<span class="rt-slot-pip${i < avail ? ' rt-slot-available' : ' rt-slot-used'}"></span>`).join('')}</span>`;
             }
-            let spellsHtml = '';
-            if (spellList) {
-                spellsHtml = spellList.split(',').map(s => {
-                    const name = s.trim();
-                    const slug = name.toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-');
-                    return `<a href="https://dnd5e.wikidot.com/spell:${slug}" target="_blank" class="rt-spell-name" title="View spell on Wikidot">${escapeHtmlWithColor(name)}</a>`;
-                }).join('');
-            }
+            const spellsHtml = renderSpellLinks(spellList);
             html += `<div class="rt-spell-row"><span class="rt-spell-level">${escapeHtmlWithColor(lbl.trim())}</span><div class="rt-spell-inline-group"><div class="rt-spell-list">${pipsHtml}${spellsHtml}</div></div></div>`;
         }
         // Party/CHARACTER style matched — return leveled rows.
@@ -1846,14 +1849,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         ).join('');
                         pipsHtml = `<span class="rt-slot-pips">${pips}</span>`;
                     }
-                    const spells = spellList.split(',').map(s => {
-                        const name = s.trim();
-                        const slug = name.toLowerCase()
-                            .replace(/'/g, '')
-                            .replace(/[^a-z0-9]+/g, '-');
-                        const url = `https://dnd5e.wikidot.com/spell:${slug}`;
-                        return `<a href="${url}" target="_blank" class="rt-spell-name" title="View spell on Wikidot">${escapeHtmlWithColor(name)}</a>`;
-                    }).join('');
+                    const spells = renderSpellLinks(spellList);
                     return `<div class="rt-spell-row">
                         <span class="rt-spell-level">${escapeHtmlWithColor(label.trim())}</span>
                         <div class="rt-spell-inline-group">

@@ -81,7 +81,7 @@ describe('stock memo row contracts', () => {
     });
 
     it('renders cantrips and each slot level on its own row for standalone and entity spells', () => {
-        const spells = ['Cantrips: Mage Hand', "Level 1 (0/2): Hunter's Mark, Goodberry", 'Level 2 (1/1): Aid'];
+        const spells = ['Cantrips: Mage Hand', "Level 1 (0/2): Hunter's Mark, Pass without Trace (+10 Stealth for 1 hour, concentration), Goodberry", 'Level 2 (1/1): Aid'];
         const sheets = ['PARTY', 'BENCHED PARTY', 'COMBAT'].map(tag => blockToItems(tag, [
             'Elara (Ranger): 26/45 HP',
             ...spells.map(row => `Spells: ${row}`),
@@ -96,6 +96,10 @@ describe('stock memo row contracts', () => {
             expect(caster).toContain('Goodberry');
         }
         for (const html of [standalone.join(''), ...sheets.map(([caster]) => caster)]) {
+            expect(html.match(/class="rt-spell-name\b/g)).toHaveLength(5);
+            expect(html).toContain('spell:pass-without-trace"');
+            expect(html).toContain('class="rt-spell-name rt-spell-detail">Pass without Trace<span class="rt-unit-descr">(+10 Stealth for 1 hour, concentration)</span></a>');
+            expect(html).toContain('>Goodberry</a>');
             expect(html.match(/class="rt-spell-row"/g)).toHaveLength(3);
             expect(html.match(/rt-slot-pip rt-slot-used/g)).toHaveLength(2);
             expect(html.match(/rt-slot-pip rt-slot-available/g)).toHaveLength(1);

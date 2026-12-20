@@ -1662,6 +1662,7 @@
 }
 
 /* Hoist the entire section and unlock overflow when a tooltip is active */
+.rt-section-card:has(.rt-spell-detail:is(:hover, :focus-visible)),
 .rt-section-card:has(.rt-unit-pill:hover),
 .rt-section-card:has(.rt-unit-pill.active) {
     z-index: 100 !important;
@@ -4112,6 +4113,26 @@
     border-color: var(--rt-accent-dim) transparent transparent transparent;
 }
 
+.rt-spell-name.rt-spell-detail {
+    --rt-accent-dim: #b28aff80;
+    position: relative;
+    background: #9955ff18;
+    border-color: #b28aff50;
+}
+
+.rt-spell-detail::after {
+    content: '✦';
+    margin-left: 0.4em;
+    color: #ceadff;
+}
+
+.rt-spell-name.rt-spell-detail:is(:hover, :focus-visible) {
+    background: #9955ff38;
+    border-color: #bd94ff;
+    z-index: 1000;
+}
+
+.rt-spell-detail:is(:hover, :focus-visible) .rt-unit-descr,
 .rt-unit-pill:hover .rt-unit-descr,
 .rt-unit-pill.active .rt-unit-descr {
     display: block;
