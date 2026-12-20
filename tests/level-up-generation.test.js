@@ -650,6 +650,9 @@ describe('server-owned Level-Up Agent pipeline', () => {
         expect(runRecord.messages[0].content).toContain('<choices>');
         expect(runRecord.messages[0].content).toContain('<button>');
         expect(runRecord.messages[0].content).toContain('emoji');
+        expect(runRecord.messages[0].content).toContain('Never track a known or prepared count');
+        expect(runRecord.messages[0].content).toContain('Level 1 (3/3): Hunter’s Mark, Longstrider, Animal Friendship, Pass without Trace');
+        expect(runRecord.messages[0].content).toContain('Preserve unexplained offsets');
         expect(runRecord.messages[0].content).toContain('Never offer individual +1 buttons to combine');
 
         // Claiming utility runs prioritizes level-up-agent, and image claiming remains deferred while running.
