@@ -6,7 +6,7 @@ export const longRestTool = {
     type: 'function',
     function: {
         name: 'long_rest',
-        description: 'Finish a successful Long Rest and pause for preparation. Call alone, without other output. Never use for an interrupted or short rest.',
+        description: 'Finish a successful Long Rest and pause for spell preparation. Call alone, without other output. Never call in modern scenarios or any scenario with no spells to prepare. Never use for an interrupted or short rest.',
         parameters: {
             type: 'object', additionalProperties: false, required: ['narration'],
             properties: { narration: { type: 'string', description: 'Brief player-facing prose including who rested, elapsed time and wake-up time. No choices, status footer or markup.' } },
