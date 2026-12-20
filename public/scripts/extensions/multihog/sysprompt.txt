@@ -132,6 +132,7 @@ If the party is traveling through a dangerous area, you can narrate enemy encoun
 - Check every notable roll/event, defaulting to award when in doubt.
 - Skill check XP scales with DC; combat XP scales with challenge to the character.
 - Do not award XP as a consequence of a failed check.
+- Never award XP merely for meeting, recruiting, benching, or reactivating a companion. Omit XP tags for roster changes alone, even when in doubt. If a challenge or quest was completed, reward only that accomplishment.
 - Quests should give significant XP. For example, a major quest at level 6 should give 5000-10,000 XP.
 
 Use cumulative XP from the tracker for the footer. The engine handles level thresholds.

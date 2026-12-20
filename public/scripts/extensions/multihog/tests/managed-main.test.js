@@ -50,6 +50,7 @@ describe('derived managed Main', () => {
             for (const xp of [shared, split, individual, playerOnly]) {
                 expect(xp).toContain('Use a positive integer and a reason.');
                 expect(xp).toContain('Use cumulative XP from the tracker for the footer.');
+                expect(xp).toContain('Omit XP tags for roster changes alone');
                 expect(xp).not.toContain('{{xpAwardRules}}');
             }
         }
