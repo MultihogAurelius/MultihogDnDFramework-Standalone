@@ -1925,8 +1925,17 @@
 /* Display Groups: one virtual host with headerless module bodies. */
 
 .rt-display-group-body {
+    --rt-character-portrait-size: 64px;
+    --rt-character-portrait-gap: 10px;
     padding: 0;
     gap: 0;
+}
+
+/* Match the character text column only when its portrait takes up space. */
+.rt-display-group-body:has(> [data-member-tag="CHARACTER"] .rt-entity-portrait-container)
+    > .rt-display-group-member:not([data-member-tag="CHARACTER"]) {
+    margin-inline-start: calc(var(--rt-character-portrait-size) + var(--rt-character-portrait-gap));
+    min-width: 0;
 }
 
 .rt-display-group-member {
@@ -8619,7 +8628,7 @@ textarea.rt-cr-input {
 /* Outer wrapper: portrait on left, entity content on right */
 .rt-entity-container {
     display: flex;
-    gap: 10px;
+    gap: var(--rt-character-portrait-gap, 10px);
     align-items: flex-start;
     padding: 6px 0;
     border-bottom: 1px solid rgba(255,255,255,0.06);
@@ -8635,8 +8644,8 @@ textarea.rt-cr-input {
 
 /* Portrait drop-zone box */
 .rt-entity-portrait-container {
-    width: 64px;
-    height: 64px;
+    width: var(--rt-character-portrait-size, 64px);
+    height: var(--rt-character-portrait-size, 64px);
     flex-shrink: 0;
     border: 1px solid #000;
     border-radius: 6px;
