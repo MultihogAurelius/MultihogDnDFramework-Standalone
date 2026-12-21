@@ -50,6 +50,7 @@ describe('onboarding Player Card options', () => {
         expect(html).toContain('id="rt-onboarding-open-chat"');
         expect(html).toContain('Adventure Companion');
         expect(html).toContain('Tutorial Mode');
+        expect(html.split('<span>Need Help?</span>')[1].split('</details>')[0]).toContain('href="https://discord.gg/df66uFQYU6" target="_blank" rel="noopener noreferrer">Multihog Discord</a>');
         expect(html).not.toContain('SillyTavern Discord');
         expect(html).not.toContain('Hell, head there anyway!');
         expect(html).not.toContain('Need help? Open');
@@ -136,11 +137,11 @@ describe('onboarding Player Card options', () => {
         expect(html).toContain('GitHub Discussions</a>');
     });
 
-    it('omits the Discord invite from the startup menu', () => {
+    it('shows the Multihog Discord invite alongside startup actions', () => {
         const html = renderMemoAsCards('', null, {});
 
-        expect(html).not.toContain('discord.gg');
-        expect(html).not.toContain('rt-discord-btn');
+        expect(html).toContain('class="rt-discord-btn" href="https://discord.gg/df66uFQYU6" target="_blank" rel="noopener noreferrer"');
+        expect(html).toContain('fa-brands fa-discord');
         expect(html).toContain('class="rt-bmc-btn"');
     });
 
