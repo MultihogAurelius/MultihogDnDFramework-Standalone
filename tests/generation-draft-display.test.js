@@ -229,6 +229,37 @@ test('skip flushes smooth streaming, runs drain callback, and bypasses pacing fo
     expect(onSmoothStreamingChange).toHaveBeenLastCalledWith(false);
 });
 
+test('turns off smooth streaming flag once drained and allows clearSkip to re-enable pacing for the next combat slice', () => {
+    const onSmoothStreamingChange = jest.fn();
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 50, noThink: false }),
+        hasFocus: () => true,
+        onSmoothStreamingChange,
+    });
+    const render = jest.fn();
+
+    display.show('combat-run', 'Hi', '', render, { live: true });
+    expect(display.isSmoothStreaming()).toBe(true);
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith('Hi');
+    expect(display.isSmoothStreaming()).toBe(false);
+    expect(onSmoothStreamingChange).toHaveBeenLastCalledWith(false);
+
+    // If the player skips slice 1, clearing skip before slice 2 resumes smooth streaming from the previous end.
+    display.show('combat-run', 'Hi there!', '', render, { live: true });
+    expect(display.skip()).toBe(true);
+    expect(render).toHaveBeenLastCalledWith('Hi there!');
+    expect(display.isSmoothStreaming()).toBe(false);
+
+    display.clearSkip();
+    display.show('combat-run', 'Hi there! Next.', '', render, { live: true });
+    expect(display.isSmoothStreaming()).toBe(true);
+    expect(render).toHaveBeenLastCalledWith('Hi there! ');
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith('Hi there! Next.');
+    expect(display.isSmoothStreaming()).toBe(false);
+});
+
 test('disabling smooth streaming mid-stream flushes buffered text and clears smooth state', () => {
     let enabled = true;
     const onSmoothStreamingChange = jest.fn();

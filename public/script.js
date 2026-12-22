@@ -1980,6 +1980,7 @@ function syncSmoothStreamingPlaceholder(active) {
     syncComposerPlaceholder();
 }
 document.addEventListener('rt_composer_placeholder_sync', syncComposerPlaceholder);
+document.addEventListener('rt_combat_next_slice', () => generationDraftDisplay.clearSkip());
 const generationDraftDisplay = createGenerationDraftDisplay({
     getSmoothStreaming: () => ({
         enabled: Boolean(power_user.smooth_streaming),

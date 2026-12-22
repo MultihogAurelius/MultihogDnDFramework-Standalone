@@ -132,6 +132,11 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         setActiveSmooth(false);
     }
 
+    /** Clear per-run skip state so the next combat slice smooth-streams normally under the same run ID. */
+    function clearSkip() {
+        skippedRunId = null;
+    }
+
     /** Reveal buffered text immediately and bypass smooth pacing for the remainder of the active run. */
     function skip() {
         if (!smoothMode && !activeSmooth) return false;
@@ -236,6 +241,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
             }
             emitRender(activeRender);
         } else {
+            setActiveSmooth(false);
             runDrainCallback();
             return;
         }
@@ -303,6 +309,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
                 return;
             }
             if (!hasMoreReasoning && !hasMoreText) {
+                setActiveSmooth(false);
                 emitRender(activeRender);
                 runDrainCallback();
                 return;
@@ -387,5 +394,5 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         stepSmooth();
     }
 
-    return { show, reset, skip, refreshSettings, isPending, isSmoothStreaming: () => activeSmooth, onDrained, drainInterrupts };
+    return { show, reset, skip, clearSkip, refreshSettings, isPending, isSmoothStreaming: () => activeSmooth, onDrained, drainInterrupts };
 }

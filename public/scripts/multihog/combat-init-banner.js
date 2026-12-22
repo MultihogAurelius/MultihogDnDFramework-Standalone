@@ -194,6 +194,9 @@ function syncControls(doc, banner, run, job, waiting, control, actions = {}) {
     };
     const submit = async action => {
         if (mode.disabled) return;
+        if (action === 'next' && typeof globalThis.CustomEvent === 'function') {
+            doc.dispatchEvent?.(new globalThis.CustomEvent('rt_combat_next_slice'));
+        }
         setBusy(true);
         try {
             await control(run, action);
