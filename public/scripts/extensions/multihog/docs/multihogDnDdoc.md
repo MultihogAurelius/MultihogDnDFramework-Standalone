@@ -621,6 +621,10 @@ Adventure Companion has a separate connection selector with the same Main API / 
 
 **Combat Narrator override** switches the **main narrator** connection profile (not the State Extractor) while combat is active, then restores the baseline when combat ends.
 
+### Economy Anchor
+
+The collapsible **Economy Anchor** bar at the bottom of the State Tracker holds the campaign's compact currency and pricing reference injected into the narrator prompt. Expand it to edit the text directly or click **Generate Anchor** to generate (or replace) it immediately using your campaign's world lore. Check **Use existing inventory** before generating to include the current `[INVENTORY]` block from the State Tracker memo so currency denominations and price benchmarks align with items and funds the character already carries.
+
 ### Slash command
 
 `/statetracker` (alias `/st`):

@@ -52,6 +52,7 @@ import { buildManagedMainPrompt } from '../../../multihog/managed-main.js';
 import {
     ECONOMY_ANCHOR_PLACEHOLDER,
     bindEconomyAnchorEditor,
+    extractExistingInventoryFromMemo,
     formatEconomyAnchorPreview,
     syncEconomyAnchorView,
 } from '../../../multihog/economy-anchor-editor.js';
@@ -121,6 +122,8 @@ describe('Economy Anchor — managed prompt injection and State Tracker UI', () 
         expect(emptyHtml).toContain('id="rt-economy-anchor-input"');
         expect(emptyHtml).toContain(`placeholder="${ECONOMY_ANCHOR_PLACEHOLDER}"`);
         expect(emptyHtml).toContain('id="rt-economy-anchor-preview">Not set</span>');
+        expect(emptyHtml).toContain('id="rt-economy-anchor-use-inventory"');
+        expect(emptyHtml).toContain('id="rt-economy-anchor-generate-btn"');
 
         const persisted = 'Currency: 1 Scudo ≈ $50 USD\nBenchmarks: Meal 1/5 Scudo | Labor 2 Scudi/day | Rapier 12 Scudi | Townhouse 400 Scudi\nTrade Rule: Scale proportionally.';
         const filledHtml = buildPanelMarkup({
@@ -212,5 +215,87 @@ describe('Economy Anchor — managed prompt injection and State Tracker UI', () 
         expect(state.commits).toHaveLength(1);
         expect(buildCharacterEconomyAnchorSection(generated)).toContain('--- ECONOMY ANCHOR (AUTHORITATIVE PRICING) ---');
         expect(buildCharacterEconomyAnchorSection('')).toBe('');
+
+        // force: true regenerates and overwrites an existing anchor while passing existingInventory
+        const genForced = vi.fn(async () => 'Currency: 1 Iron Token ≈ $2 USD');
+        const forced = await ensureCampaignEconomyAnchor({
+            chatId: 'chat-econ-1',
+            genre: '',
+            existingInventory: 'Funds: 14 Iron Tokens\n- Rusty Wrench',
+            force: true,
+            connectionSettings: { connectionSource: 'default' },
+            generate: genForced,
+            syncView: vi.fn(),
+        });
+        expect(genForced).toHaveBeenCalledWith(expect.objectContaining({
+            existingInventory: 'Funds: 14 Iron Tokens\n- Rusty Wrench',
+        }));
+        expect(forced).toBe('Currency: 1 Iron Token ≈ $2 USD');
+        expect(state.economyAnchor).toBe('Currency: 1 Iron Token ≈ $2 USD');
+    });
+
+    it('Generate Anchor button generates on demand, optionally passes [INVENTORY], and preserves text on error', async () => {
+        const memoText = '[TIME]\nDay 1\n[/TIME]\n\n[INVENTORY]\nCurrency: 42 Brass Cogs\n- Brass Spyglass\n- Leather Satchel\n[/INVENTORY]';
+        expect(extractExistingInventoryFromMemo(memoText)).toBe('Currency: 42 Brass Cogs\n- Brass Spyglass\n- Leather Satchel');
+        expect(extractExistingInventoryFromMemo('[TIME]\nDay 1\n[/TIME]')).toBe('');
+
+        const textarea = createTextareaStub('Currency: 1 Old Coin ≈ $1 USD');
+        const preview = { textContent: '1 Old Coin ≈ $1 USD' };
+        const genListeners = new Set();
+        const generateBtn = {
+            disabled: false,
+            innerHTML: '<span>Generate Anchor</span>',
+            textContent: 'Generate Anchor',
+            addEventListener(type, fn) { if (type === 'click') genListeners.add(fn); },
+            removeEventListener(type, fn) { if (type === 'click') genListeners.delete(fn); },
+            async click() { for (const fn of genListeners) await fn({ type: 'click' }); },
+        };
+        const useInventoryCheckbox = { checked: true, disabled: false };
+        const generateAnchor = vi.fn(async () => 'Currency: 1 Brass Cog ≈ $5 USD');
+        const notify = vi.fn();
+        const report = vi.fn();
+
+        bindEconomyAnchorEditor(textarea, {
+            previewEl: preview,
+            generateBtn,
+            useInventoryCheckbox,
+            generateAnchor,
+            readTracker: () => ({ scopeId: 'chat-econ-1', revision: 1, value: { currentMemo: memoText } }),
+            notify,
+            report,
+        });
+
+        // Checked: includes extracted [INVENTORY]
+        await generateBtn.click();
+        expect(generateAnchor).toHaveBeenCalledWith({
+            chatId: 'chat-econ-1',
+            genre: '',
+            existingInventory: 'Currency: 42 Brass Cogs\n- Brass Spyglass\n- Leather Satchel',
+            force: true,
+        });
+        expect(textarea.value).toBe('Currency: 1 Brass Cog ≈ $5 USD');
+        expect(preview.textContent).toBe('1 Brass Cog ≈ $5 USD');
+        expect(generateBtn.disabled).toBe(false);
+        expect(generateBtn.innerHTML).toBe('<span>Generate Anchor</span>');
+        expect(notify).not.toHaveBeenCalled();
+
+        // Unchecked: omits existingInventory
+        useInventoryCheckbox.checked = false;
+        generateAnchor.mockResolvedValueOnce('Currency: 1 Florin ≈ $25 USD');
+        await generateBtn.click();
+        expect(generateAnchor).toHaveBeenLastCalledWith({
+            chatId: 'chat-econ-1',
+            genre: '',
+            existingInventory: '',
+            force: true,
+        });
+        expect(textarea.value).toBe('Currency: 1 Florin ≈ $25 USD');
+
+        // Error: reports failure and keeps existing text intact
+        generateAnchor.mockRejectedValueOnce(new Error('Provider offline'));
+        await generateBtn.click();
+        expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: 'Provider offline' }));
+        expect(textarea.value).toBe('Currency: 1 Florin ≈ $25 USD');
+        expect(generateBtn.disabled).toBe(false);
     });
 });

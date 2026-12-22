@@ -631,9 +631,11 @@ export async function generateAdventureEconomyAnchor({
     premise = '',
     extraInstructions = '',
     characterTheme = '',
+    existingInventory = '',
     connectionSettings,
     signal,
 } = {}) {
+    const cleanInventory = String(existingInventory || '').trim().slice(0, 4000);
     const run = await runAdventureUtilityIntent({
         callerId: 'adventure-wizard-economy',
         purpose: 'Adventure Economy Anchor',
@@ -646,6 +648,7 @@ export async function generateAdventureEconomyAnchor({
             ...(premise ? { premise } : {}),
             ...(extraInstructions ? { extraInstructions } : {}),
             ...(characterTheme ? { characterTheme } : {}),
+            ...(cleanInventory ? { existingInventory: cleanInventory } : {}),
         },
     });
     const anchor = String(run.output?.economyAnchor ?? run.output?.content ?? '').trim();

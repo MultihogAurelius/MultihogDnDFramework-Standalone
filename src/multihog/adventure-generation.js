@@ -1203,7 +1203,7 @@ export function parseGeneratedAdventureScenario(rawContent, policy) {
 
 export function validateAdventureEconomyIntent(intent) {
     const code = 'INVALID_ADVENTURE_ECONOMY_INTENT';
-    const allowed = ['kind', 'genre', 'premise', 'extraInstructions', 'characterTheme'];
+    const allowed = ['kind', 'genre', 'premise', 'extraInstructions', 'characterTheme', 'existingInventory'];
     if (!intent || typeof intent !== 'object' || Array.isArray(intent) || intent.kind !== 'adventure-economy'
         || Object.keys(intent).some(key => !allowed.includes(key))) {
         fail('An explicit adventure economy generation intent is required.', code);
@@ -1214,6 +1214,7 @@ export function validateAdventureEconomyIntent(intent) {
     validateOptionalText(intent.premise, 8000, 'Premise', code);
     validateOptionalText(intent.extraInstructions, 8000, 'Extra instructions', code);
     validateOptionalText(intent.characterTheme, 1200, 'Character theme', code);
+    validateOptionalText(intent.existingInventory, 4000, 'Existing inventory', code);
 }
 
 export function buildAdventureEconomyPayload(intent, _values, _main, { database, chatId, components, inputRevisions }) {
@@ -1241,10 +1242,16 @@ export function buildAdventureEconomyPayload(intent, _values, _main, { database,
         }).join('\n')
         : '(none — derive from genre and premise alone)';
 
+    const existingInventory = String(intent.existingInventory || '').trim().slice(0, 4000);
+    const inventorySection = existingInventory
+        ? `## EXISTING INVENTORY\nAlign the currency, denominations, and price benchmarks with the items and funds already carried here:\n${existingInventory}`
+        : '';
+
     const genreLabel = GENRES[intent.genre] || 'Unspecified (derive from premise, background, and world lore)';
     const user = [
         `## SETTING CONTEXT\nGenre: ${genreLabel}\nPremise: ${premise || '(none specified)'}${extra ? `\nWorld Notes: ${extra.slice(0, 1200)}` : ''}`,
         buildCharacterThemeSection(intent.characterTheme),
+        inventorySection,
         `## WORLD LOCATIONS & FACTIONS\n${manifestSection}`,
     ].filter(Boolean).join('\n\n');
 

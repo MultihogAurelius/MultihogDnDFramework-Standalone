@@ -3,10 +3,17 @@ import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, commitCampaignValues, registerStateSaveDrain } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { refreshManagedMain } from './main-prompt-runtime.js';
 import { refreshPromptConfigurationViews } from './prompt-configuration-views.js';
+import { ensureCampaignEconomyAnchor } from './economy-anchor-service.js';
+import { extractMemoSection } from './player-xp.js';
 
 export const ECONOMY_ANCHOR_PLACEHOLDER = 'Currency: 1 GP ≈ $100 USD (10 SP = 1 GP)\nBenchmarks: Meal 2 SP | Labor 1 GP/day | Gear 15 GP | Home 500 GP\nTrade Rule: Scale prices proportionally; used goods sell at 30–50%; scarce/illegal 2–3×.';
 
 const MAX_ECONOMY_ANCHOR_CHARS = 2000;
+const MAX_ECONOMY_INVENTORY_CHARS = 4000;
+
+export function extractExistingInventoryFromMemo(memo) {
+    return String(extractMemoSection(String(memo || ''), 'INVENTORY') || '').trim().slice(0, MAX_ECONOMY_INVENTORY_CHARS);
+}
 
 export function formatEconomyAnchorPreview(text) {
     const clean = String(text || '').trim();
@@ -154,21 +161,31 @@ export function renderCommittedEconomyAnchor(textarea, text, previewEl = null) {
 
 export function bindEconomyAnchorEditor(textarea, {
     previewEl = null,
+    generateBtn = null,
+    useInventoryCheckbox = null,
     saved,
     report,
+    notify,
     refreshMain = refreshManagedMain,
     refreshViews = () => {
         if (typeof document !== 'undefined') refreshPromptConfigurationViews(document);
     },
     createEditor = createEconomyAnchorEditor,
+    generateAnchor = ensureCampaignEconomyAnchor,
+    readTracker = readStateComponent,
+    identity = getChatIdentity,
 } = {}) {
     if (!textarea) return { async flush() {} };
     let editor;
+    let generating = false;
     const previous = bindings.get(textarea);
     if (previous) {
         textarea.removeEventListener('input', previous.inputListener);
         textarea.removeEventListener('blur', previous.blurListener);
         previous.detailsEl?.removeEventListener('toggle', previous.toggleListener);
+        if (previous.generateBtn && previous.generateListener) {
+            previous.generateBtn.removeEventListener('click', previous.generateListener);
+        }
     }
 
     const ensureEditor = () => {
@@ -204,6 +221,70 @@ export function bindEconomyAnchorEditor(textarea, {
         }
     };
 
+    const generateListener = async () => {
+        if (generating) return;
+        const chat = identity();
+        if (chat.state !== 'loaded' || !chat.chatId) {
+            report?.(new Error('A loaded campaign is required to generate an Economy Anchor.'));
+            return;
+        }
+        generating = true;
+        const originalHtml = generateBtn?.innerHTML;
+        const originalText = generateBtn?.textContent;
+        if (generateBtn) {
+            generateBtn.disabled = true;
+            if (typeof generateBtn.innerHTML === 'string') {
+                generateBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i><span>Generating…</span>';
+            } else {
+                generateBtn.textContent = 'Generating…';
+            }
+        }
+        try {
+            if (editor?.isCurrent() && editor.hasPending) {
+                await editor.flush();
+            }
+            let existingInventory = '';
+            if (useInventoryCheckbox?.checked) {
+                let memo = '';
+                try {
+                    memo = String(readTracker('tracker', { chatId: chat.chatId, fields: ['currentMemo'] })?.value?.currentMemo || '');
+                } catch {
+                    memo = '';
+                }
+                existingInventory = extractExistingInventoryFromMemo(memo);
+                if (!existingInventory) {
+                    notify?.('No [INVENTORY] items found in the State Tracker memo; generating from world lore instead.');
+                }
+            }
+            const anchor = await generateAnchor({
+                chatId: chat.chatId,
+                genre: '',
+                existingInventory,
+                force: true,
+            });
+            if (!anchor) {
+                report?.(new Error('Model returned an empty Economy Anchor.'));
+                return;
+            }
+            textarea.value = anchor;
+            if (previewEl) previewEl.textContent = formatEconomyAnchorPreview(anchor);
+            autoResizeEconomyAnchorInput(textarea);
+            await saved?.({ economyAnchor: anchor, source: anchor });
+        } catch (error) {
+            report?.(error);
+        } finally {
+            generating = false;
+            if (generateBtn) {
+                generateBtn.disabled = false;
+                if (typeof originalHtml === 'string') {
+                    generateBtn.innerHTML = originalHtml;
+                } else if (typeof originalText === 'string') {
+                    generateBtn.textContent = originalText;
+                }
+            }
+        }
+    };
+
     const detailsEl = typeof textarea.closest === 'function' ? textarea.closest('details') : null;
     const toggleListener = () => {
         if (detailsEl?.open) autoResizeEconomyAnchorInput(textarea);
@@ -212,7 +293,16 @@ export function bindEconomyAnchorEditor(textarea, {
     textarea.addEventListener('input', inputListener);
     textarea.addEventListener('blur', blurListener);
     detailsEl?.addEventListener('toggle', toggleListener);
-    bindings.set(textarea, { editor: () => editor, inputListener, blurListener, detailsEl, toggleListener });
+    generateBtn?.addEventListener?.('click', generateListener);
+    bindings.set(textarea, {
+        editor: () => editor,
+        inputListener,
+        blurListener,
+        detailsEl,
+        toggleListener,
+        generateBtn,
+        generateListener,
+    });
     return {
         async flush() {
             if (editor?.isCurrent()) await editor.flush();
@@ -224,11 +314,15 @@ export function syncEconomyAnchorView({ read = readStateComponent, identity = ge
     if (typeof document === 'undefined') return;
     const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('rt-economy-anchor-input'));
     const previewEl = document.getElementById('rt-economy-anchor-preview');
+    const generateBtn = /** @type {HTMLButtonElement|null} */ (document.getElementById('rt-economy-anchor-generate-btn'));
+    const useInventoryCheckbox = /** @type {HTMLInputElement|null} */ (document.getElementById('rt-economy-anchor-use-inventory'));
     if (!textarea) return;
     const chat = identity();
     if (chat.state !== 'loaded' || !chat.chatId) {
         renderCommittedEconomyAnchor(textarea, '', previewEl);
         textarea.readOnly = true;
+        if (generateBtn) generateBtn.disabled = true;
+        if (useInventoryCheckbox) useInventoryCheckbox.disabled = true;
         return;
     }
     let anchor = '';
@@ -239,4 +333,6 @@ export function syncEconomyAnchorView({ read = readStateComponent, identity = ge
     }
     renderCommittedEconomyAnchor(textarea, anchor, previewEl);
     textarea.readOnly = false;
+    if (generateBtn) generateBtn.disabled = false;
+    if (useInventoryCheckbox) useInventoryCheckbox.disabled = false;
 }

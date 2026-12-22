@@ -558,5 +558,20 @@ describe('Create Adventure server-side generation and atomic SQLite commits', ()
         ));
         expect(unspecifiedRun.status).toBe('succeeded');
         expect(unspecifiedGenreUser).toContain('Unspecified (derive from premise, background, and world lore)');
+
+        // Optional existingInventory is included in the user prompt when provided and omitted when absent
+        let inventoryUserWith = '';
+        const invRun = await runUtility('adventure-wizard-economy', 'Adventure Economy Anchor', {
+            kind: 'adventure-economy',
+            genre: '',
+            existingInventory: 'Funds: 18 Silver Guilders\n- Fine Compass\n- Waxed Cloak',
+        }, textProvider(
+            'Currency: 1 Silver Guilder ≈ $10 USD\nBenchmarks: Meal 1 Guilder | Labor 3 Guilders/day | Compass 15 Guilders | Cottage 600 Guilders\nTrade Rule: Scale proportionally.',
+            input => { inventoryUserWith = input.messages[1].content; },
+        ));
+        expect(invRun.status).toBe('succeeded');
+        expect(inventoryUserWith).toContain('## EXISTING INVENTORY');
+        expect(inventoryUserWith).toContain('Funds: 18 Silver Guilders');
+        expect(unspecifiedGenreUser).not.toContain('## EXISTING INVENTORY');
     });
 });

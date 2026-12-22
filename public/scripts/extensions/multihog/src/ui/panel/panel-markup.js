@@ -105,6 +105,16 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass, ui = read
                         <span class="rt-economy-anchor-preview" id="rt-economy-anchor-preview">${escapeAttrText(formatEconomyAnchorPreview(settings.economyAnchor || ''))}</span>
                     </summary>
                     <textarea class="rt-economy-anchor-input" id="rt-economy-anchor-input" rows="6" maxlength="2000" placeholder="${escapeAttrText(ECONOMY_ANCHOR_PLACEHOLDER)}">${escapeAttrText(settings.economyAnchor || '')}</textarea>
+                    <div class="rt-economy-anchor-actions">
+                        <label class="rt-economy-anchor-check" for="rt-economy-anchor-use-inventory" title="Include the current [INVENTORY] block from your State Tracker memo so currency and prices match existing items and funds.">
+                            <input type="checkbox" id="rt-economy-anchor-use-inventory" />
+                            <span>Use existing inventory</span>
+                        </label>
+                        <button type="button" class="rt-economy-anchor-gen-btn" id="rt-economy-anchor-generate-btn" title="Generate a campaign Economy Anchor now using your current world lore and optional inventory.">
+                            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+                            <span>Generate Anchor</span>
+                        </button>
+                    </div>
                 </details>
                 </div>
                 <div class="rt-panel-mode-pane" id="rt-panel-agent-pane" style="display:none;">

@@ -2528,11 +2528,16 @@ export function createPanel(dependencies) {
 
     const economyInput = /** @type {HTMLTextAreaElement|null} */ (panel.querySelector('#rt-economy-anchor-input'));
     const economyPreview = panel.querySelector('#rt-economy-anchor-preview');
+    const economyGenerateBtn = /** @type {HTMLButtonElement|null} */ (panel.querySelector('#rt-economy-anchor-generate-btn'));
+    const economyUseInventoryCb = /** @type {HTMLInputElement|null} */ (panel.querySelector('#rt-economy-anchor-use-inventory'));
     bindEconomyAnchorEditor(economyInput, {
         previewEl: economyPreview,
+        generateBtn: economyGenerateBtn,
+        useInventoryCheckbox: economyUseInventoryCb,
+        notify: message => toastr.info(message, 'Economy Anchor'),
         report: error => {
-            console.error('[Multihog] Economy Anchor save failed:', error);
-            toastr.error(error.message, 'Economy Anchor save failed');
+            console.error('[Multihog] Economy Anchor error:', error);
+            toastr.error(error.message, 'Economy Anchor');
         },
     });
 

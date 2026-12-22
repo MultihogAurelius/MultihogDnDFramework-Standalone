@@ -4822,6 +4822,58 @@ a.rt-discord-btn:hover {
     outline: none;
 }
 
+.rt-economy-anchor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    margin-top: 6px;
+}
+
+.rt-economy-anchor-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.769em;
+    color: var(--rt-text-muted, rgba(232, 232, 232, 0.85));
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+
+.rt-economy-anchor-check input {
+    margin: 0;
+}
+
+.rt-economy-anchor-gen-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 4px;
+    border: 1px solid rgba(245, 197, 66, 0.45);
+    background: rgba(245, 197, 66, 0.14);
+    color: #f5c542;
+    font-size: 0.769em;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.rt-economy-anchor-gen-btn:hover:not(:disabled) {
+    background: rgba(245, 197, 66, 0.24);
+    border-color: rgba(245, 197, 66, 0.7);
+}
+
+.rt-economy-anchor-gen-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
 @keyframes rt-xp-gain-dump {
     0%, 72% {
         opacity: 1;

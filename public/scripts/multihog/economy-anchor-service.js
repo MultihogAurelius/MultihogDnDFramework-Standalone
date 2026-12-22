@@ -13,6 +13,8 @@ export async function ensureCampaignEconomyAnchor({
     genre = '',
     premise = '',
     extraInstructions = '',
+    existingInventory = '',
+    force = false,
     connectionSettings = null,
     signal,
     read = readStateComponent,
@@ -25,8 +27,9 @@ export async function ensureCampaignEconomyAnchor({
     if (!chatId) return '';
     const existingCfg = read('campaign-config', { chatId, fields: ['economyAnchor'] });
     const existing = String(existingCfg?.value?.economyAnchor || '').trim();
-    if (existing) return existing;
+    if (existing && !force) return existing;
 
+    const cleanInventory = String(existingInventory || '').trim().slice(0, 4000);
     const resolvedConnections = connectionSettings || await import('../extensions/multihog/character-creation-connection.js')
         .then(m => m.getCharacterCreationConnectionSettings());
     const generateFn = generate || await import('./adventure-wizard-client.js')
@@ -39,6 +42,7 @@ export async function ensureCampaignEconomyAnchor({
                 genre,
                 premise,
                 extraInstructions,
+                ...(cleanInventory ? { existingInventory: cleanInventory } : {}),
                 connectionSettings: resolvedConnections,
                 signal,
             }) || '').trim();
