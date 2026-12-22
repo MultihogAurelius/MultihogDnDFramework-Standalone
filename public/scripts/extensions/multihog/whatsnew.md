@@ -1,3 +1,24 @@
+<!-- patch-id: join-party-graphics-custom-rng-2026-12-22 -->
+<!-- title: Dec 22, 2026 · Join Party, New Graphics & Custom RNG -->
+
+## join_party
+
+Joining party is now handled via a tool call. This has both cleaned up the narrator system prompt and made it possible for joining party members to use the progression documents. The GM passes a suggestion for the archetype and power level of the person joining, and the agent then creates their profile accordingly.
+
+## New Graphics
+
+Many aspects have received a facelift. All rolls are now rendered graphically, and combat turns are split by actor and incorporate their portraits:
+
+<img width="1537" height="1072" alt="Graphical rolls and combat turns" src="https://github.com/user-attachments/assets/af2b8a87-fe0b-4748-b0ef-2a323766c942" />
+
+## Custom RNG Builder
+
+Under Game Settings -> Advanced RNG Settings -> Custom RNG Builder, you can now build any kind of RNG into your session (and save it as part of a cartridge!) It supports both custom dice tools and pre-seeded RNG queues:
+
+<p align="center">
+<img width="770" height="885" alt="Custom RNG Builder" src="https://github.com/user-attachments/assets/a393e011-4ee2-4f05-a609-0f38824d8936" />
+</p>
+
 <!-- patch-id: spell-prep-state-tracker-2026-12-20 -->
 <!-- title: Dec 20, 2026 · Spell Prep, State Tracker & UI -->
 
