@@ -344,3 +344,46 @@ test('a full progression library reuses identical documents under fresh import I
     expect(settings.progressionLibrary).toEqual(progressionLibrary);
     expect(settings.progressionSettings.shared).toEqual(['doc-19']);
 });
+
+test('re-importing identical snippets and game systems under fresh IDs reuses existing global entries', () => {
+    const settings = resolvePromptSettings({});
+    const makeCart = n => {
+        const id = suffix => n.repeat(8) + '-1111-4111-8111-' + suffix.repeat(12);
+        return {
+            id: id('d'),
+            payload: {
+                customFields: [{ id: id('a'), tag: 'SANITY', scope: 'chat', enabled: true, format: 'SANITY: 100/100', instruction: 'Track sanity.' }],
+                customSyspromptLibrary: [{ id: id('b'), label: 'Sanity Rules', content: 'Lose sanity on horror.', scope: 'chat', enabled: true }],
+                gameSystems: [{ id: id('c'), name: 'Sanity', customFieldTag: 'SANITY', syspromptLibraryId: id('b'), scope: 'chat', enabled: true }],
+                syspromptSectionOrder: [`lib:${id('b')}`],
+            },
+        };
+    };
+    applyCartridgeLoad(settings, makeCart('1'), ['stateTracker', 'gameSystems']);
+    const firstSnippetId = settings.syspromptSnippetDatabase[0].id;
+    const firstSystemId = settings.gameSystemDatabase[0].id;
+    applyCartridgeLoad(settings, makeCart('2'), ['stateTracker', 'gameSystems']);
+    applyCartridgeLoad(settings, makeCart('3'), ['stateTracker', 'gameSystems']);
+    expect(settings.syspromptSnippetDatabase).toHaveLength(1);
+    expect(settings.gameSystemDatabase).toHaveLength(1);
+    expect(settings.trackerModuleDatabase).toHaveLength(1);
+    expect(settings.syspromptSectionOrder).toContain(`lib:${firstSnippetId}`);
+    expect(settings.setup.gameSystemStates[firstSystemId]).toBe(true);
+});
+
+test('progressionDocSignature normalizes CRLF and LF line endings and customFieldTag check is case-insensitive', () => {
+    const docLf = { id: 'doc-lf', title: 'Rules', content: 'Line 1\nLine 2' };
+    const docCrlf = { id: 'doc-crlf', title: 'Rules', content: 'Line 1\r\nLine 2' };
+    const settings = resolvePromptSettings({ progressionLibrary: [docLf] });
+    applyCartridgeLoad(settings, {
+        id: 'crlf-cart',
+        payload: {
+            progressionLibrary: [docCrlf],
+            progressionSettings: { shared: ['core', docCrlf.id] },
+            customFields: [{ id: '11111111-1111-4111-8111-111111111111', tag: 'MANA', scope: 'chat', enabled: true }],
+            gameSystems: [{ id: '22222222-2222-4222-8222-222222222222', name: 'Mana', customFieldTag: 'mana', scope: 'chat', enabled: true }],
+        },
+    }, ['progressionAndCombat', 'gameSystems']);
+    expect(settings.progressionLibrary).toEqual([docLf]);
+    expect(settings.progressionSettings.shared).toEqual(['core', 'doc-lf']);
+});

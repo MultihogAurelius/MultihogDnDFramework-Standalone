@@ -182,3 +182,59 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('Cartridge save and load round-trip scheduler time-format fields', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cartridge-scheduler-'));
+    const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+        groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
+    Object.values(directories).forEach(directory => fs.mkdirSync(directory, { recursive: true }));
+    try {
+        initializeAppStateRoot(root);
+        const chats = initializeChatStateRoot(directories);
+        const repo = initializeMultihogRoot(root, { directories, chats });
+        const chatA = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Source', mutationId: 'create-a' });
+        const chatB = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Target', mutationId: 'create-b' });
+
+        repo.commitComponent({
+            scope: 'campaign',
+            scopeId: chatA.chatId,
+            component: 'scheduler',
+            expectedRevision: repo.getComponent('campaign', chatA.chatId, 'scheduler').revision,
+            mutationId: 'set-time-a',
+            operations: [
+                { type: 'set', path: 'use24hTime', value: true },
+                { type: 'set', path: 'useDdMmYyFormat', value: true },
+            ],
+        });
+
+        const saved = repo.commitCartridge({
+            chatId: chatA.chatId,
+            expectedChatRevision: chatA.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chatA.chatId, 'campaign-config').revision,
+            mutationId: 'save-time-cartridge',
+            operation: { type: 'create', metadata: { name: 'Euro Time', description: '', icon: 'T' } },
+        });
+        expect(saved.cartridge.payload.use24hTime).toBe(true);
+        expect(saved.cartridge.payload.useDdMmYyFormat).toBe(true);
+
+        const loaded = repo.loadCartridge({
+            chatId: chatB.chatId,
+            expectedChatRevision: chatB.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chatB.chatId, 'campaign-config').revision,
+            mutationId: 'load-time-cartridge',
+            cartridgeId: saved.cartridgeId,
+            groups: ['stateTracker'],
+        });
+        expect(loaded.ok).toBe(true);
+        expect(repo.getComponent('campaign', chatB.chatId, 'scheduler').value).toMatchObject({
+            use24hTime: true,
+            useDdMmYyFormat: true,
+        });
+        expect(loaded.revisions.scheduler).toBe(repo.getComponent('campaign', chatB.chatId, 'scheduler').revision);
+    } finally {
+        closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});

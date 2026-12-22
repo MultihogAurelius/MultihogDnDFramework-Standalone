@@ -26,7 +26,8 @@ function isPlainObject(value) {
 }
 
 export function progressionDocSignature(doc) {
-    return stableJson({ title: doc?.title ?? '', content: doc?.content ?? '' });
+    const content = typeof doc?.content === 'string' ? doc.content.replace(/\r\n?/g, '\n') : (doc?.content ?? '');
+    return stableJson({ title: doc?.title ?? '', content });
 }
 
 export function progressionDocCopy(doc, overrides = {}) {
@@ -224,6 +225,7 @@ function stableJson(value) {
 
 function catalogDefinitionSignature(item) {
     const copy = structuredClone(item || {});
+    delete copy.id;
     delete copy.enabled;
     delete copy.globalEnabled;
     delete copy.scope;
@@ -331,8 +333,9 @@ function readCartridgeGroups(settings, stored, groups) {
         }
     }
     for (const system of keys.includes('gameSystems') ? settings.gameSystems : []) {
+        const tag = typeof system.customFieldTag === 'string' ? system.customFieldTag.trim().toUpperCase() : '';
         if ((system.syspromptLibraryId && !settings.customSyspromptLibrary.some(row => row.id === system.syspromptLibraryId))
-            || (system.customFieldTag && !settings.customFields.some(row => row.tag === system.customFieldTag))) fail('Select the associated catalog groups together; a bundle cannot reference missing definitions.');
+            || (tag && !settings.customFields.some(row => String(row.tag || '').trim().toUpperCase() === tag))) fail('Select the associated catalog groups together; a bundle cannot reference missing definitions.');
     }
     if (keys.includes('cyoaConfig')) {
         settings.cyoaVisualConfig = Object.fromEntries(CYOA_VISUAL_CONFIG_KEYS.filter(key => Object.hasOwn(settings.cyoaConfig, key)).map(key => [key, settings.cyoaConfig[key]]));
@@ -361,13 +364,14 @@ function mergeCatalogs(config, settings, keys, stored) {
     for (const row of keys.includes('customSyspromptLibrary') ? settings.customSyspromptLibrary : []) {
         const enabled = Boolean(row.enabled);
         const signature = catalogDefinitionSignature(row);
-        let target = snippets.find(entry => entry.id === row.id);
+        const matchesEnabled = entry => entry.scope !== 'global' || Boolean(entry.globalEnabled) === enabled;
+        let target = snippets.find(entry => catalogDefinitionSignature(entry) === signature && matchesEnabled(entry))
+            ?? snippets.find(entry => entry.id === row.id);
         if (!target) {
             target = catalogDefinitionCopy(row, { scope: 'chat' });
             snippets.push(target);
             snippetsChanged = true;
-        } else if (catalogDefinitionSignature(target) !== signature
-            || (target.scope === 'global' && Boolean(target.globalEnabled) !== enabled)) {
+        } else if (catalogDefinitionSignature(target) !== signature || !matchesEnabled(target)) {
             const variantId = deterministicCatalogUuid('cartridge-snippet', `${cartridgeKey}:${row.id}:${signature}`);
             let variant = snippets.find(entry => entry.id === variantId);
             if (!variant) {
@@ -403,13 +407,14 @@ function mergeCatalogs(config, settings, keys, stored) {
             candidate.syspromptLibraryId = snippetIdMap.get(candidate.syspromptLibraryId);
         }
         const signature = catalogDefinitionSignature(candidate);
-        let target = systems.find(entry => entry.id === candidate.id);
+        const matchesEnabled = entry => entry.scope !== 'global' || Boolean(entry.globalEnabled) === enabled;
+        let target = systems.find(entry => catalogDefinitionSignature(entry) === signature && matchesEnabled(entry))
+            ?? systems.find(entry => entry.id === candidate.id);
         if (!target) {
             target = catalogDefinitionCopy(candidate, { scope: 'chat' });
             systems.push(target);
             systemsChanged = true;
-        } else if (catalogDefinitionSignature(target) !== signature
-            || (target.scope === 'global' && Boolean(target.globalEnabled) !== enabled)) {
+        } else if (catalogDefinitionSignature(target) !== signature || !matchesEnabled(target)) {
             const variantId = deterministicCatalogUuid('cartridge-system', `${cartridgeKey}:${candidate.id}:${signature}`);
             let variant = systems.find(entry => entry.id === variantId);
             if (!variant) {

@@ -42,3 +42,19 @@ test('import remaps linked bundle/snippet identities and order without changing 
     expect(payload.gameSystems[0].syspromptLibraryId).toBe(payload.customSyspromptLibrary[0].id);
     expect(payload.syspromptSectionOrder).toEqual([`lib:${payload.customSyspromptLibrary[0].id}`]);
 });
+
+test('live campaign save excludes non-member catalog items from other campaigns', () => {
+    const otherSnippetId = '11111111-1111-4111-8111-111111111111';
+    const ownSnippetId = '22222222-2222-4222-8222-222222222222';
+    const settings = resolvePromptSettings({
+        syspromptSnippetDatabase: [
+            { id: otherSnippetId, tag: 'other', content: 'Other campaign', scope: 'chat' },
+            { id: ownSnippetId, tag: 'own', content: 'This campaign', scope: 'chat' },
+        ],
+        setup: { version: 4, customFieldStates: {}, gameSystemStates: {}, syspromptSnippetStates: { [ownSnippetId]: true } },
+    });
+    const saved = applyCartridgeOperation([], settings, op, 2, { filterNonMemberCatalogs: true });
+    expect(saved.cartridge.payload.customSyspromptLibrary).toHaveLength(1);
+    expect(saved.cartridge.payload.customSyspromptLibrary[0].id).toBe(ownSnippetId);
+    expect(saved.cartridge.payload.customSyspromptLibrary[0]._chatSetupMember).toBeUndefined();
+});

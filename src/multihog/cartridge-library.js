@@ -42,9 +42,22 @@ export function validateCartridgeOperation(input) {
     }
 }
 
-function sparsePayload(settings, { filterProgressionLibrary = true } = {}) {
+function sparsePayload(settings, { filterProgressionLibrary = true, filterNonMemberCatalogs = false } = {}) {
     const factory = getFactoryCartridgePayload();
     const values = { ...settings, cyoaConfig: { ...settings.cyoaConfig, ...settings.cyoaVisualConfig } };
+    if (filterNonMemberCatalogs) {
+        const keepMember = row => row && (row.scope === 'global' || row._chatSetupMember !== false);
+        const stripMemberFlag = row => {
+            const copy = structuredClone(row);
+            delete copy._chatSetupMember;
+            return copy;
+        };
+        for (const field of ['customFields', 'customSyspromptLibrary', 'gameSystems']) {
+            if (Array.isArray(values[field])) {
+                values[field] = values[field].filter(keepMember).map(stripMemberFlag);
+            }
+        }
+    }
     if (filterProgressionLibrary) {
         const rawLibrary = Array.isArray(values.progressionLibrary) ? values.progressionLibrary : [];
         const validIds = new Set(rawLibrary.map(doc => doc?.id).filter(id => typeof id === 'string' && id));
@@ -69,7 +82,7 @@ function uniqueName(name, library, id) {
 }
 
 /** One receipt owns UUID allocation and source capture. No campaign data is saved. */
-export function applyCartridgeOperation(libraryValue, settings, operation, now) {
+export function applyCartridgeOperation(libraryValue, settings, operation, now, { filterNonMemberCatalogs = false } = {}) {
     const library = structuredClone(libraryValue || []);
     if (!Array.isArray(library) || library.length > 32 || new Set(library.map(row => row.id)).size !== library.length) fail('The stored cartridge library is invalid.');
     const target = 'cartridgeId' in operation ? library.find(row => row.id === operation.cartridgeId) : null;
@@ -86,10 +99,10 @@ export function applyCartridgeOperation(libraryValue, settings, operation, now) 
         Object.assign(target, metadata(operation.metadata), { updatedAt: now });
         target.name = uniqueName(target.name, library, target.id); result = { cartridgeId: target.id, cartridge: target };
     } else if (operation.type === 'update') {
-        target.payload = sparsePayload(settings); target.updatedAt = now;
+        target.payload = sparsePayload(settings, { filterNonMemberCatalogs }); target.updatedAt = now;
         result = { cartridgeId: target.id, cartridge: target };
     } else {
-        let payload = sparsePayload(settings), meta = operation.metadata;
+        let payload = sparsePayload(settings, { filterNonMemberCatalogs }), meta = operation.metadata;
         if (operation.type === 'import') {
             const imported = structuredClone(operation.cartridge); meta = imported;
             const ids = new Map();

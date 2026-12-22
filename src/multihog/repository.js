@@ -1207,6 +1207,7 @@ export class MultihogRepository {
             const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
             if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
             const campaign = chatId ? this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) : null;
+            const scheduler = chatId ? this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.SCHEDULER) : null;
             if (chatId) {
                 const chat = this.database.prepare('SELECT revision FROM chats WHERE id=? AND deleted_at IS NULL').get(chatId);
                 if (!chat) throw new MultihogStateError('The reviewed campaign no longer exists.', 'CHAT_NOT_FOUND', 404);
@@ -1214,7 +1215,7 @@ export class MultihogRepository {
                 if (campaign.revision !== expectedCampaignRevision) throw new MultihogRevisionConflictError(expectedCampaignRevision, campaign.revision);
                 this.#assertCampaignIdle(chatId);
             }
-            const now = Date.now(), settings = resolvePromptSettings({ ...global.value, ...campaign?.value });
+            const now = Date.now(), settings = resolvePromptSettings({ ...global.value, ...campaign?.value, ...scheduler?.value });
             if (operation.type === 'setDefault') {
                 const target = operation.cartridgeId === null ? null
                     : (global.value.gameCartridges || []).find(row => row.id === operation.cartridgeId);
@@ -1231,7 +1232,9 @@ export class MultihogRepository {
                     ...(target ? { cartridge: target } : {}),
                     revisions: { 'global-config': committed.revision, ...(campaign ? { 'campaign-config': campaign.revision } : {}) } };
             }
-            const { library, ...result } = applyCartridgeOperation(global.value.gameCartridges, settings, operation, now);
+            const { library, ...result } = applyCartridgeOperation(global.value.gameCartridges, settings, operation, now, {
+                filterNonMemberCatalogs: Boolean(chatId),
+            });
             const operations = [{ type: 'set', path: 'gameCartridges', value: library }];
             if (operation.type === 'delete' && global.value.newCampaignCartridgeId === result.cartridgeId) {
                 operations.push({ type: 'delete', path: 'newCampaignCartridgeId' });
@@ -1304,12 +1307,13 @@ export class MultihogRepository {
             this.#assertCampaignIdle(chatId);
             const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
             const campaign = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+            const scheduler = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.SCHEDULER);
             if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
             if (campaign.revision !== expectedCampaignRevision) throw new MultihogRevisionConflictError(expectedCampaignRevision, campaign.revision);
             const stored = cartridgeId === '__stock__' ? { payload: getFactoryCartridgePayload() }
                 : (global.value.gameCartridges || []).find(row => row.id === cartridgeId);
             if (!stored) throw new MultihogStateError('The inspected cartridge no longer exists.', 'CARTRIDGE_NOT_FOUND', 404);
-            const settings = resolvePromptSettings({ ...global.value, ...campaign.value });
+            const settings = resolvePromptSettings({ ...global.value, ...campaign.value, ...scheduler.value });
             const { keys } = applyCartridgeLoad(settings, stored, groups);
             const now = Date.now(), revisions = {};
             const defaults = resolvePromptSettings({});
@@ -1320,11 +1324,15 @@ export class MultihogRepository {
                     .map(path => sparse[path] === undefined ? { type: 'delete', path } : { type: 'set', path, value: sparse[path] });
                 return operations.length ? this.#applyComponentWrite({ scope, scopeId, component, expectedRevision: current.revision, mutationId, operations }, now, options).revision : current.revision;
             };
-            for (const component of [MULTIHOG_COMPONENTS.GLOBAL_CONFIG, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]) {
+            const targets = [
+                [GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG, global],
+                [CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, campaign],
+                [CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.SCHEDULER, scheduler],
+            ];
+            for (const [scope, scopeId, component, current] of targets) {
                 const fields = keys.filter(key => stateAuthorityForKey(key) === component);
-                revisions[component] = write(component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG ? GLOBAL_SCOPE : CAMPAIGN_SCOPE,
-                    component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG ? GLOBAL_SCOPE_ID : chatId, component,
-                    component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG ? global : campaign, fields, settings);
+                if (component === MULTIHOG_COMPONENTS.SCHEDULER && !fields.length) continue;
+                revisions[component] = write(scope, scopeId, component, current, fields, settings);
             }
             return { ok: true, chatId, cartridgeId, groups, revisions, affectedCampaigns: [] };
         } });
