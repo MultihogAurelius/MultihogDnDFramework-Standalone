@@ -30,7 +30,7 @@ import { buildModulesInstructionText, buildTrackerPatchInstruction } from './mod
 import { STATE_TRACKER_RELATIONSHIP_COMMAND_TEMPLATE } from '../extensions/multihog/src/state/relationship-prompts.js';
 import { getNpcRelationshipMax } from '../extensions/multihog/src/state/relationship-math.js';
 import { CARTRIDGE_PAYLOAD_GROUPS } from '../extensions/multihog/src/state/factory-and-diff.js';
-import { stateAuthorityForKey } from './schema-registry.js';
+import { componentKeys, stateAuthorityForKey } from './schema-registry.js';
 import { composeWorldProgressionSystemPrompt } from '../extensions/multihog/world-progression-prompt.js';
 
 /**
@@ -65,6 +65,8 @@ export function cartridgeGroupLabel(groupId) {
     if (!groupId) return 'Not exported';
     return CARTRIDGE_PAYLOAD_GROUPS.find(g => g.id === groupId)?.label || groupId;
 }
+
+const normalizeLineEndings = value => String(value ?? '').replace(/\r\n?/g, '\n');
 
 let cachedDefaults;
 function getDefaults() {
@@ -133,11 +135,11 @@ function makeFieldEntry({
         isModified: state => {
             const raw = state?.[key];
             if (emptyMeansDefault) {
-                const clean = String(raw || '').trim();
-                return clean !== '' && clean !== defaultFieldValue(key).trim();
+                const clean = normalizeLineEndings(raw).trim();
+                return clean !== '' && clean !== normalizeLineEndings(defaultFieldValue(key)).trim();
             }
             if (raw === undefined) return false;
-            return String(raw) !== defaultFieldValue(key);
+            return normalizeLineEndings(raw) !== normalizeLineEndings(defaultFieldValue(key));
         },
         ...(preview ? { preview } : {}),
     };
@@ -299,7 +301,8 @@ function buildStaticEntries() {
             isModified: state => {
                 const override = findActiveUnlockedBaseOverride(state?.customSyspromptLibrary || [], section.tag);
                 if (!override) return false;
-                return unwrapManagedSectionContent(section.tag, override.content).trim() !== defaultInner.trim();
+                return normalizeLineEndings(unwrapManagedSectionContent(section.tag, override.content)).trim()
+                    !== normalizeLineEndings(defaultInner).trim();
             },
             preview: state => ({
                 text: buildManagedMainPrompt(rawMain, state || {}),
@@ -726,7 +729,8 @@ function buildStaticEntries() {
             originalLocation: { tabId: 'statetracker', label: `State Tracker → Modules → ${meta.tag}`, selector: '', action: 'stock-module' },
             getDefault: () => defaultText,
             getValue: state => String(state?.stockPrompts?.[key] ?? defaultText),
-            isModified: state => state?.stockPrompts?.[key] !== undefined && String(state.stockPrompts[key]) !== defaultText,
+            isModified: state => state?.stockPrompts?.[key] !== undefined
+                && normalizeLineEndings(state.stockPrompts[key]) !== normalizeLineEndings(defaultText),
         });
     }
 
@@ -898,7 +902,7 @@ function buildStaticEntries() {
             isModified: state => {
                 if (isReadonly) return false;
                 const val = state?.routerModules?.[id]?.instruction;
-                return val !== undefined && String(val) !== getDefaultInstruction();
+                return val !== undefined && normalizeLineEndings(val) !== normalizeLineEndings(getDefaultInstruction());
             },
         });
     }
@@ -1252,6 +1256,40 @@ function buildStaticEntries() {
 
 const STATIC_ENTRIES = buildStaticEntries();
 
+const EXTRA_GLOBAL_READ_FIELDS = [
+    'customSysprompt', 'customSyspromptLibrary', 'syspromptSnippetDatabase', 'customFields', 'trackerModuleDatabase',
+    'gameSystems', 'gameSystemDatabase', 'routerModules', 'routerCustomTags', 'npcMajorWords', 'npcMinorWords',
+    'npcCoreSections', 'npcRelationshipMaxDefault', 'portraitPromptWordTarget', 'onboardingGenre',
+    'onboardingUseCombatScalingGuide', 'onboardingEconomyAnchor', 'narratorDefaults', 'cyoaVisualConfig',
+];
+const EXTRA_CAMPAIGN_READ_FIELDS = [
+    'setup', 'stockPrompts', 'modulePageSizes', 'modules', 'blockOrder', 'syspromptSectionOrder', 'syspromptModules',
+    'cyoaConfig', 'narrativePacing', 'npcRelationshipBars', 'rngEnabled', 'customRng', 'diceFunctionTool',
+    'diceD100Mode', 'benchTriggerMode', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100',
+    'economyAnchor', 'progressionSettings', 'systemPromptTemplate', 'userPromptSuffix',
+];
+const EXTRA_SCHEDULER_READ_FIELDS = ['use24hTime', 'useDdMmYyFormat', 'initialDate', 'initialTime'];
+
+function buildReadFields(entries) {
+    const groups = {
+        'global-config': new Set(EXTRA_GLOBAL_READ_FIELDS),
+        'campaign-config': new Set(EXTRA_CAMPAIGN_READ_FIELDS),
+        scheduler: new Set(EXTRA_SCHEDULER_READ_FIELDS),
+    };
+    for (const entry of entries) {
+        if (entry.authority?.kind === 'field' && Object.hasOwn(groups, entry.authority.component)) {
+            groups[entry.authority.component].add(entry.authority.key);
+        }
+    }
+    return Object.freeze({
+        'global-config': Object.freeze([...groups['global-config']]),
+        'campaign-config': Object.freeze([...groups['campaign-config']]),
+        scheduler: Object.freeze([...groups.scheduler]),
+    });
+}
+
+export const PROMPT_LIBRARY_READ_FIELDS = buildReadFields(STATIC_ENTRIES);
+
 /**
  * Returns static + dynamic prompt entries reflecting the current state
  * (custom Narrator library snippets and custom Tracker modules).
@@ -1347,8 +1385,18 @@ export function validatePromptRegistry(entries = STATIC_ENTRIES) {
         if (!entry.purpose) errors.push(`${entry.id}: missing purpose.`);
         if (!entry.whenSent) errors.push(`${entry.id}: missing whenSent.`);
         if (entry.access === 'readonly' && !entry.readonlyReason) errors.push(`${entry.id}: readonly entry missing readonlyReason.`);
-        if (entry.authority?.kind === 'field' && !stateAuthorityForKey(entry.authority.key)) {
-            errors.push(`${entry.id}: field key "${entry.authority.key}" is not registered in schema-registry.js.`);
+        if (entry.authority?.kind === 'field') {
+            if (!stateAuthorityForKey(entry.authority.key)) {
+                errors.push(`${entry.id}: field key "${entry.authority.key}" is not registered in schema-registry.js.`);
+            } else if (!PROMPT_LIBRARY_READ_FIELDS[entry.authority.component]?.includes(entry.authority.key)) {
+                errors.push(`${entry.id}: field key "${entry.authority.key}" is missing from PROMPT_LIBRARY_READ_FIELDS.${entry.authority.component}.`);
+            }
+        }
+    }
+    for (const [component, keys] of Object.entries(PROMPT_LIBRARY_READ_FIELDS)) {
+        const owned = new Set(componentKeys(component));
+        for (const key of keys) {
+            if (!owned.has(key)) errors.push(`PROMPT_LIBRARY_READ_FIELDS.${component}: unknown key "${key}".`);
         }
     }
     if (errors.length) throw new Error(`Invalid prompt registry:\n- ${errors.join('\n- ')}`);

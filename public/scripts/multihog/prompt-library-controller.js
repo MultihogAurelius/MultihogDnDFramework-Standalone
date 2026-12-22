@@ -4,8 +4,8 @@ import {
     readStateComponent,
     commitControlRoomValues,
 } from '../extensions/multihog/src/state/sqlite-state-store.js';
-import { resolveCatalogSettings } from './managed-main.js';
-import { applyChatSetup } from '../extensions/multihog/src/state/chat-setup.js';
+import { resolvePromptSettings } from './managed-main.js';
+import { PROMPT_LIBRARY_READ_FIELDS } from './prompt-registry.js';
 import { findActiveUnlockedBaseOverride } from '../extensions/multihog/src/state/section-enabled.js';
 import { commitNativeConfigurationValues } from './native-agent-configuration.js';
 import { createStockModulePromptEditor } from './stock-module-prompt-editor.js';
@@ -23,19 +23,16 @@ import { refreshPromptConfigurationViews } from './prompt-configuration-views.js
 
 export function readPromptLibraryState({ read = readStateComponent, identity = getChatIdentity } = {}) {
     const target = identity();
-    const global = read('global-config', { fields: [] });
+    const global = read('global-config', { fields: PROMPT_LIBRARY_READ_FIELDS['global-config'] });
     const raw = { ...(global?.value || {}) };
     const campaignLoaded = target.state === 'loaded' && Boolean(target.chatId);
     if (campaignLoaded) {
-        const campaign = read('campaign-config', { chatId: target.chatId, fields: [] });
-        const scheduler = read('scheduler', { chatId: target.chatId, fields: [] });
+        const campaign = read('campaign-config', { chatId: target.chatId, fields: PROMPT_LIBRARY_READ_FIELDS['campaign-config'] });
+        const scheduler = read('scheduler', { chatId: target.chatId, fields: PROMPT_LIBRARY_READ_FIELDS.scheduler });
         if (campaign?.value) Object.assign(raw, campaign.value);
         if (scheduler?.value) Object.assign(raw, scheduler.value);
     }
-    const hydrated = resolveCatalogSettings(raw);
-    if (campaignLoaded && hydrated.setup) {
-        applyChatSetup(hydrated, hydrated.setup);
-    }
+    const hydrated = resolvePromptSettings(raw);
     return {
         state: hydrated,
         chatId: campaignLoaded ? target.chatId : '',
@@ -145,7 +142,7 @@ export function createPromptLibraryPersistence({
             if (res?.detached) return { detached: true };
         } else if (auth.kind === 'lore-module') {
             const globalView = read('global-config', { fields: [] });
-            const editor = loreEditor({ read, signal: fence });
+            const editor = loreEditor({ read, signal: () => fence });
             const res = await editor.submit({
                 type: 'stock-set',
                 id: auth.key,
@@ -154,12 +151,12 @@ export function createPromptLibraryPersistence({
             }, globalView.revision);
             if (res?.detached) return { detached: true };
         } else if (auth.kind === 'cyoa-custom') {
-            const editor = await cyoaEditor({ identity, signal: fence });
+            const editor = await cyoaEditor({ identity, signal: () => fence });
             const res = await editor.commit({ type: 'settings', values: { customPromptText: String(nextText) } });
             if (res?.detached) return { detached: true };
         } else if (auth.kind === 'economy-anchor') {
             const createEcon = economyEditor || (await import('./economy-anchor-editor.js')).createEconomyAnchorEditor;
-            const editor = createEcon({ identity, signal: fence, read });
+            const editor = createEcon({ identity, signal: () => fence, read });
             editor.stage(String(nextText), 0);
             await editor.flush();
         } else {
@@ -190,7 +187,7 @@ export function createPromptLibraryPersistence({
         }
         if (auth.kind === 'lore-module') {
             const globalView = read('global-config', { fields: [] });
-            const editor = loreEditor({ read, signal: fence });
+            const editor = loreEditor({ read, signal: () => fence });
             const res = await editor.submit({ type: 'stock-reset', id: auth.key }, globalView.revision);
             if (res?.detached) return { detached: true };
             afterCommit(root);

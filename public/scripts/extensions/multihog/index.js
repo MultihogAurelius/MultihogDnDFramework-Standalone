@@ -125,6 +125,7 @@ import {
     resetLoadedStateToFactory,
     clearTrackerDocument,
     refreshTrackerHistory,
+    onStateViewsChanged,
 } from './src/state/sqlite-state-store.js';
 import { registerLevelUpTriggerHandler, registerLongRestHandler, resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
 import { startPreparation } from '../../multihog/spell-preparation-ui.js';
@@ -1367,6 +1368,7 @@ export const multihogReady = (async function init() {
             openEconomyAnchor: () => document.getElementById('rpg_economy_anchor_edit_btn')?.click(),
         }));
         registerPromptConfigurationView(document, 'prompt-library-badge', () => renderPromptLibraryBadge(document));
+        onStateViewsChanged(() => renderPromptLibraryBadge(document));
         renderPromptLibraryBadge(document);
 
         // ── Game Systems (Wizard / Manage / System Prompt Control Room) ──
