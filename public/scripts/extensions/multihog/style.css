@@ -13039,11 +13039,35 @@ dialog.popup.rt-help-popup {
 .rt-combat-init-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin-bottom: 6px; border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.14); font-size: 0.85em; transition: border-color 150ms ease, background-color 150ms ease; }
 .rt-combat-init-spinner { flex: 0 0 auto; display: inline-flex; align-items: center; color: #f87171; }
 .rt-combat-init-text { flex: 1 1 220px; min-width: 0; font-weight: 600; }
-.rt-combat-init-banner:has(> .rt-batch-next) { justify-content: flex-start; }
-.rt-combat-init-banner:has(> .rt-batch-next) .rt-combat-init-text { flex: 0 1 auto; }
-.rt-combat-init-banner > .rt-batch-next { flex: none; width: max-content; white-space: nowrap; margin: 0; }
+.rt-combat-init-banner:has(> .rt-batch-next) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.rt-combat-init-banner:has(> .rt-batch-next) .rt-combat-init-text { grid-column: 1; justify-self: start; flex: 0 1 auto; }
+.rt-combat-init-banner > .rt-batch-next { grid-column: 2; justify-self: center; flex: none; width: max-content; white-space: nowrap; margin: 0; padding: 7px 18px; font-size: 1.08em; font-weight: 600; }
+.rt-combat-init-banner > .rt-batch-next:not([hidden]):not(:disabled) {
+    border-color: rgba(255, 255, 255, 0.7);
+    box-shadow: 0 0 8px rgba(255, 255, 255, 0.4), 0 0 16px rgba(255, 255, 255, 0.18);
+    animation: rt-next-actor-pulse 2s ease-in-out infinite;
+}
 .rt-combat-init-banner > .rt-batch-next[hidden] { display: none; }
-.rt-combat-init-banner > .rt-batch-next + .rt-batch-controls { margin-left: auto; }
+.rt-combat-init-banner > .rt-batch-next + .rt-batch-controls { grid-column: 3; justify-self: end; margin-left: 0; }
+.rt-combat-init-banner:has(> .rt-batch-next[hidden]) { display: flex; flex-wrap: wrap; justify-content: flex-start; }
+.rt-combat-init-banner:has(> .rt-batch-next[hidden]) .rt-combat-init-text { flex: 1 1 220px; }
+@keyframes rt-next-actor-pulse {
+    0%, 100% {
+        border-color: rgba(255, 255, 255, 0.45);
+        box-shadow: 0 0 6px rgba(255, 255, 255, 0.25), 0 0 12px rgba(255, 255, 255, 0.12);
+    }
+    50% {
+        border-color: rgba(255, 255, 255, 0.95);
+        box-shadow: 0 0 12px rgba(255, 255, 255, 0.72), 0 0 24px rgba(255, 255, 255, 0.35);
+    }
+}
+@media (max-width: 720px) {
+    .rt-combat-init-banner:has(> .rt-batch-next) { display: flex; flex-wrap: wrap; justify-content: center; }
+    .rt-combat-init-banner:has(> .rt-batch-next) .rt-combat-init-text { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .rt-combat-init-banner > .rt-batch-next:not([hidden]):not(:disabled) { animation: none; }
+}
 .rt-batch-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .rt-batch-size-label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .rt-batch-size-label .rt-batch-size { width: 4.5em; margin: 0; }
@@ -14070,10 +14094,18 @@ body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
     #chat.rt-story .rt-story-page { animation: rt-story-enter .2s ease-out; }
 }
 @keyframes rt-story-enter { from { opacity: .25; } to { opacity: 1; } }
-html.rt-smooth-streaming #send_textarea::placeholder {
+html.rt-smooth-streaming #send_textarea::placeholder,
+html.rt-combat-waiting #send_textarea::placeholder,
+html.rt-cyoa-active #send_textarea::placeholder {
     white-space: normal;
     font-size: 0.82em;
     line-height: 1.2;
+}
+.mes_text button.rt-cyoa-kbd-selected {
+    outline: 2px solid var(--SmartThemeEmColor, #bd9be6) !important;
+    outline-offset: -1px;
+    background: rgb(189 155 230 / 18%) !important;
+    box-shadow: inset 3px 0 var(--SmartThemeEmColor, #bd9be6), 0 0 12px rgb(189 155 230 / 28%);
 }
 
 /* Choice block and status strip fade in when a reply finishes streaming (see src/ui/reveal-in.js). */

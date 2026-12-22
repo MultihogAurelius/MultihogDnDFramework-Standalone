@@ -1956,18 +1956,30 @@ function reportServerGenerationFailure(error) {
 }
 
 const SMOOTH_STREAMING_PLACEHOLDER = 'Space skips smooth streaming · Turn off in top bar double speech bubble submenu';
-function syncSmoothStreamingPlaceholder(active) {
-    document.documentElement.classList.toggle('rt-smooth-streaming', active);
+function syncComposerPlaceholder() {
+    const rootEl = document.documentElement;
     const textarea = document.getElementById('send_textarea');
     if (!textarea) return;
-    if (active) {
+    if (online_status === 'no_connection' && !rootEl.classList.contains('rt-smooth-streaming') && !rootEl.classList.contains('rt-combat-waiting')) {
+        const fallback = textarea.getAttribute('no_connection_text');
+        if (fallback != null) textarea.placeholder = fallback;
+    } else if (rootEl.classList.contains('rt-smooth-streaming')) {
         textarea.placeholder = SMOOTH_STREAMING_PLACEHOLDER;
+    } else if (rootEl.classList.contains('rt-combat-waiting')) {
+        const label = rootEl.dataset.combatNextLabel || 'Next Actor';
+        textarea.placeholder = `Press space or click on the "${label}" button above.`;
+    } else if (rootEl.classList.contains('rt-cyoa-active')) {
+        textarea.placeholder = 'Click on one of the options above, use the arrow keys and space, or type your message into this box.';
     } else {
-        const attr = online_status === 'no_connection' ? 'no_connection_text' : 'connected_text';
-        const fallback = textarea.getAttribute(attr);
+        const fallback = textarea.getAttribute('connected_text');
         if (fallback != null) textarea.placeholder = fallback;
     }
 }
+function syncSmoothStreamingPlaceholder(active) {
+    document.documentElement.classList.toggle('rt-smooth-streaming', active);
+    syncComposerPlaceholder();
+}
+document.addEventListener('rt_composer_placeholder_sync', syncComposerPlaceholder);
 const generationDraftDisplay = createGenerationDraftDisplay({
     getSmoothStreaming: () => ({
         enabled: Boolean(power_user.smooth_streaming),
@@ -1977,7 +1989,11 @@ const generationDraftDisplay = createGenerationDraftDisplay({
     onSmoothStreamingChange: syncSmoothStreamingPlaceholder,
 });
 document.addEventListener('keydown', (event) => {
-    if (!generationDraftDisplay.isSmoothStreaming()) return;
+    const smoothActive = generationDraftDisplay.isSmoothStreaming();
+    const combatNext = !smoothActive && document.documentElement.classList.contains('rt-combat-waiting')
+        ? document.querySelector('#rt-combat-init-banner .rt-batch-next:not([hidden]):not(:disabled)')
+        : null;
+    if (!smoothActive && !combatNext) return;
     if (event.defaultPrevented || event.repeat || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     if (event.code !== 'Space' && event.key !== ' ') return;
     if (document.querySelector('dialog[open]')) return;
@@ -1987,7 +2003,12 @@ document.addEventListener('keydown', (event) => {
         if (!isEmptyComposer && target.closest('input, textarea, select, [contenteditable]')) return;
         if (target.closest('button, a, summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="slider"]')) return;
     }
-    if (generationDraftDisplay.skip()) event.preventDefault();
+    if (smoothActive) {
+        if (generationDraftDisplay.skip()) event.preventDefault();
+    } else if (combatNext instanceof HTMLButtonElement) {
+        event.preventDefault();
+        combatNext.click();
+    }
 });
 document.addEventListener('input', (event) => {
     const target = event.target;

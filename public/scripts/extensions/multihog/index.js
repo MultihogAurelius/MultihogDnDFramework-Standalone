@@ -57,6 +57,7 @@ import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { installStoryMode } from './src/ui/story-mode.js';
+import { installCyoaKeyboardNav } from './src/ui/cyoa-keyboard-nav.js';
 import { power_user } from '../../power-user.js';
 import { applyMultihogUpdate, showMoreMessages, chat, deleteChatFrom, isGenerating, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock } from '../../../script.js';
 import { readDeferredLevelUps } from '../../multihog/level-up-deferral.js';
@@ -784,6 +785,7 @@ export const multihogReady = (async function init() {
         isGenerating,
         undoPending: deleteChatFrom,
     });
+    installCyoaKeyboardNav();
     installWandTrackerToggle();
 
     try {

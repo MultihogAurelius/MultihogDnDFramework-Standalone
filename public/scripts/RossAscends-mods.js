@@ -295,8 +295,12 @@ function RA_checkOnlineStatus() {
     } else {
         if (online_status !== undefined && online_status !== 'no_connection') {
             const send_textarea = $('#send_textarea');
-            if (!document.documentElement.classList.contains('rt-smooth-streaming')) {
+            if (!document.documentElement.classList.contains('rt-smooth-streaming')
+                && !document.documentElement.classList.contains('rt-combat-waiting')
+                && !document.documentElement.classList.contains('rt-cyoa-active')) {
                 send_textarea.attr('placeholder', send_textarea.attr('connected_text')); //on connect, placeholder tells user to type message
+            } else {
+                document.dispatchEvent(new CustomEvent('rt_composer_placeholder_sync'));
             }
             $('#send_form').removeClass('no-connection');
             $('#API-status-top').removeClass('fa-plug-circle-exclamation redOverlayGlow');

@@ -68,7 +68,7 @@ function syncControls(doc, banner, run, job, waiting, control) {
     mode.setAttribute('aria-label', 'Automatically continue combat batches');
     mode.setAttribute('aria-pressed', String(!manual));
     mode.title = (manual ? 'Resume automatic batches' : 'Pause after the current batch') + '. Saved for this chat.';
-    next.textContent = activeSize === 1 ? 'Next actor' : 'Next batch';
+    next.textContent = activeSize === 1 ? 'Next Actor' : 'Next batch';
     next.hidden = !waiting;
     const submit = async action => {
         if (mode.disabled) return;
@@ -85,9 +85,27 @@ function syncControls(doc, banner, run, job, waiting, control) {
     next.onclick = () => submit('next');
 }
 
+function syncWaitingState(doc, waiting, buttonLabel = '') {
+    const rootEl = doc?.documentElement;
+    if (!rootEl?.classList) return;
+    const wasWaiting = rootEl.classList.contains('rt-combat-waiting');
+    const prevLabel = rootEl.dataset?.combatNextLabel || '';
+    rootEl.classList.toggle('rt-combat-waiting', Boolean(waiting));
+    if (rootEl.dataset) {
+        if (waiting && buttonLabel) rootEl.dataset.combatNextLabel = buttonLabel;
+        else delete rootEl.dataset.combatNextLabel;
+    }
+    if (wasWaiting !== Boolean(waiting) || prevLabel !== (waiting ? buttonLabel : '')) {
+        if (typeof globalThis.CustomEvent === 'function') {
+            doc.dispatchEvent?.(new globalThis.CustomEvent('rt_composer_placeholder_sync'));
+        }
+    }
+}
+
 /** Remove the Combat Initialization progress banner above the chat composer if present. */
 export function clearCombatInitBanner(root = globalThis.document) {
     root?.querySelector?.(`#${BANNER_ID}`)?.remove?.();
+    syncWaitingState(root?.ownerDocument || root, false);
 }
 
 /**
@@ -157,6 +175,8 @@ export function syncCombatInitBannerFromRun(run, root = globalThis.document, {
         banner.querySelector('.rt-batch-next')?.remove();
         banner.querySelector('.rt-batch-controls')?.remove();
     }
+    const nextButton = banner.querySelector?.('.rt-batch-next');
+    syncWaitingState(doc, Boolean(waiting && nextButton && !nextButton.hidden), nextButton?.textContent || 'Next Actor');
     if (!waiting && !hasActivity) return banner;
     const textNode = banner.querySelector?.('.rt-combat-init-text');
     if (textNode) {
