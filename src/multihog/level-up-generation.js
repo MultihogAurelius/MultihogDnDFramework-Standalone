@@ -7,6 +7,7 @@ import { LEVEL_UP_CHOICE_STEPS, LEVEL_UP_SECTION_TAGS, formatXpBlockLine } from 
 import { foldLegacyPlayerXp } from '../../public/scripts/multihog/player-xp.js';
 import { guidance, guidanceText } from '../../public/scripts/multihog/progression-guidance.js';
 import { formatXpTablePromptBlock, getNextLevelXp } from '../../public/scripts/multihog/xp-progression.js';
+import { DEFAULT_LEVEL_UP_AGENT_PROMPT, expandPromptTemplate } from '../../public/scripts/multihog/gameplay-prompts.js';
 
 const checksum = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = (message, code = 'INVALID_LEVEL_UP_INTENT', status = 400) => {
@@ -122,7 +123,7 @@ function buildCompactPlaystyleSummary(database, chatId) {
     return lines.join('\n\n') || '(No recent narrative activity recorded yet.)';
 }
 
-function advancementMessages({ actor, memo, playstyle, docs, mode, pending, intent }) {
+function advancementMessages({ actor, memo, playstyle, docs, mode, pending, intent, promptTemplate }) {
     const allocation = {
         automatic: 'Allocate rewards now. Set requiresChoice false.',
         manual: 'Ask the player to allocate the rewards directly. Set requiresChoice true.',
@@ -152,26 +153,22 @@ function advancementMessages({ actor, memo, playstyle, docs, mode, pending, inte
             `For a choice, list each applicable decision in choiceSteps in this order: ${LEVEL_UP_CHOICE_STEPS.join(', ')}. Include every decision that needs user input. Skip categories that can be applied automatically or do not apply. Use "other" only for choices outside the named categories.`,
             'Ask only about the first listed decision. The summaryMarkdown may mention the actor, level, XP and fixed gains, but every question and every button must address only that first decision. Leave later decisions for separate messages after the player replies.',
         ].join(' ');
+    const customGuidance = promptTemplate !== undefined && promptTemplate !== DEFAULT_LEVEL_UP_AGENT_PROMPT;
+    const expandedTemplate = expandPromptTemplate(
+        promptTemplate === undefined ? DEFAULT_LEVEL_UP_AGENT_PROMPT : String(promptTemplate || ''),
+        { notReverse: !actor.reverse, xpTable: formatXpTablePromptBlock() },
+    ).trim();
     return [{ role: 'system', content: [
-        'You are the Multihog Level-Up Agent. Advance ONLY the named actor, one level. The complete editable memo is canon. Keep explicit exceptions, invented abilities, arbitrary fields, all other actors and unrelated wording intact. Never infer a missing track or force a BAB update. Suggestions are advisory. INT changes affect future budgets only. Apply permanent CON changes once to available original pre-CON HP contributions, minimum 1 per level including the new level with final CON. Preserve damage and use recorded rolls. Do not change earned XP.',
+        expandedTemplate,
         actor.reverse ? 'Return to previousLevel. Undo only benefits from newLevel using the recorded gains. Keep later unrelated edits. Set requiresChoice false.' : task,
         sequence,
-        'Apply only this level’s changes. Reuse confirmed gains and accepted choices. For attacks, saves and skills, add established progression and modifier differences once to recorded totals. Preserve unexplained offsets and listed modifiers. If a track is unclear, leave its contribution unchanged. Do not reconstruct earlier levels, reconcile unrelated discrepancies or reconsider settled choices.',
-        'The spell list shows usable spells. Learning or preparation rules determine which names appear. Never track a known or prepared count. Write Cantrips: Spell A, Spell B first if present, then one row per tier in ascending order: Level N (available/max): Spell A, Spell B. Only slot numbers and the slash go inside the counter. Preserve spent slots. Adding a name alone never changes slots. Example with four spells: Level 1 (3/3): Hunter’s Mark, Longstrider, Animal Friendship, Pass without Trace.',
-        actor.player ? 'In [SPELLS] use bare rows without bullets or prefixes.' : 'Prefix each companion spell row with "Spells: ".',
-        !actor.reverse && [
-            'Each button sends one immediate reply. When asking for skill ranks or skill points, offer a few distinct named bundles in <choices>. Each button must spend the entire available skill budget within all caps. Use a short emoji, name and exact increments, e.g. for three ranks "🔍 Investigator — Investigation +2, Insight +1". Combine ranks in the same skill into one increment. Omit totals and explanations from buttons. Never offer individual +1 buttons to combine, duplicate a split in a different order, or ask for multiple clicks. Accept a legal custom split typed in chat.',
-            'You are responsible for designing level-up features and upgrades. Respect explicit progression rules and supplied options. When the scenario or character is actually D&D, draw from D&D features appropriate to the edition, class and level. Shared stats alone do not establish D&D. For other settings create balanced custom features tailored to the character, recent play and new level. If unsure or no list is provided, improvise a fitting option set.',
-            'Whenever asking for a feature choice, immediately offer several distinct named features as selectable <choices><button> options with concrete effects, numbers, uses and limits as applicable. Never substitute a menu or require the player to design the feature. If asked to show available features, present the options and keep the decision open. A selection by name is sufficient to accept the offered mechanics. Preserve them in appliedChoiceSummary.',
-        ].join(' '),
+        !customGuidance && (actor.player ? 'In [SPELLS] use bare rows without bullets or prefixes.' : 'Prefix each companion spell row with "Spells: ".'),
         'Return JSON matching the schema. For updatedMemoSections return changed section bodies without wrappers and empty strings for unchanged sections. Update level and threshold in place on the selected character or companion sheet.',
-        !actor.player && `For this companion return only their complete updated sheet in "${actor.benched ? 'BENCHED PARTY' : 'PARTY'}". Preserve their heading and use this exact progression line: ${formatXpBlockLine({
+        !customGuidance && !actor.player && `For this companion return only their complete updated sheet in "${actor.benched ? 'BENCHED PARTY' : 'PARTY'}". Preserve their heading and use this exact progression line: ${formatXpBlockLine({
             level: actor.reverse ? actor.previousLevel : actor.newLevel, currentXp: actor.currentXp, xpThreshold: actor.nextThreshold,
         })}.`,
         intent.kind === 'level-up' && 'Include a concise summaryMarkdown and precomputedGains. When requiresChoice is true, keep sections empty and supply choicePrompt with <choices><button> and an emoji for each editable option.',
-        'When adding a feat to a conventional sheet use Feats: Feat_Name (Effect). NEVER mix feats into `Traits:` or `Gear:`. Respect existing custom syntax.',
-        formatXpTablePromptBlock(),
-        actor.player && `Use this exact progression line below the player’s HP header in [CHARACTER]: ${formatXpBlockLine({
+        !customGuidance && actor.player && `Use this exact progression line below the player’s HP header in [CHARACTER]: ${formatXpBlockLine({
             level: actor.reverse ? actor.previousLevel : actor.newLevel, currentXp: actor.currentXp,
             xpThreshold: getNextLevelXp(actor.reverse ? actor.previousLevel : actor.newLevel),
         })}.`,
@@ -187,7 +184,8 @@ function advancementMessages({ actor, memo, playstyle, docs, mode, pending, inte
 export function buildLevelUpPayload(intent, _values, _main, { database, scope = 'campaign', chatId, components, inputRevisions }) {
     validateLevelUpIntent(intent, scope);
     const trackerValue = components.tracker?.value || {};
-    const config = components['campaign-config']?.value?.progressionSettings || {};
+    const campaignConfig = components['campaign-config']?.value || {};
+    const config = campaignConfig.progressionSettings || {};
     const pending = trackerValue.pendingLevelUp;
     const queue = trackerValue.progressionQueue || [];
     const actorId = intent.actorId ?? pending?.actor?.actorId;
@@ -201,14 +199,15 @@ export function buildLevelUpPayload(intent, _values, _main, { database, scope = 
     const key = actor.player ? 'player' : actor.actorId;
     const defaultMode = actor.player && config.defaultScope !== 'all' ? 'assisted' : (config.defaultMode || 'automatic');
     const mode = config.actors?.[key]?.mode || defaultMode;
-    const docs = guidance(components['global-config']?.value?.progressionLibrary, config, key);
+    const docs = guidance(components['global-config']?.value?.progressionLibrary, config, key, campaignConfig);
     if ((intent.regenerate || intent.kind === 'level-up-resolve') && (!pending || typeof pending !== 'object'
         || (intent.regenerate && pending.targetLevel !== intent.newLevel))) {
         fail('No matching pending level-up exists for this campaign.', 'PENDING_LEVEL_UP_REQUIRED', 409);
     }
     const messages = advancementMessages({ actor: { ...actor, label: trackerValue.memoActorBindings?.[key]?.label || actor.label },
         memo: foldLegacyPlayerXp(trackerValue.currentMemo), playstyle: buildCompactPlaystyleSummary(database, chatId), docs, mode,
-        pending: (intent.regenerate || intent.kind === 'level-up-resolve') && pending, intent });
+        pending: (intent.regenerate || intent.kind === 'level-up-resolve') && pending, intent,
+        promptTemplate: campaignConfig.levelUpAgentPrompt });
     inputRevisions.tracker = components.tracker?.revision ?? 0;
     inputRevisions.levelUpDocs = checksum(docs.map(doc => ({ id: doc.id, scope: doc.scope, title: doc.title, updatedAt: doc.updatedAt })));
 

@@ -45,7 +45,8 @@ import { bindPortraitPromptLibrary, refreshPortraitPromptLibrary } from '../../m
 import { PORTRAIT_PROMPT_FIELDS } from '../../multihog/portrait-prompt-contract.js';
 import { IMAGE_PREFERENCE_FIELDS } from '../../multihog/image-preferences-contract.js';
 import { NPC_CARD_FIELDS } from '../../multihog/npc-card-preferences.js';
-import { refreshPromptConfigurationViews } from '../../multihog/prompt-configuration-views.js';
+import { refreshPromptConfigurationViews, registerPromptConfigurationView } from '../../multihog/prompt-configuration-views.js';
+import { openPromptLibrary, renderPromptLibraryBadge } from '../../multihog/prompt-library-ui.js';
 import { bindSkeletonSourceControls } from '../../multihog/skeleton-source-controls.js';
 import { bindWorldNextDueControl } from '../../multihog/world-next-due-control.js';
 import { installPromptReleaseUpdates } from '../../multihog/prompt-release-ui.js';
@@ -1357,6 +1358,16 @@ export const multihogReady = (async function init() {
         $('#rpg_tracker_btn_edit_pc_sections, #rpg_tracker_btn_edit_pc_sections_agent').on('click', function () {
             openPcSectionEditor();
         });
+
+        // ── Centralized Prompt Library (Customization) ──
+        $('#rpg_tracker_btn_prompt_library').on('click', () => openPromptLibrary({
+            openControlRoom: () => openSystemPromptControlRoom(),
+            openGameSystemWizard: () => openGameSystemWizard(),
+            openCyoa: () => showCyoaSettingsPopup(),
+            openEconomyAnchor: () => document.getElementById('rpg_economy_anchor_edit_btn')?.click(),
+        }));
+        registerPromptConfigurationView(document, 'prompt-library-badge', () => renderPromptLibraryBadge(document));
+        renderPromptLibraryBadge(document);
 
         // ── Game Systems (Wizard / Manage / System Prompt Control Room) ──
         // Heavy logic lives in game-systems.js; these are thin bindings only.

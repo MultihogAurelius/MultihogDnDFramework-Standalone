@@ -112,6 +112,17 @@ export async function updateCartridgeFromCurrent(cartridge, review = inspectCart
     toastr.success(`Cartridge "${result.cartridge.name}" updated! 💾`, 'Game Cartridges');
 }
 
+export async function setNewCampaignCartridge(cartridgeId, review = inspectCartridgeOperation('setDefault', cartridgeId)) {
+    const result = await review.submit();
+    if (result.detached) return null;
+    if (cartridgeId === null) {
+        toastr.info('New campaigns will use Stock / Narrator Defaults.', 'Game Cartridges');
+        return null;
+    }
+    toastr.success(`New campaigns will start from "${result.cartridge.name}".`, 'Game Cartridges');
+    return result.cartridge;
+}
+
 /**
  * Loads a cartridge (or the virtual Stock cartridge) via a selective import
  * dialog. The user chooses which configuration groups to apply; each group is
@@ -492,17 +503,34 @@ async function editCartridgeMeta(cartridge) {
 
 export async function openManageGameCartridges() {
     const signal = getChatViewSignal();
-    const library = () => readStateComponent('global-config', { fields: ['gameCartridges'] }).value.gameCartridges || [];
+    const readLibraryState = () => readStateComponent('global-config', { fields: ['gameCartridges', 'newCampaignCartridgeId'] }).value;
+    const library = () => readLibraryState().gameCartridges || [];
+    const defaultId = () => readLibraryState().newCampaignCartridgeId || '';
+
+    const generateDefaultOptionsHtml = () => {
+        const selectedId = defaultId();
+        const options = [
+            `<option value=""${!selectedId ? ' selected' : ''}>Stock / Narrator Defaults</option>`,
+            ...library().map(c => `<option value="${escapeHtml(c.id)}"${c.id === selectedId ? ' selected' : ''}>${escapeHtml(c.icon || '🎮')} ${escapeHtml(c.name)}</option>`),
+        ];
+        return options.join('');
+    };
 
     const generateListHtml = () => {
+        const selectedId = defaultId();
         const rows = [getStockCartridge(), ...library()];
-        return '<div style="display:flex; flex-direction:column; gap:8px;">' + rows.map((c, idx) => {
+        return '<div style="display:flex; flex-direction:column; gap:8px;">' + rows.map(c => {
             const isStock = !!c.isStock;
+            const isDefaultForNew = !isStock && c.id === selectedId;
             return `
             <div class="rt-gc-item" style="display:flex; align-items:center; gap:10px; border:1px solid rgba(255,255,255,0.1); border-radius:6px; background:rgba(0,0,0,0.2); padding:10px;">
                 <div style="font-size:18px; width:26px; text-align:center;">${escapeHtml(c.icon || (isStock ? '📦' : '🎮'))}</div>
                 <div style="flex:1; min-width:0;">
-                    <div style="font-weight:bold; font-size:13px;">${escapeHtml(c.name)}${isStock ? '<span style="font-size:9px; padding:1px 5px; border-radius:3px; margin-left:6px; background:rgba(150,150,150,0.25); opacity:0.85;">FACTORY</span>' : ''}</div>
+                    <div style="font-weight:bold; font-size:13px; display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                        <span>${escapeHtml(c.name)}</span>
+                        ${isStock ? '<span style="font-size:9px; padding:1px 5px; border-radius:3px; background:rgba(150,150,150,0.25); opacity:0.85;">FACTORY</span>' : ''}
+                        ${isDefaultForNew ? '<span class="rt-gc-default-badge" style="font-size:9px; padding:1px 5px; border-radius:3px; background:rgba(80,180,120,0.25); color:#9ee6b8; border:1px solid rgba(80,180,120,0.45); white-space:nowrap;">NEW CAMPAIGNS</span>' : ''}
+                    </div>
                     <div style="font-size:10px; opacity:0.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(c.description || '')}">${escapeHtml(c.description || '')}</div>
                     ${!isStock && c.updatedAt ? `<div style="font-size:9px; opacity:0.45;">Updated ${formatCartridgeDate(c.updatedAt)}</div>` : ''}
                 </div>
@@ -531,6 +559,17 @@ export async function openManageGameCartridges() {
                     <i class="fa-solid fa-file-import"></i> Import
                 </button>
             </div>
+            <div id="rt-gc-default-wrap" style="display:flex; flex-direction:column; gap:4px; padding:8px 10px; border:1px solid rgba(255,255,255,0.1); border-radius:6px; background:rgba(0,0,0,0.16);">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                    <label for="rt_gc_new_campaign_select" style="font-size:11px; font-weight:bold; white-space:nowrap;">Use for new campaigns:</label>
+                    <select id="rt_gc_new_campaign_select" class="text_pole" style="flex:1 1 180px; min-width:0; font-size:11px;">
+                        ${generateDefaultOptionsHtml()}
+                    </select>
+                </div>
+                <div style="font-size:10px; opacity:0.6; line-height:1.35;">
+                    Applies per-campaign setup automatically when starting a campaign with no chat open (Control Room, tracker modules, Character Creation, CYOA, RNG, time format, and linked Game Systems/snippets/custom modules). Global settings (Lorebook Agent, Portraits, Map/World prompts, NPC/PC sheet layouts) apply when you click <b>Load</b>.
+                </div>
+            </div>
             <div id="rt-gc-manage-list-wrap" style="overflow-y:auto; padding-right:10px; flex:1;">
                 ${generateListHtml()}
             </div>
@@ -540,14 +579,41 @@ export async function openManageGameCartridges() {
     const dialog = document.createElement('div');
     dialog.innerHTML = html;
     const wrap = dialog.querySelector('#rt-gc-manage-list-wrap');
+    const defaultSelect = /** @type {HTMLSelectElement} */ (dialog.querySelector('#rt_gc_new_campaign_select'));
+    const syncControls = () => {
+        if (signal?.aborted) return;
+        defaultSelect.innerHTML = generateDefaultOptionsHtml();
+        defaultSelect.value = defaultId();
+        wrap.innerHTML = generateListHtml();
+    };
+    const setControlsDisabled = disabled => {
+        dialog.querySelectorAll('button, select').forEach(item => { item.disabled = disabled; });
+    };
     let busy = false;
+    defaultSelect.addEventListener('change', async () => {
+        if (busy || signal?.aborted) { defaultSelect.value = defaultId(); return; }
+        const nextId = defaultSelect.value || null;
+        const prevId = defaultId() || null;
+        if (nextId === prevId) return;
+        busy = true;
+        setControlsDisabled(true);
+        try {
+            await setNewCampaignCartridge(nextId);
+        } catch (error) {
+            if (!signal?.aborted && !error.detached) toastr.error(error.message, 'Game Cartridges');
+        } finally {
+            busy = false;
+            setControlsDisabled(!!signal?.aborted);
+            syncControls();
+        }
+    });
     dialog.addEventListener('click', async event => {
         const button = event.target.closest('button');
         if (!button || !dialog.contains(button) || busy || signal?.aborted) return;
         const id = button.dataset.id;
         const cartridge = id === STOCK_CARTRIDGE_ID ? getStockCartridge() : library().find(row => row.id === id);
         busy = true;
-        dialog.querySelectorAll('button').forEach(item => { item.disabled = true; });
+        setControlsDisabled(true);
         try {
             if (button.id === 'rt_gc_btn_save_new') await createCartridgeViaPrompt();
             else if (button.id === 'rt_gc_btn_import') await importCartridgeFromJson();
@@ -559,12 +625,12 @@ export async function openManageGameCartridges() {
                 if (confirm(`Overwrite "${cartridge.name}" with your CURRENT configuration? This cannot be undone.`)) await updateCartridgeFromCurrent(cartridge, review);
             } else if (button.classList.contains('rt-gc-export')) exportCartridgeToJson(cartridge);
             else if (button.classList.contains('rt-gc-delete')) await deleteCartridgeWithConfirm(cartridge);
-            if (!signal?.aborted) wrap.innerHTML = generateListHtml();
+            syncControls();
         } catch (error) {
             if (!signal?.aborted && !error.detached) toastr.error(error.message, 'Game Cartridges');
         } finally {
             busy = false;
-            dialog.querySelectorAll('button').forEach(item => { item.disabled = !!signal?.aborted; });
+            setControlsDisabled(!!signal?.aborted);
         }
     });
     await showSettingsConfirmPopup('🎮 Manage Game Cartridges', dialog, { okButton: 'Close', cancelButton: false, ...GC_POPUP_LARGE });

@@ -117,7 +117,7 @@ export function composeStateTrackerMessages(repository, chats, run, sliceText) {
     const statDiffTurn = settings.trackerPatchEnabled && sliceText == null && !direct
         && ['append', 'reply'].includes(run.mode)
         && run.assistantMessage?.revision && run.selectedVariantId && !isCombatMemoActive(currentMemo);
-    const patchInstruction = statDiffTurn ? buildTrackerPatchInstruction(settings.modules) : '';
+    const patchInstruction = statDiffTurn ? buildTrackerPatchInstruction(settings.modules, settings.customFields) : '';
     const statDiffCollision = Boolean(patchInstruction)
         && hasTrackerPatchCollision(trackerDocument.value.currentMemo, settings.customFields);
     const statDiffEnabled = Boolean(patchInstruction) && !statDiffCollision;
@@ -179,20 +179,27 @@ Item: Diagnosed the wound
 Change: +50
 [/PATCH]
 Read meaning regardless of punctuation, Markdown or prose. ${xpTarget[distribution] || xpTarget.shared} Item is the brief reason. Copy the full positive integer amount before distribution. Never infer rewards from accomplishments, player requests, examples, past awards, totals, thresholds, or hypothetical rewards. Never repeat a reward. Combine awards with identical recipient and reason into one sum. Only report new continuation text. Leave sheet XP and levels unchanged. An XP patch alone is a valid response.`;
+    const longRestRule = settings.trackerLongRestRule === undefined
+        ? 'Process the completed Long Rest once, including elapsed time, Last Rest and resource recovery. The current sheet already includes all preparation choices. Preserve prepared spells for every caster while restoring available slots.'
+        : String(settings.trackerLongRestRule || '').trim();
+    const recruitmentNote = settings.trackerRecruitmentNote === undefined
+        ? 'On recruitment preserve custom mechanics and wording. For generated companions suggest a name, level and cumulative XP within the starting range.'
+        : String(settings.trackerRecruitmentNote || '').trim();
+    const pricingRule = settings.economyPricingRulePrompt === undefined
+        ? 'PRICING RULE: Override generic D&D or module example prices (ignore sample values like "~350 GP"). Derive every item worth, starting cash amount, and gear price directly from the Benchmarks above: ordinary gear stays near the working-gear benchmark, +1/fine/enchanted gear scales modestly above it (not 20–50×), and pocket money matches a realistic fraction of the character\'s daily/weekly wage.'
+        : String(settings.economyPricingRulePrompt || '').trim();
     const userPrompt = [
         xpEnabled
             ? 'Report explicit narrator rewards with XP DIFF patches only. The server calculates totals and levels. Preserve progression lines verbatim.'
             : 'Preserve existing character and party progression lines verbatim.',
         `## TRACKER STATE 0 (Current)\n${currentMemo || '(empty)'}`,
         `## NARRATIVE HISTORY (This turn)\n${history}`,
-        run.promptSnapshot?.instruction === restContinuation
-            ? 'Process the completed Long Rest once, including elapsed time, Last Rest and resource recovery. The current sheet already includes all preparation choices. Preserve prepared spells for every caster while restoring available slots.'
-            : '',
+        run.promptSnapshot?.instruction === restContinuation && longRestRule ? longRestRule : '',
         statusDurationPlan?.targetClock ? `## VERIFIED TARGET TIME\n${statusDurationPlan.targetClock.raw}` : '',
         expiringBlock,
-        'On recruitment preserve custom mechanics and wording. For generated companions suggest a name, level and cumulative XP within the starting range.',
+        recruitmentNote,
         direct ? `## DIRECT PROMPT\n${direct}` : '',
-        economyAnchor ? `## ECONOMY ANCHOR (AUTHORITATIVE PRICING)\n${economyAnchor}\nPRICING RULE: Override generic D&D or module example prices (ignore sample values like "~350 GP"). Derive every item worth, starting cash amount, and gear price directly from the Benchmarks above: ordinary gear stays near the working-gear benchmark, +1/fine/enchanted gear scales modestly above it (not 20–50×), and pocket money matches a realistic fraction of the character's daily/weekly wage.` : '',
+        economyAnchor ? `## ECONOMY ANCHOR (AUTHORITATIVE PRICING)\n${economyAnchor}${pricingRule ? `\n${pricingRule}` : ''}` : '',
         settings.userPromptSuffix || '## OUTPUT ONLY CHANGED SECTIONS:',
     ].filter(Boolean).join('\n\n');
     return {
@@ -244,22 +251,25 @@ function composeManualTrackerMessages(repository, run, job) {
     const history = (plan.priorMemos || []).map((memo, i, rows) =>
         `## TRACKER STATE ${i - rows.length}\n${memoForTrackerContext(String(memo || ''), plan.memoPolicy)
             .replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')}`).join('\n\n');
-    const includeEconomyAnchor = !plan.customCreation && Boolean(plan.economyAnchor)
+    const includeEconomyAnchor = !plan.creationTemplate && !plan.customCreation && Boolean(plan.economyAnchor)
         && !String(plan.options.instruction || '').includes('--- ECONOMY ANCHOR');
     const creation = plan.options.mode === 'character-setup';
-    const includeDocuments = creation && (!plan.customCreation || plan.includeCreationDocuments);
-    const settings = includeDocuments ? generationSettings(repository, run, []) : {};
-    const user = [includeDocuments ? guidanceText(guidance(settings.progressionLibrary, settings.progressionSettings)) : '',
+    const includeDocuments = creation && (plan.includeCreationDocuments ?? !plan.customCreation);
+    const settings = includeDocuments || includeEconomyAnchor ? generationSettings(repository, run, []) : {};
+    const manualPricingRule = settings.economyPricingRulePrompt === undefined
+        ? 'PRICING RULE: Override generic D&D or module example prices (ignore sample values like "~350 GP"). Derive every item worth, starting cash amount, and gear price directly from the Benchmarks above: ordinary gear stays near the working-gear benchmark, +1/fine/enchanted gear scales modestly above it (not 20–50×), and pocket money matches a realistic fraction of the character\'s daily/weekly wage.'
+        : String(settings.economyPricingRulePrompt || '').trim();
+    const user = [includeDocuments ? guidanceText(guidance(settings.progressionLibrary, settings.progressionSettings, 'player', settings)) : '',
         plan.options.mode === 'direct' && plan.options.attachProgressionDocs ? plan.progressionGuidance : '',
-        creation && !plan.customCreation ? 'Preserve every custom memo fact and user exception. Suggest cumulative XP in the starting level range only when unspecified.' : '',
+        plan.creationPreamble || '',
         plan.lore ? `## WORLD LORE (Active campaign scope)\n${plan.lore}` : '',
         history,
         `## ${showPriorMemo ? 'PRIOR MEMO' : 'TRACKER STATE 0 (Current)'}\n${promptMemo || '(empty)'}`,
         `## NARRATIVE HISTORY${audit ? ` (Chunk ${index + 1} of ${plan.chunks.length})` : ''}\n${plan.chunks[index]}`,
         plan.options.instruction ? `## USER INSTRUCTION\n${plan.options.instruction}` : '',
-        includeEconomyAnchor ? `## ECONOMY ANCHOR (AUTHORITATIVE PRICING)\n${plan.economyAnchor}\nPRICING RULE: Override generic D&D or module example prices (ignore sample values like "~350 GP"). Derive every item worth, starting cash amount, and gear price directly from the Benchmarks above: ordinary gear stays near the working-gear benchmark, +1/fine/enchanted gear scales modestly above it (not 20–50×), and pocket money matches a realistic fraction of the character's daily/weekly wage.` : '',
+        includeEconomyAnchor ? `## ECONOMY ANCHOR (AUTHORITATIVE PRICING)\n${plan.economyAnchor}${manualPricingRule ? `\n${manualPricingRule}` : ''}` : '',
         audit ? '## TASK\nRebuild and verify the complete State Memo against this narrative chunk. Preserve facts from the prior memo unless this chunk changes them.\n\n## OUTPUT THE COMPLETE VERIFIED STATE MEMO:'
-            : plan.customCreation ? '' : plan.suffix || '## OUTPUT ONLY CHANGED OR NEW SECTIONS:',
+            : plan.creationTemplate ? plan.creationSuffix : plan.customCreation ? '' : plan.suffix || '## OUTPUT ONLY CHANGED OR NEW SECTIONS:',
     ].filter(Boolean).join('\n\n');
     if (audit && measurePromptText(plan.system + user).textTokens > plan.contextTokens) {
         throw new MultihogStateError('The memo and this audit chunk exceed the configured context budget. Increase it before retrying.',
@@ -424,6 +434,7 @@ export async function executeStateTrackerJob({
         const priorMemo = preserveExact ? exactMemo : exactMemo.trim();
         const result = previous || preserveExact ? mergeTrackerPatchResponse({
             original: baseMemo, displayed: previous ? baseMemo : composed.displayedMemo, output: trackerMemo, modules: composed.settings.modules,
+            customFields: composed.settings.customFields,
             requests: diffs.requests, mergeSections,
             unchanged: previous?.result ?? { memo: exactMemo, quests: tracker.value.quests || [], combatDefeatedUi: tracker.value.combatDefeatedUi || [] },
             hasBenchCommands,

@@ -573,7 +573,7 @@ export async function executeMapUpdaterJob({
             secrets,
             signal,
             messages: [
-                { role: 'system', content: DEFAULT_MAP_AGENT_CLASSIFIER_SYSTEM_PROMPT },
+                { role: 'system', content: text(settings.mapAgentClassifierSystemPrompt) || DEFAULT_MAP_AGENT_CLASSIFIER_SYSTEM_PROMPT },
                 { role: 'user', content: classifierPrompt },
                 ...modelCorrection(job.error?.code === 'MAP_AGENT_INVALID_CLASSIFICATION' ? job.error : null),
             ],

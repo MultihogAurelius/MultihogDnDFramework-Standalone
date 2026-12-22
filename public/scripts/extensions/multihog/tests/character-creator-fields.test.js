@@ -1,3 +1,4 @@
+import { STOCK_CREATION, creationRequest } from '../../../multihog/creation-prompts.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -19,14 +20,34 @@ describe('Character Creator fields', () => {
     });
 
     it('only requests an Abilities preference when the [ABILITIES] module is enabled', () => {
-        expect(creatorSource).toMatch(/hasAbilities\s*\?\s*`Abilities:/);
-        expect(creatorSource).not.toMatch(/^Abilities:\s/m);
+        const prompt = abilities => creationRequest({ modules: { character: true, abilities } }, { level: 1, genre: 'fantasy' });
+        expect(prompt(true)).toMatch(/^Abilities:/m);
+        expect(prompt(false)).not.toMatch(/^Abilities:/m);
     });
 
     it('preserves custom wording while respecting disabled modules', () => {
-        expect(creatorSource).toContain('Preserve all explicit player wording, custom fields and mechanical exceptions');
-        expect(creatorSource).toContain('do not fall back to a generic D&D template');
-        expect(creatorSource).toContain('it is disabled — do NOT output that block or its concept');
+        expect(STOCK_CREATION.stockCreationUserPrompt).toContain('Preserve all explicit player wording, custom fields and mechanical exceptions');
+        expect(STOCK_CREATION.stockCreationUserPrompt).toContain('do not fall back to a generic D&D template');
+        expect(STOCK_CREATION.stockCreationUserPrompt).toContain('it is disabled — do NOT output that block or its concept');
+    });
+
+    it('renders the visible stock templates and honors selective edits and empty overrides', () => {
+        const settings = { modules: { character: true, inventory: true, abilities: true, spells: true, time: true, xp: true } };
+        const inputs = { name: 'Aster', genre: 'realistic', level: 3, gearTier: 'auto' };
+        const stock = creationRequest(settings, inputs);
+        expect(stock).toContain('Class:');
+        expect(stock).toContain('Hit Dice (HD)');
+        expect(stock).toContain('Firearms on new gear');
+        expect(stock).not.toContain('{{');
+        const edited = creationRequest({ ...settings, stockCreationRealistic: 'Modern setting', stockCreationCombat: '',
+            stockCreationMechanics: 'Use {{name}} and {{combatGuide}}', stockCreationLevelRules: '' }, inputs);
+        expect(edited).toContain('Modern setting');
+        expect(edited).toContain('Use Aster');
+        expect(edited).not.toMatch(/Firearms|STARTING LEVEL|Hit Dice \(HD\)/);
+        const replacement = creationRequest({ ...settings, stockCreationUserPrompt: 'Name {{name}}' },
+            { ...inputs, name: '{{mechanics}}' });
+        expect(replacement).toContain('Name {{mechanics}}');
+        expect(replacement).not.toMatch(/Firearms|Level|Class:|Hit Dice/);
     });
 
     it('labels the CHARACTER header control Create PC Card', () => {

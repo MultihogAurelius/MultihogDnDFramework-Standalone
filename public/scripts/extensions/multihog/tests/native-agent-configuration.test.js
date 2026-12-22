@@ -50,7 +50,7 @@ function fixture(initialTarget = { state: 'loaded', chatId: 'a' }) {
         return read(component);
     });
     const nodes = new Map();
-    for (const id of ['customCreationEnabled', 'creationUserPrompt', 'reset_creationUserPrompt']) nodes.set('#rpg_' + id, new Control());
+    for (const id of ['customCreationEnabled', 'creationUserPrompt', 'reset_creationUserPrompt', 'stockCreationUserPrompt', 'creation_stock', 'creation_custom', 'creation_sample', 'creation_sample_genre', 'creation_sample_text']) nodes.set('#rpg_' + id, new Control());
     for (const [id] of PORTRAIT_PROMPT_CONTROLS) { const node = new Control(); node.style = {}; nodes.set('#' + id, node); }
     for (const [id] of IMAGE_PREFERENCE_CONTROLS) { const node = new Control(); node.style = {}; nodes.set('#' + id, node); }
     for (const [id] of NPC_CARD_CONTROLS) { const node = new Control(); node.style = {}; nodes.set(id.startsWith('input[') ? id : '#' + id, node); }
@@ -112,12 +112,26 @@ function fixture(initialTarget = { state: 'loaded', chatId: 'a' }) {
 
 it('saves and resets creation templates through the active campaign editor', async () => {
     const f = fixture();
+    const stock = f.nodes.get('#rpg_stockCreationUserPrompt');
+    expect(stock.value).toContain('Class:');
+    expect(f.nodes.get('#rpg_creation_stock').hidden).toBe(false);
+    const sample = f.nodes.get('#rpg_creation_sample');
+    sample.open = true;
+    sample.dispatchEvent(new Event('toggle'));
+    expect(f.nodes.get('#rpg_creation_sample_text').value).toContain('Hit Dice (HD)');
+    stock.value = 'Describe {{name}} in detail';
+    stock.dispatchEvent(new Event('input'));
+    await f.flush();
+    expect(f.values['campaign-config'].stockCreationUserPrompt).toBe(stock.value);
+    expect(f.nodes.get('#rpg_creation_sample_text').value).toContain('Describe Aster in detail');
     const enabled = f.nodes.get('#rpg_customCreationEnabled');
     const template = f.nodes.get('#rpg_creationUserPrompt');
     expect(template.value).toContain('{{preferences}}');
     enabled.checked = true;
     enabled.dispatchEvent(new Event('change'));
     await vi.waitFor(() => expect(f.values['campaign-config'].customCreationEnabled).toBe(true));
+    expect(f.nodes.get('#rpg_creation_stock').hidden).toBe(true);
+    expect(f.nodes.get('#rpg_creation_custom').hidden).toBe(false);
     template.value = 'Describe {{name}}';
     template.dispatchEvent(new Event('input'));
     await f.flush();

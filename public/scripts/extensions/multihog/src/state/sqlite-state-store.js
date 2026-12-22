@@ -748,8 +748,9 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     }
     if (route === '/api/multihog/cartridges/commit' && (result.ok !== true || result.chatId !== chatId
         || (['create', 'import'].includes(intent.operation.type) && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.cartridgeId))
-        || (intent.operation.cartridgeId && result.cartridgeId !== intent.operation.cartridgeId)
-        || (intent.operation.type !== 'delete' && result.cartridge?.id !== result.cartridgeId)
+        || (intent.operation.cartridgeId !== undefined && result.cartridgeId !== intent.operation.cartridgeId)
+        || (intent.operation.type !== 'delete' && !(intent.operation.type === 'setDefault' && intent.operation.cartridgeId === null) && result.cartridge?.id !== result.cartridgeId)
+        || (intent.operation.type === 'setDefault' && result.newCampaignCartridgeId !== intent.operation.cartridgeId)
         || !Number.isSafeInteger(result.revisions?.['global-config']) || result.revisions['global-config'] <= context.globalView.revision
         || (chatId && result.revisions?.['campaign-config'] !== context.campaignView.revision))) {
         revisionConflict = Object.assign(new Error('Cartridge library acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
@@ -805,9 +806,27 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
     }
     if (epoch !== campaignLoadEpoch || chatId !== activeCampaignId) return { ...result, detached: true };
     if (route === '/api/multihog/cartridges/commit') {
-        const record = readStateComponent('global-config', { fields: ['gameCartridges'] }).value.gameCartridges?.find(row => row.id === result.cartridgeId);
+        const globalSlice = readStateComponent('global-config', { fields: ['gameCartridges', 'newCampaignCartridgeId'] }).value;
+        if (intent.operation.type === 'setDefault') {
+            const expected = intent.operation.cartridgeId;
+            if ((globalSlice.newCampaignCartridgeId ?? null) !== expected) {
+                revisionConflict = Object.assign(new Error('The refreshed default cartridge does not confirm its acknowledgement. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+                throw revisionConflict;
+            }
+            const record = expected ? globalSlice.gameCartridges?.find(row => row.id === expected) : null;
+            if (expected && !record) {
+                revisionConflict = Object.assign(new Error('The refreshed default cartridge is missing from the library. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+                throw revisionConflict;
+            }
+            return { ...result, ...(record ? { cartridge: record } : {}) };
+        }
+        const record = globalSlice.gameCartridges?.find(row => row.id === result.cartridgeId);
         if ((intent.operation.type === 'delete') ? !!record : !record) {
             revisionConflict = Object.assign(new Error('The refreshed cartridge library does not confirm its acknowledgement. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+            throw revisionConflict;
+        }
+        if (intent.operation.type === 'delete' && globalSlice.newCampaignCartridgeId === result.cartridgeId) {
+            revisionConflict = Object.assign(new Error('The refreshed default cartridge still references the deleted cartridge. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
             throw revisionConflict;
         }
         return { ...result, ...(record ? { cartridge: record } : {}) };
@@ -1144,6 +1163,12 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
         revision: Number(data.campaign?.tracker?.revision || 0), epoch });
     const scope = await fetchLoreScope(data.campaign?.['campaign-config']?.value?.lorebookScopeId || id);
     if (epoch !== campaignLoadEpoch) return false;
+    const incomingGlobalRevision = Number(data.global?.revision || 0);
+    const hasPendingGlobal = [...pendingDraftFields.keys()].some(key => !campaignComponentForKey(key));
+    if (data.global && incomingGlobalRevision > globalRevision && !hasPendingGlobal) {
+        globalValue = clone(data.global.value || {});
+        globalRevision = incomingGlobalRevision;
+    }
     loreScopeRevision = scope.revision;
     activeCampaignId = id;
     trackerHistoryRecords = history;

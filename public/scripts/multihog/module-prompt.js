@@ -1,13 +1,38 @@
 import { normalizeCalendarDates } from './calendar-date.js';
 import { CHARACTER_PROGRESSION_PROMPT_RULE, DEFAULT_STOCK_PROMPTS, PARTY_PROGRESSION_PROMPT_RULE, resolveCombatPrompt, resolveTimePromptKey } from '../extensions/multihog/constants.js';
 import { formatXpTablePromptBlock } from './xp-progression.js';
+import { expandPromptTemplate } from './gameplay-prompts.js';
 
 const DEFEATED_COMBATANTS_PROMPT_RULE = '- DEFEATED COMBATANTS: Mark defeated enemies as Status: Defeated. Do not omit them from the memo.';
 const COMBAT_SIDES_PROMPT_RULE = '- COMBAT SIDES: Group combatants under ENEMIES: and NON-PARTY ALLIES: headers, with enemies first. NON-PARTY ALLIES are allied combatants who are NOT listed in [PARTY]. Never put any [PARTY] member in [COMBAT]. Include both headers when non-party allies are present; otherwise include ENEMIES: only.';
 const ONE_COMBATANT_PER_ENTRY_PROMPT_RULE = '- ONE ENTRY PER COMBATANT (NEVER BUNDLE): Output a separate, individual stat block for every single enemy and non-party ally — NEVER bundle or group multiple creatures into one block (e.g., never "Goblin Raiders (4)", "Bandits 1–4", or "Info: each"). Give each individual creature its own named/numbered block with its own HP and status; identical numbered grunts may share a grouped entry on the Initiative/Turn Order: line (e.g. "Goblin Raiders (22)") while every stat block stays discrete.';
 
-export function buildTrackerPatchInstruction(modules) {
-    if (!modules.character && !modules.party) return '';
+export function exactPatchSections(modules, customFields = []) {
+    const tags = new Set(['character', 'party', 'inventory', 'abilities', 'spells']
+        .filter(key => modules[key]).map(key => key.toUpperCase()));
+    const reserved = new Set([...Object.keys(DEFAULT_STOCK_PROMPTS).map(key => key.toUpperCase()),
+        'XP', 'RELATIONS', 'PATCH', 'STAT_DIFF', 'UNBENCH']);
+    for (const field of customFields ?? []) {
+        const tag = field?.tag?.trim().toUpperCase();
+        if (field?.enabled && tag && !reserved.has(tag)) tags.add(tag);
+    }
+    return tags;
+}
+
+export function buildTrackerPatchInstruction(modules, customFields) {
+    const sections = exactPatchSections(modules, customFields);
+    if (!sections.size) return '';
+    const example = sections.values().next().value;
+    const exact = `### PATCHES FOR THIS TURN
+For confirmed changes only, use standalone [PATCH] blocks outside memo sections. This overrides block persistence. For custom modules, game systems and card fields without a matching specialized action, use EXACT. Allowed Section values: ${[...sections].join(', ')}.
+[PATCH]
+Action: EXACT
+Section: ${example}
+Old: FP: 11/11
+New: FP: 9/11
+[/PATCH]
+Copy one entire unique existing line verbatim (ignore outer whitespace, max 1024 characters). Change only the intended value. No Entity or Category for EXACT. Verify the owner from context. Keep bracket tags unchanged. Combine changes on one line. For linked edits put the same Group ID: immediately after Action: in each block. Never edit XP or levels. Use full sections instead for ambiguous lines, additions/deletions without specialized actions, structural changes or Long Rest. Do not also return the section being edited by EXACT. A patch alone counts as a change.`;
+    if (!modules.character && !modules.party) return exact;
     const ownerTargets = [modules.character && '[CHARACTER]', modules.party && '[PARTY]'].filter(Boolean).join(' or ');
     const categories = [modules.spells && 'Spells', modules.abilities && 'Abilities',
         modules.character && modules.inventory && 'Inventory',
@@ -28,10 +53,9 @@ export function buildTrackerPatchInstruction(modules) {
         modules.abilities && 'For `Abilities`, omit `[PARTY]`\'s `Abilities:` prefix; use `Name (effect)` or `Name (effect; current/max per cadence)`.',
         'For `Status`, pass one status effect only (never the full `Status:` line).',
     ].filter(Boolean);
-    return `### PATCHES FOR THIS TURN
-Only built-in modules support [PATCH]. Never use any PATCH action for custom modules or game systems, even if a field resembles an allowed category. Return each changed custom section in full, preserving unchanged entries.
+    return `${exact}
 
-For confirmed changes in the current narration only, use standalone [PATCH] blocks instead of reprinting unchanged sections. This overrides block persistence. Always set \`Action:\` to the exact action (\`DIFF\`, \`ADD\`, \`REMOVE\`, or \`REPLACE\`), one field per line, in the exact order shown. Never mix fields from different actions (never put \`Entry:\`, \`ADD:\`, \`REMOVE:\`, \`Old:\`, or \`New:\` inside \`Action: DIFF\`).
+Specialized actions for built-in formats take priority when applicable. For these actions set \`Action:\` to the exact action (\`DIFF\`, \`ADD\`, \`REMOVE\`, or \`REPLACE\`), one field per line, in the exact order shown. Never mix fields from different actions (never put \`Entry:\`, \`ADD:\`, \`REMOVE:\`, \`Old:\`, or \`New:\` inside \`Action: DIFF\`).
 
 Allowed categories: ${categories.join(', ')}. Use only enabled categories and existing sections. \`Entity:\` must be the exact name from the HP header without its class suffix and must uniquely identify a character in ${ownerTargets} (NEVER use [PATCH] for [COMBAT] enemies or non-party allies; use full [COMBAT] sections for those).
 
@@ -89,11 +113,23 @@ export function buildModulesInstructionText(settings) {
                 if (/Infer benching\/reunion from the narrative/i.test(p)) p = DEFAULT_STOCK_PROMPTS[key];
                 p = p.replace(/^(?:Bench ETAs:|The ETA must always be|ETA \[BENCH\] example:).*$/gim, '').trim();
             }
-            if (key === 'character' && settings.modules.xp !== false) p += '\n' + CHARACTER_PROGRESSION_PROMPT_RULE;
+            if (key === 'character' && settings.modules.xp !== false) {
+                const charRule = settings.trackerProgressionCharacterRule === undefined
+                    ? CHARACTER_PROGRESSION_PROMPT_RULE
+                    : String(settings.trackerProgressionCharacterRule || '').trim();
+                if (charRule) p += '\n' + charRule;
+            }
             if (key === 'party') {
                 p = p.replace(/^\[PARTY\] is the active roster.*output \[BENCH\] only.*$/gim,
                     '[PARTY] is the active roster. The server records temporary departures before the State Tracker runs.');
-                if (!p.includes(PARTY_PROGRESSION_PROMPT_RULE)) p = `${p}\n${PARTY_PROGRESSION_PROMPT_RULE}`;
+                const partyRule = settings.trackerProgressionPartyRule === undefined
+                    ? PARTY_PROGRESSION_PROMPT_RULE
+                    : expandPromptTemplate(String(settings.trackerProgressionPartyRule || ''), { xpTable: '' }).trim();
+                if (partyRule && !p.includes(PARTY_PROGRESSION_PROMPT_RULE) && settings.trackerProgressionPartyRule === undefined) {
+                    p = `${p}\n${PARTY_PROGRESSION_PROMPT_RULE}`;
+                } else if (partyRule && settings.trackerProgressionPartyRule !== undefined && !p.includes(partyRule)) {
+                    p = `${p}\n${partyRule}`;
+                }
             }
 
             // ── Dynamic prompt customization for Quests ──────────────────────
@@ -144,7 +180,15 @@ export function buildModulesInstructionText(settings) {
     }
 
     if (settings.modules.party && Object.hasOwn(promptsMap, 'party')) {
-        modulesText += `\n${formatXpTablePromptBlock('Companion cumulative XP by level (PARTY_XP_TABLE)')}\n`;
+        const xpTableBlock = formatXpTablePromptBlock('Companion cumulative XP by level (PARTY_XP_TABLE)');
+        if (settings.trackerProgressionPartyRule === undefined) {
+            modulesText += `\n${xpTableBlock}\n`;
+        } else {
+            const raw = String(settings.trackerProgressionPartyRule || '');
+            if (raw.includes('{{xpTable}}')) {
+                modulesText += `\n${xpTableBlock}\n`;
+            }
+        }
     }
 
     // Only inject timing anchor on first turn of new campaign (before [TIME] block exists in memo).
@@ -158,7 +202,7 @@ export function buildModulesInstructionText(settings) {
         modulesText += '\n### CUSTOM MODULES AND GAME SYSTEMS\n';
         enabledCustomFields.forEach(f => {
             const instruction = buildModuleFormatInstruction(f);
-            modulesText += `- [${f.tag.toUpperCase()}] (custom, full section only, no PATCH)${instruction ? ': ' + instruction : ''}\n`;
+            modulesText += `- [${f.tag.toUpperCase()}] (custom)${instruction ? ': ' + instruction : ''}\n`;
         });
     }
     return modulesText.trim();

@@ -3,7 +3,7 @@ import { extractTrackerPatches, mergeTrackerPatchResponse, planTrackerPatches, s
 import { mergeTrackerMemo } from '../public/scripts/extensions/multihog/memo-processor.js';
 import { buildModulesInstructionText, buildTrackerPatchInstruction } from '../public/scripts/multihog/module-prompt.js';
 
-test('marks custom modules and game systems as full sections even without format instructions', () => {
+test('offers EXACT for enabled custom modules even without a standard sheet', () => {
     const text = buildModulesInstructionText({
         modules: { character: true }, stockPrompts: { character: 'Hero' },
         gameSystems: [{ customFieldTag: 'MANA' }],
@@ -14,10 +14,46 @@ test('marks custom modules and game systems as full sections even without format
         ],
     });
     expect(text).toContain('[CHARACTER]: Hero');
-    expect(text).toContain('[MANA] (custom, full section only, no PATCH): Track spell points.');
-    expect(text).toContain('[DEBT] (custom, full section only, no PATCH)');
+    expect(text).toContain('[MANA] (custom): Track spell points.');
+    expect(text).toContain('[DEBT] (custom)');
     expect(text).not.toContain('[HIDDEN]');
-    expect(buildTrackerPatchInstruction({ character: true })).toContain('Never use any PATCH action for custom modules or game systems');
+    const prompt = buildTrackerPatchInstruction({}, [{ enabled: true, tag: 'mana' }]);
+    expect(prompt).toContain('Action: EXACT');
+    expect(prompt).toContain('Section: MANA');
+    expect(prompt).not.toContain('Entity: Exact name');
+});
+
+describe('format-independent EXACT patches', () => {
+    const card = '[CHARACTER]\r\nManny (Private Investigator)\r\nHP: 11/11\r\n  FP: 11/11  \r\nGear: .38 (shots 6/6) | Knife\r\n[/CHARACTER]';
+    const custom = '[MANA]\n| Fire | 3 |\n[/MANA]';
+    const original = card + '\n' + custom;
+    const customFields = [{ tag: 'mana', enabled: true }];
+    const exact = (section, old, next) => `[PATCH]\nAction: EXACT\nGroup ID: turn\nSection: ${section}\nOld: ${old}\nNew: ${next}\n[/PATCH]`;
+    const fatigue = exact('CHARACTER', 'FP: 11/11', 'FP: 9/11');
+    const mana = exact('MANA', '| Fire | 3 |', '| Fire | 2 |');
+    function apply(commands, options = {}) {
+        const parsed = extractTrackerPatches(commands.join('\n'), true);
+        expect(parsed.error).toBeUndefined();
+        return mergeTrackerPatchResponse({ original, displayed: original, modules: { character: true }, customFields,
+            output: '', requests: parsed.requests, unchanged: { memo: original }, ...options });
+    }
+    test('preserves unrelated bytes and formatting across card and custom sections', () => {
+        const result = apply([fatigue, mana, exact('CHARACTER', 'Gear: .38 (shots 6/6) | Knife', 'Gear: .38 (shots 5/6) | Knife')]);
+        expect(result.applied).toBe(3);
+        expect(result.memo).toBe(original.replace('FP: 11', 'FP: 9').replace('shots 6', 'shots 5').replace('Fire | 3', 'Fire | 2'));
+        expect(apply([mana], { modules: {} }).applied).toBe(1);
+    });
+    test('rejects ambiguity, stale context, disabled sections and partial matches', () => {
+        for (const changed of [original + '\n' + custom, original.replace('3 |', '3 |\n| Fire | 3 |'), original.replace('3 |', '4 |')]) {
+            expect(apply([mana], { original: changed }).applied).toBe(0);
+        }
+        expect(apply([mana], { displayed: card }).applied).toBe(0);
+        expect(apply([mana], { output: custom.replace('3 |', '4 |') }).applied).toBe(0);
+        expect(apply([fatigue, mana], { customFields: [] }).memo).toBe(original);
+        expect(apply([exact('CHARACTER', '11/11', '9/11')]).applied).toBe(0);
+        expect(apply([exact('CHARACTER', 'HP: 11/11', '[/CHARACTER]')]).applied).toBe(0);
+        expect(extractTrackerPatches(fatigue, false, true).error).toBeTruthy();
+    });
 });
 
 const modules = { character: true, party: true, spells: true };
@@ -176,6 +212,25 @@ describe('tracker PATCH actions', () => {
     const run = (response, source = original) => apply(response, source, { modules: enabled });
     const stack = patch('DIFF', 'Group: Other Items\nItem: Healing Potion\nChange: -1', 'Inventory');
     const spend = patch('DIFF', 'Item: Focus\nChange: -1', 'Abilities', true);
+
+    test('ignores repeated and nested notes while preserving every other character', () => {
+        const note = '(🐺 senses (hearing)) (extra; detail)';
+        const source = original.replace(focus, 'Focus ' + note + ' (gain (1d6); 2 / 3 per day) (custom)')
+            .replace('Level 1 (10/10)', 'Level 1 ' + note + ' (10/10) (prepared)')
+            .replace('Potion x10', 'Potion ' + note + ' x10')
+            .replace('Status: Healthy', 'Combat: Total AC 15 ' + note + '\r\nStatus: Healthy');
+        const slot = patch('DIFF', 'Item: Level 1 Slot\nChange: -1', 'Spells');
+        const ac = patch('DIFF', 'Item: Total AC\nChange: +1', 'Combat', true);
+        expect(run([spend, stack, slot, ac].join('\n'), source).memo).toBe(source
+            .replace('2 / 3', '1 / 3').replace('x10', 'x9').replace('10/10', '9/10').replace('AC 15', 'AC 16'));
+        const ambiguous = source.replace('2 / 3', '1/2; 2 / 3');
+        expect(run(spend, ambiguous).memo).toBe(ambiguous);
+        const passive = original.replace(focus, 'Focus (1/2 damage from cold)');
+        expect(run(spend, passive).memo).toBe(passive);
+        const active = original.replace('Status: Healthy', 'Status: (+) Focus ' + note);
+        const duplicate = patch('ADD', 'Entry: (+) Focus (1m)', 'Status', true);
+        expect(run(duplicate, active).skipped[0].reason).toBe('entry-conflict');
+    });
 
     test('routes by unique HP header without prompting for scope', () => {
         expect(buildTrackerPatchInstruction(enabled)).not.toContain('Scope');

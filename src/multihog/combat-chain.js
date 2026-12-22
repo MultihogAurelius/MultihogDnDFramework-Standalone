@@ -49,7 +49,8 @@ export function prepareBatch(repository, run, job, draft, used) {
     const limit = plan?.batchSize === 1 ? Math.max(MAX_COMBAT_SLICES, plan.schedule.actors.length) : MAX_COMBAT_SLICES;
     if (!closing && Math.max(used, progress?.segment || 0) >= limit) paused('Combat paused at the batch limit.', 'COMBAT_LIMIT');
     const prefix = String(draft.payload.mes || '').slice(0, progress?.length || 0);
-    const directive = combatDirective(plan, count);
+    const campaignConfig = run.promptSnapshot?.components?.['campaign-config']?.value || {};
+    const directive = combatDirective(plan, count, campaignConfig.combatDeathRulePrompt);
     const rolls = closing ? '' : progress?.rolls ?? batchRolls(run.promptSnapshot, run.id + '-' + (count + 1), undefined, plan.slice.length);
     const actor = plan?.slice[0];
     const detail = closing ? 'Concluding combat…'

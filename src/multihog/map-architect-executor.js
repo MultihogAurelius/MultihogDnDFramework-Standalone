@@ -554,7 +554,7 @@ async function runCreateAreaMap(rawArgs, context) {
             output = await collectModelText(provider, {
                 purpose: 'map-architect:topology', runId: run.id, jobId: job.id,
                 profile, secrets, signal: context.signal, messages: [
-                    { role: 'system', content: DEFAULT_MAP_ARCHITECT_TOPOLOGY_SYSTEM_PROMPT },
+                    { role: 'system', content: text(settings.mapArchitectTopologySystemPrompt) || DEFAULT_MAP_ARCHITECT_TOPOLOGY_SYSTEM_PROMPT },
                     { role: 'user', content: withArchitectReferences(topologyPrompt, context) },
                 ],
             }, { errorPrefix: 'MAP_ARCHITECT' });

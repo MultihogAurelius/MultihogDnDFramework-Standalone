@@ -4,6 +4,7 @@ import {
 } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { BENCH_TOOL_NAME, parseBenchTags } from '../../public/scripts/multihog/bench-contract.js';
 import { secureRollDie } from '../../public/scripts/multihog/dice-engine.js';
+import { DEFAULT_BENCH_RETURN_NARRATIVE_PROMPT, expandPromptTemplate } from '../../public/scripts/multihog/gameplay-prompts.js';
 import { actorName, reconcileMemoActorBindings, visualMemoBlocks } from './memo-actors.js';
 import { findMemoActorId } from '../../public/scripts/multihog/memo-actor-identity.js';
 import { readNarratorToolResults } from './narrator-tool-store.js';
@@ -231,15 +232,30 @@ function formatBenchDuration(minutes) {
     return [hours && `${hours}h`, remainder && `${remainder}m`].filter(Boolean).join(' ') || '0m';
 }
 
-function directive(timer, name, result, elapsed) {
+function directive(timer, name, result, elapsed, customTemplate) {
     const { roll, modifier, total, dc, tier } = result;
     const math = modifier < 0 ? `- ${-modifier}` : `+ ${modifier}`;
     const timing = result.early
         ? `TIMING: Returned EARLY (after ${formatBenchDuration(elapsed)} of an expected ${formatBenchDuration(timer.duration)}). Narrate their arrival this turn and give a sensible reason consistent with the check outcome.\n`
         : '';
+    let outcome;
+    if (customTemplate !== undefined && customTemplate !== DEFAULT_BENCH_RETURN_NARRATIVE_PROMPT) {
+        outcome = expandPromptTemplate(String(customTemplate || ''), {
+            early: Boolean(result.early),
+            normal: !result.early,
+            criticalSuccess: tier === 'CRITICAL SUCCESS',
+            success: tier === 'SUCCESS',
+            failure: tier === 'FAILURE',
+            criticalFailure: tier === 'CRITICAL FAILURE',
+            tier,
+            name,
+        }).trim();
+    } else {
+        outcome = (result.early ? earlyNarrative : narrative)[tier];
+    }
     return `[BENCH RETURN DUE — MANDATORY]\n${name}'s errand (${JSON.stringify(timer.task)}) has concluded.\n`
         + `Pre-return check: ${tier} (rolled ${roll} ${math} = ${total} vs DC ${dc}).\n`
-        + timing + `Resolve their return this turn. ${(result.early ? earlyNarrative : narrative)[tier]} If they rejoin, narrate unbenching without re-declaring stats.`;
+        + timing + `Resolve their return this turn.${outcome ? ` ${outcome}` : ''} If they rejoin, narrate unbenching without re-declaring stats.`;
 }
 
 /** Freeze random outcomes in the same transaction as the generation's prompt snapshot. */
@@ -277,6 +293,9 @@ export function captureBenchReturns(database, { chatId, tracker, mode, targetMes
         }
         due.sort((a, b) => a.return_at - b.return_at || a.id.localeCompare(b.id));
     }
+    const campaignConfigRow = database.prepare(`SELECT payload FROM multihog_components
+        WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);
+    const benchTemplate = campaignConfigRow ? JSON.parse(campaignConfigRow.payload || '{}').benchReturnNarrativePrompt : undefined;
     return due.map(timer => {
         let result = timer.roll_result_json ? JSON.parse(timer.roll_result_json) : null;
         const name = tracker.memoActorBindings?.[timer.member_id]?.label || timer.member_label;
@@ -289,7 +308,7 @@ export function captureBenchReturns(database, { chatId, tracker, mode, targetMes
             const early = timer.is_early === 1 && time !== null && time < timer.original_return_at;
             const weight = timer.task.match(/^\[(routine|minor|standard|major)\]/i)?.[1]?.toLowerCase() || 'standard';
             result = { roll, modifier: timer.modifier, total, dc: timer.dc, tier, weight, ...(early ? { early } : {}) };
-            result.text = directive(timer, name, result, time - timer.benched_at);
+            result.text = directive(timer, name, result, time - timer.benched_at, benchTemplate);
             database.prepare(`UPDATE multihog_bench_timers SET roll_result_json = ?, status = 'PENDING_RESOLUTION',
                 updated_at = ? WHERE chat_id = ? AND id = ?`).run(JSON.stringify(result), Date.now(), chatId, timer.id);
         } else if (mode !== 'swipe' && timer.status !== 'PENDING_RESOLUTION') {

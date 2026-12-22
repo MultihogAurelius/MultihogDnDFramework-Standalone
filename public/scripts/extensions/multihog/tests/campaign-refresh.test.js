@@ -278,6 +278,16 @@ describe('server-committed campaign refresh', () => {
         expect(readStateComponent('global-config').value).not.toHaveProperty('activeRouterKeys');
     });
 
+    it('adopts a newer global revision when loading a newly created campaign', async () => {
+        await initializeSqliteStateStore({ chatId: 'chat-1' });
+        server.global = { revision: 3, value: { trackerModuleDatabase: [{ id: 'f1', tag: 'DREAD', scope: 'chat' }] } };
+        await ensureDatabaseCampaignLoaded('chat-created');
+        expect(readStateComponent('global-config', { fields: ['trackerModuleDatabase'] })).toMatchObject({
+            revision: 3,
+            value: { trackerModuleDatabase: [{ id: 'f1', tag: 'DREAD', scope: 'chat' }] },
+        });
+    });
+
     it('the navigation guard flushes the departure but cannot publish a failed arrival', async () => {
         await initializeSqliteStateStore({ chatId: 'chat-1' });
         let guard;

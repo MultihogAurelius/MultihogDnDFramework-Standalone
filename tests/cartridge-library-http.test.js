@@ -74,8 +74,43 @@ test('Cartridge library operations capture committed source and allocate identit
         expect((await post({ ...dice, mutationId: 'stale-dice' })).status).toBe(409);
         expect((await post(base({ ...dice.operation, customRng: { version: 99 } }, 'invalid-dice'))).status).toBe(400);
         expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.customRng).toEqual(skillExample());
+        expect(() => repo.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            mutationId: 'direct-default-writer', operations: [{ type: 'set', path: 'newCampaignCartridgeId', value: id }] }))
+            .toThrow(expect.objectContaining({ code: 'CARTRIDGE_INTENT_REQUIRED' }));
+        expect((await post(base({ type: 'setDefault', cartridgeId: '__stock__' }, 'default-stock'))).status).toBe(400);
+        expect((await post(base({ type: 'setDefault', cartridgeId: '00000000-0000-4000-8000-000000000000' }, 'default-missing'))).status).toBe(404);
+        const setDefaultNoChat = {
+            operation: { type: 'setDefault', cartridgeId: id },
+            mutationId: 'default-no-chat',
+            chatId: '',
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+        };
+        const chosen = await post(setDefaultNoChat);
+        expect(chosen.status).toBe(200);
+        expect(chosen.body).toMatchObject({ ok: true, chatId: '', cartridgeId: id, newCampaignCartridgeId: id });
+        expect(await post(setDefaultNoChat)).toEqual(chosen);
+        expect(repo.getComponent('global', 'current', 'global-config').value.newCampaignCartridgeId).toBe(id);
+        expect((await post({ ...setDefaultNoChat, mutationId: 'stale-default' })).status).toBe(409);
+        const cleared = await post({
+            operation: { type: 'setDefault', cartridgeId: null },
+            mutationId: 'clear-default',
+            chatId: '',
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+        });
+        expect(cleared.status).toBe(200);
+        expect(cleared.body.newCampaignCartridgeId).toBeNull();
+        expect(repo.getComponent('global', 'current', 'global-config').value.newCampaignCartridgeId).toBeUndefined();
+        const reselected = await post({
+            operation: { type: 'setDefault', cartridgeId: id },
+            mutationId: 'reselect-default',
+            chatId: '',
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+        });
+        expect(reselected.status).toBe(200);
         const deleted = await post(base({ type: 'delete', cartridgeId: id }, 'delete-library'));
         expect(deleted.status).toBe(200);
+        expect(repo.getComponent('global', 'current', 'global-config').value.newCampaignCartridgeId).toBeUndefined();
         expect(repo.getComponent('global', 'current', 'global-config').value.gameCartridges).toHaveLength(1);
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     } finally {

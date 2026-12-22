@@ -3,6 +3,7 @@ import { computeDelta } from '../../public/scripts/extensions/multihog/memo-proc
 import { actorName, memoActors } from '../../public/scripts/multihog/memo-actor-identity.js';
 import { guidance, guidanceText } from '../../public/scripts/multihog/progression-guidance.js';
 import { formatXpTablePromptBlock } from '../../public/scripts/multihog/xp-progression.js';
+import { DEFAULT_PARTY_RECRUITMENT_PROMPT, expandPromptTemplate } from '../../public/scripts/multihog/gameplay-prompts.js';
 import { MultihogStateError } from './errors.js';
 import { insertCombatants, occupiedNames } from './combat-arrivals.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
@@ -51,32 +52,48 @@ export function recruitmentProblem(memo, name, outline) {
 }
 
 export function recruitmentMessages({ settings, name, outline, memo, scene, lore }) {
-    const docs = guidance(settings.progressionLibrary, settings.progressionSettings, null);
-    return [{ role: 'system', content: [
-        'Create one complete playable companion. Return only their sheet inside [PARTY] and [/PARTY]. Preserve the exact name. Never include other members or instructions.',
-        'Respect established facts including gear, injuries, spent resources, demonstrated abilities and explicit exceptions. Infer missing class, level and choices from the outline, relative strength and setting. Party power is context, not a required level. Improvise fitting homebrew where guidance is absent.',
-        'Apply all grants through the starting level. Choose skills, feats, abilities and ready-to-use spells autonomously. Omit inapplicable rows. Preserve established XP or use the starting level floor and next cumulative threshold.',
-        PARTY_SHEET_FORMAT, formatXpTablePromptBlock(), guidanceText(docs),
-    ].filter(Boolean).join('\n\n') }, { role: 'user', content: [
+    const docs = guidance(settings.progressionLibrary, settings.progressionSettings, null, settings);
+    const sheetFormat = settings.stockPrompts?.party || PARTY_SHEET_FORMAT;
+    const template = settings.partyRecruitmentPrompt === undefined
+        ? DEFAULT_PARTY_RECRUITMENT_PROMPT
+        : String(settings.partyRecruitmentPrompt || '');
+    const system = expandPromptTemplate(template, {
+        sheetFormat,
+        xpTable: formatXpTablePromptBlock(),
+        guidance: guidanceText(docs),
+    }).trim();
+    return [{ role: 'system', content: system }, { role: 'user', content: [
         'Current memo:\n' + memo, lore && 'Active lore:\n' + lore, scene && 'Recent events:\n' + scene,
         'Recruit: ' + name, outline,
     ].filter(Boolean).join('\n\n') }];
 }
 
-export function appendRecruit(memo, name, output) {
+export function appendRecruit(memo, name, output, { strictDndFields = true } = {}) {
     const sheet = output.trim().match(/^\[PARTY\]([\s\S]*?)\[\/PARTY\]$/i)?.[1].trim();
     const actors = memoActors({ currentMemo: output });
+    const firstLine = (sheet || '').split(/\r?\n/)[0]?.trim() || '';
+    const hasValidHeader = strictDndFields
+        ? (actors.length === 1 && actors[0].line === 0 && matches(actors[0].label, name))
+        : (matches(firstLine, name) && (actors.length === 0 || (actors.length === 1 && actors[0].line === 0 && matches(actors[0].label, name))));
+    const missingDndFields = strictDndFields && (
+        !/^.+:\s*-?\d+\s*\/\s*\d+\s*HP\s*\nLevel:\s*\d+\s*\|\s*XP:\s*[\d,]+\s*\/\s*[\d,]+/i.test(sheet || '')
+        || !/^Combat:/im.test(sheet || '') || !/^Saves:/im.test(sheet || '')
+    );
     if (!sheet || /\[\/[\w ]+\]|\[(?:PARTY|BENCHED PARTY|CHARACTER|COMBAT)\]|^\s*\[[\w ]+\]\s*$/im.test(sheet)
-        || actors.length !== 1 || actors[0].line !== 0 || !matches(actors[0].label, name)
-        || !/^.+:\s*-?\d+\s*\/\s*\d+\s*HP\s*\nLevel:\s*\d+\s*\|\s*XP:\s*[\d,]+\s*\/\s*[\d,]+/i.test(sheet)
-        || !/^Combat:/im.test(sheet) || !/^Saves:/im.test(sheet)) {
-        throw new MultihogStateError('Return exactly one [PARTY] sheet for ' + name + ' with HP, Level | XP, Combat and Saves.', 'TRACKER_INVALID_OUTPUT', 502);
+        || !hasValidHeader
+        || missingDndFields) {
+        const requirement = strictDndFields
+            ? 'Return exactly one [PARTY] sheet for ' + name + ' with HP, Level | XP, Combat and Saves.'
+            : 'Return exactly one [PARTY] sheet for ' + name + '.';
+        throw new MultihogStateError(requirement, 'TRACKER_INVALID_OUTPUT', 502);
     }
     const end = memo.search(/\[\/PARTY\]/i);
     const currentMemo = end === -1 ? [memo, '[PARTY]\n' + sheet + '\n[/PARTY]'].filter(Boolean).join('\n\n')
         : memo.slice(0, end) + (memo[end - 1] === '\n' ? '\n' : '\n\n') + sheet + '\n' + memo.slice(end);
-    const found = memoActors({ currentMemo }).filter(a => a.tag === 'PARTY' && matches(a.label, name));
-    if (found.length !== 1) throw new MultihogStateError('Cannot identify the new party entry.', 'AMBIGUOUS_ROSTER', 409);
+    if (strictDndFields) {
+        const found = memoActors({ currentMemo }).filter(a => a.tag === 'PARTY' && matches(a.label, name));
+        if (found.length !== 1) throw new MultihogStateError('Cannot identify the new party entry.', 'AMBIGUOUS_ROSTER', 409);
+    }
     return { currentMemo, sheet };
 }
 
@@ -112,8 +129,10 @@ export async function executeJoinParty(args, { repository, run, toolCall, job, p
         }
         signal?.throwIfAborted();
         let recruit;
+        const strictDndFields = settings.modules?.xp !== false
+            && (settings.partyRecruitmentPrompt === undefined || settings.partyRecruitmentPrompt === DEFAULT_PARTY_RECRUITMENT_PROMPT);
         try {
-            recruit = appendRecruit(memo, name, output);
+            recruit = appendRecruit(memo, name, output, { strictDndFields });
         } catch (error) {
             if (error.code !== 'TRACKER_INVALID_OUTPUT') throw error;
             messages.push({ role: 'user', content: error.message });

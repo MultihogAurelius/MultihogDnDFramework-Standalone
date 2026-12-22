@@ -1,4 +1,5 @@
 import { CREATION_DEFAULTS } from '../../../../multihog/creation-prompts.js';
+import { GAMEPLAY_PROMPT_DEFAULTS, DEFAULT_NEW_NPC_NAMING_RULE } from '../../../../multihog/gameplay-prompts.js';
 /**
  * Factory default settings object + factory reset helpers.
  */
@@ -71,11 +72,7 @@ export function prepareShippedLorebookPromptTemplate(template) {
 }
 
 /** Shared procedural naming rule for World Skeleton + NPC/PC Manager creators. */
-export const NEW_NPC_NAMING_RULE = `[New NPC Naming Rule: When introducing a new, unestablished character, silently create their name using these dynamic constraints:
-Style & Culture: Analyze the current scene, local region, and surrounding characters. Match the linguistic flavor, tone, and naming conventions natively found in the immediate environment.
-Mandatory Starting Sounds: First Name Root: '{{random:a,e,i,o,u,ba,be,bi,bo,bu,ca,ce,ci,co,cu,da,de,di,do,du,fa,fe,fi,fo,fu,ga,ge,gi,go,gu,ha,he,hi,ho,hu,ja,je,ji,jo,ju,ka,ke,ki,ko,ku,la,le,li,lo,lu,ma,me,mi,mo,mu,na,ne,ni,no,nu,pa,pe,pi,po,pu,qua,que,qui,quo,ra,re,ri,ro,ru,sa,se,si,so,su,ta,te,ti,to,tu,va,ve,vi,vo,vu,wa,we,wi,wo,wu,ya,ye,yi,yo,yu,za,ze,zi,zo,zu}}{{random:l,n,r,s,t,v,m,d}}' | Last Name Root: '{{random:a,e,i,o,u,ba,be,bi,bo,bu,ca,ce,ci,co,cu,da,de,di,do,du,fa,fe,fi,fo,fu,ga,ge,gi,go,gu,ha,he,hi,ho,hu,ja,je,ji,jo,ju,ka,ke,ki,ko,ku,la,le,li,lo,lu,ma,me,mi,mo,mu,na,ne,ni,no,nu,pa,pe,pi,po,pu,qua,que,qui,quo,ra,re,ri,ro,ru,sa,se,si,so,su,ta,te,ti,to,tu,va,ve,vi,vo,vu,wa,we,wi,wo,wu,ya,ye,yi,yo,yu,za,ze,zi,zo,zu}}{{random:l,n,r,s,t,v,m,d}}'.
-Procedure: Treat the roots as the starting sound or prefix. Append natural syllables or traditional suffixes that fit the local culture and genre setting you identified. Ensure the final result is pronounceable and sounds like an authentic, ordinary name for this specific region. 
-Anti-Echo Diversity: Do not rely on default high-frequency placeholder names. The first and last names must not rhyme or share similar suffixes. Output the final name naturally in the narrative without revealing the roots, style prompts, or generation process. Do not rename existing characters.]`;
+export const NEW_NPC_NAMING_RULE = DEFAULT_NEW_NPC_NAMING_RULE;
 
 const MEMO_EDIT_RULES = `<list_formatting>
 Use each module's own row format for new entries. Never apply a generic bullet or counter format across sections.
@@ -174,6 +171,7 @@ export function buildDefaultSettings() {
         levelUpMaxTokens: 0,
         levelUpReferenceDocs: [],
         progressionLibrary: [],
+        progressionSettings: {},
 
 
         panelLayoutMode: 'stack',   // 'stack' = classic vertical stack | 'tabs' = compact tab mode (Character/Combat pinned, rest behind tabs)
@@ -382,6 +380,7 @@ export function buildDefaultSettings() {
         settingsOverlayAppearance: 'light',
 
         ...CREATION_DEFAULTS,
+        ...GAMEPLAY_PROMPT_DEFAULTS,
         systemPromptTemplate:
 
             `You are the State Extractor Model. Your task is to maintain a structured State Memo based on the roleplay narrative.
@@ -526,6 +525,9 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
          */
 
         gameCartridges: [],
+
+        /** Optional saved Game Cartridge UUID used to initialize new campaigns (null = stock/narrator defaults). */
+        newCampaignCartridgeId: null,
 
         fullViewSections: [],
 

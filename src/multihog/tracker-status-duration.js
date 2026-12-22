@@ -245,8 +245,10 @@ function findTrailingParenGroup(text) {
 /** Normalize an effect name for matching (strips optional sign prefix and trailing paren group). */
 export function extractEffectIdentity(effectText) {
     const trimmed = String(effectText || '').trim();
-    const paren = findTrailingParenGroup(trimmed);
-    const head = (paren ? trimmed.slice(0, paren.open) : trimmed).trim();
+    let head = trimmed;
+    for (let group = findTrailingParenGroup(head); group?.open > 0; group = findTrailingParenGroup(head)) {
+        head = head.slice(0, group.open).trimEnd();
+    }
     const base = head.replace(/^(?:\(\+\)|\(-\)|\(~\)|\[\+\]|\[-\]|\[~\])[ \t]*/u, '').trim();
     return base || head;
 }

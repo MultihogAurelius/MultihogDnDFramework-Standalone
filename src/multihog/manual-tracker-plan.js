@@ -1,5 +1,4 @@
-import { CREATION_DEFAULTS, expandCreationTemplate } from '../../public/scripts/multihog/creation-prompts.js';
-import { buildOnboardingActiveBlocks, DEFAULT_STOCK_PROMPTS, resolveTimePromptKey } from '../../public/scripts/extensions/multihog/constants.js';
+import { creationProfile, creationSystem, expandCreationTemplate } from '../../public/scripts/multihog/creation-prompts.js';
 import { normalizeCalendarDates } from '../../public/scripts/multihog/calendar-date.js';
 import { formatXpTablePromptBlock } from '../../public/scripts/multihog/xp-progression.js';
 import { buildModulesInstructionText, cleanToolCallMessage } from '../../public/scripts/extensions/multihog/memo-processor.js';
@@ -19,6 +18,7 @@ import { enabledProgressionGuidance, guidanceText } from '../../public/scripts/m
 import { buildTrackerPatchInstruction } from '../../public/scripts/multihog/module-prompt.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { hasTrackerPatchCollision } from './tracker-stat-diff.js';
+import { DEFAULT_TRACKER_DIRECT_PROMPT_XP_RULE, expandPromptTemplate } from '../../public/scripts/multihog/gameplay-prompts.js';
 
 const MAX_PLAN_BYTES = 16 * 1024 * 1024;
 
@@ -79,45 +79,32 @@ export function composeManualTrackerPlan(database, chatId, options) {
         Object.assign(settings, JSON.parse(row.payload));
     }
     hydrateRuntimeView(settings);
-    const customCreation = options.mode === 'character-setup' && settings.customCreationEnabled === true;
-    const modules = customCreation ? '' : buildModulesInstructionText(settings);
+    const creation = options.mode === 'character-setup' ? creationProfile(settings) : null;
+    if (creation) applyChatSetup(settings, settings.setup);
     const direct = options.mode === 'direct' || options.mode === 'character-setup';
-    let system = direct
-        ? buildDirectPromptSystemPrompt(settings, modules, options.systemPromptMode)
-        : String(settings.systemPromptTemplate)
-            .replace('{{modulesText}}', modules);
-    if (customCreation) {
-        applyChatSetup(settings, settings.setup);
-        const blocks = buildOnboardingActiveBlocks(settings);
-        const prompts = settings.stockPrompts || DEFAULT_STOCK_PROMPTS;
-        const customModules = [];
-        const instructions = blocks.map(tag => {
-            const field = settings.customFields?.find(item => item.enabled && item.tag?.toUpperCase() === tag);
-            const key = tag === 'TIME' ? resolveTimePromptKey(settings) : tag.toLowerCase();
-            const body = field ? [field.prompt, field.template].filter(Boolean).join('\n') : prompts[key] ?? DEFAULT_STOCK_PROMPTS[key];
-            const line = `[${tag}] ${body || ''}`;
-            if (field || body !== DEFAULT_STOCK_PROMPTS[key]) customModules.push(line);
-            return line;
-        });
-        system = expandCreationTemplate(settings.creationSystemPrompt ?? CREATION_DEFAULTS.creationSystemPrompt,
-            { customModules: customModules.join('\n\n'), modules: instructions.join('\n\n'), blocks: blocks.join(', ') });
+    let system;
+    if (creation) {
+        system = creationSystem(settings);
+    } else {
+        const modules = buildModulesInstructionText(settings);
+        system = direct ? buildDirectPromptSystemPrompt(settings, modules, options.systemPromptMode)
+            : String(settings.systemPromptTemplate).replace('{{modulesText}}', modules);
     }
     if (options.mode === 'direct') {
-        system += '\n\n' + [
-            'When creating a player character with numeric levels through Direct Prompt, put a progression line immediately below its HP header in [CHARACTER], formatted as `Level: X | XP: current/next`.',
-            'Use the 5e cumulative XP table below for any missing values. Use the starting level’s XP as the default current total and the following level’s XP as the default threshold. At level 20, use the level 20 value as the threshold.',
-            'For example, a new level 5 character with no XP values specified starts at `Level: 5 | XP: 6,500/14,000`.',
-            'Preserve any level, XP total, or threshold explicitly supplied by the user. For other Direct Prompt edits, add or revise the progression line in [CHARACTER] only when the user explicitly requests it.',
-            formatXpTablePromptBlock(),
-        ].join('\n');
+        const xpRuleTemplate = settings.trackerDirectPromptXpRule === undefined
+            ? DEFAULT_TRACKER_DIRECT_PROMPT_XP_RULE
+            : String(settings.trackerDirectPromptXpRule || '').trim();
+        if (xpRuleTemplate) {
+            system += '\n\n' + expandPromptTemplate(xpRuleTemplate, { xpTable: formatXpTablePromptBlock() });
+        }
     }
-    if (!customCreation && settings.npcRelationshipBars && getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER) {
+    if ((!creation || creation('SystemPrompt').includes('{{trackerModules}}')) && settings.npcRelationshipBars && getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER) {
         system += '\n\n' + buildStateTrackerRelationshipCommandInstruction(getNpcRelationshipMax(settings),
             options.mode === 'audit', settings.npcRelationshipStateTrackerPrompt);
     }
     const memoText = String(settings.currentMemo || '');
     const patchInstruction = options.mode === 'direct' && options.usePatches && !isCombatMemoActive(memoText)
-        ? buildTrackerPatchInstruction(settings.modules || {}) : '';
+        ? buildTrackerPatchInstruction(settings.modules || {}, settings.customFields) : '';
     const statDiffCollision = Boolean(patchInstruction)
         && hasTrackerPatchCollision(memoText, settings.customFields);
     const statDiffEnabled = Boolean(patchInstruction) && !statDiffCollision;
@@ -125,13 +112,13 @@ export function composeManualTrackerPlan(database, chatId, options) {
     if (options.mode === 'audit') system = system
         .replace(/Only output sections that actually changed/gi, 'Perform a full audit of the narrative history and output the COMPLETE state for all enabled modules')
         .replace(/Omit unchanged sections entirely/gi, 'Do NOT omit any section; output a complete, verified state memo');
-    if (!customCreation && settings.useDdMmYyFormat) system = system
+    if (!creation && settings.useDdMmYyFormat) system = system
         .replace(/\[Day\s+X,\s+HH:MM\]/g, '[DD MMM YYYY, HH:MM]')
         .replace(/Day\s+3,\s+14:00/g, '03 Jan 2026, 14:00')
         .replace(/Day\s+1,\s+11:52/g, '01 Jan 2026, 11:52')
         .replace(/Day\s+([12346])\b/g, (_, day) => `${String(day).padStart(2, '0')} Jan 2026`)
         .replace(/Day\s+[NX]|DD\/MM\/YYYY/gi, 'DD MMM YYYY');
-    if (!customCreation && settings.useDdMmYyFormat) system = normalizeCalendarDates(system);
+    if (!creation && settings.useDdMmYyFormat) system = normalizeCalendarDates(system);
     const all = database.prepare('SELECT message_id, payload_json FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
         .all(chatId).map(row => ({ ...JSON.parse(row.payload_json), message_id: row.message_id }));
     let selected = all;
@@ -190,7 +177,10 @@ export function composeManualTrackerPlan(database, chatId, options) {
         memoPolicy: { modules: { party: settings.modules?.party !== false, 'benched party': settings.modules?.['benched party'] !== false },
             questsFrustration: !!settings.syspromptModules?.questsFrustration },
         relationshipMax: getNpcRelationshipMax(settings), scopeId,
-        ...(customCreation ? { customCreation: true, includeCreationDocuments: settings.creationIncludeDocuments === true } : {}),
+        ...(creation ? { creationTemplate: true, includeCreationDocuments: creation('IncludeDocuments'),
+            creationPreamble: creation('Preamble') ?? '',
+            creationSuffix: expandCreationTemplate(creation('Suffix') ?? '', { trackerSuffix: settings.userPromptSuffix || '## OUTPUT ONLY CHANGED OR NEW SECTIONS:' }),
+        } : {}),
         suffix: settings.userPromptSuffix,
         relationshipCommands: Boolean(settings.npcRelationshipBars)
             && getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER };

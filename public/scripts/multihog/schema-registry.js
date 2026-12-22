@@ -1,4 +1,5 @@
 import { CREATION_KEYS } from './creation-prompts.js';
+import { GAMEPLAY_CAMPAIGN_PROMPT_KEYS, GAMEPLAY_GLOBAL_PROMPT_KEYS } from './gameplay-prompts.js';
 /**
  * First-party Multihog state authority registry.
  *
@@ -72,6 +73,7 @@ const COMPONENT_KEYS = Object.freeze({
         'npcRelationshipBars', 'rngEnabled', 'customRng', 'diceFunctionTool', 'diceD100Mode', 'benchTriggerMode',
         'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100',
         ...CREATION_KEYS,
+        ...GAMEPLAY_CAMPAIGN_PROMPT_KEYS,
         'systemPromptTemplate', 'userPromptSuffix', 'modules', 'blockOrder', 'stockPrompts',
         'modulePageSizes', 'routerCampaignPrefix', 'routerLookback',
         'routerDirectPrompt', 'routerDirectLookback',
@@ -120,7 +122,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'mapRuntimeConnectionSource', 'mapTheme', 'mapUpdaterEnabled', 'mapUpdaterMaxTokens',
     'mapUpdaterRunEvery', 'mapUpdaterSystemPrompt', 'maxTokens', 'npcAddAsIsMode',
     'npcCoreSections', 'npcLibrary', 'npcMajorWords', 'npcMinorWords',
-    'narratorDefaults', 'npcPortraits', 'npcRelationshipMaxDefault', 'npcRelationshipStateTrackerPrompt', 'npcRelationshipToast',
+    'narratorDefaults', 'newCampaignCartridgeId', 'npcPortraits', 'npcRelationshipMaxDefault', 'npcRelationshipStateTrackerPrompt', 'npcRelationshipToast',
     'npcRelationshipUpdateMode', 'npcSectionPresets', 'onboardingCreatePersona', 'onboardingCreateSillyTavernPersona',
     'onboardingCustomInstructions', 'onboardingEconomyAnchor', 'onboardingGearTier', 'onboardingGenre', 'onboardingInstantActionRandomLevel',
     'onboardingLevel', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom', 'onboardingSendStarterMessage',
@@ -147,6 +149,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'worldCompletionPresetId', 'worldConnectionProfileId', 'worldConnectionSource', 'worldProgressionEnabled',
     'worldProgressionIntervalHours', 'worldProgressionKeepActive', 'worldProgressionSkeletonSystemPrompt', 'worldProgressionSystemPrompt',
     'xpBarAtBottom', 'factoryVersion', 'customizedPaths',
+    ...GAMEPLAY_GLOBAL_PROMPT_KEYS,
 ]);
 
 const KEY_AUTHORITIES = new Map();

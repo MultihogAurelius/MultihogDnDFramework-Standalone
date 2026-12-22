@@ -56,7 +56,7 @@ import {
     validateAdventureEntitiesCommitInput,
     validateAdventureIntegrationCommitInput,
 } from './adventure-generation.js';
-import { applyCartridgeLoad, validateCartridgeLoad } from './cartridge-load.js';
+import { applyCartridgeLoad, prepareNewCampaignCartridgePreferences, validateCartridgeLoad } from './cartridge-load.js';
 import { applyCartridgeOperation, validateCartridgeOperation } from './cartridge-library.js';
 import { getFactoryCartridgePayload } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
 import { removeChatSetupCatalogEntries } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
@@ -1210,10 +1210,29 @@ export class MultihogRepository {
                 this.#assertCampaignIdle(chatId);
             }
             const now = Date.now(), settings = resolvePromptSettings({ ...global.value, ...campaign?.value });
+            if (operation.type === 'setDefault') {
+                const target = operation.cartridgeId === null ? null
+                    : (global.value.gameCartridges || []).find(row => row.id === operation.cartridgeId);
+                if (operation.cartridgeId !== null && !target) {
+                    throw new MultihogStateError('The reviewed cartridge no longer exists.', 'CARTRIDGE_NOT_FOUND', 404);
+                }
+                if (target) prepareNewCampaignCartridgePreferences(global.value, target);
+                const operations = operation.cartridgeId === null
+                    ? [{ type: 'delete', path: 'newCampaignCartridgeId' }]
+                    : [{ type: 'set', path: 'newCampaignCartridgeId', value: target.id }];
+                const committed = this.#applyComponentWrite({ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID,
+                    component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, expectedRevision: global.revision, mutationId, operations }, now);
+                return { ok: true, chatId, cartridgeId: operation.cartridgeId, newCampaignCartridgeId: operation.cartridgeId,
+                    ...(target ? { cartridge: target } : {}),
+                    revisions: { 'global-config': committed.revision, ...(campaign ? { 'campaign-config': campaign.revision } : {}) } };
+            }
             const { library, ...result } = applyCartridgeOperation(global.value.gameCartridges, settings, operation, now);
+            const operations = [{ type: 'set', path: 'gameCartridges', value: library }];
+            if (operation.type === 'delete' && global.value.newCampaignCartridgeId === result.cartridgeId) {
+                operations.push({ type: 'delete', path: 'newCampaignCartridgeId' });
+            }
             const committed = this.#applyComponentWrite({ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID,
-                component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, expectedRevision: global.revision, mutationId,
-                operations: [{ type: 'set', path: 'gameCartridges', value: library }] }, now);
+                component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, expectedRevision: global.revision, mutationId, operations }, now);
             return { ok: true, chatId, ...result, revisions: { 'global-config': committed.revision,
                 ...(campaign ? { 'campaign-config': campaign.revision } : {}) } };
         } });
@@ -1910,7 +1929,7 @@ export class MultihogRepository {
             throw new MultihogStateError('NPC library writes require immutable record intents.', 'NPC_LIBRARY_INTENT_REQUIRED', 410);
         }
         if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && Array.isArray(operations)
-            && operations.some(operation => pathParts(operation.path)[0] === 'gameCartridges')) {
+            && operations.some(operation => ['gameCartridges', 'newCampaignCartridgeId'].includes(pathParts(operation.path)[0]))) {
             if (credentialConfigPaths(operations).length) throw new MultihogStateError('Credentials cannot enter configuration.', 'SECRET_VALUE_REJECTED', 400);
             throw new MultihogStateError('Game Cartridges require inspected library operations.', 'CARTRIDGE_INTENT_REQUIRED', 410);
         }

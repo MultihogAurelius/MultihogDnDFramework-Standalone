@@ -148,16 +148,31 @@ ${spellPreparationRules.content}
 ---`,
 };
 
+export function resolveCoreRules(promptSettings = null) {
+    if (promptSettings && promptSettings.progressionCoreRulesPrompt !== undefined) {
+        return { ...coreRules, content: String(promptSettings.progressionCoreRulesPrompt || '') };
+    }
+    return coreRules;
+}
+
+export function resolveSpellPreparationRules(promptSettings = null) {
+    if (promptSettings && promptSettings.spellPreparationRulesPrompt !== undefined) {
+        return { ...spellPreparationRules, content: String(promptSettings.spellPreparationRulesPrompt || '') };
+    }
+    return spellPreparationRules;
+}
+
 export function sharedProgressionDocIds(settings) {
     return settings.shared ?? [coreRules.id];
 }
 
-export function guidance(library = [], settings = {}, key = 'player') {
+export function guidance(library = [], settings = {}, key = 'player', promptSettings = null) {
     const personal = settings.actors?.[key] || {};
     const shared = personal.optOut ? [] : sharedProgressionDocIds(settings);
     const ids = [...new Set([...(personal.docs || []), ...shared])];
+    const resolvedCore = resolveCoreRules(promptSettings);
     return ids.flatMap(id => {
-        const doc = [coreRules, ...library].find(item => item.id === id);
+        const doc = [resolvedCore, ...library].find(item => item.id === id);
         return doc?.content?.trim() ? [doc] : [];
     });
 }
@@ -169,8 +184,9 @@ export function guidanceText(docs) {
 }
 
 /** Collect enabled party and individual guidance once for a manual instruction. */
-export function enabledProgressionGuidance(library = [], settings = {}) {
-    const available = [coreRules, ...library];
+export function enabledProgressionGuidance(library = [], settings = {}, promptSettings = null) {
+    const resolvedCore = resolveCoreRules(promptSettings);
+    const available = [resolvedCore, ...library];
     const personal = Object.values(settings.actors || {}).flatMap(actor => actor.docs || []);
     const ids = [...new Set([...personal, ...sharedProgressionDocIds(settings)])];
     return ids.flatMap(id => {

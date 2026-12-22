@@ -53,7 +53,7 @@ export function transformBaseSectionContent(tag, innerContent, settings) {
     }
 
     if (tag === 'narrative') {
-        return buildNarrativePacingSection(settings.narrativePacing);
+        return buildNarrativePacingSection(settings.narrativePacing, settings.narratorNarrativeRulesPrompt);
     }
 
     if (tag === 'CYOA_mode' || tag === 'level_up_protocol') {
@@ -63,7 +63,11 @@ export function transformBaseSectionContent(tag, innerContent, settings) {
 
     if (tag === 'relationship_tracking') {
         if (!settings.npcRelationshipBars) return '';
-        return `<relationship_tracking>\n${buildRelationshipTrackingSysprompt(getNpcRelationshipMax(settings))}\n</relationship_tracking>`;
+        const relMax = getNpcRelationshipMax(settings);
+        const relBody = settings.narratorRelationshipTrackingPrompt !== undefined
+            ? String(settings.narratorRelationshipTrackingPrompt || '').replaceAll('{{max}}', String(relMax))
+            : buildRelationshipTrackingSysprompt(relMax);
+        return relBody.trim() ? `<relationship_tracking>\n${relBody}\n</relationship_tracking>` : '';
     }
 
     if (tag === 'rng_system' && !settings.rngEnabled) {
@@ -92,8 +96,12 @@ export function transformBaseSectionContent(tag, innerContent, settings) {
         const inCombat = !!combatBody && !/^END_COMBAT$/i.test(combatBody);
         const dieWord = d100Mode ? 'd100' : 'd20';
         const toolName = d100Mode ? 'RollTheDiceD100' : 'RollTheDice';
+        const dcScale = settings.narratorDcScalePrompt === undefined
+            ? DC_SCALE_PROMPT
+            : String(settings.narratorDcScalePrompt || '').trim();
+        const dcBlock = dcScale ? `\n\n${dcScale}` : '';
         if (settings.diceFunctionTool && !inCombat) {
-            return `<rng_system>\nFor each roll, call ${toolName} with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail.${d100Mode ? ' For percentage checks, pass the trigger chance as dc (roll ≤ dc).' : ''}\n\n${DC_SCALE_PROMPT}\n</rng_system>`;
+            return `<rng_system>\nFor each roll, call ${toolName} with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail.${d100Mode ? ' For percentage checks, pass the trigger chance as dc (roll ≤ dc).' : ''}${dcBlock}\n</rng_system>`;
         }
 
         if (d100Mode) {
@@ -101,13 +109,11 @@ export function transformBaseSectionContent(tag, innerContent, settings) {
 [RNG_QUEUE_d100 v7.0] is internal. Consume d100 lines in order, wrapping after 30. Reveal each roll only as it occurs.
 For checks against a percentage, roll ≤ that percentage. For listed attack bonuses and fixed DCs, convert the percentile to 1–20 by rounding up (roll / 5) before adding modifiers. Use the raw percentile for criticals, death saves, loot, travel and rest.
 For each damage die with N sides, consume a fresh percentile. Reject values above floor(100 / N) × N and retry. The die result is 1 + ((roll − 1) modulo N).
-Show the roll, modifiers, target and outcome. If no queue is provided, simulate fair rolls.
-
-${DC_SCALE_PROMPT}
+Show the roll, modifiers, target and outcome. If no queue is provided, simulate fair rolls.${dcBlock}
 </rng_system>`;
         }
         const queueName = '[RNG_QUEUE v7.0]';
-        return `<rng_system>\n${queueName} is the sole RNG mechanic — internal physics, never revealed or explained.\n<rng_queue_instructions>\nPop lines in order (1, 2, 3...). Each line has labeled dice (${dieWord}=, d4=, d6=, d8=, d10=, d12=). Queue length 12, wraps on exhaustion.\n- ${dieWord} = attacks/checks. Damage dice = matching label on the same line.\n- Always fold in ability scores/proficiency. Reveal a roll only right before it appears in the narrative.\n</rng_queue_instructions>\n\nROLL FORMAT (strict):\n- Attack: *(Attack: 12 [Roll] + 1 [Mod] = 13 vs AC 14)*\n- Save / effect: *(Dexterity Save: 12 [Roll] + 3 [Mod] = 15 vs DC 14)*\n- Damage: *(Damage: d10 + 3 → 8 piercing)*\n\n${DC_SCALE_PROMPT}\n\nUnknown skill bonuses: judge from background/archetype + situational mods.\n[FALLBACK]: No queue provided → simulate a fair ${dieWord} internally, same ROLL FORMAT.\n</rng_system>`;
+        return `<rng_system>\n${queueName} is the sole RNG mechanic — internal physics, never revealed or explained.\n<rng_queue_instructions>\nPop lines in order (1, 2, 3...). Each line has labeled dice (${dieWord}=, d4=, d6=, d8=, d10=, d12=). Queue length 12, wraps on exhaustion.\n- ${dieWord} = attacks/checks. Damage dice = matching label on the same line.\n- Always fold in ability scores/proficiency. Reveal a roll only right before it appears in the narrative.\n</rng_queue_instructions>\n\nROLL FORMAT (strict):\n- Attack: *(Attack: 12 [Roll] + 1 [Mod] = 13 vs AC 14)*\n- Save / effect: *(Dexterity Save: 12 [Roll] + 3 [Mod] = 15 vs DC 14)*\n- Damage: *(Damage: d10 + 3 → 8 piercing)*${dcBlock}\n\nUnknown skill bonuses: judge from background/archetype + situational mods.\n[FALLBACK]: No queue provided → simulate a fair ${dieWord} internally, same ROLL FORMAT.\n</rng_system>`;
     }
 
     if (tag === 'quests') {

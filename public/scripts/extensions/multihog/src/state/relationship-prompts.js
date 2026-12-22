@@ -80,8 +80,14 @@ export function buildStateTrackerRelationshipCommandInstruction(max, isFullConte
             .replaceAll('{{full_audit_rule}}', fullAuditRule);
     }
 
-    return `## RELATIONSHIP DELTA COMMANDS
-${fullAuditRule}
+    return STATE_TRACKER_RELATIONSHIP_COMMAND_TEMPLATE
+        .replaceAll('{{max}}', String(m))
+        .replaceAll('{{full_audit_rule}}', fullAuditRule);
+}
+
+// Keep the editable template separate from validation of live campaign values.
+export const STATE_TRACKER_RELATIONSHIP_COMMAND_TEMPLATE = `## RELATIONSHIP DELTA COMMANDS
+{{full_audit_rule}}
 
 Emit this block only when there is at least one qualifying change:
 [RELATIONS]
@@ -95,8 +101,7 @@ Typical narrator annotations look like:
 
 Record a delta when the narrator's intent to award relationship points is clear, even if its punctuation, wording, capitalization, spacing, or surrounding formatting is slightly different from these examples. Do not invent a relationship award when that intent is unclear.
 
-Each command is one line: axis first (Friendship or Affection), signed whole-number delta second, then the NPC name. Preserve the intended axis, NPC, and delta; discard only the explanation. Do not add reasons, bullets, punctuation, or any other text inside the block. If there are no clear narrator relationship awards, do not output a [RELATIONS] block. Each command is clamped to -${m} through +${m}.`;
-}
+Each command is one line: axis first (Friendship or Affection), signed whole-number delta second, then the NPC name. Preserve the intended axis, NPC, and delta; discard only the explanation. Do not add reasons, bullets, punctuation, or any other text inside the block. If there are no clear narrator relationship awards, do not output a [RELATIONS] block. Each command is clamped to -{{max}} through +{{max}}.`;
 
 /**
  * Narrator sysprompt <relationship_tracking> block — scale line tied to configured max.
@@ -104,7 +109,13 @@ Each command is one line: axis first (Friendship or Affection), signed whole-num
  * @returns {string}
  */
 export function buildRelationshipTrackingSysprompt(max) {
-    const m = requireRelationshipMax(max);
+    return formatRelationshipTrackingPrompt(requireRelationshipMax(max));
+}
+
+// Keep the template placeholder separate from validation of live campaign values.
+export const RELATIONSHIP_TRACKING_TEMPLATE = formatRelationshipTrackingPrompt('{{max}}');
+
+function formatRelationshipTrackingPrompt(m) {
     return `RELATIONSHIP TRACKING — only active when [NPC_RELATIONS] appears in context.
 
 [NPC_RELATIONS] at the top of each turn shows current standings with active NPCs. Scale: -${m} (deep hostility) to +${m} (deep bond). Friendship = platonic trust. Affection = romantic/emotional warmth. Point changes are absolute increments clamped to ±${m}.

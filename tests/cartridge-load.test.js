@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { applyCartridgeLoad, validateCartridgeLoad } from '../src/multihog/cartridge-load.js';
+import { applyCartridgeLoad, prepareNewCampaignCartridgePreferences, validateCartridgeLoad } from '../src/multihog/cartridge-load.js';
 import { resolvePromptSettings } from '../public/scripts/multihog/managed-main.js';
 import { getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } from '../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
 
@@ -68,4 +68,117 @@ test('saved timestamp IDs load as stable UUIDs with linked sections and activati
     expect(repeated.syspromptSnippetDatabase).toEqual(settings.syspromptSnippetDatabase);
     expect(repeated.gameSystemDatabase).toEqual(settings.gameSystemDatabase);
     expect(stored).toEqual(original);
+});
+
+test('prepareNewCampaignCartridgePreferences keeps storage sparse and merges catalogs additively as chat-scoped', () => {
+    const existingSnippetId = '11111111-1111-4111-8111-111111111111';
+    const matchingSnippetId = '22222222-2222-4222-8222-222222222222';
+    const conflictSnippetId = '33333333-3333-4333-8333-333333333333';
+    const missingSnippetId = '44444444-4444-4444-8444-444444444444';
+    const systemId = '55555555-5555-4555-8555-555555555555';
+    const globalFieldId = '66666666-6666-4666-8666-666666666666';
+    const newFieldId = '77777777-7777-4777-8777-777777777777';
+
+    const config = {
+        syspromptSnippetDatabase: [
+            { id: existingSnippetId, scope: 'chat', name: 'Existing Campaign Snippet', content: '<other/>' },
+            { id: matchingSnippetId, scope: 'chat', name: 'Shared', content: '<shared/>' },
+            { id: conflictSnippetId, scope: 'chat', name: 'Edited', content: '<live-edited/>' },
+        ],
+        trackerModuleDatabase: [
+            { id: globalFieldId, tag: 'SANITY', scope: 'global', globalEnabled: false, label: 'Global Sanity', prompt: 'Live' },
+        ],
+        gameSystemDatabase: [],
+    };
+    const stored = {
+        id: '99999999-9999-4999-8999-999999999999',
+        payload: {
+            customCreationEnabled: true,
+            creationUserPrompt: 'Build {{name}}',
+            narrativePacing: 'high_agency',
+            use24hTime: true,
+            cyoaConfig: { buttonColor: '#123456' },
+            customSyspromptLibrary: [
+                { id: matchingSnippetId, scope: 'chat', enabled: true, name: 'Shared', content: '<shared/>' },
+                { id: conflictSnippetId, scope: 'chat', enabled: true, name: 'Edited', content: '<cartridge-original/>' },
+                { id: missingSnippetId, scope: 'global', enabled: true, name: 'Imported', content: '<imported/>' },
+            ],
+            syspromptSectionOrder: [`lib:${matchingSnippetId}`, `lib:${conflictSnippetId}`, `lib:${missingSnippetId}`],
+            customFields: [
+                { id: '88888888-8888-4888-8888-888888888888', tag: 'SANITY', scope: 'chat', enabled: true, label: 'Cartridge Sanity', prompt: 'Old' },
+                { id: newFieldId, tag: 'HEAT', scope: 'global', enabled: true, label: 'Heat', prompt: 'Track heat' },
+            ],
+            gameSystems: [
+                { id: systemId, scope: 'global', enabled: true, name: 'Heat System', syspromptLibraryId: conflictSnippetId, customFieldTag: 'HEAT' },
+            ],
+            npcCoreSections: [{ id: 'custom', name: 'Custom', icon: 'x', color: '#fff', description: 'Should stay global only' }],
+        },
+    };
+    const beforeConfig = structuredClone(config);
+    const prepared = prepareNewCampaignCartridgePreferences(config, stored);
+    expect(config).toEqual(beforeConfig);
+
+    // Non-catalog global settings are never mutated; cyoa visual keys stay out of campaign-config.
+    expect(prepared.campaignConfig.npcCoreSections).toBeUndefined();
+    expect(prepared.campaignConfig.cyoaConfig).toBeUndefined();
+    expect(prepared.campaignConfig).toMatchObject({
+        customCreationEnabled: true,
+        creationUserPrompt: 'Build {{name}}',
+        narrativePacing: 'high_agency',
+    });
+    expect(prepared.scheduler).toEqual({ use24hTime: true });
+
+    // Existing catalog entries remain untouched; missing/conflicting entries are added as chat-scoped.
+    const nextSnippets = prepared.globalCatalogUpdates.syspromptSnippetDatabase;
+    expect(nextSnippets.find(row => row.id === existingSnippetId).content).toBe('<other/>');
+    expect(nextSnippets.find(row => row.id === conflictSnippetId).content).toBe('<live-edited/>');
+    const missingEntry = nextSnippets.find(row => row.id === missingSnippetId);
+    expect(missingEntry).toMatchObject({ scope: 'chat', content: '<imported/>' });
+    expect(missingEntry).not.toHaveProperty('globalEnabled');
+    const conflictVariant = nextSnippets.find(row => row.content === '<cartridge-original/>');
+    expect(conflictVariant.id).not.toBe(conflictSnippetId);
+    expect(conflictVariant.scope).toBe('chat');
+
+    const nextFields = prepared.globalCatalogUpdates.trackerModuleDatabase;
+    expect(nextFields.find(row => row.tag === 'SANITY')).toMatchObject({ id: globalFieldId, scope: 'global', globalEnabled: false, label: 'Global Sanity' });
+    expect(nextFields.find(row => row.tag === 'HEAT')).toMatchObject({ id: newFieldId, scope: 'chat' });
+
+    const nextSystem = prepared.globalCatalogUpdates.gameSystemDatabase.find(row => row.id === systemId);
+    expect(nextSystem).toMatchObject({ scope: 'chat', syspromptLibraryId: conflictVariant.id, customFieldTag: 'HEAT' });
+
+    expect(prepared.campaignConfig.syspromptSectionOrder).toEqual([`lib:${matchingSnippetId}`, `lib:${conflictVariant.id}`, `lib:${missingSnippetId}`]);
+    expect(prepared.campaignConfig.setup.syspromptSnippetStates).toEqual({
+        [matchingSnippetId]: true,
+        [conflictVariant.id]: true,
+        [missingSnippetId]: true,
+    });
+    expect(prepared.campaignConfig.setup.customFieldStates).toEqual({ HEAT: true });
+    expect(prepared.campaignConfig.setup.gameSystemStates).toEqual({ [systemId]: true });
+
+    // Re-running against the updated global catalog is a complete no-op (no duplicate variant entries).
+    const second = prepareNewCampaignCartridgePreferences({ ...config, ...prepared.globalCatalogUpdates }, stored);
+    expect(second.globalCatalogUpdates).toBeNull();
+    expect(second.campaignConfig).toEqual(prepared.campaignConfig);
+    expect(second.scheduler).toEqual(prepared.scheduler);
+});
+
+test('prepareNewCampaignCartridgePreferences handles global-scoped snippet enablement mismatch without flipping global state', () => {
+    const snippetId = '12121212-1212-4121-8121-121212121212';
+    const config = {
+        syspromptSnippetDatabase: [{ id: snippetId, scope: 'global', globalEnabled: false, name: 'Toggle', content: '<toggle/>' }],
+    };
+    const stored = {
+        id: '34343434-3434-4343-8343-343434343434',
+        payload: { customSyspromptLibrary: [{ id: snippetId, scope: 'chat', enabled: true, name: 'Toggle', content: '<toggle/>' }] },
+    };
+    const prepared = prepareNewCampaignCartridgePreferences(config, stored);
+    const variant = prepared.globalCatalogUpdates.syspromptSnippetDatabase.find(row => row.id !== snippetId);
+    expect(variant).toMatchObject({ scope: 'chat', content: '<toggle/>' });
+    expect(prepared.globalCatalogUpdates.syspromptSnippetDatabase.find(row => row.id === snippetId).globalEnabled).toBe(false);
+    expect(prepared.campaignConfig.setup.syspromptSnippetStates[variant.id]).toBe(true);
+});
+
+test('prepareNewCampaignCartridgePreferences rejects invalid cartridge payloads', () => {
+    expect(() => prepareNewCampaignCartridgePreferences({}, { id: 'x', payload: { openaiKey: 'secret' } })).toThrow();
+    expect(() => prepareNewCampaignCartridgePreferences({}, { id: 'x', payload: { unknownKey: true } })).toThrow();
 });

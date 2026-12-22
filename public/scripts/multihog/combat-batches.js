@@ -104,8 +104,11 @@ export function planCombat(tracker, run, progress = {}) {
         slice: queue.slice(0, batchSize), final: queue.length <= batchSize };
 }
 
-export function combatDirective(plan, count) {
+export const DEFAULT_COMBAT_DEATH_RULE = 'Enemies die immediately at 0 HP without death saves unless explicitly marked "Boss Death Saves: Yes".';
+
+export function combatDirective(plan, count, deathRule = DEFAULT_COMBAT_DEATH_RULE) {
     if (!plan?.slice?.length) return 'Closing beat only. No actions, rolls, new mechanical changes or repeated events. Offer choices only if the player can act.';
+    const resolvedDeathRule = String(deathRule ?? DEFAULT_COMBAT_DEATH_RULE).trim();
     return [
         'COMBAT BATCH ' + (count + 1) + '/' + (count + plan.totalRemaining) + ' overrides normal combat instructions.',
         plan.batchSize === 1
@@ -113,7 +116,7 @@ export function combatDirective(plan, count) {
                 ? 'Resolve ONLY the submitted player action and immediate consequences. No NPC turns. Do not invent further player decisions.'
                 : 'Resolve only the named combatant. Do not replay or invent a player action or take another combatant’s turn.'
             : count || plan.opening ? 'Do not replay the player action.' : 'Resolve the submitted player action once before these turns.',
-        'Enemies die immediately at 0 HP without death saves unless explicitly marked "Boss Death Saves: Yes".',
+        ...(resolvedDeathRule ? [resolvedDeathRule] : []),
         'Before the first NPC and after each action, check whether combat is over. Honor an explicit exit from combat mode, successful escape, surrender, or no remaining active opposition. A failed escape alone does not end combat.',
         'If combat ends, immediately skip ALL remaining turns, even the entire list. Narrate the outcome, then put <end_combat/> on its own line and give normal noncombat choices and footer. This overrides all batch limits below. Never fill turns with standby actions or HP recaps.',
         'Only while combat continues, resolve ONLY these actors in order, observing round boundaries exactly once. Allow reactions. Skip newly defeated actors. Stop for incapacitation or required player input.',

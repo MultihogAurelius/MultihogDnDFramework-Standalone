@@ -6,7 +6,7 @@ import { applyCartridgeLoad } from './cartridge-load.js';
 import { MultihogStateError } from './errors.js';
 
 const fail = message => { throw new MultihogStateError(message, 'INVALID_CARTRIDGE_OPERATION', 400); };
-const specs = { rng: ['cartridgeId', 'customRng'], create: ['metadata'], update: ['cartridgeId'], metadata: ['cartridgeId', 'metadata'], delete: ['cartridgeId'], import: ['cartridge'] };
+const specs = { rng: ['cartridgeId', 'customRng'], create: ['metadata'], update: ['cartridgeId'], metadata: ['cartridgeId', 'metadata'], delete: ['cartridgeId'], import: ['cartridge'], setDefault: ['cartridgeId'] };
 const bounded = (value, max) => typeof value === 'string' && value.length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value);
 function metadata(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['name', 'description', 'icon'].includes(key))
@@ -19,7 +19,8 @@ export function validateCartridgeOperation(input) {
     const op = input.operation;
     if (!op || typeof op !== 'object' || Array.isArray(op) || !Object.hasOwn(specs, op.type)
         || Object.keys(op).some(key => key !== 'type' && !specs[op.type].includes(key)) || specs[op.type].some(key => !Object.hasOwn(op, key))) fail('Unknown or incomplete cartridge operation.');
-    if ('cartridgeId' in op && (!bounded(op.cartridgeId, 160) || !op.cartridgeId || op.cartridgeId === '__stock__')) fail('An immutable stored cartridge ID is required.');
+    if ('cartridgeId' in op && !(op.type === 'setDefault' && op.cartridgeId === null)
+        && (!bounded(op.cartridgeId, 160) || !op.cartridgeId || op.cartridgeId === '__stock__')) fail('An immutable stored cartridge ID is required.');
     if (op.type === 'rng' && op.customRng !== null) {
         try { compileCustomRng(op.customRng); } catch (error) { fail(error.message); }
     }

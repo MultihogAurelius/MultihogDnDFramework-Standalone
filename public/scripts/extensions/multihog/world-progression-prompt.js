@@ -20,15 +20,7 @@ You receive dossiers for designated locations for context and continuity. Treat 
 6. **Player actions are off-screen causes, not subjects:** Reflect only their macro aftershocks without retelling scenes.
 7. **Format:** Write exactly one \`## <Location Name>\` section for each designated location (using the exact supplied spelling), followed by exactly one \`## Wider Currents\` section. Use only these headings. Output only the report—no JSON, no map operations, no preamble.`;
 
-/** Runtime authority is not optional, even when the campaign supplies its own style prompt. */
-export function composeWorldProgressionSystemPrompt(settings, periodLabel, instruction = '', drift = []) {
-    let prompt = String(settings.worldProgressionSystemPrompt || DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT)
-        .replace(/\{periodLabel\}/g, periodLabel).replace(/\{wordTarget\}/g, '600');
-    if (settings.useDdMmYyFormat) {
-        prompt = normalizeCalendarDates(prompt.replace(/DD\/MM\/YYYY/gi, 'DD MMM YYYY'));
-        prompt += '\n\n## DATE FORMAT RULE\nUse DD MMM YYYY for calendar dates (e.g. 01 Jan 2026).';
-    }
-    prompt += `\n\n## LOCATION-CENTRIC RUNTIME CONTRACT (AUTHORITATIVE)
+export const DEFAULT_WORLD_PROGRESSION_RUNTIME_PROMPT = `## LOCATION-CENTRIC RUNTIME CONTRACT (AUTHORITATIVE)
 - Use one "## <Location Name>" heading per designated location with exact spelling, then one "## Wider Currents". Use only these headings.
 - Each section is 1–2 short paragraphs, with a 120-word maximum per location and a 130-word maximum for Wider Currents.
 - Give each location 1–2 directional macro pressures. Use entity and sub-location facts as read-only constraints. Do not change individual subjects, recap local events, or decide encounters or map changes.
@@ -40,6 +32,19 @@ export function composeWorldProgressionSystemPrompt(settings, periodLabel, instr
 - Revisit an earlier prediction when relevant. Show what brought it about, delayed it, or made it obsolete. Allow adaptation, recovery and resolution. Retire spent pressures unless their consequences still matter.
 - If conditions hold, briefly explain what sustains the balance and its practical effect. One sentence is enough. Never force a new incident or fill space by repeating a forecast.
 - In Wider Currents, select the most consequential regional shift or persistent constraint. Trace how its effects differ across routes or regions. Omit recurring background lists and stock closing lines.`;
+
+/** Runtime authority is not optional, even when the campaign supplies its own style prompt. */
+export function composeWorldProgressionSystemPrompt(settings, periodLabel, instruction = '', drift = []) {
+    let prompt = String(settings.worldProgressionSystemPrompt || DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT)
+        .replace(/\{periodLabel\}/g, periodLabel).replace(/\{wordTarget\}/g, '600');
+    if (settings.useDdMmYyFormat) {
+        prompt = normalizeCalendarDates(prompt.replace(/DD\/MM\/YYYY/gi, 'DD MMM YYYY'));
+        prompt += '\n\n## DATE FORMAT RULE\nUse DD MMM YYYY for calendar dates (e.g. 01 Jan 2026).';
+    }
+    const runtimeRules = settings.worldProgressionRuntimePrompt === undefined
+        ? DEFAULT_WORLD_PROGRESSION_RUNTIME_PROMPT
+        : String(settings.worldProgressionRuntimePrompt || '').trim();
+    if (runtimeRules) prompt += `\n\n${runtimeRules}`;
     if (instruction.trim()) prompt += `\n\n## EXTRA INSTRUCTIONS FOR THIS RUN\n${instruction.trim()}`;
     if (drift.length) prompt += renderExternalDrift(drift);
     return prompt;

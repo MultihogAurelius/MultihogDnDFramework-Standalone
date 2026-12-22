@@ -1,6 +1,7 @@
 import { isWorldReportEntry } from '../../public/scripts/extensions/multihog/src/state/lore-entry-role.js';
 import { MultihogStateError } from './errors.js';
 import { requestWorldText } from './world-model-request.js';
+import { DEFAULT_WORLD_CONSOLIDATION_SYSTEM_PROMPT, expandPromptTemplate } from '../../public/scripts/multihog/gameplay-prompts.js';
 
 const allocation = row => Number(row.id.split(':')[1]);
 
@@ -42,11 +43,12 @@ export async function prepareWorldConsolidation({ rows, ids, count, repository, 
             'Consolidation cannot change foreign or shared report books.', 'WORLD_REPORT_SCOPE_CONFLICT', 409);
     }
     const periodLabel = labelFor(selected);
+    const consolidationTemplate = run?.promptSnapshot?.components?.['global-config']?.value?.worldConsolidationSystemPrompt
+        || DEFAULT_WORLD_CONSOLIDATION_SYSTEM_PROMPT;
+    const systemPrompt = expandPromptTemplate(consolidationTemplate, { periodLabel });
     const content = await requestWorldText({ provider, job, run, profile, secrets, purpose: 'world-consolidation',
         errorPrefix: 'WORLD_CONSOLIDATION', messages: [
-            { role: 'system', content: `You are the World Archivist. Compress existing macro reports; do not simulate new developments.
-Preserve every unique location, institutional, civic, economic, environmental and causal fact, including reversals and temporal context. Remove only genuine repetition. Never invent or advance named individuals.
-Begin with [${periodLabel}]. Target 40–60% of the combined original token count. Use dense prose or tight bullets, with no other headers, tags, preamble or meta-commentary.` },
+            { role: 'system', content: systemPrompt },
             { role: 'user', content: `Compress these ${selected.length} reports for ${periodLabel}:\n\n${selected.map(row =>
                 `### ${row.entry.comment || row.id}\n${row.entry.content || ''}`).join('\n\n')}` },
         ] });

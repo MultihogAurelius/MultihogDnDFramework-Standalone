@@ -3,6 +3,7 @@ import { DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS } from '../../public/scripts/
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { snapshotBiographyCharacter } from './map-architect-character-references.js';
 import { loadPromptSources } from './prompt-sources.js';
+import { DEFAULT_BIOGRAPHY_GENERATION_STYLE_PROMPT } from '../../public/scripts/multihog/gameplay-prompts.js';
 
 const invalid = message => { throw new MultihogStateError(message, 'INVALID_BIOGRAPHY_INTENT', 400); };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -114,7 +115,10 @@ export function buildBiographyPayload(intent, values, main, context) {
             system = `You are a persona writer. Write a third-person biography for ${card.name}, making the character native to the campaign setting. Actively adapt appearance, background and mannerisms without dropping supplied traits, species, gender or appearance. World reference provides setting context only and must never be copied. ${intent.wordCount === 'same' ? 'Match the original card length approximately.' : `Target approximately ${intent.wordCount} words.`}`;
         }
     }
-    if (intent.kind !== 'pc-import-minimal') system += `\n\nUse ONLY these exact section headers in this order, each on its own line followed by a colon:\n${template}\n\nDo not copy other characters' section formats, add sections or merge them. Write in third person, grounded natural prose, without purple prose, excessive em-dashes, cliches, preamble, title or closing statement. Clothing/armor/gear belong only in Equipment (if present), never Body. Never output literal {{char}}, {{user}} or other {{...}} macros; use actual proper names. ${persona ? `Target approximately ${intent.wordCount} words across all sections.` : ''}`;
+    const styleGuidance = settings.biographyGenerationStylePrompt === undefined
+        ? DEFAULT_BIOGRAPHY_GENERATION_STYLE_PROMPT
+        : String(settings.biographyGenerationStylePrompt || '').trim();
+    if (intent.kind !== 'pc-import-minimal') system += `\n\nUse ONLY these exact section headers in this order, each on its own line followed by a colon:\n${template}\n\nDo not copy other characters' section formats, add sections or merge them.${styleGuidance ? ` ${styleGuidance}` : ''} ${persona ? `Target approximately ${intent.wordCount} words across all sections.` : ''}`;
     return { messages: [{ role: 'system', content: system }, { role: 'user', content: user }], tools: [],
         policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true,
             resultContract: 'biography-v1', minimal: intent.kind === 'pc-import-minimal', sectionHeaders: headers } };

@@ -248,7 +248,12 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             for (let attempt = 0; attempt < 3; attempt++) {
                 const raw = await collectText(provider, { ...request, messages: [
                     { role: 'system', content: selectMapEvolutionSystemPrompt(manual?.instruction,
-                        `${settings.mapEvolutionSystemPrompt || DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT}\n\n${EVOLUTION_AUTHORITY_CONTRACT}`) },
+                        [
+                            settings.mapEvolutionSystemPrompt || DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT,
+                            settings.mapEvolutionAuthorityContractPrompt === undefined
+                                ? EVOLUTION_AUTHORITY_CONTRACT
+                                : String(settings.mapEvolutionAuthorityContractPrompt || '').trim(),
+                        ].filter(Boolean).join('\n\n')) },
                     { role: 'user', content: userPrompt },
                 ] });
                 const parsed = parseMapArchitectResponse(raw);

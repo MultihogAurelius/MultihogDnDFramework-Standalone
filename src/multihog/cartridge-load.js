@@ -1,24 +1,63 @@
 import { compileCustomRng } from '../../public/scripts/multihog/custom-rng.js';
 import { createHash } from 'node:crypto';
 import { getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
-import { CYOA_VISUAL_CONFIG_KEYS, captureChatSetupRecord, syncChatSetupCatalogs } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
+import { CHAT_SETUP_RECORD_VERSION, CYOA_VISUAL_CONFIG_KEYS, captureChatSetupRecord, syncChatSetupCatalogs } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
 import { credentialConfigPaths } from '../../public/scripts/multihog/configuration-policy.js';
+import { MULTIHOG_COMPONENTS, stateAuthorityForKey } from '../../public/scripts/multihog/schema-registry.js';
 import { MultihogStateError } from './errors.js';
 import { remapCustomModuleReferences } from './custom-module-actions.js';
 import { removeGameSystemReferences } from './game-system-approval.js';
 import { resolveCatalogSettings } from '../../public/scripts/multihog/managed-main.js';
+import { BENCH_TRIGGER_MODES } from '../../public/scripts/multihog/bench-contract.js';
+import { validWorldDriftSettings } from '../../public/scripts/multihog/world-drift-config.js';
+import { validEvolutionCurveballSettings } from '../../public/scripts/extensions/multihog/map-evolution-curveballs.js';
 
 const fail = message => { throw new MultihogStateError(message, 'INVALID_CARTRIDGE_LOAD', 400); };
 const catalogs = { customFields: 'trackerModuleDatabase', customSyspromptLibrary: 'syspromptSnippetDatabase', gameSystems: 'gameSystemDatabase' };
 
-function legacyCatalogUuid(field, id) {
-    if (typeof id !== 'string' || !/^\d{13}$/.test(id)) return id;
-    // The old editors used Date.now() strings. Keep their identity stable across loads.
-    const bytes = createHash('sha256').update(`multihog:cartridge-catalog:${field}:${id}`).digest();
+function deterministicCatalogUuid(namespace, key) {
+    const bytes = createHash('sha256').update(`multihog:${namespace}:${key}`).digest();
     bytes[6] = (bytes[6] & 0x0f) | 0x80;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     const hex = bytes.subarray(0, 16).toString('hex');
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function legacyCatalogUuid(field, id) {
+    if (typeof id !== 'string' || !/^\d{13}$/.test(id)) return id;
+    // The old editors used Date.now() strings. Keep their identity stable across loads.
+    return deterministicCatalogUuid(`cartridge-catalog:${field}`, id);
+}
+
+function stableJson(value) {
+    if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+    if (value && typeof value === 'object') {
+        return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+    }
+    return JSON.stringify(value);
+}
+
+function catalogDefinitionSignature(item) {
+    const copy = structuredClone(item || {});
+    delete copy.enabled;
+    delete copy.globalEnabled;
+    delete copy.scope;
+    delete copy._chatSetupMember;
+    return stableJson(copy);
+}
+
+function catalogDefinitionCopy(item, overrides = {}) {
+    const copy = structuredClone(item || {});
+    delete copy.enabled;
+    delete copy.globalEnabled;
+    delete copy._chatSetupMember;
+    return { ...copy, ...overrides };
+}
+
+function stripCyoaVisualKeys(cyoaConfig) {
+    const copy = structuredClone(cyoaConfig || {});
+    for (const key of CYOA_VISUAL_CONFIG_KEYS) delete copy[key];
+    return copy;
 }
 
 function normalizeLegacyCatalogIds(settings) {
@@ -64,8 +103,18 @@ export function applyCartridgeLoad(settings, stored, groups) {
             settings.customRng = structuredClone(value);
             continue;
         }
+        if (key === 'benchTriggerMode' && !BENCH_TRIGGER_MODES.includes(value)) {
+            fail('Invalid bench trigger mode in stored cartridge.');
+        }
+        if (key === 'worldProgressionDrift' && !validWorldDriftSettings(value)) {
+            fail('Invalid world progression drift settings in stored cartridge.');
+        }
+        if (key === 'mapEvolutionCurveballs' && !validEvolutionCurveballSettings(value)) {
+            fail('Invalid Map Evolution curveball settings in stored cartridge.');
+        }
         const expected = factory[key];
         if (value === null || Array.isArray(value) !== Array.isArray(expected) || typeof value !== typeof expected
+            || (typeof value === 'string' && value.length > 256 * 1024)
             || (Array.isArray(value) && value.length > 1000)
             || (typeof value === 'number' && !Number.isFinite(value))) fail(`Invalid stored cartridge field: ${key}.`);
         settings[key] = structuredClone(expanded[key]);
@@ -105,4 +154,135 @@ export function applyCartridgeLoad(settings, stored, groups) {
     if (removed.modules.length || removed.systems.length || removed.snippets.length) keys.push('blockOrder', 'modulePageSizes', 'syspromptSectionOrder');
     syncChatSetupCatalogs(settings); captureChatSetupRecord(settings); keys.push('setup');
     return { keys: [...new Set(keys)], removed };
+}
+
+/**
+ * Derive sparse per-campaign preferences from a stored cartridge without
+ * replacing existing global catalogs or non-catalog global settings.
+ * Missing or conflicting catalog entries are merged additively as chat-scoped
+ * definitions so existing campaigns are never altered.
+ */
+export function prepareNewCampaignCartridgePreferences(config, stored) {
+    const allGroups = CARTRIDGE_PAYLOAD_GROUPS.map(group => group.id);
+    const factory = resolveCatalogSettings({});
+    const settings = resolveCatalogSettings({});
+    const { keys } = applyCartridgeLoad(settings, stored, allGroups);
+
+    const snippets = structuredClone(Array.isArray(config?.syspromptSnippetDatabase) ? config.syspromptSnippetDatabase : []);
+    const fields = structuredClone(Array.isArray(config?.trackerModuleDatabase) ? config.trackerModuleDatabase : []);
+    const systems = structuredClone(Array.isArray(config?.gameSystemDatabase) ? config.gameSystemDatabase : []);
+    let snippetsChanged = false, fieldsChanged = false, systemsChanged = false;
+    const setup = {
+        version: CHAT_SETUP_RECORD_VERSION,
+        customFieldStates: {},
+        syspromptSnippetStates: {},
+        gameSystemStates: {},
+    };
+    const cartridgeKey = stored?.id || 'cartridge';
+
+    const snippetIdMap = new Map();
+    for (const row of settings.customSyspromptLibrary) {
+        const enabled = Boolean(row.enabled);
+        const signature = catalogDefinitionSignature(row);
+        let target = snippets.find(entry => entry.id === row.id);
+        if (!target) {
+            target = catalogDefinitionCopy(row, { scope: 'chat' });
+            snippets.push(target);
+            snippetsChanged = true;
+        } else if (catalogDefinitionSignature(target) !== signature
+            || (target.scope === 'global' && Boolean(target.globalEnabled) !== enabled)) {
+            const variantId = deterministicCatalogUuid('cartridge-snippet', `${cartridgeKey}:${row.id}:${signature}`);
+            let variant = snippets.find(entry => entry.id === variantId);
+            if (!variant) {
+                variant = catalogDefinitionCopy(row, { id: variantId, scope: 'chat' });
+                snippets.push(variant);
+                snippetsChanged = true;
+            }
+            target = variant;
+        }
+        snippetIdMap.set(row.id, target.id);
+        if (target.scope !== 'global') setup.syspromptSnippetStates[target.id] = enabled;
+    }
+
+    for (const row of settings.customFields) {
+        const enabled = Boolean(row.enabled);
+        const tag = String(row.tag || '').trim().toUpperCase();
+        let target = fields.find(entry => String(entry?.tag || '').trim().toUpperCase() === tag);
+        if (!target) {
+            const id = fields.some(entry => entry.id === row.id)
+                ? deterministicCatalogUuid('cartridge-field', `${cartridgeKey}:${row.id}:${tag}`)
+                : row.id;
+            target = catalogDefinitionCopy(row, { id, scope: 'chat' });
+            fields.push(target);
+            fieldsChanged = true;
+        }
+        if (target.scope !== 'global') setup.customFieldStates[tag] = enabled;
+    }
+
+    for (const row of settings.gameSystems) {
+        const enabled = Boolean(row.enabled);
+        const candidate = { ...row };
+        if (candidate.syspromptLibraryId && snippetIdMap.has(candidate.syspromptLibraryId)) {
+            candidate.syspromptLibraryId = snippetIdMap.get(candidate.syspromptLibraryId);
+        }
+        const signature = catalogDefinitionSignature(candidate);
+        let target = systems.find(entry => entry.id === candidate.id);
+        if (!target) {
+            target = catalogDefinitionCopy(candidate, { scope: 'chat' });
+            systems.push(target);
+            systemsChanged = true;
+        } else if (catalogDefinitionSignature(target) !== signature
+            || (target.scope === 'global' && Boolean(target.globalEnabled) !== enabled)) {
+            const variantId = deterministicCatalogUuid('cartridge-system', `${cartridgeKey}:${candidate.id}:${signature}`);
+            let variant = systems.find(entry => entry.id === variantId);
+            if (!variant) {
+                variant = catalogDefinitionCopy(candidate, { id: variantId, scope: 'chat' });
+                systems.push(variant);
+                systemsChanged = true;
+            }
+            target = variant;
+        }
+        if (target.scope !== 'global') setup.gameSystemStates[target.id] = enabled;
+    }
+
+    if (Array.isArray(settings.syspromptSectionOrder)) {
+        settings.syspromptSectionOrder = settings.syspromptSectionOrder.map(key => (
+            typeof key === 'string' && key.startsWith('lib:') && snippetIdMap.has(key.slice(4))
+                ? `lib:${snippetIdMap.get(key.slice(4))}`
+                : key
+        ));
+    }
+
+    const campaignConfig = {};
+    const scheduler = {};
+    for (const key of keys) {
+        const authority = stateAuthorityForKey(key);
+        if (authority === MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG && key !== 'setup') {
+            const baseline = key === 'cyoaConfig' ? stripCyoaVisualKeys(factory.cyoaConfig) : factory[key];
+            if (JSON.stringify(settings[key]) !== JSON.stringify(baseline)) {
+                campaignConfig[key] = structuredClone(settings[key]);
+            }
+        } else if (authority === MULTIHOG_COMPONENTS.SCHEDULER) {
+            if (JSON.stringify(settings[key]) !== JSON.stringify(factory[key])) {
+                scheduler[key] = structuredClone(settings[key]);
+            }
+        }
+    }
+
+    if (Object.keys(setup.customFieldStates).length
+        || Object.keys(setup.syspromptSnippetStates).length
+        || Object.keys(setup.gameSystemStates).length) {
+        campaignConfig.setup = setup;
+    }
+
+    const globalCatalogUpdates = {};
+    if (fieldsChanged) globalCatalogUpdates.trackerModuleDatabase = fields;
+    if (snippetsChanged) globalCatalogUpdates.syspromptSnippetDatabase = snippets;
+    if (systemsChanged) globalCatalogUpdates.gameSystemDatabase = systems;
+
+    return {
+        campaignConfig,
+        scheduler,
+        globalCatalogUpdates: Object.keys(globalCatalogUpdates).length ? globalCatalogUpdates : null,
+    };
 }

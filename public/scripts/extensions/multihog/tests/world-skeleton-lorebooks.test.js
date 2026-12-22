@@ -1,5 +1,6 @@
 import { rendererSettings } from './renderer-fixture-state.js';
 import { readFileSync } from 'node:fs';
+import { DEFAULT_WORLD_SKELETON_SOURCE_SYSTEM_PROMPT } from '../../../multihog/gameplay-prompts.js';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { testExtensionSettings } from './setup.js';
 
@@ -65,9 +66,10 @@ Generate exactly {factionCount} factions and {npcCount} NPCs.`,
 
     it('keeps chat-based Skeleton Source generation free of named story entities', () => {
         const source = readFileSync(new URL('../../../../../src/multihog/world-source.js', import.meta.url), 'utf8');
-        expect(source).toContain('Generalize from the setting rather than copying story entities verbatim.');
-        expect(source).toContain('Do NOT name or identify player characters, party members, NPCs, factions, institutions, locations, quests, or conflicts');
-        expect(source).toContain('Never turn a party member or current story participant into Skeleton Source material.');
-        expect(source).toContain('Output ONLY the single-paragraph Skeleton Source.');
+        expect(source).toContain('DEFAULT_WORLD_SKELETON_SOURCE_SYSTEM_PROMPT');
+        expect(DEFAULT_WORLD_SKELETON_SOURCE_SYSTEM_PROMPT).toContain('Generalize from the setting rather than copying story entities verbatim.');
+        expect(DEFAULT_WORLD_SKELETON_SOURCE_SYSTEM_PROMPT).toContain('Do NOT name or identify player characters, party members, NPCs, factions, institutions, locations, quests, or conflicts');
+        expect(DEFAULT_WORLD_SKELETON_SOURCE_SYSTEM_PROMPT).toContain('Never turn a party member or current story participant into Skeleton Source material.');
+        expect(DEFAULT_WORLD_SKELETON_SOURCE_SYSTEM_PROMPT).toContain('Output ONLY the single-paragraph Skeleton Source.');
     });
 });

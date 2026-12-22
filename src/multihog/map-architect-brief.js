@@ -85,10 +85,12 @@ SETTLEMENT = the city/town/village as a whole. DUNGEON = a connected exploration
 ${intent.kind ? `The requested kind is locked: ${intent.kind}.` : ''}
 Do not include the site name in keywords. Output only the JSON object.`;
     try {
+        const globalConfig = run?.promptSnapshot?.components?.['global-config']?.value || {};
+        const briefSystem = String(globalConfig.mapArchitectBriefSystemPrompt || '').trim() || DEFAULT_MAP_ARCHITECT_BRIEF_SYSTEM_PROMPT;
         const text = await collectModelText(provider, { purpose: 'map-architect:brief', runId: run.id, jobId: job.id, signal,
             profile: { ...profile, config: { ...profile.config, stream: true,
                 max_tokens: Math.min(20000, Math.max(1000, Number(profile.config?.max_tokens) || 4000)) } }, secrets,
-            messages: [{ role: 'system', content: DEFAULT_MAP_ARCHITECT_BRIEF_SYSTEM_PROMPT }, { role: 'user', content: user }] },
+            messages: [{ role: 'system', content: briefSystem }, { role: 'user', content: user }] },
         { errorPrefix: 'MAP_ARCHITECT_BRIEF', maxOutputBytes: 64 * 1024 });
         const parsed = parseMapArchitectResponse(text).value;
         if (mapCurrentLocation && parsed?.site === null && Object.keys(parsed).length === 1) {
@@ -201,7 +203,7 @@ export async function synthesizePostTurnCreateBrief({
             },
             secrets,
             messages: [
-                { role: 'system', content: POST_TURN_MAP_ARCHITECT_BRIEF_SYSTEM_PROMPT },
+                { role: 'system', content: String(run?.promptSnapshot?.components?.['global-config']?.value?.mapArchitectPostTurnBriefSystemPrompt || '').trim() || POST_TURN_MAP_ARCHITECT_BRIEF_SYSTEM_PROMPT },
                 { role: 'user', content: userPrompt },
             ],
         }, { errorPrefix: 'MAP_ARCHITECT_BRIEF', maxOutputBytes: 64 * 1024 });

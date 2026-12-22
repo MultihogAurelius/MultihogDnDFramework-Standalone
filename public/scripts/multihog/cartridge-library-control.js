@@ -5,15 +5,16 @@ import { getChatViewSignal } from '../chat-state-client.js';
 
 export function inspectCartridgeOperation(type, cartridgeId = null, { capture = captureUtilityEditorContext, assert = assertUtilityEditorContext,
     write = commitCartridgeValues, signal = getChatViewSignal(), newMutationId = generateUuid } = {}) {
-    if (!['create', 'update', 'metadata', 'delete', 'rng', 'import'].includes(type)) throw new Error('Unknown cartridge operation.');
+    if (!['create', 'update', 'metadata', 'delete', 'rng', 'import', 'setDefault'].includes(type)) throw new Error('Unknown cartridge operation.');
     const context = capture({ globalFields: ['gameCartridges'] });
-    if (['update', 'metadata', 'delete', 'rng'].includes(type) && !context.globalView.value.gameCartridges?.some(row => row.id === cartridgeId)) throw new Error('The reviewed cartridge no longer exists.');
+    if ((['update', 'metadata', 'delete', 'rng'].includes(type) || (type === 'setDefault' && cartridgeId !== null))
+        && !context.globalView.value.gameCartridges?.some(row => row.id === cartridgeId)) throw new Error('The reviewed cartridge no longer exists.');
     context.viewSignal = signal;
     let pending, inFlight = false, completed = false;
     return { async submit(values = {}) {
         if (inFlight || completed || signal?.aborted) throw new Error('The cartridge review is no longer writable.');
         assert(context);
-        const operation = { ...structuredClone(values), type, ...(cartridgeId !== null ? { cartridgeId } : {}) };
+        const operation = { ...structuredClone(values), type, ...(type === 'setDefault' ? { cartridgeId } : cartridgeId !== null ? { cartridgeId } : {}) };
         const fingerprint = JSON.stringify(operation);
         if (pending && pending.fingerprint !== fingerprint) throw new Error('Retry the original cartridge operation or reload.');
         pending ||= { operation, fingerprint, mutationId: newMutationId() }; inFlight = true;

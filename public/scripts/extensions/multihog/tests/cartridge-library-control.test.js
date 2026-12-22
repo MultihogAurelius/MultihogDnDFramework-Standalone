@@ -44,4 +44,16 @@ describe('inspected cartridge library operations', () => {
         expect(manager).toContain('await updateCartridgeFromCurrent(cartridge, review)');
         expect(manager).not.toContain('setTimeout(');
     });
+    it('supports setting and clearing the default cartridge for new campaigns', async () => {
+        const f = fixture();
+        const setReview = inspectCartridgeOperation('setDefault', 'stored', f.options);
+        await setReview.submit();
+        expect(f.write).toHaveBeenCalledWith({ type: 'setDefault', cartridgeId: 'stored' },
+            { context: expect.objectContaining({ chat: { chatId: 'original', revision: 8 } }), mutationId: 'library-retry' });
+        const clearReview = inspectCartridgeOperation('setDefault', null, f.options);
+        await clearReview.submit();
+        expect(f.write).toHaveBeenCalledWith({ type: 'setDefault', cartridgeId: null },
+            { context: expect.objectContaining({ chat: { chatId: 'original', revision: 8 } }), mutationId: 'library-retry' });
+        expect(() => inspectCartridgeOperation('setDefault', 'missing', f.options)).toThrow('no longer exists');
+    });
 });

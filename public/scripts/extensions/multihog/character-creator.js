@@ -1,6 +1,4 @@
 import { creationRequest } from '../../multihog/creation-prompts.js';
-import { suggestLevel } from '../../multihog/progression.js';
-import { DEFAULT_CALENDAR_DATE, normalizeCalendarDate } from '../../multihog/calendar-date.js';
 import { Popup } from '../../popup.js';
 import { DEFAULT_PC_SECTIONS } from './src/state/schema-sections.js';
 import { readCreatorPreferences, readCharacterCreationConfiguration, readCharacterCreationMemo, setCharacterCreatorPanelOpen } from '../../multihog/character-creator-state.js';
@@ -8,7 +6,6 @@ import { saveCharacterCreatorValues, createCharacterPresetEditor } from '../../m
 import { readOnboardingDraft, patchOnboardingDraft, clearOnboardingDraft } from '../../multihog/onboarding-draft-state.js';
 import { generateCharacterBiography } from '../../multihog/biography-generation-client.js';
 import { captureCharacterSetupSession, ensureCharacterSetupSession, runCharacterSetupInstruction } from '../../multihog/character-setup-client.js';
-import { buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { characters, this_chid } from '../../../script.js';
 import { refreshAgentManifestNow } from '../../multihog/agent-view-refresh.js';
@@ -19,10 +16,10 @@ import { openPcSectionEditor } from './ui-editors.js';
 import { extractCharNameFromMemo } from './src/state/player-identity.js';
 export { extractCharNameFromMemo } from './src/state/player-identity.js';
 import { CHARACTER_CREATOR_NAME_ADDITIONS } from './src/state/character-names.js';
-import { buildInstantActionPromptSection, extractInstantActionLevel, normalizeInstantActionInstructions } from './src/state/instant-action-instructions.js';
+import { extractInstantActionLevel, normalizeInstantActionInstructions } from './src/state/instant-action-instructions.js';
 import { findCharacterCreatorPresetByName } from './src/features/character-creator/presets.js';
 import { getCharacterCreationConnectionSettings } from './character-creation-connection.js';
-import { buildCharacterEconomyAnchorSection, ensureCampaignEconomyAnchor } from '../../multihog/economy-anchor-service.js';
+import { ensureCampaignEconomyAnchor } from '../../multihog/economy-anchor-service.js';
 
 const _CR_CLASS_LISTS = {
     fantasy: [
@@ -134,11 +131,7 @@ export function buildCharacterGenerationPrompt(opts) {
     const appearanceVal = (opts.appearanceVal || '').trim();
     const additionalVal = (opts.additionalVal || '').trim();
     const instantActionInstructions = normalizeInstantActionInstructions(opts.instantActionInstructions);
-    const instantActionPromptSection = buildInstantActionPromptSection(instantActionInstructions);
     const boundedWorldContext = typeof opts.worldContext === 'string' ? opts.worldContext.trim().slice(0, 8000) : '';
-    const worldContextSection = boundedWorldContext
-        ? `\n\n--- WORLD & SCENARIO CONTEXT (BACKGROUND CONNECTION) ---\n${boundedWorldContext}\nEncourage plausible connections to this setting — such as a local occupation, membership in an existing faction, personal relationships with established NPCs, a reason for visiting the starting location, or a personal interest in ongoing events.\nPRIORITY RULE: World context provides background only. It must NEVER override the starting level, explicit player preferences, or Initial Setup instructions.`
-        : '';
     let resolvedEconomyAnchor = typeof opts.economyAnchor === 'string' ? opts.economyAnchor.trim() : '';
     if (!resolvedEconomyAnchor) {
         try {
@@ -147,7 +140,6 @@ export function buildCharacterGenerationPrompt(opts) {
             resolvedEconomyAnchor = '';
         }
     }
-    const economyAnchorSection = buildCharacterEconomyAnchorSection(resolvedEconomyAnchor);
     // Only Initial Setup instructions may override the starting level; world/scenario text never can.
     const extractedLevel = extractInstantActionLevel(instantActionInstructions);
     // An explicit Initial Setup level wins over the onboarding dropdown, including "no levels".
@@ -159,19 +151,6 @@ export function buildCharacterGenerationPrompt(opts) {
     const isOther = classRaw === '__other__';
     const card = characters[this_chid];
     const cardSnippet = card ? `\nActive Card: ${(card.name || '')} — ${(card.description || '')}` : '';
-
-    let classLine = '';
-    if (isStoryFitting) {
-        classLine = `Class: (choose a class that fits the current story, setting, and card naturally — be creative)`;
-    } else if (isOther && classOtherVal) {
-        classLine = `Class: ${classOtherVal}`;
-    } else if (!isOther && !isStoryFitting && classRaw) {
-        classLine = instantActionInstructions
-            ? `Class: ${classRaw} (fallback — if the Initial Setup specifies or clearly implies a different class, follow the Initial Setup instead)`
-            : `Class: ${classRaw}`;
-    } else {
-        classLine = `Class: (invent a class fitting the setting and era — do NOT use fantasy D&D class names in non-fantasy contexts)`;
-    }
 
     let extraHints = '';
     if (nameVal || genderVal || ageVal || orientationVal || speciesVal || ethnicityVal || traitsVal || backgroundVal || appearanceVal || additionalVal) {
@@ -188,103 +167,16 @@ export function buildCharacterGenerationPrompt(opts) {
                      (additionalVal ? `Additional: ${additionalVal}\n` : '');
     }
 
-    const isCalendar = !!s.useDdMmYyFormat;
-    const startDateVal = isCalendar
-        ? (normalizeCalendarDate(s.initialDate) ?? DEFAULT_CALENDAR_DATE)
-        : 'Day 1';
-
-    const mods = s.modules || {};
-    const hasXp = !!mods.character && mods.xp !== false;
-    const hasTime = !!mods['time'];
-    const hasInventory = !!mods['inventory'];
-    const hasSpells = !!mods['spells'];
-    const hasAbilities = !!mods['abilities'];
-
-    const levelPrefix = noLevel
-        ? `LEVEL SYSTEM: This character creation system does not use numeric character levels. Do NOT invent, assign, or output a level number, a progression line, or any D&D-style level indicator — balance the character using the setting's own internal logic instead.`
-        : instantActionLevelFallback
-            ? (hasXp
-                ? `STARTING LEVEL: ${level} (fallback — If the Initial Setup specifies or clearly implies a different level, follow the Initial Setup instead. The character MUST be exactly that level.)`
-                : `STARTING LEVEL: ${level} (fallback — If the Initial Setup specifies or clearly implies a different level, follow the Initial Setup instead; scale/adjust HP, stats, saves, capabilities, and gear to that level, but do NOT output a progression line in [CHARACTER]).`)
-            : hasXp
-                ? `STARTING LEVEL: ${level} (mandatory — the character MUST be exactly Level ${level}).`
-                : `STARTING LEVEL: ${level} (mandatory — the character MUST be exactly Level ${level}; scale/adjust HP, stats, saves, capabilities, and gear (everything a character of that level might have) to Level ${level} accordingly, but do NOT output a progression line in [CHARACTER]).`;
-
-    const xpHint = (hasXp && !noLevel)
-        ? buildOnboardingXpHint(level, { allowInitialSetupOverride: instantActionLevelFallback })
-        : '';
-    const TIME_FORMAT_HINT = hasTime ? buildOnboardingTimeHint(startDateVal, s.initialTime || '08:00 AM') : '';
-    const magicGearHint = buildStartingGearHint(noLevel ? 1 : level, genre, hasInventory, gearTier);
-
-    const activeBlocks = buildOnboardingActiveBlocks(s);
-    if (s.customCreationEnabled) {
-        const prompt = creationRequest(s, {
-            name: nameVal, gender: genderVal, age: ageVal, orientation: orientationVal,
-            species: speciesVal, ethnicity: ethnicityVal, traits: traitsVal,
-            archetype: isOther ? classOtherVal : (isStoryFitting || classRaw === '__random__' ? '' : classRaw),
-            abilities: abilitiesVal, background: backgroundVal, appearance: appearanceVal, additional: additionalVal,
-            initialSetup: instantActionInstructions, world: boundedWorldContext, card: cardSnippet.trim(),
-            genre, level, gearTier, economy: resolvedEconomyAnchor,
-            time: hasTime ? `Current time: ${s.initialTime || '08:00 AM'}, ${startDateVal}` : '',
-            gearGuide: magicGearHint, xpGuide: xpHint, combatGuide: useCombatScalingGuide ? buildCombatAndSkillScalingHint() : '',
-        }, activeBlocks);
-        return { prompt, extraHints, cardSnippet };
-    }
-    const closingTagExamples = activeBlocks.map(b => `[/${b}]`).join(', ');
-    const blockListStr = activeBlocks.join(', ');
-    const CHARACTER_FORMAT_HINT = `\n\nCRITICAL TAG WRAPPING RULE: Every block you output MUST be enclosed in matching opening and closing tags (${closingTagExamples}).\nCRITICAL PARTY RULE: Do NOT output a [PARTY] block under any circumstances unless explicitly instructed.\nCRITICAL QUESTS RULE: Do NOT add quests or output a [QUESTS] block under any circumstances unless explicitly instructed.\nUse module formatting as a starting point and do not fall back to a generic D&D template. Preserve all explicit player wording, custom fields and mechanical exceptions. If a module (e.g. [ABILITIES], [INVENTORY], [SPELLS]) has no instructions in this system prompt, it is disabled — do NOT output that block or its concept (e.g. an "Abilities" list) anywhere in the response.`;
-    const spellsClause = hasSpells ? " Only include [SPELLS] if the class genuinely uses magic." : '';
-
-    const SETTING_HINTS = {
-        realistic: `\n\nCRITICAL REALISM RULE: This is a realistic/non-fantasy setting.${hasSpells ? ' Do NOT output a [SPELLS] block.' : ''} Avoid fantasy classes and races. Use realistic currency (e.g. $, USD, GBP). Gear and weapons must be realistic. Firearms on new gear/NPCs/loot: damage ~2–3× D&D/PF norms by common sense (type/caliber); attack bonuses unchanged (not mid-scene conversion).`,
-        scifi: `\n\nCRITICAL SCI-FI RULE: Science-fiction setting.${hasSpells ? ' No [SPELLS] block.' : ''} No fantasy classes or races. Use Credits or equivalent currency. Gear should be futuristic.`,
-        horror: `\n\nCRITICAL HORROR RULE: Horror setting.${hasSpells ? ' No [SPELLS] block — occult abilities go in [ABILITIES].' : ''} No fantasy classes or races. Use realistic currency. Characters are grounded and vulnerable. Firearms (if any) on new gear/NPCs/loot: damage ~2–3× D&D/PF norms by common sense; attack bonuses unchanged (not mid-scene conversion).`,
-        fantasy: '',
-    };
-    const settingHint = SETTING_HINTS[genre] || '';
-    const combatSkillHint = useCombatScalingGuide ? buildCombatAndSkillScalingHint() : '';
-    const f = (val, fallback) => val || fallback;
-
-    const prompt = `${levelPrefix}
-
-Design a complete player character that fits naturally into the current scenario, card, and recent chat history. Be authentic to the setting, era, and tone.${instantActionPromptSection}
-
---- PLAYER PREFERENCES ---
-Name:         ${f(nameVal, '(invent a creative, setting-appropriate name — NEVER use "User", "Unknown", or any placeholder)')}
-Gender:       ${f(genderVal, '(your choice)')}
-Age:          ${f(ageVal, '(your choice)')}
-Sexual Orientation: ${f(orientationVal, '(your choice)')}
-Species:      ${f(speciesVal, '(your choice)')}
-Ethnicity:    ${f(ethnicityVal, '(your choice)')}
-${classLine}
-Traits:       ${f(traitsVal, '(invent 2–3 distinctive traits)')}
-Level:        ${noLevel ? 'N/A — this system has no numeric levels' : (instantActionLevelFallback ? `${level} (fallback — if the Initial Setup specifies a different level, follow the Initial Setup instead)` : level)}
-${hasAbilities ? `Abilities:    ${f(abilitiesVal, '(generate fitting, creative abilities)')}\n` : ''}Background:   ${f(backgroundVal, '(invent a brief origin)')}
-Appearance:   ${f(appearanceVal, '(invent a memorable appearance)')}
-${additionalVal ? `Additional:   ${additionalVal}` : ''}
-${cardSnippet ? `\n--- CHARACTER CARD CONTEXT ---${cardSnippet}` : ''}${worldContextSection}
-
---- REQUIREMENTS ---
-${nameVal ? `• Use the provided name "${nameVal}" exactly; do not alter or replace it.\n` : ''}
-• Fill every blank field above with creative, setting-appropriate content. No field may be empty, "Unknown", "N/A", or a placeholder.
-• The name must be original and fitting. NEVER write "User" or any variation.
-• Output every currently active state-memo field (enabled stock modules and custom fields): ${blockListStr}.${spellsClause}
-• Do NOT output a [PARTY] block under any circumstances unless explicitly instructed.
-• Do NOT add quests or output a [QUESTS] block under any circumstances unless explicitly instructed.
-• ${instantActionInstructions
-    ? `Treat the randomly chosen class "${classRaw}" as a fallback. If the Initial Setup specifies or clearly implies a different class, profession, or archetype, follow the Initial Setup instead.`
-    : (isOther || isStoryFitting ? 'Invent the most fitting class for the setting and context.' : `Use the chosen class "${classRaw}" exactly as given — do not rename or substitute it.`)}
-• If the setting is non-fantasy and no class was specified, create a class that feels natural to the world — not a fantasy D&D class name.
-${noLevel
-    ? `• There is no numeric level for this character. All stats, gear, and saves must be internally consistent and appropriately balanced for the setting.${magicGearHint}`
-    : instantActionLevelFallback
-        ? `• Treat Level ${level} as a fallback. If the Initial Setup specifies or clearly implies a different level, follow the Initial Setup instead. All stats, gear, and saves${hasXp ? ', and XP' : ''} must be consistent with the chosen level.\n• Hit Dice (HD): HD = character level (if the [CHARACTER] schema includes HD, start at \`dX (N/N)\` where N is the character's level).${magicGearHint}`
-        : `• All stats, gear, and saves${hasXp ? ', and XP' : ''} must be consistent with Level ${level}.\n• Hit Dice (HD): HD = character level (if the [CHARACTER] schema includes HD, start at \`dX (${level}/${level})\`).${magicGearHint}`}
-${combatSkillHint}
-${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${settingHint}${economyAnchorSection}`;
-
-    const suggestions = level ? '\nSuggested starting rewards and XP range: ' + JSON.stringify(suggestLevel({ level })) : '';
-    return { prompt: prompt + suggestions, extraHints, cardSnippet };
+    const prompt = creationRequest(s, {
+        name: nameVal, gender: genderVal, age: ageVal, orientation: orientationVal,
+        species: speciesVal, ethnicity: ethnicityVal, traits: traitsVal,
+        archetype: isOther ? classOtherVal : (isStoryFitting || classRaw === '__random__' ? '' : classRaw),
+        abilities: abilitiesVal, background: backgroundVal, appearance: appearanceVal, additional: additionalVal,
+        initialSetup: instantActionInstructions, world: boundedWorldContext, card: cardSnippet.trim(),
+        genre, level, gearTier, economy: resolvedEconomyAnchor, otherClass: isOther,
+        fallbackLevel: instantActionLevelFallback, useCombatScalingGuide,
+    });
+    return { prompt, extraHints, cardSnippet };
 }
 
 /**

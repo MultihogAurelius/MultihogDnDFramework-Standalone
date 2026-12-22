@@ -149,6 +149,22 @@ describe('atomic acknowledged Game System approval client', () => {
             { context: context(), mutationId: 'library-create' })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
         await expect(store.commitGlobalValues({ debugMode: true }, { expectedRevision: 5 })).rejects.toMatchObject({ code: 'STATE_REFRESH_REQUIRED' });
     });
+    it('default cartridge operations verify refreshed global state for both set and clear', async () => {
+        const original = service.post.getMockImplementation(), id = '5568a559-814e-426d-a1fb-079d2f19650d';
+        service.post.mockImplementation((url, body) => {
+            if (url !== '/api/multihog/cartridges/commit') return original(url, body);
+            const nextId = body.operation.cartridgeId;
+            global = { revision: nextId ? 5 : 6, value: { gameCartridges: [{ id, name: 'Default', payload: {} }], newCampaignCartridgeId: nextId } };
+            return Promise.resolve(json({ ok: true, chatId: body.chatId, cartridgeId: nextId, newCampaignCartridgeId: nextId,
+                ...(nextId ? { cartridge: { id, name: 'Preview' } } : {}),
+                revisions: { 'global-config': global.revision, 'campaign-config': 2 } }));
+        });
+        const set = await store.commitCartridgeValues({ type: 'setDefault', cartridgeId: id }, { context: context(), mutationId: 'set-default' });
+        expect(set.cartridge.name).toBe('Default');
+        const nextContext = { ...context(), globalView: { revision: 5, value: global.value } };
+        const cleared = await store.commitCartridgeValues({ type: 'setDefault', cartridgeId: null }, { context: nextContext, mutationId: 'clear-default' });
+        expect(cleared.newCampaignCartridgeId).toBeNull();
+    });
     it('cartridge loading sends only stored identity and groups, then installs acknowledged components', async () => {
         const original = service.post.getMockImplementation();
         service.post.mockImplementation((url, body) => {

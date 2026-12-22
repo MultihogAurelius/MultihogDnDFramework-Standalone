@@ -953,6 +953,24 @@ describe('server-owned State Tracker execution', () => {
         expect(tracker().value.progressionQueue || []).toEqual([]);
     });
 
+    test('stock creation honors edited system, preamble and suffix without restoring automatic guidance', async () => {
+        const config = multihog.getComponent('campaign', chat.chatId, 'campaign-config');
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',
+            expectedRevision: config.revision, mutationId: 'edit-stock-creation',
+            operations: Object.entries({ stockCreationSystemPrompt: 'Use plain text', stockCreationPreamble: 'Before creation',
+                stockCreationSuffix: 'After creation', stockCreationIncludeDocuments: false, economyAnchor: 'Local prices' })
+                .map(([path, value]) => ({ type: 'set', path, value })),
+        });
+        chats.queueTrackerTask(manualRequest({ mode: 'character-setup', instruction: 'Invent a sailor.', systemPromptMode: 'modules_only' }));
+        const capture = {};
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: '[CHARACTER]\nAster, sailor\n[/CHARACTER]' }], capture) });
+        await worker.waitForIdle();
+        expect(capture.last.messages[0].content).toBe('Use plain text');
+        expect(capture.last.messages[1].content).toMatch(/^Before creation[\s\S]*Invent a sailor.[\s\S]*After creation$/);
+        expect(capture.last.messages[1].content).not.toMatch(/cumulative XP|PRICING RULE/);
+    });
+
     test('custom character setup sends authored formats without stock progression or pricing instructions', async () => {
         const config = multihog.getComponent('campaign', chat.chatId, 'campaign-config');
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',

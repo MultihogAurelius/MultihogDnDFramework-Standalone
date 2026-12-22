@@ -49,6 +49,7 @@ import { inspectNpcDestination, resolveCampaignNpcTarget } from '../multihog/npc
 import { registerVisualSubject } from '../multihog/visual-subjects.js';
 import { NPC_CARD_DEFAULTS, validNpcCardValue } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { narratorDefaultsForCampaign, validNarratorDefaults } from '../../public/scripts/multihog/narrator-defaults.js';
+import { prepareNewCampaignCartridgePreferences } from '../multihog/cartridge-load.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -713,9 +714,9 @@ export class ChatStateRepository {
             messages: requestMessages, parentChatId, branchMessageId, preferenceSource };
         const response = this.#mutation({ mutationId, chatId, payload, apply: () => {
             const owner = this.#getOrCreateOwner(kind, ownerKey);
-            const preferences = preferenceSource === undefined
+            const { components: preferences, globalUpdate } = preferenceSource === undefined
                 ? this.#defaultCampaignPreferences()
-                : this.#readSourceCampaignPreferences(preferenceSource, owner.id);
+                : { components: this.#readSourceCampaignPreferences(preferenceSource, owner.id), globalUpdate: null };
             const now = Date.now();
             const multihogProgression = { version: 1, playerId: crypto.randomUUID() };
             try {
@@ -731,6 +732,7 @@ export class ChatStateRepository {
                 throw error;
             }
             preferences['tracker-config'] = { trackerPatchEnabled: true };
+            if (globalUpdate) this.#updateGlobalCatalogs(globalUpdate, mutationId, now);
             const componentRevisions = this.#initializeCampaignPreferences(chatId, preferences, mutationId, now);
             for (const item of prepared) insertMessage(this.database, chatId, item.messageId, item.ordinal, item.payload, now);
             this.database.prepare(`INSERT INTO chat_owner_state(owner_id, current_chat_id, revision, updated_at)
@@ -744,9 +746,9 @@ export class ChatStateRepository {
     }
 
     #defaultCampaignPreferences() {
-        const row = this.database.prepare(`SELECT payload, checksum FROM multihog_components
+        const row = this.database.prepare(`SELECT revision, payload, checksum FROM multihog_components
             WHERE scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config'`).get();
-        if (!row) return {};
+        if (!row) return { components: {}, globalUpdate: null };
         const config = parse(row.payload);
         if (checksum(row.payload) !== row.checksum || !config || typeof config !== 'object' || Array.isArray(config)) {
             throw new ChatStateError('Global configuration failed its checksum. Chat creation was not committed.', 'STATE_CHECKSUM_MISMATCH', 503);
@@ -759,10 +761,54 @@ export class ChatStateRepository {
         if (!validNarratorDefaults(narrator)) {
             throw new ChatStateError('The configured narrator defaults are invalid.', 'INVALID_NARRATOR_DEFAULTS', 503);
         }
+        const tracker = scale === NPC_CARD_DEFAULTS.npcRelationshipMax ? {} : { npcRelationshipMax: scale };
+        const cartridgeId = config.newCampaignCartridgeId;
+        if (cartridgeId !== undefined && cartridgeId !== null) {
+            if (typeof cartridgeId !== 'string' || !cartridgeId || cartridgeId === '__stock__') {
+                throw new ChatStateError('The configured new-campaign cartridge ID is invalid.', 'INVALID_NEW_CAMPAIGN_CARTRIDGE', 503);
+            }
+            const cartridge = Array.isArray(config.gameCartridges)
+                ? config.gameCartridges.find(item => item?.id === cartridgeId)
+                : null;
+            if (!cartridge) {
+                throw new ChatStateError('The cartridge selected for new campaigns no longer exists.', 'CARTRIDGE_NOT_FOUND', 503);
+            }
+            let prepared;
+            try {
+                prepared = prepareNewCampaignCartridgePreferences(config, cartridge);
+            } catch (error) {
+                throw new ChatStateError(error.message, error.code || 'INVALID_CARTRIDGE_LOAD', 503);
+            }
+            const globalUpdate = prepared.globalCatalogUpdates ? {
+                nextRevision: Number(row.revision) + 1,
+                nextValue: { ...config, ...prepared.globalCatalogUpdates },
+            } : null;
+            return {
+                components: {
+                    tracker,
+                    'campaign-config': prepared.campaignConfig,
+                    scheduler: prepared.scheduler,
+                },
+                globalUpdate,
+            };
+        }
         return {
-            tracker: scale === NPC_CARD_DEFAULTS.npcRelationshipMax ? {} : { npcRelationshipMax: scale },
-            'campaign-config': narratorDefaultsForCampaign(narrator),
+            components: {
+                tracker,
+                'campaign-config': narratorDefaultsForCampaign(narrator),
+            },
+            globalUpdate: null,
         };
+    }
+
+    #updateGlobalCatalogs({ nextValue, nextRevision }, mutationId, now) {
+        const payload = json(nextValue);
+        this.database.prepare(`UPDATE multihog_components
+            SET revision = ?, payload = ?, checksum = ?, mutation_id = ?, updated_at = ?
+            WHERE scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config'`)
+            .run(nextRevision, payload, checksum(payload), mutationId, now);
+        recordLifecycleEvent(this.database, { type: 'global:changed', mutationId,
+            componentRevisions: { [MULTIHOG_COMPONENTS.GLOBAL_CONFIG]: nextRevision }, now });
     }
 
     #readSourceCampaignPreferences(preferenceSource, ownerId) {

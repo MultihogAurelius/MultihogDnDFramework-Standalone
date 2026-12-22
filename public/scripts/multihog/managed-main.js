@@ -4,6 +4,7 @@ import { findActiveUnlockedBaseOverride, isBaseSectionEnabled } from '../extensi
 import { extractTopLevelSections, isBlankSectionContent, normalizeSectionOrder, transformBaseSectionContent } from './prompt-sections.js';
 import { buildModulesInstructionText } from './module-prompt.js';
 import { applyBenchPromptRules, benchTriggerMode } from './bench-contract.js';
+import { expandPromptTemplate } from './gameplay-prompts.js';
 
 const namedXpRecipient = 'Use the active character’s name. For companions, omit the class parenthetical when the bare name is unique. If names collide, use the full roster label if it identifies one recipient.';
 
@@ -57,11 +58,23 @@ export function buildManagedMainPrompt(rawText, values = {}) {
     let content = pieces.join('\n\n');
     const economyAnchor = String(settings.economyAnchor || '').trim();
     if (economyAnchor) {
-        content = `${content}\n\n<economy_anchor>\n${economyAnchor}\nOverride generic RPG/D&D prices with these benchmarks for all item worths, bribes, wages, and payouts.\n</economy_anchor>`;
+        const pricingLine = settings.economyPricingRulePrompt === undefined
+            ? 'Override generic RPG/D&D prices with these benchmarks for all item worths, bribes, wages, and payouts.'
+            : String(settings.economyPricingRulePrompt || '').trim();
+        content = `${content}\n\n<economy_anchor>\n${economyAnchor}${pricingLine ? `\n${pricingLine}` : ''}\n</economy_anchor>`;
     }
     if (content.includes('{{modulesText}}')) content = content.replace('{{modulesText}}', buildModulesInstructionText(settings));
     const distribution = settings.progressionSettings?.distribution;
-    content = content.replaceAll('{{xpAwardRules}}', Object.hasOwn(xpAwardRules, distribution) ? xpAwardRules[distribution] : xpAwardRules.shared);
+    const distKey = Object.hasOwn(xpAwardRules, distribution) ? distribution : 'shared';
+    const xpRuleText = settings.narratorXpAwardRulesPrompt === undefined
+        ? xpAwardRules[distKey]
+        : expandPromptTemplate(String(settings.narratorXpAwardRulesPrompt || ''), {
+            shared: distKey === 'shared',
+            split: distKey === 'split',
+            individual: distKey === 'individual',
+            playerOnly: distKey === 'player-only',
+        }).trim();
+    content = content.replaceAll('{{xpAwardRules}}', xpRuleText);
     if (!settings.rngEnabled) {
         content = content.replace(/.*RollTheDice(?:D100)?.*\n?/gi, '')
             .replace(/.*\[RNG_QUEUE(?:_d100)?\s+v[\d.]+[^\]]*\].*\n?/gi, '');

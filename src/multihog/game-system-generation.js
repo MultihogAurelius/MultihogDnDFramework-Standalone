@@ -6,6 +6,7 @@ import { normalizeGmContent } from '../../public/scripts/extensions/multihog/src
 import { parseWizardResponse, extractTagBlock } from '../../public/scripts/multihog/game-system-contract.js';
 import { normalizeGameSystemWizardContextPrefs, buildGameSystemWizardModuleExamplesContext, buildGameSystemWizardStoryContext } from '../../public/scripts/extensions/multihog/src/features/game-system-wizard-context.js';
 import { loadPromptSources } from './prompt-sources.js';
+import { DEFAULT_GAME_SYSTEM_SECTION_GENERATOR_PROMPT } from '../../public/scripts/multihog/gameplay-prompts.js';
 import * as prompts from './game-system-prompts.js';
 
 const modes = ['footer', 'draft', 'gm', 'tracker', 'both', 'iterate', 'section-create', 'section-edit'];
@@ -92,15 +93,17 @@ Choose type auto, meter (fraction or percentage), badge or path (comma-separated
             { role: 'user', content: JSON.stringify({ footer: intent.gmContent, preferences: intent.description }) },
         ] };
     } else if (intent.mode === 'section-create') {
+        const framing = String(settings.gameSystemSectionGeneratorPrompt || '').trim() || DEFAULT_GAME_SYSTEM_SECTION_GENERATOR_PROMPT;
         payload = { messages: [
-            { role: 'system', content: 'You are a D&D system prompt section generator. Return ONLY the XML section.' },
-            { role: 'user', content: `Create a new system prompt section for this request:\n${intent.description}\n\nCURRENT MAIN (avoid duplicating its rules):\n${main || settings.systemPromptTemplate || ''}\n\nReturn exactly one complete <snake_case_tag>...</snake_case_tag> block, with a unique descriptive tag. Write specific mechanics in concise second-person instructions to the Narrator (10–30 lines), not "The GM must". Reference {{user}} for the player character. No explanation or markdown fences.` },
+            { role: 'system', content: `${framing} Return ONLY the XML section.` },
+            { role: 'user', content: `Create a new system prompt section for this request:\n${intent.description}\n\nCURRENT MAIN (avoid duplicating its rules):\n${main || settings.systemPromptTemplate || ''}\n\nReturn exactly one complete <snake_case_tag>...</snake_case_tag> block, with a unique descriptive tag. No explanation or markdown fences.` },
         ] };
     } else if (intent.mode === 'section-edit') {
         const matches = (settings.customSyspromptLibrary || []).filter(item => item.id === intent.targetId && item.origin === 'unlocked_base' && item.baseTag === intent.gmTag && item._chatSetupMember !== false);
         if (matches.length !== 1) throw new MultihogStateError('The targeted unlocked section does not exist uniquely in this setup.', 'GAME_SYSTEM_TARGET_NOT_FOUND', 404);
+        const framing = String(settings.gameSystemSectionGeneratorPrompt || '').trim() || DEFAULT_GAME_SYSTEM_SECTION_GENERATOR_PROMPT;
         payload = { messages: [
-            { role: 'system', content: `You are an expert D&D system-prompt editor. Revise the section below based on the user's requested changes. Return ONLY the updated <${intent.gmTag}>...</${intent.gmTag}> block — no explanation, no markdown fences. Reference {{user}} for the player character; never hardcode the current persona name.` },
+            { role: 'system', content: `${framing} Revise the section below based on the user's requested changes. Return ONLY the updated <${intent.gmTag}>...</${intent.gmTag}> block — no explanation, no markdown fences.` },
             { role: 'user', content: `CURRENT CONTENT:\n${matches[0].content}\n\nREQUESTED CHANGES:\n${intent.description}` },
         ] };
     } else {

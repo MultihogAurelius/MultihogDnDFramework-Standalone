@@ -37,6 +37,7 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
         const stored = repo.commitCartridge({ expectedGlobalRevision: 0, mutationId: 'stored-cartridge',
             operation: { type: 'import', cartridge: { format: 'multihog-game-cartridge', version: 1, name: 'Stored', description: '', icon: 'G',
                 payload: { customCreationEnabled: true, creationUserPrompt: 'Write {{name}}', creationHorror: 'No magic',
+                    stockCreationMechanics: 'Keep my rules',
                     customRng: skillExample(), systemPromptTemplate: 'Stored custom extractor', npcRelationshipBars: true } } } });
         const input = { chatId: chat.chatId, expectedChatRevision: chat.revision, expectedGlobalRevision: 1,
             expectedCampaignRevision: 0, mutationId: 'load-stored', cartridgeId: stored.cartridgeId, groups: ['stateTracker', 'characterSheets', 'characterCreation'] };
@@ -47,7 +48,7 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
         const global = repo.getComponent('global', 'current', 'global-config');
         const campaign = repo.getComponent('campaign', chat.chatId, 'campaign-config');
         expect(campaign.value.systemPromptTemplate).toBe('Stored custom extractor');
-        expect(campaign.value).toMatchObject({ customCreationEnabled: true, creationUserPrompt: 'Write {{name}}', creationHorror: 'No magic' });
+        expect(campaign.value).toMatchObject({ customCreationEnabled: true, creationUserPrompt: 'Write {{name}}', creationHorror: 'No magic', stockCreationMechanics: 'Keep my rules' });
         expect(campaign.value.customRng).toEqual(skillExample());
         expect(campaign.value.npcRelationshipBars).toBe(true);
         expect((await post({ ...input, mutationId: 'stale' })).status).toBe(409);

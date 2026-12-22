@@ -1,4 +1,3 @@
-import { DEFAULT_CALENDAR_DATE, normalizeCalendarDate } from '../../../../../multihog/calendar-date.js';
 import { callGenericPopup, POPUP_TYPE } from '../../../../../popup.js';
 import { showCyoaSettingsPopup } from '../../../../../multihog/cyoa-settings-dialog.js';
 import { refreshManagedMain } from '../../../../../multihog/main-prompt-runtime.js';
@@ -13,7 +12,6 @@ import { handleCharacterCreatorGenerate, showCharacterRollPanel } from '../../..
 import { openAdventureCompanion } from '../../../adventure-companion.js';
 import { openSystemPromptControlRoom } from '../../../game-systems.js';
 import { showPortraitSettingsMenu } from '../../../../../multihog/visual-settings-dialogs.js';
-import { buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint } from '../../../constants.js';
 import { blockToItems, getPageSize, loadBenchedExpanded, loadCollapsed, loadCombatCompact, loadPartyCompact, parseMemoBlocks, saveActiveTab, saveBenchedExpanded, saveCollapsed, saveCombatCompact, savePartyCompact } from '../../../renderer.js';
 import { loadDetached, saveDetached } from '../../../../../multihog/detached-panel-state.js';
 import { getCharacterCreationConnectionSettings } from '../../../character-creation-connection.js';
@@ -38,7 +36,7 @@ import { saveCharacterCreatorValues } from '../../../../../multihog/character-cr
 import { bindOnboardingPreferences } from '../../../../../multihog/onboarding-preferences.js';
 import { readOnboardingDraft, patchOnboardingDraft } from '../../../../../multihog/onboarding-draft-state.js';
 import { openConnectionsModelsSettings, openSettingsOverlay } from '../settings-overlay.js';
-import { buildCharacterEconomyAnchorSection, ensureCampaignEconomyAnchor } from '../../../../../multihog/economy-anchor-service.js';
+import { ensureCampaignEconomyAnchor } from '../../../../../multihog/economy-anchor-service.js';
 
 // Card selection is UI-only and belongs to this controller, not the app entrypoint.
 let pillDeselectDocument = null;
@@ -368,154 +366,14 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 })
                 : '';
             setupSession.assertCurrent();
-            const economyAnchorSection = buildCharacterEconomyAnchorSection(economyAnchor);
             const creation = readCharacterCreationConfiguration();
-
-            // Time/date format and initial date are already the single source of truth
-            // (kept in sync by setUseDdMmYyFormat/setUseDate24hTime/setInitialDateValue) —
-            // just read them directly instead of re-deriving from a specific widget.
-            const isCalendar = !!creation.useDdMmYyFormat;
-            const startDateVal = isCalendar
-                ? (normalizeCalendarDate(creation.initialDate) ?? DEFAULT_CALENDAR_DATE)
-                : 'Day 1';
-            const selectedNameInstruction = ` The character's name MUST be "${selectedName}" exactly.`;
-            // Gate optional blocks on enabled modules
-            const _mods = creation.modules || {};
-            const _hasXp        = !!_mods.character && _mods.xp !== false;
-            const _hasTime      = !!_mods['time'];
-            const _hasInventory = !!_mods['inventory'];
-            const _hasAbilities = !!_mods['abilities'];
-            const _hasSpells    = !!_mods['spells'];
-
-            const levelPrefix = noLevel
-                ? `LEVEL SYSTEM: This character creation system does not use numeric character levels. Do NOT invent, assign, or output a level number, a progression line, or any D&D-style level indicator — balance the character using the setting's own internal logic instead.`
-                : _hasXp
-                    ? `STARTING LEVEL: ${level} (mandatory — the character MUST be exactly Level ${level}).`
-                    : `STARTING LEVEL: ${level} (mandatory — the character MUST be exactly Level ${level}; scale/adjust HP, stats, saves, capabilities, and gear (everything a character of that level might have) to Level ${level} accordingly, but do NOT output a progression line in [CHARACTER]).`;
-
-            const xpHint = (_hasXp && !noLevel) ? buildOnboardingXpHint(level) : '';
-            const TIME_FORMAT_HINT = _hasTime ? buildOnboardingTimeHint(startDateVal, creation.initialTime || '08:00 AM') : '';
-            const magicGearHint = buildStartingGearHint(noLevel ? 1 : level, creation.onboardingGenre || 'fantasy', _hasInventory, gearTier);
-            const combatSkillHint = creation.onboardingUseCombatScalingGuide !== false ? buildCombatAndSkillScalingHint() : '';
-            // Fixed quick-roll archetype templates (magic/melee/rogue/etc.) below hardcode
-            // "Level N" in their own copy — substitute a neutral filler level for them when
-            // "no levels" was chosen so they don't render "Level null". Custom
-            // (the freeform, user-directed paths) fully honor noLevel further below instead.
-            const templateLevel = noLevel ? 1 : level;
-
-            const _activeBlocks = buildOnboardingActiveBlocks(creation);
-            if (creation.customCreationEnabled) {
-                try {
-                    const instruction = creationRequest(creation, {
-                        genre, level, gearTier, name: selectedName, additional: customInstructions,
-                        archetype: archetype === 'custom' ? '' : archetype,
-                        economy: economyAnchor, gearGuide: magicGearHint,
-                        time: _hasTime ? `Current time: ${creation.initialTime || '08:00 AM'}, ${startDateVal}` : '',
-                        xpGuide: xpHint, combatGuide: combatSkillHint,
-                    }, _activeBlocks);
-                    await runOnboardingCharacter(source, instruction, customInstructions, {
-                        session: setupSession, genre, characterName: selectedName, connectionSettings: getCharacterCreationConnectionSettings(),
-                    });
-                } finally {
-                    setOnboardingButtonsBusy(false);
-                }
-                return;
-            }
-            const _blockListStr  = _activeBlocks.join(', ');
-            const _closingTags   = _activeBlocks.map(b => `[/${b}]`).join(', ');
-
-            const labels = {
-                magic: '✨ Casting...',
-                melee: '⚔️ Training...',
-                rogue: '🗡️ Sneaking...',
-                professional: '💼 Analyzing...',
-                survivor: '🏃 Surviving...',
-                scholar: '🧠 Researching...',
-                scifi_pilot: '🚀 Piloting...',
-                scifi_engineer: '🤖 Engineering...',
-                scifi_marine: '🔫 Deploying...',
-                horror_investigator: '🕵️ Investigating...',
-                horror_occultist: '👻 Summoning...',
-                horror_survivor: '🔪 Enduring...',
-                custom: '⚙️ Customizing...',
-                char_roll: '🎲 Rolling...'
-            };
-
-            // CRITICAL: Do NOT hardcode an example [CHARACTER] stat block here. The real,
-            // possibly user-customized field format for every active module (including
-            // [CHARACTER]) is already present in the system prompt via buildModulesInstructionText().
-            // A hardcoded example would compete with — and can override — that real format
-            // (e.g. forcing BAB/Attr/Saves onto a homebrew system that doesn't use them).
-            const hdHint = noLevel ? '' : `\n• Hit Dice (HD): HD = character level (if the [CHARACTER] schema includes HD, start at \`dX (${level}/${level})\`).`;
-            const CHARACTER_FORMAT_HINT = `\n\nCRITICAL TAG WRAPPING RULE: Every block you output MUST be enclosed in matching opening and closing tags. You must output the closing tag for every block (${_closingTags}).\nCRITICAL PARTY RULE: Do NOT output a [PARTY] block under any circumstances unless explicitly instructed.\nCRITICAL QUESTS RULE: Do NOT add quests or output a [QUESTS] block under any circumstances unless explicitly instructed.\nCRITICAL FORMAT RULE: Follow the exact [CHARACTER]${_hasInventory ? '/[INVENTORY]' : ''}${_hasAbilities ? '/[ABILITIES]' : ''} field format, structure, and terminology defined in the module instructions provided in this system prompt — do not invent, omit, rename, or substitute fields, and do not fall back to a generic D&D template if the defined format differs from one.${hdHint}`;
-
-
-            const REALISTIC_HINT = `\n\nCRITICAL REALISM RULE: This is a realistic/non-fantasy setting.
-- Do NOT output a [SPELLS] block under any circumstances. Avoid all magic, spells, or magical powers.
-- Avoid D&D classes (e.g. do NOT label them as Bard, Rogue, Fighter, Wizard, etc.) and fantasy races. Keep them as a realistic human.
-- Use realistic modern/historical currency (e.g. $, USD, GBP, or simple cash/money) instead of GP/SP/CP.
-- Wing it and homebrew modern capabilities: adapt attributes, saves, gear, and skills to fit a realistic setting. Keep items, weapons, and tools realistic (no fantasy or magical weapons).
-- Firearms: when writing new gear/NPC/loot stats (not mid-scene conversion), damage ~2–3× D&D/PF firearm tables; common sense by type/caliber. Attack bonuses normal — only damage scales.`;
-
-            const SCIFI_HINT = `\n\nCRITICAL SCI-FI RULE: This is a science-fiction setting.
-- Do NOT output a [SPELLS] block. Avoid D&D classes and fantasy races.
-- Use futuristic sci-fi gear (energy weapons, cybernetics, powered armor, starship equipment) instead of medieval fantasy gear.
-- Use a sci-fi currency (e.g. Credits) instead of GP/SP/CP.
-- Wing it and homebrew futuristic capabilities: adapt attributes, saves, gear, and skills to fit a sci-fi setting.`;
-
-            const HORROR_HINT = `\n\nCRITICAL HORROR RULE: This is a horror/occult setting.
-- Do NOT output a [SPELLS] block; represent any occult rituals or supernatural resistances as entries in [ABILITIES] instead.
-- Avoid D&D classes and fantasy races. Keep the character grounded and vulnerable — horror characters are not superheroes.
-- Use realistic modern/historical currency instead of GP/SP/CP.
-- Wing it and homebrew fitting capabilities: adapt attributes, saves, gear, and skills for a tense horror survival setting.
-- Firearms (if any): when writing new gear/NPC/loot stats (not mid-scene conversion), damage ~2–3× D&D/PF firearm tables; common sense by type/caliber. Attack bonuses normal — only damage scales.`;
-
-            const prompts = {
-                magic:            `${levelPrefix} Generate a random Level ${templateLevel} D&D Magic User (Wizard, Sorcerer, or Warlock). Give them a random fantasy name (do NOT use {{user}}). Output ${_blockListStr} blocks${_hasSpells ? " (using 'Cantrips:' for level 0 spells)" : ''}. Include appropriate${_hasSpells ? ' spells,' : ''} items, and attributes consistent with Level ${templateLevel}.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${magicGearHint}`,
-                melee:            `${levelPrefix} Generate a random Level ${templateLevel} D&D Melee Fighter (Fighter, Barbarian, or Paladin). Give them a random fantasy name (do NOT use {{user}}). Output ${_blockListStr} blocks. Focus on high physical attributes, heavy armor, and signature weapons consistent with Level ${templateLevel}.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${magicGearHint}`,
-                rogue:            `${levelPrefix} Generate a random Level ${templateLevel} D&D Rogue or Thief-style character. Give them a random fantasy name (do NOT use {{user}}). Output ${_blockListStr} blocks. Focus on high Dexterity, stealth-related equipment, and class features consistent with Level ${templateLevel}.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${magicGearHint}`,
-                professional:     `${levelPrefix} Generate a random Level ${templateLevel} modern professional/specialist character. Give them a realistic name (do NOT use {{user}}). Output ${_blockListStr} blocks. Focus on specialized professional skills, modern gear, and attributes consistent with a Level ${templateLevel} specialist.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${REALISTIC_HINT}`,
-                survivor:         `${levelPrefix} Generate a random Level ${templateLevel} survivor character. Give them a realistic name (do NOT use {{user}}). Output ${_blockListStr} blocks. Focus on physical resilience, survival/scavenged gear, and attributes consistent with a Level ${templateLevel} survivor.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${REALISTIC_HINT}`,
-                scholar:          `${levelPrefix} Generate a random Level ${templateLevel} intellectual/scholar character. Give them a realistic name (do NOT use {{user}}). Output ${_blockListStr} blocks. Focus on intelligence, knowledge-based traits, research tools/gear, and attributes consistent with an intellectual Level ${templateLevel} scholar.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${REALISTIC_HINT}`,
-                scifi_pilot:      `${levelPrefix} Generate a random Level ${templateLevel} sci-fi pilot/ace character. Give them a realistic or sci-fi-style name (do NOT use {{user}}). Output ${_blockListStr} blocks. Focus on piloting skills, a signature ship/vehicle callsign, and sidearm/survival gear consistent with Level ${templateLevel}.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${SCIFI_HINT}`,
-                scifi_engineer:   `${levelPrefix} Generate a random Level ${templateLevel} sci-fi engineer/technician character. Give them a realistic or sci-fi-style name (do NOT use {{user}}). Output ${_blockListStr} blocks. Focus on technical skills, tools/gadgets, and gear consistent with a Level ${templateLevel} engineer.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${SCIFI_HINT}`,
-                scifi_marine:     `${levelPrefix} Generate a random Level ${templateLevel} sci-fi combat marine/soldier character. Give them a realistic or sci-fi-style name (do NOT use {{user}}). Output ${_blockListStr} blocks. Focus on combat training, powered armor or tactical gear, and weaponry consistent with a Level ${templateLevel} marine.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${SCIFI_HINT}`,
-                horror_investigator: `${levelPrefix} Generate a random Level ${templateLevel} horror investigator character. Give them a realistic name (do NOT use {{user}}). Output ${_blockListStr} blocks. Focus on investigative skills, mundane gear, and a fraying grip on sanity consistent with Level ${templateLevel}.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${HORROR_HINT}`,
-                horror_occultist: `${levelPrefix} Generate a random Level ${templateLevel} occultist character with forbidden knowledge. Give them a realistic name (do NOT use {{user}}). Output ${_blockListStr} blocks.${_hasAbilities ? ' Represent any ritual or occult knowledge as entries in [ABILITIES] rather than spells,' : ''} consistent with Level ${templateLevel}.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${HORROR_HINT}`,
-                horror_survivor:  `${levelPrefix} Generate a random Level ${templateLevel} horror survivor character. Give them a realistic name (do NOT use {{user}}). Output ${_blockListStr} blocks. Focus on resourcefulness, improvised weapons/tools, and fragile but resilient stats consistent with Level ${templateLevel}.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${HORROR_HINT}`
-            };
-
-            // ── Custom archetype: freeform character based entirely on custom instructions ──
-            if (archetype === 'custom') {
-                btn.textContent = labels.custom;
-                let customPrompt = noLevel
-                    ? `${levelPrefix} Generate a character based entirely on these custom instructions: "${customInstructions}".${selectedNameInstruction} Output ${_blockListStr} blocks${_hasSpells ? " (and [SPELLS] if appropriate for the class, using 'Cantrips:' for level 0 spells)" : ''}. Adapt all attributes, skills, saves, descriptions, and gear to match the setting and instructions perfectly — do not invent a numeric level.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${magicGearHint}`
-                    : `${levelPrefix} Generate a random Level ${level} character based entirely on these custom instructions: "${customInstructions}".${selectedNameInstruction} Output ${_blockListStr} blocks${_hasSpells ? " (and [SPELLS] if appropriate for the class, using 'Cantrips:' for level 0 spells)" : ''}. Adapt all attributes, skills, saves, descriptions, and gear to match the setting and instructions perfectly.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${magicGearHint}`;
-                if (isCalendar) {
-                    customPrompt += `\n\nCRITICAL REALISM RULE: This is a realistic/non-fantasy setting. Do NOT output a [SPELLS] block. Use realistic modern/historical currencies instead of GP/SP/CP. Firearms on new gear/NPCs/loot: damage ~2–3× D&D/PF norms by common sense; attack bonuses unchanged (not mid-scene conversion).`;
-                }
-                try {
-                    const personaHints = `\n\n--- PLAYER PREFERENCES & HINTS ---\nAdditional: ${customInstructions}\n`;
-                    await runOnboardingCharacter(source, customPrompt + combatSkillHint + economyAnchorSection, personaHints, {
-                        session: setupSession, genre, characterName: selectedName, connectionSettings: getCharacterCreationConnectionSettings(),
-                    });
-                } finally {
-                    setOnboardingButtonsBusy(false);
-                    btn.textContent = '⚙️ Custom';
-                }
-                return;
-            }
-
-            btn.textContent = labels[archetype] || '🎲 Rolling...';
-            let promptText = prompts[archetype] + selectedNameInstruction;
-            if (customInstructions) {
-                promptText += `\n\nAdditional setting/instruction constraints: ${customInstructions}. Adapt the name, attributes, description, gear, and spells (if any) to match this setting/instruction perfectly.`;
-            }
             try {
-                const personaHints = customInstructions
-                    ? `\n\n--- PLAYER PREFERENCES & HINTS ---\nAdditional: ${customInstructions}\n`
-                    : '';
-                await runOnboardingCharacter(source, promptText + combatSkillHint + economyAnchorSection, personaHints, {
+                const instruction = creationRequest(creation, {
+                    genre, level, gearTier, name: selectedName, additional: customInstructions,
+                    archetype: archetype === 'custom' ? '' : archetype,
+                    economy: economyAnchor,
+                });
+                await runOnboardingCharacter(source, instruction, customInstructions, {
                     session: setupSession, genre, characterName: selectedName, connectionSettings: getCharacterCreationConnectionSettings(),
                 });
             } finally {

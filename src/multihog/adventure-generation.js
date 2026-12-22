@@ -1228,7 +1228,8 @@ export function buildAdventureEconomyPayload(intent, _values, _main, { database,
         catalogChecksum: hash(locFacEntries.map(e => [e.id, e.revision])),
     };
 
-    const system = DEFAULT_ADVENTURE_ECONOMY_SYSTEM_PROMPT;
+    const system = String(components['global-config']?.value?.adventureWizardEconomySystemPrompt || '').trim()
+        || DEFAULT_ADVENTURE_ECONOMY_SYSTEM_PROMPT;
     const premise = (intent.premise || '').trim();
     const extra = (intent.extraInstructions || '').trim();
 

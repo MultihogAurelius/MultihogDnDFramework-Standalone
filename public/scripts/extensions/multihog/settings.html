@@ -836,15 +836,24 @@
                         <aside class="rt-customization-guide">
                             <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
                             <div>
-                                <strong>Looking for other customization options?</strong>
-                                Here you can manage Game Systems, the main GM system prompt, and Game Cartridges.
-                                Most prompts and settings live in each feature’s own tab. For example, edit agent prompts in
-                                <button type="button" data-jump-tab="agent">Lorebook Agent</button> or
-                                <button type="button" data-jump-tab="maparchitect">Persistent Maps</button>,
-                                and manage modules and rendering options in
+                                <strong>Authoring a Game Cartridge or total conversion?</strong>
+                                Open the <b>Prompt Library</b> below to search, inspect, diff, edit, and reset every AI prompt in one workspace — or jump straight to each feature's original tab such as
+                                <button type="button" data-jump-tab="agent">Lorebook Agent</button>,
+                                <button type="button" data-jump-tab="maparchitect">Persistent Maps</button>, or
                                 <button type="button" data-jump-tab="statetracker">State Tracker</button>.
                             </div>
                         </aside>
+                        <div style="font-weight: bold; font-size: 0.85em; opacity: 0.8; margin-top: 8px; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <span>Prompt Library</span>
+                            <span id="rpg_tracker_prompt_library_badge" class="rt-pl-entry-badge">All stock</span>
+                        </div>
+                        <div style="font-size: 0.78em; opacity: 0.6; line-height: 1.4; margin-bottom: 6px;">
+                            Centralized authoring workspace for every editable AI prompt, gameplay template, and fixed technical contract across the framework. Shares the exact same saved values as the original settings editors.
+                        </div>
+                        <button id="rpg_tracker_btn_prompt_library" type="button" class="menu_button interactable"
+                            style="width: 100%; white-space: nowrap; background: rgba(110, 170, 255, 0.16); border-color: rgba(110, 170, 255, 0.45);" title="Search, inspect, diff, edit, and reset every AI prompt in one workspace">
+                            <i class="fa-solid fa-book-open" aria-hidden="true"></i> Prompt Library
+                        </button>
                         <div style="font-weight: bold; font-size: 0.85em; opacity: 0.8; margin-bottom: 4px; margin-top: 4px;">Game System Wizard</div>
                         <div style="font-size: 0.78em; opacity: 0.6; line-height: 1.4; margin-bottom: 6px;">
                             Describe a mechanic (e.g. "radiation zones", "farming sim", "construction skill", "faction reputation") and the wizard drafts a matching GM sysprompt section and, if needed, a linked tracker module — both editable together as one bundle.
@@ -1074,7 +1083,57 @@
                             <div class="inline-drawer-content">
                                 <div class="flex-container flexFlowColumn gap-1">
                                     <label class="checkbox_label"><input type="checkbox" id="rpg_customCreationEnabled">Use custom creation prompts</label>
-                                    <small>Replaces stock creation rules for this chat across all starting modes. Switch off to use stock rules and keep your edits. Save with the Character Creation cartridge group.</small>
+                                    <small>Off selects D&amp;D. On selects your custom set, which starts neutral. Both sets are editable and saved in the Character Creation cartridge group. Switching keeps your edits.</small>
+                                    <details id="rpg_creation_sample">
+                                        <summary>Preview an example request</summary>
+                                        <small>Uses the current templates with sample stock modules, a level 3 character, automatic gear and the combat guide on. Campaign context and documents are added separately.</small>
+                                        <select class="text_pole" aria-label="Example genre" id="rpg_creation_sample_genre"><option value="fantasy">Fantasy</option><option value="realistic">Modern</option><option value="scifi">Sci-fi</option><option value="horror">Horror</option></select>
+                                        <textarea readonly aria-label="Expanded example request" id="rpg_creation_sample_text" rows="14" class="text_pole rt-tracker-prompt-field"></textarea>
+                                    </details>
+                                    <div id="rpg_creation_stock">
+                                        <div class="flex-container flexFlowColumn gap-1">
+                                            <b>D&amp;D templates</b>
+                                            <label class="checkbox_label"><input type="checkbox" id="rpg_stockCreationIncludeDocuments">Include selected progression documents</label>
+                                            <small>&#123;&#123;trackerModules}} inserts State Tracker instructions with progression rules. &#123;&#123;modules}} inserts creation formats only. &#123;&#123;customModules}} restricts those to custom and edited formats. &#123;&#123;trackerSuffix}} uses the Tracker’s User Prompt Suffix.</small>
+                                            <small>&#123;&#123;name|fallback}} uses the fallback when the field is empty. &#123;&#123;#name}}…&#123;&#123;/name}} includes text only when a name is supplied. Keep conditional sections separate.</small>
+                                            <label for="rpg_stockCreationSystemPrompt"><b>System prompt</b></label>
+                                            <textarea id="rpg_stockCreationSystemPrompt" class="text_pole rt-tracker-prompt-field" rows="4"></textarea>
+                                            <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_stockCreationSystemPrompt">Reset system prompt</button>
+                                            <label for="rpg_stockCreationUserPrompt"><b>Creation request</b></label>
+                                            <textarea id="rpg_stockCreationUserPrompt" class="text_pole rt-tracker-prompt-field" rows="18"></textarea>
+                                            <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_stockCreationUserPrompt">Reset request</button>
+                                            <label for="rpg_stockCreationLevelRules"><b>Starting level</b></label>
+                                            <textarea id="rpg_stockCreationLevelRules" class="text_pole rt-tracker-prompt-field" rows="6"></textarea>
+                                            <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_stockCreationLevelRules">Reset level rules</button>
+                                            <label for="rpg_stockCreationMechanics"><b>Mechanics</b></label>
+                                            <textarea id="rpg_stockCreationMechanics" class="text_pole rt-tracker-prompt-field" rows="8"></textarea>
+                                            <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_stockCreationMechanics">Reset mechanics</button>
+                                            <label for="rpg_stockCreationCombat"><b>Combat & skill scaling guide</b></label>
+                                            <textarea id="rpg_stockCreationCombat" class="text_pole rt-tracker-prompt-field" rows="7"></textarea>
+                                            <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_stockCreationCombat">Reset combat guide</button>
+                                            <label for="rpg_stockCreationFantasy"><b>Fantasy</b></label>
+                                            <textarea id="rpg_stockCreationFantasy" class="text_pole rt-tracker-prompt-field" rows="3"></textarea>
+                                            <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_stockCreationFantasy">Reset fantasy</button>
+                                            <label for="rpg_stockCreationRealistic"><b>Modern / realistic</b></label>
+                                            <textarea id="rpg_stockCreationRealistic" class="text_pole rt-tracker-prompt-field" rows="5"></textarea>
+                                            <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_stockCreationRealistic">Reset modern / realistic</button>
+                                            <label for="rpg_stockCreationScifi"><b>Sci-fi</b></label>
+                                            <textarea id="rpg_stockCreationScifi" class="text_pole rt-tracker-prompt-field" rows="4"></textarea>
+                                            <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_stockCreationScifi">Reset sci-fi</button>
+                                            <label for="rpg_stockCreationHorror"><b>Horror</b></label>
+                                            <textarea id="rpg_stockCreationHorror" class="text_pole rt-tracker-prompt-field" rows="5"></textarea>
+                                            <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_stockCreationHorror">Reset horror</button>
+                                            <label for="rpg_stockCreationPreamble"><b>Before campaign context</b></label>
+                                            <textarea id="rpg_stockCreationPreamble" class="text_pole rt-tracker-prompt-field" rows="3"></textarea>
+                                            <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_stockCreationPreamble">Reset preamble</button>
+                                            <label for="rpg_stockCreationSuffix"><b>After the request</b></label>
+                                            <textarea id="rpg_stockCreationSuffix" class="text_pole rt-tracker-prompt-field" rows="2"></textarea>
+                                            <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_stockCreationSuffix">Reset suffix</button>
+                                        </div>
+                                    </div>
+                                    <div id="rpg_creation_custom" hidden>
+                                        <div class="flex-container flexFlowColumn gap-1">
+                                            <b>Custom templates</b>
                                     <label class="checkbox_label"><input type="checkbox" id="rpg_creationIncludeDocuments">Include selected progression documents</label>
                                     <label for="rpg_creationSystemPrompt"><b>System prompt</b></label>
                                     <small>&#123;&#123;customModules}} includes custom modules and edited formats. Use &#123;&#123;modules}} to include stock formats too, or write your own here. &#123;&#123;blocks}} lists the tags.</small>
@@ -1101,6 +1160,8 @@
                                     <textarea id="rpg_creationScifi" class="text_pole rt-tracker-prompt-field" rows="3" placeholder="Optional rules"></textarea>
                                     <label for="rpg_creationHorror"><b>Horror</b></label>
                                     <textarea id="rpg_creationHorror" class="text_pole rt-tracker-prompt-field" rows="3" placeholder="Optional rules"></textarea>
+                                    </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>

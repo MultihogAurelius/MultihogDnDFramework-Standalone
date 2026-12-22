@@ -223,3 +223,120 @@ test.each(['checksum', 'value'])('invalid global %s aborts creation without part
     expect(chats.database.prepare('SELECT count(*) AS n FROM chat_owners').get().n).toBe(0);
     expect(chats.database.prepare("SELECT count(*) AS n FROM multihog_components WHERE scope_type = 'campaign'").get().n).toBe(0);
 });
+
+test('new campaigns without a source chat start from the chosen default cartridge without altering existing campaigns', () => {
+    const existing = chats.createChat(request());
+    setNarratorDefaults({ narrativePacing: 'downtime', syspromptModules: { quests: false } });
+    setDefault(250);
+
+    const snippetId = '11111111-1111-4111-8111-111111111111';
+    const fieldId = '22222222-2222-4222-8222-222222222222';
+    const imported = state.commitCartridge({
+        expectedGlobalRevision: state.getComponent('global', 'current', 'global-config').revision,
+        mutationId: 'import-default-cartridge',
+        operation: {
+            type: 'import',
+            cartridge: {
+                format: 'multihog-game-cartridge',
+                version: 1,
+                name: 'Grimdark',
+                description: 'Custom rules',
+                icon: 'G',
+                payload: {
+                    customCreationEnabled: true,
+                    creationUserPrompt: 'Create grimdark {{name}}',
+                    systemPromptTemplate: 'Grimdark extractor',
+                    narrativePacing: 'high_agency',
+                    use24hTime: true,
+                    useDdMmYyFormat: true,
+                    customSyspromptLibrary: [{ id: snippetId, scope: 'chat', enabled: true, name: 'Grim Rule', content: '<grim/>' }],
+                    customFields: [{ id: fieldId, tag: 'DREAD', scope: 'chat', enabled: true, label: 'Dread', prompt: 'Track dread' }],
+                },
+            },
+        },
+    });
+    const newSnippetId = imported.cartridge.payload.customSyspromptLibrary[0].id;
+    const newFieldId = imported.cartridge.payload.customFields[0].id;
+    state.commitCartridge({
+        expectedGlobalRevision: state.getComponent('global', 'current', 'global-config').revision,
+        mutationId: 'set-default-cartridge',
+        operation: { type: 'setDefault', cartridgeId: imported.cartridgeId },
+    });
+
+    const created = chats.createChat(request({ messages: [] }));
+    expect(created.componentRevisions).toEqual({ 'tracker-config': 1, tracker: 1, 'campaign-config': 1, scheduler: 1 });
+    expect(scale(created.chatId)).toBe(250);
+    expect(state.getStoredComponent('campaign', created.chatId, 'campaign-config').value).toMatchObject({
+        customCreationEnabled: true,
+        creationUserPrompt: 'Create grimdark {{name}}',
+        systemPromptTemplate: 'Grimdark extractor',
+        narrativePacing: 'high_agency',
+        setup: {
+            version: 4,
+            syspromptSnippetStates: { [newSnippetId]: true },
+            customFieldStates: { DREAD: true },
+        },
+    });
+    expect(state.getStoredComponent('campaign', created.chatId, 'scheduler').value).toEqual({
+        use24hTime: true,
+        useDdMmYyFormat: true,
+    });
+    expect(state.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase)
+        .toEqual([expect.objectContaining({ id: newSnippetId, scope: 'chat', content: '<grim/>' })]);
+    expect(state.getComponent('global', 'current', 'global-config').value.trackerModuleDatabase)
+        .toEqual([expect.objectContaining({ id: newFieldId, tag: 'DREAD', scope: 'chat' })]);
+    // Existing campaign stays untouched.
+    expect(state.getStoredComponent('campaign', existing.chatId, 'campaign-config').revision).toBe(0);
+    expect(state.getStoredComponent('campaign', existing.chatId, 'scheduler').revision).toBe(0);
+
+    // A second new campaign reuses the registered catalog entries without bumping global-config.
+    const globalBeforeSecond = state.getComponent('global', 'current', 'global-config').revision;
+    const second = chats.createChat(request({ messages: [] }));
+    expect(state.getComponent('global', 'current', 'global-config').revision).toBe(globalBeforeSecond);
+    expect(state.getStoredComponent('campaign', second.chatId, 'campaign-config').value.customCreationEnabled).toBe(true);
+
+    // A new chat opened from an existing campaign still inherits from that source chat.
+    const inherited = chats.createChat(request({ messages: [], preferenceSource: preferenceSource(existing) }));
+    expect(state.getStoredComponent('campaign', inherited.chatId, 'campaign-config').revision).toBe(0);
+
+    // A fault during chat creation rolls back any global catalog update atomically.
+    const globalBeforeFault = state.getComponent('global', 'current', 'global-config');
+    const secondImport = state.commitCartridge({
+        expectedGlobalRevision: globalBeforeFault.revision,
+        mutationId: 'import-second-cartridge',
+        operation: {
+            type: 'import',
+            cartridge: {
+                format: 'multihog-game-cartridge',
+                version: 1,
+                name: 'Sci-Fi',
+                description: '',
+                icon: 'S',
+                payload: {
+                    customFields: [{ id: '33333333-3333-4333-8333-333333333333', tag: 'FUEL', scope: 'chat', enabled: true, label: 'Fuel', prompt: 'Track fuel' }],
+                },
+            },
+        },
+    });
+    state.commitCartridge({
+        expectedGlobalRevision: state.getComponent('global', 'current', 'global-config').revision,
+        mutationId: 'set-second-default',
+        operation: { type: 'setDefault', cartridgeId: secondImport.cartridgeId },
+    });
+    const beforeFault = state.getComponent('global', 'current', 'global-config');
+    const faultInput = request({ messages: [] });
+    chats.testHooks = { beforeCommit() { throw new Error('catalog fault'); } };
+    expect(() => chats.createChat(faultInput)).toThrow('catalog fault');
+    chats.testHooks = {};
+    expect(state.getComponent('global', 'current', 'global-config')).toEqual(beforeFault);
+    expect(chats.database.prepare('SELECT id FROM chats WHERE id = ?').get(faultInput.chatId)).toBeUndefined();
+});
+
+test('missing default cartridge fails chat creation closed without partial rows', () => {
+    const payload = JSON.stringify({ newCampaignCartridgeId: '99999999-9999-4999-8999-999999999999', gameCartridges: [] });
+    const hash = crypto.createHash('sha256').update(payload).digest('hex');
+    state.database.prepare("INSERT OR REPLACE INTO multihog_components(scope_type, scope_id, component_name, revision, payload, checksum, mutation_id, updated_at) VALUES ('global', 'current', 'global-config', 1, ?, ?, 'seed', 0)").run(payload, hash);
+    expect(() => chats.createChat(request())).toThrow(expect.objectContaining({ code: 'CARTRIDGE_NOT_FOUND', status: 503 }));
+    expect(chats.database.prepare('SELECT count(*) AS n FROM chats').get().n).toBe(0);
+    expect(chats.database.prepare("SELECT count(*) AS n FROM multihog_components WHERE scope_type = 'campaign'").get().n).toBe(0);
+});

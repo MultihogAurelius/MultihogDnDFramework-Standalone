@@ -3,6 +3,7 @@ import { modelCorrection } from './model-correction.js';
 import { MultihogStateError } from './errors.js';
 import { cleanMessageContent } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { collectUtilityOutput } from './utility-model-output.js';
+import { DEFAULT_SCENE_ARCHIVE_SYSTEM_PROMPT } from '../../public/scripts/multihog/gameplay-prompts.js';
 
 /** Freeze authoritative messages and an exclusively scoped destination, never a browser snapshot. */
 export function composeSceneArchivePlan(database, chatId, scopeId, intent, messages) {
@@ -64,8 +65,10 @@ export async function executeSceneArchive({ repository, lore, job, run, plan, pr
         return scope;
     };
     inspect();
+    const sceneArchiveSystem = String(run?.promptSnapshot?.components?.['global-config']?.value?.sceneArchiveSystemPrompt || '').trim()
+        || DEFAULT_SCENE_ARCHIVE_SYSTEM_PROMPT;
     const response = await collectUtilityOutput(provider, { purpose: 'Scene Archiver', runId: run.id, profile, secrets, stream: true, tools: [],
-        messages: [{ role: 'system', content: 'Summarize the committed recent narrative as one scene archive entry. Return ONLY a JSON object with id (short descriptive title), desc (short description), content (complete factual summary), keys (1–6 concise keywords). No explanation, fences, CORE or MAP blocks. Never invent events.' },
+        messages: [{ role: 'system', content: sceneArchiveSystem },
             { role: 'user', content: `## RECENT CHAT\n${plan.narrative}\n\n## USER HINT\n${plan.instruction || '(none)'}` },
             ...modelCorrection(job.error?.code === 'SCENE_ARCHIVE_INVALID_OUTPUT' ? job.error : null)] });
     const scene = parseArchivedScene(response.content);

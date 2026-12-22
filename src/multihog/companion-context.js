@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { decode } from 'html-entities';
 import { MultihogStateError } from './errors.js';
-import { COMPANION_PERSONA, COMPANION_ACTION_TOOLS } from '../../public/scripts/multihog/companion-contract.js';
+import { COMPANION_ACTION_CONTRACT, COMPANION_ACTION_TOOLS, DEFAULT_COMPANION_PERSONA_PROMPT } from '../../public/scripts/multihog/companion-contract.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { resolveCampaignPlayer } from '../../public/scripts/extensions/multihog/src/state/player-identity.js';
 import { GENERATION_AGENT_KINDS } from './generation-profile-selection.js';
@@ -62,7 +62,8 @@ export function buildCompanionPayload(intent, values, _main, { database, scope =
     for (const key of ['tutorialMode', 'injectMemo', 'injectLore', 'injectMap']) {
         if (preferences[key] !== undefined && typeof preferences[key] !== 'boolean') fail('The committed context preferences are invalid.');
     }
-    let system = COMPANION_PERSONA;
+    const persona = String(settings.companionPersonaPrompt || '').trim() || DEFAULT_COMPANION_PERSONA_PROMPT;
+    let system = `${persona}\n\n${COMPANION_ACTION_CONTRACT}`;
     const append = (name, text) => { if (text) system += `\n\n--- ${name} ---\n${text}\n--- END ${name} ---`; };
     if (preferences.tutorialMode) {
         // Missing shipped documentation is a queue error, never model guesswork.

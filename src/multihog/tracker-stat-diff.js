@@ -1,8 +1,10 @@
+import { exactPatchSections } from '../../public/scripts/multihog/module-prompt.js';
 import { extractEffectIdentity, splitStatusEffects } from './tracker-status-duration.js';
 
 const COMMAND_TAG = /\[[ \t]*\/?[ \t]*(?:STAT_DIFF|PATCH)(?=[ \t\]\r\n]|$)[^\]\r\n]*(?:\]|$)/gim;
 const SECTION_TAG = /\[(\/)?([^\][\r\n]+)\]/g;
 const ACTION_FIELDS = new Map([
+    ['EXACT', ['Section', 'Old', 'New']],
     ['DIFF', ['Item', 'Change']],
     ['ADD', ['Entry']],
     ['REMOVE', ['Old']],
@@ -115,14 +117,16 @@ export function extractTrackerPatches(response, enabled, xpEnabled = false) {
         const tail = ACTION_FIELDS.get(action);
         if (!tail) {
             const rawAction = legacy ? 'DIFF' : lines[1]?.trim() || '';
-            addError(`${patchLabel(patchNumber)}: Unknown PATCH action${rawAction ? ` ${JSON.stringify(preview(rawAction))}` : ''}. Expected Action: DIFF, ADD, REMOVE, or REPLACE.`);
+            addError(`${patchLabel(patchNumber)}: Unknown PATCH action${rawAction ? ` ${JSON.stringify(preview(rawAction))}` : ''}. Expected Action: EXACT, DIFF, ADD, REMOVE, or REPLACE.`);
             continue;
         }
         const fields = legacy ? [] : ['Action'];
         if (!legacy && lines[2]?.trimStart().startsWith('Group ID:')) fields.push('Group ID');
-        if (legacy || lines[fields.length + 1]?.trimStart().startsWith('Scope:')) fields.push('Scope');
-        fields.push('Entity', 'Category');
-        if (lines[fields.length]?.trim() === 'Category: Inventory') fields.push('Group');
+        if (action !== 'EXACT') {
+            if (legacy || lines[fields.length + 1]?.trimStart().startsWith('Scope:')) fields.push('Scope');
+            fields.push('Entity', 'Category');
+            if (lines[fields.length]?.trim() === 'Category: Inventory') fields.push('Group');
+        }
         fields.push(...tail);
         if (lines.length > fields.length + 2 || lines[0].trim() || lines.at(-1).trim()) {
             addError(`${patchLabel(patchNumber)}: Use one line per PATCH field with no extra or blank lines.`);
@@ -149,7 +153,7 @@ export function extractTrackerPatches(response, enabled, xpEnabled = false) {
                 break;
             }
             const value = line.slice(label.length + 1).trim();
-            const limit = ['Entry', 'Old', 'New'].includes(field) ? 512 : MAX_FIELD_LENGTH;
+            const limit = action === 'EXACT' && field !== 'Section' ? 1024 : ['Entry', 'Old', 'New'].includes(field) ? 512 : MAX_FIELD_LENGTH;
             if (!value || value.length > limit || /[\r\n\u2028\u2029\0]/.test(value)) {
                 addError(`${patchLabel(patchNumber, data)}: ${action} patch requires a nonempty single-line ${field} value up to ${limit} characters.`);
                 fieldError = true;
@@ -166,6 +170,19 @@ export function extractTrackerPatches(response, enabled, xpEnabled = false) {
         }
         if (category === 'XP' ? !xpEnabled : !enabled) {
             addError(`${patchLabel(patchNumber, data)}: This PATCH category is unavailable for this turn.`);
+            continue;
+        }
+        if (action === 'EXACT') {
+            const section = data.Section.toUpperCase();
+            const key = JSON.stringify([section, data.Old]);
+            if (selectors.has(key) || data.Old === data.New || /[[\]]/.test(section)) {
+                addError(`${patchLabel(patchNumber)}: Use one EXACT change per line with a bare section name.`);
+                continue;
+            }
+            selectors.add(key);
+            requests.push({ action, groupId, section, old: data.Old, replacement: data.New });
+            memo += response.slice(end, start);
+            end = after;
             continue;
         }
         if (category === 'XP' && (legacy || action !== 'DIFF' || scope || groupId || !amount.startsWith('+'))) {
@@ -285,6 +302,22 @@ function entryName(category, entry) {
     return name;
 }
 
+// Mask notes without shifting UTF-16 offsets into the original memo.
+function plainFields(text, keepSlots = false) {
+    let depth = 0;
+    let start = 0;
+    let result = '';
+    for (let i = 0; i < text.length; i++) {
+        if (text[i] === '(' && depth++ === 0) start = i;
+        if (!depth) result += text[i];
+        else if (text[i] === ')' && --depth === 0) {
+            const group = text.slice(start, i + 1);
+            result += keepSlots && /^\(\s*\d+\s*\/\s*\d+\s*\)$/.test(group) ? group : ' '.repeat(group.length);
+        }
+    }
+    return depth ? text : result;
+}
+
 function resolveEntry(memo, lines, section, owner, request) {
     const { category, scope, group, item, action } = request;
     const inventory = category === 'Inventory';
@@ -308,7 +341,9 @@ function resolveEntry(memo, lines, section, owner, request) {
         const text = line.text.trim();
         if (!text.startsWith(prefix)) continue;
         const entry = text.slice(prefix.length);
-        if (entryName(category, entry) === item) {
+        const plain = plainFields(entry).replace(INVENTORY_PREFIX, '').replace(/^[-*] /, '').trim();
+        const name = inventory ? plain.replace(/\s+x\d+$/, '') : entry.split('(', 1)[0].replace(/^[-*] /, '').trim();
+        if ((action === 'DIFF' ? name : entryName(category, entry)) === item) {
             matches.push({ ...line, entry });
         } else {
             // A noncanonical namesake (including equipped gear) makes the
@@ -337,13 +372,17 @@ function resolveEntry(memo, lines, section, owner, request) {
         const after = end + (memo.slice(end).match(/^\r?\n/)?.[0].length || 0);
         return { owner, counter: row, start: line.start, end: after, expected: memo.slice(line.start, after), newValue: '' };
     }
-    const match = inventory ? line.entry.split(' (')[0].match(/ x([1-9]\d*)$/) : line.entry.match(ABILITY_COUNT);
-    if (!match || (!inventory && (line.entry.match(/\d+\/\d+/g) || []).length !== 1)) return { reason: 'invalid-counter' };
-    const oldValue = Number(match[1]);
+    const counters = inventory
+        ? [...plainFields(line.entry).matchAll(/(?<=\sx)[1-9]\d*(?=\s*$)/g)]
+        : [...line.entry.matchAll(/(?<=[;(]\s*)(\d+)\s*\/\s*(\d+)(?=\s*(?:[);,]|$|(?:per|uses?|charges?)\b))/gi)];
+    if (counters.length !== 1) return { reason: 'invalid-counter' };
+    const [match] = counters;
+    const oldValue = Number(inventory ? match[0] : match[1]);
     const maximum = inventory ? Number.MAX_SAFE_INTEGER : Number(match[2]);
     if (!Number.isSafeInteger(maximum) || oldValue > maximum) return { reason: 'invalid-counter' };
-    const start = offset + match.index + 2;
-    return { owner, counter: row, oldValue, maximum, start, end: start + match[1].length, expected: match[1] };
+    const start = offset + match.index;
+    const expected = inventory ? match[0] : match[1];
+    return { owner, counter: row, oldValue, maximum, start, end: start + expected.length, expected };
 }
 
 function resolveStatusEffect(memo, lines, owner, request) {
@@ -410,7 +449,7 @@ function resolveCombatTotalAc(lines, owner) {
     const matches = [];
     for (const line of lines) {
         if (!/^[ \t]*Combat:/i.test(line.text)) continue;
-        for (const match of line.text.matchAll(/(?:^[ \t]*Combat:|\|)[ \t]*Total AC(?:[ \t]*:[ \t]*|[ \t]+)(\d+)(?=[ \t]*(?:\||$))/gi)) {
+        for (const match of plainFields(line.text).matchAll(/(?:^[ \t]*Combat:|\|)[ \t]*Total AC(?:[ \t]*:[ \t]*|[ \t]+)(\d+)(?=[ \t]*(?:\||$))/gi)) {
             const prefixLen = match[0].length - match[1].length;
             matches.push({ line, match, start: line.start + match.index + prefixLen, digits: match[1] });
         }
@@ -438,7 +477,29 @@ function locateOwner(memo, entity) {
     return scope ? { scope } : { reason: 'missing-owner' };
 }
 
+function resolveExactLine(memo, request) {
+    const sections = trackerSections(memo);
+    const matches = sectionsFor(sections, request.section);
+    if (matches.length !== 1) return { reason: matches.length ? 'duplicate-section' : 'missing-section' };
+    const [section] = matches;
+    const rows = linesIn(memo, sections, section).filter(line => line.text.trim() === request.old);
+    if (rows.length !== 1) return { reason: rows.length ? 'duplicate-row' : 'missing-row' };
+    const [row] = rows;
+    const start = row.start + row.text.indexOf(request.old);
+    const end = start + request.old.length;
+    // Keep memo structure intact, including inline annotations and nested blocks.
+    const brackets = text => JSON.stringify(text.match(/\[[^\][]*\]|[[\]]/g));
+    if (brackets(request.old) !== brackets(request.replacement)
+        || (['CHARACTER', 'PARTY'].includes(request.section) && /\b(?:XP|Level|Lvl)\b/i.test(request.old + ' ' + request.replacement))
+        || sections.some(other => other !== section && other.start < end && other.end > start)) {
+        return { reason: 'protected-line' };
+    }
+    return { start, end, expected: request.old, newValue: request.replacement,
+        counter: memo.slice(section.bodyStart, section.bodyEnd).replaceAll('\r\n', '\n').trim() };
+}
+
 function resolveTarget(memo, modules, request) {
+    if (request.action === 'EXACT') return resolveExactLine(memo, request);
     if (!request.scope) {
         const owner = locateOwner(memo, request.entity);
         if (owner.reason) return owner;
@@ -482,7 +543,7 @@ function resolveTarget(memo, modules, request) {
     });
     if (rows.length !== 1) return { reason: rows.length ? 'duplicate-row' : 'missing-row' };
     const row = rows[0];
-    const counter = row.text.slice(row.prefixLength).match(/^([ \t]+\([ \t]*)(\d+)([ \t]*\/[ \t]*)(\d+)[ \t]*\)[ \t]*:/);
+    const counter = plainFields(row.text.slice(row.prefixLength), true).match(/^([ \t]*\([ \t]*)(\d+)([ \t]*\/[ \t]*)(\d+)[ \t]*\)[ \t]*:/);
     if (!counter) return { reason: 'invalid-counter' };
     const oldValue = Number(counter[2]);
     const maximum = Number(counter[4]);
@@ -497,8 +558,10 @@ function sameTarget(a, b) {
 }
 
 /** Resolve all requests against one revision. Offsets are UTF-16 string indices. */
-export function planTrackerPatches(original, modules, requests, { displayed = original, candidate = original } = {}) {
+export function planTrackerPatches(original, modules, requests, { displayed = original, candidate = original, customFields } = {}) {
+    const allowed = exactPatchSections(modules, customFields);
     return requests.map(request => {
+        if (request.section && !allowed.has(request.section)) return { request, reason: 'module-disabled' };
         const source = resolveTarget(original, modules, request);
         if (source.reason) return { request, reason: source.reason };
         if (displayed !== original) {
@@ -529,7 +592,8 @@ export function spliceTrackerPatches(memo, edits) {
     return memo;
 }
 
-function relatedSections({ scope, category, entity }, original) {
+function relatedSections({ scope, category, entity, section }, original) {
+    if (section) return [section];
     scope ??= locateOwner(original, entity).scope;
     if (!scope) return ['CHARACTER', 'PARTY', 'BENCHED PARTY', category.toUpperCase()];
     if (scope === 'PARTY') return ['PARTY', 'BENCHED PARTY'];
@@ -577,7 +641,7 @@ export function trackerRestChanged(original, candidate) {
 }
 
 /** Validate returned sheets before normalization and again against the final merge. */
-export function mergeTrackerPatchResponse({ original, displayed, output, modules, requests, mergeSections, unchanged, hasBenchCommands }) {
+export function mergeTrackerPatchResponse({ original, displayed, output, modules, customFields, requests, mergeSections, unchanged, hasBenchCommands }) {
     const returned = new Set(topLevelSections(output).map(section => section.tag));
     if (hasBenchCommands) {
         returned.add('PARTY');
@@ -588,13 +652,13 @@ export function mergeTrackerPatchResponse({ original, displayed, output, modules
     const rejected = new Map();
     const blocked = new Set();
     const inspect = beforeMerge => {
-        for (const edit of planTrackerPatches(original, modules, requests, { displayed, candidate: beforeMerge })) {
+        for (const edit of planTrackerPatches(original, modules, requests, { displayed, customFields, candidate: beforeMerge })) {
             if (!edit.reason || rejected.has(edit.request)) continue;
             rejected.set(edit.request, edit.reason);
             if (['insufficient-slots', 'out-of-range'].includes(edit.reason)) continue;
             const related = relatedSections(edit.request, original).filter(tag => returned.has(tag));
             const conflicting = related.filter(tag => planTrackerPatches(original, modules, [edit.request], {
-                displayed, candidate: overlayTrackerSections(original, beforeMerge, [tag], { removeMissing: true }),
+                displayed, customFields, candidate: overlayTrackerSections(original, beforeMerge, [tag], { removeMissing: true }),
             })[0].reason);
             for (const tag of conflicting.length ? conflicting : related) blocked.add(tag);
         }
@@ -619,7 +683,7 @@ export function mergeTrackerPatchResponse({ original, displayed, output, modules
     const blockedCount = blocked.size;
     inspect(result.memo);
     if (blocked.size !== blockedCount) result = merge();
-    const edits = planTrackerPatches(original, modules, requests, { displayed, candidate: result.memo });
+    const edits = planTrackerPatches(original, modules, requests, { displayed, customFields, candidate: result.memo });
     const failedGroups = new Set();
     for (const edit of edits) {
         const reason = rejected.get(edit.request) || edit.reason
@@ -644,9 +708,10 @@ export function mergeTrackerPatchResponse({ original, displayed, output, modules
 }
 
 export function trackerPatchNotice({ request, reason }) {
-    const target = `${request.entity} · ${request.category === 'Spells' ? request.item.toLowerCase() : request.item}`;
+    const target = request.section ? `[${request.section}] ${request.old.slice(0, 60)}` : `${request.entity} · ${request.category === 'Spells' ? request.item.toLowerCase() : request.item}`;
     if (reason === 'long-rest') return `${target} patch skipped. Long Rest uses the complete-section update.`;
     const details = {
+        'protected-line': 'This edit touches protected progression or section markup.',
         'out-of-range': 'The requested count is outside its allowed range.',
         'entry-conflict': 'The entry already exists or its text has changed.',
         'missing-group': 'The inventory group is missing or ambiguous.',

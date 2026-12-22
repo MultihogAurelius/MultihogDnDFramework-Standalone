@@ -1,3 +1,4 @@
+import { STOCK_CREATION } from '../../../multihog/creation-prompts.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildDefaultSettings } from '../src/state/defaults.js';
@@ -54,7 +55,7 @@ describe('Instant Action instructions', () => {
         expect(quickStartSource).toMatch(/generatePersonaBio\([\s\S]*?buildInstantActionPromptSection\(instantActionInstructions\)/);
         expect(quickStartSource).toContain('buildInstantActionOpeningMessage(instantActionInstructions)');
         expect(creatorSource).toContain('instantActionInstructions: opts.instantActionInstructions');
-        expect(creatorSource).toContain('If the Initial Setup specifies');
+        expect(STOCK_CREATION.stockCreationLevelRules).toContain('If the Initial Setup specifies');
         expect(creatorSource).toContain('extractInstantActionLevel(instantActionInstructions)');
     });
 
@@ -65,7 +66,7 @@ describe('Instant Action instructions', () => {
         expect(extractInstantActionLevel('A 28-year-old female ranger with a crossbow')).toBeNull();
         expect(extractInstantActionLevel('')).toBeNull();
         expect(creatorSource).toContain('extractedLevel ?? (opts.level || 1)');
-        expect(creatorSource).toContain('STARTING LEVEL: ${level} (mandatory — the character MUST be exactly Level ${level}).');
+        expect(STOCK_CREATION.stockCreationLevelRules).toContain('STARTING LEVEL: {{level}} (mandatory — the character MUST be exactly Level {{level}}).');
     });
 
     it('starts Instant Action at Level 1 unless Random Level is enabled', () => {

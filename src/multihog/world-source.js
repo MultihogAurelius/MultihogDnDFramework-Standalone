@@ -1,6 +1,7 @@
 import { ChatStateError } from '../chat-state/errors.js';
 import { MultihogStateError } from './errors.js';
 import { requestWorldText } from './world-model-request.js';
+import { DEFAULT_WORLD_SKELETON_SOURCE_SYSTEM_PROMPT } from '../../public/scripts/multihog/gameplay-prompts.js';
 
 function narrativeText(message) {
     let text = message.mes ?? message.content ?? '';
@@ -40,17 +41,8 @@ export async function executeWorldSource({ repository, job, run, provider, profi
     const map = repository.getComponent('campaign', run.chatId, 'map');
     if (map.revision !== plan.mapRevision) throw new MultihogStateError(
         'World settings changed after the source was queued.', 'REVISION_CONFLICT', 409);
-    const system = `You are a World Architect. Analyze the provided chat history segment and extract a concise, generalized Skeleton Source for world generation.
-
-## Skeleton Source Definition
-A single paragraph describing the world's broad social texture, environment, hierarchy, technology or magic level, recurring tensions, and thematic tone.
-- Generalize from the setting rather than copying story entities verbatim.
-- Do NOT name or identify player characters, party members, NPCs, factions, institutions, locations, quests, or conflicts from the chat.
-- Do NOT list or summarize specific plot events.
-- Never turn a party member or current story participant into Skeleton Source material.
-- Do not invent facts unsupported by the chat.
-
-Output ONLY the single-paragraph Skeleton Source. No preamble or meta-commentary.`;
+    const system = String(run?.promptSnapshot?.components?.['global-config']?.value?.worldSkeletonSourceSystemPrompt || '').trim()
+        || DEFAULT_WORLD_SKELETON_SOURCE_SYSTEM_PROMPT;
     let summary = await requestWorldText({ provider, job, run, profile, secrets, purpose: 'world-skeleton-source',
         errorPrefix: 'WORLD_SOURCE', messages: [{ role: 'system', content: system },
             { role: 'user', content: `## RECENT CHAT HISTORY\n${plan.messages.map(message => `${message.name}: ${message.text}`).join('\n\n')}\n\nGenerate the Skeleton Source:` }] });

@@ -1,9 +1,11 @@
 import { readStateComponent, commitCampaignValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { DEFAULT_ECONOMY_PRICING_RULE_PROMPT } from './gameplay-prompts.js';
 
-export function buildCharacterEconomyAnchorSection(economyAnchor) {
+export function buildCharacterEconomyAnchorSection(economyAnchor, pricingRule = DEFAULT_ECONOMY_PRICING_RULE_PROMPT) {
     const clean = String(economyAnchor || '').trim().slice(0, 1600);
     if (!clean) return '';
-    return `\n\n--- ECONOMY ANCHOR (AUTHORITATIVE PRICING) ---\n${clean}\nPRICING RULE: Override generic D&D or module example prices (ignore sample values like "~350 GP"). Derive every item worth, starting cash amount, and gear price directly from the Benchmarks above: ordinary gear stays near the working-gear benchmark, +1/fine/enchanted gear scales modestly above it (not 20–50×), and starting pocket money matches a realistic fraction of the character's daily/weekly wage rather than a windfall.`;
+    const rule = String(pricingRule ?? DEFAULT_ECONOMY_PRICING_RULE_PROMPT).trim();
+    return `\n\n--- ECONOMY ANCHOR (AUTHORITATIVE PRICING) ---\n${clean}${rule ? `\n${rule}` : ''}`;
 }
 
 export async function ensureCampaignEconomyAnchor({

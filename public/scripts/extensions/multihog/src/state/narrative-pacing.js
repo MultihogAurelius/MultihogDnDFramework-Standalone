@@ -37,13 +37,19 @@ export function hasInjectableNarrativePacing(pacing) {
     return pacing === 'high_agency' || pacing === 'shorter_outputs' || pacing === 'downtime';
 }
 
-/** @param {string} pacing */
-export function buildNarrativePacingSection(pacing) {
-    const parts = [SHARED_NARRATIVE_RULES];
-    if (pacing === 'normal' || pacing === 'shorter_outputs') {
-        parts.push(VOICE_LINE);
+/** @param {string} pacing @param {string} [customRulesTemplate] */
+export function buildNarrativePacingSection(pacing, customRulesTemplate) {
+    const includeVoice = pacing === 'normal' || pacing === 'shorter_outputs';
+    let body;
+    if (customRulesTemplate !== undefined) {
+        const source = String(customRulesTemplate || '');
+        body = source.replace(/{{#voiceLine}}([\s\S]*?){{\/voiceLine}}/g, (_, inner) => (includeVoice ? inner : '')).trim();
+    } else {
+        const parts = [SHARED_NARRATIVE_RULES];
+        if (includeVoice) parts.push(VOICE_LINE);
+        body = parts.join('\n');
     }
     const modeTags = buildNarrativeModeTags(pacing);
-    if (modeTags) parts.push(modeTags);
-    return `<narrative>\n${parts.join('\n')}\n</narrative>`;
+    const segments = [body, modeTags].filter(Boolean);
+    return `<narrative>\n${segments.join('\n')}\n</narrative>`;
 }

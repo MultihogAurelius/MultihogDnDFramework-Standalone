@@ -1,4 +1,5 @@
 import { CREATION_KEYS } from '../../../../multihog/creation-prompts.js';
+import { GAMEPLAY_PROMPT_KEYS } from '../../../../multihog/gameplay-prompts.js';
 /**
  * Bundled prompt snapshots, prompt-diff badges, and factory cartridge payload.
  */
@@ -532,6 +533,7 @@ const CARTRIDGE_PAYLOAD_KEYS = [
     'cyoaConfig',
     'narrativePacing',
     'npcRelationshipBars',
+    'npcRelationshipStateTrackerPrompt',
     'rngEnabled', 'customRng',
     'diceFunctionTool',
     'diceD100Mode',
@@ -539,18 +541,26 @@ const CARTRIDGE_PAYLOAD_KEYS = [
     'rngToolD100',
     'rngQueueD20',
     'rngQueueD100',
+    'benchTriggerMode',
     'use24hTime',
     'useDdMmYyFormat',
+    'economyAnchor',
     'gameSystems',
     'customFields',
+    'gameSystemWizardSystemPrompt',
     'blockOrder',
     'modules',
     'stockPrompts',
     ...CREATION_KEYS,
+    ...GAMEPLAY_PROMPT_KEYS,
+    'progressionLibrary',
+    'progressionSettings',
     'systemPromptTemplate',
+    'userPromptSuffix',
     'portraitNpcSystemPrompt',
     'portraitCharacterSystemPrompt',
     'portraitLocationSystemPrompt',
+    'portraitLocationIncludePresentNpcs',
     'portraitPromptWordTarget',
     'activePortraitPromptPresetId',
     'savedPortraitPromptPresets',
@@ -572,12 +582,19 @@ const CARTRIDGE_PAYLOAD_KEYS = [
     'routerRelSectionAgentTemplate',
     'routerModules',
     'routerCustomTags',
-    // ── World Progression ──────────────────────────────────────────────────────
+    // ── Map Architect / Evolution / World Progression ─────────────────────
     'mapArchitectSystemPrompt',
     'mapUpdaterSystemPrompt',
     'mapEvolutionSystemPrompt',
     'mapEvolutionCompressSystemPrompt',
+    'mapEvolutionCurveballs',
     'worldProgressionSystemPrompt',
+    'worldProgressionSkeletonSystemPrompt',
+    'worldProgressionDrift',
+    // ── Adventure Wizard ──────────────────────────────────────────────────
+    'adventureWizardEntitySystemPrompt',
+    'adventureWizardIntegrationSystemPrompt',
+    'adventureWizardScenarioSystemPrompt',
 ];
 
 /**
@@ -606,19 +623,37 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
     {
         id: 'characterCreation',
         label: 'Character Creation',
-        description: 'Custom creation mode, prompts, genre rules and progression document toggle',
-        keys: CREATION_KEYS,
+        description: 'D&D and custom creation templates, genre rules, gear/XP/time hints, active selection and progression document settings',
+        keys: [...CREATION_KEYS, 'creationGearGuidePrompt', 'creationXpGuidePrompt', 'creationTimeGuidePrompt'],
     },
     {
         id: 'stateTracker',
-        label: 'State Tracker',
-        description: 'Extractor prompt, module toggles, block order, stock prompts, RNG & time-format flags',
+        label: 'State Tracker & Narrator Rules',
+        description: 'Extractor prompt, suffix, module toggles, block order, stock prompts, Narrator rules, economy pricing, RNG & time-format flags',
         keys: [
-            'systemPromptTemplate', 'modules', 'blockOrder', 'stockPrompts',
+            'systemPromptTemplate', 'userPromptSuffix', 'modules', 'blockOrder', 'stockPrompts',
             'syspromptModules', 'narrativePacing', 'syspromptSectionOrder', 'customSyspromptLibrary',
+            'economyAnchor', 'economyPricingRulePrompt',
+            'trackerProgressionCharacterRule', 'trackerProgressionPartyRule', 'trackerDirectPromptXpRule',
+            'trackerLongRestRule', 'trackerRecruitmentNote',
+            'narratorDcScalePrompt', 'narratorNarrativeRulesPrompt', 'narratorRelationshipTrackingPrompt',
+            'narratorXpAwardRulesPrompt',
             'rngEnabled', 'customRng', 'diceFunctionTool', 'diceD100Mode',
             'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100',
             'use24hTime', 'useDdMmYyFormat',
+        ],
+    },
+    {
+        id: 'progressionAndCombat',
+        label: 'Progression, Recruitment & Combat',
+        description: 'Core progression rules, spell preparation, Level-Up Agent, recruitment, Combat Initializer, death rules, and bench returns',
+        keys: [
+            'progressionLibrary', 'progressionSettings',
+            'progressionCoreRulesPrompt', 'spellPreparationRulesPrompt',
+            'spellPrepEligibilityPrompt', 'spellPrepAdvisorPrompt',
+            'levelUpAgentPrompt', 'partyRecruitmentPrompt',
+            'combatInitializerPrompt', 'combatDeathRulePrompt',
+            'benchTriggerMode', 'benchReturnNarrativePrompt',
         ],
     },
     {
@@ -630,28 +665,32 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
     {
         id: 'gameSystems',
         label: 'Game Systems & Customization & Custom Fields',
-        description: 'Custom game systems and custom tracker fields',
-        keys: ['gameSystems', 'customFields'],
+        description: 'Custom game systems, custom tracker fields, Game System Wizard and section generator prompts',
+        keys: ['gameSystems', 'customFields', 'gameSystemWizardSystemPrompt', 'gameSystemSectionGeneratorPrompt'],
     },
     {
         id: 'characterSheets',
         label: 'Character Sheets',
-        description: 'NPC/PC core sections, section presets, relationship bar toggle',
-        keys: ['npcCoreSections', 'pcCoreSections', 'npcSectionPresets', 'pcSectionPresets', 'npcRelationshipBars'],
+        description: 'NPC/PC core sections, section presets, relationship bar toggle & prompt, and biography style',
+        keys: [
+            'npcCoreSections', 'pcCoreSections', 'npcSectionPresets', 'pcSectionPresets',
+            'npcRelationshipBars', 'npcRelationshipStateTrackerPrompt', 'biographyGenerationStylePrompt',
+        ],
     },
     {
         id: 'portraits',
         label: 'Portrait Generator',
-        description: 'NPC and character portrait prompt templates, word target, saved presets',
+        description: 'NPC, character, and location portrait prompt templates, word target, NPC inclusion toggle, saved presets',
         keys: [
             'portraitNpcSystemPrompt', 'portraitCharacterSystemPrompt', 'portraitLocationSystemPrompt',
-            'portraitPromptWordTarget', 'activePortraitPromptPresetId', 'savedPortraitPromptPresets',
+            'portraitLocationIncludePresentNpcs', 'portraitPromptWordTarget',
+            'activePortraitPromptPresetId', 'savedPortraitPromptPresets',
         ],
     },
     {
         id: 'lorebookAgent',
         label: 'Lorebook Agent',
-        description: 'Researcher agent system prompt, modular format prompt, module definitions, custom tags',
+        description: 'Researcher agent prompts, module definitions, custom tags, cleanup, world import, aftermath, scene archive, and NPC naming',
         keys: [
             'routerSystemPromptTemplate', 'routerModularPromptTemplate',
             'routerBasicSystemPromptTemplate', 'routerAgentSharedContextTemplate',
@@ -659,18 +698,46 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
             'routerAutoPassRestrictionTemplate', 'routerManualPassRestrictionTemplate',
             'routerExistingNpcNudgeTemplate', 'routerRelSectionBasicTemplate', 'routerRelSectionAgentTemplate',
             'routerModules', 'routerCustomTags',
+            'lorebookCleanupSystemPrompt', 'lorebookWorldImportSystemPrompt',
+            'lorebookCombatAftermathPrompt', 'sceneArchiveSystemPrompt', 'newNpcNamingRulePrompt',
         ],
     },
     {
         id: 'mapArchitect',
         label: 'Map Architect',
-        description: 'Dedicated hidden-site generation, occupancy, and off-screen evolution prompts',
-        keys: ['mapArchitectSystemPrompt', 'mapUpdaterSystemPrompt', 'mapEvolutionSystemPrompt', 'mapEvolutionCompressSystemPrompt'],
+        description: 'Topology, placement, briefs, classifier, occupancy, evolution authority & curveballs, and compression prompts',
+        keys: [
+            'mapArchitectTopologySystemPrompt', 'mapArchitectSystemPrompt',
+            'mapArchitectBriefSystemPrompt', 'mapArchitectPostTurnBriefSystemPrompt',
+            'mapAgentClassifierSystemPrompt', 'mapUpdaterSystemPrompt',
+            'mapEvolutionSystemPrompt', 'mapEvolutionAuthorityContractPrompt',
+            'mapEvolutionCompressSystemPrompt', 'mapEvolutionCurveballs',
+        ],
     },
     {
         id: 'worldProgression',
         label: 'World Progression',
-        description: 'Report Generation Prompt used by the World Progression Engine',
-        keys: ['worldProgressionSystemPrompt'],
+        description: 'Report generation, runtime contract, skeleton, consolidation, skeleton source, and drift settings',
+        keys: [
+            'worldProgressionSystemPrompt', 'worldProgressionRuntimePrompt',
+            'worldProgressionSkeletonSystemPrompt', 'worldConsolidationSystemPrompt',
+            'worldSkeletonSourceSystemPrompt', 'worldProgressionDrift',
+        ],
+    },
+    {
+        id: 'adventureWizard',
+        label: 'Adventure Wizard',
+        description: 'Entity, integration, scenario, economy anchor, and opening narration prompts',
+        keys: [
+            'adventureWizardEntitySystemPrompt', 'adventureWizardIntegrationSystemPrompt',
+            'adventureWizardScenarioSystemPrompt', 'adventureWizardEconomySystemPrompt',
+            'adventureOpeningInstructionPrompt',
+        ],
+    },
+    {
+        id: 'companion',
+        label: 'Adventure Companion',
+        description: 'Companion persona and conversational guidance (the 4-action security contract remains fixed)',
+        keys: ['companionPersonaPrompt'],
     },
 ];

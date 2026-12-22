@@ -17,6 +17,7 @@ import {
 } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src/state/state-hydration.js';
 import { generationProfileFor } from './generation-profile-selection.js';
+import { DEFAULT_COMBAT_INITIALIZER_PROMPT, expandPromptTemplate } from '../../public/scripts/multihog/gameplay-prompts.js';
 import { generationSettings } from './generation-settings.js';
 import { visualMemoBlocks } from './memo-actors.js';
 import { modelCorrection } from './model-correction.js';
@@ -83,29 +84,10 @@ function formatActiveLore(snapshot) {
 /** Compose the system + user messages for the dedicated Combat Initializer call. */
 export function composeCombatInitializerMessages({ chats, run, args, settings, currentMemo, occupied }) {
     const combatFormat = resolveCombatPrompt(settings?.stockPrompts?.combat);
-    const systemPrompt = `You are the Combat Initializer for a systemic TTRPG engine. Your ONLY job is to expand the requested encounter cast into discrete, canonical [COMBAT]...[/COMBAT] stat blocks.
-
-<output_contract>
-1. Output ONLY a single [COMBAT]...[/COMBAT] block. No prose, no commentary, no JSON wrapper, no markdown code fences.
-2. Start with \`COMBAT ROUND 1\`. Initiative/Turn Order will be rolled deterministically by the engine after your response, so focus on accurate, discrete combatant stat blocks.
-3. Group combatants under \`ENEMIES:\` first, and \`NON-PARTY ALLIES:\` only when non-party allies are requested.
-4. NEVER bundle, group, or summarize multiple creatures into one stat block (NEVER write "Goblin Raiders Three–Six (4)", "Goblins (x3)", "Bandits 1–4", or "Info: each"). Expand every count (e.g. "6 Goblin Raiders") into separate, individually named/numbered stat blocks ("Goblin Raider One", "Goblin Raider Two", ..., "Goblin Raider Six").
-5. Every combatant stat block MUST include these lines in order:
-   - \`Name: current/max HP\` (numeric current/max HP, e.g. \`Goblin Raider One: 18/18 HP\`)
-   - \`Att/def: ...\` (choose MARTIAL or CASTER format; never mix styles on the same combatant)
-   - \`Saves: Fort +X, Ref +X, Will +X\` (numeric Fort, Ref, Will modifiers are mandatory)
-   - \`Abilities: ...\`
-   - \`Spells:\` (CASTER only — structured as \`Spells: Cantrips: ...\` and \`Spells: Level N (avail/max): ...\`, never a flat comma list; omit for MARTIAL)
-   - \`Other: ...\`
-   - Only for a rare major boss whose last stand adds drama, optionally include a separate line "Boss Death Saves: Yes". All other enemies die immediately at 0 HP.
-   - \`Status: Healthy\` (or active starting condition)
-6. NEVER include [PARTY] members or the Player Character inside \`ENEMIES:\` or \`NON-PARTY ALLIES:\`.
-7. If an active lore entry provides a \`Combat Profile:\` for a returning named NPC, reuse its exact stats verbatim. Only adjust fields directly affected by an explicitly established change such as injury, new gear or advancement.
-</output_contract>
-
-<combat_module_reference>
-${combatFormat}
-</combat_module_reference>`;
+    const systemPrompt = expandPromptTemplate(
+        settings?.combatInitializerPrompt || DEFAULT_COMBAT_INITIALIZER_PROMPT,
+        { combatFormat },
+    );
 
     const mechanicalContext = extractContextBlocks(currentMemo);
     const sceneContext = formatRecentScene(chats, run);

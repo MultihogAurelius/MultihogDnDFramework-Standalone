@@ -12,6 +12,7 @@ import { listGenerationProfiles, selectableGenerationProfiles } from './generati
 import { readCampaignLoreCatalog, readCampaignLoreContext } from './lore-catalog.js';
 import { estimateWorldImportChunks } from './world-import-client.js';
 import { ADVENTURE_ENTITY_BATCH_LIMIT } from '../extensions/multihog/adventure-wizard-prompts.js';
+import { DEFAULT_ADVENTURE_OPENING_INSTRUCTION_PROMPT, expandPromptTemplate } from './gameplay-prompts.js';
 
 export const WIZARD_CONNECTION_GLOBAL_FIELDS = Object.freeze([
     'connectionSource', 'connectionProfileId', 'completionPresetId',
@@ -358,31 +359,17 @@ export function buildWizardOpeningInstruction({
     openingInstructions = '',
     connectToWorld = false,
     economyAnchor = '',
+    openingDirectionsTemplate,
+    economyPricingRule,
 } = {}) {
-    const narratorDirections = [
-        `- Assume this is the player's first encounter with the world, even if their character grew up here. Ground them in one place with a few concrete details and make it clear why the immediate situation matters.`,
-        `- Follow one immediate event, encounter, or opportunity. Name the starting place and any person directly involved. Introduce a faction or an unfamiliar term only if the player needs it to understand the scene, and give it a plain-language cue on first use.`,
-        `- Use the scenario and lore as background for a consistent world. Bring in other people, places, history, and hooks through play as they become relevant.`,
-        `- Respect what the character could know and preserve hidden motives, secrets, and undiscovered threads in the world.`,
-        `- Aim for 2–4 short paragraphs. End at a moment the player can respond to, with their choices and next actions open.`,
-    ];
-    if (connectToWorld) {
-        narratorDirections.push(
-            `- The character is a local, but the player is seeing this setting for the first time. On first mention of any faction, landmark, or local custom tied to the PC's background, briefly clarify what it actually is in plain language instead of using unexplained insider shorthand.`,
-            `- Before the opening scene, output two brief plain-English briefing blocks (without spoiling hidden motives or secrets):
-**Who You Are** (3 bullets max):
-- **Role:** The character's concrete job, trade, or function in this setting.
-- **Standing:** How local factions and ordinary people treat them (ally, hired hand, outsider, tolerated nuisance, etc.).
-- **Current Hook:** The specific reason they are at the starting location right now.
-
-**What You Know** (3–5 bullets max):
-- Plain-English definitions of the factions, landmarks, and NPCs referenced in the opening scene.`,
-        );
-    }
+    const directions = expandPromptTemplate(
+        openingDirectionsTemplate ?? DEFAULT_ADVENTURE_OPENING_INSTRUCTION_PROMPT,
+        { connectToWorld: Boolean(connectToWorld) },
+    ).trim();
 
     const sections = [
         `Begin the adventure by writing the opening scene directly in natural, immersive narration.`,
-        `NARRATOR DIRECTION:\n${narratorDirections.join('\n')}`,
+        ...(directions ? [`NARRATOR DIRECTION:\n${directions}`] : []),
     ];
 
     if (scenario?.scenario) {
@@ -413,7 +400,10 @@ export function buildWizardOpeningInstruction({
 
     const cleanEconomyAnchor = String(economyAnchor || '').trim();
     if (cleanEconomyAnchor) {
-        sections.push(`ECONOMY ANCHOR (AUTHORITATIVE PRICING):\n${cleanEconomyAnchor.slice(0, 1600)}\nOverride generic RPG/D&D prices with these benchmarks for all item worths, bribes, wages, and payouts.`);
+        const rule = economyPricingRule === undefined
+            ? 'Override generic RPG/D&D prices with these benchmarks for all item worths, bribes, wages, and payouts.'
+            : String(economyPricingRule || '').trim();
+        sections.push(`ECONOMY ANCHOR (AUTHORITATIVE PRICING):\n${cleanEconomyAnchor.slice(0, 1600)}${rule ? `\n${rule}` : ''}`);
     }
 
     let result = sections.join('\n\n');

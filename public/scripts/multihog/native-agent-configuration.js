@@ -1,4 +1,5 @@
-import { CREATION_DEFAULTS } from './creation-prompts.js';
+import { CREATION_DEFAULTS, STOCK_CREATION, creationRequest, creationSystem, creationProfile, expandCreationTemplate } from './creation-prompts.js';
+import { GAMEPLAY_PROMPT_KEYS } from './gameplay-prompts.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
@@ -87,6 +88,8 @@ const controls = [
     ['rpg_adventure_scenario_system_prompt', 'adventureWizardScenarioSystemPrompt', 'text'],
 ];
 const resets = [
+    ...Object.entries(STOCK_CREATION).filter(([, value]) => typeof value === 'string').map(([key, value]) =>
+        ['rpg_reset_' + key, key, value, 'D&D creation', 'Restore this D&D template to its original text?']),
     ...['creationSystemPrompt', 'creationUserPrompt'].map(key =>
         ['rpg_reset_' + key, key, CREATION_DEFAULTS[key], 'Character creation', 'Restore this template to the neutral starting text?']),
     ['rpg_portrait_npc_btn_reset_prompt', 'portraitNpcSystemPrompt', null, 'NPC/PC Portrait', 'Reset NPC/PC Portrait Prompt to default?'],
@@ -111,10 +114,11 @@ const authority = stateAuthorityForKey;
 const narratorFields = ['narrativePacing', 'npcRelationshipBars', ...RNG_FIELDS];
 const { systemPromptTemplate, userPromptSuffix } = buildDefaultSettings();
 const defaultTrackerPrompts = { ...CREATION_DEFAULTS, systemPromptTemplate, userPromptSuffix };
-const keys = [...new Set([...RNG_FIELDS, ...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, ...IMAGE_PREFERENCE_FIELDS, ...RELATIONSHIP_PREFERENCE_FIELDS, 'enabled', 'narratorDefaults'])];
+const keys = [...new Set([...RNG_FIELDS, ...controls.map(([, key]) => key), ...GAMEPLAY_PROMPT_KEYS, 'gameSystemWizardSystemPrompt', ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, ...IMAGE_PREFERENCE_FIELDS, ...RELATIONSHIP_PREFERENCE_FIELDS, 'enabled', 'narratorDefaults'])];
 const fields = Object.fromEntries([...new Set(keys.map(authority))].map(component => [component,
     keys.filter(key => authority(key) === component)]));
 const valid = (key, value) => {
+    if (GAMEPLAY_PROMPT_KEYS.includes(key) || key === 'gameSystemWizardSystemPrompt') return typeof value === 'string' && value.length <= 256 * 1024;
     if (key === 'narratorDefaults') return validNarratorDefaults(value);
     if (RELATIONSHIP_PREFERENCE_FIELDS.includes(key)) return validRelationshipPreference(key, value);
     if (PORTRAIT_PROMPT_FIELDS.includes(key)) return validPortraitPromptValue(key, value);
@@ -277,6 +281,29 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         report(error);
     };
     const listen = (node, event, action) => { node.addEventListener(event, action); listeners.push(() => node.removeEventListener(event, action)); };
+    const sample = root?.querySelector?.('#rpg_creation_sample');
+    const sampleGenre = root?.querySelector?.('#rpg_creation_sample_genre');
+    const sampleText = root?.querySelector?.('#rpg_creation_sample_text');
+    const previewCreation = () => {
+        if (!sample?.open || !sampleGenre || !sampleText) return;
+        const settings = { modules: { character: true, inventory: true, abilities: true, spells: true, time: true, xp: true } };
+        for (const [index, [, key, kind]] of creationControls.entries()) {
+            const node = nodes[index];
+            if (node) settings[key] = kind === 'checkbox' ? node.checked : node.value;
+        }
+        try {
+            const profile = creationProfile(settings);
+            const suffix = root.querySelector('#rpg_tracker_user_prompt_suffix')?.value || userPromptSuffix;
+            const request = creationRequest(settings, { name: 'Aster', genre: sampleGenre.value, level: 3, gearTier: 'auto' });
+            sampleText.value = ['SYSTEM', creationSystem(settings), 'USER', profile('Preamble'), request,
+                expandCreationTemplate(profile('Suffix') ?? '', { trackerSuffix: suffix })].filter(Boolean).join('\n\n');
+        } catch (error) { sampleText.value = error.message; }
+    };
+    if (sample && sampleGenre) {
+        listen(sample, 'toggle', previewCreation);
+        listen(sampleGenre, 'change', previewCreation);
+        for (const node of nodes.slice(0, creationControls.length)) if (node) listen(node, 'input', previewCreation);
+    }
     const controlAuthority = (key, target) => narratorFields.includes(key) ? narratorConfigurationComponent(target) : authority(key);
     const refresh = () => {
         const target = identity(), values = {};
@@ -321,6 +348,11 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         for (const [id, key] of [['rpg_tracker_lore_injection_depth_container', 'loreInjectionPosition'], ['rpg_tracker_router_default_depth_container', 'routerDefaultPosition']]) {
             const row = root?.querySelector?.(`#${id}`); if (row) row.style.display = values[key] === 4 ? '' : 'none';
         }
+        const stockCreation = root?.querySelector?.('#rpg_creation_stock');
+        const customCreation = root?.querySelector?.('#rpg_creation_custom');
+        if (stockCreation) stockCreation.hidden = Boolean(values.customCreationEnabled);
+        if (customCreation) customCreation.hidden = !values.customCreationEnabled;
+        previewCreation();
         renderRuntimeStatus(root, { state: values });
         renderGeneralConfiguration(root, values);
         renderOnboardingRng(root, values);

@@ -140,9 +140,17 @@ Character-sheet generation sends the model only the active tracker-module instru
 - **Other Ways to Begin** gives you a compact drawer for **Level**, **Genre**, **Gear Tier**, **Time & Date**, **Use Combat & Skill Scaling Guide**, custom instructions, **Roll Name** (or enter a name), and **Create Player Card in Lorebook Agent (Recommended)** before clicking **Create Character**.
 - You can also paste an existing sheet directly into **Raw View** on the tracker. If formatting doesn't match what the UI expects, use the tracker's **💬** button and ask the model to fix it.
 
-#### Custom character creation prompts
+#### Character creation prompts
 
-Open a chat and go to **State Tracker → Character Creation Prompts**. Turn on **Use custom creation prompts** to replace the stock character request and system prompt for Character Creator, Instant Action, Create Adventure and Other Ways to Begin. Turning it off restores stock behavior and keeps your templates. The two reset buttons restore the neutral starting templates individually.
+Open a chat and go to **State Tracker → Character Creation Prompts**. The D&D templates are visible and editable by default. Change the wording in **Creation request**, or edit just one section such as **Starting level**, **Mechanics**, **Combat & skill scaling guide** or **Horror**. To change firearm damage, check the combat guide as well as the Modern and Horror fields. Clearing a rule leaves it empty. Each D&D reset button restores only its own field.
+
+Open **Preview an example request** to see how the current text expands for a level 3 character. Choose a genre to check its rules. The example uses sample modules and automatic equipment. Live generation also includes the campaign context, actual module settings and any selected progression documents.
+
+**Use custom creation prompts** switches to a separate set that starts neutral. Switching back preserves both sets of edits. Character Creator, Instant Action, Create Adventure and Other Ways to Begin all use the selected templates.
+
+- `{{name|fallback}}` uses the fallback for an empty name. `{{#name}}…{{/name}}` includes the enclosed text when a name is supplied. Keep conditional sections separate. The D&D level conditions distinguish no level, a fallback level from Instant Action, and a fixed level, with or without XP.
+- `{{levelRules}}`, `{{mechanics}}` and `{{genreRules}}` place the editable sections. `{{xpGuide}}`, `{{timeGuide}}`, `{{gearGuide}}` and `{{rewards}}` insert generated guidance or values. Delete the corresponding placeholder to omit it or replace it with your own wording.
+- The D&D system prompt uses `{{trackerModules}}` for full Tracker instructions including progression rules. The D&D preamble appears before campaign context. Its suffix uses `{{trackerSuffix}}` for the Tracker’s User Prompt Suffix. You can replace or clear either field.
 
 For example, a classless campaign could put `Give {{name}} a profession, a contact and one unresolved debt.` in **Mechanics** and `Describe one memory the character cannot trust.` in **Horror**. The request inserts these through `{{mechanics}}` and `{{genreRules}}`. Empty rules add nothing. Random starts let the model choose an archetype.
 
@@ -151,7 +159,7 @@ For example, a classless campaign could put `Give {{name}} a profession, a conta
 - Numeric level, gear tier and stock guides are optional. Insert `{{level}}`, `{{gearTier}}`, `{{gearGuide}}`, `{{xpGuide}}` or `{{combatGuide}}` where needed. **Include selected progression documents** adds the active guidance separately. Leave it off to exclude Multihog Core and other documents.
 - Campaign lore, prior memo, narrative context and the matching-tag requirement remain. Custom creation omits the normal Tracker suffix and automatic XP and pricing rules. Other agents and later progression keep their own settings.
 
-Save a Game Cartridge and load its **Character Creation** group to transfer both switches, both templates, mechanics and genre rules. Include **State Tracker** and **Game Systems & Customization & Custom Fields** when sharing their formats. Progression document files and personal form values stay separate. Older cartridges use stock creation when this group is loaded.
+Save a Game Cartridge and load its **Character Creation** group to transfer both template sets and the active selection. Include **State Tracker** and **Game Systems & Customization & Custom Fields** when sharing their formats. Progression document files and personal form values stay separate. Older cartridges keep their saved custom selection and receive default values for missing D&D fields.
 
 ### Bringing in SillyTavern cards and worlds
 
@@ -547,6 +555,8 @@ Switching swipes restores recorded recipients, rolls and choices without duplica
 
 ### State Tracker PATCH diffs
 
+The tracker ignores parenthetical notes, including nested notes, when matching ability and item names, spell levels, Total AC and status names. Numeric edits preserve the notes and change only the targeted number. Duplicate targets or ambiguous counters are left for manual review. Removal and replacement still require the original entry text.
+
 For supported built-in sections, the tracker can report a targeted change without repeating an entire sheet. An ability use can be represented as
 
 ~~~text
@@ -559,7 +569,20 @@ Change: -1
 [/PATCH]
 ~~~
 
-The tracker also supports ADD, REMOVE and REPLACE for eligible entries. Targets must identify the intended player or party member uniquely. Custom modules and complex changes still use full sections. Consuming a buff removes it from its holder without spending the grantor's resource again. The Direct Prompt bar offers a **PATCH diffs** toggle.
+The tracker also supports ADD, REMOVE and REPLACE for eligible entries. These actions must identify the intended player or party member uniquely. Consuming a buff removes it from its holder without spending the grantor's resource again. The Direct Prompt bar offers a **PATCH diffs** toggle.
+
+On PATCH-enabled turns, EXACT can update a single line in an enabled custom module or in CHARACTER, PARTY, INVENTORY, ABILITIES or SPELLS. It works without a standard HP header or a registered field format. For example, spending two fatigue points on a custom card could produce
+
+~~~text
+[PATCH]
+Action: EXACT
+Section: CHARACTER
+Old: FP: 11/11
+New: FP: 9/11
+[/PATCH]
+~~~
+
+For a custom module such as [MANA], the section name is MANA. The old line must match exactly once in that section. Surrounding whitespace and other lines stay intact. Stale or ambiguous targets are skipped with a notice. Linked edits can share a Group ID so they succeed or fail together. Use full sections for repeated lines, lines over 1,024 characters, structural changes and Long Rest. Section markup and character progression stay protected.
 
 ### Spell preparation after a Long Rest
 
@@ -836,9 +859,37 @@ Of course, you can use CYOA mode with tool calls, but it's inefficient because t
 
 ## Game Systems Wizard & Cartridges
 
+### Prompt Library
+
+Under **Customization**, click **Prompt Library** to open a centralized authoring workspace covering every editable AI prompt, newly exposed gameplay template, dynamic custom snippet/module, and fixed technical contract across the framework. The badge beside the heading displays how many prompts currently differ from their factory defaults.
+
+The Prompt Library is an intentional second access point—it never stores a separate copy of any prompt. Every save and reset writes through the exact same SQLite-backed component or catalog owner used by the original settings editor, so edits made in either location immediately stay in sync across refreshes, chat switches, and Game Cartridge loads.
+
+Controls include:
+
+- **Categorized navigation**: collapsible groups covering Narrator & Core Play, Character Creation, Progression & Combat, State Tracker, Lorebook Agent, Adventure & World, Persistent Maps, Portraits & Visuals, and Game Systems & Contracts.
+- **Full-text search**: matches prompt names, descriptions, IDs, and actual prompt body text (including factory defaults) with highlighted matching excerpts so creators can locate terms such as `D&D`, `Hit Dice`, `XP`, `Class`, `spell slots`, `BAB`, or `GP`.
+- **Filters**: `All`, `Modified`, `Cartridge`, `Editable`, and `Read-only`.
+- **Spacious editor**: vertically resizable monospace editor with line, character, and approximate token counts, plus contextual click-to-insert placeholder documentation.
+- **Compare Default**: shows a readable highlighted line diff against the shipped factory default.
+- **Preview Expanded**: displays dynamically assembled prompt output (such as the full managed Narrator prompt, Character Creation request, State Tracker core prompt, World Progression prompt, CYOA block, and portrait prompts) without making AI calls or mutating campaign state. Representative example data is clearly labeled.
+- **Copy Prompt**, **Reset to Default** (with confirmation; relocks unlocked Narrator sections or restores shipped text), and **Original Setting** navigation.
+- **Safety**: tracks unsaved drafts, prompts before discarding failed saves, fences campaign-scoped writes against chat switches, and fails closed on revision conflicts. On narrow screens, the sidebar collapses behind the **Prompts** toggle.
+
+### Newly Exposed Gameplay Templates & Read-Only Technical Contracts
+
+Gameplay and creative instructions that were previously hardcoded—including **Core Progression Rules (Multihog Core)**, **Spell Preparation Rules/Eligibility/Advisor**, **Level-Up Agent**, **Party Recruitment**, **Combat Initializer**, **Combat Batch Death Rule**, **Bench Return Guidance**, **State Tracker Progression/Long Rest/Recruitment/Direct Prompt XP rules**, **Economy Pricing Rule**, **Narrator DC Scale/Narrative/Relationship/XP Award rules**, **Character Creation Gear/XP/Time hints**, **Map Architect Topology & Briefs**, **Map Agent Stage A Classifier**, **Map Evolution Authority Rules**, **Adventure Wizard Economy & Opening Narration**, **World Progression Runtime Rules/Consolidation/Skeleton Source**, **Lorebook Cleanup/World Import/Combat Aftermath/Scene Archiver/NPC Naming**, **Adventure Companion Persona**, **Game System Section Generator framing**, and **Biography Style**—are now editable through the Prompt Library and portable in Game Cartridges. When customized, the original shipped wording remains visible as the factory default and can be edited incrementally without reconstructing prompts from scratch.
+
+A small set of structural contracts remain **Read-only** (inspectable and searchable with explicit explanations) because deterministic server plumbing depends on them:
+
+- **State Memo Injection Preamble** — protects read-only tracker state integrity on Narrator turns.
+- **State Tracker `[PATCH]` Wire Protocol** — coupled directly to the deterministic stat-diff parser.
+- **Companion 4-Action Security Boundary** — enforces the four sanctioned Companion tool intents and XML fallback syntax.
+- **Map Updater / Map Evolution Direct Command Prompts** — enforce transaction operation schemas and player-bubble freeze safety invariants.
+
 ### Game Systems Wizard
 
-The **Customization** tab manages Game Systems, the main GM system prompt and Game Cartridges. Its shortcuts open **Lorebook Agent**, **Persistent Maps** and **State Tracker**, where the respective feature prompts and settings live.
+The **Customization** tab manages the **Prompt Library**, Game Systems, the main GM system prompt and Game Cartridges. Its shortcuts open **Lorebook Agent**, **Persistent Maps** and **State Tracker**, where the respective feature prompts and settings live.
 
 Describe a mechanic in plain language (e.g. “reputation system”). The wizard drafts a linked pair:
 
@@ -854,17 +905,26 @@ The wizard can draft linked game rules and tracker instructions without requirin
 
 ### Game Cartridges
 
-Export/import a portable setup (`multihog-game-cartridge` format), typically including:
+Export/import a portable setup (`multihog-game-cartridge` format), organized into selective-load groups:
 
-- State Tracker prompts, modules, order, RNG/time-related flags and custom RNG configuration
-- CYOA config
-- Game Systems + custom fields
-- Character sheet section/preset-related data
-- Portrait prompt templates/presets
-- Lorebook Agent prompts/modules/custom tags
-- World Progression report prompt
+- **Character Creation**: D&D and custom creation templates, gear/XP/time hint templates, genre rules, and selection defaults
+- **State Tracker & Narrator Rules**: extractor prompt, user prompt suffix, modules, block order, stock prompts, Narrator DC/narrative/relationship/XP-award rules, Economy Anchor & pricing rule, RNG/time-format flags, and custom RNG configuration
+- **Progression, Recruitment & Combat**: progression library & settings, Multihog Core & Spell Preparation rules/prompts, Level-Up Agent, Party Recruitment, Combat Initializer, enemy death rule, bench trigger mode, and bench return guidance
+- **CYOA Mode**: choice-slot setup, custom prompt, button appearance, and saved presets
+- **Game Systems & Custom Fields**: custom game systems, custom tracker fields, Game System Wizard prompt, and section generator framing
+- **Character Sheets**: NPC/PC core sections, presets, relationship bar toggle, `[RELATIONS]` delta prompt, and biography style
+- **Portrait Generator**: NPC, character, and location portrait prompt templates, NPC inclusion toggle, word target, and saved presets
+- **Lorebook Agent**: researcher agent prompts, module definitions, custom tags, cleanup, world import, combat aftermath, scene archiver, and NPC naming rule
+- **Map Architect**: topology, placement, briefs, Stage A classifier, occupancy updater, Map Evolution prompt/authority rules/curveballs, and compression prompt
+- **World Progression**: report generation prompt, runtime contract, skeleton prompt, consolidation prompt, skeleton source extractor, and drift settings
+- **Adventure Wizard**: entity, integration, scenario, economy anchor generator, and opening narration direction prompts
+- **Adventure Companion**: Companion persona and conversational guidance (the 4-action security boundary remains fixed)
 
-**Not** included: API connections, most UI preferences, or live per-chat memo/campaign state. A virtual **Stock** cartridge represents factory defaults.
+Older cartridges missing newly added keys automatically fall back to factory defaults when loaded.
+
+**Not** included: API connections, credentials, personal UI preferences, or live per-chat memo/campaign state. A virtual **Stock** cartridge represents factory defaults.
+
+In **Manage Game Cartridges**, set **Use for new campaigns** to any saved cartridge (or leave it on **Stock / Narrator Defaults**). When a new campaign is created with no chat open — including from **Character Creator**, **Create Adventure**, **Instant Action**, **Other Ways to Begin**, or a blank new chat — it initializes that campaign's per-campaign setup from the chosen cartridge (Control Room sections, tracker modules, block order, stock prompts, extractor prompt, Character Creation rules, CYOA config, RNG/dice rules, relationship bar toggle, and time/date format) and additively registers any missing linked Game Systems, snippets, and custom modules as chat-scoped definitions without altering existing campaigns. Deleting the selected cartridge automatically resets this setting to **Stock / Narrator Defaults**. Global settings (Lorebook Agent, Portraits, Map/World prompts, NPC/PC sheet layouts, and CYOA visual theme) still apply only when you explicitly click **Load** inside a campaign. New chats started while an existing campaign is open continue to inherit from that campaign, and branches continue to inherit from their source campaign.
 
 ---
 
