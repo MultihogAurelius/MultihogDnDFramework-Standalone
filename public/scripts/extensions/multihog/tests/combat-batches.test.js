@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { prepareBatch } from '../../../../../src/multihog/combat-chain.js';
 import { composeNarratorMessages, completeCombatFooter } from '../../../multihog/prompt-snapshot.js';
 import { planCombat, createSchedule, combatDirective } from '../../../multihog/combat-batches.js';
 
@@ -12,6 +13,21 @@ function fixture(size, opening = true) {
 }
 
 describe('combat scheduling', () => {
+    it.each([1, 4])('hands a player-first opening to the player without resolving the pending shot (size %i)', combatBatchSize => {
+        const tracker = fixture(1);
+        tracker.currentMemo = tracker.currentMemo.replace('ROUND 2', 'ROUND 1').replace('Raiders (15) -> Hero (12)', 'Hero (23) -> Raider 1 (13)');
+        tracker.combatSchedule = createSchedule([
+            { role: 'player', members: ['Hero'], total: 23 },
+            { role: 'enemies', members: ['Raider 1'], total: 13 },
+        ], run.id, 'message');
+        const repository = { getComponent: () => ({ value: tracker, revision: 1 }), recordGenerationActivity() {} };
+        const promptSnapshot = { components: { 'global-config': { value: { combatBatchSize } } } };
+        const batch = prepareBatch(repository, { ...run, promptSnapshot }, {}, { payload: { mes: 'I fire an arrow.' } }, 0);
+        expect(batch).toMatchObject({ closing: true, rolls: '', plan: { playerRound: 1, slice: [] } });
+        expect(batch.instruction.content).toContain('No actions, rolls');
+        expect(batch.instruction.content).toContain('Offer choices');
+    });
+
     it('resolves the player alone before wrapping to the first enemy', () => {
         const tracker = fixture(1, false);
         const first = planCombat(tracker, run, { batchSize: 1 });

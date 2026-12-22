@@ -42,7 +42,9 @@ export function prepareBatch(repository, run, job, draft, used) {
         repository.recordGenerationActivity({ job, source: 'combat-initializer', stage: 'batch-fallback', detail: 'Ambiguous initiative. Using normal resolution.' });
         return null;
     }
-    if (!progress && plan.final && (plan.batchSize !== 1 || !plan.slice.length)) return null;
+    // When the player wins initiative, use the action-free closing beat to hand over control.
+    const playerFirst = !progress && plan.opening && !plan.stopped && !plan.slice.length;
+    if (!progress && !playerFirst && plan.final && (plan.batchSize !== 1 || !plan.slice.length)) return null;
     if (active && !plan) paused('Invalid combat position.');
     const count = progress?.count || 0;
     const closing = !plan?.slice?.length;
@@ -53,9 +55,10 @@ export function prepareBatch(repository, run, job, draft, used) {
     const directive = combatDirective(plan, count, campaignConfig.combatDeathRulePrompt);
     const rolls = closing ? '' : progress?.rolls ?? batchRolls(run.promptSnapshot, run.id + '-' + (count + 1), undefined, plan.slice.length);
     const actor = plan?.slice[0];
-    const detail = closing ? 'Concluding combat…'
-        : plan.batchSize === 1 ? 'Round ' + actor.round + ' — ' + actor.name + '’s turn'
-            : 'Round ' + actor.round + ' — Resolving combat batch ' + (count + 1) + '/' + (count + plan.totalRemaining) + '…';
+    const detail = playerFirst ? 'Round ' + plan.playerRound + ' — Player’s turn'
+        : closing ? 'Concluding combat…'
+            : plan.batchSize === 1 ? 'Round ' + actor.round + ' — ' + actor.name + '’s turn'
+                : 'Round ' + actor.round + ' — Resolving combat batch ' + (count + 1) + '/' + (count + plan.totalRemaining) + '…';
     repository.recordGenerationActivity({ job, source: 'combat-initializer', stage: 'combat-batch', detail });
     return { plan, closing, prefix, count, revision: tracker.revision, progress, rolls, instruction: {
         role: 'system', content: [directive, 'Latest authoritative state:', tracker.value.currentMemo,
