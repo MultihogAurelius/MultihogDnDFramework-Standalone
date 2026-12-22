@@ -419,3 +419,47 @@ test('smooth streaming reveals dice roll cards atomically and holds back partial
     jest.runAllTimers();
     expect(render).toHaveBeenLastCalledWith(completeRoll + '\nNext.');
 });
+
+test('reveals every tool round before mounting a batch, including calls arriving during drain', () => {
+    const display = createGenerationDraftDisplay({ getSmoothStreaming: () => ({ enabled: true }), hasFocus: () => true });
+    const frames = [];
+    const show = ({ mes }) => display.show('run', mes, '', text => frames.push(text));
+    const prose = mes => ({ mes, extra: { is_tool_intermediary: true } });
+    const drawer = { mes: 'Tool calls', extra: { tool_invocations: [] } };
+    show(prose('Before'));
+    const messages = [prose('Before the roll'), drawer];
+    display.drainInterrupts(messages, () => true, show, () => frames.push('mounted'));
+    messages.push(prose('After the roll'), drawer, prose('Combat starts'));
+    expect(frames).toEqual(['B']);
+    jest.runAllTimers();
+    expect(frames.slice(-1)).toEqual(['mounted']);
+    expect(frames.indexOf('Before the roll')).toBeGreaterThan(0);
+    expect(frames.indexOf('After the roll')).toBeGreaterThan(frames.indexOf('Before the roll'));
+    expect(frames.indexOf('Combat starts')).toBeGreaterThan(frames.indexOf('After the roll'));
+    expect(frames).not.toContain('Tool calls');
+});
+
+test('a tool round without a preview starts paced and navigation cancels the queued mount', () => {
+    const display = createGenerationDraftDisplay({ getSmoothStreaming: () => ({ enabled: true }), hasFocus: () => true });
+    const render = jest.fn();
+    const mount = jest.fn();
+    let active = true;
+    const messages = [{ mes: 'First round', extra: { is_tool_intermediary: true } }];
+    display.drainInterrupts(messages, () => active, message => display.show('run', message.mes, '', render), mount);
+    expect(render).toHaveBeenLastCalledWith('F');
+    active = false;
+    jest.runAllTimers();
+    expect(mount).not.toHaveBeenCalled();
+});
+
+test('Space skips the rest of the same turn across a tool drawer', () => {
+    const display = createGenerationDraftDisplay({ getSmoothStreaming: () => ({ enabled: true }), hasFocus: () => true });
+    const render = jest.fn();
+    display.show('run', 'Checking', '', render);
+    display.drainInterrupts([{ extra: { tool_invocations: [] } }], () => true, jest.fn(), () => {
+        display.show('run', 'Result', '', render);
+    });
+    display.skip();
+    expect(render).toHaveBeenLastCalledWith('Result');
+    expect(display.isPending()).toBe(false);
+});

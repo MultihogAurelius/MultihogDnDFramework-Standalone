@@ -2139,13 +2139,19 @@ const generationSession = createGenerationSession({
                 }
                 if (nearBottom) scrollChatToBottom();
             }
-            function renderAssistantDraft(targetIndex, targetRun, targetRender, targetInitialText, targetLivePreview) {
+            function renderAssistantDraft(targetIndex, targetRun, targetRender, targetInitialText, targetLivePreview, source = chat[targetIndex]) {
                 const view = getChatViewSignal();
-                const message = chat[targetIndex];
+                // Later snapshots mutate the assistant in place, even while we are revealing an earlier round.
+                const message = { ...source, extra: { ...source.extra } };
                 const text = String(message.extra?.display_text ?? message.mes ?? '');
                 const reasoning = typeof message.extra?.reasoning === 'string' ? message.extra.reasoning : undefined;
                 generationDraftDisplay.show(targetRun.id, text, targetInitialText, (visible, visibleReasoning) => {
-                    if (view.aborted || chat[targetIndex]?.message_id !== targetRun.assistantMessageId) return;
+                    if (view.aborted) return;
+                    // Interrupts shift the assistant in chat before its DOM row moves.
+                    if (chat[targetIndex]?.message_id !== targetRun.assistantMessageId
+                        && !(pendingInterruptFlush?.runId === targetRun.id
+                            && pendingInterruptFlush.targetDom.is(chatElement.find(`.mes[mesid="${targetIndex}"]`))
+                            && chat.some(entry => entry.message_id === targetRun.assistantMessageId))) return;
                     const extra = visibleReasoning === undefined && message.extra?.display_text == null
                         ? message.extra
                         : {
@@ -2190,26 +2196,32 @@ const generationSession = createGenerationSession({
                         pendingInterruptFlush.added.push(added);
                     }
                 }
-                pendingInterruptFlush.latest = { run, render, initialText, livePreview, hadPrevious: Boolean(previous) };
+                pendingInterruptFlush.latest = { run, render, initialText, livePreview };
                 return;
             }
             if (addedInterrupts.length) {
-                // Let Smooth Streaming finish revealing pre-tool narration (e.g. before start_combat)
-                // instead of resetting the buffer and cutting off displayed tokens.
-                if (generationDraftDisplay.isPending()) {
+                if (generationDraftDisplay.isPending() || ((assistantDom.length || render.streaming) && power_user.smooth_streaming
+                    && addedInterrupts.some(item => item.extra?.is_tool_intermediary))) {
                     const view = getChatViewSignal();
+                    // A fast tool can finish before the first live draft creates a row.
+                    const rowIndex = assistantDom.length ? previousIndex : index;
+                    const targetDom = assistantDom.length ? assistantDom : $(addOneMessage({
+                        ...chat[index], mes: '', extra: { streaming: true },
+                    }, { forceId: index, streaming: true, generationUpdate: true }));
                     const flushState = {
                         runId: run.id,
                         view,
                         added: [...addedInterrupts],
-                        targetDom: assistantDom,
-                        latest: { run, render, initialText, livePreview, hadPrevious: Boolean(previous) },
+                        targetDom,
+                        latest: { run, render, initialText, livePreview },
                     };
                     pendingInterruptFlush = flushState;
-                    generationDraftDisplay.onDrained(() => {
-                        if (pendingInterruptFlush !== flushState || view.aborted) return;
+                    const ownsView = () => pendingInterruptFlush === flushState && !view.aborted
+                        && chat.some(entry => entry.message_id === run.assistantMessageId);
+                    const showRound = message => renderAssistantDraft(rowIndex, run,
+                        { generationUpdate: true, streaming: true }, '', true, message);
+                    generationDraftDisplay.drainInterrupts(flushState.added, ownsView, showRound, () => {
                         pendingInterruptFlush = null;
-                        generationDraftDisplay.reset();
                         mountInterruptMessages(flushState.added, flushState.targetDom);
                         const next = flushState.latest;
                         const nextIndex = chat.findIndex(message => message.message_id === next.run.assistantMessageId);
@@ -2217,14 +2229,13 @@ const generationSession = createGenerationSession({
                         if (next.render.streaming && next.run.draft?.payload) {
                             renderAssistantDraft(nextIndex, next.run, next.render, next.initialText, next.livePreview);
                         } else {
-                            if (next.hadPrevious) updateMessageAt(nextIndex, chat[nextIndex], next.render);
-                            else addOneMessage(chat[nextIndex], next.render);
+                            updateMessageAt(nextIndex, chat[nextIndex], next.render);
                             finishCommittedRenderAt(nextIndex, next.run);
                         }
                     });
                     return;
                 }
-                generationDraftDisplay.reset();
+                generationDraftDisplay.reset({ keepSkip: true });
                 mountInterruptMessages(addedInterrupts, assistantDom);
             }
             function updateGenerationMessage(message) {

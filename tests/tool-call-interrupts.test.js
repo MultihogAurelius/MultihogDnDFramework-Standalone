@@ -416,17 +416,19 @@ describe('tool call interrupt drawers', () => {
 
     test('script.js moves assistantDom mesid to post-splice index before inserting multiple interrupts and syncs speaker name', () => {
         const scriptSource = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-        const snapshotStart = scriptSource.indexOf('onSnapshot(run, { renderMessage }) {');
+        const snapshotStart = scriptSource.indexOf('onSnapshot(run, { renderMessage');
         const snapshotEnd = scriptSource.indexOf('onActionError(error)', snapshotStart);
         const snapshotBody = scriptSource.slice(snapshotStart, snapshotEnd);
 
         expect(snapshotBody).toContain('const assistantDom = previousIndex >= 0 ? chatElement.find(`.mes[mesid="${previousIndex}"]`).first() : $();');
-        expect(snapshotBody).toContain("assistantDom.attr('mesid', index);");
-        expect(snapshotBody).toContain('addOneMessage(chatEntry, { insertBefore: index, forceId: addedIndex, scroll: false, showSwipes: false });');
+        expect(snapshotBody).toContain('targetDom.attr(\'mesid\', assistantIdx);');
+        expect(snapshotBody).toContain('addOneMessage(chatEntry, { insertBefore: assistantIdx, forceId: addedIndex, scroll: false, showSwipes: false });');
         expect(snapshotBody).not.toContain('insertBefore: previousIndex');
-        expect(snapshotBody.indexOf("assistantDom.attr('mesid', index);"))
-            .toBeLessThan(snapshotBody.indexOf('for (const added of addedInterrupts)'));
-        expect(snapshotBody).toContain('if (assistantDom.length) {\n                    assistantDom.find(\'.mes_text\').empty();');
+        expect(snapshotBody.indexOf('targetDom.attr(\'mesid\', assistantIdx);'))
+            .toBeLessThan(snapshotBody.indexOf('for (const added of addedList)'));
+        expect(snapshotBody).toContain('targetDom.find(\'.mes_text\').empty();');
+        expect(snapshotBody).toContain('generationDraftDisplay.drainInterrupts(flushState.added, ownsView, showRound');
+        expect(snapshotBody).toContain('pendingInterruptFlush.targetDom.is(');
 
         const addStart = scriptSource.indexOf('export function addOneMessage(');
         const addEnd = scriptSource.indexOf('export function updateMessageElement(', addStart);
@@ -437,8 +439,8 @@ describe('tool call interrupt drawers', () => {
         const updateStart = scriptSource.indexOf('export function updateMessageBlock(');
         const updateEnd = scriptSource.indexOf('export function ensureMessageMediaIsArray(', updateStart);
         const updateBody = scriptSource.slice(updateStart, updateEnd);
-        expect(updateBody).toContain("if (message?.name && messageElement.attr('ch_name') !== message.name)");
-        expect(updateBody).toContain("messageElement.attr('ch_name', message.name);");
-        expect(updateBody).toContain("messageElement.find('.ch_name .name_text').text(message.name);");
+        expect(updateBody).toContain('if (message?.name && messageElement.attr(\'ch_name\') !== message.name)');
+        expect(updateBody).toContain('messageElement.attr(\'ch_name\', message.name);');
+        expect(updateBody).toContain('messageElement.find(\'.ch_name .name_text\').text(message.name);');
     });
 });

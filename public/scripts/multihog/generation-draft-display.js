@@ -116,13 +116,13 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         drainCallback = callback;
     }
 
-    function reset() {
+    function reset({ keepSkip = false } = {}) {
         clearTimeout(timer);
         timer = undefined;
         drainCallback = null;
         smoothMode = false;
         runId = null;
-        skippedRunId = null;
+        if (!keepSkip) skippedRunId = null;
         visible = '';
         visibleReasoning = '';
         targetText = '';
@@ -357,5 +357,25 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         frame();
     }
 
-    return { show, reset, skip, isPending, isSmoothStreaming: () => activeSmooth, onDrained };
+    // Interrupts can arrive in batches while the first round is still being read.
+    // The first intermediary completes the current preview. Later ones start fresh.
+    function drainInterrupts(messages, ownsView, showRound, finish) {
+        let cursor = 0;
+        function advance() {
+            if (!ownsView()) return;
+            while (cursor < messages.length) {
+                const message = messages[cursor++];
+                if (!message.extra?.is_tool_intermediary || !message.mes || message.mes === '...') continue;
+                if (cursor === 1 && targetText && (message.mes === targetText || !message.mes.startsWith(targetText))) continue;
+                if (cursor > 1) reset({ keepSkip: true });
+                showRound(message);
+                if (isPending()) return onDrained(advance);
+            }
+            reset({ keepSkip: true });
+            finish();
+        }
+        onDrained(advance);
+    }
+
+    return { show, reset, skip, isPending, isSmoothStreaming: () => activeSmooth, onDrained, drainInterrupts };
 }
