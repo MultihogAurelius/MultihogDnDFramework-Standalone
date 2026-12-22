@@ -244,13 +244,14 @@ function composeManualTrackerMessages(repository, run, job) {
     const history = (plan.priorMemos || []).map((memo, i, rows) =>
         `## TRACKER STATE ${i - rows.length}\n${memoForTrackerContext(String(memo || ''), plan.memoPolicy)
             .replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')}`).join('\n\n');
-    const includeEconomyAnchor = Boolean(plan.economyAnchor)
+    const includeEconomyAnchor = !plan.customCreation && Boolean(plan.economyAnchor)
         && !String(plan.options.instruction || '').includes('--- ECONOMY ANCHOR');
     const creation = plan.options.mode === 'character-setup';
-    const settings = creation ? generationSettings(repository, run, []) : {};
-    const user = [creation ? guidanceText(guidance(settings.progressionLibrary, settings.progressionSettings)) : '',
+    const includeDocuments = creation && (!plan.customCreation || plan.includeCreationDocuments);
+    const settings = includeDocuments ? generationSettings(repository, run, []) : {};
+    const user = [includeDocuments ? guidanceText(guidance(settings.progressionLibrary, settings.progressionSettings)) : '',
         plan.options.mode === 'direct' && plan.options.attachProgressionDocs ? plan.progressionGuidance : '',
-        creation ? 'Preserve every custom memo fact and user exception. Suggest cumulative XP in the starting level range only when unspecified.' : '',
+        creation && !plan.customCreation ? 'Preserve every custom memo fact and user exception. Suggest cumulative XP in the starting level range only when unspecified.' : '',
         plan.lore ? `## WORLD LORE (Active campaign scope)\n${plan.lore}` : '',
         history,
         `## ${showPriorMemo ? 'PRIOR MEMO' : 'TRACKER STATE 0 (Current)'}\n${promptMemo || '(empty)'}`,
@@ -258,7 +259,7 @@ function composeManualTrackerMessages(repository, run, job) {
         plan.options.instruction ? `## USER INSTRUCTION\n${plan.options.instruction}` : '',
         includeEconomyAnchor ? `## ECONOMY ANCHOR (AUTHORITATIVE PRICING)\n${plan.economyAnchor}\nPRICING RULE: Override generic D&D or module example prices (ignore sample values like "~350 GP"). Derive every item worth, starting cash amount, and gear price directly from the Benchmarks above: ordinary gear stays near the working-gear benchmark, +1/fine/enchanted gear scales modestly above it (not 20–50×), and pocket money matches a realistic fraction of the character's daily/weekly wage.` : '',
         audit ? '## TASK\nRebuild and verify the complete State Memo against this narrative chunk. Preserve facts from the prior memo unless this chunk changes them.\n\n## OUTPUT THE COMPLETE VERIFIED STATE MEMO:'
-            : plan.suffix || '## OUTPUT ONLY CHANGED OR NEW SECTIONS:',
+            : plan.customCreation ? '' : plan.suffix || '## OUTPUT ONLY CHANGED OR NEW SECTIONS:',
     ].filter(Boolean).join('\n\n');
     if (audit && measurePromptText(plan.system + user).textTokens > plan.contextTokens) {
         throw new MultihogStateError('The memo and this audit chunk exceed the configured context budget. Increase it before retrying.',

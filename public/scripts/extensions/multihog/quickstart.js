@@ -1,5 +1,5 @@
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
-import { readCreatorPreferences } from '../../multihog/character-creator-state.js';
+import { readCreatorPreferences, readCharacterCreationConfiguration } from '../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../multihog/character-creator-editor.js';
 import { CHARACTER_CREATION_GENRES, ensureCharacterSetupSession } from '../../multihog/character-setup-client.js';
 import {
@@ -145,7 +145,8 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
             'onboardingPersonaWords', 'onboardingPersonaWordsCustom', 'onboardingSendStarterMessage', 'onboardingEconomyAnchor']);
 
         const archetypes = getArchetypesForGenre(validGenre);
-        const className = pickRandomArchetype(archetypes);
+        const customCreation = readCharacterCreationConfiguration().customCreationEnabled;
+        const className = customCreation ? '__random__' : pickRandomArchetype(archetypes);
         const noLevel = s.onboardingLevel === 'none';
         const randomLevel = s.onboardingInstantActionRandomLevel === true;
         const level = resolveInstantActionStartingLevel({
@@ -165,10 +166,10 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
             : (noLevel ? 'no levels' : `Lv ${level}`);
         const creationDetails = [
             genreLabel,
-            instantActionInstructions ? 'custom setup' : className,
+            instantActionInstructions || customCreation ? 'custom setup' : className,
             nameVal || 'AI-chosen name',
-            levelDetail,
-        ].join(' · ');
+            customCreation ? '' : levelDetail,
+        ].filter(Boolean).join(' · ');
 
         let economyAnchor = '';
         if (s.onboardingEconomyAnchor !== false) {
@@ -208,7 +209,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
         if (!ok) {
             throw new Error('Could not add Player Card — no active chat.');
         }
-        const readyDetail = instantActionInstructions ? 'custom instructions' : className;
+        const readyDetail = instantActionInstructions || customCreation ? 'custom instructions' : className;
         if (s.onboardingSendStarterMessage !== false) {
             setQuickStartStatus(root, 'Starting adventure…');
             await sendOutgoingChatMessage(buildInstantActionOpeningMessage(instantActionInstructions));

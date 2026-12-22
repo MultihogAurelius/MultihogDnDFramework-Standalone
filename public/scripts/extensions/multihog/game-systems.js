@@ -1,3 +1,5 @@
+import { buildFlexibleStrip } from './src/ui/panel/status-footer.js';
+import { parseFlexibleFooter } from './src/ui/panel/footer-layout.js';
 import { generateUuid } from '../../multihog/uuid.js';
 import { readCampaignChatPlayer } from '../../multihog/campaign-chat-player.js';
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
@@ -235,6 +237,7 @@ export function getSectionRowDescriptor(key, settings, baseSectionMap) {
             return {
                 key, kind: 'unlocked', tag,
                 libId: override.id,
+                hasFooterLayout: !!override.footerLayout,
                 gameSystemId: null,
                 label: `<${tag}>`,
                 description: override.description || `Unlocked override of <${tag}>`,
@@ -1711,12 +1714,39 @@ function controlRoomRowBadge(row) {
     return '';
 }
 
+async function designFooter(item, context, applyDraft) {
+    const panel = document.createElement('div');
+    panel.className = 'rt-footer-designer';
+    panel.innerHTML = `<details><summary>Footer instructions</summary><pre></pre></details>
+        <label>Style preferences (optional)
+            <textarea class="text_pole" rows="3" maxlength="8000" placeholder="Give FP a blue bar, show CP in gold and put location on the second row."></textarea>
+        </label>
+        <small>Uses the Game System Wizard connection. Only the display changes. Save the Control Room draft to keep it.</small>`;
+    panel.querySelector('pre').textContent = item.content;
+    const input = panel.querySelector('textarea');
+    const options = { wide: true, okButton: 'Generate preview', cancelButton: 'Cancel' };
+    const save = layout => applyDraft({ type: 'footer-layout', id: item.id, layout });
+    while (await showSettingsConfirmPopup('Design status footer', panel, options)) {
+        const { layout, sample } = await generateGameSystemPreview({
+            kind: 'game-system', mode: 'footer', gmContent: item.content, description: input.value.trim(),
+        }, { context });
+        const preview = document.createElement('div');
+        preview.className = 'rt-footer-designer';
+        const example = document.createElement('pre');
+        example.textContent = sample;
+        preview.append('Example from the wizard', example, buildFlexibleStrip(parseFlexibleFooter(sample, layout)));
+        if (await showSettingsConfirmPopup('Status footer preview', preview, { wide: true, okButton: 'Use design', cancelButton: 'Back' })) return save(layout);
+    }
+}
+
 function controlRoomRowActions(row) {
     if (row.kind === 'base') {
         return `<button class="rt-cr-unlock menu_button interactable" data-tag="${escapeHtml(row.tag)}" style="font-size:11px; padding:2px 8px; white-space:nowrap; background:rgba(255,180,60,0.15); border-color:rgba(255,180,60,0.4);">Unlock</button>`;
     }
     if (row.kind === 'unlocked') {
         return `
+            ${row.tag === 'end_of_output_footer' ? '<button class="rt-cr-footer menu_button interactable">Design footer</button>' : ''}
+            ${row.hasFooterLayout ? '<button class="rt-cr-footer-reset menu_button interactable" title="Restore automatic footer rendering">Auto</button>' : ''}
             <button class="rt-cr-edit-unlocked" data-tag="${escapeHtml(row.tag)}" style="background:none; border:none; color:#88bbff; cursor:pointer; padding:4px;" title="Edit override"><i class="fa-solid fa-pen-to-square"></i></button>
             <button class="rt-cr-relock menu_button interactable" data-tag="${escapeHtml(row.tag)}" style="font-size:11px; padding:2px 8px; white-space:nowrap;">Re-lock</button>`;
     }
@@ -1894,6 +1924,9 @@ export async function openSystemPromptControlRoom() {
             const row = rowFor(target); if (!row || row.scopeInherited) return;
             applyDraft({ type: 'section-scope', id: row.libId, scope: target.value });
         });
+        const activeFooter = () => findActiveUnlockedBaseOverride(settings.customSyspromptLibrary, 'end_of_output_footer');
+        on('.rt-cr-footer', 'click', () => designFooter(activeFooter(), context, applyDraft));
+        on('.rt-cr-footer-reset', 'click', () => applyDraft({ type: 'footer-layout', id: activeFooter().id, layout: null }));
         on('.rt-cr-unlock', 'click', target => unlockBaseSection(target.dataset.tag, draftOptions()));
         on('.rt-cr-edit-unlocked', 'click', target => editUnlockedSection(target.dataset.tag, draftOptions()));
         on('.rt-cr-relock', 'click', target => {

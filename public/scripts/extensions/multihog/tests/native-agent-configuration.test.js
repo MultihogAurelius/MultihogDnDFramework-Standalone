@@ -50,6 +50,7 @@ function fixture(initialTarget = { state: 'loaded', chatId: 'a' }) {
         return read(component);
     });
     const nodes = new Map();
+    for (const id of ['customCreationEnabled', 'creationUserPrompt', 'reset_creationUserPrompt']) nodes.set('#rpg_' + id, new Control());
     for (const [id] of PORTRAIT_PROMPT_CONTROLS) { const node = new Control(); node.style = {}; nodes.set('#' + id, node); }
     for (const [id] of IMAGE_PREFERENCE_CONTROLS) { const node = new Control(); node.style = {}; nodes.set('#' + id, node); }
     for (const [id] of NPC_CARD_CONTROLS) { const node = new Control(); node.style = {}; nodes.set(id.startsWith('input[') ? id : '#' + id, node); }
@@ -108,6 +109,23 @@ function fixture(initialTarget = { state: 'loaded', chatId: 'a' }) {
         async flush() { for (const drain of [...drains]) await drain(); },
         navigate() { target = { state: 'loaded', chatId: 'b' }; fence.abort(); } };
 }
+
+it('saves and resets creation templates through the active campaign editor', async () => {
+    const f = fixture();
+    const enabled = f.nodes.get('#rpg_customCreationEnabled');
+    const template = f.nodes.get('#rpg_creationUserPrompt');
+    expect(template.value).toContain('{{preferences}}');
+    enabled.checked = true;
+    enabled.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect(f.values['campaign-config'].customCreationEnabled).toBe(true));
+    template.value = 'Describe {{name}}';
+    template.dispatchEvent(new Event('input'));
+    await f.flush();
+    expect(f.values['campaign-config'].creationUserPrompt).toBe('Describe {{name}}');
+    f.nodes.get('#rpg_reset_creationUserPrompt').dispatchEvent(new Event('click'));
+    await vi.waitFor(() => expect(f.values['campaign-config'].creationUserPrompt).toBe(buildDefaultSettings().creationUserPrompt));
+    expect(f.values['global-config']).not.toHaveProperty('creationUserPrompt');
+});
 
 it('edits pacing, advanced RNG and relationship defaults with no chat open', async () => {
     const f = fixture({ state: 'unloaded', chatId: '' });

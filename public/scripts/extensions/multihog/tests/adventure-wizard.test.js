@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+const creationOverrides = vi.hoisted(() => ({}));
 vi.mock('../../../multihog/character-creator-state.js', () => ({
     readCreatorPreferences: () => ({}),
     readCharacterCreationConfiguration: () => ({
@@ -7,6 +8,7 @@ vi.mock('../../../multihog/character-creator-state.js', () => ({
         onboardingLevel: '1',
         onboardingGearTier: 'auto',
         onboardingUseCombatScalingGuide: true,
+        ...creationOverrides,
         modules: { character: true, time: false, inventory: true, spells: false, abilities: false },
     }),
     readCharacterCreationMemo: () => '',
@@ -509,6 +511,24 @@ describe('Create Adventure routing, call estimates, and world-context isolation'
         expect(withImport.breakdown.import).toBe(1);
         expect(withImport.total).toBe(6);
         expect(withImport.uncertain).toBe(true);
+    });
+
+    it('replaces character rules and expands only authored placeholders in custom mode', () => {
+        Object.assign(creationOverrides, { customCreationEnabled: true, creationRealistic: 'Use {{gearTier}} equipment',
+            creationMechanics: 'Choose a trade for {{name}}', creationHorror: 'Ghosts' });
+        try {
+            const { prompt } = buildCharacterGenerationPrompt({ genre: 'realistic', level: 4, nameVal: 'Ada {{level}}',
+                classRaw: '__random__', gearTier: 'mundane', instantActionInstructions: 'A sailor',
+                worldContext: 'At sea' });
+            expect(prompt).toContain('Choose a trade for Ada {{level}}');
+            expect(prompt).toContain('Use mundane equipment');
+            expect(prompt).toContain('A sailor');
+            expect(prompt).toContain('At sea');
+            expect(prompt).toContain('CHARACTER, INVENTORY');
+            expect(prompt).not.toMatch(/Class:|Level:|Hit Dice|D&D|Firearms|Fighter|Ghosts|XP_TABLE|BAB/);
+        } finally {
+            for (const key of Object.keys(creationOverrides)) delete creationOverrides[key];
+        }
     });
 
     it('sets cumulative starting XP in the shared Character Creator and Quick Start prompt', () => {

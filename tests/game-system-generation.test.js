@@ -66,6 +66,24 @@ describe('server-owned Game Systems Wizard', () => {
         expect(run.policy).toMatchObject({ resultContract: 'game-system-v1', macroExpansion: 'literal' });
         if (mode === 'iterate') expect(run.messages[1].content).toContain('Unsaved review draft.');
     });
+    test('footer previews use draft data and save only validated styles on the active override', () => {
+        const input = request({ kind: 'game-system', mode: 'footer', description: 'Blue fatigue', gmContent: 'FP: [current]/[max] | CP: [points]' });
+        const run = repository.getUtilityRun(repository.queueUtilityRun(input).runId);
+        expect(run.messages[1].content).toContain('Blue fatigue');
+        expect(run.messages[1].content).not.toContain('Latest committed request.');
+        const layout = { fields: [{ label: 'FP', icon: 'bolt', color: 'blue', type: 'meter', row: 1 }] };
+        const preview = { layout, sample: 'FP: 8/10 | CP: 7' };
+        expect(parseGeneratedGameSystem(JSON.stringify(preview), run.policy)).toEqual(preview);
+        expect(() => parseGeneratedGameSystem(JSON.stringify({ ...preview, sample: 'HP: 8/10' }), run.policy)).toThrow();
+        const id = 'a9e64d03-d94d-47cf-b090-94f7a76b30cc';
+        const save = { type: 'footer-layout', id, layout };
+        repository.commitControlRoom(control([{ type: 'unlock', tag: 'end_of_output_footer', id }, save], { mutationId: 'save-layout' }));
+        const read = () => repository.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.find(item => item.id === id);
+        expect(read().footerLayout).toEqual(layout);
+        expect(() => repository.commitControlRoom(control([{ ...save, id: fixtureSectionId }], { mutationId: 'wrong-target' }))).toThrow();
+        repository.commitControlRoom(control([{ ...save, layout: null }], { mutationId: 'reset-layout' }));
+        expect(read().footerLayout).toBeNull();
+    });
     test('section edit reads committed target by ID; forged prompt bodies and missing targets fail before queue', () => {
         const input = request({ kind: 'game-system', mode: 'section-edit', description: 'Slower recovery.', targetId: fixtureSectionId, gmTag: 'resting' });
         expect(repository.getUtilityRun(repository.queueUtilityRun(input).runId).messages[1].content).toContain('Committed section.');

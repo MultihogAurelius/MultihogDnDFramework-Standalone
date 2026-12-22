@@ -11379,7 +11379,7 @@ dialog .rt-dungeon-graph-asset-tip,
    .rt-cyoa-choices (a real div). Firefox looked fine either way. */
 
 /* GM turn footer */
-.mes_text .rt-status-strip {
+:is(.mes_text, .rt-footer-designer) .rt-status-strip {
     --status-gold: #e4be76;
     --status-violet: #b5a9df;
     --status-blue: #58afff;
@@ -11403,7 +11403,7 @@ dialog .rt-dungeon-graph-asset-tip,
     white-space: normal;
 }
 
-body.rt-theme-light-active .mes_text .rt-status-strip {
+body.rt-theme-light-active :is(.mes_text, .rt-footer-designer) .rt-status-strip {
     --status-gold: #805509;
     --status-violet: #64558f;
     --status-blue: #0055b7;
@@ -13162,3 +13162,50 @@ body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
     width: var(--avatar-base-width);
     height: var(--avatar-base-width);
 }
+
+.rt-footer-designer {
+    display: grid;
+    gap: .75em;
+    text-align: left;
+}
+
+.rt-footer-designer pre {
+    max-height: 12em;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.rt-cr-row-controls:has(.rt-cr-footer),
+.rt-cr-row-actions:has(.rt-cr-footer) {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+}
+
+.rt-cr-footer.menu_button, .rt-cr-footer-reset.menu_button {
+    width: max-content;
+    white-space: nowrap;
+    font-size: 11px;
+}
+
+.rt-status-resource, .rt-status-badge {
+    display: flex;
+    align-items: center;
+    gap: .55em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.rt-status-resource {
+    flex: 1 1 14em;
+    flex-wrap: wrap;
+}
+
+.rt-status-strip [data-color="red"] { --accent-stat: var(--status-heart); }
+.rt-status-strip [data-color="blue"] { --accent-stat: var(--status-blue); }
+.rt-status-strip [data-color="gold"] { --accent-stat: var(--status-gold); }
+.rt-status-strip [data-color="green"] { --accent-stat: #5bc48c; }
+.rt-status-strip [data-color="muted"] { --accent-stat: var(--status-muted); }
+.rt-status-strip [data-color="violet"] { --accent-stat: var(--status-violet); }
+.rt-status-strip [data-color] i { color: var(--accent-stat); }
+.rt-status-resource .rt-status-fill { background: var(--accent-stat); }

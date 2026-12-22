@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const f = vi.hoisted(() => ({ chatId: 'original', changeAt: '', calls: [], preferences: {},
     save: vi.fn(), read: vi.fn(), flush: vi.fn(), configuration: vi.fn(), economy: vi.fn(), character: vi.fn(), bio: vi.fn(), card: vi.fn(), send: vi.fn() }));
-vi.mock('../../../multihog/character-creator-state.js', () => ({ readCreatorPreferences: f.read }));
+vi.mock('../../../multihog/character-creator-state.js', () => ({ readCreatorPreferences: f.read, readCharacterCreationConfiguration: f.read }));
 vi.mock('../../../multihog/character-creator-editor.js', () => ({ saveCharacterCreatorValues: f.save }));
 vi.mock('../../../multihog/character-setup-client.js', () => ({ CHARACTER_CREATION_GENRES: { fantasy: 'Fantasy' }, ensureCharacterSetupSession: async ({ prepare }) => {
     await prepare?.();

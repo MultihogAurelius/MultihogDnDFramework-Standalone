@@ -1,3 +1,4 @@
+import { CREATION_KEYS } from '../../../../multihog/creation-prompts.js';
 /**
  * Per-chat activation of catalog items (custom modules, prompt snippets, Game
  * Systems).
@@ -50,6 +51,7 @@ export const CHAT_SETUP_KEYS = Object.freeze([
     'rngQueueD100',
 
     // State Tracker model and stock modules
+    ...CREATION_KEYS,
     'systemPromptTemplate',
     'userPromptSuffix',
     'modules',

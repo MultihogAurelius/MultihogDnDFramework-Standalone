@@ -1,3 +1,4 @@
+import { creationRequest } from '../../multihog/creation-prompts.js';
 import { suggestLevel } from '../../multihog/progression.js';
 import { DEFAULT_CALENDAR_DATE, normalizeCalendarDate } from '../../multihog/calendar-date.js';
 import { Popup } from '../../popup.js';
@@ -216,6 +217,19 @@ export function buildCharacterGenerationPrompt(opts) {
     const magicGearHint = buildStartingGearHint(noLevel ? 1 : level, genre, hasInventory, gearTier);
 
     const activeBlocks = buildOnboardingActiveBlocks(s);
+    if (s.customCreationEnabled) {
+        const prompt = creationRequest(s, {
+            name: nameVal, gender: genderVal, age: ageVal, orientation: orientationVal,
+            species: speciesVal, ethnicity: ethnicityVal, traits: traitsVal,
+            archetype: isOther ? classOtherVal : (isStoryFitting || classRaw === '__random__' ? '' : classRaw),
+            abilities: abilitiesVal, background: backgroundVal, appearance: appearanceVal, additional: additionalVal,
+            initialSetup: instantActionInstructions, world: boundedWorldContext, card: cardSnippet.trim(),
+            genre, level, gearTier, economy: resolvedEconomyAnchor,
+            time: hasTime ? `Current time: ${s.initialTime || '08:00 AM'}, ${startDateVal}` : '',
+            gearGuide: magicGearHint, xpGuide: xpHint, combatGuide: useCombatScalingGuide ? buildCombatAndSkillScalingHint() : '',
+        }, activeBlocks);
+        return { prompt, extraHints, cardSnippet };
+    }
     const closingTagExamples = activeBlocks.map(b => `[/${b}]`).join(', ');
     const blockListStr = activeBlocks.join(', ');
     const CHARACTER_FORMAT_HINT = `\n\nCRITICAL TAG WRAPPING RULE: Every block you output MUST be enclosed in matching opening and closing tags (${closingTagExamples}).\nCRITICAL PARTY RULE: Do NOT output a [PARTY] block under any circumstances unless explicitly instructed.\nCRITICAL QUESTS RULE: Do NOT add quests or output a [QUESTS] block under any circumstances unless explicitly instructed.\nUse module formatting as a starting point and do not fall back to a generic D&D template. Preserve all explicit player wording, custom fields and mechanical exceptions. If a module (e.g. [ABILITIES], [INVENTORY], [SPELLS]) has no instructions in this system prompt, it is disabled — do NOT output that block or its concept (e.g. an "Abilities" list) anywhere in the response.`;
@@ -287,7 +301,7 @@ export async function generateQuickStartCharacter(opts) {
         : (s.onboardingLevel === 'none' ? null : (parseInt(String(s.onboardingLevel || 1), 10) || 1));
     const gearTier = opts.gearTier || s.onboardingGearTier || 'auto';
     const className = opts.className;
-    if (!className) throw new Error('Quick Start requires a class archetype.');
+    if (!className && !s.customCreationEnabled) throw new Error('Quick Start requires a class archetype.');
 
     const memoBefore = readCharacterCreationMemo(session.chatId);
     const { prompt } = buildCharacterGenerationPrompt({

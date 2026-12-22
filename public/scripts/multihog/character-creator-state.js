@@ -1,3 +1,4 @@
+import { CREATION_KEYS } from './creation-prompts.js';
 import { getChatIdentity } from '../chat-state-client.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { applyChatSetup } from '../extensions/multihog/src/state/chat-setup.js';
@@ -14,7 +15,7 @@ export function createCharacterCreatorStateReader({ read = readStateComponent, i
         preferences: fields => read('global-config', { fields: fields || preferences }).value,
         configuration: () => {
             const global = read('global-config', { fields: [...preferences, 'trackerModuleDatabase', 'gameSystemDatabase'] }).value;
-            const campaign = local('campaign-config', ['modules', 'setup']);
+            const campaign = local('campaign-config', ['modules', 'setup', ...CREATION_KEYS]);
             const scheduler = local('scheduler', ['useDdMmYyFormat', 'use24hTime', 'initialDate', 'initialTime']);
             // Creation needs prompt/template bodies, unlike the metadata-only module panel.
             const definitions = structuredClone({
@@ -22,7 +23,7 @@ export function createCharacterCreatorStateReader({ read = readStateComponent, i
                 gameSystemDatabase: global.gameSystemDatabase,
             });
             applyChatSetup(definitions, campaign.setup);
-            return Object.freeze({ ...Object.fromEntries(preferences.map(key => [key, global[key]])), ...scheduler,
+            return Object.freeze({ ...campaign, ...Object.fromEntries(preferences.map(key => [key, global[key]])), ...scheduler,
                 modules: Object.freeze({ ...defaultModules, ...campaign.modules }), customFields: definitions.customFields });
         },
         memo: chatId => local('tracker', ['currentMemo'], chatId).currentMemo || '',

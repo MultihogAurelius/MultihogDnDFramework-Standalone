@@ -1,3 +1,4 @@
+import { CREATION_KEYS } from '../../../../multihog/creation-prompts.js';
 /**
  * Bundled prompt snapshots, prompt-diff badges, and factory cartridge payload.
  */
@@ -545,6 +546,7 @@ const CARTRIDGE_PAYLOAD_KEYS = [
     'blockOrder',
     'modules',
     'stockPrompts',
+    ...CREATION_KEYS,
     'systemPromptTemplate',
     'portraitNpcSystemPrompt',
     'portraitCharacterSystemPrompt',
@@ -601,6 +603,12 @@ export function getFactoryCartridgePayload() {
  * determines the display order in the dialog.
  */
 export const CARTRIDGE_PAYLOAD_GROUPS = [
+    {
+        id: 'characterCreation',
+        label: 'Character Creation',
+        description: 'Custom creation mode, prompts, genre rules and progression document toggle',
+        keys: CREATION_KEYS,
+    },
     {
         id: 'stateTracker',
         label: 'State Tracker',

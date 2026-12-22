@@ -103,6 +103,8 @@ There is no fixed model list that stays current for every provider or setup. Che
 4. **Roll Your Character:** Pick one of the starting options on the onboarding screen — **Create Adventure** to generate a world (and optionally your character) with connected Lorebook Agent entries and an opening scene, **Instant Action** to drop straight in without creating a world, **Character Creator** for granular control (and can be combined with Create Adventure), or **Other Ways to Begin** for a middle-ground character build.
 5. **Set Up Image Generation (Optional):** Configure image generation under **Portraits** in Multihog Settings.
 
+For community help and announcements, visit the [Multihog Discord](https://discord.gg/df66uFQYU6).
+
 ### How It Works (At a Glance)
 
 Multihog ships with a D&D-inspired ruleset built for any setting. Unlike a 1-on-1 chatbot, Multihog plays like a novel with a single **Narrator/Game Master** handling the world and every NPC. To modify the game logic, click the **boar icon** in the top bar → **Game Systems** → **System Prompt Control Room** (near the bottom) to add, disable, or edit sections freely.
@@ -137,6 +139,19 @@ Character-sheet generation sends the model only the active tracker-module instru
 - **Character Creator** lets you build your character step by step with explicit presets, fields (name, gender, age, orientation, species, ethnicity, genre, level or `N/A — No Levels`, gear tier, Time & Date, class, traits, abilities, background, appearance), and **Create Player Card in Lorebook Agent (Recommended)**.
 - **Other Ways to Begin** gives you a compact drawer for **Level**, **Genre**, **Gear Tier**, **Time & Date**, **Use Combat & Skill Scaling Guide**, custom instructions, **Roll Name** (or enter a name), and **Create Player Card in Lorebook Agent (Recommended)** before clicking **Create Character**.
 - You can also paste an existing sheet directly into **Raw View** on the tracker. If formatting doesn't match what the UI expects, use the tracker's **💬** button and ask the model to fix it.
+
+#### Custom character creation prompts
+
+Open a chat and go to **State Tracker → Character Creation Prompts**. Turn on **Use custom creation prompts** to replace the stock character request and system prompt for Character Creator, Instant Action, Create Adventure and Other Ways to Begin. Turning it off restores stock behavior and keeps your templates. The two reset buttons restore the neutral starting templates individually.
+
+For example, a classless campaign could put `Give {{name}} a profession, a contact and one unresolved debt.` in **Mechanics** and `Describe one memory the character cannot trust.` in **Horror**. The request inserts these through `{{mechanics}}` and `{{genreRules}}`. Empty rules add nothing. Random starts let the model choose an archetype.
+
+- The system template accepts `{{customModules}}` for enabled custom modules and edited stock formats, `{{modules}}` for all enabled creation formats including stock wording, and `{{blocks}}` for tag names. Remove the format placeholders to supply all formatting yourself. For automatic player naming, keep a `Name: …` line in `[CHARACTER]`. Instant Action and Create Adventure expect a character block.
+- The request, mechanics and genre rules can use `{{preferences}}` or individual fields such as `{{name}}` and `{{archetype}}`. Use individual fields to choose your own labels. The editor lists all inputs, including `{{initialSetup}}`, `{{world}}`, `{{card}}`, `{{time}}`, `{{economy}}` and `{{blocks}}`. Missing inputs are blank. Player text is inserted literally.
+- Numeric level, gear tier and stock guides are optional. Insert `{{level}}`, `{{gearTier}}`, `{{gearGuide}}`, `{{xpGuide}}` or `{{combatGuide}}` where needed. **Include selected progression documents** adds the active guidance separately. Leave it off to exclude Multihog Core and other documents.
+- Campaign lore, prior memo, narrative context and the matching-tag requirement remain. Custom creation omits the normal Tracker suffix and automatic XP and pricing rules. Other agents and later progression keep their own settings.
+
+Save a Game Cartridge and load its **Character Creation** group to transfer both switches, both templates, mechanics and genre rules. Include **State Tracker** and **Game Systems & Customization & Custom Fields** when sharing their formats. Progression document files and personal form values stay separate. Older cartridges use stock creation when this group is loaded.
 
 ### Bringing in SillyTavern cards and worlds
 
@@ -247,6 +262,25 @@ When combat begins, the Narrator can call `start_combat` with the encounter cast
 
 Large encounters can resolve NPC turns in batches in initiative order, updating the tracker between batches and returning control at the player's turn. The server retains progress so a paused or interrupted chain can resume. Combat can end early through defeat, surrender or successful escape; incapacitated actors may need recovery or death saves. Ambiguous initiative can fall back to normal resolution.
 
+Enemies and non-party allies can arrive during an encounter. The Narrator uses `join_combat` for the newcomers, and the server creates their individual sheets and rolls initiative into the existing order. Play continues from the updated order without replaying completed actions. Permanent companions use `join_party` and are scheduled automatically if recruited during combat.
+
+Combat turns are rendered by actor, with their portrait when available. Skill checks, attacks, damage and custom RNG results can appear as graphical badges in chat. Chat stays pinned during the final render if you were already at the bottom.
+
+#### Graphical status footer
+
+The built-in footer shows HP, level, XP, location and time. Custom footers can use their own labels. A final line such as `HP: 12/15 | FP: 8/12 | Character Points: 125` works automatically. Fractions and percentages get bars. Other values stay readable as badges. For unusual labels or text-only fields, ask the Narrator to finish each reply with a separate block like this one.
+
+```text
+[status]
+Resolve: 7/10 | Heat: 35% | Condition: Shaken
+Location: London, Whitechapel | Time: Midnight
+[/status]
+```
+
+In **System Prompt Control Room**, unlock `<end_of_output_footer>` and edit its instructions to change what the Narrator reports. Choose **Design footer** to customize the display. The Game System Wizard receives the current footer draft and optional preferences such as “Make FP blue and put character points on row two.” Check its sample, choose **Back** to revise or **Use design** to accept, then **Save** the Control Room. **Auto** clears the design without changing your instructions. The design shares the override's chat or global scope.
+
+Designs match labels and support a custom punctuation separator. They apply when replies render. Reopen the chat to refresh earlier replies. Rendering runs locally and leaves the original message intact. Unrecognized footers stay in plain text.
+
 **Combat batch size** in Multihog Settings controls NPCs per batch (1–24, default 4). Smaller batches reduce the actions each model call must track; larger batches reduce calls. The combat progress banner offers **Auto / Manual** continuation and **Next batch** when paused. Manual mode is remembered per chat. Changing batch size applies to future turns. Wait for the chain to finish before expecting the player's next choices or level-up prompts.
 
 <p align="center">
@@ -328,7 +362,13 @@ Combat is considered active when a non-empty `[COMBAT]…[/COMBAT]` block exists
 
 ### d100 mode
 
-Enabling d100 tools/queues flips global percentage-style behavior (tool names, queue tags, and sysprompt substitutions). Stock prompt adaptation is basic — customize `<rng_system>` in the Control Room if you lean on d100 heavily.
+The **d100 percentile** and **D100 queue** presets in the Custom RNG Builder provide percentile checks and pre-seeded rolls. Review their instructions and adjust them for your rules before applying.
+
+### Custom RNG Builder
+
+Open **Narrator Configuration → Advanced RNG Settings → Custom RNG Builder** to configure rolls for the current chat. Describe your rules in the **AI Dice Wizard** and generate a draft, or start with a preset such as **3d6 + damage**, **d100 percentile**, **D20 queue**, **D100 queue** or **Raw roll**. You can also build from scratch.
+
+The builder lets you edit tools, formulas, comparisons and result labels, and configure private pre-seeded queues with instructions for the Narrator. Preview and test the draft before choosing **Apply**. Selecting a preset or generating a draft replaces the current draft. Custom RNG can be included in a Game Cartridge. Built-in RNG remains available in the builder; RNG must be enabled for custom rolls to run.
 
 ---
 
@@ -362,9 +402,11 @@ Total AC is Base AC plus bonuses from `[INVENTORY]` items tagged `[E]`. Melee/Ra
 
 Active companions (max 5 + `{{user}}`). Same general sheet shape as the player, plus Abilities/Spells lines for casters.
 
-- Add on narration like `(X joins the party.)`
+- New permanent members are added when the Narrator's recruitment call succeeds.
 - Permanent remove **only** on exact annotation `*(Left the party: X — reason)*`
-- If the roster changes, output the **entire** `[PARTY]` block; if unchanged, omit it.
+- The State Tracker maintains the roster when members leave or return from a bench. New permanent recruits are added through the recruitment tool.
+
+When a new permanent companion joins, the Narrator calls `join_party` with their name and a rough outline of their archetype, relative strength and established facts. The recruitment agent creates the mechanical sheet using the shared Character Creation & Progression connection and selected progression guidance. It chooses missing stats, abilities and equipment while preserving established facts. The Narrator continues after recruitment succeeds. Temporary allies use combat sheets when needed, and returning benched members keep their existing sheets.
 
 #### `[BENCHED PARTY]`
 
@@ -468,7 +510,7 @@ Choosing **Later** defers a level-up. A glowing **Level Up** button appears abov
 
 ### Progression documents
 
-Progression documents are reusable text guidance for the AI during character creation and level-up. They can help smaller models follow a consistent progression and help keep character advancement fair across campaigns. Upload your own documents through the Progression Manager for detailed D&D rules, including feats, or for homebrew rules. Select the guidance appropriate to each character or share it across the party.
+Progression documents are reusable text guidance for the AI during character creation, party recruitment and level-up. They can help smaller models follow a consistent progression and help keep character advancement fair across campaigns. Upload your own documents through the Progression Manager for detailed D&D rules, including feats, or for homebrew rules. Select the guidance appropriate to each character or share it across the party.
 
 <p align="center">
 <img width="881" height="466" alt="Progression document management" src="https://github.com/user-attachments/assets/4b4f74a3-eefa-4c39-b593-7ceb68343fd9" />
@@ -568,6 +610,8 @@ Coloring:
 
 `((NPC)) Name:` starts a party-style card with freeform follow-up fields; matching Lorebook Agent portraits apply when names match.
 
+The chat also formats recognized skill, attack, damage and custom RNG results as badges. CYOA choices can show a leading emoji and highlight mechanical details such as DC, AC and modifiers. Unrecognized text remains readable as ordinary narration.
+
 ---
 
 ## The Lorebook Agent
@@ -612,6 +656,10 @@ Splitting Body from Worn Equipment means the Lorebook Agent can keep gear in syn
 - **Cold-start gear seed:** On the **first** Lorebook Agent pass of a chat, if a `[CHARACTER]…[/CHARACTER]` block exists in the State Memo, it is injected once as `## PLAYER CHARACTER SHEET (initial reference — one-time)` so Worn Equipment updates can be grounded in what is actually equipped. Later passes do **not** re-inject CHARACTER/INVENTORY; infer subsequent look/gear changes from the narrative.
 
 
+### Events & Threads
+
+The `EVENT` category tracks consequential world developments and unfolding mysteries, threats or arcs. Use quests for objectives the player has accepted. An event keeps a short, stable title and a chronological record of developments with their in-world date and time, such as `[Day 2, 10:42]`. Material escalations, reveals and resolutions add new lines while preserving earlier entries. Routine dialogue and minor actions do not need an entry.
+
 ### Relationships
 
 Optional friendship/affection on NPC cards. Update methods (only one active):
@@ -630,7 +678,7 @@ Caps default around ±150 (per-chat override possible in Campaign Records under 
 
 ### NPC Library
 
-Multihog keeps a **global character library** (not chat-linked). Bookmark any campaign NPC or Player Card from Campaign Records (card bookmark, compact-list bookmark, or **Save to Library** on the Full Card). Open **NPC/PC Manager** from the NPCs header: view the Full Card, **Add as is**, **Play as PC** (installs the Player Card and asks the State Tracker to swap `[CHARACTER]`), Fit into Story (AI adaptation as an NPC), **Add to Party**, export, or remove. **Edit Text** on a library card saves back to the library. Click the Full Card portrait to replace, generate, crop, or clear it (library storage only). Library rows show a portrait aligned with the action stack and the appearance plus personality blurb.
+Multihog keeps a **global character library** (not chat-linked). Bookmark any campaign NPC or Player Card from Campaign Records (card bookmark, compact-list bookmark, or **Save to Library** on the Full Card). Open **NPC/PC Manager** from the NPCs header: view the Full Card, **Add as is**, **Play as PC** (installs the Player Card and asks the State Tracker to swap `[CHARACTER]`), Fit into Story (AI adaptation as an NPC), **Add to Party**, export, or remove. **Add to Party** creates a companion sheet using the shared progression guidance and applies the library portrait. **Edit Text** on a library card saves back to the library. Click the Full Card portrait to replace, generate, crop, or clear it (library storage only). Library rows show a portrait aligned with the action stack and the appearance plus personality blurb.
 
 Export writes a single `.mnpc.json` package. The portrait is copied into that JSON as base64 so you can share one file; import restores the image into library storage. Campaign relationship numbers and chronicle/lore after `[CORE]` are not saved — only CORE identity, keywords, and the portrait.
 
@@ -681,6 +729,8 @@ When first creating a settlement, manual creation can include exact existing DUN
 Inside a hosted room-scale map, the Location footer includes the exact current map area after the full host path—for example, `Ashford, North Residential Streets, Residential House, Kitchen Passage`. The area tier drives Map Updater’s player placement and the current-room highlight.
 
 ### What the map stores
+
+Mapped doors, passages and traps can carry DCs and mechanisms established when the map is created. The Narrator is instructed to preserve these unless the underlying conditions change. Situational modifiers apply separately, and a valid bypass can avoid a roll.
 
 - **Areas** (rooms/passages): geometry, routes, and knowledge `UNREVEALED` | `DISCOVERED` | `VISITED`.
 - **Assets** (creatures, traps, loot, hazards, corpses): one site-level identity with a current `location`, plus knowledge `UNREVEALED` | `SUSPECTED` | `KNOWN`. `location` normally names an area, but BUILDING may contain creatures, groups, objects, loot, hazards, and traps; creatures/groups may carry objects and loot. Moving a container carries its contents.
@@ -788,6 +838,8 @@ Of course, you can use CYOA mode with tool calls, but it's inefficient because t
 
 ### Game Systems Wizard
 
+The **Customization** tab manages Game Systems, the main GM system prompt and Game Cartridges. Its shortcuts open **Lorebook Agent**, **Persistent Maps** and **State Tracker**, where the respective feature prompts and settings live.
+
 Describe a mechanic in plain language (e.g. “reputation system”). The wizard drafts a linked pair:
 
 1. A **GM sysprompt section**
@@ -804,7 +856,7 @@ The wizard can draft linked game rules and tracker instructions without requirin
 
 Export/import a portable setup (`multihog-game-cartridge` format), typically including:
 
-- State Tracker prompts, modules, order, RNG/time-related flags
+- State Tracker prompts, modules, order, RNG/time-related flags and custom RNG configuration
 - CYOA config
 - Game Systems + custom fields
 - Character sheet section/preset-related data

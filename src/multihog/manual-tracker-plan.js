@@ -1,3 +1,5 @@
+import { CREATION_DEFAULTS, expandCreationTemplate } from '../../public/scripts/multihog/creation-prompts.js';
+import { buildOnboardingActiveBlocks, DEFAULT_STOCK_PROMPTS, resolveTimePromptKey } from '../../public/scripts/extensions/multihog/constants.js';
 import { normalizeCalendarDates } from '../../public/scripts/multihog/calendar-date.js';
 import { formatXpTablePromptBlock } from '../../public/scripts/multihog/xp-progression.js';
 import { buildModulesInstructionText, cleanToolCallMessage } from '../../public/scripts/extensions/multihog/memo-processor.js';
@@ -8,6 +10,7 @@ import { buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateM
 import { getNpcRelationshipMax } from '../../public/scripts/extensions/multihog/src/state/relationship-math.js';
 import { measurePromptText } from './prompt-accounting.js';
 import { ChatStateError } from '../chat-state/errors.js';
+import { applyChatSetup } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
 import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src/state/state-hydration.js';
 import { readHistoryBlob } from './tracker-history.js';
 import { memoHistoryText } from './memo-actors.js';
@@ -76,12 +79,29 @@ export function composeManualTrackerPlan(database, chatId, options) {
         Object.assign(settings, JSON.parse(row.payload));
     }
     hydrateRuntimeView(settings);
-    const modules = buildModulesInstructionText(settings);
+    const customCreation = options.mode === 'character-setup' && settings.customCreationEnabled === true;
+    const modules = customCreation ? '' : buildModulesInstructionText(settings);
     const direct = options.mode === 'direct' || options.mode === 'character-setup';
     let system = direct
         ? buildDirectPromptSystemPrompt(settings, modules, options.systemPromptMode)
         : String(settings.systemPromptTemplate)
             .replace('{{modulesText}}', modules);
+    if (customCreation) {
+        applyChatSetup(settings, settings.setup);
+        const blocks = buildOnboardingActiveBlocks(settings);
+        const prompts = settings.stockPrompts || DEFAULT_STOCK_PROMPTS;
+        const customModules = [];
+        const instructions = blocks.map(tag => {
+            const field = settings.customFields?.find(item => item.enabled && item.tag?.toUpperCase() === tag);
+            const key = tag === 'TIME' ? resolveTimePromptKey(settings) : tag.toLowerCase();
+            const body = field ? [field.prompt, field.template].filter(Boolean).join('\n') : prompts[key] ?? DEFAULT_STOCK_PROMPTS[key];
+            const line = `[${tag}] ${body || ''}`;
+            if (field || body !== DEFAULT_STOCK_PROMPTS[key]) customModules.push(line);
+            return line;
+        });
+        system = expandCreationTemplate(settings.creationSystemPrompt ?? CREATION_DEFAULTS.creationSystemPrompt,
+            { customModules: customModules.join('\n\n'), modules: instructions.join('\n\n'), blocks: blocks.join(', ') });
+    }
     if (options.mode === 'direct') {
         system += '\n\n' + [
             'When creating a player character with numeric levels through Direct Prompt, put a progression line immediately below its HP header in [CHARACTER], formatted as `Level: X | XP: current/next`.',
@@ -91,7 +111,7 @@ export function composeManualTrackerPlan(database, chatId, options) {
             formatXpTablePromptBlock(),
         ].join('\n');
     }
-    if (settings.npcRelationshipBars && getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER) {
+    if (!customCreation && settings.npcRelationshipBars && getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER) {
         system += '\n\n' + buildStateTrackerRelationshipCommandInstruction(getNpcRelationshipMax(settings),
             options.mode === 'audit', settings.npcRelationshipStateTrackerPrompt);
     }
@@ -105,13 +125,13 @@ export function composeManualTrackerPlan(database, chatId, options) {
     if (options.mode === 'audit') system = system
         .replace(/Only output sections that actually changed/gi, 'Perform a full audit of the narrative history and output the COMPLETE state for all enabled modules')
         .replace(/Omit unchanged sections entirely/gi, 'Do NOT omit any section; output a complete, verified state memo');
-    if (settings.useDdMmYyFormat) system = system
+    if (!customCreation && settings.useDdMmYyFormat) system = system
         .replace(/\[Day\s+X,\s+HH:MM\]/g, '[DD MMM YYYY, HH:MM]')
         .replace(/Day\s+3,\s+14:00/g, '03 Jan 2026, 14:00')
         .replace(/Day\s+1,\s+11:52/g, '01 Jan 2026, 11:52')
         .replace(/Day\s+([12346])\b/g, (_, day) => `${String(day).padStart(2, '0')} Jan 2026`)
         .replace(/Day\s+[NX]|DD\/MM\/YYYY/gi, 'DD MMM YYYY');
-    if (settings.useDdMmYyFormat) system = normalizeCalendarDates(system);
+    if (!customCreation && settings.useDdMmYyFormat) system = normalizeCalendarDates(system);
     const all = database.prepare('SELECT message_id, payload_json FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
         .all(chatId).map(row => ({ ...JSON.parse(row.payload_json), message_id: row.message_id }));
     let selected = all;
@@ -170,6 +190,7 @@ export function composeManualTrackerPlan(database, chatId, options) {
         memoPolicy: { modules: { party: settings.modules?.party !== false, 'benched party': settings.modules?.['benched party'] !== false },
             questsFrustration: !!settings.syspromptModules?.questsFrustration },
         relationshipMax: getNpcRelationshipMax(settings), scopeId,
+        ...(customCreation ? { customCreation: true, includeCreationDocuments: settings.creationIncludeDocuments === true } : {}),
         suffix: settings.userPromptSuffix,
         relationshipCommands: Boolean(settings.npcRelationshipBars)
             && getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER };

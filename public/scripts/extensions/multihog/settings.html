@@ -1068,6 +1068,45 @@
                     <div class="rt-st-section rt-st-prompts-group">
                         <div class="inline-drawer">
                             <div class="inline-drawer-toggle inline-drawer-header rt-centered-drawer-header">
+                                <b>Character Creation Prompts</b>
+                                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
+                            </div>
+                            <div class="inline-drawer-content">
+                                <div class="flex-container flexFlowColumn gap-1">
+                                    <label class="checkbox_label"><input type="checkbox" id="rpg_customCreationEnabled">Use custom creation prompts</label>
+                                    <small>Replaces stock creation rules for this chat across all starting modes. Switch off to use stock rules and keep your edits. Save with the Character Creation cartridge group.</small>
+                                    <label class="checkbox_label"><input type="checkbox" id="rpg_creationIncludeDocuments">Include selected progression documents</label>
+                                    <label for="rpg_creationSystemPrompt"><b>System prompt</b></label>
+                                    <small>&#123;&#123;customModules}} includes custom modules and edited formats. Use &#123;&#123;modules}} to include stock formats too, or write your own here. &#123;&#123;blocks}} lists the tags.</small>
+                                    <textarea id="rpg_creationSystemPrompt" class="text_pole rt-tracker-prompt-field" rows="5"></textarea>
+                                    <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_creationSystemPrompt">Reset system prompt</button>
+                                    <label for="rpg_creationUserPrompt"><b>Creation request</b></label>
+                                    <small>Place &#123;&#123;mechanics}} and &#123;&#123;genreRules}} wherever you want the sections below. The app supplies campaign context and requires matching memo tags.</small>
+                                    <textarea id="rpg_creationUserPrompt" class="text_pole rt-tracker-prompt-field" rows="10"></textarea>
+                                    <button type="button" class="menu_button interactable" style="width:max-content;white-space:nowrap" id="rpg_reset_creationUserPrompt">Reset request</button>
+                                    <details>
+                                        <summary>Available placeholders</summary>
+                                        <small style="overflow-wrap:anywhere">Use these in the request, mechanics or genre rules. Missing inputs expand to empty text.<br>
+                                        &#123;&#123;preferences}} combines supplied fields. For custom labels use &#123;&#123;name}}, &#123;&#123;gender}}, &#123;&#123;age}}, &#123;&#123;orientation}}, &#123;&#123;species}}, &#123;&#123;ethnicity}}, &#123;&#123;archetype}}, &#123;&#123;traits}}, &#123;&#123;abilities}}, &#123;&#123;background}}, &#123;&#123;appearance}}, &#123;&#123;additional}}.<br>
+                                        Context includes &#123;&#123;genre}}, &#123;&#123;initialSetup}}, &#123;&#123;card}}, &#123;&#123;world}}, &#123;&#123;economy}}, &#123;&#123;time}}, &#123;&#123;blocks}}, &#123;&#123;level}}, &#123;&#123;gearTier}}.<br>
+                                        Optional stock guides follow the form settings. Use &#123;&#123;gearGuide}}, &#123;&#123;xpGuide}} or &#123;&#123;combatGuide}}.</small>
+                                    </details>
+                                    <label for="rpg_creationMechanics"><b>Mechanics</b></label>
+                                    <textarea id="rpg_creationMechanics" class="text_pole rt-tracker-prompt-field" rows="5" placeholder="Optional rules"></textarea>
+                                    <label for="rpg_creationFantasy"><b>Fantasy</b></label>
+                                    <textarea id="rpg_creationFantasy" class="text_pole rt-tracker-prompt-field" rows="3" placeholder="Optional rules"></textarea>
+                                    <label for="rpg_creationRealistic"><b>Modern / realistic</b></label>
+                                    <textarea id="rpg_creationRealistic" class="text_pole rt-tracker-prompt-field" rows="3" placeholder="Optional rules"></textarea>
+                                    <label for="rpg_creationScifi"><b>Sci-fi</b></label>
+                                    <textarea id="rpg_creationScifi" class="text_pole rt-tracker-prompt-field" rows="3" placeholder="Optional rules"></textarea>
+                                    <label for="rpg_creationHorror"><b>Horror</b></label>
+                                    <textarea id="rpg_creationHorror" class="text_pole rt-tracker-prompt-field" rows="3" placeholder="Optional rules"></textarea>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="inline-drawer">
+                            <div class="inline-drawer-toggle inline-drawer-header rt-centered-drawer-header">
                                 <b>Core Prompt</b>
                                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
                             </div>

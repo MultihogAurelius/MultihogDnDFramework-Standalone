@@ -1,3 +1,4 @@
+import { CREATION_KEYS } from './creation-prompts.js';
 /**
  * First-party Multihog state authority registry.
  *
@@ -70,6 +71,7 @@ const COMPONENT_KEYS = Object.freeze({
         'syspromptSectionOrder', 'syspromptModules', 'cyoaConfig', 'narrativePacing', 'combatManual',
         'npcRelationshipBars', 'rngEnabled', 'customRng', 'diceFunctionTool', 'diceD100Mode', 'benchTriggerMode',
         'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100',
+        ...CREATION_KEYS,
         'systemPromptTemplate', 'userPromptSuffix', 'modules', 'blockOrder', 'stockPrompts',
         'modulePageSizes', 'routerCampaignPrefix', 'routerLookback',
         'routerDirectPrompt', 'routerDirectLookback',

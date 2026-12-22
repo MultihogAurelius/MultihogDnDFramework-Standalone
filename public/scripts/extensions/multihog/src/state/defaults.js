@@ -1,3 +1,4 @@
+import { CREATION_DEFAULTS } from '../../../../multihog/creation-prompts.js';
 /**
  * Factory default settings object + factory reset helpers.
  */
@@ -380,6 +381,7 @@ export function buildDefaultSettings() {
         /** Locked chrome for the floating settings window: 'dark' | 'light'. Independent of tracker/ST theme. */
         settingsOverlayAppearance: 'light',
 
+        ...CREATION_DEFAULTS,
         systemPromptTemplate:
 
             `You are the State Extractor Model. Your task is to maintain a structured State Memo based on the roleplay narrative.

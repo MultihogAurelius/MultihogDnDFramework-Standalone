@@ -1,3 +1,5 @@
+import { parseFlexibleFooter } from './footer-layout.js';
+
 // Match the entire rendered suffix. Unfamiliar stats and annotations stay in the prose.
 export function parseStatusFooter(text) {
     const match = text.trim().match(/^\(Status:\s*([\d,]+)\s*\/\s*([\d,]+)\s*(?:HP)?\)\s*\|\s*\(XP:\s*([\d,]+)\s*\/\s*([\d,]+)\)\s*\|\s*\(Location:\s*(.+)\)\s*\\?\s*Level\s+(\d+)\s*\|\s*((0?[1-9]|1[0-2]):[0-5]\d\s*([AP]M)),\s*(Day\s+\d+)\.?$/i);
@@ -17,29 +19,29 @@ export function parseStatusFooter(text) {
     };
 }
 
+function span(name, ...children) {
+    const el = document.createElement('span');
+    el.className = 'rt-status-' + name;
+    el.append(...children);
+    return el;
+}
+
+function icon(name) {
+    const el = document.createElement('i');
+    el.className = 'fa-solid fa-' + name;
+    el.setAttribute('aria-hidden', 'true');
+    return el;
+}
+
+function meter(name, symbol, label, ratio) {
+    const fill = span('fill');
+    fill.style.transform = 'scaleX(' + ratio + ')';
+    const track = span('track', fill);
+    track.setAttribute('aria-hidden', 'true');
+    return span(name, icon(symbol), label, track);
+}
+
 function buildStrip(status) {
-    function span(name, ...children) {
-        const el = document.createElement('span');
-        el.className = 'rt-status-' + name;
-        el.append(...children);
-        return el;
-    }
-
-    function icon(name) {
-        const el = document.createElement('i');
-        el.className = 'fa-solid fa-' + name;
-        el.setAttribute('aria-hidden', 'true');
-        return el;
-    }
-
-    function meter(name, symbol, label, ratio) {
-        const fill = span('fill');
-        fill.style.transform = 'scaleX(' + ratio + ')';
-        const track = span('track', fill);
-        track.setAttribute('aria-hidden', 'true');
-        return span(name, icon(symbol), label, track);
-    }
-
     const location = span('place', icon('location-dot'));
     status.path.forEach((part, index) => {
         const tier = span(index === status.path.length - 1 ? 'current' : 'region', part);
@@ -71,32 +73,62 @@ function animateChange(message, strip) {
     }
 }
 
-export function decorateStatusFooter(message, generationUpdate = false) {
+export function buildFlexibleStrip(items) {
+    const strip = span('strip');
+    strip.setAttribute('role', 'group');
+    strip.setAttribute('aria-label', 'Turn status');
+    for (const row of [...new Set(items.map(item => item.row))].sort((a, b) => a - b)) {
+        const group = span('stats');
+        for (const item of items.filter(i => i.row === row)) {
+            const value = item.path ? item.value.split(/,\s*/).join(' › ') : item.value;
+            const label = item.label ? item.label + ': ' + value : value;
+            const badge = item.ratio === null ? span('badge', icon(item.icon), label) : meter('resource', item.icon, label, item.ratio);
+            badge.dataset.color = item.color;
+            group.append(badge);
+        }
+        strip.append(group);
+    }
+    return strip;
+}
+
+function readTail(range) {
+    const tail = range.cloneContents();
+    if (tail.querySelector(':not(p, em, strong, b, i, br)')) return '';
+    for (const node of tail.querySelectorAll('p, br')) node.after('\n');
+    return tail.textContent.trim();
+}
+
+export function decorateStatusFooter(message, generationUpdate = false, layout = null) {
     const root = message.querySelector('.mes_text');
     if (!root || root.querySelector('.rt-status-strip')) return;
-
-    // Showdown can split the two lines into paragraphs or share one with choices.
-    // Only consume trailing text and emphasis, never links, code, buttons or media.
+    // Consider only trailing lines. Never consume a link, choice button, code or media.
+    const candidates = [];
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    let start = walker.lastChild();
-    while (start && !/^\s*\(Status:/i.test(start.nodeValue || '')) start = walker.previousNode();
-    if (!start) return;
-    while (start.parentNode !== root) {
-        const parent = start.parentNode;
-        if (!parent.matches('p, em, strong, b, i')) return;
-        if (start.previousSibling) break;
-        start = parent;
+    let remaining = 4096;
+    for (let node = walker.lastChild(); node && remaining > 0 && candidates.length < 10; node = walker.previousNode()) {
+        const text = node.nodeValue;
+        remaining -= text.length;
+        if (!text.trim()) continue;
+        let start = node;
+        while (start.parentNode !== root && start.parentNode.matches('em, strong, b, i') && !start.previousSibling) start = start.parentNode;
+        if (start.parentNode !== root && !(start.parentNode.matches('p') && start.parentNode.parentNode === root)) continue;
+        if (!start.previousSibling && start.parentNode !== root) start = start.parentNode;
+        if (start.parentNode !== root && start.previousSibling && !start.previousSibling.matches?.('br, p') && !/^\s*(?:\(Status:|\[status\])/i.test(text)) continue;
+        const range = document.createRange();
+        range.setStartBefore(start);
+        range.setEnd(root, root.childNodes.length);
+        const source = readTail(range);
+        if (!source || source.length > 4096) break;
+        candidates.push({ range, source });
     }
-    if (start.parentNode !== root && !(start.parentNode.matches('p') && start.parentNode.parentNode === root)) return;
-    const range = document.createRange();
-    range.setStartBefore(start);
-    range.setEnd(root, root.childNodes.length);
-    const tail = range.cloneContents();
-    if (tail.querySelector(':not(p, em, strong, b, i, br)')) return;
-    const status = parseStatusFooter(tail.textContent);
-    if (!status) return;
-    const strip = buildStrip(status);
-    range.deleteContents();
-    root.append(strip);
-    if (generationUpdate) requestAnimationFrame(() => animateChange(message, strip));
+    for (const { range, source } of candidates.reverse()) {
+        const legacy = parseStatusFooter(source);
+        const items = (!legacy || layout) && parseFlexibleFooter(source, layout);
+        if (!legacy && !items) continue;
+        const strip = items ? buildFlexibleStrip(items) : buildStrip(legacy);
+        range.deleteContents();
+        root.append(strip);
+        if (generationUpdate) requestAnimationFrame(() => animateChange(message, strip));
+        return;
+    }
 }

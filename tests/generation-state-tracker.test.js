@@ -953,6 +953,31 @@ describe('server-owned State Tracker execution', () => {
         expect(tracker().value.progressionQueue || []).toEqual([]);
     });
 
+    test('custom character setup sends authored formats without stock progression or pricing instructions', async () => {
+        const config = multihog.getComponent('campaign', chat.chatId, 'campaign-config');
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',
+            expectedRevision: config.revision, mutationId: 'custom-creation',
+            operations: Object.entries({ customCreationEnabled: true, creationSystemPrompt: 'FORMAT {{customModules}}',
+                stockPrompts: { character: 'Name and occupation' }, modules: { character: true, xp: true, party: true },
+                economyAnchor: 'Local prices', userPromptSuffix: 'Tracker suffix' }).map(([path, value]) => ({ type: 'set', path, value })),
+        });
+        multihog.commitCustomModules({ chatId: chat.chatId, expectedChatRevision: chat.revision,
+            expectedGlobalRevision: multihog.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: multihog.getComponent('campaign', chat.chatId, 'campaign-config').revision,
+            mutationId: 'creation-module', operations: [{ type: 'create', scope: 'chat', enabled: true,
+                field: { tag: 'VOYAGES', label: 'Voyages', icon: 'V', prompt: 'List voyages', template: 'Port | Year' } }] });
+        const queued = chats.queueTrackerTask(manualRequest({ mode: 'character-setup', instruction: 'Invent a sailor.', systemPromptMode: 'modules_only' }));
+        const capture = {};
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: '[CHARACTER]\nAster, sailor\n[/CHARACTER]' }], capture) });
+        await worker.waitForIdle();
+        expect(capture.last.messages[0].content).toContain('FORMAT [CHARACTER] Name and occupation');
+        expect(capture.last.messages[0].content).toContain('[VOYAGES] List voyages\nPort | Year');
+        expect(capture.last.messages[1].content).toContain('Invent a sailor.');
+        expect(capture.last.messages.map(m => m.content).join('\n')).not.toMatch(/cumulative XP|D&D|Tracker suffix|PRICING RULE|PARTY_XP_TABLE/i);
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+    });
+
     test.each([1, 0])('preserves character setup after deleting turns and retaining %i messages', async keepCount => {
         const greeted = chats.commitChat({
             chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'native-greeting',

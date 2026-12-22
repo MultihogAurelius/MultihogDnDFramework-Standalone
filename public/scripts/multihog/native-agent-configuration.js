@@ -1,3 +1,4 @@
+import { CREATION_DEFAULTS } from './creation-prompts.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
@@ -28,7 +29,10 @@ import { NPC_CARD_CONTROLS, NPC_CARD_FIELDS, validNpcCardValue } from './npc-car
 import { RELATIONSHIP_PREFERENCE_FIELDS, validRelationshipPreference } from './relationship-preferences.js';
 import { narratorConfigurationComponent, readNarratorConfiguration, resolveNarratorDefaults, validNarratorDefaults } from './narrator-defaults.js';
 
+const creationControls = Object.entries(CREATION_DEFAULTS).map(([key, value]) =>
+    ['rpg_' + key, key, typeof value === 'boolean' ? 'checkbox' : 'text']);
 const controls = [
+    ...creationControls,
     ...GENERAL_CONFIGURATION_CONTROLS,
     ...RNG_CONTROLS,
     ['rpg_bench_trigger_mode', 'benchTriggerMode', 'choice', BENCH_TRIGGER_MODES],
@@ -83,6 +87,8 @@ const controls = [
     ['rpg_adventure_scenario_system_prompt', 'adventureWizardScenarioSystemPrompt', 'text'],
 ];
 const resets = [
+    ...['creationSystemPrompt', 'creationUserPrompt'].map(key =>
+        ['rpg_reset_' + key, key, CREATION_DEFAULTS[key], 'Character creation', 'Restore this template to the neutral starting text?']),
     ['rpg_portrait_npc_btn_reset_prompt', 'portraitNpcSystemPrompt', null, 'NPC/PC Portrait', 'Reset NPC/PC Portrait Prompt to default?'],
     ['rpg_portrait_character_btn_reset_prompt', 'portraitCharacterSystemPrompt', null, 'Character/Party/Combat Portrait', 'Reset Character/Party/Combat Portrait Prompt to default?'],
     ['rpg_portrait_location_btn_reset_prompt', 'portraitLocationSystemPrompt', null, 'Location Scene', 'Reset Location Scene Prompt to default?'],
@@ -104,7 +110,7 @@ const resets = [
 const authority = stateAuthorityForKey;
 const narratorFields = ['narrativePacing', 'npcRelationshipBars', ...RNG_FIELDS];
 const { systemPromptTemplate, userPromptSuffix } = buildDefaultSettings();
-const defaultTrackerPrompts = { systemPromptTemplate, userPromptSuffix };
+const defaultTrackerPrompts = { ...CREATION_DEFAULTS, systemPromptTemplate, userPromptSuffix };
 const keys = [...new Set([...RNG_FIELDS, ...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, ...IMAGE_PREFERENCE_FIELDS, ...RELATIONSHIP_PREFERENCE_FIELDS, 'enabled', 'narratorDefaults'])];
 const fields = Object.fromEntries([...new Set(keys.map(authority))].map(component => [component,
     keys.filter(key => authority(key) === component)]));

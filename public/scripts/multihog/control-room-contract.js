@@ -1,3 +1,4 @@
+import { validFooterLayout } from '../extensions/multihog/src/ui/panel/footer-layout.js';
 /** Pure Control Room draft reducer. No host settings, DOM or runtime bridge. */
 import { extractTopLevelSections } from './prompt-sections.js';
 import { normalizeGmContent } from '../extensions/multihog/src/state/sysprompt-content.js';
@@ -16,6 +17,7 @@ export const CONTROL_ROOM_CAMPAIGN_FIELDS = Object.freeze(['setup', 'blockOrder'
 const fail = message => { throw Object.assign(new Error(message), { code: 'INVALID_CONTROL_ROOM_OPERATION', status: 400 }); };
 const string = (value, limit = 160) => typeof value === 'string' && value.length <= limit && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value);
 const specs = {
+    'footer-layout': ['id', 'layout'],
     'main-mode': ['enabled'], order: ['keys'], 'section-enabled': ['key', 'enabled'], 'quest-policy': ['key', 'enabled'], 'section-scope': ['id', 'scope'],
     create: ['id', 'tag', 'content', 'description', 'enabled', 'scope', 'icon'], edit: ['id', 'tag', 'content', 'description'],
     delete: ['id'], unlock: ['id', 'tag'], relock: ['tag'], reset: [], 'bundle-delete': ['id'],
@@ -27,6 +29,7 @@ export function validateControlRoomOperations(operations) {
         if (!operation || typeof operation !== 'object' || Array.isArray(operation) || !Object.hasOwn(specs, operation.type)
             || Object.keys(operation).some(key => key !== 'type' && !specs[operation.type].includes(key))
             || specs[operation.type].some(key => !Object.hasOwn(operation, key))) fail('Unknown or incomplete Control Room operation.');
+        if (operation.type === 'footer-layout' && operation.layout !== null && !validFooterLayout(operation.layout)) fail('Invalid footer layout.');
         if ('enabled' in operation && typeof operation.enabled !== 'boolean') fail('Enabled must be boolean.');
         if ('id' in operation && (!string(operation.id) || !operation.id.trim())) fail('An immutable section or bundle ID is required.');
         if (['create', 'unlock'].includes(operation.type) && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(operation.id)) fail('New sections require a UUID.');
@@ -101,6 +104,11 @@ export function applyControlRoomOperations(settings, operations, { raw, chatId =
             settings.customSyspromptLibrary.push({ id: operation.id, tag: operation.tag,
                 content: normalizeGmContent(operation.tag, operation.content), description: operation.description,
                 enabled: operation.enabled, scope: operation.scope, icon: operation.icon });
+        } else if (type === 'footer-layout') {
+            const target = findActiveUnlockedBaseOverride(settings.customSyspromptLibrary, 'end_of_output_footer');
+            if (!target || target.id !== operation.id) fail('The active footer has changed.');
+            // Catalog merge preserves omitted metadata, so Auto must explicitly clear the layout.
+            target.footerLayout = structuredClone(operation.layout);
         } else if (type === 'edit') {
             const target = item(operation.id);
             if (owner(target.id)) fail('Edit linked sections through the Game System Wizard.');

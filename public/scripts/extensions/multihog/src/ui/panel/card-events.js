@@ -6,6 +6,7 @@ import { fileToDataUrl } from '../../../../../multihog/image-file.js';
 import { showLorebookAgentDocumentation, showNarrativePacingExplanation, showQuestsHardcoreExplanation, showRngExplanation, showSettingsHelpPopup } from '../../../../../multihog/help-dialogs.js';
 import { refreshRenderedView } from '../../../../../multihog/tracker-view.js';
 import { sectionPages } from '../../../../../multihog/tracker-render-state.js';
+import { creationRequest } from '../../../../../multihog/creation-prompts.js';
 import { bindQuickStartEvents } from '../../../quickstart.js';
 import { handleCategorySettings } from '../../../ui-editors.js';
 import { handleCharacterCreatorGenerate, showCharacterRollPanel } from '../../../character-creator.js';
@@ -403,6 +404,23 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             const templateLevel = noLevel ? 1 : level;
 
             const _activeBlocks = buildOnboardingActiveBlocks(creation);
+            if (creation.customCreationEnabled) {
+                try {
+                    const instruction = creationRequest(creation, {
+                        genre, level, gearTier, name: selectedName, additional: customInstructions,
+                        archetype: archetype === 'custom' ? '' : archetype,
+                        economy: economyAnchor, gearGuide: magicGearHint,
+                        time: _hasTime ? `Current time: ${creation.initialTime || '08:00 AM'}, ${startDateVal}` : '',
+                        xpGuide: xpHint, combatGuide: combatSkillHint,
+                    }, _activeBlocks);
+                    await runOnboardingCharacter(source, instruction, customInstructions, {
+                        session: setupSession, genre, characterName: selectedName, connectionSettings: getCharacterCreationConnectionSettings(),
+                    });
+                } finally {
+                    setOnboardingButtonsBusy(false);
+                }
+                return;
+            }
             const _blockListStr  = _activeBlocks.join(', ');
             const _closingTags   = _activeBlocks.map(b => `[/${b}]`).join(', ');
 

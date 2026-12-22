@@ -1,6 +1,6 @@
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { refreshPromptConfigurationViews } from '../../multihog/prompt-configuration-views.js';
-import { readCreatorPreferences, readCharacterCreationMemo } from '../../multihog/character-creator-state.js';
+import { readCreatorPreferences, readCharacterCreationMemo, readCharacterCreationConfiguration } from '../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../multihog/character-creator-editor.js';
 import { CHARACTER_CREATION_GENRES, ensureCharacterSetupSession } from '../../multihog/character-setup-client.js';
 import { refreshAgentManifestNow } from '../../multihog/agent-view-refresh.js';
@@ -135,7 +135,7 @@ function buildLiveCoordinator(rootEl, onStateChange) {
             syncEconomyAnchorView();
         },
         generateScenario: opts => generateAdventureScenario(opts),
-        rollArchetype: genre => pickRandomArchetype(getArchetypesForGenre(genre)),
+        rollArchetype: genre => readCharacterCreationConfiguration().customCreationEnabled ? '__random__' : pickRandomArchetype(getArchetypesForGenre(genre)),
         createCharacter: async ({ session, genre, character, connectToWorld, economyAnchor, scenario, openingLoreEntries, connectionSettings }) => {
             const prefs = readCreatorPreferences([
                 'onboardingLevel', 'onboardingGearTier', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom',

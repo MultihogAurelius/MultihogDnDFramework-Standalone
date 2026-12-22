@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseFlexibleFooter, validFooterPreview } from '../src/ui/panel/footer-layout.js';
 import { parseStatusFooter } from '../src/ui/panel/status-footer.js';
 
 const sample = '(Status: 34/34) | (XP: 3,025/6,500) | (Location: Ashenvale, Whispering Woods, Hollowed Trunk)\nLevel 4 | 11:40 AM, Day 1';
@@ -25,5 +26,38 @@ describe('GM status footer', () => {
         sample.replace('6,500', '0'), sample.replace('3,025', '3,25'), sample.replace('11:40', '13:65')])
     ('leaves incomplete or unfamiliar text alone (%s)', text => {
         expect(parseStatusFooter(text)).toBeNull();
+    });
+});
+
+describe('flexible footer', () => {
+    it('retains custom stats, unknown text and scene details', () => {
+        const items = parseFlexibleFooter('(HP: 12/15) | (FP: 8/12) | (Character Points: 125)\n(Location: London, Dock) | 11:40 PM, Day 7');
+        expect(items.map(i => i.value)).toEqual(['12/15', '8/12', '125', 'London, Dock', '11:40 PM, Day 7']);
+        expect(items[1]).toMatchObject({ ratio: 8 / 12, icon: 'bolt' });
+        expect(items[3].path).toBe(true);
+    });
+    it('handles grouped stats and trailing units without losing points', () => {
+        const items = parseFlexibleFooter('(Status: HP 12/15 | 8/12 FP | Character Points 125 | Unspent CP 4)');
+        expect(items.map(i => i.label)).toEqual(['HP', 'FP', 'Character Points', 'Unspent CP']);
+        expect(items.map(i => i.ratio)).toEqual([0.8, 8 / 12, null, null]);
+    });
+    it('accepts explicit blocks and leaves malformed values readable', () => {
+        const items = parseFlexibleFooter('[status]\nPower 45% | Will: 3/0 | Curse: Waning | ???\n[/status]');
+        expect(items.map(i => i.ratio)).toEqual([0.45, null, null, null]);
+        expect(items.map(i => i.value)).toEqual(['45%', '3/0', 'Waning', '???']);
+    });
+    it.each(['She said nothing.\nHP: 2/8 | CP: 9', 'They spent 2/3 of the day.', 'Name: Ben | Role: Hero',
+        '[status]HP: 8/10 | FP: 8', 'HP: 3/8 | FP: 7\nA new scene.'])('leaves prose intact: %s', text => {
+        expect(parseFlexibleFooter(text)).toBeNull();
+    });
+    it('previews custom delimiters, checks field names and rejects unsafe styles', () => {
+        const field = { label: 'Drive', color: 'blue', icon: 'bolt', type: 'badge', row: 3 };
+        const layout = { separator: '•', fields: [field] };
+        const sample = 'Drive 4/6 • Supplies: Low';
+        expect(validFooterPreview({ layout, sample })).toBe(true);
+        expect(parseFlexibleFooter(sample, layout)[0]).toMatchObject({ ratio: null, color: 'blue', row: 3 });
+        expect(validFooterPreview({ layout, sample: 'Fuel 4/6 • Supplies: Low' })).toBe(false);
+        field.icon = 'bolt other';
+        expect(validFooterPreview({ layout, sample })).toBe(false);
     });
 });

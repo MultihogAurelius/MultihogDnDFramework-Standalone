@@ -1,3 +1,4 @@
+import { applyChatSetup } from './src/state/chat-setup.js';
 import { multihogFetch } from '../../multihog/api-fetch.js';
 import { Popup } from '../../popup.js';
 import { isAdmin } from '../../user.js';
@@ -91,7 +92,7 @@ import { bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdve
 import { openDisplayGroupsManager } from './display-groups.js';
 import { refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from "./ui-editors.js";
 import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState } from './game-systems.js';
-import { LOCATION_MAPPING_SECTION_TAG } from "./src/state/section-enabled.js";
+import { LOCATION_MAPPING_SECTION_TAG, findActiveUnlockedBaseOverride } from "./src/state/section-enabled.js";
 import { bindNativeNarratorOptions, readNarratorOptions } from '../../multihog/narrator-options.js';
 import { readCyoaConfiguration } from '../../multihog/cyoa-configuration-editor.js';
 import { showCyoaSettingsPopup } from '../../multihog/cyoa-settings-dialog.js';
@@ -1695,13 +1696,29 @@ export const multihogReady = (async function init() {
             isLatestLevelUpMesElement,
         );
 
+        let footerCache;
+        function currentFooterLayout() {
+            const chatId = getActiveDatabaseCampaignId();
+            if (!chatId) return null;
+            const globalRevision = readStateComponent('global-config', { fields: [] }).revision;
+            const campaignRevision = readStateComponent('campaign-config', { fields: [] }).revision;
+            if (footerCache?.chatId === chatId && footerCache.globalRevision === globalRevision
+                && footerCache.campaignRevision === campaignRevision) return footerCache.layout;
+            const config = { ...readStateComponent('global-config', { fields: ['syspromptSnippetDatabase', 'customSysprompt'] }).value };
+            applyChatSetup(config, readStateComponent('campaign-config', { fields: ['setup'] }).value.setup);
+            const item = findActiveUnlockedBaseOverride(config.customSyspromptLibrary, 'end_of_output_footer');
+            const layout = !config.customSysprompt && item?.enabled ? item.footerLayout : null;
+            footerCache = { chatId, globalRevision, campaignRevision, layout };
+            return layout;
+        }
+
         registerMessageRenderHandler(({ messageElement, message, streaming, generationUpdate }) => {
             if (generationUpdate) setCyoaGenerating(Boolean(streaming));
             updateCyoaStyle();
             if (!streaming) bindLevelUpChoicesIn(messageElement, message);
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
             if (!streaming && !message?.is_user && !message?.is_system && readStateComponent('global-config', { fields: ['enabled'] }).value.enabled !== false) {
-                decorateStatusFooter(messageElement, generationUpdate);
+                decorateStatusFooter(messageElement, generationUpdate, currentFooterLayout());
             }
             if (generationUpdate && !streaming) void refreshDebugViewer([message]);
         });
@@ -1716,7 +1733,8 @@ export const multihogReady = (async function init() {
         bindLevelUpChoicesIn(document);
         cyoaBindChoiceButtons();
         if (readStateComponent('global-config', { fields: ['enabled'] }).value.enabled !== false) {
-            document.querySelectorAll('#chat .mes[is_user="false"]:not([is_system="true"])').forEach(element => decorateStatusFooter(element));
+            const layout = currentFooterLayout();
+            document.querySelectorAll('#chat .mes[is_user="false"]:not([is_system="true"])').forEach(element => decorateStatusFooter(element, false, layout));
         }
 
         // ── CYOA Settings Popup ───────────────────────────────────────────────────
