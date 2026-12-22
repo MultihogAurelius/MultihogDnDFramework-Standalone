@@ -1969,7 +1969,7 @@ function syncComposerPlaceholder() {
         const label = rootEl.dataset.combatNextLabel || 'Next Actor';
         textarea.placeholder = `Press space or click on the "${label}" button above.`;
     } else if (rootEl.classList.contains('rt-cyoa-active')) {
-        textarea.placeholder = 'Click on one of the options above, use the arrow keys and space, or type your message into this box.';
+        textarea.placeholder = 'Click on one of the options above, use the arrow keys or W/S and space, or type your message into this box.';
     } else {
         const fallback = textarea.getAttribute('connected_text');
         if (fallback != null) textarea.placeholder = fallback;

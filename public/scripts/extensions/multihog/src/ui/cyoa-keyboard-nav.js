@@ -1,11 +1,11 @@
 const ACTIVE_CLASS = 'rt-cyoa-active';
 const SELECTED_CLASS = 'rt-cyoa-kbd-selected';
-const CHOICE_SELECTOR = 'button[data-cyoa-bound="true"], .rt-cyoa-choices button, button[data-levelup-choice="true"]';
+const CHOICE_SELECTOR = 'button[data-cyoa-bound="true"], .rt-cyoa-choices button, .rt-levelup-choices button, button[data-levelup-choice="true"]';
 
 /**
  * Keyboard-only CYOA navigation shared by Story Mode and Power User Mode.
- * ArrowDown/ArrowUp move a highlight across the active turn's choices; Space confirms it; Esc clears it.
- * Safe inside an empty composer (#send_textarea) so keyboard-only players never need to leave it.
+ * ArrowDown/ArrowUp (and W/S outside text fields) move a highlight across the active turn's choices;
+ * Space confirms it; Esc clears it. Arrow keys and Space stay safe inside an empty composer (#send_textarea).
  */
 export function installCyoaKeyboardNav({ doc = document } = {}) {
     const chat = doc.querySelector('#chat');
@@ -18,20 +18,29 @@ export function installCyoaKeyboardNav({ doc = document } = {}) {
         return btn instanceof HTMLButtonElement && !btn.disabled && btn.getClientRects().length > 0;
     }
 
+    function getLatestNavigableMessage() {
+        let el = chat.lastElementChild;
+        while (el) {
+            if (el.classList?.contains('mes')
+                && !el.classList.contains('multihog-hidden-tool')
+                && !el.classList.contains('rt-levelup-intermediate')) {
+                if (el.getAttribute('is_user') === 'false'
+                    && (el.getAttribute('is_system') !== 'true' || el.getAttribute('type') === 'level_up')) {
+                    return el;
+                }
+                return null;
+            }
+            el = el.previousElementSibling;
+        }
+        return null;
+    }
+
     function getActiveChoices() {
         const rootEl = doc.documentElement;
         if (rootEl.classList.contains('rt-cyoa-streaming')) return [];
-        let scope = null;
-        if (chat.classList.contains('rt-story')) {
-            scope = chat.querySelector(':scope > .rt-story-page:not(.rt-story-locked)');
-        } else {
-            const last = chat.querySelector(':scope > .mes:last-child');
-            if (last?.getAttribute('is_user') === 'false'
-                && last.getAttribute('is_system') !== 'true'
-                && !last.classList.contains('multihog-hidden-tool')) {
-                scope = last;
-            }
-        }
+        const scope = chat.classList.contains('rt-story')
+            ? chat.querySelector(':scope > .rt-story-page:not(.rt-story-locked)')
+            : getLatestNavigableMessage();
         if (!scope) return [];
         return Array.from(scope.querySelectorAll(CHOICE_SELECTOR)).filter(isVisible);
     }
@@ -64,9 +73,10 @@ export function installCyoaKeyboardNav({ doc = document } = {}) {
         }
     }
 
-    function isSafeTarget(target) {
+    function isSafeTarget(target, { allowEmptyComposer = false } = {}) {
         if (!(target instanceof Element)) return true;
-        const isEmptyComposer = target.id === 'send_textarea'
+        const isEmptyComposer = allowEmptyComposer
+            && target.id === 'send_textarea'
             && target instanceof HTMLTextAreaElement
             && target.value === '';
         if (!isEmptyComposer && target.closest('input, textarea, select, [contenteditable]')) return false;
@@ -79,7 +89,7 @@ export function installCyoaKeyboardNav({ doc = document } = {}) {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['class', 'data-cyoa-bound', 'data-levelup-choice', 'disabled'],
+        attributeFilter: ['class', 'type', 'data-cyoa-bound', 'data-levelup-choice', 'disabled'],
     });
     observer.observe(doc.documentElement, {
         attributes: true,
@@ -109,20 +119,27 @@ export function installCyoaKeyboardNav({ doc = document } = {}) {
             return;
         }
 
-        if (!isSafeTarget(event.target)) return;
+        const lowerKey = typeof event.key === 'string' ? event.key.toLowerCase() : '';
+        const isArrowMove = event.key === 'ArrowDown' || event.key === 'ArrowUp';
+        const isWasdMove = lowerKey === 'w' || lowerKey === 's';
+        const isConfirm = event.code === 'Space' || event.key === ' ';
+        if (!isArrowMove && !isWasdMove && !isConfirm) return;
+
+        if (!isSafeTarget(event.target, { allowEmptyComposer: !isWasdMove })) return;
 
         const choices = getActiveChoices();
         if (!choices.length) return;
 
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (isArrowMove || isWasdMove) {
             event.preventDefault();
             event.stopImmediatePropagation();
+            const moveDown = event.key === 'ArrowDown' || lowerKey === 's';
             const currentIdx = selectedBtn ? choices.indexOf(selectedBtn) : -1;
-            const nextIdx = event.key === 'ArrowDown'
+            const nextIdx = moveDown
                 ? (currentIdx < 0 ? 0 : (currentIdx + 1) % choices.length)
                 : (currentIdx < 0 ? choices.length - 1 : (currentIdx - 1 + choices.length) % choices.length);
             selectButton(choices[nextIdx]);
-        } else if ((event.code === 'Space' || event.key === ' ') && selectedBtn && choices.includes(selectedBtn)) {
+        } else if (isConfirm && selectedBtn && choices.includes(selectedBtn)) {
             const btn = selectedBtn;
             if (event.target instanceof Element && event.target.closest('button, a, summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="slider"]')) return;
             event.preventDefault();

@@ -66,9 +66,9 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         follow = current.scrollHeight - current.clientHeight - lastTop <= 10;
     }, true);
     const streaming = () => document.documentElement.classList.contains('rt-cyoa-streaming');
-    const rows = () => Array.from(chat.querySelectorAll(':scope > .mes[is_user="false"]:not([is_system="true"], .multihog-hidden-tool)'));
+    const rows = () => Array.from(chat.querySelectorAll(':scope > .mes[is_user="false"]:not([is_system="true"], .multihog-hidden-tool), :scope > .mes[is_user="false"][type="level_up"]:not(.rt-levelup-intermediate, .multihog-hidden-tool)'));
     const indexOf = node => Number(node.getAttribute('mesid'));
-    const choiceSelector = 'button[data-cyoa-bound], .rt-cyoa-choices button, button[data-levelup-choice]';
+    const choiceSelector = 'button[data-cyoa-bound], .rt-cyoa-choices button, .rt-levelup-choices button, button[data-levelup-choice]';
 
     function render() {
         const turns = enabled ? rows() : [];
@@ -127,7 +127,9 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             lastIndex = index;
             turnNumber = messages.slice(0, index + 1).filter(m => !m.is_user && !m.is_system && !m.extra?.tool_invocations?.length).length;
         }
-        label.textContent = 'Turn ' + turnNumber + (!selected && streaming() ? ' · Writing…' : '');
+        label.textContent = page.getAttribute('type') === 'level_up'
+            ? 'Level Up'
+            : 'Turn ' + turnNumber + (!selected && streaming() ? ' · Writing…' : '');
         locked = Boolean(selected || pending || streaming());
         page.classList.toggle('rt-story-locked', locked);
         for (const button of page.querySelectorAll(choiceSelector)) {
@@ -248,8 +250,9 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             switchMode();
         } else if (enabled && current && !locked && !event.altKey && !event.shiftKey && /^[1-9]$/.test(event.key)
             && !event.target.closest('input, textarea, select, [contenteditable], .drawer-content, .rpg-tracker-panel')) {
-            const button = current.querySelectorAll('button[data-cyoa-bound="true"]')[Number(event.key) - 1];
-            if (button?.getClientRects().length) {
+            const button = Array.from(current.querySelectorAll(choiceSelector))
+                .filter(b => b instanceof HTMLButtonElement && !b.disabled && b.getClientRects().length)[Number(event.key) - 1];
+            if (button) {
                 event.preventDefault();
                 button.click();
             }
