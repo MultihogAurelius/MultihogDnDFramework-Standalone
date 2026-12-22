@@ -337,6 +337,40 @@ async function initializeCast(context, args, settings, liveMemo, partyNames, occ
     return validated || { error: lastError };
 }
 
+/** Resolve and merge mid-fight arrivals in System-driven (`llm`) initiative mode. */
+export async function resolveLlmCombatArrivals({
+    context,
+    tracker,
+    run,
+    settings,
+    memo,
+    names,
+    occupied,
+    args,
+    party = [],
+}) {
+    const schedule = encounterSchedule(tracker, run, party);
+    const existingBody = extractCombatBlock(memo) || '';
+    const existingOrderLine = existingBody.match(/^\s*Initiative(?:\s*\/\s*turn order)?\s*:\s*(.+)$/im)?.[0]?.trim() || '';
+    const existingActors = (schedule?.actors || []).filter(actor => {
+        const lower = actor.name.toLowerCase();
+        return !(tracker.combatDefeatedUi || []).some(card => card.name?.toLowerCase() === lower);
+    });
+    const existingParticipants = existingActors.map(actor => ({ name: actor.name, role: actor.role }));
+    const orderParticipants = [...existingParticipants, ...party];
+    const result = await initializeCast(context, args, settings, memo, names, occupied, {
+        mode: 'llm',
+        orderParticipants,
+        existingOrderLine,
+        existingParticipants,
+    });
+    if (result.error) return { error: result.error };
+    context.signal?.throwIfAborted();
+    const update = insertCombatantsWithOrder(tracker, run, result.entities, result.orderResult, memo, party);
+    if (!update) return { error: 'Could not reconcile the current roster and turn order. Do not invent turns.' };
+    return { ...update, batchRolls: result.batchRolls };
+}
+
 export async function executeJoinCombatTool(rawArgs, context) {
     const { repository, run, toolCall, job, signal, rollDie, combatCheckpoint } = context;
     signal?.throwIfAborted();
@@ -366,26 +400,19 @@ export async function executeJoinCombatTool(rawArgs, context) {
     const mode = initiativeMode(settings?.initiativeMode ?? run.promptSnapshot?.components?.['global-config']?.value?.initiativeMode);
 
     if (mode === 'llm') {
-        const schedule = encounterSchedule(tracker.value, run, party);
-        const existingBody = extractCombatBlock(memo) || '';
-        const existingOrderLine = existingBody.match(/^\s*Initiative(?:\s*\/\s*turn order)?\s*:\s*(.+)$/im)?.[0]?.trim() || '';
-        const existingActors = (schedule?.actors || []).filter(actor => {
-            const lower = actor.name.toLowerCase();
-            return !(tracker.value.combatDefeatedUi || []).some(card => card.name?.toLowerCase() === lower);
+        const update = await resolveLlmCombatArrivals({
+            context,
+            tracker: tracker.value,
+            run,
+            settings,
+            memo,
+            names,
+            occupied,
+            args,
+            party,
         });
-        const existingParticipants = existingActors.map(actor => ({ name: actor.name, role: actor.role }));
-        const orderParticipants = [...existingParticipants, ...party];
-        const result = await initializeCast(context, args, settings, memo, names, occupied, {
-            mode,
-            orderParticipants,
-            existingOrderLine,
-            existingParticipants,
-        });
-        if (result.error) return 'No change. ' + result.error;
-        signal?.throwIfAborted();
-        const update = insertCombatantsWithOrder(tracker.value, run, result.entities, result.orderResult);
-        if (!update) return 'No change. Could not reconcile the current roster and turn order. Do not invent turns.';
-        const { currentMemo, combatSchedule, combatBlock, entries } = update;
+        if (update.error) return 'No change. ' + update.error;
+        const { currentMemo, combatSchedule, combatBlock, entries, batchRolls } = update;
         return commitNarratorTool(repository, {
             job, call: toolCall, combatCheckpoint,
             trackerWrite(prior, revision) {
@@ -396,7 +423,7 @@ export async function executeJoinCombatTool(rawArgs, context) {
             renderResult: () => formatLlmStartCombatToolResult({
                 combatBlock,
                 entries,
-                batchRolls: result.batchRolls,
+                batchRolls,
                 directive: 'Joined combat. Continue from the current position. Follow the updated batch if present. Never replay turns. A passed initiative waits until next round.',
             }),
         });

@@ -859,6 +859,7 @@ export class LorebookRepository {
         const placeholders = bookIds.map(() => '?').join(',');
         const rows = this.database.prepare(`SELECT e.id, e.public_id, e.category, e.role, e.label, e.parent_id, e.lorebook_id, b.name AS book,
             json_type(e.extra_json, '$.extensions.rpgSkeleton') = 'true' AS is_skeleton,
+            json_type(e.extra_json, '$.extensions.rpgReferenceOnly') = 'true' AS is_reference_only,
             json_type(e.extra_json, '$.extensions.rpgWorldProgression') = 'object' AS is_world_report,
             EXISTS (SELECT 1 FROM map_sites m WHERE m.entry_id = e.id) AS has_map
             FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id
@@ -874,6 +875,7 @@ export class LorebookRepository {
             parentId: parentPublicIdForRow(this.database, row),
             book: row.book,
             isSkeleton: Boolean(row.is_skeleton),
+            isReferenceOnly: !row.is_skeleton && Boolean(row.is_reference_only),
             isWorldReport: !row.is_skeleton && Boolean(row.is_world_report),
             hasMap: Boolean(row.has_map),
             keys: keywordStatement.all(row.id).filter(item => Number(item.kind) === 0).map(item => item.value),
@@ -1412,7 +1414,10 @@ export class LorebookRepository {
             this.#assertScopeIdle(scope);
             const before = this.getScopeState(scope);
             if (before.revision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, before.revision);
-            const entry = action === 'clear-log' ? null : this.database.prepare(`SELECT e.category FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
+            const entry = action === 'clear-log' ? null : this.database.prepare(`SELECT e.category,
+                json_type(e.extra_json, '$.extensions.rpgSkeleton') = 'true' AS is_skeleton,
+                json_type(e.extra_json, '$.extensions.rpgReferenceOnly') = 'true' AS is_reference_only
+                FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
                 WHERE s.scope_id = ? AND e.public_id = ?`).get(scope, id);
             if (action !== 'clear-log' && !entry) throw new LorebookNotFoundError(id);
             const state = structuredClone(before.value);
@@ -1422,6 +1427,9 @@ export class LorebookRepository {
                 if (state.routerLog?.length) state.routerLog = [];
             } else if (action === 'set-pin') {
                 if (pinned) {
+                    if (!entry.is_skeleton && entry.is_reference_only) {
+                        throw new LorebookError('Turn off Reference only before pinning this entry.', 'ENTRY_REFERENCE_ONLY', 409);
+                    }
                     pins.add(id);
                     const field = entry.category === 'WORLD' ? 'activeWorldKeys' : 'activeRouterKeys';
                     state[field] = [...new Set([...(state[field] || []), id])];

@@ -21,7 +21,11 @@ export function createManifestDraftStore({ targetFor = readManifestPinTarget } =
         get, has: item => get(item) !== undefined,
         set(item, value) {
             const key = target(item);
-            if (!key || !value || Object.keys(value).some(field => !['content', 'keys', 'comment'].includes(field) || typeof value[field] !== 'string')) {
+            const validField = (field, itemValue) => (
+                (['content', 'keys', 'comment'].includes(field) && typeof itemValue === 'string')
+                || (field === 'referenceOnly' && typeof itemValue === 'boolean')
+            );
+            if (!key || !value || Object.entries(value).some(([field, itemValue]) => !validField(field, itemValue))) {
                 throw new TypeError('An inspected entry and text-only manifest draft are required.');
             }
             let entries = chats.get(key.chatId);

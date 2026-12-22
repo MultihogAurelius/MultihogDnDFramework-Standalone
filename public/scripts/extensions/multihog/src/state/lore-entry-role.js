@@ -3,6 +3,10 @@ export function isSkeletonEntry(value) {
     return value?.isSkeleton === true || value?.extensions?.rpgSkeleton === true;
 }
 
+export function isReferenceOnlyEntry(value) {
+    return !isSkeletonEntry(value) && (value?.isReferenceOnly === true || value?.extensions?.rpgReferenceOnly === true);
+}
+
 export function isWorldReportEntry(value) {
     const metadata = value?.extensions?.rpgWorldProgression;
     return !isSkeletonEntry(value) && (value?.isWorldReport === true

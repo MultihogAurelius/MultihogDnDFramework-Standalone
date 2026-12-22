@@ -403,9 +403,12 @@ export function parseAndValidateTurnOrder(rawText, { entities = [], partyPartici
     for (const member of partyParticipants || []) {
         const name = String(member?.name || '').trim();
         if (!name) continue;
+        const role = ['player', 'party', 'enemies', 'allies'].includes(member?.role)
+            ? member.role
+            : 'player';
         expected.set(name.toLowerCase(), {
             name,
-            role: member?.role === 'party' ? 'party' : 'player',
+            role,
         });
     }
     for (const entity of entities || []) {

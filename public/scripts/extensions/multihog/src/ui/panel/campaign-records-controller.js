@@ -196,6 +196,18 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
             keysRow.appendChild(keysInp);
             editPane.appendChild(keysRow);
 
+            const refRow = document.createElement('label');
+            refRow.style.cssText = 'display:flex; gap:5px; align-items:center; font-size:9px; color:var(--rt-text-muted); cursor:pointer; user-select:none;';
+            const refChk = document.createElement('input');
+            refChk.type = 'checkbox';
+            refChk.className = 'rt-agent-manifest-inp-ref';
+            refChk.checked = Boolean(item.isReferenceOnly);
+            const refTxt = document.createElement('span');
+            refTxt.textContent = 'Reference only (keyword-loaded, hidden from Lorebook Agent)';
+            refRow.appendChild(refChk);
+            refRow.appendChild(refTxt);
+            editPane.appendChild(refRow);
+
             const contentArea = document.createElement('textarea');
             contentArea.className = 'rt-agent-manifest-ta-content';
             contentArea.value = item.content || '';
@@ -207,10 +219,12 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                     content: contentArea.value,
                     keys: keysInp.value,
                     comment: titleInp.value,
+                    referenceOnly: refChk.checked,
                 });
             };
             titleInp.addEventListener('input', markDirty);
             keysInp.addEventListener('input', markDirty);
+            refChk.addEventListener('change', markDirty);
             contentArea.addEventListener('input', markDirty);
             editPane.appendChild(contentArea);
 
@@ -239,6 +253,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
             if (d) {
                 if (d.comment !== undefined) titleInp.value = d.comment;
                 if (d.keys !== undefined) keysInp.value = d.keys;
+                if (d.referenceOnly !== undefined) refChk.checked = Boolean(d.referenceOnly);
                 if (d.content !== undefined) contentArea.value = d.content;
                 readPane.style.display = 'none';
                 editPane.style.display = 'flex';
@@ -283,11 +298,13 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                     e.stopPropagation();
                     titleInp.value = item.label;
                     keysInp.value = item.keys.join(', ');
+                    refChk.checked = Boolean(item.isReferenceOnly);
                     contentArea.value = item.content || '';
                     const snap = manifestDrafts.get(item);
                     if (snap) {
                         if (snap.comment !== undefined) titleInp.value = snap.comment;
                         if (snap.keys !== undefined) keysInp.value = snap.keys;
+                        if (snap.referenceOnly !== undefined) refChk.checked = Boolean(snap.referenceOnly);
                         if (snap.content !== undefined) contentArea.value = snap.content;
                     }
                     _openEntries.add(item.id);
@@ -311,7 +328,8 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                     content: contentArea.value,
                     keys: rawKeys,
                     label: newLabel,
-                }, { controls: [titleInp, keysInp, contentArea, cancelBtn], onCommitted: () => {
+                    ...(refChk.checked !== Boolean(item.isReferenceOnly) ? { referenceOnly: refChk.checked } : {}),
+                }, { controls: [titleInp, keysInp, refChk, contentArea, cancelBtn], onCommitted: () => {
                     manifestDrafts.delete(item);
                     staleBadge.style.display = 'none';
                     if (!entryHdr.parentElement) _openEntries.delete(item.id);
@@ -324,6 +342,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                 staleBadge.style.display = 'none';
                 titleInp.value = item.label;
                 keysInp.value = item.keys.join(', ');
+                refChk.checked = Boolean(item.isReferenceOnly);
                 contentArea.value = item.content || '';
                 syncReadFromItem();
 
@@ -1172,9 +1191,10 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                             }
                                             viewLocHtml = `<button class="rt-agent-entry-view-loc" data-id="${node.item.id}" style="background:rgba(94,184,212,0.12); border:1px solid rgba(94,184,212,0.35); border-radius:3px; color:#5eb8d4; cursor:pointer; font-size:10px; padding:1px 5px; flex-shrink:0; line-height:1.2;" title="View location detail"><i class="fa-solid fa-map"></i></button>`;
                                         }
-                                        cleanHtml = !isWorldBook ? `<button class="rt-agent-entry-clean" data-id="${node.item.id}" style="background:none; border:none; color:#e67e22; cursor:pointer; font-size:9px; padding:1px 3px; flex-shrink:0;" title="Run targeted cleanup for this entry"><i class="fa-solid fa-broom"></i></button>` : '';
+                                        const isRefOnly = !!node.item.isReferenceOnly;
+                                        cleanHtml = !isWorldBook && !isRefOnly ? `<button class="rt-agent-entry-clean" data-id="${node.item.id}" style="background:none; border:none; color:#e67e22; cursor:pointer; font-size:9px; padding:1px 3px; flex-shrink:0;" title="Run targeted cleanup for this entry"><i class="fa-solid fa-broom"></i></button>` : '';
                                         const isPinned = !!node.item.is_pinned;
-                                        pinHtml = `<button class="rt-agent-entry-pin" data-id="${node.item.id}" style="background:none; border:none; color:${isPinned ? '#34a853' : 'var(--rt-text-muted)'}; cursor:pointer; font-size:9px; padding:1px 3px; flex-shrink:0; ${isPinned ? 'opacity:1;' : 'opacity:0.55;'}" title="${isPinned ? 'Pinned — always active for the Lorebook Agent' : 'Pin — keep this entry permanently active'}"><i class="fa-solid fa-thumbtack"></i></button>`;
+                                        pinHtml = !isRefOnly ? `<button class="rt-agent-entry-pin" data-id="${node.item.id}" style="background:none; border:none; color:${isPinned ? '#34a853' : 'var(--rt-text-muted)'}; cursor:pointer; font-size:9px; padding:1px 3px; flex-shrink:0; ${isPinned ? 'opacity:1;' : 'opacity:0.55;'}" title="${isPinned ? 'Pinned — always active for the Lorebook Agent' : 'Pin — keep this entry permanently active'}"><i class="fa-solid fa-thumbtack"></i></button>` : '';
                                         editHtml = `<button class="rt-agent-entry-edit" data-id="${node.item.id}" style="background:none; border:none; color:var(--rt-accent); cursor:pointer; font-size:9px; padding:1px 3px; flex-shrink:0;" title="Edit this lore entry"><i class="fa-solid fa-pen-to-square"></i></button>`;
                                         deleteHtml = `<button class="rt-agent-entry-delete" data-id="${node.item.id}" style="background:none; border:none; color:var(--rt-text-muted); cursor:pointer; font-size:9px; padding:1px 3px; flex-shrink:0;" title="Delete entry"><i class="fa-solid fa-trash"></i></button>`;
                                     }
@@ -1188,6 +1208,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                         }
                                     }
 
+                                    const refBadgeHtml = node.item?.isReferenceOnly ? '<span style="font-size:8px; color:var(--rt-accent); border:1px solid rgba(255,255,255,0.2); border-radius:3px; padding:0 3px; margin-right:4px; flex-shrink:0;" title="Reference only — loaded by keyword, hidden from Lorebook Agent">REF</span>' : '';
                                     entryHdr.innerHTML = `
                             ${chevronHtml}
                             ${locThumbHtml}
@@ -1195,6 +1216,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                             ${viewLocHtml}
                             ${statusDotHtml}
                             <span class="rt-agent-entry-label-span" style="${labelStyle}">${escapeHtml(node.name)}${isDirty ? ' <span style="color:#ffa500; font-size:8px;" title="Unsaved edits">●</span>' : ''}</span>
+                            ${refBadgeHtml}
                             ${relStatsHtml}
                             ${dungeonMapBadgeHtml}
                             ${tokensHtml}

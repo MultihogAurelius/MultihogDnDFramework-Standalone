@@ -29,7 +29,7 @@ export function validateLoreEntryIntent(input) {
     }
     const fields = input.fields;
     if (!fields || typeof fields !== 'object' || Array.isArray(fields) || !Object.keys(fields).length || !Object.values(fields).some(value => value !== undefined)
-        || Object.keys(fields).some(key => !['label', 'keys', 'content', 'entityFields'].includes(key))) invalid('Supply only editable entry fields.');
+        || Object.keys(fields).some(key => !['label', 'keys', 'content', 'entityFields', 'referenceOnly'].includes(key))) invalid('Supply only editable entry fields.');
     if ((creating || fields.label !== undefined) && (typeof fields.label !== 'string' || !fields.label.trim() || fields.label.length > 512)) invalid('A nonempty label of at most 512 characters is required.');
     if (creating && (typeof input.category !== 'string' || !/^[A-Z][A-Z0-9_]{0,31}$/.test(input.category))) {
         invalid('A valid lore category is required.');
@@ -38,6 +38,7 @@ export function validateLoreEntryIntent(input) {
         || fields.keys.some(key => typeof key !== 'string' || !key.trim() || key.length > 256))) invalid('Supply up to six nonempty bounded keywords.');
     if (fields.content !== undefined && (typeof fields.content !== 'string' || Buffer.byteLength(fields.content, 'utf8') > 1024 * 1024)) invalid('Entry content must be text of at most 1 MB.');
     if (fields.entityFields !== undefined && (fields.entityFields === null || typeof fields.entityFields !== 'object')) invalid('Supply valid structured entity fields.');
+    if (fields.referenceOnly !== undefined && typeof fields.referenceOnly !== 'boolean') invalid('Reference only must be a boolean.');
     return { ...input, fields: { ...fields,
         ...(fields.label !== undefined ? { label: fields.label.trim() } : {}),
         ...(fields.keys !== undefined ? { keys: [...new Set(fields.keys.map(key => key.trim()))] } : {}),
@@ -85,7 +86,8 @@ function applyInspectedEntry(repository, lore, input) {
     let scopeState;
     if (action === 'create') {
         operations.push({ op: 'create', book: book.name, category, label: fields.label, content: fields.content,
-            keys: fields.keys, fields: fields.entityFields });
+            keys: fields.keys, fields: fields.entityFields,
+            ...(fields.referenceOnly === true ? { extensions: { rpgReferenceOnly: true } } : {}) });
     } else if (action === 'delete') {
         operations.push({ op: 'delete', id: entryId });
         const next = structuredClone(scope.value);
@@ -96,8 +98,20 @@ function applyInspectedEntry(repository, lore, input) {
     } else {
         if (fields.content !== undefined) operations.push({ op: 'replace', id: entryId, content: fields.content });
         if (fields.entityFields !== undefined) operations.push({ op: 'setFields', id: entryId, fields: fields.entityFields });
-        if (fields.label !== undefined || fields.keys !== undefined) operations.push({ op: 'patch', id: entryId,
-            ...(fields.label !== undefined ? { label: fields.label } : {}), ...(fields.keys !== undefined ? { keys: fields.keys } : {}) });
+        if (fields.label !== undefined || fields.keys !== undefined || fields.referenceOnly !== undefined) {
+            operations.push({ op: 'patch', id: entryId,
+                ...(fields.label !== undefined ? { label: fields.label } : {}),
+                ...(fields.keys !== undefined ? { keys: fields.keys } : {}),
+                ...(fields.referenceOnly === true ? { extensions: { rpgReferenceOnly: true } } : {}),
+                ...(fields.referenceOnly === false ? { removeExtensions: ['rpgReferenceOnly'] } : {}) });
+        }
+        if (fields.referenceOnly === true) {
+            const next = structuredClone(scope.value);
+            for (const key of ['activeRouterKeys', 'activeWorldKeys', 'pinnedRouterKeys']) {
+                if (Array.isArray(next[key])) next[key] = next[key].filter(id => id !== entryId);
+            }
+            if (JSON.stringify(next) !== JSON.stringify(scope.value)) scopeState = next;
+        }
     }
     let result;
     try {

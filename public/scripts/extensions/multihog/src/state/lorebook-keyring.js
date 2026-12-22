@@ -1,4 +1,4 @@
-import { isSkeletonEntry } from './lore-entry-role.js';
+import { isReferenceOnlyEntry, isSkeletonEntry } from './lore-entry-role.js';
 import { getEntryReference } from './lorebook-identifiers.js';
 
 /**
@@ -37,13 +37,13 @@ export function buildKeyringText(source, activeKeys = []) {
     };
     if (Array.isArray(source)) {
         for (const row of source) {
-            if (!isSkeletonEntry(row)) add(row.category, row.id, row.path || row.label, row.keys);
+            if (!isSkeletonEntry(row) && !isReferenceOnlyEntry(row)) add(row.category, row.id, row.path || row.label, row.keys);
         }
     } else {
         for (const [bookName, bookData] of Object.entries(source || {})) {
             if (!bookData?.entries) continue;
             for (const [uid, entry] of Object.entries(bookData.entries)) {
-                if (isSkeletonEntry(entry)) continue;
+                if (isSkeletonEntry(entry) || isReferenceOnlyEntry(entry)) continue;
                 const id = getEntryReference(bookName, uid, entry);
                 add(id.split(':')[0], id, entry.comment || entry.key?.[0], entry.key || []);
             }
@@ -68,7 +68,7 @@ export function grepLoreInBooks(allBooks, query) {
     const hits = [];
     for (const [name, book] of Object.entries(allBooks || {})) {
         for (const [uid, entry] of Object.entries(book.entries || {})) {
-            if (isSkeletonEntry(entry)) continue;
+            if (isSkeletonEntry(entry) || isReferenceOnlyEntry(entry)) continue;
             const keys = Array.isArray(entry.key) ? entry.key.join(' ') : '';
             const haystack = `${entry.content || ''} ${entry.comment || ''} ${keys}`.toLowerCase();
             if (haystack.includes(q)) {

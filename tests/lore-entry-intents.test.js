@@ -131,4 +131,41 @@ describe('captured lore entry intents', () => {
         expect(state.commitLoreEntryIntent(input, lore)).toMatchObject({ entryId: id, bookRevision: 2 });
         expect(lore.getStatus().dirtyBooks).toBe(0); expect(lore.listHistory(chat.chatId)).toHaveLength(1);
     });
+
+    test('toggling referenceOnly persists metadata, clears LA active/pin lists, blocks pinning, and preserves keyword activation', () => {
+        const enable = request('edit', { referenceOnly: true }, 'ref-on');
+        const enabledResult = state.commitLoreEntryIntent(enable, lore);
+        expect(enabledResult).toMatchObject({ ok: true, entryId: id, action: 'edit', scopeRevision: enable.expectedScopeRevision + 1 });
+        expect(lore.catalog({ scopeId: chat.chatId }).find(row => row.id === id)?.isReferenceOnly).toBe(true);
+        const entry = lore.readEntries([id])[0];
+        expect(entry.entry.extensions).toMatchObject({ rpgReferenceOnly: true, unknown: 'keep' });
+        const scope = lore.getScopeState(chat.chatId).value;
+        expect(scope.activeRouterKeys).toEqual([]);
+        expect(scope.activeWorldKeys).toEqual([]);
+        expect(scope.pinnedRouterKeys).toEqual([]);
+        expect(scope.keywordActivatedKeys).toEqual([id]);
+        expect(() => lore.commitScopeIntent({
+            scopeId: chat.chatId, expectedRevision: lore.getScopeState(chat.chatId).revision,
+            mutationId: 'pin-ref-fail', action: 'set-pin', id, pinned: true,
+        })).toThrow(expect.objectContaining({ code: 'ENTRY_REFERENCE_ONLY' }));
+
+        const disable = request('edit', { referenceOnly: false }, 'ref-off');
+        state.commitLoreEntryIntent(disable, lore);
+        expect(lore.catalog({ scopeId: chat.chatId }).find(row => row.id === id)?.isReferenceOnly).toBe(false);
+        expect(lore.readEntries([id])[0].entry.extensions.rpgReferenceOnly).toBeUndefined();
+    });
+
+    test('creating a reference-only entry sets rpgReferenceOnly and exposes it in catalog', () => {
+        const target = lore.readEntriesForEditing([id], chat.chatId).targets[0];
+        const created = state.commitLoreEntryIntent({
+            chatId: chat.chatId, scopeId: chat.chatId, bookId: target.bookId,
+            expectedBookRevision: target.bookRevision, expectedScopeRevision: lore.getScopeState(chat.chatId).revision,
+            action: 'create', category: 'WI', mutationId: 'create-ref',
+            fields: { label: 'Spell Table', keys: ['fireball'], content: '8d6 fire', referenceOnly: true },
+        }, lore);
+        expect(created.ok).toBe(true);
+        const row = lore.catalog({ scopeId: chat.chatId }).find(item => item.id === created.entryId);
+        expect(row?.isReferenceOnly).toBe(true);
+        expect(lore.readEntries([created.entryId])[0].entry.extensions?.rpgReferenceOnly).toBe(true);
+    });
 });

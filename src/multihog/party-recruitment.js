@@ -7,6 +7,9 @@ import { formatXpTablePromptBlock } from '../../public/scripts/multihog/xp-progr
 import { DEFAULT_PARTY_RECRUITMENT_PROMPT, expandPromptTemplate, memoXpRule } from '../../public/scripts/multihog/gameplay-prompts.js';
 import { MultihogStateError } from './errors.js';
 import { insertCombatants, occupiedNames } from './combat-arrivals.js';
+import { resolveLlmCombatArrivals } from './combat-initializer.js';
+import { initiativeMode } from '../../public/scripts/multihog/combat-settings.js';
+import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src/state/state-hydration.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { parseParticipantInitiativesFromMemo } from '../../public/scripts/multihog/combat-tool-contract.js';
 import { generationProfileFor } from './generation-profile-selection.js';
@@ -118,7 +121,8 @@ export function appendRecruit(memo, name, output, { strictDndFields = true, requ
     return { currentMemo, sheet };
 }
 
-export async function executeJoinParty(args, { repository, run, toolCall, job, provider, directories, readSecret, signal, chats, rollDie, combatCheckpoint }) {
+export async function executeJoinParty(args, context) {
+    const { repository, run, toolCall, job, provider, directories, readSecret, signal, chats, rollDie, combatCheckpoint } = context;
     const previous = readNarratorToolResults(repository.database, run.id).find(item => item.call.id === toolCall.id);
     if (previous) return previous.result;
     const tracker = repository.getComponent('campaign', run.chatId, 'tracker');
@@ -159,9 +163,27 @@ export async function executeJoinParty(args, { repository, run, toolCall, job, p
         }
         let arrival;
         if (active) {
-            const members = parseParticipantInitiativesFromMemo(recruit.currentMemo).party
-                .filter(member => matches(member.name, name));
-            if (members.length === 1) arrival = insertCombatants(tracker.value, run, [], members, rollDie, recruit.currentMemo);
+            const participants = parseParticipantInitiativesFromMemo(recruit.currentMemo);
+            const members = participants.party.filter(member => matches(member.name, name));
+            if (members.length !== 1) return 'No change. Could not safely place the recruit in the current turn order.';
+            const mode = initiativeMode(settings?.initiativeMode ?? run.promptSnapshot?.components?.['global-config']?.value?.initiativeMode);
+            if (mode === 'llm') {
+                const initSettings = hydrateRuntimeView(generationSettings(repository, run, ['tracker', 'scheduler']));
+                arrival = await resolveLlmCombatArrivals({
+                    context,
+                    tracker: tracker.value,
+                    run,
+                    settings: initSettings,
+                    memo: recruit.currentMemo,
+                    names: participants.all.map(member => member.name),
+                    occupied: occupiedNames(tracker.value),
+                    args: { enemies: [], allies: [], party: [members[0].name], context: outline },
+                    party: members,
+                });
+                if (arrival.error) return 'No change. ' + arrival.error;
+            } else {
+                arrival = insertCombatants(tracker.value, run, [], members, rollDie, recruit.currentMemo);
+            }
             if (!arrival) return 'No change. Could not safely place the recruit in the current turn order.';
         }
         const currentMemo = arrival?.currentMemo ?? recruit.currentMemo;

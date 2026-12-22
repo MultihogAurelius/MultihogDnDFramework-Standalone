@@ -114,4 +114,26 @@ describe('committed Lorebook Agent context', () => {
         expect(searchLorebookVisibleBodies(lore, visible, 'café')).toHaveLength(1);
         expect(searchLorebookVisibleBodies(lore, visible, 'crossing')).toHaveLength(1);
     });
+
+    test('reference-only entries stay hidden from the Lorebook Agent catalog, keyring, active pool, count, and body search', () => {
+        const refEntry = { id: 'WI:6', category: 'WI', label: 'Weapon Tables', keys: ['sunblade'], book: 'Reference', isReferenceOnly: true };
+        const fullCatalog = [...catalog, refEntry];
+        const visible = visibleLorebookCatalog(fullCatalog);
+        expect(visible.map(row => row.id)).not.toContain('WI:6');
+        expect(buildKeyringText(fullCatalog)).not.toContain('Weapon Tables');
+        const lore = {
+            readEntries: jest.fn(ids => ids.map(id => {
+                const metadata = fullCatalog.find(row => row.id === id);
+                return { ...metadata, entry: { uid: Number(id.split(':')[1]), comment: metadata.label, content: `Body of ${id}` } };
+            })),
+            searchEntries: jest.fn(() => [{ id: 'WI:6' }, { id: 'NPC:1' }]),
+        };
+        const scope = { activeRouterKeys: ['NPC:1', 'WI:6'], keywordActivatedKeys: ['WI:6'], pinnedRouterKeys: ['WI:6'] };
+        const result = composeLorebookAgentContext({ lore, catalog: visible, scope, settings: {}, messages: [] });
+        expect(result.activeIds).toEqual(['NPC:1']);
+        expect(result.unpinnedCount).toBe(1);
+        expect(result.activeMemory).not.toContain('WI:6');
+        expect(result.newlyActivated).not.toContain('WI:6');
+        expect(searchLorebookVisibleBodies(lore, visible, 'Body').map(hit => hit.id)).toEqual(['NPC:1']);
+    });
 });

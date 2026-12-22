@@ -63,6 +63,7 @@ export function composeManualLorebookPlan(database, chatId, intent) {
         const rows = database.prepare(`SELECT e.public_id AS id, e.revision, e.content FROM entries e
             JOIN scope_books s ON s.lorebook_id = e.lorebook_id
             WHERE s.scope_id = ? AND coalesce(json_type(e.extra_json, '$.extensions.rpgSkeleton'), '') != 'true'
+            AND coalesce(json_type(e.extra_json, '$.extensions.rpgReferenceOnly'), '') != 'true'
             AND coalesce(json_type(e.extra_json, '$.extensions.rpgWorldProgression'), '') != 'object'
             ORDER BY e.id`).all(scopeId);
         return { ...intent, scopeId, candidates: selectLorebookCleanupCandidates(rows, settings, intent.entryIds),
@@ -108,6 +109,7 @@ function composeLorebookAudit(database, settings, chatId, scopeId, intent, messa
         CASE WHEN e.public_id IN (${activeIds.length ? activeIds.map(() => '?').join(',') : 'NULL'}) THEN e.content ELSE '' END AS content
         FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
         WHERE s.scope_id = ? AND coalesce(json_type(e.extra_json, '$.extensions.rpgSkeleton'), '') != 'true'
+        AND coalesce(json_type(e.extra_json, '$.extensions.rpgReferenceOnly'), '') != 'true'
         ORDER BY e.id`).all(...activeIds, scopeId);
     const keys = database.prepare('SELECT value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal');
     const catalogContext = rows.map(row => active.has(row.public_id) ? `${row.public_id} ${row.label}\n${lorebookVisibleContent(row.content)}`

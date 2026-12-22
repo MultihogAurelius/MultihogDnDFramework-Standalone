@@ -264,7 +264,8 @@
     min-width: 0;
 }
 
-.mh-lore-map-badge {
+.mh-lore-map-badge,
+.mh-lore-ref-badge {
     flex: none;
     font-size: 0.78em;
     opacity: 0.8;

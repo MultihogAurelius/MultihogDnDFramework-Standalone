@@ -10,7 +10,7 @@ export function occupiedNames(tracker) {
     ].map(name => name?.toLowerCase()));
 }
 
-// Keep original lines (including annotations and defeated actors omitted from the order).
+// Stock (d20 + Ref) mode only: keep original lines (including annotations and defeated actors omitted from the order).
 // Insert after existing ties, preserving every old actor ID, including the batch cursor.
 export function insertCombatants(tracker, run, entities, party, rollDie, memo = tracker.currentMemo) {
     const schedule = encounterSchedule(tracker, run, party);
@@ -62,8 +62,8 @@ export function insertCombatants(tracker, run, entities, party, rollDie, memo = 
 }
 
 /** Merge newcomers and an LLM-authored updated turn order into an active combat block. */
-export function insertCombatantsWithOrder(tracker, run, entities, orderResult, memo = tracker.currentMemo) {
-    const schedule = encounterSchedule(tracker, run, []);
+export function insertCombatantsWithOrder(tracker, run, entities, orderResult, memo = tracker.currentMemo, joiningParty = []) {
+    const schedule = encounterSchedule(tracker, run, joiningParty);
     const blocks = [...memo.matchAll(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/gi)];
     if (!Array.isArray(schedule?.actors) || blocks.length !== 1 || memo.match(/\[\/?COMBAT\]/gi)?.length !== 2) return null;
     const block = blocks[0][0];

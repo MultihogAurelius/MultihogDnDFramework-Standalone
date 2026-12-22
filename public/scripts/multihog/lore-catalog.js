@@ -4,7 +4,7 @@ import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { MULTIHOG_COMPONENTS } from './schema-registry.js';
 import { getDungeonMapAttachment } from '../extensions/multihog/dungeon-reality.js';
-import { isSkeletonEntry } from '../extensions/multihog/src/state/lore-entry-role.js';
+import { isReferenceOnlyEntry, isSkeletonEntry } from '../extensions/multihog/src/state/lore-entry-role.js';
 
 // Enumerable symbols survive UI object spreads but never JSON exports or persistence.
 const MANIFEST_TARGET = Symbol('manifest-scope-target');
@@ -134,6 +134,7 @@ async function readScopedLoreEntry(id, category, options, inspectEdit) {
         path: row.path || row.entry.comment || selected.label || id,
         fields: row.fields || [], renderedCore: row.renderedCore || '',
         content: row.entry.content || '', keys: row.entry.key || [],
+        isReferenceOnly: isReferenceOnlyEntry(row.entry),
         has_dungeon_map: Boolean(row.hasMap ?? getDungeonMapAttachment(row.entry)),
         ...(inspectEdit ? { [MANIFEST_TARGET]: target } : {}),
         is_active: [...(state.activeRouterKeys || []), ...(state.activeWorldKeys || []),
@@ -169,6 +170,7 @@ export async function readCampaignLoreManifest(options = {}) {
         const row = rows.get(id);
         return { id, book: row.book, uid: String(row.entry.uid), category: row.category,
             isSkeleton: isSkeletonEntry(row.entry),
+            isReferenceOnly: isReferenceOnlyEntry(row.entry),
             label: row.entry.comment || row.entry.key?.[0] || id,
             path: row.path || row.entry.comment || row.entry.key?.[0] || id,
             fields: row.fields || [], renderedCore: row.renderedCore || '',

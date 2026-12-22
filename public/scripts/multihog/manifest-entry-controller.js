@@ -59,7 +59,7 @@ export function createManifestEntryController({ context = readCampaignLoreContex
                     || result.bookRevision !== target.bookRevision + 1 || !Array.isArray(result.affectedIds)
                     || result.affectedIds.length !== 1 || result.affectedIds[0] !== result.entryId
                     || !Number.isSafeInteger(result.scopeRevision) || result.scopeRevision < target.revision
-                    || result.scopeRevision > target.revision + (action === 'delete' ? 1 : 0)) {
+                    || result.scopeRevision > target.revision + (action === 'delete' || (action === 'edit' && fields?.referenceOnly === true) ? 1 : 0)) {
                     throw new Error('Invalid entry acknowledgement. Reload before continuing.');
                 }
                 state.acknowledged = result;

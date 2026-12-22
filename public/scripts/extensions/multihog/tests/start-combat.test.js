@@ -475,6 +475,56 @@ describe('start_combat end-to-end Narrator execution', () => {
         expect(tracker.currentMemo.match(/Lark \(Scout\):/g)).toHaveLength(1);
     });
 
+    it('uses the Combat Initializer instead of rolling d20 + Ref when join_party recruits mid-fight in System-driven mode', async () => {
+        repository.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: repository.getComponent('global', 'current', 'global-config').revision, mutationId: crypto.randomUUID(),
+            operations: [{ type: 'set', path: 'initiativeMode', value: 'llm' }] });
+        const { job } = queueTurn('Recruit Lark mid-fight.');
+        let builds = 0;
+        let narratorCalls = 0;
+        const initDie = () => { throw new Error('Stock d20 + Ref initiative must not roll in System-driven mode'); };
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'combat-initializer') {
+                    builds++;
+                    if (builds === 1) {
+                        yield { type: 'delta', text: '[COMBAT]\nCOMBAT ROUND 1\nInitiative/Turn Order: Nimue Mortis -> Goblin Raider One -> Sera\nENEMIES:\nGoblin Raider One: 22/22 HP\nAtt/def: Club (+3 / 1d6+1) | Dodge 11\nStatus: Healthy\n[/COMBAT]' };
+                    } else {
+                        const userMsg = request.messages.at(-1).content;
+                        expect(userMsg).toContain('## PARTY MEMBERS JOINING COMBAT');
+                        expect(userMsg).toContain('- Lark');
+                        yield { type: 'delta', text: '[COMBAT]\nCOMBAT ROUND 1\nInitiative/Turn Order: Nimue Mortis -> Lark -> Goblin Raider One -> Sera\n[/COMBAT]' };
+                    }
+                    return;
+                }
+                if (request.purpose === 'party-recruitment') {
+                    yield { type: 'delta', text: '[PARTY]\nLark (Scout): 20/20 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +3\nSaves: Fort +2 | Ref +4 | Will +1\n[/PARTY]' };
+                    return;
+                }
+                if (request.purpose === 'state-tracker') {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                    return;
+                }
+                narratorCalls++;
+                if (narratorCalls === 1) {
+                    yield { type: 'tool_call', id: 'open-llm', name: 'start_combat', arguments: JSON.stringify({ enemies: ['one raider'], context: 'Bridge.' }) };
+                    return;
+                }
+                if (narratorCalls === 2) {
+                    yield { type: 'tool_call', id: 'recruit-llm', name: 'join_party', arguments: JSON.stringify({ name: 'Lark', outline: 'scout' }) };
+                    return;
+                }
+                yield { type: 'delta', text: 'Lark slips into line.' };
+            },
+        };
+        await executeNarratorJob({ repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key',
+            testHooks: { rollInitiativeDie: initDie } });
+        expect(builds).toBe(2);
+        const tracker = repository.getComponent('campaign', chat.chatId, 'tracker').value;
+        expect(tracker.currentMemo).toContain('Initiative/Turn Order: Nimue Mortis -> Lark -> Goblin Raider One -> Sera');
+        expect(tracker.currentMemo).not.toMatch(/Lark \(\d+\)/);
+    });
+
     it('isolates the opening and resolves eight enemies individually without hitting the batch limit', async () => {
         repository.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
             expectedRevision: repository.getComponent('global', 'current', 'global-config').revision, mutationId: crypto.randomUUID(),

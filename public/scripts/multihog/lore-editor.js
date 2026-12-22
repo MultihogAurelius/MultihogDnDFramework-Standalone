@@ -59,6 +59,9 @@ const editorMarkup = `
                         <label data-lore="draft-keyword-label">Keywords
                             <textarea class="text_pole" data-lore="draft-keywords" rows="2" placeholder="One keyword per line"></textarea>
                         </label>
+                        <label class="mh-lore-mapped" data-lore="draft-reference-only-label">
+                            <input type="checkbox" data-lore="draft-reference-only"> Reference only (keyword-loaded, hidden from Lorebook Agent)
+                        </label>
                     </div>
                     <label><span data-lore="draft-text-label"></span><textarea class="text_pole" data-lore="draft-text" rows="8"></textarea></label>
                 </div>
@@ -82,6 +85,9 @@ const editorMarkup = `
                         </label>
                         <label>Keywords
                             <textarea class="text_pole" data-lore="keywords" rows="2" placeholder="One keyword per line"></textarea>
+                        </label>
+                        <label class="mh-lore-mapped" data-lore="reference-only-label">
+                            <input type="checkbox" data-lore="reference-only"> Reference only (keyword-loaded, hidden from Lorebook Agent)
                         </label>
                     </div>
                     <details class="mh-lore-core" data-lore="core">
@@ -204,6 +210,7 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
     ui.campaign.textContent = getCurrentChatName() || 'Current campaign';
     ui.mapped.closest('label').hidden = skeleton;
     ui.keywords.closest('label').hidden = skeleton;
+    ui['reference-only-label'].hidden = skeleton;
     ui.core.hidden = skeleton;
     ui.new.textContent = skeleton ? 'New premise' : 'Add entry';
     ui.delete.textContent = skeleton ? 'Delete premise' : 'Delete entry';
@@ -214,6 +221,7 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
     ui['draft-destination'].hidden = skeleton;
     ui['draft-lore-category'].hidden = skeleton;
     ui['draft-keyword-label'].hidden = skeleton;
+    ui['draft-reference-only-label'].hidden = skeleton;
 
     let active = true;
     let busy = false;
@@ -247,6 +255,9 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
         if (ui.name.value !== entry.label) changes.label = ui.name.value.trim();
         if (!skeleton && ui.keywords.value !== textareaText(entry.keys.join('\n'))) {
             changes.keys = ui.keywords.value.split('\n').map(key => key.trim()).filter(Boolean);
+        }
+        if (!skeleton && ui['reference-only'].checked !== Boolean(entry.isReferenceOnly)) {
+            changes.referenceOnly = ui['reference-only'].checked;
         }
         if (ui.text.value !== textareaText(entry.content)) changes.content = ui.text.value;
         const fields = [...ui.fields.children].map(row => ({
@@ -299,6 +310,13 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
             const badge = document.createElement('span');
             badge.className = 'mh-lore-map-badge';
             badge.textContent = 'Map';
+            button.append(badge);
+        }
+        if (row.isReferenceOnly) {
+            const badge = document.createElement('span');
+            badge.className = 'mh-lore-ref-badge';
+            badge.textContent = 'Ref';
+            badge.title = 'Reference only — loaded by keyword, hidden from Lorebook Agent';
             button.append(badge);
         }
         return button;
@@ -435,6 +453,7 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
         ui.name.readOnly = entry.has_dungeon_map;
         ui.name.title = entry.has_dungeon_map ? 'Mapped locations use their fixed map site name.' : '';
         ui.keywords.value = entry.keys.join('\n');
+        ui['reference-only'].checked = Boolean(entry.isReferenceOnly);
         ui.text.value = entry.content;
         ui.fields.replaceChildren();
         for (const field of entry.fields) addField(field);
@@ -554,6 +573,7 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
         ui['draft-book'].value = destination;
         defaultDraftCategory();
         ui['draft-title'].value = ui['draft-text'].value = ui['draft-keywords'].value = '';
+        ui['draft-reference-only'].checked = false;
         ui.empty.hidden = true;
         ui.draft.hidden = false;
         // The fieldset unlocks when run() finishes.
@@ -566,7 +586,8 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
         if (!book) throw new Error('Choose a destination lorebook.');
         if (!/^[A-Z][A-Z0-9_]{0,31}$/.test(category)) throw new Error('Enter a category code such as NPC, LOC, or WI.');
         const fields = { label: ui['draft-title'].value.trim(), content: ui['draft-text'].value,
-            keys: ui['draft-keywords'].value.split('\n').map(key => key.trim()).filter(Boolean) };
+            keys: ui['draft-keywords'].value.split('\n').map(key => key.trim()).filter(Boolean),
+            ...(ui['draft-reference-only'].checked ? { referenceOnly: true } : {}) };
         validateLoreChanges(fields, category);
         const result = await createManifestEntry(creation, book, category, fields);
         if (result.detached || !getContext()) return '';
