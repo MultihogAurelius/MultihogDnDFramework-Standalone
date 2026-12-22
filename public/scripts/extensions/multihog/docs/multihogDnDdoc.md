@@ -528,7 +528,7 @@ With Deadlines + Frustration enabled, overdue NPC quests decay giver mood via `F
 
 ### Party levels and XP awards
 
-Party members have their own levels and XP alongside the player. The Narrator marks awards in its response, for example `*(XP: [XP:PARTY:40|Backed the Open Road charter])*`. The State Tracker reads explicit rewards regardless of punctuation and reports them through `Action: XP` awards. The server applies the Party XP setting and checks level thresholds. XP reporting works independently of the optional sheet patch toggle.
+Party members have their own levels and XP alongside the player. The Narrator marks awards in its response, for example `*(XP: [XP:PARTY:40|Backed the Open Road charter])*`. Chat also displays shorthand awards such as `(+1,500 XP — Resolved the contract)` as blue XP badges. The State Tracker reads explicit rewards regardless of punctuation and reports them through `Action: XP` awards. The server applies the Party XP setting and checks level thresholds. XP reporting works independently of the optional sheet patch toggle.
 
 <p align="center">
 <img width="530" height="304" alt="Party progression in the State Tracker" src="https://github.com/user-attachments/assets/dd6a0fd6-de0f-47df-b56c-bf0100864ee8" />

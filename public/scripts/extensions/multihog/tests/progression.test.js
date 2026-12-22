@@ -6,7 +6,7 @@ import { buildLevelUpPayload } from '../../../../../src/multihog/level-up-genera
 import { recruitmentMessages } from '../../../../../src/multihog/party-recruitment.js';
 import { applyLevelUpMemoSections } from '../../../multihog/level-up-contract.js';
 import { buildModulesInstructionText } from '../../../multihog/module-prompt.js';
-import { allocateAwards, formatAwards, stripAwards } from '../../../multihog/xp-awards.js';
+import { allocateAwards, formatAwards, matchAwardEnd, stripAwards } from '../../../multihog/xp-awards.js';
 import { memoActors, reconcileMemoActorBindings } from '../../../../../src/multihog/memo-actors.js';
 import { it, expect } from 'vitest';
 import { suggestLevel, benchReward, conAdjustment } from '../../../multihog/progression.js';
@@ -36,7 +36,9 @@ it('uses selected guidance and sheet values for custom advancement and recruitme
         progressionLibrary: [{ id: 'house', title: 'House', content: 'Advance every 100 XP.' }] };
     const actor = { actorId: 'player', player: true, memoXp: true, previousLevel: 22, newLevel: 23, xpThreshold: 100, currentXp: 110, rolledXp: 110 };
     const currentMemo = '[CHARACTER]Kit: 10/10 HP\nLevel: 22 | XP: 110/100[/CHARACTER]';
-    const { memoXp, player, ...intent } = actor;
+    const intent = { ...actor };
+    delete intent.memoXp;
+    delete intent.player;
     const payload = buildLevelUpPayload({ ...intent, kind: 'level-up' }, {}, '', {
         database: { prepare: () => ({ all: () => [] }) }, chatId: 'chat', inputRevisions: {},
         components: { 'campaign-config': { value: settings }, 'global-config': { value: settings },
@@ -111,7 +113,7 @@ it('binds a pasted companion once and retains grants through renames', () => {
 
 it('renders XP amount, recipient and reason through chat Markdown', () => {
     const markdown = new showdown.Converter({ simpleLineBreaks: true });
-    const text = "Discovery.\n\n[XP:Kieran Coppervein:50|Examined the ford-soldier's corpse]";
+    const text = 'Discovery.\n\n[XP:Kieran Coppervein:50|Examined the ford-soldier\'s corpse]';
     const html = markdown.makeHtml(formatAwards(text));
     expect(html).toContain('<strong>+50 XP for Kieran Coppervein</strong> — Examined the ford&#45;soldier&#39;s corpse');
     expect(html).toContain('<p>Discovery.</p>');
@@ -215,8 +217,11 @@ it.each([
     ['**(Party XP: 50 | Found the vault)**', 50, 'Found the vault'],
     ['*(+50 Party XP - Cleared the camp)*', 50, 'Cleared the camp'],
     ['*(XP +50: Saved the merchant)*', 50, 'Saved the merchant'],
+    ['*(+1,500 XP — Resolved the contract)*', 1500, 'Resolved the contract'],
+    ['[XP:PARTY:1,000,000|Found the vault]', 1000000, 'Found the vault'],
     ['*(+50 XP: Saved the merchant)*', 50, 'Saved the merchant'],
 ])('accepts shorthand party XP format %s', (line, amount, reason) => {
+    expect(matchAwardEnd(line, 0)).toBe(line.length);
     expect(stripAwards(`Story.\n\n${line}`)).toBe('Story.\n\n');
     expect(formatAwards(line)).toBe(`**+${amount.toLocaleString()} XP for the party** — ${reason.replace(/[\p{P}\p{S}]/gu, char => `&#${char.codePointAt(0)};`)}`);
 });
@@ -234,7 +239,7 @@ it.each(['', '*', '**', '***', '_', '__', '___'])('accepts parenthesized XP tags
 });
 
 it('ignores zero XP and plain prose when formatting chat', () => {
-    for (const line of ['(XP: 100/300)', '*(He remembered his XP: +50 from before)*', '*(Party XP: 0 | No award)*']) {
+    for (const line of ['(XP: 10,050/14,000)', '(+1,50 XP — Bad grouping)', '(XP: 100/300)', '*(He remembered his XP: +50 from before)*', '*(Party XP: 0 | No award)*']) {
         expect(formatAwards(line)).toBe(line);
     }
 });

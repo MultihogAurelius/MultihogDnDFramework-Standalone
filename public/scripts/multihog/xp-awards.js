@@ -1,6 +1,7 @@
 import { actorName } from './memo-actor-identity.js';
 
-const tag = /(?<tagStyle>\*{1,3}|_{1,3}|)\[XP:(?<target>[^:|[\]\r\n]+):(?<amount>\d+)\|(?<detail>[^[\]\r\n]+)\]\k<tagStyle>|(?<parenStyle>\*{1,3}|_{1,3}|)\(\s*XP:(?<parenTarget>[^:|()\r\n]+):(?<parenAmount>\d+)\|(?<parenDetail>[^()\r\n]+(?:\([^()\r\n]*\)[^()\r\n]*)*)\)\k<parenStyle>|(?<open>\*{1,2}|_{1,2}|)\(\s*(?:Party\s+XP\s*:?\s*\+?(?<p1>\d+)|XP\s*:?\s*\+(?<p2>\d+)|\+(?<p3>\d+)\s+(?:Party\s+)?XP)\s*[:|\-–—]\s*(?<reason>[^()\r\n]+(?:\([^()\r\n]*\)[^()\r\n]*)*)\)\k<open>/gi;
+const xpAmount = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)`;
+const tag = new RegExp(String.raw`(?<tagStyle>\*{1,3}|_{1,3}|)\[XP:(?<target>[^:|[\]\r\n]+):(?<amount>${xpAmount})\|(?<detail>[^[\]\r\n]+)\]\k<tagStyle>|(?<parenStyle>\*{1,3}|_{1,3}|)\(\s*XP:(?<parenTarget>[^:|()\r\n]+):(?<parenAmount>${xpAmount})\|(?<parenDetail>[^()\r\n]+(?:\([^()\r\n]*\)[^()\r\n]*)*)\)\k<parenStyle>|(?<open>\*{1,2}|_{1,2}|)\(\s*(?:Party\s+XP\s*:?\s*\+?(?<p1>${xpAmount})|XP\s*:?\s*\+(?<p2>${xpAmount})|\+(?<p3>${xpAmount})\s+(?:Party\s+)?XP)\s*[:|\-–—]\s*(?<reason>[^()\r\n]+(?:\([^()\r\n]*\)[^()\r\n]*)*)\)\k<open>`, 'gi');
 const stickyTag = new RegExp(tag.source, 'iy');
 
 /** If a valid XP award starts at `start`, return its exclusive end index; otherwise -1. */
@@ -9,19 +10,20 @@ export function matchAwardEnd(text, start) {
     const match = stickyTag.exec(text);
     if (!match) return -1;
     const { target, amount, reason } = extractAward(match.groups);
-    return validAward(target, Number(amount), reason) ? stickyTag.lastIndex : -1;
+    return validAward(target, amount, reason) ? stickyTag.lastIndex : -1;
 }
 
 function extractAward(groups) {
+    const amount = Number((groups.amount ?? groups.parenAmount ?? groups.p1 ?? groups.p2 ?? groups.p3).replaceAll(',', ''));
     if (groups.parenTarget !== undefined) {
-        return { target: groups.parenTarget, amount: groups.parenAmount, reason: groups.parenDetail };
+        return { target: groups.parenTarget, amount, reason: groups.parenDetail };
     }
     if (groups.target !== undefined) {
-        return { target: groups.target, amount: groups.amount, reason: groups.detail };
+        return { target: groups.target, amount, reason: groups.detail };
     }
     return {
         target: 'PARTY',
-        amount: groups.p1 ?? groups.p2 ?? groups.p3,
+        amount,
         reason: groups.reason,
     };
 }
@@ -33,7 +35,7 @@ function validAward(target, amount, reason) {
 export function stripAwards(text) {
     return String(text).replace(tag, (source, ...args) => {
         const { target, amount, reason } = extractAward(args.at(-1));
-        return validAward(target, Number(amount), reason) ? '' : source;
+        return validAward(target, amount, reason) ? '' : source;
     });
 }
 
@@ -41,8 +43,7 @@ export function formatAwards(text) {
     // Keep model-supplied names and reasons literal through Markdown and HTML parsing.
     const literal = value => value.trim().replace(/[\p{P}\p{S}]/gu, char => `&#${char.codePointAt(0)};`);
     return text.replace(tag, (source, ...args) => {
-        const { target, amount: raw, reason } = extractAward(args.at(-1));
-        const amount = Number(raw);
+        const { target, amount, reason } = extractAward(args.at(-1));
         if (!validAward(target, amount, reason)) return source;
         const recipient = actorName(target) === 'party' ? 'the party' : literal(target);
         return `**+${amount.toLocaleString()} XP for ${recipient}** — ${literal(reason)}`;
