@@ -3,6 +3,7 @@ import { applyLightThemeBrightnessToDom, applyStatusFooterBackgroundToDom, apply
 import { commitGlobalValues, readStateComponent } from './src/state/sqlite-state-store.js';
 import { createBarColorController } from './src/features/bar-color-controller.js';
 import { resolveBarBackground } from './src/features/bar-colors.js';
+import { escapeHtml } from './memo-processor.js';
 
 let themeUndoStack = [];
 let closeActiveRecolor;
@@ -347,10 +348,10 @@ export function handleRecolor(barId, currentBg, targetEl, { onRefresh } = {}) {
                         ${cfg.mode === 'dynamic' ? `
                             <span style="font-size:0.8em; opacity:0.7;">HP-based coloring active</span>
                         ` : `
-                            <input id="color1" type="color" value="${cfg.color}" style="width:40px; height:30px; border:1px solid rgba(255,255,255,0.2); border-radius:4px; cursor:pointer; background:rgba(255,255,255,0.1);" />
+                            <input id="color1" type="color" value="${escapeHtml(String(cfg.color ?? ''))}" style="width:40px; height:30px; border:1px solid rgba(255,255,255,0.2); border-radius:4px; cursor:pointer; background:rgba(255,255,255,0.1);" />
                             ${cfg.mode === 'gradient' ? `
                                 <span style="font-size:1.2em; opacity:0.5;">&rarr;</span>
-                                <input id="color2" type="color" value="${cfg.color2 || cfg.color}" style="width:40px; height:30px; border:1px solid rgba(255,255,255,0.2); border-radius:4px; cursor:pointer; background:rgba(255,255,255,0.1);" />
+                                <input id="color2" type="color" value="${escapeHtml(String(cfg.color2 || cfg.color || ''))}" style="width:40px; height:30px; border:1px solid rgba(255,255,255,0.2); border-radius:4px; cursor:pointer; background:rgba(255,255,255,0.1);" />
                             ` : ''}
                         `}
                     </div>

@@ -192,16 +192,22 @@ function ensureEffect(database, variantId, chatId, now) {
     return effect;
 }
 
+const isSafeKey = key => typeof key === 'string' && key !== '__proto__' && key !== 'constructor' && key !== 'prototype';
+
 function stampField(effect, bucket, key, beforeLeaf) {
+    if (!isSafeKey(key)) return false;
     const fields = bucket.fields || (bucket.fields = {});
-    if (fields[key]) return false;
+    if (Object.hasOwn(fields, key) && fields[key]) return false;
     fields[key] = { before: clone(beforeLeaf), after: clone(beforeLeaf) };
     return true;
 }
 
 function rememberField(effect, component, path, beforeLeaf, afterLeaf) {
-    const bucket = effect.components[component] || (effect.components[component] = { fields: {} });
-    const existing = bucket.fields[path];
+    if (!isSafeKey(component) || !isSafeKey(path)) return false;
+    const bucket = Object.hasOwn(effect.components, component)
+        ? effect.components[component]
+        : (effect.components[component] = { fields: {} });
+    const existing = Object.hasOwn(bucket.fields, path) ? bucket.fields[path] : undefined;
     if (!existing) {
         bucket.fields[path] = { before: clone(beforeLeaf), after: clone(afterLeaf) };
         return true;

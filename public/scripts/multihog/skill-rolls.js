@@ -54,7 +54,7 @@ export function parseCustomRoll(text) {
 }
 
 const singleWrappedRoll = /(\*{1,3}|_{1,3})(\([^\r\n]+?\))\1/y;
-const twoLineRoll = /(\*{1,3}|_{1,3})(\([^\r\n)]+?\))\1(?:\s*(?:<br\s*\/?>)?\s*)+(\*{1,3}|_{1,3})(\([^\r\n)]+?\))\3/y;
+const twoLineRoll = /(\*{1,3}|_{1,3})(\([^\r\n)]+?\))\1\s*(?:<br\s*\/?>\s*)*(\*{1,3}|_{1,3})(\([^\r\n)]+?\))\3/y;
 
 /** If a valid formatted roll (single-line or check+roll pair) starts at `start`, return its exclusive end index; otherwise -1. */
 export function matchRollEnd(text, start) {

@@ -331,7 +331,7 @@ function renderTransactions() {
             ? renderSection(t.id, 'response', 'AI RESPONSE', 'output', t.response)
             : '';
         return `
-        <div class="rpg-debug-transaction" data-id="${t.id}">
+        <div class="rpg-debug-transaction" data-id="${escapeHtml(String(t.id ?? ''))}">
             <div class="rpg-debug-trans-header">
                 <span class="rpg-debug-time">${escapeHtml(String(t.timestamp || ''))}</span>
                 <span class="rpg-debug-source" style="background:${badge.bg};color:${badge.fg};">${escapeHtml(String(t.source || 'Tracker').toUpperCase())}</span>

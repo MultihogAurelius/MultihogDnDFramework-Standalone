@@ -443,7 +443,7 @@ export async function showSectionEditor({ mode = 'manual', tag = '', description
 
     // Accept pasted full XML, but always reduce application-managed wrappers to
     // one pair. This also repairs sections affected by the old repeated-wrap bug.
-    const pastedTag = finalContent.match(/^<(\w+[\w_-]*)(?:\s+[^>]*)*>/)?.[1];
+    const pastedTag = finalContent.match(/^<(\w+[\w_-]*)(?:\s+[^>]*)?>/)?.[1];
     if (!finalTag) finalTag = pastedTag || 'custom_section';
     if (pastedTag && pastedTag.toLowerCase() !== finalTag.toLowerCase()) {
         finalContent = unwrapManagedSectionContent(pastedTag, finalContent);

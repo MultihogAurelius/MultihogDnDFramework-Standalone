@@ -65,14 +65,14 @@ export async function handleCategorySettings(tag, targetEl) {
         const symbols = ['•', '○', '●', '▪', '▫', '▶', '➤', '—', '*', '>', '✓', '⚡'];
         popup.innerHTML = `
                 <div style="display:flex; flex-direction:column; gap:12px;">
-                    <div style="font-size:0.85em; font-weight:bold; opacity:0.8; letter-spacing:0.05em; text-transform:uppercase;">${tag} Settings</div>
+                    <div style="font-size:0.85em; font-weight:bold; opacity:0.8; letter-spacing:0.05em; text-transform:uppercase;">${escapeHtml(String(tag ?? ''))} Settings</div>
                     
                     <div style="display:flex; flex-direction:column; gap:4px;">
                         <div style="display:flex; align-items:center; justify-content:space-between;">
                             <span style="font-size:0.85em; opacity:0.8;">Font Size</span>
-                            <span id="rt-cat-fs-val" style="font-size:0.85em; font-weight:bold; color:var(--rt-accent, #00ffaa);">${cfg.fontSize || '13'}</span>
+                            <span id="rt-cat-fs-val" style="font-size:0.85em; font-weight:bold; color:var(--rt-accent, #00ffaa);">${escapeHtml(String(cfg.fontSize || '13'))}</span>
                         </div>
-                        <input id="rt-cat-fs" type="range" value="${cfg.fontSize || 13}" min="8" max="24" step="1" style="width:100%; cursor:pointer; accent-color:var(--rt-accent, #00ffaa);">
+                        <input id="rt-cat-fs" type="range" value="${escapeHtml(String(cfg.fontSize || 13))}" min="8" max="24" step="1" style="width:100%; cursor:pointer; accent-color:var(--rt-accent, #00ffaa);">
                     </div>
 
                     <div style="display:flex; gap:6px;">
@@ -1527,7 +1527,7 @@ async function openSectionEditor(targetType) {
                             <option value="" disabled${!activePresetName ? ' selected' : ''}>-- Select Preset --</option>
                             ${Object.keys(s[presetsKey]).map(k => `<option value="${escapeHtml(k)}"${k === activePresetName ? ' selected' : ''}>${escapeHtml(k)}</option>`).join('')}
                         </select>
-                        <button id="rt_sec_se_preset_save_overwrite" class="menu_button interactable" style="padding:2px 8px; font-size:11px; background:rgba(100,180,255,0.12);${activePresetName ? '' : ' opacity:0.4; cursor:not-allowed;'}" title="${activePresetName ? `Overwrite preset '${activePresetName}' with current sections` : 'Select a preset first'}">Save</button>
+                        <button id="rt_sec_se_preset_save_overwrite" class="menu_button interactable" style="padding:2px 8px; font-size:11px; background:rgba(100,180,255,0.12);${activePresetName ? '' : ' opacity:0.4; cursor:not-allowed;'}" title="${activePresetName ? `Overwrite preset '${escapeHtml(activePresetName)}' with current sections` : 'Select a preset first'}">Save</button>
                         <button id="rt_sec_se_preset_save" class="menu_button interactable" style="padding:2px 8px; font-size:11px; background:rgba(100,180,255,0.15);" title="Save current sections as a new or renamed preset">Save As…</button>
                         <button id="rt_sec_se_reset" class="menu_button interactable" style="padding:2px 8px; font-size:11px; color:#ffaa00;" title="Reset current editor sections to default">Reset</button>
                         <button id="rt_sec_se_preset_delete" class="menu_button interactable" style="padding:2px 8px; font-size:11px; color:#ff5555;" title="Delete selected preset">Delete</button>

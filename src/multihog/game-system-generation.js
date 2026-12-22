@@ -135,7 +135,7 @@ export function parseGeneratedGameSystem(content, policy) {
         const match = raw.match(/^<([a-zA-Z][a-zA-Z0-9_]{0,63})>([\s\S]+)<\/\1>$/);
         if (!match || !match[2].trim() || (policy.mode === 'section-create' && !/^[a-z][a-z0-9_]*$/.test(match[1]))
             || (policy.mode === 'section-edit' && match[1] !== policy.gmTag)
-            || new RegExp(`<\/?${match[1]}(?:>|\s)`, 'i').test(match[2])) fail();
+            || new RegExp(`</?${match[1]}(?:>|\\s)`, 'i').test(match[2])) fail();
         return { section: policy.mode === 'section-edit' ? normalizeGmContent(match[1], raw) : raw };
     }
     const tokens = [...raw.matchAll(/<meta\b[^>]*\/>|<(gm_section|tracker_module)\b[^>]*>[\s\S]*?<\/\1>/g)];
