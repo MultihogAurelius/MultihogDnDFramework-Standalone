@@ -851,7 +851,11 @@ export const multihogReady = (async function init() {
             await refreshManagedMain();
         } });
         syncPendingLevelUpBanner(document);
-        registerCombatRetryReloadHandler(() => reloadCurrentChat());
+        registerCombatRetryReloadHandler(async () => {
+            setCyoaGenerating(false);
+            await reloadCurrentChat();
+            finalizeCyoaNarratorRender(true);
+        });
         registerLongRestHandler((chatId, targetMessageId, mode, restRunId) => startPreparation({
             restRunId,
             resume: mode === 'manual' ? null : callerSignal => resumeAfterRest({ chatId, targetMessageId, instruction: restContinuation, callerSignal }),

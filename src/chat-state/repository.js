@@ -2369,6 +2369,18 @@ export class ChatStateRepository {
             const nextRevision = expectedRevision + 1;
             this.database.prepare('UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?')
                 .run(nextRevision, now, id);
+            for (const generation of generations) {
+                recordLifecycleEvent(this.database, {
+                    type: 'generation:failed',
+                    chatId: id,
+                    generationId: generation.id,
+                    messageId: generation.assistant_message_id || null,
+                    chatRevision: nextRevision,
+                    mutationId: `${mutationId}:cancel:${generation.id}`,
+                    payload: { status: 'aborted', reason: 'combat-retry' },
+                    now,
+                });
+            }
             if (Object.keys(componentRevisions).length) {
                 recordLifecycleEvent(this.database, {
                     type: 'campaign:changed',

@@ -260,6 +260,10 @@ describe('retryCombat', () => {
         expect(runRow.draft_id).toBeNull();
         expect(chats.database.prepare('SELECT 1 FROM chat_stream_drafts WHERE draft_id = ?').get('draft-r2')).toBeUndefined();
         expect(chats.database.prepare('SELECT effects FROM multihog_narrator_tools WHERE run_id = ?').get(r2).effects).toBeNull();
+        const failedEvent = chats.database.prepare(`SELECT event_type, generation_id, payload_json
+            FROM multihog_lifecycle_events WHERE chat_id = ? AND event_type = 'generation:failed'`).get(chat.chatId);
+        expect(failedEvent?.generation_id).toBe(r2);
+        expect(JSON.parse(failedEvent.payload_json).status).toBe('aborted');
     });
 
     it('retroactively finds the start_combat message when combatSchedule is a legacy schedule', () => {
