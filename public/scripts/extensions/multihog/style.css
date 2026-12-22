@@ -13202,6 +13202,42 @@ dialog.popup.rt-help-popup {
 }
 
 /* ── Centralized Prompt Library ─────────────────────────────────────────── */
+/* Inline XP award badges */
+.mes_text .mh-xp-award {
+    --xp-accent: #58afff;
+    --xp-glow: rgba(0, 128, 255, 0.28);
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    max-width: 100%;
+    gap: .15em .48em;
+    padding: .32em .72em;
+    margin-block: .18em;
+    border: 1px solid color-mix(in srgb, var(--xp-accent) 40%, transparent);
+    border-inline-start: .2em solid var(--xp-accent);
+    border-radius: .28em;
+    background: linear-gradient(90deg, rgba(0, 85, 212, 0.22), rgba(0, 128, 255, 0.10));
+    box-shadow: 0 0 14px var(--xp-glow), inset 0 0 10px rgba(88, 175, 255, 0.08);
+    font-variant-numeric: tabular-nums;
+    vertical-align: middle;
+    line-height: 1.35;
+}
+
+body.rt-theme-light-active .mes_text .mh-xp-award {
+    --xp-accent: #0055b7;
+    --xp-glow: rgba(0, 85, 183, 0.16);
+    background: linear-gradient(90deg, rgba(0, 85, 212, 0.12), rgba(0, 128, 255, 0.05));
+}
+
+.mes_text .mh-xp-award .fa-solid,
+.mes_text .mh-xp-award .mh-xp-amount {
+    color: var(--xp-accent);
+    font-weight: 600;
+}
+
+.mes_text .mh-xp-award .mh-xp-reason {
+    opacity: 0.9;
+}
 .rt-pl-entry-badge {
     font-size: 0.78em;
     font-weight: 600;
@@ -14051,7 +14087,8 @@ html.rt-smooth-streaming #send_textarea::placeholder {
     animation-delay: calc(var(--rt-reveal-delay, 0ms) - var(--rt-reveal-elapsed, 0ms));
 }
 
-.mes_text .mh-skill-roll.rt-reveal-in {
+.mes_text .mh-skill-roll.rt-reveal-in,
+.mes_text .mh-xp-award.rt-reveal-in {
     animation: rt-reveal-in 950ms cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
     animation-delay: calc(var(--rt-reveal-delay, 0ms) - var(--rt-reveal-elapsed, 0ms));
 }
@@ -14063,5 +14100,7 @@ html.rt-smooth-streaming #send_textarea::placeholder {
 
 @media (prefers-reduced-motion: reduce) {
     .mes_text .rt-reveal-in,
+    .mes_text .mh-skill-roll.rt-reveal-in,
+    .mes_text .mh-xp-award.rt-reveal-in,
     .mes_text .rt-reveal-in > button { animation: none; }
 }

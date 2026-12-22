@@ -49,6 +49,41 @@ export function formatAwards(text) {
     });
 }
 
+const xpStrongPattern = /^\+\d{1,3}(?:,\d{3})* XP for .+$/;
+
+export function decorateChatXpAwards(root, message) {
+    if (!root || message?.is_user || message?.is_system || !root.textContent?.includes(' XP for ')) return;
+    for (const strong of root.querySelectorAll('strong')) {
+        if (strong.childElementCount || strong.closest('pre, code, button, a, choices, blockquote, q, .mh-xp-award')) continue;
+        const heading = strong.textContent?.trim() || '';
+        if (!xpStrongPattern.test(heading)) continue;
+        const badge = document.createElement('span');
+        badge.className = 'mh-xp-award';
+        const icon = document.createElement('i');
+        icon.className = 'fa-solid fa-gem';
+        icon.setAttribute('aria-hidden', 'true');
+        const amount = document.createElement('span');
+        amount.className = 'mh-xp-amount';
+        amount.textContent = heading;
+        badge.append(icon, amount);
+
+        const next = strong.nextSibling;
+        if (next && next.nodeType === 3) {
+            const match = /^\s*—\s*([^\r\n]+)/.exec(next.nodeValue || '');
+            if (match) {
+                const reason = document.createElement('span');
+                reason.className = 'mh-xp-reason';
+                reason.textContent = '— ' + match[1].trim();
+                badge.append(reason);
+                const rest = next.nodeValue.slice(match[0].length);
+                if (rest) next.nodeValue = rest;
+                else next.remove();
+            }
+        }
+        strong.replaceWith(badge);
+    }
+}
+
 export function allocateAwards(rewards, roster, mode = 'shared', previous = []) {
     const awards = [];
     const remaining = previous.slice();

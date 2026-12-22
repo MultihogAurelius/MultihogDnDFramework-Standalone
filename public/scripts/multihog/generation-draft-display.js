@@ -7,6 +7,7 @@ const LIVE_REVEAL_MS = 180;
 const LIVE_BURST_THRESHOLD = 24;
 const MIN_TIMER_MS = 4;
 const ROLL_PAUSE_MS = 1500;
+const XP_PAUSE_MS = 1200;
 const BUTTON_TAG = /<(?:choices|button)\b/i;
 const PARTIAL_CHOICE_TAG = /<(?=$|\/?(?:c(?:h(?:o(?:i(?:c(?:e(?:s)?)?)?)?)?)?|b(?:u(?:t(?:t(?:o(?:n)?)?)?)?)?)$)/i;
 const PARTIAL_XP_TAG = /(?:\*{1,3}|_{1,3})?\[XP(?::[^[\]\r\n]*)?\]?(?:\*{0,2}|_{0,2})$|(?:\*{1,3}|_{1,3})?\(\s*XP(?::[^()\r\n]*)?\)?(?:\*{0,2}|_{0,2})$|(?:\*{1,2}|_{1,2})?\(\s*(?:Party\s+XP\s*:?\s*\+?\d*|XP\s*:?\s*\+?\d*|\+\d+\s+(?:Party\s+)?XP)(?:\s*[:|\-–—][^()\r\n]*(?:\([^()\r\n]*\)[^()\r\n]*)*)?\)?(?:\*{0,1}|_{0,1})$/i;
@@ -14,7 +15,7 @@ const PARTIAL_ROLL_TAG = /(?:^|(?<=\s))(?:\*{1,3}|_{1,3})$|(?:\*{1,3}|_{1,3})\((
 
 function matchInstantToken(text, start) {
     const awardEnd = matchAwardEnd(text, start);
-    if (awardEnd > start) return { end: awardEnd, pauseMs: null };
+    if (awardEnd > start) return { end: awardEnd, pauseMs: XP_PAUSE_MS };
     const rollEnd = matchRollEnd(text, start);
     if (rollEnd > start) return { end: rollEnd, pauseMs: ROLL_PAUSE_MS };
     return null;

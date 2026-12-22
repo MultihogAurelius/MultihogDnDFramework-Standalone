@@ -158,6 +158,7 @@ import { installSillyTavernChangesNotice } from './src/ui/sillytavern-changes-no
 import { installWhatsNew } from './src/ui/whatsnew.js';
 import { decorateCyoaMechanicsInButton, replaceCyoaChoiceHosts, restoreEscapedCyoaChoiceMarkup, splitMixedCyoaChoiceHost } from './src/ui/panel/cyoa-markup.js';
 import { decorateStatusFooter } from './src/ui/panel/status-footer.js';
+import { decorateChatXpAwards } from '../../multihog/xp-awards.js';
 import { applyRevealIn } from './src/ui/reveal-in.js';
 
 
@@ -1757,12 +1758,16 @@ export const multihogReady = (async function init() {
             updateCyoaStyle();
             if (!streaming) bindLevelUpChoicesIn(messageElement, message);
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
+            decorateChatXpAwards(messageElement?.querySelector?.('.mes_text'), message);
             if (generationUpdate && messageElement?.querySelectorAll) {
                 applyRevealIn(messageElement, 'choices',
                     Array.from(messageElement.querySelectorAll('.mes_text .rt-cyoa-choices, .mes_text choices')),
                     { staggerSelector: 'button', staggerMs: 140 });
                 messageElement.querySelectorAll('.mes_text .mh-skill-roll').forEach((roll, idx) => {
                     applyRevealIn(messageElement, 'roll' + idx, [roll]);
+                });
+                messageElement.querySelectorAll('.mes_text .mh-xp-award').forEach((award, idx) => {
+                    applyRevealIn(messageElement, 'xp' + idx, [award]);
                 });
             }
             if (!streaming && !message?.is_user && !message?.is_system && readStateComponent('global-config', { fields: ['enabled'] }).value.enabled !== false) {
