@@ -1720,6 +1720,10 @@ export async function deleteLastMessage() {
     await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
 }
 
+export function deleteChatFrom(firstDeletedIndex) {
+    return deleteChatRange(firstDeletedIndex, getChatViewSignal());
+}
+
 async function deleteChatRange(firstDeletedIndex, signal, lastDeletedIndex = chat.length - 1) {
     const identity = getChatIdentity();
     const originalLength = chat.length;
@@ -1980,12 +1984,39 @@ function reportServerGenerationFailure(error) {
     toastr.error(error?.code ? `${message} (${error.code})` : message, t`Generation failed`);
 }
 
+const SMOOTH_STREAMING_PLACEHOLDER = 'Space skips smooth streaming · Turn off in top bar double speech bubble submenu';
+function syncSmoothStreamingPlaceholder(active) {
+    document.documentElement.classList.toggle('rt-smooth-streaming', active);
+    const textarea = document.getElementById('send_textarea');
+    if (!textarea) return;
+    if (active) {
+        textarea.placeholder = SMOOTH_STREAMING_PLACEHOLDER;
+    } else {
+        const attr = online_status === 'no_connection' ? 'no_connection_text' : 'connected_text';
+        const fallback = textarea.getAttribute(attr);
+        if (fallback != null) textarea.placeholder = fallback;
+    }
+}
 const generationDraftDisplay = createGenerationDraftDisplay({
     getSmoothStreaming: () => ({
         enabled: Boolean(power_user.smooth_streaming),
-        speed: Number(power_user.smooth_streaming_speed ?? 50),
+        speed: Number(power_user.smooth_streaming_speed ?? 40),
         noThink: Boolean(power_user.smooth_streaming_no_think),
     }),
+    onSmoothStreamingChange: syncSmoothStreamingPlaceholder,
+});
+document.addEventListener('keydown', (event) => {
+    if (!generationDraftDisplay.isSmoothStreaming()) return;
+    if (event.defaultPrevented || event.repeat || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (event.code !== 'Space' && event.key !== ' ') return;
+    if (document.querySelector('dialog[open]')) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target) {
+        const isEmptyComposer = target.id === 'send_textarea' && target instanceof HTMLTextAreaElement && target.value === '';
+        if (!isEmptyComposer && target.closest('input, textarea, select, [contenteditable]')) return;
+        if (target.closest('button, a, summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="slider"]')) return;
+    }
+    if (generationDraftDisplay.skip()) event.preventDefault();
 });
 let lastResponsesApiNoticeRunId;
 async function resolveTurnNarrator(multihogSettings) {
@@ -3574,9 +3605,15 @@ export function scrollChatToBottom({ waitForFrame, force = false } = {}) {
     }
 
     const doScroll = () => {
-        let position = chatElement[0].scrollHeight;
-
-        chatElement.scrollTop(position);
+        const chatEl = chatElement[0];
+        const storyPage = chatEl.classList.contains('rt-story') ? chatEl.querySelector('.rt-story-page') : null;
+        if (storyPage) {
+            if (force || !chatEl.classList.contains('rt-story-history')) {
+                storyPage.scrollTop = storyPage.scrollHeight;
+            }
+        } else {
+            chatElement.scrollTop(chatEl.scrollHeight);
+        }
         requestId = null;
     };
 

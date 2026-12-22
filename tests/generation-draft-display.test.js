@@ -186,4 +186,91 @@ test('smooth streaming bypasses pacing when the document does not have focus', (
     display.show('run', 'Instant text', '', render, { live: true });
     expect(render).toHaveBeenLastCalledWith('Instant text');
     expect(render).toHaveBeenCalledTimes(1);
+    expect(display.isSmoothStreaming()).toBe(false);
+});
+
+test('skip flushes smooth streaming, runs drain callback, and bypasses pacing for the rest of the run', () => {
+    const onSmoothStreamingChange = jest.fn();
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 40, noThink: false }),
+        hasFocus: () => true,
+        onSmoothStreamingChange,
+    });
+    const render = jest.fn();
+    const committed = jest.fn();
+
+    expect(display.skip()).toBe(false);
+    display.show('run-1', 'Hello world', '', render, { live: true });
+    expect(display.isSmoothStreaming()).toBe(true);
+    expect(onSmoothStreamingChange).toHaveBeenLastCalledWith(true);
+    expect(render).toHaveBeenLastCalledWith('H');
+
+    display.onDrained(committed);
+    expect(committed).not.toHaveBeenCalled();
+
+    expect(display.skip()).toBe(true);
+    expect(display.isSmoothStreaming()).toBe(false);
+    expect(onSmoothStreamingChange).toHaveBeenLastCalledWith(false);
+    expect(render).toHaveBeenLastCalledWith('Hello world');
+    expect(committed).toHaveBeenCalledTimes(1);
+
+    // Further chunks in the same skipped run render immediately without re-enabling smooth streaming.
+    display.show('run-1', 'Hello world, more text.', '', render, { live: true });
+    expect(render).toHaveBeenLastCalledWith('Hello world, more text.');
+    expect(display.isSmoothStreaming()).toBe(false);
+
+    // A new run resumes smooth streaming.
+    display.show('run-2', 'Next turn', '', render, { live: true });
+    expect(display.isSmoothStreaming()).toBe(true);
+    expect(onSmoothStreamingChange).toHaveBeenLastCalledWith(true);
+    expect(render).toHaveBeenLastCalledWith('N');
+    display.reset();
+    expect(display.isSmoothStreaming()).toBe(false);
+    expect(onSmoothStreamingChange).toHaveBeenLastCalledWith(false);
+});
+
+test('disabling smooth streaming mid-stream flushes buffered text and clears smooth state', () => {
+    let enabled = true;
+    const onSmoothStreamingChange = jest.fn();
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled, speed: 40, noThink: false }),
+        hasFocus: () => true,
+        onSmoothStreamingChange,
+    });
+    const render = jest.fn();
+    const committed = jest.fn();
+
+    display.show('run', 'Testing toggle off.', '', render, { live: true });
+    display.onDrained(committed);
+    expect(display.isSmoothStreaming()).toBe(true);
+
+    enabled = false;
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith('Testing toggle off.');
+    expect(committed).toHaveBeenCalledTimes(1);
+    expect(display.isSmoothStreaming()).toBe(false);
+    expect(onSmoothStreamingChange).toHaveBeenLastCalledWith(false);
+});
+
+test('reaching CYOA buttons clears smooth streaming state and keeps subsequent buttons unpaced', () => {
+    const onSmoothStreamingChange = jest.fn();
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 0, noThink: false }),
+        hasFocus: () => true,
+        onSmoothStreamingChange,
+    });
+    const render = jest.fn();
+    const text = 'Go.\n<button>1. A</button>';
+    display.show('run', text, '', render, { live: true });
+    expect(display.isSmoothStreaming()).toBe(true);
+
+    jest.advanceTimersByTime(4000);
+    expect(render).toHaveBeenLastCalledWith(text);
+    expect(display.isSmoothStreaming()).toBe(false);
+    expect(onSmoothStreamingChange).toHaveBeenLastCalledWith(false);
+
+    const more = text + '\n<button>2. B</button>';
+    display.show('run', more, '', render, { live: true });
+    expect(render).toHaveBeenLastCalledWith(more);
+    expect(display.isSmoothStreaming()).toBe(false);
 });

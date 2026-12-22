@@ -58,7 +58,7 @@ import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMap
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { installStoryMode } from './src/ui/story-mode.js';
 import { power_user } from '../../power-user.js';
-import { applyMultihogUpdate, showMoreMessages, chat, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock } from '../../../script.js';
+import { applyMultihogUpdate, showMoreMessages, chat, deleteChatFrom, isGenerating, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock } from '../../../script.js';
 import { readDeferredLevelUps } from '../../multihog/level-up-deferral.js';
 import { registerLevelUpChatBridge, runLevelUpAgent } from '../../multihog/level-up-agent.js';
 import { findActiveLevelUpPrompt } from '../../multihog/level-up-contract.js';
@@ -776,7 +776,13 @@ export const multihogReady = (async function init() {
     createPanel();
     applyTrackerThemeToDom();
 
-    installStoryMode({ getChat: () => chat, showMoreMessages, autoScroll: () => power_user.auto_scroll_chat_to_bottom });
+    installStoryMode({
+        getChat: () => chat,
+        showMoreMessages,
+        autoScroll: () => power_user.auto_scroll_chat_to_bottom,
+        isGenerating,
+        undoPending: deleteChatFrom,
+    });
     installWandTrackerToggle();
 
     try {
@@ -1750,7 +1756,7 @@ export const multihogReady = (async function init() {
             if (generationUpdate && messageElement?.querySelectorAll) {
                 applyRevealIn(messageElement, 'choices',
                     Array.from(messageElement.querySelectorAll('.mes_text .rt-cyoa-choices, .mes_text choices')),
-                    { staggerSelector: 'button', staggerMs: 70 });
+                    { staggerSelector: 'button', staggerMs: 140 });
             }
             if (!streaming && !message?.is_user && !message?.is_system && readStateComponent('global-config', { fields: ['enabled'] }).value.enabled !== false) {
                 decorateStatusFooter(messageElement, generationUpdate, currentFooterLayout());

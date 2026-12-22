@@ -3,7 +3,7 @@ import { installSmoothStreamingMenu } from './story-smooth-streaming.js';
 const STORY_MODE_KEY = 'rpg_tracker_story_mode';
 
 /** A view over native message nodes. Never replace the transcript or its composer. */
-export function installStoryMode({ getChat, showMoreMessages, autoScroll = () => true }) {
+export function installStoryMode({ getChat, showMoreMessages, autoScroll = () => true, isGenerating = () => false, undoPending = null }) {
     const chat = document.querySelector('#chat');
     const toolbar = document.querySelector('#top-settings-holder');
     if (!chat || !toolbar || document.querySelector('#rt-story-toggle')) return;
@@ -29,9 +29,10 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             <button type="button" aria-label="Next turn"><i class="fa-solid fa-chevron-right"></i></button>
             <button type="button">Present</button>
             <button type="button">History</button>
+            <button type="button" class="rt-story-undo" hidden>Undo choice</button>
         </nav>
         <button type="button" class="rt-story-action" aria-expanded="false"></button>`;
-    const [prev, next, present, history, action] = bar.querySelectorAll('button');
+    const [prev, next, present, history, undo, action] = bar.querySelectorAll('button');
     const label = bar.querySelector('span');
     const hud = document.createElement('div');
     hud.id = 'rt-story-hud';
@@ -48,6 +49,7 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     let savedPage = null;
     let tail = null;
     let loading = false;
+    let deleting = false;
     let locked = false;
     let turnNumber = 0;
     let lastIndex = -1;
@@ -77,21 +79,24 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         const page = selected || turns.at(-1);
         const active = Boolean(page);
         chat.classList.toggle('rt-story', active);
+        chat.classList.toggle('rt-story-history', active && Boolean(selected));
         bar.hidden = !active;
         hud.hidden = !active;
         if (current !== page) {
+            const isInitial = current === null;
             cancelAnimationFrame(scrollFrame);
             scrollFrame = null;
             writing = false;
             lastIndex = -1;
             current?.classList.remove('rt-story-page', 'rt-story-locked');
+            current?.querySelectorAll('.rt-story-picked').forEach(el => el.classList.remove('rt-story-picked'));
             current = page;
             action.remove();
             action.setAttribute('aria-expanded', 'false');
             if (page) {
                 page.prepend(action);
                 page.classList.add('rt-story-page');
-                page.scrollTop = page === savedPage ? storyTop : 0;
+                page.scrollTop = page === savedPage ? storyTop : (isInitial && !selected && autoScroll() ? page.scrollHeight : 0);
                 lastTop = page.scrollTop;
                 follow = page !== savedPage || page.scrollHeight - page.clientHeight - lastTop <= 10;
                 savedPage = null;
@@ -116,6 +121,8 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         prev.disabled = loading || (!at && !chat.querySelector('#show_more_messages'));
         next.disabled = !selected;
         present.hidden = !selected;
+        undo.hidden = !(undoPending && pending && !streaming() && !isGenerating());
+        undo.disabled = deleting;
         if (lastIndex !== index) {
             lastIndex = index;
             turnNumber = messages.slice(0, index + 1).filter(m => !m.is_user && !m.is_system && !m.extra?.tool_invocations?.length).length;
@@ -188,8 +195,8 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     toggle.setAttribute('aria-label', toggle.title);
     bar.hidden = hud.hidden = true;
     toggle.onclick = history.onclick = () => switchMode();
-    let restoreStory = false;
-    try { restoreStory = localStorage.getItem(STORY_MODE_KEY) === 'true'; } catch { /* Use the default transcript view. */ }
+    let restoreStory = true;
+    try { restoreStory = localStorage.getItem(STORY_MODE_KEY) !== 'false'; } catch { /* Default to Story Mode. */ }
     if (restoreStory) switchMode(false);
     action.onclick = () => action.setAttribute('aria-expanded', String(action.getAttribute('aria-expanded') !== 'true'));
     function go(page) {
@@ -198,6 +205,20 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         render();
     }
     present.onclick = () => go(null);
+    undo.onclick = async () => {
+        if (deleting || !undoPending || !current || selected) return;
+        const index = indexOf(current);
+        const after = getChat()[index + 1];
+        if (!after?.is_user || streaming() || isGenerating()) return;
+        deleting = true;
+        undo.disabled = true;
+        try {
+            await undoPending(index + 1);
+        } finally {
+            deleting = false;
+            if (enabled) render();
+        }
+    };
     next.onclick = () => go(rows()[rows().indexOf(current) + 1]);
     prev.onclick = async () => {
         const origin = current;

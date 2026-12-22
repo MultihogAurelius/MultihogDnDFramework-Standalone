@@ -14034,6 +14034,11 @@ body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
     #chat.rt-story .rt-story-page { animation: rt-story-enter .2s ease-out; }
 }
 @keyframes rt-story-enter { from { opacity: .25; } to { opacity: 1; } }
+html.rt-smooth-streaming #send_textarea::placeholder {
+    white-space: normal;
+    font-size: 0.82em;
+    line-height: 1.2;
+}
 
 /* Choice block and status strip fade in when a reply finishes streaming (see src/ui/reveal-in.js). */
 @keyframes rt-reveal-in {
@@ -14047,7 +14052,7 @@ body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
 }
 
 .mes_text .rt-reveal-in > button {
-    animation: rt-reveal-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: rt-reveal-in 1040ms cubic-bezier(0.22, 1, 0.36, 1) both;
     animation-delay: calc(var(--rt-reveal-stagger, 0ms) - var(--rt-reveal-elapsed, 0ms));
 }
 

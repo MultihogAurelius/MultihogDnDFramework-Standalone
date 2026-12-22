@@ -47,17 +47,26 @@ function planChannel(current, target, live, durationMs) {
 }
 
 /** Show live frames smoothly (pacing large provider bursts or honoring Smooth Streaming) or pace checkpoint batches. */
-export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFocus = defaultHasFocus } = {}) {
+export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFocus = defaultHasFocus, onSmoothStreamingChange = null } = {}) {
     let runId = null;
+    let skippedRunId = null;
     let visible = '';
     let visibleReasoning = '';
     let targetText = '';
     let targetReasoning = undefined;
     let activeRender = null;
-    let activeSpeed = 50;
+    let activeSpeed = 40;
     let timer;
     let smoothMode = false;
+    let activeSmooth = false;
     let drainCallback = null;
+
+    function setActiveSmooth(next) {
+        const value = Boolean(next);
+        if (activeSmooth === value) return;
+        activeSmooth = value;
+        onSmoothStreamingChange?.(value);
+    }
 
     function runDrainCallback() {
         const callback = drainCallback;
@@ -86,11 +95,28 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         drainCallback = null;
         smoothMode = false;
         runId = null;
+        skippedRunId = null;
         visible = '';
         visibleReasoning = '';
         targetText = '';
         targetReasoning = undefined;
         activeRender = null;
+        setActiveSmooth(false);
+    }
+
+    /** Reveal buffered text immediately and bypass smooth pacing for the remainder of the active run. */
+    function skip() {
+        if (!smoothMode && !activeSmooth) return false;
+        clearTimeout(timer);
+        timer = undefined;
+        skippedRunId = runId;
+        smoothMode = false;
+        visible = targetText;
+        if (targetReasoning !== undefined) visibleReasoning = targetReasoning;
+        setActiveSmooth(false);
+        emitRender(activeRender);
+        runDrainCallback();
+        return true;
     }
 
     function emitRender(render) {
@@ -128,8 +154,11 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         if (cutoff < 0 || visible.length < cutoff || visible.length >= targetText.length) return false;
         clearTimeout(timer);
         timer = undefined;
+        skippedRunId = runId;
+        smoothMode = false;
         visible = targetText;
         if (targetReasoning !== undefined) visibleReasoning = targetReasoning;
+        setActiveSmooth(false);
         emitRender(activeRender);
         runDrainCallback();
         return true;
@@ -139,9 +168,12 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         timer = undefined;
         if (!smoothMode) return;
         if (flushIfButtonsReached()) return;
-        if (!hasFocus()) {
+        if (!hasFocus() || !getSmoothStreaming?.()?.enabled) {
+            skippedRunId = runId;
+            smoothMode = false;
             visible = targetText;
             if (targetReasoning !== undefined) visibleReasoning = targetReasoning;
+            setActiveSmooth(false);
             emitRender(activeRender);
             runDrainCallback();
             return;
@@ -172,8 +204,12 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
 
     function show(id, text, initialText, render, { live = false, reasoning = undefined, initialReasoning = '' } = {}) {
         const smooth = getSmoothStreaming?.();
-        const useSmooth = Boolean(smooth?.enabled) && hasFocus();
-        if (runId !== id) runDrainCallback();
+        const skipped = id === skippedRunId;
+        const useSmooth = Boolean(smooth?.enabled) && hasFocus() && !skipped;
+        if (runId !== id) {
+            runDrainCallback();
+            if (skippedRunId !== null && skippedRunId !== id) skippedRunId = null;
+        }
 
         if (useSmooth) {
             if (runId !== id || !smoothMode) {
@@ -187,7 +223,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
                 smoothMode = true;
             }
             activeRender = render;
-            activeSpeed = Number.isFinite(Number(smooth.speed)) ? Number(smooth.speed) : 50;
+            activeSpeed = Number.isFinite(Number(smooth.speed)) ? Number(smooth.speed) : 40;
             let immediateFlush = false;
             // A stale, shorter durable checkpoint must not rewind text the preview already delivered.
             if (targetText.startsWith(text) && text.length < targetText.length) {
@@ -212,6 +248,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
             const hasMoreReasoning = targetReasoning !== undefined && targetReasoning.length > visibleReasoning.length;
             const hasMoreText = targetText.length > visible.length;
             if (flushIfButtonsReached()) return;
+            if (hasMoreReasoning || hasMoreText) setActiveSmooth(true);
 
             if (timer !== undefined) {
                 if (immediateFlush) emitRender(activeRender);
@@ -229,10 +266,18 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         clearTimeout(timer);
         timer = undefined;
         smoothMode = false;
+        setActiveSmooth(false);
         if (runId !== id) {
             runId = id;
             visible = initialText;
             visibleReasoning = initialReasoning;
+        }
+        if (skipped) {
+            visible = text;
+            if (reasoning !== undefined) visibleReasoning = reasoning;
+            if (reasoning !== undefined) render(visible, visibleReasoning);
+            else render(visible);
+            return;
         }
         const durationMs = live ? LIVE_REVEAL_MS : REVEAL_MS;
         const textPlan = planChannel(visible, text, live, durationMs);
@@ -266,5 +311,5 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         frame();
     }
 
-    return { show, reset, isPending, onDrained };
+    return { show, reset, skip, isPending, isSmoothStreaming: () => activeSmooth, onDrained };
 }
