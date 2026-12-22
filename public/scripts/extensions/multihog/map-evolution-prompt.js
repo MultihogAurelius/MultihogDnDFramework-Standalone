@@ -31,6 +31,7 @@ OPERATIONS
 - ADD_ASSET uses location, detail, and origin MAP_EVOLUTION. New assets are UNREVEALED unless the party already knows them. An arrival from another site may be a new local asset.
 - Ordinary settlement structures are BUILDING and props are OBJECT. BUILDING may contain CREATURE/GROUP/OBJECT/LOOT/HAZARD/TRAP. CREATURE/GROUP may carry OBJECT/LOOT.
 - Adding a child to a BUILDING with notEntered=true requires SET_ASSET notEntered:false in the same transaction. An intentionally empty building may also be cleared.
+- Preserve established DCs and mechanisms in asset and connection detail unless underlying conditions change. Omit detail for state-only changes. When rewriting it, retain unaffected facts.
 - MOVE_ASSET uses to (required) and from (optional current direct area or container). Never use location on MOVE_ASSET. Moving a container carries its contents. Use an OPEN mapped route. Unbar it first with SET_CONNECTION if needed.
 - Do not ADD_AREA or change area knowledge. SET_AREA uses geometry_append, an array of strings for durable geometry changes. Never create, remove, move, rename, or promote SUBDUNGEON/SUBINTERIOR gateways. CreateAreaMap owns peer-map attachment.
 - Use SET_ASSET state LEFT for a departure. Keep the identity and name the destination in detail. FLEEING means panic while still on this map. A return reuses the LEFT record. Never MOVE_ASSET across maps.

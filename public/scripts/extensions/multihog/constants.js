@@ -1,3 +1,4 @@
+import { attackProgression } from '../../multihog/progression.js';
 import { MAX_XP_LEVEL, clampXpLevel, formatXpTablePromptBlock, getXpFloorForLevel, normalizeXpForLevel } from '../../multihog/xp-progression.js';
 import { normalizeCalendarDate } from '../../multihog/calendar-date.js';
 /**
@@ -28,16 +29,8 @@ export const COLOR_EXAMPLES = `<font color=#ff5555>Red Text</font>
 
 // ── Default module prompts ─────────────────────────────────────────────────────
 
-/** Stock-prompt APR note (sysprompt uses <attacks_per_round> instead). */
-export const ATTACKS_PER_ROUND_STOCK_HINT = `APR: Second attack at exactly BAB +8, at −5. DUAL-WIELDING (two light/one-handed melee weapons or offhand weapon equipped) adds one further offhand attack at −5 from base total, with NO ability modifier added to offhand damage (unless a trait/feat overrides this) — this is the only way to exceed 2 attacks. Maximum 3 attacks per round, ever.
-
-Pre-calculate on the Combat line: Ranged (1 attack / 2 attacks / 3 attacks): +X or +C/+D | Melee (1 attack / 2 attacks / 3 attacks): +X, +A/+B, or +A/+B/+C.
-Grammar: use singular "attack" when N=1; plural "attacks" when N≥2. Never write "1 attacks".
-- N=1: below BAB +8, no offhand weapon → (1 attack)
-- N=2: BAB +8+ (no offhand), OR below BAB +8 with dual-wielding (primary + offhand at −5) → (2 attacks)
-- N=3: BAB +8+ AND dual-wielding (primary, primary second at −5, offhand at −5) → (3 attacks)
-
-Upon LEVEL UP or equipment change (equipping/removing an offhand weapon), recalculate N and update the Combat line accordingly.`;
+export const ATTACKS_PER_ROUND_STOCK_HINT = `APR: ${attackProgression}
+Pre-calculate Ranged and Melee full attack totals on the Combat line. Use "1 attack" or "N attacks", one signed bonus per roll, primary first then offhand. Recalculate on level or equipment changes.`;
 
 /** How Combat-line Melee/Ranged totals are derived (used in stock prompts). */
 export const ATTACK_TOTAL_FORMULA_HINT = `For new homebrew sheets, match BAB progression to role (minimal for noncombatants, moderate for improvised fighters, full for trained operators). Preserve established tracks. ATTACK TOTALS: Melee Total Formula: Melee Total = BAB + STR modifier + Weapon enhancement bonus. Ranged Total Formula: Ranged Total = BAB + DEX modifier + Weapon enhancement bonus. The Melee and Ranged values on the Combat line are these totals (weapon enhancement = +1/+2/+3 from the equipped weapon; 0 if mundane). Finesse: melee attacks with finesse weapons (rapier, dagger, scimitar, etc.) use DEX modifier instead of STR when the wielder benefits. ${ATTACKS_PER_ROUND_STOCK_HINT}`;
@@ -71,7 +64,7 @@ export const DEFAULT_STOCK_PROMPTS = {
   character: `Main character's core stats. MECHANICS ONLY: Never include Identity, Background, Appearance, personality, biography, or other narrative/lore fields in [CHARACTER]. ${SHEET_ROWS}
 [CHARACTER]
 {{user}} (Class): current/max HP
-Combat: BAB: +X | Ranged (1 attack / 2 attacks / 3 attacks): +X or +C/+D | Melee (1 attack / 2 attacks / 3 attacks): +X, +A/+B, or +A/+B/+C | Base AC: X | Total AC: Z
+Combat: BAB: +X | Ranged (N attacks): signed totals | Melee (N attacks): signed totals | Base AC: X | Total AC: Z
 Gear: Weapon1 (stats) | Weapon2, if exists, (stats) | Armor Name (+Y AC)
 Proficiencies: Category1, Category2
 Attr: STR X (mod), DEX X (mod), CON X (mod), INT X (mod), WIS X (mod), CHA X (mod)
@@ -91,7 +84,7 @@ Upon LEVEL UP, incorporate attribute changes.`,
 Separate members with one blank line. ${abilityRows()} ${ENTITY_RESOURCES}
 Name (Class): current/max HP
 Level: N | XP: current/next
-Combat: BAB: +X | Ranged (1 attack / 2 attacks / 3 attacks): +X or +C/+D | Melee (1 attack / 2 attacks / 3 attacks): +X, +A/+B, or +A/+B/+C | Base AC: X | Total AC: Z
+Combat: BAB: +X | Ranged (N attacks): signed totals | Melee (N attacks): signed totals | Base AC: X | Total AC: Z
 Gear: Weapon (stats) | Armor Name (+Y AC)
 Proficiencies: Category1, Category2
 Attr: STR X (mod), DEX X (mod), CON X (mod), INT X (mod), WIS X (mod), CHA X (mod)
@@ -176,7 +169,7 @@ Name: current/max HP
 (Use the same fields and ordering as above.)
 
 MARTIAL (fighters, beasts, thugs — omit Spells: entirely):
-Att/def: Weapon (1 attack / 2 attacks / 3 attacks, +X / damage) | Armor (AC: Z)
+Att/def: Weapon (N attacks, signed totals / damage) | Armor (AC: Z)
 Example:
 Bandit: 18/18 HP
 Att/def: Longsword (1 attack, +5 / 1d8+2 Slashing) | Scale Mail (AC: 15)
@@ -209,10 +202,10 @@ Status: Healthy
 
 Example (Elite dual-wielder, showing the 3-attack case):
 Elite Duelist: 40/40 HP
-Att/def: Twin Shortswords (3 attacks, +9/+4/+4 / 1d6+3 Piercing) | Studded Leather (AC: 16)
+Att/def: Twin Shortswords (3 attacks, +9/+4/+4 / 1d6+3 Piercing, offhand 1d6 Piercing) | Studded Leather (AC: 16)
 Saves: Fort +4, Ref +6, Will +3
 Abilities: Dual Strike (When both a primary-hand and offhand attack hit the same target in one turn, deal +1d6 Piercing damage; 2/2)
-Other: Elite Tier, Dual-Wielder
+Other: Elite Tier, Dual-Wielder, BAB +6
 Status: Healthy
 
 Rules:
@@ -222,8 +215,8 @@ Rules:
 - Martial: weapon Attack is the primary threat. Never output Spells:.
 - Caster: Spell Atk for spell attack rolls; Spell DC for saving-throw spells. Backup weapon Attack should be weaker than Spell Atk. Output ONE Spells: line per level (Cantrips, then Level 1, etc.) and track avail/max slots as they are spent.
 - Hybrid gishes: use the CASTER Att/def + Spells pattern; backup weapon may match martial Attack of the same tier.
-- APR: second attack unlocks at total Attack bonus +8, at −5. DUAL-WIELDING is the only way an NPC exceeds 2 attacks: an offhand weapon adds one further attack at −5 from base total, no ability modifier on offhand damage unless a trait says otherwise. Maximum 3 attacks per round, ever, regardless of tier.
-- Weapon notation reflects this directly: Weapon (1 attack / 2 attacks / 3 attacks, +X, +A/+B, or +A/+B/+C / damage) | Armor (AC: Z). Use singular "attack" when N=1; plural "attacks" when N≥2 — never "1 attacks". A dual-wielding NPC below Attack +8 shows N=2 (primary/offhand); at Attack +8+ shows N=3 (primary/primary second/offhand).
+- Choose NPC BAB by training and level, record it in Other. ${attackProgression}
+- Weapon notation: Weapon (N attacks, signed totals / damage) | Armor (AC: Z). Use "1 attack" for one roll. List primary totals first, then offhand. Specify separate offhand damage.
 ${NPC_TIER_BANDS}
 - Firearms (new combatant damage — including enemies you invent when the GM didn't supply stats): ~2–3× typical D&D/PF firearm dice for lethality. Reasonable pistol baseline: 2d8+1 (not 1d8+2); rifle/shotgun higher. Attack bonuses stay normal — only damage scales. Never convert mid-fight.
 - At 0 HP mark enemies Status: Dead immediately, without death saves or stabilization. Preserve the separate line Boss Death Saves: Yes only for a rare dramatic boss allowed death saves.
@@ -524,7 +517,8 @@ Finesse weapons (rapier, dagger, scimitar, etc.) may use DEX instead of STR in m
 </weapon_proficiencies>
 
 <attacks_per_round>
-Use the listed attack count and bonuses for the equipped weapon. Skip the offhand attack if that weapon becomes unavailable. Offhand damage excludes STR/DEX unless a trait or feat allows it.
+Use the equipped weapon’s listed routine for a full attack (at most one 5-foot step before, between or after attacks). Normal movement allows only one standard attack. An opportunity attack is one strike. Explicit abilities can override these limits.
+Resolve each eligible roll separately in order, retargeting within reach or range after a kill. Skip unavailable offhand strikes. Offhand damage excludes STR/DEX unless explicitly granted. Haste adds one full-bonus strike on a full attack only, once even with similar speed effects.
 </attacks_per_round>
 
 <saving_throws>
@@ -600,8 +594,8 @@ On joining: state *(Name joins the party)* and declare their profile. Omit inapp
 [PARTY]
 Name (Class): current/max HP
 Level: N | XP: current/next
-Combat: BAB: +X | Ranged (1 attack / 2 attacks / 3 attacks): +X or +C/+D | Melee (1 attack / 2 attacks / 3 attacks): +X, +A/+B, or +A/+B/+C | Base AC: X | Total AC: Z
-(Melee = BAB + STR mod + weapon enhancement; Ranged = BAB + DEX mod + weapon enhancement; use singular "attack" when N=1, plural "attacks" when N≥2 — never "1 attacks"; N=1 below BAB +8 with no offhand, N=2 at BAB +8+ or dual-wielding below +8, N=3 at BAB +8+ with dual-wielding)
+Combat: BAB: +X | Ranged (N attacks): signed totals | Melee (N attacks): signed totals | Base AC: X | Total AC: Z
+(Melee = BAB + STR mod + weapon enhancement; Ranged = BAB + DEX mod + weapon enhancement; use singular "attack" when N=1, plural "attacks" when N≥2 — never "1 attacks"; full attack with BAB +6/+11/+16 grants 2/3/4 primary attacks at cumulative −5, plus eligible extras. Example at BAB +16: +19/+14/+9/+4.)
 Gear: Primary_Weapon (Damage_Die + Mod / Type) | Armor_Name (+Y AC)
 Proficiencies: Category1, Category2
 Attr: STR X (mod), DEX X (mod), CON X (mod), INT X (mod), WIS X (mod), CHA X (mod)
@@ -807,7 +801,8 @@ Finesse weapons (rapier, dagger, scimitar, etc.) may use DEX instead of STR in m
 </weapon_proficiencies>
 
 <attacks_per_round>
-Use the listed attack count and bonuses for the equipped weapon. Skip the offhand attack if that weapon becomes unavailable. Offhand damage excludes STR/DEX unless a trait or feat allows it.
+Use the equipped weapon’s listed routine for a full attack (at most one 5-foot step before, between or after attacks). Normal movement allows only one standard attack. An opportunity attack is one strike. Explicit abilities can override these limits.
+Resolve each eligible roll separately in order, retargeting within reach or range after a kill. Skip unavailable offhand strikes. Offhand damage excludes STR/DEX unless explicitly granted. Haste adds one full-bonus strike on a full attack only, once even with similar speed effects.
 </attacks_per_round>
 
 <saving_throws>
@@ -883,8 +878,8 @@ On joining: state *(Name joins the party)* and declare their profile. Omit inapp
 [PARTY]
 Name (Class): current/max HP
 Level: N | XP: current/next
-Combat: BAB: +X | Ranged (1 attack / 2 attacks / 3 attacks): +X or +C/+D | Melee (1 attack / 2 attacks / 3 attacks): +X, +A/+B, or +A/+B/+C | Base AC: X | Total AC: Z
-(Melee = BAB + STR mod + weapon enhancement; Ranged = BAB + DEX mod + weapon enhancement; use singular "attack" when N=1, plural "attacks" when N≥2 — never "1 attacks"; N=1 below BAB +8 with no offhand, N=2 at BAB +8+ or dual-wielding below +8, N=3 at BAB +8+ with dual-wielding)
+Combat: BAB: +X | Ranged (N attacks): signed totals | Melee (N attacks): signed totals | Base AC: X | Total AC: Z
+(Melee = BAB + STR mod + weapon enhancement; Ranged = BAB + DEX mod + weapon enhancement; use singular "attack" when N=1, plural "attacks" when N≥2 — never "1 attacks"; full attack with BAB +6/+11/+16 grants 2/3/4 primary attacks at cumulative −5, plus eligible extras. Example at BAB +16: +19/+14/+9/+4.)
 Gear: Primary_Weapon (Damage_Die + Mod / Type) | Armor_Name (+Y AC)
 Proficiencies: Category1, Category2
 Attr: STR X (mod), DEX X (mod), CON X (mod), INT X (mod), WIS X (mod), CHA X (mod)
@@ -1509,7 +1504,7 @@ Skills should scale more conservatively than combat fantasy suggests:
 
 Never generate inflated "heroic" numbers just because the concept sounds cool. Keep bonuses grounded, tier-appropriate, and internally consistent with level, archetype, attributes, and gear.
 
-APR: second attack at exactly +8 BAB, at −5; no further attacks. Pre-calculate Ranged (N attacks) and Melee (N attacks) on the Combat line.
+${ATTACKS_PER_ROUND_STOCK_HINT}
 
 Firearms (modern/realistic homebrew): when assigning damage on new characters/gear/NPCs/loot, use ~2–3× D&D/PF firearm norms by common sense (type/caliber); reasonable pistol baseline: 2d8+1. Do not inflate attack bonuses — only damage scales. Not a mid-scene conversion rule.`;
 }

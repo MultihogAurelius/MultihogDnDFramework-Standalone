@@ -1,5 +1,8 @@
 import { XP_LEVEL_THRESHOLDS as floors } from './xp-progression.js';
 
+export const attackProgression = `Use BAB alone to unlock primary weapon attacks at BAB +6, +11 and +16 (2, 3 and 4 attacks respectively). Start with one attack even at BAB +0. Subtract 5 cumulatively from the first modified attack total for each iterative attack. No overall attack cap.
+Dual wielding adds one offhand attack at its own weapon total minus 5. Improved and Greater Two-Weapon Fighting add offhand attacks at minus 10 and minus 15 respectively. Omit ability modifiers from offhand damage unless explicitly granted. Use listed natural attack routines separately from BAB progression. Apply explicit class, feat and homebrew exceptions. Keep temporary attacks such as Haste off the permanent sheet.`;
+
 const tracks = {
     'heavy martial': [12, 1, 'Fortitude', 2],
     martial: [10, 1, 'Fortitude', 2],
@@ -55,7 +58,9 @@ export function suggestLevel({ level, archetype, casting, int, con, dex, wis, hp
     if (!Object.hasOwn(tracks, key)) return advice;
     const [die, rate, strong, ranks] = tracks[key];
     advice.bab = Math.floor(level * rate);
-    if (advice.bab >= 8) advice.secondAttack = advice.bab - 5;
+    if (advice.bab >= 6) advice.secondAttack = advice.bab - 5;
+    if (advice.bab >= 11) advice.thirdAttack = advice.bab - 10;
+    if (advice.bab >= 16) advice.fourthAttack = advice.bab - 15;
     for (const [save, mod] of Object.entries({ Fortitude: con, Reflex: dex, Will: wis })) {
         const base = strong.includes(save) ? 2 + Math.floor(level / 2) : Math.floor(level / 3);
         advice[save] = Number.isInteger(mod) ? { base, total: base + mod } : { base };

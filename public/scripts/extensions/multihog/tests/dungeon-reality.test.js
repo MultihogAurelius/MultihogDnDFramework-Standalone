@@ -1041,6 +1041,36 @@ Area: Ossuary Behind Rotten Tapestry
         expect(revealed.document.assets[0].knowledge).toBe('KNOWN');
     });
 
+    it('keeps mapped DCs through discovery and unlocking until explicitly revised', () => {
+        const route = 'Hidden panel. Search DC 17. Pull ring. Open Lock DC 21, Break DC 25.';
+        const trap = 'Plate triggers darts. Search DC 18, Disable Device DC 20, Reflex DC 15 or take 1d6.';
+        const map = {
+            version: 3,
+            site: 'Crypt',
+            areas: ['hall', 'vault'].map((id, index) => ({
+                id, name: id, knowledge: 'VISITED', geometry: [],
+                connections: [{ to: index ? 'hall' : 'vault', state: 'LOCKED', detail: route }],
+            })),
+            assets: [{ id: 'plate', name: 'Plate', kind: 'TRAP', location: 'hall', state: 'ARMED', knowledge: 'UNREVEALED', detail: trap, origin: 'INITIAL_MAP' }],
+        };
+        const unlock = { op: 'SET_CONNECTION', evidence: 'CONFIRMED', from: 'hall', to: 'vault', state: 'OPEN', cause: 'Used the key.' };
+        const result = applyDungeonMapTransaction(map, {
+            operation_id: 'discover-unlock',
+            operations: [unlock, { op: 'SET_ASSET', evidence: 'CONFIRMED', asset_id: 'plate', knowledge: 'KNOWN', cause: 'Spotted the plate.' }],
+        });
+        expect(result.ok).toBe(true);
+        for (const area of result.document.areas) expect(area.connections[0]).toMatchObject({ state: 'OPEN', detail: route });
+        const rendered = formatDungeonMapForNarrator(result.document);
+        expect(rendered).toContain(route);
+        expect(rendered).toContain(trap);
+        const changed = applyDungeonMapTransaction(result.document, {
+            operation_id: 'destroy-panel',
+            operations: [{ ...unlock, state: 'DESTROYED', detail: 'Bare opening.', cause: 'Panel smashed.' }],
+        });
+        expect(changed.ok).toBe(true);
+        for (const area of changed.document.areas) expect(area.connections[0].detail).toBe('Bare opening.');
+    });
+
     it('requires blocked geometry to be changed before an asset traverses it', () => {
         const map = {
             version: 3,
@@ -1644,6 +1674,7 @@ The last guard falls and a loose stone reveals a niche.
         site.statusLog.push({ type: 'mutation', label: 'Lift', state: 'disabled' });
         const injection = buildDungeonRealityInjection(site, 'Ember Mine, Lower Shaft');
         expect(injection).toContain('[DUNGEON_REALITY — INTERNAL GM CANON]');
+        expect(injection).toContain('Honor mapped DCs and mechanisms');
         expect(injection).toContain('Dungeon Site: Ember Mine');
         expect(injection).toContain('Area: Lift [UNREVEALED]');
         expect(injection).toContain('The cable is frayed.');

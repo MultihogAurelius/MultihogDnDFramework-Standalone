@@ -1,4 +1,4 @@
-import { spellSlotsAtLevel } from './progression.js';
+import { attackProgression, spellSlotsAtLevel } from './progression.js';
 
 const spellSlotRows = Array.from({ length: 20 }, (_, i) => {
     const level = i + 1;
@@ -71,17 +71,19 @@ An attribute point adds 1 to the chosen score. STR 13 → 14 raises its modifier
 
 ## Base attack bonus and attacks
 
-| BAB track | BAB at level L | First level with BAB +8 |
-| --- | --- | --- |
-| Full | floor(L × 1.00) | 8 |
-| Moderate | floor(L × 0.75) | 11 |
-| Slow | floor(L × 0.50) | 16 |
-| Minimal | floor(L × 0.15) | Beyond level 20 (BAB +3 at 20) |
+First class level reaching each iterative attack threshold (— = unavailable through level 20):
+
+| BAB track | BAB at level L | BAB +6 | BAB +11 | BAB +16 |
+| --- | --- | --- | --- | --- |
+| Full | floor(L × 1.00) | 6 | 11 | 16 |
+| Moderate | floor(L × 0.75) | 8 | 15 | — |
+| Slow | floor(L × 0.50) | 12 | — | — |
+| Minimal | floor(L × 0.15) | — | — | — |
 
 - Primary attack total = BAB + ability modifier + that weapon's enhancement bonus + applicable attack bonuses. Use STR for melee, DEX for ranged, and DEX for finesse melee when it benefits the wielder. A mundane weapon has +0 enhancement.
-- At BAB +8 or higher, add one attack with the primary weapon at 5 below its first attack total. The threshold uses BAB itself. Further BAB increases raise the totals while the number of primary attacks stays at two.
-- When dual wielding, add one offhand attack using BAB − 5, the offhand attack's ability modifier, and the offhand weapon's own bonuses. Omit the ability modifier from offhand damage unless an explicit rule grants it. Cap the total at three attacks.
-- For example, BAB +8 with STR +2 and a +1 primary weapon yields melee +11/+6. A mundane offhand weapon using STR adds a third attack at +5. Write the signed totals on the Combat line in attack order.
+- ${attackProgression}
+- Write signed full attack totals on the Combat line for each mode, primary first then offhand. Recalculate on level or gear changes. At BAB +16 with STR +2, a +1 primary weapon and mundane offhand, write Melee (5 attacks): +19/+14/+9/+4/+13. Identify the last attack as offhand in gear notes.
+- A full attack permits only a 5-foot step. Normal movement leaves one standard attack unless an ability overrides this.
 - For standard AC, base AC = 10 + DEX modifier. Total AC adds bonuses from equipped items and any applicable effects. Keep custom armor rules and DEX limits when specified.
 
 ## Saves

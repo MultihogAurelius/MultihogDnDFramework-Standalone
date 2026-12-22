@@ -193,3 +193,16 @@ it('ignores zero XP and plain prose when formatting chat', () => {
         expect(formatAwards(line)).toBe(line);
     }
 });
+
+it('unlocks iterative attacks from BAB across progression tracks', () => {
+    const at = (level, archetype = 'martial') => suggestLevel({ level, archetype });
+    expect(at(5)).not.toHaveProperty('secondAttack');
+    expect(at(6).secondAttack).toBe(1);
+    expect(at(10)).not.toHaveProperty('thirdAttack');
+    expect(at(11).thirdAttack).toBe(1);
+    expect(at(15)).not.toHaveProperty('fourthAttack');
+    expect(at(16)).toMatchObject({ bab: 16, secondAttack: 11, thirdAttack: 6, fourthAttack: 1 });
+    expect(at(15, 'hybrid').thirdAttack).toBe(1);
+    expect(at(12, 'spellcaster').secondAttack).toBe(1);
+    expect(at(20, 'noncombatant')).not.toHaveProperty('secondAttack');
+});

@@ -2098,6 +2098,9 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
             return `<div class="rt-empty" style="text-align: left; align-items: flex-start; padding: 12px; gap: 10px; overflow-y: auto;">
                 <div class="rt-onboarding-header-actions">
                 <button type="button" class="rt-whatsnew-open rt-whatsnew-start"><i class="fa-solid fa-scroll" aria-hidden="true"></i> What’s New</button>
+                <a class="rt-discord-btn" href="https://discord.gg/df66uFQYU6" target="_blank" rel="noopener noreferrer">
+                    <i class="fa-brands fa-discord" aria-hidden="true"></i> Join Discord
+                </a>
                 <a class="rt-bmc-btn" href="https://buymeacoffee.com/multihog" target="_blank" rel="noopener noreferrer" title="Buy Me a Coffee">
                     <img src="${escapeHtml(BUY_ME_A_COFFEE_ICON)}" alt="" width="14" height="20">
                     <span>Buy Me a Coffee</span>
@@ -2742,6 +2745,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                             <div class="rt-onboarding-chat-tip" role="note">
                                 <ul class="rt-onboarding-help-list">
                                     <li>Talk to the <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-chat">Adventure Companion</button> with <b>Tutorial Mode</b> enabled for guided help grounded in the current Multihog manual. The complete development and release history is in <a href="https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>; <a href="https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions" target="_blank" rel="noopener noreferrer">GitHub Discussions</a> has community help and selected post-fork development blogs.</li>
+                                    <li>Join the <a href="https://discord.gg/df66uFQYU6" target="_blank" rel="noopener noreferrer">Multihog Discord</a> to ask questions and share your campaigns.</li>
                                 </ul>
                             </div>
                         </div>

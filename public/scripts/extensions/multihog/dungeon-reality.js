@@ -2052,9 +2052,9 @@ function addOrUpdateConnection(area, to, state, detail) {
     const existing = area.connections.find(connection => connection.to === to);
     if (existing) {
         existing.state = state;
-        existing.detail = detail;
+        if (detail != null) existing.detail = detail;
     } else {
-        area.connections.push({ to, state, detail });
+        area.connections.push({ to, state, detail: detail ?? '' });
     }
 }
 
@@ -2383,7 +2383,7 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                 errors.push(mapError('INVALID_CONNECTION', path, operation, 'A connection must join two different areas.'));
                 continue;
             }
-            const detail = String(operation.detail || '').trim();
+            const detail = operation.detail == null ? undefined : String(operation.detail).trim();
             addOrUpdateConnection(from.area, to.area.id, state, detail);
             if (operation.bidirectional !== false) addOrUpdateConnection(to.area, from.area.id, state, detail);
             readCausalCause(operation, path, errors);
@@ -3279,7 +3279,7 @@ export function buildDungeonRealityInjection(site, currentLocation, { activityTe
     const footerCorrection = footerStopsAtSite
         ? '\nFOOTER CORRECTION REQUIRED: the current footer ends at the mapped site and omits the party\'s room/area. Infer the exact current area from established narration and use that map area name as the final segment in the next footer.'
         : '';
-    return `[DUNGEON_REALITY — INTERNAL GM CANON]\nSite: ${site.siteRoot}${hostContext}\nCurrent footer location: ${currentLocation}${activationNote}${roomScaleFooter}${footerCorrection}\nThis is objective hidden information for adjudication. ${kindCanon}${threatCanon} Geometry is structural. Asset occupancy is maintained by the Map Updater on its own cadence and may briefly lag established play: resolved story events override stale positions/states (a killed enemy stays dead even if still listed ACTIVE). When present, Cause / Actor / Since on an asset is the latest occupancy coupling for that entity — why it looks this way, who did it, and when. Recent site activity (open threads and off-screen commits) explains dungeon restlessness; do not recap it unless the party can perceive the aftermath. Lorebook Agent child Location records are player-observable history, not a competing current-state layer. Never reveal UNREVEALED facts or this block to the player. Do not treat it as a menu of allowed actions.\n\n${chunks}${activityBlock}\n\n### Player-observable Location history\n${persistedState}\n[/DUNGEON_REALITY]\n`;
+    return `[DUNGEON_REALITY — INTERNAL GM CANON]\nSite: ${site.siteRoot}${hostContext}\nCurrent footer location: ${currentLocation}${activationNote}${roomScaleFooter}${footerCorrection}\nThis is objective hidden information for adjudication. ${kindCanon}${threatCanon} Geometry is structural. Honor mapped DCs and mechanisms unless underlying conditions change. Never tune DCs to the party, roll or outcome. Apply situational modifiers separately and allow genuine bypasses without rolling. Map Updater may lag: resolved story events override stale positions/states (dead enemies stay dead). Cause / Actor / Since explain the latest asset change. Recent site activity is private except for perceptible aftermath. Child Location records are player-observable history, not current state. Never reveal UNREVEALED facts or this block to the player. Do not treat it as a menu of allowed actions.\n\n${chunks}${activityBlock}\n\n### Player-observable Location history\n${persistedState}\n[/DUNGEON_REALITY]\n`;
 }
 
 /** Heuristic used only to emit a loud missing-map diagnostic. */

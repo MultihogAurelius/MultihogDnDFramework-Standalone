@@ -5,6 +5,14 @@
 
 The program offers deep mechanics but expects very little D&D domain knowledge. AI carries that load for the user.
 
+### The water in the pipes
+
+**The LLM is the game engine. The code is the plumbing.** As models improve, the water in the pipes gets better. A hardcoded adjudication rule stays exactly as clever as the day we wrote it. If we force every interaction through a fixed set of inputs and outcomes, that rule becomes the ceiling on what even a much stronger model can do.
+
+Use deterministic code for guarantees even an ideal GM would need, such as durable memory, state integrity, context delivery, execution order, and fair dice rolls. Give the LLM the established facts and let it reason about causes, interpret rules, and adjudicate unfamiliar interactions. Preserve facts so the GM cannot quietly move the goalposts. Leave room for players to solve problems in ways no developer anticipated.
+
+Before hardcoding a gameplay decision, ask whether a smarter model could handle it better tomorrow without a code change. If it could, keep that decision with the model. Design the plumbing so upgrading the model upgrades the game.
+
 ## Repository structure
 
 This repository is a SillyTavern fork with Multihog integrated under:

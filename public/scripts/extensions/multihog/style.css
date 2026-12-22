@@ -2451,14 +2451,39 @@
 
 .rt-bmc-btn {
     margin-left: auto;
+    background: #ffdd00;
+    color: #0d0c22;
+}
+
+a.rt-discord-btn {
+    background: #505bdc;
+    color: white;
+    padding-inline: 10px;
+}
+
+.rt-discord-btn .fa-discord {
+    font-size: 16px;
+    line-height: 20px;
+}
+
+a.rt-discord-btn:hover {
+    background: #5865f2;
+    color: white;
+}
+
+.rt-discord-btn:focus-visible {
+    outline: 2px solid var(--rt-accent);
+    outline-offset: 2px;
+}
+
+.rt-discord-btn,
+.rt-bmc-btn {
     z-index: 2;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     padding: 5px 8px 5px 6px;
     border-radius: 8px;
-    background: #ffdd00;
-    color: #0d0c22;
     text-decoration: none;
     font-size: 11px;
     font-weight: 700;
