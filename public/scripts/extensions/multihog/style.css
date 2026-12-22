@@ -12954,3 +12954,39 @@ dialog.popup.rt-help-popup {
     min-width: max-content;
 }
 .mh-dice-builder button[aria-pressed="true"] { outline: 2px solid currentColor; }
+
+/* Inline GM skill checks */
+.mes_text .mh-skill-roll {
+    --roll-accent: var(--SmartThemeEmColor, #d99be7);
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    max-width: 100%;
+    gap: .15em .55em;
+    padding: .32em .65em;
+    margin-block: .15em;
+    border-inline-start: .15em solid var(--roll-accent);
+    border-radius: .24em;
+    background: color-mix(in srgb, var(--roll-accent) 11%, transparent);
+    font-variant-numeric: tabular-nums;
+    vertical-align: middle;
+    line-height: 1.35;
+}
+
+.mh-skill-roll .fa-solid,
+.mh-skill-roll .mh-roll-name {
+    color: var(--roll-accent);
+}
+
+.mh-skill-roll .fa-solid { font-size: 1.3em; }
+.mh-skill-roll[data-die="20"] .fa-dice-d20 { color: #efbd54; }
+.mh-skill-roll[data-die="1"] .fa-dice-d20 { color: #ed5169; }
+.mh-roll-name { font-weight: 650; }
+.mh-roll-dc { opacity: .8; font-size: .9em; white-space: nowrap; }
+.mh-roll-equation {
+    border-inline-start: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+    padding-inline-start: .7em;
+    overflow-wrap: anywhere;
+}
+.mh-roll-pass { color: #83dcb0; font-weight: bold; }
+.mh-roll-fail { color: #f48989; font-weight: bold; }

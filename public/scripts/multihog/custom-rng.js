@@ -208,11 +208,14 @@ export function renderCustomRoll(tool, args, rollDie = secureRollDie) {
     return prefix + parts.join(' ');
 }
 
+export const customRollFormat = 'For visible rolls use *(Label: dice or method → result with any target | Outcome)*. Example: *(Hacking: 3d6 → 11 vs 14 | Success)*. Use the actual rules and outcome labels, including degrees of success. Keep each roll on one line, plain text inside, one arrow and one pipe. For raw results omit the pipe and outcome. Never reveal hidden information.';
+
 export function customGuidance(profile) {
     const { policies, queues } = compileCustomRng(profile);
     return ['<rng_system>', 'Use these mechanics in and out of combat. Commit targets before rolling and honor selected choice targets. Interpret ties, criticals and consequences under the game rules.',
         ...policies.map(tool => (tool.queue ? 'Use queue ' : 'Call ') + tool.name + ' — ' + tool.description),
         ...queues.map(q => 'Use queue ' + q.name + ' (' + q.columns.map(c => c.name + '=' + c.formula).join(', ') + ') — ' + q.instructions),
+        customRollFormat,
         '</rng_system>'].join('\n');
 }
 

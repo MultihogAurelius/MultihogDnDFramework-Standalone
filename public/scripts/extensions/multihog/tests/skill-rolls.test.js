@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { parseCombatRoll, parseCustomRoll, parseSkillRoll } from '../../../multihog/skill-rolls.js';
+
+describe('GM skill roll presentation', () => {
+    it('counts meeting the DC as a success', () => {
+        expect(parseSkillRoll('(Perception: DC 14)', '(Roll: 5 + 9 = 14)')).toMatchObject({ success: true, total: '14' });
+    });
+
+    it('keeps natural die highlights independent of the total', () => {
+        expect(parseSkillRoll('(Sleight of Hand: DC 20)', '(Roll: 20 - 1 = 19)')).toMatchObject({ die: '20', success: false });
+        expect(parseSkillRoll('(Rune-lore: DC 10)', '(Roll: 1 + 9 = 10)')).toMatchObject({ die: '1', success: true });
+    });
+
+    it.each(['(Roll: 21 + 0 = 21)', '(Roll: 3 + 2 = 6)', '(Roll: 12)', '(Roll: 5 + 9 = 14) prose'])('leaves %s untouched', roll => {
+        expect(parseSkillRoll('(Perception: DC 14)', roll)).toBeNull();
+    });
+});
+
+describe('GM combat roll presentation', () => {
+    it.each([
+        ['13 [Roll] + 9 [Mod] = 22 vs AC 15', true],
+        ['10 [Roll] - 2 [Mod] = 8 vs AC 8', true],
+        ['8 [Roll] + 3 [Mod] = 11 vs AC 12', false],
+        ['1 [Roll] + 15 [Mod] = 16 vs AC 12', false],
+        ['20 [Roll] + 0 [Mod] = 20 vs AC 25', true],
+    ])('displays attack %s', (roll, success) => {
+        expect(parseCombatRoll(`(Attack: ${roll})`)).toMatchObject({ label: 'Attack', success });
+    });
+
+    it.each([
+        ['d8 + 3 →', '9', 'piercing'],
+        ['2d6 →', '7', 'fire'],
+        ['3 darts → 2 + 3 + 5 =', '10', 'force'],
+    ])('preserves %s with its total and type', (formula, total, type) => {
+        expect(parseCombatRoll(`(Damage: ${formula} ${total} ${type})`)).toEqual({ label: 'Damage', formula, total, type });
+    });
+
+    it.each([
+        '(Damage: 3 darts → 2 + 3 + 5 = 11 force)',
+        '(Damage: 3 darts → 2 + 3 = 5 force)',
+        '(Damage: d8 + 3 → unknown)',
+        '(Attack: 13 [Roll] + 9 [Mod] = 21 vs AC 15)',
+    ])('leaves %s untouched', text => {
+        expect(parseCombatRoll(text)).toBeNull();
+    });
+});
+
+describe('custom RNG display', () => {
+    it.each([
+        ['Hacking: 3d6 → 11 vs 14', 'Success'],
+        ['Sanity: d100 → 73 vs 45', 'Failure'],
+        ['Intimidation: 6d6 → 4 successes', 'Critical Success'],
+        ['Attack: 2d6 → 7', 'Success at a cost'],
+    ])('keeps the supplied verdict for %s', (body, verdict) => {
+        expect(parseCustomRoll(`(${body} | ${verdict})`)).toMatchObject({ custom: true, verdict });
+    });
+
+    it('does not invent a verdict for raw rolls', () => {
+        expect(parseCustomRoll('(Weather: d6 → Fog)')).toEqual({
+            custom: true, label: 'Weather', formula: 'd6 →', total: 'Fog', verdict: undefined,
+        });
+    });
+
+    it.each(['(Test: d6 → 3 | )', '(Test: d6 → 3 | Pass | Fail)', '(Test: d6 → )', '(Damage: 3 darts → 2 + 3 = 5 force)'])('leaves %s alone', text => {
+        expect(parseCustomRoll(text)).toBeNull();
+    });
+});

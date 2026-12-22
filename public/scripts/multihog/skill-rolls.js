@@ -1,0 +1,129 @@
+const checkPattern = /^\(([\p{L}][\p{L}\p{M} '’-]{0,59}):\s*DC\s+(\d{1,3})\)$/iu;
+const rollPattern = /^\(Roll:\s*([1-9]|1\d|20)\s*([+−-])\s*(\d{1,3})\s*=\s*(-?\d{1,4})\)$/i;
+const attackPattern = /^\(Attack:\s*([1-9]|1\d|20)\s*\[Roll\]\s*([+−-])\s*(\d{1,3})\s*\[Mod\]\s*=\s*(-?\d{1,4})\s+vs\s+AC\s+(\d{1,3})\)$/i;
+const damagePattern = /^\(Damage:\s*([^→()\r\n]{1,100}?)\s*→\s*(?:(\d+(?:\s*\+\s*\d+)+)\s*=\s*)?(\d{1,6})\s+([\p{L}][\p{L} -]{0,39})\)$/iu;
+const diceFormula = /^(?:[1-9]\d{0,2})?d[1-9]\d{0,2}(?:\s*[+−-]\s*(?:\d{0,3}d)?\d{1,3})*$/i;
+
+function d20Roll(label, target, [, die, sign, modifier, total], attack = false) {
+    const bonus = sign === '+' ? Number(modifier) : -Number(modifier);
+    if (Number(die) + bonus !== Number(total)) return null;
+    let success = Number(total) >= Number(target);
+    if (attack && (die === '1' || die === '20')) success = die === '20';
+    return {
+        label, die, total, success, attack,
+        target: (attack ? 'AC ' : 'DC ') + target,
+        formula: `${die} ${sign} ${modifier} =`,
+    };
+}
+
+export function parseSkillRoll(check, roll) {
+    const target = checkPattern.exec(check);
+    const result = rollPattern.exec(roll);
+    return target && result ? d20Roll(target[1], target[2], result) : null;
+}
+
+export function parseCombatRoll(text) {
+    const attack = attackPattern.exec(text);
+    if (attack) return d20Roll('Attack', attack[5], attack, true);
+
+    const damage = damagePattern.exec(text);
+    if (!damage) return null;
+    const [, source, breakdown, total, type] = damage;
+    const group = /^([1-9]\d{0,2})\s+[\p{L}-]+$/u.exec(source);
+    if (!diceFormula.test(source) && !(group && breakdown)) return null;
+    if (breakdown) {
+        const parts = breakdown.split('+').map(Number);
+        if (group && parts.length !== Number(group[1])) return null;
+        if (parts.reduce((sum, part) => sum + part, 0) !== Number(total)) return null;
+    }
+    const formula = source + ' →' + (breakdown ? ` ${breakdown} =` : '');
+    return { label: 'Damage', formula, total, type };
+}
+
+export function parseCustomRoll(text) {
+    const match = /^\(([^:|→()\r\n]{1,60}):([^|→\r\n]{1,100})→([^|→\r\n]{1,160})(?:\|([^|→\r\n]{1,60}))?\)$/u.exec(text);
+    if (!match) return null;
+    const [, label, method, result, verdict] = match.map(part => part?.trim());
+    if (!label || !method || !result || verdict === '') return null;
+    // Without an explicit verdict leave stock damage to its stricter parser.
+    if (!verdict && /^(damage|attack|roll)$/i.test(label)) return null;
+    return { label, formula: method + ' →', total: result, verdict, custom: true };
+}
+
+function rollBadge({ label, target, die, formula, total, success, attack, type, custom, verdict }) {
+    const badge = document.createElement('span');
+    badge.className = 'mh-skill-roll';
+    if (die) badge.dataset.die = die;
+    const icon = document.createElement('span');
+    icon.className = custom ? 'fa-solid fa-dice' : type ? 'fa-solid fa-burst' : 'fa-solid fa-dice-d20';
+    icon.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.className = 'mh-roll-name';
+    name.textContent = label;
+    badge.append(icon, name);
+    if (target) {
+        const difficulty = document.createElement('span');
+        difficulty.className = 'mh-roll-dc';
+        difficulty.textContent = target;
+        badge.append(difficulty);
+    }
+    const equation = document.createElement('span');
+    equation.className = 'mh-roll-equation';
+    const value = document.createElement('strong');
+    value.textContent = total;
+    equation.append(formula + ' ', value);
+    badge.append(equation);
+    if (custom) {
+        if (verdict) {
+            const outcome = document.createElement('span');
+            outcome.className = 'mh-roll-name';
+            if (/^(critical )?(success|hit)$/i.test(verdict)) outcome.className = 'mh-roll-pass';
+            if (/^(critical )?(failure|miss)$/i.test(verdict)) outcome.className = 'mh-roll-fail';
+            outcome.textContent = verdict;
+            badge.append(outcome);
+        }
+        return badge;
+    }
+    if (type) {
+        equation.append(' ' + type);
+        return badge;
+    }
+    const outcome = document.createElement('span');
+    outcome.className = success ? 'mh-roll-pass' : 'mh-roll-fail';
+    outcome.textContent = success ? '✓' : '✕';
+    outcome.title = attack ? (success ? 'Hit' : 'Miss') : (success ? 'Success' : 'Failure');
+    outcome.setAttribute('role', 'img');
+    outcome.setAttribute('aria-label', outcome.title);
+    badge.append(outcome);
+    return badge;
+}
+
+export function decorateChatRolls(root, message, usesStockChecks) {
+    if (!root || message?.is_user || message?.is_system || !/(?:Roll|Attack):|→/i.test(root.textContent)) return;
+    let stock;
+    for (const check of root.querySelectorAll('em, strong')) {
+        if (check.childElementCount || check.closest('pre, code, button, a, choices, blockquote, q')) continue;
+        const single = parseCombatRoll(check.textContent) ?? parseCustomRoll(check.textContent);
+        if (single) {
+            if (single.attack && !(stock ??= usesStockChecks())) continue;
+            // Markdown can nest strong and em in either order for triple asterisks.
+            const parent = check.parentElement;
+            const wrapped = parent.matches('strong, em') && parent.childNodes.length === 1;
+            (wrapped ? parent : check).replaceWith(rollBadge(single));
+            continue;
+        }
+        if (check.nodeName !== 'EM' || !checkPattern.test(check.textContent)) continue;
+        let next = check.nextSibling;
+        while (next && (next.nodeName === 'BR' || (next.nodeType === 3 && !next.textContent.trim()))) {
+            next = next.nextSibling;
+        }
+        if (next?.nodeName !== 'EM' || next.childElementCount) continue;
+        const roll = parseSkillRoll(check.textContent, next.textContent);
+        if (!roll || !(stock ??= usesStockChecks())) continue;
+
+        const badge = rollBadge(roll);
+        while (check.nextSibling !== next) check.nextSibling.remove();
+        next.remove();
+        check.replaceWith(badge);
+    }
+}

@@ -202,6 +202,7 @@ import {
 
 import { applyExtensionSettings, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
 import { formatAwards, stripAwards } from './scripts/multihog/xp-awards.js';
+import { decorateChatRolls } from './scripts/multihog/skill-rolls.js';
 import { flushFirstPartyMultihogState, readFirstPartyGenerationConfiguration, readFirstPartyAgentConnection, initFirstPartyMultihog, notifyFirstPartyChatOpened, offerFirstPartyQueuedLevelUp, refreshFirstPartyCampaign, syncFirstPartyServerRun, maybeInterceptPendingLevelUp } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
@@ -2789,7 +2790,8 @@ export function updateMessageBlock(messageId, message, { rerenderMessage = true,
     }
     if (rerenderMessage) {
         const text = message?.extra?.display_text ?? message.mes;
-        messageElement.find('.mes_text').html(messageFormatting(text, message.name, message.is_system, message.is_user, messageId, {}, false));
+        const content = messageElement.find('.mes_text').html(messageFormatting(text, message.name, message.is_system, message.is_user, messageId, {}, false));
+        decorateChatRolls(content[0], message, usesStockChecks);
     }
 
     updateReasoningUI(messageElement, { message });
@@ -3242,6 +3244,21 @@ function updateMessageItemizedPromptButton(message, { messageId = chat.indexOf(m
         previousMessageId: chat.slice(0, messageId).reverse().find(row => !row.is_user && !row.is_system && row.message_id)?.message_id || null });
 }
 
+// Avoid inferring a d20 verdict while the campaign rules are unknown.
+function usesStockChecks() {
+    const identity = getChatIdentity();
+    if (identity.state !== 'loaded') return false;
+    try {
+        const { value } = readStateComponent('campaign-config', {
+            chatId: identity.chatId, fields: ['rngEnabled', 'customRng', 'diceD100Mode'],
+        });
+        return !value.rngEnabled || (!value.customRng && !value.diceD100Mode);
+    } catch (error) {
+        if (['STATE_NOT_READY', 'CAMPAIGN_NOT_LOADED'].includes(error.code)) return false;
+        throw error;
+    }
+}
+
 /**
  * Gets messageFormatting for a ChatMessage object.
  * @param {ChatMessage} message
@@ -3423,7 +3440,8 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     updateMessageItemizedPromptButton(mes, { messageId, messageElement });
 
     appendMediaToMessage(mes, messageElement, adjustMediaScroll);
-    messageElement.find('.mes_text').html(messageHTML);
+    const rollContent = messageElement.find('.mes_text').html(messageHTML);
+    decorateChatRolls(rollContent[0], visibleMessage, usesStockChecks);
     notifyMessageRendered({
         messageElement: messageElement[0],
         messageId,

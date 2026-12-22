@@ -1,4 +1,4 @@
-import { compileCustomRng, operations, samples } from '../../public/scripts/multihog/custom-rng.js';
+import { compileCustomRng, customRollFormat, operations, samples } from '../../public/scripts/multihog/custom-rng.js';
 import { newDiceQueue, skillExample } from '../../public/scripts/multihog/dice-presets.js';
 import { MultihogStateError } from './errors.js';
 
@@ -14,6 +14,7 @@ export function buildDicePayload(intent) {
     return {
         messages: [{ role: 'system', content: `Design a cartridge RNG. Return only JSON like ${JSON.stringify(skillExample())}.
 Prefer one tool, split distinct tasks. Use short one-line descriptions as Narrator instructions.
+Expose the results needed for the Narrator's automatic display instructions. Do not duplicate these instructions in the JSON: ${customRollFormat}
 Operations with mandatory inputs, extra allowed inputs and selectable result fields: ${JSON.stringify(operations)}.
 Any operation can also take who and for. Input examples: ${JSON.stringify(samples)}.
 Bindings use mode fixed with value, required with optional name (alias), optional with optional default, or disabled. Exposed inputs may have description.
