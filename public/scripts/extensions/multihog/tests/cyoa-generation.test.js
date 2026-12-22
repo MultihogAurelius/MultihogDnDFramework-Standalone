@@ -10,6 +10,13 @@ describe('CYOA generation preferences', () => {
         expect(prompt).toContain('DC 13');
     });
 
+    it('pairs action and mechanics icons and honors the emoji toggle', () => {
+        expect(buildCyoaPrompt()).toContain('1. 🎯 Fire with Dead-Eye Focus — [🔋 2/3 per short rest] [⚔️ Attack (+12) vs AC 15]');
+        const plain = buildCyoaPrompt({ useEmojis: false });
+        expect(plain).not.toMatch(/\p{Extended_Pictographic}|\uFE0F|emoji/u);
+        expect(plain).toContain('1. Fire with Dead-Eye Focus — [2/3 per short rest] [Attack (+12) vs AC 15]');
+    });
+
     it('preserves older custom slot layouts and allows an explicit override', () => {
         const slots = [{ type: 'trait', label: 'Illithid' }, { type: 'normal' }];
         expect(buildCyoaPrompt({ slots })).toContain('1. MUST use TRAIT/ABILITY [Illithid].');
@@ -22,9 +29,9 @@ describe('CYOA generation preferences', () => {
             const prompt = buildCyoaModeBlock({ choiceMode, useDcInChoices: false });
             expect(prompt).toContain('Omit DCs and AC targets from every offered choice');
             expect(prompt).not.toMatch(/\b(?:DC|AC) \d+/);
-            expect(prompt).toContain('[Stealth (+6: Void-Runner)]');
+            expect(prompt).toContain('[👣 Stealth (+6: Void-Runner)]');
             expect(prompt).toContain('[Illithid]');
-            expect(prompt).toContain('[-1 Smoke Bomb]');
+            expect(prompt).toContain('[🧨 -1 Smoke Bomb]');
         }
     });
 

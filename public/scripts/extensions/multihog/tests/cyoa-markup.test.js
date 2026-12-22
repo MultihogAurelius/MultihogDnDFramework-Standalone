@@ -1,6 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { restoreEscapedCyoaChoiceMarkup, splitMixedCyoaChoiceHost } from '../src/ui/panel/cyoa-markup.js';
+import { decorateCyoaMechanicsInButton, restoreEscapedCyoaChoiceMarkup, splitMixedCyoaChoiceHost } from '../src/ui/panel/cyoa-markup.js';
+
+describe('CYOA icon decoration', () => {
+    it('keeps the submitted text intact and styles each mechanic independently', () => {
+        const textContent = '1. 🧙🏽‍♀️ [Mage] Aim & fire — [🔋 2/3] [⚔️ Attack (+4) vs AC 15]';
+        const btn = { textContent, dataset: {} };
+        decorateCyoaMechanicsInButton(btn);
+        expect(btn.dataset.cyoaRaw).toBe(textContent);
+        expect(btn.innerHTML).toContain('<span class="rt-cyoa-icon">🧙🏽‍♀️</span>');
+        expect(btn.innerHTML).toContain('<span class="rt-cyoa-tag">[Mage]</span> Aim &amp; fire');
+        expect(btn.innerHTML).toContain('<span class="rt-cyoa-mech">[<span class="rt-cyoa-icon">🔋</span>');
+        expect(btn.innerHTML).toContain('<span class="rt-cyoa-icon">⚔️</span> Attack');
+        expect(btn.innerHTML).toContain('<span class="rt-cyoa-mod">(+4)</span>');
+        expect(btn.innerHTML).toContain('<span class="rt-cyoa-dc">vs AC 15</span>');
+    });
+
+    it('decorates standalone actions and short checks without targets', () => {
+        const btn = { textContent: '2. 🚪 Leave <quietly>', dataset: {} };
+        decorateCyoaMechanicsInButton(btn);
+        expect(btn.innerHTML).toBe('2. <span class="rt-cyoa-icon">🚪</span> Leave &lt;quietly&gt;');
+        const check = { textContent: '3. Hide — [👣 Stealth]', dataset: {} };
+        decorateCyoaMechanicsInButton(check);
+        expect(check.innerHTML).toContain('rt-cyoa-mech');
+    });
+});
 
 function createFakeDoc() {
     class FakeNode {

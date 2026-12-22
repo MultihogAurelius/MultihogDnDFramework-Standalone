@@ -151,7 +151,7 @@ import {
 } from './src/ui/settings-overlay.js';
 import { installSillyTavernChangesNotice } from './src/ui/sillytavern-changes-notice.js';
 import { installWhatsNew } from './src/ui/whatsnew.js';
-import { replaceCyoaChoiceHosts, restoreEscapedCyoaChoiceMarkup, splitMixedCyoaChoiceHost } from './src/ui/panel/cyoa-markup.js';
+import { decorateCyoaMechanicsInButton, replaceCyoaChoiceHosts, restoreEscapedCyoaChoiceMarkup, splitMixedCyoaChoiceHost } from './src/ui/panel/cyoa-markup.js';
 import { decorateStatusFooter } from './src/ui/panel/status-footer.js';
 
 
@@ -1377,52 +1377,6 @@ export const multihogReady = (async function init() {
         // Scans .mes_text blocks for <button> elements inside <choices> and makes
         // them send their text content as a user message when clicked.
         // Replicated from st-clickable-inputs approach — no external extension needed.
-
-        function escapeCyoaHtml(s) {
-            return String(s)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;');
-        }
-
-        function isCyoaMechanicalBracket(inner) {
-            return /\bDC\s*\d+|vs\s*AC|AC\s*\d+|\(\s*[+\-]?\d|GP\b|per\s+(short|long)\s+rest|untrained|timeskip|hour|\d+\s*\/\s*\d+/i.test(inner);
-        }
-
-        function formatCyoaMechanicalBracket(inner) {
-            let body = escapeCyoaHtml(inner);
-            body = body.replace(/\b(vs\s*AC\s*\d+)/gi, '<span class="rt-cyoa-dc">$1</span>');
-            body = body.replace(/\b(DC\s*\d+)/gi, '<span class="rt-cyoa-dc">$1</span>');
-            body = body.replace(/(\(\s*[+\-]?\d[^)]*\))/g, '<span class="rt-cyoa-mod">$1</span>');
-            return body;
-        }
-
-        /** @param {HTMLButtonElement} btn */
-        function decorateCyoaMechanicsInButton(btn) {
-            if (btn.dataset.cyoaDecorated === 'true' && btn.querySelector('.rt-cyoa-mech, .rt-cyoa-tag')) {
-                return;
-            }
-            if (btn.dataset.cyoaDecorated === 'true' && !btn.querySelector('.rt-cyoa-mech, .rt-cyoa-tag')) {
-                delete btn.dataset.cyoaDecorated;
-            }
-            const raw = (btn.textContent || '').trim();
-            btn.dataset.cyoaRaw = raw;
-            if (!raw || !raw.includes('[')) return;
-
-            const html = raw.replace(/\[([^\]]+)\]/g, (match, inner, offset) => {
-                if (isCyoaMechanicalBracket(inner)) {
-                    return `<span class="rt-cyoa-mech">[${formatCyoaMechanicalBracket(inner)}]</span>`;
-                }
-                if (offset < 24 && inner.length <= 40 && !/\bDC\b|vs\s*AC/i.test(inner)) {
-                    return `<span class="rt-cyoa-tag">[${escapeCyoaHtml(inner)}]</span>`;
-                }
-                return `<span class="rt-cyoa-mech">[${formatCyoaMechanicalBracket(inner)}]</span>`;
-            });
-            if (html !== raw) {
-                btn.innerHTML = html;
-                btn.dataset.cyoaDecorated = 'true';
-            }
-        }
 
         /**
          * ST welcome screen (no active chat). Hosts welcomePanel + welcome_prompt

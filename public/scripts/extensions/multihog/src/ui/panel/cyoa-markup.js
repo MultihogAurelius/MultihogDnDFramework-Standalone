@@ -1,3 +1,42 @@
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+// Keep variation selectors, skin tones and joined emoji in the same filtered span.
+function decorateLeadingIcon(text) {
+    const icon = graphemes.segment(text).containing(0)?.segment;
+    if (!icon || !/[\p{Extended_Pictographic}\p{Emoji_Presentation}\u20E3]/u.test(icon)) return text;
+    return '<span class="rt-cyoa-icon">' + icon + '</span>' + text.slice(icon.length);
+}
+
+function isCyoaMechanicalBracket(inner) {
+    return /\bDC(?:\b|\d)|vs\s*AC|AC\s*\d+|\(\s*[+\-]?\d|GP\b|per\s+(short|long)\s+rest|untrained|timeskip|hour|\d+\s*\/\s*\d+/i.test(inner);
+}
+
+/** @param {HTMLButtonElement} btn */
+export function decorateCyoaMechanicsInButton(btn) {
+    const raw = (btn.textContent || '').trim();
+    if (!raw || (btn.dataset.cyoaDecorated === 'true' && btn.dataset.cyoaRaw === raw
+        && btn.querySelector('.rt-cyoa-mech, .rt-cyoa-tag, .rt-cyoa-icon'))) return;
+    btn.dataset.cyoaRaw = raw;
+
+    // Escape the entire label before adding our own markup, including action-only choices.
+    const escaped = raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const brackets = escaped.replace(/\[([^\]]+)\]/g, (match, inner, offset) => {
+        const body = inner.replace(/^(\s*)(.*)$/u, (_, gap, text) => gap + decorateLeadingIcon(text));
+        if (body === inner && offset < 24 && inner.length <= 40 && !isCyoaMechanicalBracket(inner)) {
+            return '<span class="rt-cyoa-tag">' + match + '</span>';
+        }
+        const formatted = body
+            .replace(/\b(vs\s*AC\s*\d+|DC\s*\d+)/gi, '<span class="rt-cyoa-dc">$1</span>')
+            .replace(/(\(\s*[+\-]?\d[^)]*\))/g, '<span class="rt-cyoa-mod">$1</span>');
+        return '<span class="rt-cyoa-mech">[' + formatted + ']</span>';
+    });
+    const html = brackets.replace(/^(\d+[.)]\s*)?(.*)$/u, (_, number = '', text) => number + decorateLeadingIcon(text));
+    if (html !== escaped) {
+        btn.innerHTML = html;
+        btn.dataset.cyoaDecorated = 'true';
+    }
+}
+
 /**
  * Restores the CYOA tags when a chat formatter has rendered them as literal text.
  *

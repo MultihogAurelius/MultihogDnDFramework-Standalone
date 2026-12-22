@@ -618,12 +618,12 @@ Respect established custom class mechanics. For new firearm loot, use realistic 
 - You MUST ALWAYS include exactly 5 choices at the end of your narrative (before the status footer if enabled). NEVER forget the choices. This is a strict requirement.
 - Enclose all choices inside a single <choices> XML block.
 - Wrap every single choice in a <button> tag.
-- Prefix each choice text with a fitting emoji.
+- After the choice number, add one emoji for the action. Start each mechanical bracket with one emoji for that roll, cost, or effect. Leave prefix and trait labels unchanged.
 - Not all choices should always have a roll, though all choices *can* have a roll; high-stakes situations/problem-solving should utilize them more. Downtime needs less rolls.
 - Not every looking around needs to be an investigation check, but investigating something specific should be.
 - A resource must be >0 (not depleted) in TRACKER STATE 0 (Current) to be eligible for a choice.
 - Vary approaches across turns — avoid repeating the same stats, traits, abilities, or narrative actions as the previous turn.
-- Wrap mechanical details (rolls, modifiers, DC/AC targets, resource costs, uses remaining) in square brackets, typically after an em dash, e.g. — [Persuasion (untrained, CHA +0) DC 13]. Prefix/trait tags at the start of a choice also use brackets but are separate from roll brackets.
+- Wrap mechanical details (rolls, modifiers, DC/AC targets, resource costs, uses remaining) in square brackets, typically after an em dash, e.g. — [💬 Persuasion (untrained, CHA +0) DC 13]. Prefix/trait tags at the start of a choice also use brackets but are separate from roll brackets.
 
 Choice types available:
 - NORMAL: Plain action/speech (e.g. "Open the door")
@@ -635,24 +635,24 @@ EXAMPLES:
 
 Example 1 (high-stakes scenario):
 <choices>
-<button>1. 🎯 Fire with Dead-Eye Focus — [2/3 per short rest] [Attack (+12) vs AC 15]</button>
-<button>2. 💣 Throw a Smoke Bomb — [-1 Smoke Bomb]</button>
-<button>3. 🥷 Slip along the hull's shadows — [Stealth (+6: Void-Runner) DC 14]</button>
+<button>1. 🎯 Fire with Dead-Eye Focus — [🔋 2/3 per short rest] [⚔️ Attack (+12) vs AC 15]</button>
+<button>2. 💣 Throw a Smoke Bomb — [🧨 -1 Smoke Bomb]</button>
+<button>3. 🥷 Slip along the hull's shadows — [👣 Stealth (+6: Void-Runner) DC 14]</button>
 <button>4. 🗣️ Shout a warning to the rest of your crew</button>
-<button>5. 🛰️ Try to talk the hostile crew into standing down — [Persuasion (untrained, CHA +0) DC 13]</button>
-<button>6. ✈️ Attempt an emergency piloting maneuver — [Piloting (+8) DC 16]</button>
+<button>5. 🛰️ Try to talk the hostile crew into standing down — [💬 Persuasion (untrained, CHA +0) DC 13]</button>
+<button>6. ✈️ Attempt an emergency piloting maneuver — [🧭 Piloting (+8) DC 16]</button>
 <button>7. 🚪 Back away and hope the standoff cools down</button>
 </choices>
 
 Example 2 (low-stakes/downtime scenario):
 <choices>
-<button>1. 🍺 Buy a round for the table and swap stories — [-20 GP]</button>
+<button>1. 🍺 Buy a round for the table and swap stories — [🪙 -20 GP]</button>
 <button>2. 🗣️ "What happened to your face? That's the longest scar I've seen."</button>
 <button>3. 🎵 Hum along to the tune the bard is playing</button>
-<button>4. 📜 Show him the bounty notice from your pack — [Intimidation (+2) DC 10] (evidence lowers the DC)</button>
-<button>5. ♣️ Join the card game at the corner table — [Bluff (+3) DC 18] (experienced players)</button>
+<button>4. 📜 Show him the bounty notice from your pack — [💀 Intimidation (+2) DC 10] (evidence lowers the DC)</button>
+<button>5. ♣️ Join the card game at the corner table — [🎭 Bluff (+3) DC 18] (experienced players)</button>
 <button>6. 🚪 Excuse yourself and head back to your ship</button>
-<button>7. 🕖 Spend the evening drinking because why the hell not? — [5-hour timeskip]</button>
+<button>7. 🕖 Spend the evening drinking because why the hell not? — [⏳ 5-hour timeskip]</button>
 </choices>
 
 Choose the format of each choice based on the current scene.
@@ -883,12 +883,12 @@ Respect established custom class mechanics. For new firearm loot, use realistic 
 - You MUST ALWAYS include exactly 5 choices at the end of your narrative (before the status footer if enabled). NEVER forget the choices. This is a strict requirement.
 - Enclose all choices inside a single <choices> XML block.
 - Wrap every single choice in a <button> tag.
-- Prefix each choice text with a fitting emoji.
+- After the choice number, add one emoji for the action. Start each mechanical bracket with one emoji for that roll, cost, or effect. Leave prefix and trait labels unchanged.
 - Not all choices should always have a roll, though all choices *can* have a roll; high-stakes situations/problem-solving should utilize them more. Downtime needs less rolls.
 - Not every looking around needs to be an investigation check, but investigating something specific should be.
 - A resource must be >0 (not depleted) in TRACKER STATE 0 (Current) to be eligible for a choice.
 - Vary approaches across turns — avoid repeating the same stats, traits, abilities, or narrative actions as the previous turn.
-- Wrap mechanical details (rolls, modifiers, DC/AC targets, resource costs, uses remaining) in square brackets, typically after an em dash, e.g. — [Persuasion (untrained, CHA +0) DC 13]. Prefix/trait tags at the start of a choice also use brackets but are separate from roll brackets.
+- Wrap mechanical details (rolls, modifiers, DC/AC targets, resource costs, uses remaining) in square brackets, typically after an em dash, e.g. — [💬 Persuasion (untrained, CHA +0) DC 13]. Prefix/trait tags at the start of a choice also use brackets but are separate from roll brackets.
 
 Choice types available:
 - NORMAL: Plain action/speech (e.g. "Open the door")
@@ -900,24 +900,24 @@ EXAMPLES:
 
 Example 1 (high-stakes scenario):
 <choices>
-<button>1. 🎯 Fire with Dead-Eye Focus — [2/3 per short rest] [Attack (+12) vs AC 15]</button>
-<button>2. 💣 Throw a Smoke Bomb — [-1 Smoke Bomb]</button>
-<button>3. 🥷 Slip along the hull's shadows — [Stealth (+6: Void-Runner) DC 14]</button>
+<button>1. 🎯 Fire with Dead-Eye Focus — [🔋 2/3 per short rest] [⚔️ Attack (+12) vs AC 15]</button>
+<button>2. 💣 Throw a Smoke Bomb — [🧨 -1 Smoke Bomb]</button>
+<button>3. 🥷 Slip along the hull's shadows — [👣 Stealth (+6: Void-Runner) DC 14]</button>
 <button>4. 🗣️ Shout a warning to the rest of your crew</button>
-<button>5. 🛰️ Try to talk the hostile crew into standing down — [Persuasion (untrained, CHA +0) DC 13]</button>
-<button>6. ✈️ Attempt an emergency piloting maneuver — [Piloting (+8) DC 16]</button>
+<button>5. 🛰️ Try to talk the hostile crew into standing down — [💬 Persuasion (untrained, CHA +0) DC 13]</button>
+<button>6. ✈️ Attempt an emergency piloting maneuver — [🧭 Piloting (+8) DC 16]</button>
 <button>7. 🚪 Back away and hope the standoff cools down</button>
 </choices>
 
 Example 2 (low-stakes/downtime scenario):
 <choices>
-<button>1. 🍺 Buy a round for the table and swap stories — [-20 GP]</button>
+<button>1. 🍺 Buy a round for the table and swap stories — [🪙 -20 GP]</button>
 <button>2. 🗣️ "What happened to your face? That's the longest scar I've seen."</button>
 <button>3. 🎵 Hum along to the tune the bard is playing</button>
-<button>4. 📜 Show him the bounty notice from your pack — [Intimidation (+2) DC 10] (evidence lowers the DC)</button>
-<button>5. ♣️ Join the card game at the corner table — [Bluff (+3) DC 18] (experienced players)</button>
+<button>4. 📜 Show him the bounty notice from your pack — [💀 Intimidation (+2) DC 10] (evidence lowers the DC)</button>
+<button>5. ♣️ Join the card game at the corner table — [🎭 Bluff (+3) DC 18] (experienced players)</button>
 <button>6. 🚪 Excuse yourself and head back to your ship</button>
-<button>7. 🕖 Spend the evening drinking because why the hell not? — [5-hour timeskip]</button>
+<button>7. 🕖 Spend the evening drinking because why the hell not? — [⏳ 5-hour timeskip]</button>
 </choices>
 
 Choose the format of each choice based on the current scene.
@@ -1012,8 +1012,8 @@ export function buildCyoaPrompt(config = {}) {
             text = text.replace(/ (?:DC|vs AC) \d+(?=\])/g, '').replace(' (evidence lowers the DC)', '');
         }
         if (!useEmojis) {
-            // Strip emoji after the "N. " prefix when emojis are disabled.
-            text = text.replace(/^(\d+\.\s*)(?:\p{Extended_Pictographic}|\p{Emoji_Presentation}|[\uFE0F\u200D])+\s*/u, '$1');
+            // Remove both action and mechanics icons from the examples.
+            text = text.replace(/(^\d+\.\s*|\[)(?:\p{Extended_Pictographic}|\p{Emoji_Presentation}|[\uFE0F\u200D])+\s*/gu, '$1');
         }
         return useButtonTags ? `<button>${text}</button>` : text;
     };
@@ -1028,7 +1028,7 @@ export function buildCyoaPrompt(config = {}) {
     ];
     if (useXmlTag) reqLines.push('- Enclose all choices inside a single <choices> XML block.');
     if (useButtonTags) reqLines.push('- Wrap every single choice in a <button> tag.');
-    if (useEmojis) reqLines.push('- Prefix each choice text with a fitting emoji.');
+    if (useEmojis) reqLines.push('- After the choice number, add one emoji for the action. Start each mechanical bracket with one emoji for that roll, cost, or effect. Leave prefix and trait labels unchanged.');
     reqLines.push('- Not all choices should always have a roll, though all choices *can* have a roll; high-stakes situations/problem-solving should utilize them more. Downtime needs less rolls.');
     reqLines.push('- Not every looking around needs to be an investigation check, but investigating something specific should be.');
     reqLines.push('- When a site map is attached: do not invent obstacles in choices (locked doors, traps, barricades, sealed passages, etc.) unless they already exist on that map. Offering such a check makes the obstacle real if chosen — keep choices map-real.');
@@ -1036,7 +1036,7 @@ export function buildCyoaPrompt(config = {}) {
     reqLines.push('- Vary approaches across turns — avoid repeating the same stats, traits, abilities, or narrative actions as the previous turn.');
     const mechanics = useDcInChoices ? 'rolls, modifiers, DC/AC targets, resource costs, uses remaining' : 'skills, modifiers, resource costs, uses remaining';
     const exampleCheck = useDcInChoices ? 'Persuasion (untrained, CHA +0) DC 13' : 'Persuasion (untrained, CHA +0)';
-    reqLines.push(`- Wrap mechanical details (${mechanics}) in square brackets, typically after an em dash, e.g. — [${exampleCheck}]. Prefix/trait tags at the start of a choice also use brackets but are separate from roll brackets.`);
+    reqLines.push(`- Wrap mechanical details (${mechanics}) in square brackets, typically after an em dash, e.g. — [${useEmojis ? '💬 ' : ''}${exampleCheck}]. Prefix/trait tags at the start of a choice also use brackets but are separate from roll brackets.`);
     if (!useDcInChoices) reqLines.push(CYOA_NO_DC_RULE);
 
     const intro = `[END OF OUTPUT REQUIREMENT]\n${reqLines.join('\n')}`;
@@ -1051,24 +1051,24 @@ export function buildCyoaPrompt(config = {}) {
 
 Example 1 (high-stakes scenario):
 ${wrapBlock([
-        '1. 🎯 Fire with Dead-Eye Focus — [2/3 per short rest] [Attack (+12) vs AC 15]',
-        '2. 💣 Throw a Smoke Bomb — [-1 Smoke Bomb]',
-        '3. 🥷 Slip along the hull\'s shadows — [Stealth (+6: Void-Runner) DC 14]',
+        '1. 🎯 Fire with Dead-Eye Focus — [🔋 2/3 per short rest] [⚔️ Attack (+12) vs AC 15]',
+        '2. 💣 Throw a Smoke Bomb — [🧨 -1 Smoke Bomb]',
+        '3. 🥷 Slip along the hull\'s shadows — [👣 Stealth (+6: Void-Runner) DC 14]',
         '4. 🗣️ Shout a warning to the rest of your crew',
-        '5. 🛰️ Try to talk the hostile crew into standing down — [Persuasion (untrained, CHA +0) DC 13]',
-        '6. ✈️ Attempt an emergency piloting maneuver — [Piloting (+8) DC 16]',
+        '5. 🛰️ Try to talk the hostile crew into standing down — [💬 Persuasion (untrained, CHA +0) DC 13]',
+        '6. ✈️ Attempt an emergency piloting maneuver — [🧭 Piloting (+8) DC 16]',
         '7. 🚪 Back away and hope the standoff cools down',
     ])}
 
 Example 2 (low-stakes/downtime scenario):
 ${wrapBlock([
-        '1. 🍺 Buy a round for the table and swap stories — [-20 GP]',
+        '1. 🍺 Buy a round for the table and swap stories — [🪙 -20 GP]',
         '2. 🗣️ "What happened to your face? That\'s the longest scar I\'ve seen."',
         '3. 🎵 Hum along to the tune the bard is playing',
-        '4. 📜 Show him the bounty notice from your pack — [Intimidation (+2) DC 10] (evidence lowers the DC)',
-        '5. ♣️ Join the card game at the corner table — [Bluff (+3) DC 18] (experienced players)',
+        '4. 📜 Show him the bounty notice from your pack — [💀 Intimidation (+2) DC 10] (evidence lowers the DC)',
+        '5. ♣️ Join the card game at the corner table — [🎭 Bluff (+3) DC 18] (experienced players)',
         '6. 🚪 Excuse yourself and head back to your ship',
-        '7. 🕖 Spend the evening drinking because why the hell not? — [5-hour timeskip]',
+        '7. 🕖 Spend the evening drinking because why the hell not? — [⏳ 5-hour timeskip]',
     ])}`;
 
     const prompt = `${intro}\n\n${typeLine}\n\n${examples}`;
