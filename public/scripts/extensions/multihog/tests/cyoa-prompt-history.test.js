@@ -95,7 +95,7 @@ describe('CYOA prompt history filtering', () => {
         expect(index).not.toContain('event_types.CHAT_COMPLETION_PROMPT_READY');
         expect(index).not.toContain('event_types.GENERATE_BEFORE_COMBINE_PROMPTS');
         const composer = readFileSync(new URL('../../../multihog/prompt-snapshot.js', import.meta.url), 'utf8');
-        expect(composer).toContain('stripSupersededChoicesFromChatPrompt(rawHistory)');
+        expect(composer).toContain('stripSupersededChoicesFromChatPrompt(regexedHistory)');
         expect(CYOA_VISUAL_CONFIG_KEYS).not.toContain('stripOldChoicesFromPrompt');
     });
 });
