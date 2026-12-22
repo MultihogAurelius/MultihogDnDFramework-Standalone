@@ -1,3 +1,4 @@
+import { actorName, memoActors } from './memo-actor-identity.js';
 import { isCombatMemoActive } from './combat-state.js';
 import { secureRollDie } from './dice-engine.js';
 import { isResolvedCombatantStatusLine, parseCombatants } from '../extensions/multihog/src/state/combat-persistence.js';
@@ -61,7 +62,7 @@ const LEADING_COUNT_RX = /^[2-9]\d*\s+\S+/;
 const EACH_LINE_RX = /^(?:Info\s*:\s*)?each\b|\bper\s+(?:creature|enemy|raider|goblin|combatant|ally)\b/i;
 const HP_LINE_RX = /^[-*]?\s*(.+?):\s*([+-]?[\d,]+|\?+)(?:\/([\d,]+|\?+))?\s*HP\b/i;
 const REF_SAVE_RX = /\bRef(?:lex)?\s*[:=]?\s*([+-]?\d+)\b/i;
-const DEX_MOD_RX = /\bDEX\s*\d+\s*\(([+-]?\d+)\)/i;
+const DEX_MOD_RX = /\bDEX\s*:?\s*\d+\s*\(([+-]?\d+)\)/i;
 const STRUCTURED_SPELLS_LINE_RX = /^Spells\s*:\s*(.+)$/i;
 const STRUCTURED_SPELLS_BODY_RX = /^(?:Cantrips\s*:|Level\s+\d+\s*\(\s*\d+\s*\/\s*\d+\s*\)\s*:)/i;
 
@@ -137,71 +138,56 @@ function cleanActorHeaderName(rawName) {
         .trim();
 }
 
-function parseRefOrDexMod(lines) {
-    for (const line of lines) {
-        if (/^Saves\s*:/i.test(line)) {
-            const ref = line.match(REF_SAVE_RX);
-            if (ref) return Number.parseInt(ref[1], 10);
-        }
+function initiativeModifier(lines) {
+    for (const [field, pattern] of [
+        [/^Initiative\s*:/i, /^Initiative\s*:\s*([+-]?\d+)(?=\s|$|\|)/i],
+        [/^Saves\s*:/i, REF_SAVE_RX],
+        [/^Attr(?:ibutes)?\s*:/i, DEX_MOD_RX],
+    ]) {
+        const values = lines.filter(line => field.test(line)).map(line => line.match(pattern)?.[1]).filter(Boolean);
+        if (values.length) return values.length === 1 && Number.isSafeInteger(Number(values[0])) ? Number(values[0]) : null;
     }
-    for (const line of lines) {
-        if (/^Attr\s*:/i.test(line)) {
-            const dex = line.match(DEX_MOD_RX);
-            if (dex) return Number.parseInt(dex[1], 10);
-        }
-    }
-    return 0;
+    return null;
 }
 
-export function parseParticipantBlocks(blockText) {
-    const blocks = [];
-    let current = null;
-    for (const rawLine of String(blockText || '').split(/\r?\n/)) {
-        const line = rawLine.trim();
-        if (!line) continue;
-        const hpMatch = line.match(HP_LINE_RX);
-        if (hpMatch) {
-            current = { name: cleanActorHeaderName(hpMatch[1]), lines: [line] };
-            blocks.push(current);
-        } else if (current) {
-            current.lines.push(line);
+/** Keep short names used by existing schedules only where they uniquely identify a sheet. */
+export function combatRoster(memo) {
+    const actors = memoActors({ currentMemo: memo });
+    const cards = [];
+    for (const tag of ['CHARACTER', 'PARTY']) {
+        const members = actors.filter(actor => actor.tag === tag);
+        if (!members.length) continue;
+        const lines = members[0].content.split('\n').map(line => line.trim());
+        for (const [index, member] of members.entries()) {
+            const player = tag === 'CHARACTER';
+            cards.push({ name: member.label, role: player ? 'player' : 'party',
+                lines: player ? lines : lines.slice(member.line, members[index + 1]?.line) });
+            if (player) break;
         }
     }
-    return blocks;
+    const counts = new Map();
+    for (const { name } of cards) {
+        const key = actorName(cleanActorHeaderName(name));
+        counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    for (const card of cards) {
+        const short = cleanActorHeaderName(card.name);
+        if (short && counts.get(actorName(short)) === 1) card.name = short;
+    }
+    return cards;
 }
 
-/** Extract PC and active `[PARTY]` initiative participants from the committed tracker memo. */
 export function parseParticipantInitiativesFromMemo(memo, fallbackPlayerName = '') {
-    const source = String(memo || '');
-    const charMatch = source.match(/\[CHARACTER\]([\s\S]*?)\[\/CHARACTER\]/i);
-    const charBlocks = charMatch ? parseParticipantBlocks(charMatch[1]) : [];
-    const charBlock = charBlocks[0] || null;
-    const playerName = charBlock?.name || String(fallbackPlayerName || '').trim() || 'Player';
-    const player = {
-        name: playerName,
-        mod: charBlock ? parseRefOrDexMod(charBlock.lines) : 0,
-        role: 'player',
+    const cards = combatRoster(memo);
+    const participant = ({ name, lines, role }) => {
+        const mod = initiativeModifier(lines);
+        return { name, mod: mod ?? 0, role, ...(mod === null ? { missingModifier: true } : {}) };
     };
-
-    const partyMatch = source.match(/\[PARTY\]([\s\S]*?)\[\/PARTY\]/i);
-    const partyBlocks = partyMatch ? parseParticipantBlocks(partyMatch[1]) : [];
-    const party = [];
-    for (const block of partyBlocks) {
-        if (!block.name) continue;
-        if (block.name.toLowerCase() === player.name.toLowerCase()) continue;
-        if (block.lines.some(isResolvedCombatantStatusLine)) continue;
-        party.push({
-            name: block.name,
-            mod: parseRefOrDexMod(block.lines),
-            role: 'party',
-        });
-    }
-
-    return {
-        player,
-        party,
-        all: [player, ...party],
-    };
+    const player = participant(cards.find(card => card.role === 'player')
+        ?? { name: String(fallbackPlayerName || '').trim() || 'Player', lines: [], role: 'player' });
+    const party = cards.filter(card => card.role === 'party' && actorName(card.name) !== actorName(player.name)
+        && !card.lines.some(isResolvedCombatantStatusLine)).map(participant);
+    return { player, party, all: [player, ...party] };
 }
 
 /** Extract the inner body of `[COMBAT]...[/COMBAT]`. */
@@ -319,7 +305,7 @@ const ROLE_PRIORITY = Object.freeze({
     enemies: 3,
 });
 
-/** Roll one independent d20 + Ref per participant, including numbered creatures. */
+/** Roll one independent d20 plus modifier per participant, including numbered creatures. */
 export function rollCombatInitiative(entities, partyParticipants = [], { rollDie = secureRollDie } = {}) {
     const slots = [];
     for (const member of partyParticipants || []) {
@@ -327,6 +313,7 @@ export function rollCombatInitiative(entities, partyParticipants = [], { rollDie
         slots.push({
             label: String(member?.name || 'Player').trim(),
             mod,
+            ...(member.missingModifier ? { missingModifier: true } : {}),
             role: member?.role === 'party' ? 'party' : 'player',
             members: [String(member?.name || 'Player').trim()],
         });
@@ -498,15 +485,22 @@ export function formatLlmStartCombatToolResult({ combatBlock, entries, batchRoll
     return lines.join('\n');
 }
 
+export function initiativeWarning(entries) {
+    if (!Array.isArray(entries)) return '';
+    const names = entries.filter(entry => entry?.missingModifier).map(entry => entry.label);
+    return names.length ? names.join(', ') + ' used +0 because no unique initiative modifier was found.' : '';
+}
+
 /** Format the finalized `start_combat` tool response returned to the Narrator. */
 export function formatStartCombatToolResult({ combatBlock, entries, directive = START_COMBAT_ANTI_STUTTER_DIRECTIVE }) {
     const rollLines = (entries || [])
-        .map(entry => `- ${entry.label}: d20(${entry.d20}) + Ref(${formatSignedMod(entry.mod)}) = ${entry.total}`);
+        .map(entry => `- ${entry.label}: d20(${entry.d20}) + Modifier(${formatSignedMod(entry.mod)}) = ${entry.total}`);
     return [
         combatBlock,
         '',
         'Initiative Rolls:',
         ...rollLines,
+        ...[initiativeWarning(entries)].filter(Boolean),
         '',
         directive,
     ].join('\n');

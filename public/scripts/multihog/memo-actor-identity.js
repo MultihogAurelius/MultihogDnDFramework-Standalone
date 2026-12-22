@@ -5,7 +5,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const STAT_FIELD_LABELS = new Set([
     'spells', 'spell slots', 'slots', 'abilities', 'traits', 'feats', 'skills',
     'saves', 'attr', 'attributes', 'gear', 'equipment', 'inventory', 'proficiencies',
-    'combat', 'hd', 'hit dice', 'status', 'xp', 'level', 'benched',
+    'combat', 'hd', 'hit dice', 'status', 'hp', 'initiative', 'experience', 'xp', 'level', 'benched',
 ]);
 
 export const isStatFieldLabel = value => STAT_FIELD_LABELS.has(actorName(value));

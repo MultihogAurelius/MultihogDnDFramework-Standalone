@@ -1,7 +1,7 @@
 import showdown from 'showdown';
 import { guidance, guidanceText } from '../../../multihog/progression-guidance.js';
 import { creationRequest, creationSystem } from '../../../multihog/creation-prompts.js';
-import { applyAwards, progressionRoster, preserveTrackedXp } from '../../../../../src/multihog/progression.js';
+import { applyAwards, completeMemoLevel, progressionRoster, preserveTrackedXp } from '../../../../../src/multihog/progression.js';
 import { buildLevelUpPayload } from '../../../../../src/multihog/level-up-generation.js';
 import { recruitmentMessages } from '../../../../../src/multihog/party-recruitment.js';
 import { applyLevelUpMemoSections } from '../../../multihog/level-up-contract.js';
@@ -250,4 +250,30 @@ it('unlocks iterative attacks from BAB across progression tracks', () => {
     expect(at(15, 'hybrid').thirdAttack).toBe(1);
     expect(at(12, 'spellcaster').secondAttack).toBe(1);
     expect(at(20, 'noncombatant')).not.toHaveProperty('secondAttack');
+});
+
+it.each(['Experience', 'XP'])('awards split-line %s and completes custom advancement', field => {
+    const currentMemo = '[CHARACTER]\r\nName: Mara\r\nLevel: 2\r\nNotes: keep me\r\n' + field + ': 890/900\r\n[/CHARACTER]';
+    const tracker = { currentMemo };
+    const award = value => applyAwards(value, progressionRoster(value, 'pc'), [{ grants: { pc: 20 } }], [], 'v', 'm', { stockProgression: false });
+    const next = award(tracker);
+    expect(next.currentMemo).toBe(currentMemo.replace('890', '910'));
+    expect(next.progressionQueue[0]).toMatchObject({ actorId: 'pc', newLevel: 3, currentXp: 910 });
+    completeMemoLevel(next, { currentMemo: next.currentMemo.replace('Level: 2', 'Level: 3').replace('910/900', '10/1500'), progressionQueue: [] }, next.progressionQueue[0]);
+    const ambiguous = currentMemo.replace('Notes:', 'Level: 4\r\nNotes:');
+    expect(award({ currentMemo: ambiguous }).currentMemo).toBe(ambiguous);
+    const duplicate = currentMemo.replace('Notes:', 'XP: 1\r\nNotes:');
+    expect(award({ currentMemo: duplicate }).currentMemo).toBe(duplicate);
+});
+
+it('preserves split companion XP and level while allowing unrelated changes', () => {
+    const currentMemo = '[PARTY]Name: Ivo\nLevel: 2\nNotes: Hello\nXP: 400/900 | XP Floor: 300\n[/PARTY]';
+    const tracker = { currentMemo, memoActorBindings: reconcileMemoActorBindings({}, currentMemo) };
+    const output = currentMemo.replace('400', '500').replace('Level: 2', 'Level: 3').replace('Hello', 'Updated');
+    expect(preserveTrackedXp(tracker, output, true)).toBe(currentMemo.replace('Hello', 'Updated'));
+});
+
+it('leaves background experience alone when there is no XP threshold', () => {
+    const currentMemo = '[CHARACTER]Name: Mara\nLevel: 2\nExperience: 5 years[/CHARACTER]';
+    expect(progressionRoster({ currentMemo }, 'pc')[0].position).toBeNull();
 });

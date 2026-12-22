@@ -29,6 +29,17 @@ export function parseXpBlock(memo) {
         ?? parseXpProgression(extractMemoSection(memo, 'XP'));
 }
 
+/** Automation needs exactly one level and one XP field on this actor's sheet. */
+export function uniqueXpProgression(body) {
+    const fields = /^\s*(?:\(\((?:XB|XPBAR)\)\)\s*)?(?:Level|XP|Experience|Total)\s*:/i;
+    const lines = body.split(/\r?\n/).filter(line => fields.test(line) || isPlayerProgressionLine(line));
+    if (!lines.every(isPlayerProgressionLine)) return null;
+    const levels = lines.filter(line => /\bLevel\b/i.test(line));
+    const totals = lines.filter(line => /\//.test(line));
+    if (levels.length !== 1 || totals.length !== 1) return null;
+    return parseXpProgression(body);
+}
+
 /** Parse progression fields from a memo block or an individual sheet. */
 export function parseXpProgression(body) {
     const lines = body.split(/\r?\n/).map(line => line.trim().replace(/^\(\((?:XB|XPBAR)\)\)\s*/i, '')).filter(isPlayerProgressionLine);
@@ -43,7 +54,7 @@ export function parseXpProgression(body) {
             }
         }
         const inlineMatch = line.match(/\bLevel\s+(\d+)\s*:\s*([\d,]+)\s*\/\s*([\d,]+)\s*XP\b/i)
-            ?? line.match(/(?:Level\s*:?\s*(\d+)\s*\|?\s*)?XP\s*:\s*([\d,]+)\s*\/\s*([\d,]+)/i);
+            ?? line.match(/(?:Level\s*:?\s*(\d+)\s*\|?\s*)?(?:XP|Experience)\s*:\s*([\d,]+)\s*\/\s*([\d,]+)/i);
         if (inlineMatch) {
             const currentXp = parseIntString(inlineMatch[2]);
             const xpThreshold = parseIntString(inlineMatch[3]);
@@ -75,7 +86,7 @@ const legacyXpBlock = /\[XP\]([\s\S]*?)\[\/XP\]/i;
 export function isPlayerProgressionLine(line) {
     const field = line.trim().replace(/\s*\|\s*XP Floor:\s*[\d,]+$/i, '').replace(/^\(\((?:XB|XPBAR)\)\)[ \t]*/i, '');
     return /^Level[ \t]*:[ \t]*\d+$/i.test(field)
-        || /^(?:Level[ \t]*:?[ \t]*\d+[ \t]*\|?[ \t]*)?XP[ \t]*:[ \t]*[\d,]+[ \t]*\/[ \t]*[\d,]+$/i.test(field)
+        || /^(?:Level[ \t]*:?[ \t]*\d+[ \t]*\|?[ \t]*)?(?:XP|Experience)[ \t]*:[ \t]*[\d,]+[ \t]*\/[ \t]*[\d,]+$/i.test(field)
         || /^Level[ \t]+\d+[ \t]*:[ \t]*[\d,]+[ \t]*\/[ \t]*[\d,]+[ \t]*XP$/i.test(field)
         || /^Total:[ \t]*[\d,]+[ \t]*\/[ \t]*[\d,]+[ \t]*XP[ \t]*\([ \t]*Level[ \t]*\d+[ \t]*\)$/i.test(field);
 }

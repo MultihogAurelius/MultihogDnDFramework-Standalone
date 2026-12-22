@@ -8,7 +8,7 @@ export function readTrackerDisplayState({ read = readStateComponent, history = r
     const chat = identity();
     if (chat.state !== 'loaded' || !chat.chatId) return { chatId: null, tracker: { currentMemo: '', lastDelta: '', quests: [], combatDefeatedUi: [] },
         history: EMPTY_HISTORY, config: { syspromptModules: {}, panelLayoutMode: 'stack' } };
-    const tracker = read('tracker', { chatId: chat.chatId, fields: layout ? ['currentMemo', 'lastDelta', 'quests', 'combatDefeatedUi'] : ['currentMemo', 'lastDelta'] });
+    const tracker = read('tracker', { chatId: chat.chatId, fields: layout ? ['currentMemo', 'lastDelta', 'quests', 'combatDefeatedUi', 'combatSchedule'] : ['currentMemo', 'lastDelta'] });
     const records = history({ chatId: chat.chatId });
     if (tracker.scopeId !== chat.chatId || records.chatId !== chat.chatId) throw new Error('The Tracker display campaign changed.');
     let config = {};

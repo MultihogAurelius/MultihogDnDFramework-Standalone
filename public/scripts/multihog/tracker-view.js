@@ -1,3 +1,4 @@
+import { initiativeWarning } from './combat-tool-contract.js';
 import { refreshCampaignRecordsView } from '../extensions/multihog/src/ui/panel/campaign-records-controller.js';
 import { substituteParams } from '../../script.js';
 import { readTrackerDisplayState } from './tracker-display-state.js';
@@ -84,6 +85,15 @@ export function getDisplayQuests(memoText, view = readTrackerDisplayState({ layo
     return activeFromMemo;
 }
 
+function showInitiativeWarning(root, warning) {
+    if (!warning) return;
+    const order = root.querySelector('.rt-combat-initiative');
+    if (!order) return;
+    const note = document.createElement('small');
+    note.textContent = warning;
+    order.after(note);
+}
+
 export function refreshRenderedView() {
     if (!readPanelUi('renderedViewActive')) return;
     const view = readTrackerDisplayState({ layout: true });
@@ -92,6 +102,7 @@ export function refreshRenderedView() {
     const memo = historyIndex === -1
         ? s.currentMemo
         : view.history.memos[historyIndex];
+    const warning = historyIndex === -1 ? initiativeWarning(s.combatSchedule?.entries) : '';
     const displayMemo = substituteDisplayMacros(historyIndex === -1
         ? buildCombatDisplayMemo(memo, s.combatDefeatedUi)
         : memo);
@@ -135,6 +146,7 @@ export function refreshRenderedView() {
             }
 
             el.innerHTML = html;
+            showInitiativeWarning(el, warning);
         }
         if (el.dataset) {
             if (onboarding) el.dataset.onboardingChatKey = onboardingChatKey;
@@ -183,6 +195,7 @@ export function refreshRenderedView() {
                 } else {
                     body.innerHTML = renderMemoAsCards(displayMemo, tag, _sectionPages);
                 }
+                if (tag === 'COMBAT') showInitiativeWarning(body, warning);
                 playXpGainAnimation(body, capturedXp, xpAnimationContext);
                 playBarChangeAnimations(body, capturedBars, xpAnimationContext);
                 bindRenderedCardEvents(body, memo, true);

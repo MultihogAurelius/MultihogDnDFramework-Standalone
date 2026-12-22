@@ -1,3 +1,4 @@
+import { formatStartCombatToolResult, parseAndValidateTurnOrder, parseParticipantInitiativesFromMemo, rollCombatInitiative } from '../../../multihog/combat-tool-contract.js';
 import { describe, expect, it } from 'vitest';
 import { prepareBatch } from '../../../../../src/multihog/combat-chain.js';
 import { composeNarratorMessages, completeCombatFooter } from '../../../multihog/prompt-snapshot.js';
@@ -123,4 +124,27 @@ describe('combat scheduling', () => {
         tracker.currentMemo = tracker.currentMemo.replace('12/12 HP', '0/12 HP');
         expect(planCombat(tracker, run).queue).toEqual([]);
     });
+});
+
+it('uses the same custom sheets for both initiative modes and batching', () => {
+    const currentMemo = '[character]\nName: Mara\nHP: 18/18\nInitiative: +5\nSaves: Ref +1\n[/character]\n'
+        + '[party]\nName: Ivo\nHP: 12/12\nInitiative: +2\n[/party]\n'
+        + '[COMBAT]\nInitiative/Turn Order: Ivo (18) -> Mara (15) -> Wolf (9)\nENEMIES:\nWolf: 7/7 HP\n[/COMBAT]';
+    const { all } = parseParticipantInitiativesFromMemo(currentMemo);
+    expect(all).toEqual([{ name: 'Mara', mod: 5, role: 'player' }, { name: 'Ivo', mod: 2, role: 'party' }]);
+    expect(planCombat({ currentMemo }, run).schedule.actors.map(actor => actor.name)).toEqual(['Ivo', 'Mara', 'Wolf']);
+    expect(planCombat({ currentMemo: currentMemo.replace('18/18', '0/18') }, run).stopped).toBe(true);
+    const namesakes = currentMemo.replace('Name: Ivo', 'Ivo (Scout): 10/10 HP\nAttributes: DEX 16 (+3)\nName: Ivo (Mage)');
+    const participants = parseParticipantInitiativesFromMemo(namesakes);
+    expect(participants.party.map(actor => [actor.name, actor.mod])).toEqual([['Ivo (Scout)', 3], ['Ivo (Mage)', 2]]);
+    expect(parseAndValidateTurnOrder('[COMBAT]\nInitiative/Turn Order: Ivo (Scout) -> Mara -> Ivo (Mage)\n[/COMBAT]',
+        { partyParticipants: participants.all }).ok).toBe(true);
+});
+
+it('reports missing modifiers separately from an explicit zero', () => {
+    const { all } = parseParticipantInitiativesFromMemo('[CHARACTER]Name: Mara\nInitiative: +0[/CHARACTER]\n[PARTY]Name: Ivo[/PARTY]');
+    const { entries } = rollCombatInitiative([], all, { rollDie: () => 10 });
+    const report = formatStartCombatToolResult({ entries, combatBlock: '' });
+    expect(report).toContain('Ivo used +0');
+    expect(report).not.toContain('Mara used +0');
 });

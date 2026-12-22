@@ -1,4 +1,4 @@
-import { extractCombatBlock, parseParticipantBlocks, stripTrailingUnitIndex, pluralizeGroupName } from './combat-tool-contract.js';
+import { extractCombatBlock, combatRoster, stripTrailingUnitIndex, pluralizeGroupName } from './combat-tool-contract.js';
 import { parseCombatants, isResolvedCombatantStatusLine, enemyDiesAtZero } from '../extensions/multihog/src/state/combat-persistence.js';
 
 import { combatBatchSize } from './combat-settings.js';
@@ -11,10 +11,8 @@ export function createSchedule(entries, encounterId, startMessageId) {
 }
 
 function roster(memo) {
-    const section = name => parseParticipantBlocks(memo.split('[' + name + ']')[1]?.split('[/' + name + ']')[0] || '');
     return [
-        ...section('CHARACTER').slice(0, 1).map(card => ({ ...card, role: 'player' })),
-        ...section('PARTY').map(card => ({ ...card, role: 'party' })),
+        ...combatRoster(memo).filter(card => card.role === 'player' || !card.lines.some(isResolvedCombatantStatusLine)),
         ...parseCombatants(extractCombatBlock(memo)).map(card => ({ ...card, role: card.side })),
     ];
 }
@@ -51,7 +49,8 @@ function action(card) {
     if (!card || card.lines.some(isResolvedCombatantStatusLine)) return null;
     const body = card.lines.join('\n');
     const hp = body.match(/:\s*(-?[\d,]+)(?:\/[\d,?]+)?\s*HP\b/i);
-    if ((hp && Number(hp[1].replaceAll(',', '')) <= 0) || /Status:\s*dying\b/i.test(body)) return enemyDiesAtZero(card) ? null : 'death save only';
+    const health = hp ?? body.match(/^\s*HP\s*:\s*(-?[\d,]+)(?=\/|\s|$)/im);
+    if ((health && Number(health[1].replaceAll(',', '')) <= 0) || /Status:\s*dying\b/i.test(body)) return enemyDiesAtZero(card) ? null : 'death save only';
     if (/Status:[^|\n]*(?:incapacitated|unconscious|paralyzed|stunned)/i.test(body)) return 'recovery check only';
     return 'act';
 }

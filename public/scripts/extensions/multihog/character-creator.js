@@ -1,3 +1,5 @@
+import { combatRoster, parseParticipantInitiativesFromMemo } from '../../multihog/combat-tool-contract.js';
+import { extractMemoSection, uniqueXpProgression } from '../../multihog/player-xp.js';
 import { creationRequest } from '../../multihog/creation-prompts.js';
 import { Popup } from '../../popup.js';
 import { DEFAULT_PC_SECTIONS } from './src/state/schema-sections.js';
@@ -179,6 +181,22 @@ export function buildCharacterGenerationPrompt(opts) {
     return { prompt, extraHints, cardSnippet };
 }
 
+function warnSheetCompatibility(memo, { modules }) {
+    const warnings = [];
+    if (modules.combat !== false) {
+        const { player } = parseParticipantInitiativesFromMemo(memo);
+        if (!combatRoster(memo).some(card => card.role === 'player')) warnings.push('Add a Name: line for combat turns.');
+        if (player.missingModifier && readCreatorPreferences(['initiativeMode']).initiativeMode !== 'llm') {
+            warnings.push('Standard initiative will use +0. Add an Initiative: modifier, a Reflex save or a DEX modifier.');
+        }
+    }
+    if (modules.xp !== false && !uniqueXpProgression(extractMemoSection(memo, 'CHARACTER'))
+        && !uniqueXpProgression(extractMemoSection(memo, 'XP'))) {
+        warnings.push('Automatic XP needs one level and one XP total with a threshold.');
+    }
+    if (warnings.length) toastr.warning(warnings.join(' ') + ' You can edit the sheet in Raw View.', 'Character Creator');
+}
+
 /**
  * Generate a character sheet for Quick Start (no persona overlay).
  * @param {{ genre: string, className: string, level?: number|null, gearTier?: string, nameVal?: string, instantActionInstructions?: string, worldContext?: string, connectionSettings?: object, session?: { chatId: string, assertCurrent: () => void } }} opts
@@ -219,10 +237,11 @@ export async function generateQuickStartCharacter(opts) {
 
     session.assertCurrent();
     const memoAfter = readCharacterCreationMemo(session.chatId);
-    if (!memoAfter || memoAfter === memoBefore || !/\[CHARACTER\]/i.test(memoAfter)) {
+    if (!memoAfter || memoAfter === memoBefore || !extractMemoSection(memoAfter, 'CHARACTER')) {
         throw new Error('Character generation failed — State Model returned no character sheet. Check your API connection.');
     }
 
+    warnSheetCompatibility(memoAfter, s);
     const extractedName = extractCharNameFromMemo(memoAfter);
     return { charName: extractedName || 'My Character' };
 }
@@ -718,9 +737,11 @@ async function handleCharRollGenerate(el, panel) {
             connectionSettings: getCharacterCreationConnectionSettings(),
         });
 
+        setup.assertCurrent();
+        const memo = readCharacterCreationMemo(setup.chatId);
+        warnSheetCompatibility(memo, readCharacterCreationConfiguration());
         if (wantPlayerCard) {
-            setup.assertCurrent();
-            const extractedName = extractCharNameFromMemo(readCharacterCreationMemo(setup.chatId));
+            const extractedName = extractCharNameFromMemo(memo);
             const charName = extractedName || nameVal || 'My Character';
             const finalExtraHints = extraHints + (cardSnippet ? `\n\n--- CHARACTER CARD CONTEXT ---${cardSnippet}` : '');
             const bio = await generatePersonaBio(charName, wordCount, finalExtraHints);

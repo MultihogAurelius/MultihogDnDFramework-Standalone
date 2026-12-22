@@ -3,7 +3,7 @@ import { allocateAwards } from '../../public/scripts/multihog/xp-awards.js';
 import { resolveCampaignPlayer } from '../../public/scripts/extensions/multihog/src/state/player-identity.js';
 import { benchReward, suggestLevel } from '../../public/scripts/multihog/progression.js';
 import { getNextLevelXp } from '../../public/scripts/multihog/xp-progression.js';
-import { foldLegacyPlayerXp, parseXpProgression } from '../../public/scripts/multihog/player-xp.js';
+import { foldLegacyPlayerXp, isPlayerProgressionLine, parseXpProgression, uniqueXpProgression } from '../../public/scripts/multihog/player-xp.js';
 import { findMemoActorId } from '../../public/scripts/multihog/memo-actor-identity.js';
 import { secureRollDie } from '../../public/scripts/multihog/dice-engine.js';
 import { memoActors } from './memo-actors.js';
@@ -15,7 +15,7 @@ import { ChatStateError } from '../chat-state/errors.js';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const xpPattern = /\b(?:XP|Total)\s*:\s*(\d+(?:,\d{3})*)(?:[ \t]*\/[ \t]*([\d,]+))?|\bLevel\s+\d+\s*:\s*([\d,]+)\s*\/\s*([\d,]+)/id;
-const playerXpPattern = /^[ \t]*(?:\(\((?:XB|XPBAR)\)\)[ \t]*)?(?:Level[ \t]*:?[ \t]*\d+[ \t]*\|[ \t]*)?(?:XP|Total)[ \t]*:[ \t]*([\d,]+)(?:[ \t]*\/[ \t]*([\d,]+))?|^[ \t]*(?:\(\((?:XB|XPBAR)\)\)[ \t]*)?Level[ \t]+\d+[ \t]*:[ \t]*([\d,]+)[ \t]*\/[ \t]*([\d,]+)/imd;
+const playerXpPattern = /^[ \t]*(?:\(\((?:XB|XPBAR)\)\)[ \t]*)?(?:Level[ \t]*:?[ \t]*\d+[ \t]*\|?[ \t]*)?(?:XP|Total|Experience)[ \t]*:[ \t]*([\d,]+)(?:[ \t]*\/[ \t]*([\d,]+))?|^[ \t]*(?:\(\((?:XB|XPBAR)\)\)[ \t]*)?Level[ \t]+\d+[ \t]*:[ \t]*([\d,]+)[ \t]*\/[ \t]*([\d,]+)/imd;
 const earnedPattern = /(?:^|\n)XP from awards: ([+-]?\d+)\b/id;
 const levelPattern = /\bLevel\s*:?\s*(\d+)\b/i;
 
@@ -35,11 +35,13 @@ export function progressionRoster(tracker, playerId, narratorPlayerName) {
         for (const [i, member] of members.entries()) {
             const id = player ? playerId : findMemoActorId(tracker.memoActorBindings, member.label);
             const entry = lines.slice(member.line, members[i + 1]?.line).join('\n');
-            const inlineProgression = player && parseXpProgression(entry);
+            const inlineProgression = parseXpProgression(entry);
             const xpBlock = player && !inlineProgression && memo.match(/\[XP\]([\s\S]*?)\[\/XP\]/i);
             const source = xpBlock ? xpBlock[1] : entry;
             const start = xpBlock ? xpBlock.index + 4 : offset + lines.slice(0, member.line).reduce((n, line) => n + line.length + 1, 0);
-            const match = source.match(player ? playerXpPattern : xpPattern);
+            let match = source.match(playerXpPattern) ?? (player ? null : source.match(xpPattern));
+            // Experience can also describe a background, such as a number of years.
+            if (match && /\bExperience\b/i.test(match[0]) && !isPlayerProgressionLine(source.slice(match.index).split('\n', 1)[0])) match = null;
             const earned = !match && source.match(earnedPattern);
             const token = match || earned;
             const group = match?.[3] ? 3 : 1;
@@ -71,13 +73,20 @@ export function preserveTrackedXp(tracker, memo, memoXp = false) {
         const old = matches[0];
         if (matches.length !== 1 || !old.digits) continue;
         if (memoXp) {
-            if (!validMemoXp(old)) continue;
-            const row = memoXpLine(actor);
-            if (row && parseXpProgression(row)) {
-                const start = memo.lastIndexOf('\n', actor.position) + 1;
-                const end = start + row.length;
-                memo = memo.slice(0, start) + memoXpLine(old) + memo.slice(end);
-            }
+            if (!validMemoXp(old) || !uniqueXpProgression(actor.entry)) continue;
+            const fields = entry => entry.split(/\r?\n/).filter(isPlayerProgressionLine);
+            const oldFields = fields(old.entry);
+            const newFields = fields(actor.entry);
+            // Replace only progression rows, even when the tracker joined or split them.
+            const start = actor.end - actor.entry.trimEnd().length;
+            const eol = actor.entry.includes('\r\n') ? '\r\n' : '\n';
+            let index = 0;
+            const restored = actor.entry.trimEnd().split(eol).flatMap(line => {
+                if (!isPlayerProgressionLine(line)) return [line];
+                if (oldFields.length !== newFields.length) return index++ === 0 ? oldFields : [];
+                return oldFields.filter(field => field.includes('/') === line.includes('/'));
+            }).join(eol);
+            memo = memo.slice(0, start) + restored + memo.slice(actor.end);
             continue;
         }
         if (actor.thresholdPosition !== null && old.thresholdDigits && actor.level === old.level) {
@@ -149,16 +158,10 @@ function queueCrossedLevels(queue, actor, previousXp, xp, source, config) {
     }
 }
 
-function memoXpLine(actor) {
-    const lines = actor.entry.split(/\r?\n/).filter(line => /\bXP\s*:/i.test(line));
-    return lines.length === 1 ? lines[0] : null;
-}
-
 function validMemoXp(actor) {
     if (!actor || actor.partial || !Number.isSafeInteger(actor.level + 1) || actor.level < 1) return false;
     const floor = actor.xpFloor === undefined ? 0 : actor.xpFloor;
-    const line = memoXpLine(actor);
-    const parsed = line && parseXpProgression(line);
+    const parsed = uniqueXpProgression(actor.entry);
     return parsed && parsed.level === actor.level && parsed.currentXp === actor.xp && parsed.xpThreshold === actor.threshold
         && Number.isSafeInteger(floor) && floor <= actor.xp && (actor.threshold === 0 || actor.threshold > floor);
 }

@@ -284,6 +284,8 @@ Batched combat supports the framework's quasi-real-time, pauseable encounters. R
 
 When combat begins, the Narrator can call `start_combat` with the encounter cast and tactical context. The Combat Initializer creates individual stat blocks and the server rolls initiative. Each combatant has a separate turn and status; party sheets remain in `[PARTY]`, enemies in `[COMBAT]`. Avoid combining multiple creatures into one stat block.
 
+Custom sheets can start with `Name: Mara` and put HP on a separate line. Use the same format for each active companion. Standard initiative reads an explicit `Initiative: +5` modifier first, then Ref under Saves, then a parenthesized DEX modifier under Attr or Attributes. Missing modifiers use +0 and are flagged below the turn order in the live tracker. Keep distinct qualifiers for namesakes such as Ivo (Scout) and Ivo (Mage).
+
 In **Settings â†’ Combat Settings**, **Initiative Mode** defaults to **Standard (`d20 + Ref`)**, which keeps the single-call server roll. Switch to **System-driven (AI / Custom Rolls)** for non-D&D, homebrew, or fixed-turn-order systems: the Combat Initializer no longer requires a `Saves: ... Ref` field, receives a `RollDiceBatch` tool to roll custom formulas in one server-backed batch (e.g. `1d10+3`, `2d6+1`, side rolls, advantage/disadvantage), or can skip rolling altogether to emit a fixed `Initiative/Turn Order:` line directly (with or without scores). Scores can include decimals, such as `Mira (5.75) -> Sol (5.5)` for GURPS Speed. Selecting **System-driven** reveals the **System-driven Initializer Prompt** editor directly underneath (also editable in the **Prompt Library** under **Combat â†’ System-driven Initiative Prompt**).
 
 Large encounters can resolve NPC turns in batches in initiative order, updating the tracker between batches and returning control at the player's turn. The server retains progress so a paused or interrupted chain can resume. Combat can end early through defeat, surrender or successful escape; incapacitated actors may need recovery or death saves. Ambiguous initiative can fall back to normal resolution.
@@ -562,6 +564,8 @@ The **XP** and **Stock Progression (5e)** checkboxes appear in **Campaign rules*
 - **Stock Progression on** uses the built-in cumulative table through level 20, independently of whether Multihog Core is selected.
 - **Stock Progression off** lets each sheet supply its own threshold. Give the AI your advancement rules through shared or individual progression documents. The Prompt Library entry **Memo-driven XP** controls the instructions for creation, recruitment, tracking and advancement.
 
+You can also put Level and XP on separate lines, with a single total and threshold (for example, Level: 2 on one line and Experience: 400/900 on the next). Keep the XP Floor on the total line. Creation warnings are advisory. Raw View stays editable.
+
 With Stock Progression off, supply and select a Progression Document containing a table of every level and its XP threshold in Progression Settings. Both settings panels show a sample memo line. Place it directly below the HP header on each sheet. For cumulative XP, `Level: 2 | XP: 300/900 | XP Floor: 300` shows an empty bar. The floor is the total at which the level began. For resetting XP, omit the floor. Then `Level: 2 | XP: 300/900` shows one third. The Level-Up Agent writes the next threshold from guidance. Cumulative advancement keeps the total and sets the new floor to the threshold just reached. Resetting advancement subtracts that threshold once. Overflow can trigger another level after the updated sheet is accepted. A next threshold of zero ends automatic advancement. Timed assignment XP scales with the sheetâ€™s level span.
 
 Use one progression line per sheet. Missing or ambiguous values can prevent automatic advancement. You can always edit the plain text in Raw View. When using Direct Prompt, enable progression documents to include your custom rules.
@@ -616,6 +620,8 @@ New: Status: Poisoned
 ### Spell preparation after a Long Rest
 
 After a successful Long Rest, the spell preparation advisor checks the player and active party for characters who can change prepared spells. Eligibility follows class features and selected progression guidance; having spell slots alone does not qualify a character. If anyone qualifies, choose **Prepare spells** or **Keep current**. Select a character to chat with the advisor, ask for a recommendation, edit the draft and choose **Apply preparation** to save it. Repeat for other eligible characters and finish to resume play.
+
+The wizard edits one [SPELLS] block for the player or consecutive Spells: rows per companion. Use Raw View for custom Magic: or Powers: fields.
 
 Multihog Core includes preparation guidance for clerics, druids, wizards, paladins and artificers, using each class's level and relevant ability modifier. Cantrips and always-prepared spells remain outside the chosen count. Supply your own progression document for homebrew rules. The advisor uses the Character Creation & Progression connection. If the spell section cannot be uniquely identified or the sheet changes during preparation, retry or use Raw View to edit it manually.
 

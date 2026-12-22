@@ -35,7 +35,7 @@ export function eligibleCasters(text, roster) {
 }
 
 function unclear() {
-    throw new Error('Cannot isolate this spell section. Use the manual memo editor.');
+    throw new Error('Cannot isolate this spell section. Use one [SPELLS] block for the player or consecutive Spells: rows for a companion. Other layouts can be edited manually in Raw View.');
 }
 
 // Offsets belong only to the inspected memo revision. Never split names or descriptions.

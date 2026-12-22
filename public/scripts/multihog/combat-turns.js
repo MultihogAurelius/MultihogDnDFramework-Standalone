@@ -1,5 +1,5 @@
 import { lookupCombatPortraitSrc } from '../extensions/multihog/portrait-storage.js';
-import { parseParticipantBlocks } from './combat-tool-contract.js';
+import { combatRoster } from './combat-tool-contract.js';
 import { readVisualState } from './visual-state.js';
 
 export function decorateCombatTurns(root, message) {
@@ -17,8 +17,7 @@ export function decorateCombatTurns(root, message) {
                 if (error.code === 'CAMPAIGN_NOT_LOADED') return;
                 throw error;
             }
-            const sheet = state.currentMemo?.split('[CHARACTER]')[1]?.split('[/CHARACTER]')[0];
-            player = parseParticipantBlocks(sheet || '')[0]?.name || state.playerCharacter?.name;
+            player = combatRoster(state.currentMemo).find(card => card.role === 'player')?.name || state.playerCharacter?.name;
         }
         heading.classList.add('mh-combat-turn');
         const src = state.enablePortraits !== false && lookupCombatPortraitSrc(state, name, player);
