@@ -887,7 +887,7 @@ The optional **World Skeleton** is mainly for empty or sparse worlds. It seeds l
 
 ## Quests (player-facing)
 
-Deadlines and Frustration are enabled in the default narrator configuration. They give NPC quests time pressure and let overdue quests affect the giver's mood instead of being only a binary failure.
+Deadlines and Frustration are enabled by default. For timed NPC quests, the quest log shows the giver's mood beside the deadline. Hover over the bar to see the current mood score. Turning off Frustration leaves the time progress bar in place.
 
 Enable the Quests module (and optionally Deadlines / Frustration) in settings. Accepted quests appear in the tracker UI. Difficulty is narrative-only â€” the system does not soft-cap quest danger to party level; if you accept a dragon hunt at level 2, that is on you.
 

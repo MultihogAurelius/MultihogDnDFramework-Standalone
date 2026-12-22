@@ -1,4 +1,5 @@
 import { DEFAULT_CALENDAR_DATE, normalizeCalendarDate, normalizeCalendarDates } from '../../multihog/calendar-date.js';
+import { QUEST_POLICY_DEFAULTS } from '../../multihog/control-room-contract.js';
 import { readRendererConfiguration, readOnboardingConfiguration, readRendererVisual, readRendererBenchEtas, getBarBackground, getBarShowAsPercentage, getBarAnimateChanges } from '../../multihog/renderer-state.js';
 import { formatInWorldTime } from '../../multihog/time-format.js';
 import { getChatIdentity } from '../../chat-state-client.js';
@@ -3463,8 +3464,8 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
     }
 
     const settings = readRendererConfiguration(['syspromptModules']);
-    const showFrustration = !!settings.syspromptModules?.questsFrustration;
-    const showDeadlines = !!settings.syspromptModules?.questsDeadlines;
+    const showFrustration = settings.syspromptModules?.questsFrustration ?? QUEST_POLICY_DEFAULTS.questsFrustration;
+    const showDeadlines = settings.syspromptModules?.questsDeadlines ?? QUEST_POLICY_DEFAULTS.questsDeadlines;
 
     const renderQuestCard = (quest, opts = {}) => {
         const dismissible = !!opts.dismissible;

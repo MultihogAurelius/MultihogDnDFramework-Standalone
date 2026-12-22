@@ -1,12 +1,27 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../state-manager.js', () => ({ getSettings: () => { throw new Error('Pure quest views cannot read mutable settings.'); } }));
 import { computeFrustration, renderQuestsAsPlainText } from '../quests.js';
+import { renderQuestLog } from '../renderer.js';
+import { readRendererConfiguration } from '../../../multihog/renderer-state.js';
 
-const quest = Object.freeze({ title: 'Deliver the letter', giver_name: 'Sera', giver_location: 'Ward', status: 'active',
+vi.mock('../../../multihog/renderer-state.js', () => ({ readRendererConfiguration: vi.fn() }));
+
+const quest = Object.freeze({ id: 'delivery', title: 'Deliver the letter', giver_name: 'Sera', giver_location: 'Ward', status: 'active',
     accepted_time: '08:00 AM, Day 1', deadline_time: '08:00 AM, Day 3', frustration_coefficient: 1,
     objectives: Object.freeze([Object.freeze({ text: 'Deliver it', status: 'active', required: true })]), rewards: Object.freeze(['10 GP']) });
 
 describe('explicit pure quest views', () => {
+    it('renders default quest mood with sparse campaign overrides and respects opt-outs', () => {
+        const render = syspromptModules => {
+            vi.mocked(readRendererConfiguration).mockReturnValue({ syspromptModules });
+            return renderQuestLog([quest], '08:00 AM, Day 7', new Set(), new Set());
+        };
+        expect(render({ combat: true })).toContain('NPC Mood: Furious');
+        expect(render({ questsFrustration: false })).toContain('Time Progress:');
+        expect(render({ questsDeadlines: false })).not.toContain('Deadline:');
+        expect(render({ questsDeadlines: false })).not.toContain('rt-quest-mood-bar');
+    });
+
     it('retains the before/at/after-deadline calculation without settings or mutation', () => {
         expect(computeFrustration(quest, '08:00 AM, Day 1')).toBe(-1);
         expect(computeFrustration(quest, '08:00 AM, Day 2')).toBe(-0.5);
