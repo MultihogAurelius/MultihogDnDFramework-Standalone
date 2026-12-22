@@ -420,6 +420,29 @@ test('smooth streaming reveals dice roll cards atomically and holds back partial
     expect(render).toHaveBeenLastCalledWith(completeRoll + '\nNext.');
 });
 
+test('smooth streaming applies speed slider changes in real time during an active reveal', () => {
+    let speed = 0;
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed, noThink: false }),
+        hasFocus: () => true,
+    });
+    const render = jest.fn();
+
+    display.show('speed-live', 'abcdef', '', render, { live: true });
+    expect(render).toHaveBeenLastCalledWith('a');
+
+    // Still waiting for the 40ms tick at speed 0.
+    jest.advanceTimersByTime(10);
+    expect(render).toHaveBeenLastCalledWith('a');
+
+    // Raise speed to 100 mid-stream and refresh: next tick advances immediately at the faster pace.
+    speed = 100;
+    display.refreshSettings();
+    expect(render.mock.calls.at(-1)[0].length).toBeGreaterThan(1);
+    jest.advanceTimersByTime(4);
+    expect(render).toHaveBeenLastCalledWith('abcdef');
+});
+
 test('reveals every tool round before mounting a batch, including calls arriving during drain', () => {
     const display = createGenerationDraftDisplay({ getSmoothStreaming: () => ({ enabled: true }), hasFocus: () => true });
     const frames = [];

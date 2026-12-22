@@ -197,7 +197,8 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         timer = undefined;
         if (!smoothMode) return;
         if (flushIfButtonsReached()) return;
-        if (!hasFocus() || !getSmoothStreaming?.()?.enabled) {
+        const smooth = getSmoothStreaming?.();
+        if (!hasFocus() || !smooth?.enabled) {
             skippedRunId = runId;
             smoothMode = false;
             visible = targetText;
@@ -207,6 +208,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
             runDrainCallback();
             return;
         }
+        activeSpeed = Number.isFinite(Number(smooth.speed)) ? Number(smooth.speed) : 40;
         let delayMs = 0;
         // Reasoning precedes the reply, so once reply text exists the thinking is complete: show it at once
         // instead of starving the reply behind a long thought.
@@ -377,5 +379,13 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         onDrained(advance);
     }
 
-    return { show, reset, skip, isPending, isSmoothStreaming: () => activeSmooth, onDrained, drainInterrupts };
+    /** Apply updated smooth-streaming settings (speed or enabled toggle) immediately on an active reveal. */
+    function refreshSettings() {
+        if (!smoothMode || timer === undefined) return;
+        clearTimeout(timer);
+        timer = undefined;
+        stepSmooth();
+    }
+
+    return { show, reset, skip, refreshSettings, isPending, isSmoothStreaming: () => activeSmooth, onDrained, drainInterrupts };
 }

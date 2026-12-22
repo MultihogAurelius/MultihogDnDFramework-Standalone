@@ -1989,6 +1989,17 @@ document.addEventListener('keydown', (event) => {
     }
     if (generationDraftDisplay.skip()) event.preventDefault();
 });
+document.addEventListener('input', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    if (target.id === 'smooth_streaming_speed') {
+        power_user.smooth_streaming_speed = Number(target.value);
+        generationDraftDisplay.refreshSettings();
+    } else if (target.id === 'smooth_streaming') {
+        power_user.smooth_streaming = Boolean(target.checked);
+        generationDraftDisplay.refreshSettings();
+    }
+});
 let lastResponsesApiNoticeRunId;
 async function resolveTurnNarrator(multihogSettings) {
     const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
