@@ -353,7 +353,7 @@ function buildStaticEntries() {
             category: 'narrator',
             subcategory: 'Dynamic Narrator Rules',
             purpose: 'Controls {{xpAwardRules}} wording for Shared, Split, Individual, and Player-only XP modes.',
-            whenSent: 'Every Narrator turn when <xp_system> contains {{xpAwardRules}}.',
+            whenSent: 'Every Narrator turn when XP is enabled and <xp_system> contains {{xpAwardRules}}.',
             key: 'narratorXpAwardRulesPrompt',
             placeholders: [
                 { token: '{{#shared}}', description: 'Active when distribution is Shared.' },

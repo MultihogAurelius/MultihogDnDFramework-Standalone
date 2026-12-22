@@ -197,6 +197,8 @@ function alignWizardCollectionScopes(gameSystems, snippets, fields, live) {
         const enabled = live ? !!gameSystem.enabled : !!gameSystem.globalEnabled;
         const member = scope === CHAT_SETUP_SCOPE_GLOBAL ? true : gameSystem._chatSetupMember !== false;
 
+        // Another campaign may own a different system with the same tracker tag.
+        if (live && !member) continue;
         const snippetId = String(gameSystem.syspromptLibraryId || '').trim();
         const fieldTag = String(gameSystem.customFieldTag || '').trim().toUpperCase();
         const snippet = snippetId

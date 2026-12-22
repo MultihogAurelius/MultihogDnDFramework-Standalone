@@ -81,6 +81,21 @@ describe('server-owned utility generation', () => {
         expect(run.policy.jsonSchema).toBeUndefined();
     });
 
+    test('reasoning exhaustion stops helper retries and recommends a separate preset', async () => {
+        const queued = multihog.queueUtilityRun(request());
+        let attempts = 0;
+        const provider = { async *dispatch() {
+            attempts++;
+            yield { type: 'reasoning', text: 'Still thinking' };
+            yield { type: 'done', finishReason: 'length' };
+        } };
+        const worker = new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value' });
+        await worker.waitForIdle();
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'failed',
+            error: { code: 'HELPER_OUTPUT_LIMIT', message: expect.stringContaining('separate preset') } });
+        expect(attempts).toBe(1);
+    });
+
     test('spell preparation streams only response text before completion', async () => {
         const queued = multihog.queueUtilityRun(request({
             callerId: 'spell-preparation', purpose: 'Spell Preparation', messages: undefined, policy: {},

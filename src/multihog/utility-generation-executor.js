@@ -86,7 +86,7 @@ export async function executeUtilityGeneration({
         } catch (error) {
             if (signal?.aborted || !responseFormat || policy.structuredOutput === 'required'
                 || String(error.code || '').startsWith('UTILITY_OUTPUT_')
-                || ['PROVIDER_REFUSAL', 'PROVIDER_STREAM_INCOMPLETE', 'PROVIDER_STREAM_INVALID', 'PROVIDER_RESPONSE_INVALID'].includes(error.code)) throw error;
+                || ['HELPER_OUTPUT_LIMIT', 'PROVIDER_REFUSAL', 'PROVIDER_STREAM_INCOMPLETE', 'PROVIDER_STREAM_INVALID', 'PROVIDER_RESPONSE_INVALID'].includes(error.code)) throw error;
             output = await collectUtilityOutput(provider, { ...request, responseFormat: null });
             output.structuredFallback = true;
         }

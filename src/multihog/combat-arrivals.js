@@ -26,11 +26,11 @@ export function insertCombatants(tracker, run, entities, party, rollDie, memo = 
     if (order.length !== 1 || enemies.length !== 1 || allies.length > 1 || allies[0] < enemies[0]) return null;
     const orderLine = lines[order[0]];
     const tokens = orderLine.slice(orderLine.indexOf(':') + 1).split('->');
-    const totals = tokens.map(token => Number(token.trim().match(/\((-?\d+)\)$/)?.[1]));
-    if (totals.some((total, i) => !Number.isSafeInteger(total) || total > totals[i - 1])) return null;
+    const totals = tokens.map(token => Number(token.trim().match(/\(([+-]?\d+(?:\.\d+)?)\)$/)?.[1]));
+    if (totals.some((total, i) => !Number.isFinite(total) || Math.abs(total) > Number.MAX_SAFE_INTEGER || total > totals[i - 1])) return null;
 
     const occupied = occupiedNames(tracker);
-    for (const token of tokens) occupied.add(token.trim().replace(/\s*\(-?\d+\)$/, '').toLowerCase());
+    for (const token of tokens) occupied.add(token.trim().replace(/\s*\([+-]?\d+(?:\.\d+)?\)$/, '').toLowerCase());
     for (const { name } of [...entities, ...party]) {
         if (occupied.has(name.toLowerCase()) || /->|[\r\n[\]:]/.test(name)) return null;
         occupied.add(name.toLowerCase());

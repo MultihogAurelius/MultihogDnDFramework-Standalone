@@ -111,6 +111,11 @@ describe('universal tag colors', () => {
         expect(html).toContain('data-recolor-explicit-color="true"');
     });
 
+    it.each(['FP: ((BAR)) 11/11', '((BAR))', '((BAR)) FP: 11/11', '((BAR)) Health: 11/11 HP'])('keeps %s under the character', line => {
+        const html = blockToItems('CHARACTER', 'Nimue\n' + line).join('');
+        expect(html.match(/class="rt-entity-name"/g)).toHaveLength(1);
+    });
+
     it('keeps an inline CHARACTER bar header neutral while preserving its explicit color', () => {
         const html = blockToItems('CHARACTER', 'Hunger: ((BARBLUE)) 975/1000').join('');
 

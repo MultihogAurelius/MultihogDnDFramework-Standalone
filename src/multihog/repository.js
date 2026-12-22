@@ -59,7 +59,6 @@ import {
 import { applyCartridgeLoad, prepareNewCampaignCartridgePreferences, validateCartridgeLoad } from './cartridge-load.js';
 import { applyCartridgeOperation, validateCartridgeOperation } from './cartridge-library.js';
 import { getFactoryCartridgePayload } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
-import { removeChatSetupCatalogEntries } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
 import { applyCustomModuleOperations, remapCustomModuleReferences, removeCustomModuleMemoBlocks, validateCustomModuleOperations } from './custom-module-actions.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../public/scripts/multihog/control-room-contract.js';
@@ -128,7 +127,13 @@ const JOB_DEPENDENCIES_READY = `NOT EXISTS (
     WHERE parent.id IS NULL OR parent.status NOT IN ('succeeded', 'waived')
 )`;
 const RETRY_DELAYS_MS = Object.freeze([1_000, 5_000, 30_000]);
-const NON_RETRYABLE_GENERATION_ERRORS = new Set(['COMBAT_PAUSED', 'COMBAT_LIMIT', 'COMBAT_CONFLICT', 'PROVIDER_SECRET_MISSING', 'NARRATOR_OUTPUT_LIMIT', 'WORLD_SKELETON_SOURCE_REQUIRED', 'PLAYER_BUBBLE_FROZEN', 'TRACKER_STAT_DIFF_CONFLICT']);
+function publicJobError(json) {
+    const error = parse(json, null);
+    if (error) delete error.rejectedCall;
+    return error;
+}
+
+const NON_RETRYABLE_GENERATION_ERRORS = new Set(['HELPER_OUTPUT_LIMIT', 'COMBAT_PAUSED', 'COMBAT_LIMIT', 'COMBAT_CONFLICT', 'PROVIDER_SECRET_MISSING', 'NARRATOR_OUTPUT_LIMIT', 'WORLD_SKELETON_SOURCE_REQUIRED', 'PLAYER_BUBBLE_FROZEN', 'TRACKER_STAT_DIFF_CONFLICT']);
 const RECOVERY_TABLES = Object.freeze([
     'multihog_image_media',
     'multihog_evolution_history',
@@ -1305,8 +1310,8 @@ export class MultihogRepository {
                 : (global.value.gameCartridges || []).find(row => row.id === cartridgeId);
             if (!stored) throw new MultihogStateError('The inspected cartridge no longer exists.', 'CARTRIDGE_NOT_FOUND', 404);
             const settings = resolvePromptSettings({ ...global.value, ...campaign.value });
-            const { keys, removed } = applyCartridgeLoad(settings, stored, groups);
-            const now = Date.now(), revisions = {}, affectedCampaigns = [];
+            const { keys } = applyCartridgeLoad(settings, stored, groups);
+            const now = Date.now(), revisions = {};
             const defaults = resolvePromptSettings({});
             const write = (scope, scopeId, component, current, fields, value, options) => {
                 const sparse = Object.fromEntries(fields.map(key => [key,
@@ -1321,21 +1326,7 @@ export class MultihogRepository {
                     component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG ? GLOBAL_SCOPE_ID : chatId, component,
                     component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG ? global : campaign, fields, settings);
             }
-            if (removed.modules.length || removed.snippets.length || removed.systems.length) {
-                for (const row of this.#otherCampaignConfigs(chatId)) {
-                    const current = this.#componentView(componentRow(row)), value = structuredClone(current.value);
-                    remapCustomModuleReferences(value, removed.modules);
-                    removeChatSetupCatalogEntries(value, { syspromptIds: removed.snippets, gameSystemIds: removed.systems.map(system => system.id) });
-                    for (const system of removed.systems) removeGameSystemReferences(value, system);
-                    if (Array.isArray(value.syspromptSectionOrder)) value.syspromptSectionOrder = value.syspromptSectionOrder.filter(key => !removed.snippets.some(id => key === `lib:${id}`));
-                    const fields = ['setup', 'blockOrder', 'modulePageSizes', 'syspromptSectionOrder'];
-                    if (fields.some(key => JSON.stringify(current.value[key]) !== JSON.stringify(value[key]))) {
-                        if (row.deleted_at === null) this.#assertCampaignIdle(row.scope_id);
-                        affectedCampaigns.push({ chatId: row.scope_id, revision: write(CAMPAIGN_SCOPE, row.scope_id, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, current, fields, value, { includeRecycled: true }) });
-                    }
-                }
-            }
-            return { ok: true, chatId, cartridgeId, groups, revisions, affectedCampaigns };
+            return { ok: true, chatId, cartridgeId, groups, revisions, affectedCampaigns: [] };
         } });
     }
 
@@ -2494,7 +2485,7 @@ export class MultihogRepository {
         const policy = parse(run.policy_json, {});
         const maxAttempts = Number.isSafeInteger(policy?.maxAttempts) && policy.maxAttempts >= 1 && policy.maxAttempts <= 4
             ? policy.maxAttempts : 4;
-        if (Number(run.attempt_count) < maxAttempts) {
+        if (error.code !== 'HELPER_OUTPUT_LIMIT' && Number(run.attempt_count) < maxAttempts) {
             const delay = RETRY_DELAYS_MS[Math.max(0, Number(run.attempt_count) - 1)] ?? RETRY_DELAYS_MS.at(-1);
             this.database.prepare(`UPDATE multihog_utility_runs SET status = 'waiting_retry', error_json = ?,
                 next_attempt_at = ?, lease_token = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?`)
@@ -2724,7 +2715,7 @@ export class MultihogRepository {
             inputRevisions: parse(row.input_revisions_json, {}), payload: parse(row.payload_json, {}),
             output: parse(row.output_json, null), attempts: Number(row.attempt_count),
             nextAttemptAt: row.next_attempt_at == null ? null : Number(row.next_attempt_at),
-            error: parse(row.error_json, null), completedAt: row.completed_at == null ? null : Number(row.completed_at),
+            error: publicJobError(row.error_json), completedAt: row.completed_at == null ? null : Number(row.completed_at),
         }));
         const draft = this.#generationDraft(run.draft_id);
         const draftInterrupts = Array.isArray(draft?.payload?.interruptMessages) ? draft.payload.interruptMessages : null;
@@ -2780,7 +2771,7 @@ export class MultihogRepository {
                 WHERE status NOT IN ('succeeded', 'waived', 'cancelled') ORDER BY created_at`).all();
         const jobs = rows.map(row => ({ id: row.id, runId: row.run_id, chatId: row.chat_id, kind: row.kind,
             required: Boolean(row.required), status: row.status, attempts: Number(row.attempt_count),
-            nextAttemptAt: row.next_attempt_at == null ? null : Number(row.next_attempt_at), error: parse(row.error_json, null) }));
+            nextAttemptAt: row.next_attempt_at == null ? null : Number(row.next_attempt_at), error: publicJobError(row.error_json) }));
         const failed = jobs.filter(job => job.required && job.status === 'failed');
         const pending = jobs.filter(job => job.required
             && ['queued', 'running', 'waiting_retry', 'awaiting_client_tool'].includes(job.status));
@@ -3120,6 +3111,8 @@ export class MultihogRepository {
         const expired = this.database.prepare(`SELECT id FROM multihog_generation_jobs
             WHERE status = 'running' AND lease_expires_at <= ? LIMIT 1`).get(now);
         if (!expired && !ready.get(now, ...(selectedKinds || []))) return null;
+        // Keep retry text local to the worker, out of mutation receipts and public job views.
+        let rejectedCall;
         const result = commitGenerationMutation(this, {
             mutationId: `job-claim:${crypto.randomUUID()}`,
             request: { action: 'job.claim', kinds: selectedKinds, leaseMs }, apply: () => {
@@ -3141,13 +3134,14 @@ export class MultihogRepository {
                     this.database.prepare('UPDATE multihog_generation_runs SET status = \'streaming\', updated_at = ? WHERE id = ?')
                         .run(now, row.run_id);
                 }
+                rejectedCall = parse(row.error_json, null)?.rejectedCall;
                 return { id: row.id, runId: row.run_id, leaseToken };
             } });
         return result ? { ...this.getGenerationRun(result.runId).jobs.find(job => job.id === result.id),
-            leaseToken: result.leaseToken } : null;
+            leaseToken: result.leaseToken, rejectedCall } : null;
     }
 
-    #failJobWithinTransaction(job, error, now) {
+    #failJobWithinTransaction(job, error, now, rejectedCall) {
         // A standalone skeleton task must release the campaign so the user can supply a source.
         const missingSkeletonSource = job.kind === 'world-progression' && error.code === 'WORLD_SKELETON_SOURCE_REQUIRED';
         const retrying = Number(job.attempt_count) < 4 && !NON_RETRYABLE_GENERATION_ERRORS.has(error?.code);
@@ -3155,7 +3149,7 @@ export class MultihogRepository {
             const delay = RETRY_DELAYS_MS[Math.max(0, Number(job.attempt_count) - 1)] ?? RETRY_DELAYS_MS.at(-1);
             this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'waiting_retry', error_json = ?,
                 next_attempt_at = ?, lease_token = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?`)
-                .run(serialize(error), now + delay, now, job.id);
+                .run(serialize(rejectedCall ? { ...error, rejectedCall } : error), now + delay, now, job.id);
         } else {
             this.database.prepare(`UPDATE multihog_generation_jobs SET status = ?, error_json = ?,
                 lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE id = ?`)
@@ -3230,7 +3224,7 @@ export class MultihogRepository {
         });
     }
 
-    completeJob({ jobId, leaseToken, output = null, error = null, validated = false, componentWrites = [], scopeWrite = null,
+    completeJob({ jobId, leaseToken, output = null, error = null, rejectedCall, validated = false, componentWrites = [], scopeWrite = null,
         loreWrite = null, loreRepository = null, componentChecks = [], loreChecks = null, trackerStatDiff = null, trackerXp = null }) {
         if (!Array.isArray(componentChecks) || componentChecks.length > 7
             || new Set(componentChecks.map(check => check?.component)).size !== componentChecks.length
@@ -3441,7 +3435,7 @@ export class MultihogRepository {
                         this.#queueSceneArtWithinTransaction(run, now);
                     }
                 } else {
-                    this.#failJobWithinTransaction(job, error, now);
+                    this.#failJobWithinTransaction(job, error, now, rejectedCall);
                     const failed = this.database.prepare('SELECT status, kind FROM multihog_generation_jobs WHERE id = ?')
                         .get(job.id);
                     if (failed?.kind === 'narrator' && failed.status === 'failed') {

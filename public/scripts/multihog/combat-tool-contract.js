@@ -428,10 +428,10 @@ export function parseAndValidateTurnOrder(rawText, { entities = [], partyPartici
     const parsed = [];
     const seen = new Set();
     for (const token of rawTokens) {
-        const scored = token.match(/^(.+?)\s*\(([+-]?\d+)\)$/);
+        const scored = token.match(/^(.+?)\s*\(([+-]?\d+(?:\.\d+)?)\)$/);
         const rawName = (scored ? scored[1] : token).trim();
-        const score = scored ? Number.parseInt(scored[2], 10) : null;
-        if (score !== null && !Number.isSafeInteger(score)) {
+        const score = scored ? Number(scored[2]) : null;
+        if (score !== null && (!Number.isFinite(score) || Math.abs(score) > Number.MAX_SAFE_INTEGER)) {
             return { ok: false, error: `Invalid initiative score in "${token}".` };
         }
         const key = rawName.toLowerCase();

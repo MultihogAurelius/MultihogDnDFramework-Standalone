@@ -310,3 +310,37 @@ test('prepareNewCampaignCartridgePreferences merges progression docs additively 
     expect(second.globalCatalogUpdates).toBeNull();
     expect(second.campaignConfig.progressionSettings).toEqual(prepared.campaignConfig.progressionSettings);
 });
+
+test('re-imported Wizard systems sharing a tag cannot disable the original campaign', () => {
+    const settings = resolvePromptSettings({});
+    const load = n => {
+        const id = suffix => n.repeat(8) + '-1111-4111-8111-' + suffix.repeat(12);
+        const row = { scope: 'chat', enabled: true };
+        applyCartridgeLoad(settings, { payload: {
+            customFields: [{ ...row, id: id('a'), tag: 'COURAGE' }],
+            customSyspromptLibrary: [{ ...row, id: id('b'), content: 'Rules ' + n }],
+            gameSystems: [{ ...row, id: id('c'), syspromptLibraryId: id('b'), customFieldTag: 'COURAGE' }],
+        } }, ['stateTracker', 'gameSystems']);
+    };
+    load('1');
+    const original = structuredClone(settings.setup);
+    load('2');
+    expect(settings.gameSystemDatabase).toHaveLength(2);
+    expect(settings.syspromptSnippetDatabase).toHaveLength(2);
+    expect(settings.trackerModuleDatabase).toHaveLength(1);
+    const other = resolvePromptSettings({ ...settings, setup: original });
+    expect(other.customFields[0].enabled).toBe(true);
+    expect(other.gameSystems.map(item => item.enabled)).toEqual([true, false]);
+    expect(other.customSyspromptLibrary.map(item => item.enabled)).toEqual([true, false]);
+});
+
+test('a full progression library reuses identical documents under fresh import IDs', () => {
+    const progressionLibrary = Array.from({ length: 20 }, (_, i) => ({ id: 'doc-' + i, title: 'Rules', content: 'Text ' + i }));
+    const settings = resolvePromptSettings({ progressionLibrary });
+    applyCartridgeLoad(settings, { payload: {
+        progressionLibrary: [{ ...progressionLibrary[19], id: 'fresh' }],
+        progressionSettings: { shared: ['fresh'] },
+    } }, ['progressionAndCombat']);
+    expect(settings.progressionLibrary).toEqual(progressionLibrary);
+    expect(settings.progressionSettings.shared).toEqual(['doc-19']);
+});

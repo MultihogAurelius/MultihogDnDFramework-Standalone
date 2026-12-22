@@ -1,3 +1,4 @@
+import { RT_PROMPTS } from '../extensions/multihog/constants.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
 import { applyChatSetup } from '../extensions/multihog/src/state/chat-setup.js';
 import { findActiveUnlockedBaseOverride, isBaseSectionEnabled } from '../extensions/multihog/src/state/section-enabled.js';
@@ -5,6 +6,8 @@ import { extractTopLevelSections, isBlankSectionContent, normalizeSectionOrder, 
 import { buildModulesInstructionText } from './module-prompt.js';
 import { applyBenchPromptRules, benchTriggerMode } from './bench-contract.js';
 import { expandPromptTemplate } from './gameplay-prompts.js';
+
+const stockXp = extractTopLevelSections(RT_PROMPTS['sysprompt.txt']).find(section => section.tag === 'xp_system')?.content;
 
 const namedXpRecipient = 'Use the active character’s name. For companions, omit the class parenthetical when the bare name is unique. If names collide, use the full roster label if it identifies one recipient.';
 
@@ -50,10 +53,10 @@ export function buildManagedMainPrompt(rawText, values = {}) {
             return item?.enabled && !isBlankSectionContent(item.content) ? item.content : '';
         }
         const tag = key.slice(5);
-        if (tag === 'xp_system' && settings.modules?.xp === false) return '';
         if (tag === 'CYOA_mode' || tag === 'level_up_protocol') return '';
         const override = findActiveUnlockedBaseOverride(library, tag);
         if (override) return override.enabled && !isBlankSectionContent(override.content) ? override.content : '';
+        if (tag === 'xp_system' && settings.modules?.xp === false && base.get(tag)?.replaceAll('\r\n', '\n') === stockXp) return '';
         return isBaseSectionEnabled(tag, settings) ? transformBaseSectionContent(tag, base.get(tag) || '', settings) : '';
     }).filter(Boolean);
     let content = pieces.join('\n\n');
@@ -79,7 +82,7 @@ export function buildManagedMainPrompt(rawText, values = {}) {
             individual: distKey === 'individual',
             playerOnly: distKey === 'player-only',
         }).trim();
-    content = content.replaceAll('{{xpAwardRules}}', xpRuleText);
+    content = content.replaceAll('{{xpAwardRules}}', settings.modules?.xp === false ? '' : xpRuleText);
     if (!settings.rngEnabled) {
         content = content.replace(/.*RollTheDice(?:D100)?.*\n?/gi, '')
             .replace(/.*\[RNG_QUEUE(?:_d100)?\s+v[\d.]+[^\]]*\].*\n?/gi, '');

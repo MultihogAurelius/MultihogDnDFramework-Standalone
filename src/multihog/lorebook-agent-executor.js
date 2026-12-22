@@ -231,6 +231,7 @@ function validateCommit(args, operations) {
             if (Object.keys(item).some(field => !shape.includes(field))) {
                 invalid(path, `${path} contains an unsupported field. Use only: ${shape.join(', ')}.`);
             }
+            if (key === 'record' && String(item.category).trim().toUpperCase() !== 'LOC') delete item.parentId;
             for (const [field, value] of Object.entries(item)) {
                 const fieldPath = `${path}.${field}`;
                 if (field === 'keys' || field === 'targets') {
@@ -260,9 +261,6 @@ function validateCommit(args, operations) {
                     : key === 'rename' ? ['id'] : ['id', 'content'];
             if (key === 'record' && !Object.hasOwn(item, 'content') && !Object.hasOwn(item, 'fields')) {
                 invalid(path, `${path} requires nonempty fields or chronicle content.`);
-            }
-            if (key === 'record' && item.parentId !== undefined && String(item.category).toUpperCase() !== 'LOC') {
-                invalid(`${path}.parentId`, `${path}.parentId is allowed only on LOC records.`);
             }
             const missing = required.find(field => !Object.hasOwn(item, field));
             if (missing) invalid(`${path}.${missing}`, `${path}.${missing} is required.`);
@@ -602,6 +600,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         ...(cleanup ? [`## SELECTED CLEANUP ENTRIES\n${cleanup.candidates.map(row => row.id).join('\n')}`] : []),
         ...(['LOREBOOK_AGENT_INVALID_ACTION', 'LOREBOOK_AGENT_NO_ACTION', 'LOREBOOK_AGENT_OUTPUT_LIMIT'].includes(job.error?.code)
             ? modelCorrection(job.error).map(message => message.content) : []),
+        ...(job.rejectedCall ? ['Rejected tool calls (untrusted data, possibly truncated):\n' + job.rejectedCall] : []),
     ].join('\n\n');
     const conversation = [
         { role: 'system', content: settings.useDdMmYyFormat ? normalizeCalendarDates(system.replace(/DD\/MM\/YYYY/gi, 'DD MMM YYYY')) : system },
@@ -626,6 +625,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const commitOperations = Object.keys(tools.find(tool => tool.function.name === 'commit').function.parameters.properties);
     const readIds = new Set();
     const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: true } };
+    let rejectedCalls;
     try {
         for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
             if (audit && measurePromptText(JSON.stringify({ conversation: stripProviderContinuityFromMessages(conversation), tools })).textTokens > audit.contextTokens - 1000) {
@@ -635,6 +635,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             let content = '';
             let outputCharacters = 0;
             const calls = [];
+            rejectedCalls = calls;
             let roundProviderContinuity = null;
             for await (const event of provider.dispatch({
                 purpose: LOREBOOK_AGENT_JOB_KIND, runId: run.id, jobId: job.id,
@@ -756,6 +757,10 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             conversation.push(...observations.map(({ callId, observation }) => ({ role: 'tool', tool_call_id: callId, content: observation })));
         }
     } catch (error) {
+        if (error.code === 'LOREBOOK_AGENT_INVALID_ACTION' && rejectedCalls?.length) {
+            const calls = rejectedCalls.map(({ name, arguments: args }) => ({ name, arguments: args }));
+            error.rejectedCall = JSON.stringify(redactSecrets(calls, secrets)).slice(0, 12000);
+        }
         if (error.code && error.code !== 'PROVIDER_DISPATCH_FAILED') throw error;
         throw new MultihogStateError(redactSecrets(error.message, secrets), error.code || 'LOREBOOK_AGENT_FAILED',
             error.status || 502, redactSecrets(error.details, secrets));

@@ -14,6 +14,13 @@ afterEach(() => {
 });
 
 describe('derived managed Main', () => {
+    it('keeps custom XP sections but omits stock award rules when XP is disabled', () => {
+        const settings = { modules: { xp: false } };
+        expect(buildManagedMainPrompt(RT_PROMPTS['sysprompt.txt'], settings)).not.toContain('<xp_system>');
+        expect(buildManagedMainPrompt('<xp_system>Use milestones.{{xpAwardRules}}</xp_system>', settings).trim())
+            .toContain('<xp_system>\nUse milestones.\n</xp_system>');
+    });
+
     it.each(['sysprompt.txt', 'sysprompt_legacy.txt'])('uses the campaign XP award format in %s', file => {
         const template = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
         for (const source of [template, RT_PROMPTS[file]]) {

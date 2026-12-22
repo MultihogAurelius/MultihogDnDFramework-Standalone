@@ -1491,7 +1491,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     // Only fires when the marker is NOT at line-start (MARKER_RX already handles that).
                     let inlineEntityName = null;
                     let inlineBarRule = null;
-                    if (!mm) {
+                    if (!mm && (tag !== 'CHARACTER' || lastEntityIdx === -1)) {
                         const segs = tokenizeMarkers(rawLine);
                         if (segs.length > 0 && segs[0].preText && segs[0].rule?.renderType === 'hp_bar') {
                             inlineEntityName = segs[0].preText.trim();
@@ -1514,7 +1514,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         combatRows?.set(results.length, 'initiative');
                         const entries = initiative[1].split(/\s*(?:->|→)\s*/).filter(Boolean);
                         const turns = entries.map(entry => {
-                            const roll = entry.match(/^(.+?)\s+\(([+-]?\d+)\)$/);
+                            const roll = entry.match(/^(.+?)\s+\(([+-]?\d+(?:\.\d+)?)\)$/);
                             const name = roll ? roll[1] : entry;
                             const score = roll ? ` <span class="rt-unit-icon">${escapeHtml(roll[2])}</span>` : '';
                             return `<li class="rt-unit-pill no-desc"><span class="rt-unit-name">${escapeHtmlWithColor(name)}</span>${score}</li>`;
@@ -1537,7 +1537,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     }
 
                     // 2. Entity anchor: classic "Name: X/Y HP ..." or explicit ((HP)) marker
-                    let hpMatch = line.match(/^(.+?):\s*([+-]?[\d,]+|\?+)(?:\/([\d,]+|\?+))?\s*HP\s*[:|,]?\s*(.*)$/i);
+                    let hpMatch = tag === 'CHARACTER' && lastEntityIdx !== -1 && explicitType === 'hp_bar' ? null : line.match(/^(.+?):\s*([+-]?[\d,]+|\?+)(?:\/([\d,]+|\?+))?\s*HP\s*[:|,]?\s*(.*)$/i);
                     const isHpMarker = HP_MARKERS.has(markerCode);
 
                     // If marker is specifically ((HP)), try a more relaxed regex (optional HP suffix)

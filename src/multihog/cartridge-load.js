@@ -1,12 +1,10 @@
 import { compileCustomRng } from '../../public/scripts/multihog/custom-rng.js';
 import { createHash } from 'node:crypto';
 import { getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
-import { CHAT_SETUP_RECORD_VERSION, CYOA_VISUAL_CONFIG_KEYS, captureChatSetupRecord, syncChatSetupCatalogs } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
+import { CHAT_SETUP_RECORD_VERSION, CYOA_VISUAL_CONFIG_KEYS, applyChatSetup } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
 import { credentialConfigPaths } from '../../public/scripts/multihog/configuration-policy.js';
 import { MULTIHOG_COMPONENTS, stateAuthorityForKey } from '../../public/scripts/multihog/schema-registry.js';
 import { MultihogStateError } from './errors.js';
-import { remapCustomModuleReferences } from './custom-module-actions.js';
-import { removeGameSystemReferences } from './game-system-approval.js';
 import { resolveCatalogSettings } from '../../public/scripts/multihog/managed-main.js';
 import { BENCH_TRIGGER_MODES } from '../../public/scripts/multihog/bench-contract.js';
 import { validWorldDriftSettings } from '../../public/scripts/multihog/world-drift-config.js';
@@ -180,7 +178,8 @@ export function mergeProgressionDocuments(existingDocs, incomingDocs, cartridgeK
     const docIdMap = new Map();
     for (const row of Array.isArray(incomingDocs) ? incomingDocs : []) {
         const signature = progressionDocSignature(row);
-        let target = docs.find(entry => entry.id === row.id);
+        let target = docs.find(entry => progressionDocSignature(entry) === signature)
+            ?? docs.find(entry => entry.id === row.id);
         if (!target) {
             target = progressionDocCopy(row);
             docs.push(target);
@@ -271,13 +270,13 @@ export function validateCartridgeLoad(input) {
 }
 
 /** Resolve stored authority, never an incoming configuration snapshot. */
-export function applyCartridgeLoad(settings, stored, groups) {
+function readCartridgeGroups(settings, stored, groups) {
     const factory = getFactoryCartridgePayload();
     const payload = stored.payload;
     if (!payload || typeof payload !== 'object' || Array.isArray(payload) || Buffer.byteLength(JSON.stringify(payload)) > 2 * 1024 * 1024
         || credentialConfigPaths(payload).length || Object.keys(payload).some(key => !Object.hasOwn(factory, key))) fail('The stored cartridge payload is invalid.');
     const keys = [...new Set(groups.flatMap(id => CARTRIDGE_PAYLOAD_GROUPS.find(group => group.id === id).keys))];
-    const before = structuredClone(settings);
+    const existingDocs = settings.progressionLibrary;
     const expanded = resolveCatalogSettings(payload);
     normalizeLegacyCatalogIds(expanded);
     for (const key of keys) {
@@ -314,12 +313,11 @@ export function applyCartridgeLoad(settings, stored, groups) {
             allowedDocIds: new Set(incomingDocs.map(doc => doc.id)),
             stripNonPlayerActors: true,
         });
-        const merged = mergeProgressionDocuments(before.progressionLibrary, incomingDocs, stored?.id || 'cartridge');
+        const merged = mergeProgressionDocuments(existingDocs, incomingDocs, stored?.id || 'cartridge');
         settings.progressionLibrary = merged.docs;
         settings.progressionSettings = remapProgressionSettingsDocIds(normalizedSettings, merged.docIdMap);
     }
-    const removed = { modules: [], snippets: [], systems: [] };
-    for (const [field, database] of Object.entries(catalogs)) {
+    for (const field of Object.keys(catalogs)) {
         if (!keys.includes(field)) continue;
         const rows = settings[field];
         const ids = new Set(), tags = new Set();
@@ -331,12 +329,8 @@ export function applyCartridgeLoad(settings, stored, groups) {
             if (field === 'customFields' && (typeof row.tag !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(row.tag) || tags.has(row.tag))) fail('Module tags must be unique and valid.');
             tags.add(row.tag);
         }
-        if (field === 'customFields') removed.modules = before[field].filter(row => !rows.some(next => next.id === row.id && next.tag === row.tag)).map(row => ({ oldTag: row.tag, newTag: null }));
-        if (field === 'customSyspromptLibrary') removed.snippets = before[field].filter(row => !ids.has(row.id)).map(row => row.id);
-        if (field === 'gameSystems') removed.systems = before[field].filter(row => !ids.has(row.id));
-        settings[database] = structuredClone(rows); keys.push(database);
     }
-    for (const system of settings.gameSystems) {
+    for (const system of keys.includes('gameSystems') ? settings.gameSystems : []) {
         if ((system.syspromptLibraryId && !settings.customSyspromptLibrary.some(row => row.id === system.syspromptLibraryId))
             || (system.customFieldTag && !settings.customFields.some(row => row.tag === system.customFieldTag))) fail('Select the associated catalog groups together; a bundle cannot reference missing definitions.');
     }
@@ -347,26 +341,10 @@ export function applyCartridgeLoad(settings, stored, groups) {
     }
     if (keys.includes('npcSectionPresets')) { delete settings._activePreset_npcSectionPresets; keys.push('_activePreset_npcSectionPresets'); }
     if (keys.includes('pcSectionPresets')) { delete settings._activePreset_pcSectionPresets; keys.push('_activePreset_pcSectionPresets'); }
-    remapCustomModuleReferences(settings, removed.modules);
-    for (const system of removed.systems) removeGameSystemReferences(settings, system);
-    if (Array.isArray(settings.syspromptSectionOrder)) settings.syspromptSectionOrder = settings.syspromptSectionOrder.filter(key => !removed.snippets.some(id => key === `lib:${id}`));
-    if (removed.modules.length || removed.systems.length || removed.snippets.length) keys.push('blockOrder', 'modulePageSizes', 'syspromptSectionOrder');
-    syncChatSetupCatalogs(settings); captureChatSetupRecord(settings); keys.push('setup');
-    return { keys: [...new Set(keys)], removed };
+    return { keys };
 }
 
-/**
- * Derive sparse per-campaign preferences from a stored cartridge without
- * replacing existing global catalogs or non-catalog global settings.
- * Missing or conflicting catalog entries are merged additively as chat-scoped
- * definitions so existing campaigns are never altered.
- */
-export function prepareNewCampaignCartridgePreferences(config, stored) {
-    const allGroups = CARTRIDGE_PAYLOAD_GROUPS.map(group => group.id);
-    const factory = resolveCatalogSettings({});
-    const settings = resolveCatalogSettings({});
-    const { keys } = applyCartridgeLoad(settings, stored, allGroups);
-
+function mergeCatalogs(config, settings, keys, stored) {
     const snippets = structuredClone(Array.isArray(config?.syspromptSnippetDatabase) ? config.syspromptSnippetDatabase : []);
     const fields = structuredClone(Array.isArray(config?.trackerModuleDatabase) ? config.trackerModuleDatabase : []);
     const systems = structuredClone(Array.isArray(config?.gameSystemDatabase) ? config.gameSystemDatabase : []);
@@ -380,7 +358,7 @@ export function prepareNewCampaignCartridgePreferences(config, stored) {
     const cartridgeKey = stored?.id || 'cartridge';
 
     const snippetIdMap = new Map();
-    for (const row of settings.customSyspromptLibrary) {
+    for (const row of keys.includes('customSyspromptLibrary') ? settings.customSyspromptLibrary : []) {
         const enabled = Boolean(row.enabled);
         const signature = catalogDefinitionSignature(row);
         let target = snippets.find(entry => entry.id === row.id);
@@ -403,7 +381,7 @@ export function prepareNewCampaignCartridgePreferences(config, stored) {
         if (target.scope !== 'global') setup.syspromptSnippetStates[target.id] = enabled;
     }
 
-    for (const row of settings.customFields) {
+    for (const row of keys.includes('customFields') ? settings.customFields : []) {
         const enabled = Boolean(row.enabled);
         const tag = String(row.tag || '').trim().toUpperCase();
         let target = fields.find(entry => String(entry?.tag || '').trim().toUpperCase() === tag);
@@ -418,7 +396,7 @@ export function prepareNewCampaignCartridgePreferences(config, stored) {
         if (target.scope !== 'global') setup.customFieldStates[tag] = enabled;
     }
 
-    for (const row of settings.gameSystems) {
+    for (const row of keys.includes('gameSystems') ? settings.gameSystems : []) {
         const enabled = Boolean(row.enabled);
         const candidate = { ...row };
         if (candidate.syspromptLibraryId && snippetIdMap.has(candidate.syspromptLibraryId)) {
@@ -452,6 +430,43 @@ export function prepareNewCampaignCartridgePreferences(config, stored) {
         ));
     }
 
+    const globalCatalogUpdates = {};
+    if (fieldsChanged) globalCatalogUpdates.trackerModuleDatabase = fields;
+    if (snippetsChanged) globalCatalogUpdates.syspromptSnippetDatabase = snippets;
+    if (systemsChanged) globalCatalogUpdates.gameSystemDatabase = systems;
+    return { setup, globalCatalogUpdates };
+}
+
+export function applyCartridgeLoad(settings, stored, groups) {
+    const { keys } = readCartridgeGroups(settings, stored, groups);
+    const { setup, globalCatalogUpdates } = mergeCatalogs(settings, settings, keys, stored);
+    Object.assign(settings, globalCatalogUpdates);
+    keys.push(...Object.keys(globalCatalogUpdates));
+    const previous = settings.setup || {};
+    if (!keys.includes('customFields')) setup.customFieldStates = previous.customFieldStates || {};
+    if (!keys.includes('customSyspromptLibrary')) setup.syspromptSnippetStates = previous.syspromptSnippetStates || {};
+    if (!keys.includes('gameSystems')) setup.gameSystemStates = previous.gameSystemStates || {};
+    settings.setup = { ...previous, ...setup };
+    applyChatSetup(settings, settings.setup);
+    keys.push('setup');
+    // Persist definitions and setup only. The live arrays include this chat's activation flags.
+    return { keys: [...new Set(keys)].filter(key => !Object.hasOwn(catalogs, key)) };
+}
+
+/**
+ * Derive sparse per-campaign preferences from a stored cartridge without
+ * replacing existing global catalogs or non-catalog global settings.
+ * Missing or conflicting catalog entries are merged additively as chat-scoped
+ * definitions so existing campaigns are never altered.
+ */
+export function prepareNewCampaignCartridgePreferences(config, stored) {
+    const allGroups = CARTRIDGE_PAYLOAD_GROUPS.map(group => group.id);
+    const factory = resolveCatalogSettings({});
+    const settings = resolveCatalogSettings({});
+    const { keys } = readCartridgeGroups(settings, stored, allGroups);
+
+    const { setup, globalCatalogUpdates } = mergeCatalogs(config, settings, keys, stored);
+    const cartridgeKey = stored?.id || 'cartridge';
     const docMerge = mergeProgressionDocuments(config?.progressionLibrary, settings.progressionLibrary, cartridgeKey);
     settings.progressionSettings = remapProgressionSettingsDocIds(settings.progressionSettings, docMerge.docIdMap);
 
@@ -477,10 +492,6 @@ export function prepareNewCampaignCartridgePreferences(config, stored) {
         campaignConfig.setup = setup;
     }
 
-    const globalCatalogUpdates = {};
-    if (fieldsChanged) globalCatalogUpdates.trackerModuleDatabase = fields;
-    if (snippetsChanged) globalCatalogUpdates.syspromptSnippetDatabase = snippets;
-    if (systemsChanged) globalCatalogUpdates.gameSystemDatabase = systems;
     if (docMerge.changed) globalCatalogUpdates.progressionLibrary = docMerge.docs;
 
     return {

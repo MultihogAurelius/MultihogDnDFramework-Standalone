@@ -28,7 +28,7 @@ function legacy(memo, cards, run) {
     if (!tokens.length) return null;
     for (let i = 0; i < tokens.length; i++) {
         const token = tokens[i];
-        const match = token.match(/^(.+?)\s*\((-?\d+)\)$/);
+        const match = token.match(/^(.+?)\s*\(([+-]?\d+(?:\.\d+)?)\)$/);
         const label = (match ? match[1] : token).trim();
         const total = match ? Number(match[2]) : (tokens.length - i) * 10;
         const members = cards.filter(({ name }) => name === label ||
@@ -75,7 +75,7 @@ export function planCombat(tracker, run, progress = {}) {
     for (const card of available) {
         const token = extractCombatBlock(memo)?.split('Initiative/Turn Order:')[1]?.split('\n')[0]
             .split('->').map(value => value.trim()).find(value => value.startsWith(card.name + ' ('));
-        const roll = token?.match(/\((-?\d+)\)$/);
+        const roll = token?.match(/\(([+-]?\d+(?:\.\d+)?)\)$/);
         if (!roll) return null;
         const actor = { name: card.name, role: card.role, total: Number(roll[1]), id: 'added-' + actors.length };
         actors.push(actor);

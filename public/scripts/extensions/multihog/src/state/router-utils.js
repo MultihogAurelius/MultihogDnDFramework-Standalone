@@ -265,7 +265,7 @@ export function isPcCoreTarget(id, pcName = '') {
  */
 export function isAppearanceField(field) {
     const n = (field || '').trim().toLowerCase();
-    return n.includes('body') || n.includes('appearance');
+    return ['body', 'appearance', 'appearance/species'].includes(n);
 }
 
 /** True for the always-on "Worn Equipment" (visibly worn/carried gear) field. @param {string} field */
@@ -323,7 +323,7 @@ export function resolveCoreFieldPatterns(field, opts = {}) {
     if (normField.includes('equipment') || normField.includes('gear') || normField.includes('worn')) {
         return ['Worn Equipment', 'Equipment'];
     }
-    if (normField.includes('body') || normField.includes('appearance')) {
+    if (isAppearanceField(normField)) {
         return ['Body', 'Appearance/Species', 'Appearance'];
     }
     if (normField.includes('personality')) return ['Personality'];

@@ -37,6 +37,18 @@ const AGENT_STREAM_SOURCES = new Map([
 ]);
 const AGENT_STREAM_LIMIT = 32_768;
 
+async function* checkHelperOutput(events, helper = true) {
+    let answered = false;
+    for await (const event of events) {
+        if (event.type === 'tool_call' || (event.type === 'delta' && event.text?.trim())) answered = true;
+        if (helper && !answered && event.type === 'done' && event.finishReason === 'length') {
+            throw new MultihogStateError('The helper reached its output token limit before answering. Try a separate preset for helpers with lower reasoning effort or a higher response limit.',
+                'HELPER_OUTPUT_LIMIT', 502);
+        }
+        yield event;
+    }
+}
+
 /**
  * Executes the complete first-party generation graph. Each modeled pass either
  * commits its result or records an explicit cadence/feature no-op.
@@ -288,7 +300,7 @@ export class GenerationCoordinator {
             const source = request.purpose?.startsWith('map-architect:')
                 ? 'map_architect' : AGENT_STREAM_SOURCES.get(job.kind);
             let previewType;
-            for await (const event of upstream.dispatch({ ...request, signal: requestSignal, onAccounting: recordAccounting })) {
+            for await (const event of checkHelperOutput(upstream.dispatch({ ...request, signal: requestSignal, onAccounting: recordAccounting }), job.kind !== 'narrator')) {
                 signal.throwIfAborted();
                 if (source && (event.type === 'delta' || event.type === 'reasoning') && event.text) {
                     const label = event.type === 'reasoning' ? 'Reasoning' : 'Response';
@@ -328,6 +340,7 @@ export class GenerationCoordinator {
                     jobId: job.id,
                     leaseToken: job.leaseToken,
                     error: jobError,
+                    rejectedCall: jobError.code === 'LOREBOOK_AGENT_INVALID_ACTION' ? error.rejectedCall : undefined,
                 });
                 if (process.env.NODE_ENV !== 'test') {
                     console.warn(color.yellow(`[Multihog Generation] ${job.kind} failed (job ${job.id}, attempt ${job.attempts}) ${jobError.code}: ${JSON.stringify(jobError.message.slice(0, 2048))}`));
@@ -365,7 +378,7 @@ export class GenerationCoordinator {
             renewLease();
             const requestSignal = request.signal ? AbortSignal.any([signal, request.signal]) : signal;
             let previewType;
-            for await (const event of upstream.dispatch({ ...request, signal: requestSignal, onAccounting: recordAccounting })) {
+            for await (const event of checkHelperOutput(upstream.dispatch({ ...request, signal: requestSignal, onAccounting: recordAccounting }))) {
                 signal.throwIfAborted();
                 const advice = run.callerId === 'spell-preparation' && event.type === 'delta';
                 if (event.text && (advice || (streamToStateTracker && ['delta', 'reasoning'].includes(event.type)))) {

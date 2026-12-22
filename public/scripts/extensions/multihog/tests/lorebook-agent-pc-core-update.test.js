@@ -80,6 +80,7 @@ describe('PC Body/Worn Equipment bio patching', () => {
 
     it('isAppearanceField recognizes Body/legacy-Appearance aliases but not bare Species', () => {
         expect(isAppearanceField('Body')).toBe(true);
+        expect(isAppearanceField('Intimate Body')).toBe(false);
         expect(isAppearanceField('Appearance/Species')).toBe(true);
         expect(isAppearanceField('appearance')).toBe(true);
         expect(isAppearanceField('Species')).toBe(false);

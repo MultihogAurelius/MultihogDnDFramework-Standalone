@@ -392,14 +392,16 @@ describe('complete server-owned modeled-agent pipeline', () => {
                 : 'record[0] requires nonempty fields or chronicle content.' });
         expect(lore.getBook('Scoped NPCs')).toEqual(before);
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
-        multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: { code: error.code, message: error.message, validation } });
+        multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, rejectedCall: error.rejectedCall, error: { code: error.code, message: error.message, validation } });
         multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
         const retry = multihog.claimNextJob({ kinds: ['lorebook-agent'] });
         await executeLorebookAgentJob({ ...args, job: retry, provider: { async *dispatch(input) {
             expect(input.messages[1].content).toContain(error.message);
+            expect(input.messages[1].content).toContain(update[0].content);
+            expect(retry.error).not.toHaveProperty('rejectedCall');
             const schema = input.tools.find(tool => tool.function.name === 'commit').function.parameters.properties.record.items;
             expect(schema.anyOf).toEqual([{ required: ['fields'] }, { required: ['content'] }]);
-            yield* dispatchCommit({ record: [{ category: 'NPC', label: bareRecord.label, fields: { Species: 'Human' } }], update }).dispatch();
+            yield* dispatchCommit({ record: [{ category: 'NPC', label: bareRecord.label, parentId: 'LOC:999', fields: { Species: 'Human' } }], update }).dispatch();
         } } });
         const catalog = lore.catalog({ scopeId: chat.chatId });
         expect(catalog.filter(row => row.label === bareRecord.label)).toHaveLength(1);

@@ -93,6 +93,8 @@ Built-in context compression: **[Summaryception](https://github.com/Lodactio/Ext
 
 ## Choosing Models
 
+If a helper reaches its output limit before answering, automatic retries stop. Choose a separate preset for helpers in **Connections & Models** with lower reasoning effort or a higher response limit.
+
 Model names, prices, availability, and tool support change often, so choose from your provider's current catalog based on what each job needs:
 
 - **Narrator / GM:** prioritize writing quality and enough context for the campaign. The model must support function calling for Hybrid RNG tool rolls. Persistent Maps are handled by the post-turn Map Agent.
@@ -282,7 +284,7 @@ Batched combat supports the framework's quasi-real-time, pauseable encounters. R
 
 When combat begins, the Narrator can call `start_combat` with the encounter cast and tactical context. The Combat Initializer creates individual stat blocks and the server rolls initiative. Each combatant has a separate turn and status; party sheets remain in `[PARTY]`, enemies in `[COMBAT]`. Avoid combining multiple creatures into one stat block.
 
-In **Settings â†’ Combat Settings**, **Initiative Mode** defaults to **Standard (`d20 + Ref`)**, which keeps the single-call server roll. Switch to **System-driven (AI / Custom Rolls)** for non-D&D, homebrew, or fixed-turn-order systems: the Combat Initializer no longer requires a `Saves: ... Ref` field, receives a `RollDiceBatch` tool to roll custom formulas in one server-backed batch (e.g. `1d10+3`, `2d6+1`, side rolls, advantage/disadvantage), or can skip rolling altogether to emit a fixed `Initiative/Turn Order:` line directly (with or without scores). Selecting **System-driven** reveals the **System-driven Initializer Prompt** editor directly underneath (also editable in the **Prompt Library** under **Combat â†’ System-driven Initiative Prompt**).
+In **Settings â†’ Combat Settings**, **Initiative Mode** defaults to **Standard (`d20 + Ref`)**, which keeps the single-call server roll. Switch to **System-driven (AI / Custom Rolls)** for non-D&D, homebrew, or fixed-turn-order systems: the Combat Initializer no longer requires a `Saves: ... Ref` field, receives a `RollDiceBatch` tool to roll custom formulas in one server-backed batch (e.g. `1d10+3`, `2d6+1`, side rolls, advantage/disadvantage), or can skip rolling altogether to emit a fixed `Initiative/Turn Order:` line directly (with or without scores). Scores can include decimals, such as `Mira (5.75) -> Sol (5.5)` for GURPS Speed. Selecting **System-driven** reveals the **System-driven Initializer Prompt** editor directly underneath (also editable in the **Prompt Library** under **Combat â†’ System-driven Initiative Prompt**).
 
 Large encounters can resolve NPC turns in batches in initiative order, updating the tracker between batches and returning control at the player's turn. The server retains progress so a paused or interrupted chain can resume. Combat can end early through defeat, surrender or successful escape; incapacitated actors may need recovery or death saves. Ambiguous initiative can fall back to normal resolution.
 
@@ -556,7 +558,7 @@ Open **Progression Manager** from Multihog Settings, Character Creator, Quick St
 
 The **XP** and **Stock Progression (5e)** checkboxes appear in **Campaign rules** and above the State Tracker module list. Both start enabled, including in existing campaigns. These settings are saved per campaign and travel with Game Cartridges. Changing them does not rewrite existing sheets. Finish pending level-ups before switching progression systems.
 
-- **XP off** pauses automatic awards and level-ups, hides the stock checkbox and remembers its value. Direct Prompt and recruitment omit the built-in XP rules and tables.
+- **XP off** pauses automatic awards and level-ups, hides the stock checkbox and remembers its value. Direct Prompt and recruitment omit the built-in XP rules and tables. Custom `<xp_system>` sections stay active, but `{{xpAwardRules}}` expands to empty text.
 - **Stock Progression on** uses the built-in cumulative table through level 20, independently of whether Multihog Core is selected.
 - **Stock Progression off** lets each sheet supply its own threshold. Give the AI your advancement rules through shared or individual progression documents. The Prompt Library entry **Memo-driven XP** controls the instructions for creation, recruitment, tracking and advancement.
 
@@ -652,6 +654,8 @@ The collapsible **Economy Anchor** bar at the bottom of the State Tracker holds 
 
 ## Rendering Tags
 
+Under a character name, use `FP: ((BAR)) 11/11` or `((BAR)) FP: 11/11` for a resource bar on the same card.
+
 Memo lines can include inline markers that the UI renders. Major families include:
 
 `PILL` / `PILLS`, `BAR` (and HP aliases), `BARREL` (signed +/- bar), `NPC` (freeform NPC cards inside blocks), `XPBAR`, `TEXT`, `BADGE`, `HIGHLIGHT`, `OBJ`, `REWARD`, `DIFFICULTY`, `PROGRESS`, alert styles (`WARNING` / `SUCCESS` / â€¦), currency (`GOLD` / `SILVER` / `DOLLAR` / â€¦), `ROLL`, `CLOCK`, `STARS`, `WEIGHT` / `CAPACITY`, `WEATHER`, `ORBS` / `AP`, `SLOTS`, `PHASE` / `STEP`, `GAUGE` / `METER`, `CHARGE` / `BATTERY`.
@@ -713,7 +717,7 @@ Splitting Body from Worn Equipment means the Lorebook Agent can keep gear in syn
 
 - **PC Body/Worn Equipment sync:** The first-party agent can update the linked Player Card's `Body` and `Worn Equipment` fields through `commit.appearance` / `commit.equipment`, targeting `{{user}}`, `player`, `pc`, or the PC's name. It never creates a PC lorebook entry and never edits the PC's Species/Personality/Background/Habits/Strengths/Flaws.
 - **Always-on tools:** Body and Worn Equipment updates (NPC or PC) are available on every pass â€” these are the two fields expected to change often enough that a Direct Prompt shouldn't be required every time.
-- **Automatic vs Direct Prompt for other CORE fields:** On a normal automatic cadence pass, `commit.core` may only touch **Combat Profile**. Create or fully replace it from `## ACTIVE COMBAT STATE` (`[COMBAT]`). If a party NPC already has a Combat Profile, also patch lasting combat stats (max HP, BAB, AC, saves, HD, class features) from `## PARTY MECHANICAL STATE` after level-up / PARTY LEVEL SYNC â€” do not invent a new Combat Profile from `[PARTY]`, and do not rewrite one just because current HP or slots ticked. Species, Personality, Background, Habits, Strengths, and Flaws are blocked at both prompt and code level on automatic passes â€” the agent only sees ~two messages and can brick a character if it rewrites identity from thin context. To edit those fields, use **Terminal/Direct Prompt** in the Lorebook Agent tab (or `/lorebookagent â€¦` / Companion instruction): manual passes unlock the full eligible CORE field set, including Species.
+- **Automatic vs Direct Prompt for other CORE fields:** On a normal automatic cadence pass, `commit.core` may only touch **Combat Profile**. Create or fully replace it from `## ACTIVE COMBAT STATE` (`[COMBAT]`). If a party NPC already has a Combat Profile, also patch lasting combat stats (max HP, BAB, AC, saves, HD, class features) from `## PARTY MECHANICAL STATE` after level-up / PARTY LEVEL SYNC â€” do not invent a new Combat Profile from `[PARTY]`, and do not rewrite one just because current HP or slots ticked. Species, Personality, Background, Habits, Strengths, and Flaws are blocked at both prompt and code level on automatic passes â€” the agent only sees ~two messages and can brick a character if it rewrites identity from thin context. To edit those fields, use **Terminal/Direct Prompt** in the Lorebook Agent tab (or `/lorebookagent â€¦` / Companion instruction): manual passes unlock the full eligible CORE field set, including Species. Custom fields such as **Intimate Body** are separate from **Body**. The Lorebook Agent ignores stray parent IDs on non-location records. After a validation error, the retry includes the rejected tool call, truncated if necessary.
 - **Cold-start gear seed:** On the **first** Lorebook Agent pass of a chat, if a `[CHARACTER]â€¦[/CHARACTER]` block exists in the State Memo, it is injected once as `## PLAYER CHARACTER SHEET (initial reference â€” one-time)` so Worn Equipment updates can be grounded in what is actually equipped. Later passes do **not** re-inject CHARACTER/INVENTORY; infer subsequent look/gear changes from the narrative.
 
 
@@ -957,6 +961,8 @@ Export/import a portable setup (`multihog-game-cartridge` format), organized int
 - **World Progression**: report generation prompt, runtime contract, skeleton prompt, consolidation prompt, skeleton source extractor, and drift settings
 - **Adventure Wizard**: entity, integration, scenario, economy anchor generator, and opening narration direction prompts
 - **Adventure Companion**: Companion persona and conversational guidance (the 4-action security boundary remains fixed)
+
+Loading a cartridge merges game systems, tracker modules and prompt sections into the shared libraries. The selected groups change which items are active in the current campaign. Other campaigns keep their selections, including Game System Wizard creations. Re-imports reuse progression documents with identical titles and text, even if the IDs have changed.
 
 Older cartridges missing newly added keys automatically fall back to factory defaults when loaded.
 

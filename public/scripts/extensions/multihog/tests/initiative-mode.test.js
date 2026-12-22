@@ -111,6 +111,12 @@ describe('parseAndValidateTurnOrder', () => {
         { name: 'Sera', role: 'party' },
     ];
 
+    it('sorts fractional Speed without rounding', () => {
+        const raw = NO_REF_COMBAT_BLOCK.replace('Nimue -> Goblin Scout -> Sera', 'Nimue (5.25) -> Goblin Scout (5.75) -> Sera (5.5)');
+        const res = parseAndValidateTurnOrder(raw, { entities, partyParticipants });
+        expect(res.entries.map(entry => entry.total)).toEqual([5.75, 5.5, 5.25]);
+    });
+
     it('accepts bare-name fixed turn orders and assigns descending synthetic totals', () => {
         const res = parseAndValidateTurnOrder(NO_REF_COMBAT_BLOCK, { entities, partyParticipants });
         expect(res.ok).toBe(true);

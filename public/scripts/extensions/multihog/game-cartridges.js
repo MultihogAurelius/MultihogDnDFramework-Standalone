@@ -163,7 +163,7 @@ export async function loadCartridge(cartridge) {
         <div style="display:flex; flex-direction:column; gap:8px; width:100%; box-sizing:border-box;">
             <p style="margin:0 0 4px; font-size:12px; opacity:0.75; line-height:1.45;">
                 Choose which sections to import from <b>${escapeHtml(cartridge.name)}</b>.
-                Only checked sections will replace your current configuration.
+                Only checked sections will load.
                 <b style="color:#ffaa55;">✏️ modified</b> means the cartridge differs from factory defaults.
             </p>
             ${cartridge.payload?.customRng ? '<p>State Tracker includes custom dice. ' + await diceWarning() + '</p>' : ''}
@@ -171,7 +171,7 @@ export async function loadCartridge(cartridge) {
                 ${rowsHtml}
             </div>
             <p style="margin:6px 0 0; font-size:10px; opacity:0.45;">
-                ⚠️ Checked sections will fully replace your current settings for those areas.
+                ⚠️ Loading replaces the selected settings. Shared game systems, tracker modules, prompt sections and progression documents are kept.
                 This cannot be undone unless you first saved your current setup as a cartridge.
             </p>
         </div>`;
@@ -549,7 +549,7 @@ export async function openManageGameCartridges() {
     const html = `
         <div id="rt-gc-manage-container" style="display:flex; flex-direction:column; gap:12px; width:100%; box-sizing:border-box; max-height:85vh;">
             <div style="font-size:11px; opacity:0.8; line-height:1.4;">
-                Save your entire configuration — system prompt sections, ordering, on/off toggles, Game Systems, tracker modules, block order, stock prompts, progression documents & settings, and the State Tracker's extractor prompt — as a named <b>Game Cartridge</b>. Export it to share with others, or Import one someone else made. Loading a cartridge <b>fully replaces</b> your current configuration for the selected groups while merging progression documents additively so other campaigns keep theirs.
+                Save your entire configuration — system prompt sections, ordering, on/off toggles, Game Systems, tracker modules, block order, stock prompts, progression documents & settings, and the State Tracker's extractor prompt — as a named <b>Game Cartridge</b>. Export it to share with others, or Import one someone else made. Loading replaces the selected settings and merges game systems, tracker modules, prompt sections and progression documents into the shared libraries. Other campaigns keep their selections.
             </div>
             <div style="display:flex; gap:6px;">
                 <button id="rt_gc_btn_save_new" class="menu_button interactable" style="flex:1; background:rgba(80,180,120,0.15); border-color:rgba(80,180,120,0.4); font-size:11px; padding:4px 8px;">

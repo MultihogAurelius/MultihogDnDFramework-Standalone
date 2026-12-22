@@ -87,11 +87,10 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
         const cleared = await post(clear);
         expect(cleared.status).toBe(200);
         expect(await post(clear)).toEqual(cleared);
-        expect(repo.getComponent('global', 'current', 'global-config').value.trackerModuleDatabase).toBeUndefined();
-        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.blockOrder || []).not.toContain('COURAGE');
-        const foreign = repo.getComponent('campaign', other.chatId, 'campaign-config');
-        expect(foreign.value.setup.customFieldStates.COURAGE).toBeUndefined();
-        expect(foreign.value.blockOrder).toEqual(['CHARACTER']);
+        expect(repo.getComponent('global', 'current', 'global-config')).toEqual(beforeGlobal);
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.setup?.customFieldStates?.COURAGE).toBeUndefined();
+        expect(repo.getComponent('campaign', other.chatId, 'campaign-config')).toEqual(beforeOther);
+        expect(cleared.body.affectedCampaigns).toEqual([]);
 
         // Seed the shape already on disk from the timestamp-based prompt editor.
         const legacyId = '1700000000000';
