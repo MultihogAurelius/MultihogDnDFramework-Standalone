@@ -74,7 +74,7 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         const turns = enabled ? rows() : [];
         const latest = turns.at(-1);
         // Keep the last scene visible until the new draft actually contains prose.
-        if (streaming() && turns.length > 1 && !latest.querySelector('.mes_text')?.textContent.trim().replace(/^\.{3}$|^…$/, '')) turns.pop();
+        if (streaming() && turns.length > 1 && latest !== current && !latest.querySelector('.mes_text')?.textContent.trim().replace(/^\.{3}$|^…$/, '')) turns.pop();
         if (!turns.includes(selected) || selected === turns.at(-1)) selected = null;
         const page = selected || turns.at(-1);
         const active = Boolean(page);

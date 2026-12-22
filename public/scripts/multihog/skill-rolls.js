@@ -53,6 +53,22 @@ export function parseCustomRoll(text) {
     return { label, formula: method + ' →', total: result, verdict, custom: true };
 }
 
+const singleWrappedRoll = /(\*{1,3}|_{1,3})(\([^\r\n]+?\))\1/y;
+const twoLineRoll = /(\*{1,3}|_{1,3})(\([^\r\n)]+?\))\1(?:\s*(?:<br\s*\/?>)?\s*)+(\*{1,3}|_{1,3})(\([^\r\n)]+?\))\3/y;
+
+/** If a valid formatted roll (single-line or check+roll pair) starts at `start`, return its exclusive end index; otherwise -1. */
+export function matchRollEnd(text, start) {
+    const ch = text[start];
+    if (ch !== '*' && ch !== '_') return -1;
+    twoLineRoll.lastIndex = start;
+    const pair = twoLineRoll.exec(text);
+    if (pair && parseSkillRoll(pair[2], pair[4])) return twoLineRoll.lastIndex;
+    singleWrappedRoll.lastIndex = start;
+    const single = singleWrappedRoll.exec(text);
+    if (single && (parseCombatRoll(single[2]) ?? parseCustomRoll(single[2]))) return singleWrappedRoll.lastIndex;
+    return -1;
+}
+
 function rollBadge({ label, target, die, formula, total, success, attack, type, custom, verdict }) {
     const badge = document.createElement('span');
     badge.className = 'mh-skill-roll';

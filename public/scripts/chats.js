@@ -1107,7 +1107,6 @@ export function initChatUtilities() {
     const fileInput = document.getElementById('file_form_input');
 
     const mediaPicker = document.getElementById('chat_media_picker');
-    $('#attach_chat_media').on('click', () => mediaPicker?.click());
     mediaPicker?.addEventListener('change', async () => {
         const files = Array.from(mediaPicker.files);
         mediaPicker.value = '';

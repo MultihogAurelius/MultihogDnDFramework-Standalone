@@ -1,6 +1,16 @@
 import { actorName } from './memo-actor-identity.js';
 
 const tag = /(?<tagStyle>\*{1,3}|_{1,3}|)\[XP:(?<target>[^:|[\]\r\n]+):(?<amount>\d+)\|(?<detail>[^[\]\r\n]+)\]\k<tagStyle>|(?<parenStyle>\*{1,3}|_{1,3}|)\(\s*XP:(?<parenTarget>[^:|()\r\n]+):(?<parenAmount>\d+)\|(?<parenDetail>[^()\r\n]+(?:\([^()\r\n]*\)[^()\r\n]*)*)\)\k<parenStyle>|(?<open>\*{1,2}|_{1,2}|)\(\s*(?:Party\s+XP\s*:?\s*\+?(?<p1>\d+)|XP\s*:?\s*\+(?<p2>\d+)|\+(?<p3>\d+)\s+(?:Party\s+)?XP)\s*[:|\-–—]\s*(?<reason>[^()\r\n]+(?:\([^()\r\n]*\)[^()\r\n]*)*)\)\k<open>/gi;
+const stickyTag = new RegExp(tag.source, 'iy');
+
+/** If a valid XP award starts at `start`, return its exclusive end index; otherwise -1. */
+export function matchAwardEnd(text, start) {
+    stickyTag.lastIndex = start;
+    const match = stickyTag.exec(text);
+    if (!match) return -1;
+    const { target, amount, reason } = extractAward(match.groups);
+    return validAward(target, Number(amount), reason) ? stickyTag.lastIndex : -1;
+}
 
 function extractAward(groups) {
     if (groups.parenTarget !== undefined) {

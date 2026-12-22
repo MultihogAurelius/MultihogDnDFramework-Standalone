@@ -1676,10 +1676,14 @@ export const multihogReady = (async function init() {
             });
         }
 
-        function finalizeCyoaNarratorRender() {
+        function finalizeCyoaNarratorRender(force = false) {
+            // Do not tear down streaming state or flatten draft choices before commitFinalRender finishes.
+            if (!force && document.documentElement.classList.contains('rt-smooth-streaming')) return;
+            const latest = document.querySelector('#chat .mes:last-child');
+            if (!force && isGenerating() && latest?.matches('[is_user="false"]:not([is_system="true"])') && !latest.querySelector('.rt-status-strip')) return;
             setCyoaGenerating(false);
             updateCyoaStyle();
-            const latest = document.querySelector('#chat .mes:last-child');
+
             if (latest) cyoaBindChoiceButtons({ root: latest, allowFlatten: true });
         }
 
@@ -1757,6 +1761,9 @@ export const multihogReady = (async function init() {
                 applyRevealIn(messageElement, 'choices',
                     Array.from(messageElement.querySelectorAll('.mes_text .rt-cyoa-choices, .mes_text choices')),
                     { staggerSelector: 'button', staggerMs: 140 });
+                messageElement.querySelectorAll('.mes_text .mh-skill-roll').forEach((roll, idx) => {
+                    applyRevealIn(messageElement, 'roll' + idx, [roll]);
+                });
             }
             if (!streaming && !message?.is_user && !message?.is_system && readStateComponent('global-config', { fields: ['enabled'] }).value.enabled !== false) {
                 decorateStatusFooter(messageElement, generationUpdate, currentFooterLayout());
@@ -1765,9 +1772,10 @@ export const multihogReady = (async function init() {
         });
 
         handleCommittedGenerationEvents = events => {
+            const terminal = events.some(event => event.type === 'generation:finalized' || event.type === 'generation:failed');
             for (const event of events) {
-                if (event.type === 'generation:queued' || event.type === 'generation:streaming') setCyoaGenerating(true);
-                if (event.type === 'generation:finalized' || event.type === 'generation:failed') finalizeCyoaNarratorRender();
+                if (!terminal && (event.type === 'generation:queued' || event.type === 'generation:streaming')) setCyoaGenerating(true);
+                if (event.type === 'generation:finalized' || event.type === 'generation:failed') finalizeCyoaNarratorRender(event.type === 'generation:failed');
             }
         };
         updateCyoaStyle();

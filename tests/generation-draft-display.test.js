@@ -274,3 +274,148 @@ test('reaching CYOA buttons clears smooth streaming state and keeps subsequent b
     expect(render).toHaveBeenLastCalledWith(more);
     expect(display.isSmoothStreaming()).toBe(false);
 });
+
+test('smooth streaming never flashes partial <choices> prefixes before flushing the block', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 40, noThink: false }),
+        hasFocus: () => true,
+    });
+    const render = jest.fn();
+
+    // Live chunk split mid-tag: "<choic" must be held back while smooth streaming.
+    display.show('run', 'Go.\n<choic', '', render, { live: true });
+    jest.advanceTimersByTime(1000);
+    for (const [rendered] of render.mock.calls) {
+        expect(rendered).not.toMatch(/<choi?c?$/i);
+        expect(rendered).not.toMatch(/<$/);
+    }
+
+    // Once "<choices" completes, the whole choice block flushes immediately without flashing partial tags.
+    const full = 'Go.\n<choices>\n<button>1. A</button>\n</choices>';
+    display.show('run', full, '', render, { live: true });
+    jest.advanceTimersByTime(1000);
+    for (const [rendered] of render.mock.calls) {
+        expect(rendered).not.toMatch(/<c(?:h(?:o(?:i(?:c(?:e(?:s)?)?)?)?)?)?$/i);
+    }
+    expect(render).toHaveBeenLastCalledWith(full);
+    expect(display.isSmoothStreaming()).toBe(false);
+});
+
+test('smooth streaming reveals complete XP awards atomically and holds back partial prefixes', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 40, noThink: false }),
+        hasFocus: () => true,
+    });
+    const render = jest.fn();
+
+    // Bracketed XP award jumps in atomically.
+    const bracket = 'Done! [XP:PARTY:150|Found the vault] Onward.';
+    display.show('xp-1', bracket, '', render, { live: true });
+    jest.runAllTimers();
+    for (const [rendered] of render.mock.calls) {
+        expect(rendered).not.toMatch(/\[XP:[^\]]*$/i);
+    }
+    expect(render).toHaveBeenLastCalledWith(bracket);
+
+    // Alternative paren XP award jumps in atomically.
+    const alt = 'Nice! **(Party XP: +150 | Found the vault)** Onward.';
+    render.mockClear();
+    display.show('xp-2', alt, '', render, { live: true });
+    jest.runAllTimers();
+    for (const [rendered] of render.mock.calls) {
+        expect(rendered).not.toMatch(/\(\s*Party\s+XP:[^)]*$/i);
+    }
+    expect(render).toHaveBeenLastCalledWith(alt);
+
+    // Live split mid-XP tag never flashes raw syntax.
+    render.mockClear();
+    display.show('xp-3', 'Win! [XP:PARTY:150|Found', '', render, { live: true });
+    jest.runAllTimers();
+    for (const [rendered] of render.mock.calls) {
+        expect(rendered).not.toMatch(/\[XP:[^\]]*$/i);
+    }
+    display.show('xp-3', 'Win! [XP:PARTY:150|Found the vault] Next.', '', render, { live: true });
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith('Win! [XP:PARTY:150|Found the vault] Next.');
+});
+
+test('smooth streaming reveals dice roll cards atomically and holds back partial roll syntax', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 40, noThink: false }),
+        hasFocus: () => true,
+    });
+    const render = jest.fn();
+
+    // Two-line skill check + roll reveals together without flashing the check line alone.
+    const skill = 'You look.\n*(Perception: DC 12)*\n*(Roll: 14 [Roll] + 3 [Mod] = 17 — success)*\nFound!';
+    display.show('roll-1', skill, '', render, { live: true });
+    jest.runAllTimers();
+    for (const [rendered] of render.mock.calls) {
+        expect(rendered).not.toMatch(/\*\(Perception: DC 12\)\*$/i);
+        expect(rendered).not.toMatch(/\*\(Roll:[^)]*$/i);
+    }
+    expect(render).toHaveBeenLastCalledWith(skill);
+
+    // Single-line attack roll reveals atomically.
+    const attack = 'Hit! *(Attack: 15 [Roll] + 5 [Mod] = 20 vs AC 14)* Nice.';
+    render.mockClear();
+    display.show('roll-2', attack, '', render, { live: true });
+    jest.runAllTimers();
+    for (const [rendered] of render.mock.calls) {
+        expect(rendered).not.toMatch(/\*\(Attack:[^)]*$/i);
+    }
+    expect(render).toHaveBeenLastCalledWith(attack);
+
+    // Custom roll reveals atomically.
+    const custom = 'Test. *(Luck: 2d6 → 8 | success)* Done.';
+    render.mockClear();
+    display.show('roll-3', custom, '', render, { live: true });
+    jest.runAllTimers();
+    for (const [rendered] of render.mock.calls) {
+        expect(rendered).not.toMatch(/\*\(Luck:[^)]*$/i);
+    }
+    expect(render).toHaveBeenLastCalledWith(custom);
+
+    // Live split across the two-line check + roll never flashes '*', '(Persuasion: DC 12)', or '(Persuasion: DC 12)\n*'.
+    render.mockClear();
+    const fullCheck = '*(Persuasion: DC 12)*\n*(Roll: 15 [Roll] + 1 [Mod] = 16 — success)*\nYour voice stays gentle.';
+    for (let i = 1; i < fullCheck.indexOf('\nYour voice'); i++) {
+        display.show('roll-4', fullCheck.slice(0, i), '', render, { live: true });
+        jest.advanceTimersByTime(60);
+    }
+    for (const [rendered] of render.mock.calls) {
+        expect(rendered).toBe('');
+    }
+    display.show('roll-4', fullCheck, '', render, { live: true });
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith(fullCheck);
+
+    // Pausing after a dice roll holds before the following prose starts typing.
+    render.mockClear();
+    const withPause = '*(Attack: 15 [Roll] + 5 [Mod] = 20 vs AC 14)* Hit!';
+    display.show('roll-5', withPause, '', render, { live: true });
+    const rollOnly = '*(Attack: 15 [Roll] + 5 [Mod] = 20 vs AC 14)*';
+    expect(render).toHaveBeenLastCalledWith(rollOnly);
+    jest.advanceTimersByTime(1499);
+    expect(render).toHaveBeenLastCalledWith(rollOnly);
+    jest.advanceTimersByTime(1);
+    expect(render).toHaveBeenLastCalledWith(rollOnly + ' ');
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith(withPause);
+
+    // Live roll completed mid-buffer jumps immediately to the finished badge and pauses before prose.
+    render.mockClear();
+    const partial = '*(Persuasion: DC 12)*\n*(Roll: 15';
+    display.show('roll-6', partial, '', render, { live: true });
+    jest.advanceTimersByTime(120);
+    expect(render).toHaveBeenLastCalledWith('');
+    const completeRoll = '*(Persuasion: DC 12)*\n*(Roll: 15 [Roll] + 1 [Mod] = 16 — success)*';
+    display.show('roll-6', completeRoll + '\nNext.', '', render, { live: true });
+    expect(render).toHaveBeenLastCalledWith(completeRoll);
+    jest.advanceTimersByTime(1499);
+    expect(render).toHaveBeenLastCalledWith(completeRoll);
+    jest.advanceTimersByTime(1);
+    expect(render).toHaveBeenLastCalledWith(completeRoll + '\n');
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith(completeRoll + '\nNext.');
+});

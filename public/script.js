@@ -11375,6 +11375,25 @@ jQuery(async function () {
         }
     });
 
+    $('#delete_last_message_btn').on('click', async function () {
+        if (!chat.length || isGenerating() || this.disabled) return;
+        this.disabled = true;
+        try {
+            const lastIndex = chat.length - 1;
+            let startIndex = getMessageDeletionStartId(lastIndex, true);
+            const inStoryMode = chatElement[0]?.classList.contains('rt-story');
+            // Story Mode hides user and system/tool messages inside the turn header, so step back over the full turn.
+            if (inStoryMode && startIndex > 0 && !chat[lastIndex]?.is_user) {
+                let cursor = startIndex - 1;
+                while (cursor > 0 && (chat[cursor]?.is_system || chat[cursor]?.extra?.is_tool_intermediary)) cursor--;
+                if (chat[cursor]?.is_user) startIndex = cursor;
+            }
+            await deleteChatFrom(startIndex);
+        } finally {
+            this.disabled = false;
+        }
+    });
+
     $('#main_api').on('change', async function () {
         cancelStatusCheck('Canceled because main api changed');
         changeMainAPI();

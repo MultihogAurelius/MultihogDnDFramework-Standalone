@@ -1,9 +1,34 @@
+import { matchAwardEnd } from './xp-awards.js';
+import { matchRollEnd } from './skill-rolls.js';
+
 const FRAME_MS = 1000 / 60;
 const REVEAL_MS = 440;
 const LIVE_REVEAL_MS = 180;
 const LIVE_BURST_THRESHOLD = 24;
 const MIN_TIMER_MS = 4;
-const BUTTON_TAG = /<button\b/i;
+const ROLL_PAUSE_MS = 1500;
+const BUTTON_TAG = /<(?:choices|button)\b/i;
+const PARTIAL_CHOICE_TAG = /<(?=$|\/?(?:c(?:h(?:o(?:i(?:c(?:e(?:s)?)?)?)?)?)?|b(?:u(?:t(?:t(?:o(?:n)?)?)?)?)?)$)/i;
+const PARTIAL_XP_TAG = /(?:\*{1,3}|_{1,3})?\[XP(?::[^[\]\r\n]*)?\]?(?:\*{0,2}|_{0,2})$|(?:\*{1,3}|_{1,3})?\(\s*XP(?::[^()\r\n]*)?\)?(?:\*{0,2}|_{0,2})$|(?:\*{1,2}|_{1,2})?\(\s*(?:Party\s+XP\s*:?\s*\+?\d*|XP\s*:?\s*\+?\d*|\+\d+\s+(?:Party\s+)?XP)(?:\s*[:|\-–—][^()\r\n]*(?:\([^()\r\n]*\)[^()\r\n]*)*)?\)?(?:\*{0,1}|_{0,1})$/i;
+const PARTIAL_ROLL_TAG = /(?:^|(?<=\s))(?:\*{1,3}|_{1,3})$|(?:\*{1,3}|_{1,3})\((?:Roll|Attack|Damage):[^)\r\n]*\)?(?:\*{0,2}|_{0,2})$|(?:\*{1,3}|_{1,3})\((?:(?:R(?:o(?:l(?:l)?)?)?|A(?:t(?:t(?:a(?:c(?:k)?)?)?)?)?|D(?:a(?:m(?:a(?:g(?:e)?)?)?)?)?)|[\p{L}][\p{L}\p{M} '’-]{0,59}(?::\s*(?:D(?:C(?:\s+\d{0,3})?)?)?)?)?\)?(?:\*{0,3}|_{0,3})$|(?:\*{1,3}|_{1,3})\([\p{L}][\p{L}\p{M} '’-]{0,59}:\s*DC\s+\d{1,3}\)(?:\*{1,3}|_{1,3})\s*(?:<br\s*\/?>\s*)*(?:(?:\*{1,3}|_{1,3})(?:\((?:R(?:o(?:l(?:l(?::[^)\r\n]*)?)?)?)?)?)?|\((?:R(?:o(?:l(?:l(?::[^)\r\n]*)?)?)?)?)?)?\)?(?:\*{0,2}|_{0,2})$|(?:\*{1,3}|_{1,3})\([^:|→()\r\n]{1,60}:[^|\r\n]*→[^)\r\n]*\)?(?:\*{0,2}|_{0,2})$/iu;
+
+function matchInstantToken(text, start) {
+    const awardEnd = matchAwardEnd(text, start);
+    if (awardEnd > start) return { end: awardEnd, pauseMs: null };
+    const rollEnd = matchRollEnd(text, start);
+    if (rollEnd > start) return { end: rollEnd, pauseMs: ROLL_PAUSE_MS };
+    return null;
+}
+
+function hideTrailingPartialSyntax(text, safeEnd = 0) {
+    if (safeEnd >= text.length) return text;
+    const prefix = text.slice(0, safeEnd);
+    const tail = text.slice(safeEnd)
+        .replace(PARTIAL_CHOICE_TAG, '')
+        .replace(PARTIAL_XP_TAG, '')
+        .replace(PARTIAL_ROLL_TAG, '');
+    return prefix + tail;
+}
 
 /** Delay in ms before revealing the next character in Smooth Streaming mode. */
 export function getSmoothStreamingDelay(char, speed = 50) {
@@ -54,6 +79,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
     let visibleReasoning = '';
     let targetText = '';
     let targetReasoning = undefined;
+    let completeEnd = 0;
     let activeRender = null;
     let activeSpeed = 40;
     let timer;
@@ -100,6 +126,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         visibleReasoning = '';
         targetText = '';
         targetReasoning = undefined;
+        completeEnd = 0;
         activeRender = null;
         setActiveSmooth(false);
     }
@@ -121,8 +148,9 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
 
     function emitRender(render) {
         if (!render) return;
-        if (targetReasoning !== undefined) render(visible, visibleReasoning);
-        else render(visible);
+        const shown = smoothMode ? hideTrailingPartialSyntax(visible, completeEnd) : visible;
+        if (targetReasoning !== undefined) render(shown, visibleReasoning);
+        else render(shown);
     }
 
     function takeSmoothChars(current, target, speed) {
@@ -148,7 +176,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         return { next: current + taken, lastChar, delayMs };
     }
 
-    /** CYOA <button> choices are exempt from pacing: once the reveal reaches them, show everything at once. */
+    /** CYOA <choices>/<button> blocks are exempt from pacing: once the reveal reaches them, show everything at once. */
     function flushIfButtonsReached() {
         const cutoff = targetText.search(BUTTON_TAG);
         if (cutoff < 0 || visible.length < cutoff || visible.length >= targetText.length) return false;
@@ -191,9 +219,18 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
             delayMs = step.delayMs;
             emitRender(activeRender);
         } else if (targetText.length > visible.length) {
-            const step = takeSmoothChars(visible, targetText, activeSpeed);
-            visible = step.next;
-            delayMs = step.delayMs;
+            const shown = hideTrailingPartialSyntax(visible, completeEnd);
+            const instant = matchInstantToken(targetText, visible.length)
+                ?? (shown.length < visible.length ? matchInstantToken(targetText, shown.length) : null);
+            if (instant) {
+                visible = targetText.slice(0, instant.end);
+                completeEnd = instant.end;
+                delayMs = instant.pauseMs ?? getSmoothStreamingDelay(' ', activeSpeed);
+            } else {
+                const step = takeSmoothChars(visible, targetText, activeSpeed);
+                visible = step.next;
+                delayMs = step.delayMs;
+            }
             emitRender(activeRender);
         } else {
             runDrainCallback();
@@ -219,6 +256,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
                     runId = id;
                     visible = initialText;
                     visibleReasoning = initialReasoning;
+                    completeEnd = 0;
                 }
                 smoothMode = true;
             }
@@ -251,6 +289,13 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
             if (hasMoreReasoning || hasMoreText) setActiveSmooth(true);
 
             if (timer !== undefined) {
+                const shown = hideTrailingPartialSyntax(visible, completeEnd);
+                if (shown.length < visible.length && matchInstantToken(targetText, shown.length)) {
+                    clearTimeout(timer);
+                    timer = undefined;
+                    stepSmooth();
+                    return;
+                }
                 if (immediateFlush) emitRender(activeRender);
                 return;
             }
