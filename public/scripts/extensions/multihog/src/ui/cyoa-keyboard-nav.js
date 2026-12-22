@@ -1,6 +1,6 @@
 const ACTIVE_CLASS = 'rt-cyoa-active';
 const SELECTED_CLASS = 'rt-cyoa-kbd-selected';
-const CHOICE_SELECTOR = 'button[data-cyoa-bound="true"], button[data-levelup-choice="true"]';
+const CHOICE_SELECTOR = 'button[data-cyoa-bound="true"], .rt-cyoa-choices button, button[data-levelup-choice="true"]';
 
 /**
  * Keyboard-only CYOA navigation shared by Story Mode and Power User Mode.
@@ -116,6 +116,7 @@ export function installCyoaKeyboardNav({ doc = document } = {}) {
 
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
+            event.stopImmediatePropagation();
             const currentIdx = selectedBtn ? choices.indexOf(selectedBtn) : -1;
             const nextIdx = event.key === 'ArrowDown'
                 ? (currentIdx < 0 ? 0 : (currentIdx + 1) % choices.length)
@@ -125,10 +126,11 @@ export function installCyoaKeyboardNav({ doc = document } = {}) {
             const btn = selectedBtn;
             if (event.target instanceof Element && event.target.closest('button, a, summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="slider"]')) return;
             event.preventDefault();
+            event.stopImmediatePropagation();
             clearSelection();
             btn.click();
         }
-    });
+    }, true);
 
     sync();
 }
