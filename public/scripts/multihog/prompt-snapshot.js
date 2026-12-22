@@ -31,6 +31,7 @@ import { resolvePromptSettings } from './managed-main.js';
 import { RNG_DEFAULTS } from './rng-configuration-contract.js';
 import { isInitialScenarioTurn, scenarioContext } from './scenario-context.js';
 import { CUSTOM_PROMPT_KIND, LEGACY_PROMPT_IDS, legacyPromptContributions } from './sillytavern-legacy-prompts.js';
+import { applyPromptRegexScripts, REGEX_PLACEMENT } from './prompt-regex.js';
 import { applyBenchPromptRules, BENCH_TOOL_NAME, benchTriggerMode, hideBenchTagTiming } from './bench-contract.js';
 
 export const RNG_QUEUE_LEN = 12;
@@ -559,8 +560,25 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     const rawHistory = chatMessages(historySource, options.resolveMedia, {
         includeReasoningContinuity: Boolean(options.includeReasoningContinuity),
     });
+    const regexScripts = Array.isArray(snapshot.promptRegexScripts) ? snapshot.promptRegexScripts : [];
+    const expandRegexMacros = value => expandPromptMacros(value, snapshot);
+    const regexedHistory = regexScripts.length
+        ? rawHistory.map((message, index) => {
+            const placement = message.role === 'user'
+                ? REGEX_PLACEMENT.USER_INPUT
+                : (message.role === 'assistant' ? REGEX_PLACEMENT.AI_OUTPUT : null);
+            if (!placement || typeof message.content !== 'string' || !message.content) return message;
+            const depth = rawHistory.length - index - (snapshot.mode === 'continue' ? 2 : 1);
+            const content = applyPromptRegexScripts(message.content, regexScripts, {
+                placement,
+                depth,
+                expandMacros: expandRegexMacros,
+            });
+            return content === message.content ? message : { ...message, content };
+        })
+        : rawHistory;
     const history = userCore.some(item => item.kind === 'cyoa') && settings.cyoaConfig?.stripOldChoicesFromPrompt !== false
-        ? stripSupersededChoicesFromChatPrompt(rawHistory) : rawHistory;
+        ? stripSupersededChoicesFromChatPrompt(regexedHistory) : regexedHistory;
     const userIndex = lastUserIndex(history);
     if (userCore.length && userIndex >= 0) {
         const original = text(history[userIndex].content) || '[Continue the narrative]';

@@ -463,6 +463,97 @@ describe('first-party prompt composer', () => {
         ]);
         const swipeContributions = composePromptContributions({ ...customSnapshot, mode: 'swipe', contributions: undefined }).contributions;
         expect(swipeContributions.some(item => item.content === 'Swipe only.')).toBe(true);
+
+        // Prompt-time regex scripts (GLOBAL, SCOPED, PRESET) apply to outgoing messages without mutating stored history.
+        fs.mkdirSync(path.join(root, 'OpenAI Settings'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'OpenAI Settings', 'Megumin.json'), JSON.stringify({
+            extensions: {
+                regex_scripts: [
+                    {
+                        scriptName: 'Preset Append',
+                        findRegex: '/^(.+)$/s',
+                        replaceString: '$1\n[PRESET_NOTE for {{user}}]',
+                        placement: [1],
+                        promptOnly: true,
+                        maxDepth: 0,
+                    },
+                    {
+                        scriptName: 'Markdown Only',
+                        findRegex: '/look/',
+                        replaceString: 'MARKDOWN_ONLY',
+                        placement: [1],
+                        markdownOnly: true,
+                        promptOnly: false,
+                    },
+                ],
+            },
+        }));
+        database.prepare('UPDATE documents SET payload = ?').run(JSON.stringify({
+            ...nativeSettings,
+            oai_settings: {
+                ...nativeSettings.oai_settings,
+                preset_settings_openai: 'Megumin',
+            },
+            extension_settings: {
+                regex: [
+                    {
+                        scriptName: 'Global User Inject',
+                        findRegex: '/I look around\\./',
+                        replaceString: '{{match}} [GLOBAL_INSTRUCTION]',
+                        placement: [1],
+                        promptOnly: true,
+                    },
+                    {
+                        scriptName: 'Global AI Depth 1',
+                        findRegex: '/You see a door\\./',
+                        replaceString: '$0 [DEPTH_1]',
+                        placement: [2],
+                        promptOnly: true,
+                        minDepth: 1,
+                        maxDepth: 1,
+                    },
+                    {
+                        scriptName: 'Disabled',
+                        findRegex: '/around/',
+                        replaceString: 'DISABLED',
+                        placement: [1],
+                        disabled: true,
+                    },
+                    {
+                        scriptName: 'Invalid',
+                        findRegex: '/[unclosed/',
+                        replaceString: 'BAD',
+                        placement: [1],
+                    },
+                ],
+                preset_allowed_regex: { openai: ['Megumin'] },
+            },
+        }));
+        const regexSources = loadPromptSources({ userRoot: root, database, chat: { owner_kind: 'character', owner_external_key: 'gm.png' } });
+        const regexChat = [
+            { payload: { is_user: false, mes: 'You see a door.' } },
+            { payload: { is_user: true, mes: 'I look around.' } },
+        ];
+        const regexMessages = composeNarratorMessages({
+            ...regexSources,
+            managedMain: 'Narrate.',
+            components: { 'global-config': { value: { enabled: false } } },
+            chat: { messages: regexChat },
+        });
+        expect(regexMessages.filter(m => m.role === 'assistant')[0].content).toBe('You see a door. [DEPTH_1]');
+        expect(regexMessages.filter(m => m.role === 'user')[0].content).toBe('I look around. [GLOBAL_INSTRUCTION]\n[PRESET_NOTE for Cormac]');
+        expect(regexChat[1].payload.mes).toBe('I look around.');
+
+        // When regex extension is disabled, no promptRegexScripts are loaded.
+        database.prepare('UPDATE documents SET payload = ?').run(JSON.stringify({
+            ...nativeSettings,
+            extension_settings: {
+                disabledExtensions: ['regex'],
+                regex: [{ findRegex: '/./', replaceString: 'X', placement: [1] }],
+            },
+        }));
+        expect(loadPromptSources({ userRoot: root, database, chat: {} }).promptRegexScripts).toBeUndefined();
+
         database.close();
         fs.rmSync(root, { recursive: true, force: true });
     });

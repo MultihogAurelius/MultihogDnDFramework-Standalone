@@ -7,6 +7,7 @@ import { buildManagedMainPrompt, resolvePromptSettings } from '../../public/scri
 import { mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { resolveCampaignPlayer } from '../../public/scripts/extensions/multihog/src/state/player-identity.js';
 import { getSillyTavernPromptOrder, LEGACY_PROMPTS, LEGACY_PROMPT_IDS, LEGACY_PROMPT_PRESET_DEFAULTS } from '../../public/scripts/multihog/sillytavern-legacy-prompts.js';
+import { isPromptRegexScript } from '../../public/scripts/multihog/prompt-regex.js';
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -155,6 +156,56 @@ export function captureGroupSpeaker(userRoot, chat, avatar) {
     return { avatar, character };
 }
 
+function loadPresetRegexScripts(userRoot, settings) {
+    if (!userRoot) return [];
+    const openai = asObject(settings.oai_settings);
+    const presetName = text(openai.preset_settings_openai);
+    if (!presetName || /[\\/]/.test(presetName) || presetName === '.' || presetName === '..') return [];
+    const allowed = settings.extension_settings?.preset_allowed_regex?.openai;
+    if (!Array.isArray(allowed) || !allowed.includes(presetName)) return [];
+    try {
+        const dir = path.resolve(userRoot, 'OpenAI Settings');
+        const filePath = path.resolve(dir, `${presetName}.json`);
+        if (!filePath.startsWith(dir + path.sep) || !fs.existsSync(filePath)) return [];
+        const preset = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        const scripts = preset?.extensions?.regex_scripts;
+        return Array.isArray(scripts) ? scripts : [];
+    } catch {
+        return [];
+    }
+}
+
+function loadScopedRegexScripts(userRoot, settings, ownerKind, ownerKey) {
+    if (!userRoot || String(ownerKind || '') !== 'character') return [];
+    const key = text(ownerKey);
+    if (!key) return [];
+    const allowed = settings.extension_settings?.character_allowed_regex;
+    if (!Array.isArray(allowed)) return [];
+    const candidates = [key, key.endsWith('.png') ? key : `${key}.png`];
+    if (!candidates.some(name => allowed.includes(name))) return [];
+    for (const filePath of characterFileCandidates(userRoot, key)) {
+        if (!fs.existsSync(filePath)) continue;
+        try {
+            const card = JSON.parse(readCharacterCard(fs.readFileSync(filePath)));
+            const scripts = card?.data?.extensions?.regex_scripts;
+            return Array.isArray(scripts) ? scripts : [];
+        } catch {
+            continue;
+        }
+    }
+    return [];
+}
+
+function loadPromptRegexScripts(userRoot, settings, ownerKind, ownerKey) {
+    const ext = asObject(settings.extension_settings);
+    if (Array.isArray(ext.disabledExtensions) && ext.disabledExtensions.includes('regex')) return [];
+    const globalScripts = Array.isArray(ext.regex) ? ext.regex : [];
+    const scopedScripts = loadScopedRegexScripts(userRoot, settings, ownerKind, ownerKey);
+    const presetScripts = loadPresetRegexScripts(userRoot, settings);
+    // Match SillyTavern SCRIPT_TYPES priority order: GLOBAL (0), SCOPED (1), PRESET (2).
+    return [...globalScripts, ...scopedScripts, ...presetScripts].filter(isPromptRegexScript);
+}
+
 /** Character, player identity, and Prompt Manager text. Never copies secret values. */
 export function loadPromptSources({ userRoot, chat, database, components = {} }) {
     if (!database) throw new Error('Prompt sources require the authoritative user database.');
@@ -169,13 +220,17 @@ export function loadPromptSources({ userRoot, chat, database, components = {} })
     const player = resolveCampaignPlayer(values);
     const promptManager = loadPromptManager(settings);
     if (!values.customSysprompt) delete promptManager.main;
+    const ownerKind = row.owner?.kind || row.owner_kind;
+    const ownerKey = row.owner?.externalKey || row.owner_external_key;
+    const promptRegexScripts = loadPromptRegexScripts(userRoot, settings, ownerKind, ownerKey);
     return {
         promptManager,
+        ...(promptRegexScripts.length ? { promptRegexScripts } : {}),
         managedMain: values.customSysprompt ? null : buildManagedMainPrompt(raw, values),
         nativeSettingsRevision: Number(document?.revision || 0),
         ...(values.enabled !== false && (player.name || player.bio)
             ? { player }
             : { persona: loadPersona(settings, metadata) }),
-        character: loadCharacter(userRoot, row.owner?.kind || row.owner_kind, row.owner?.externalKey || row.owner_external_key),
+        character: loadCharacter(userRoot, ownerKind, ownerKey),
     };
 }
