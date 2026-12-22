@@ -10,10 +10,21 @@ import { invalidLevelUpReferenceDocs } from './level-up-contract.js';
 import { isStatFieldLabel } from './memo-actor-identity.js';
 
 export function appendXpControls(document, parent, settings, disabled, save) {
+    const group = document.createElement('div');
+    const enabled = settings.modules?.xp !== false;
+    const stock = settings.progressionSettings?.stockProgression !== false;
+    group.className = enabled ? 'rt-xp-controls' : 'rt-xp-controls is-disabled';
+    parent.appendChild(group);
+
     function toggle(label, checked, onChange, nested = false) {
         const row = document.createElement('label');
-        row.style.display = 'block';
-        if (nested) row.style.paddingLeft = '1.5em';
+        row.className = nested ? 'rt-xp-toggle-row rt-xp-toggle-row-nested' : 'rt-xp-toggle-row';
+        if (nested) {
+            const connector = document.createElement('span');
+            connector.className = 'rt-xp-toggle-connector';
+            connector.textContent = '\u2514\u2500';
+            row.appendChild(connector);
+        }
         const input = document.createElement('input');
         input.type = 'checkbox';
         input.className = nested ? 'rt-stock-progression-toggle' : 'rt-xp-toggle';
@@ -21,20 +32,19 @@ export function appendXpControls(document, parent, settings, disabled, save) {
         input.disabled = disabled;
         input.addEventListener('change', () => onChange(input.checked));
         const title = document.createElement('span');
-        title.textContent = ' ' + label;
+        title.textContent = label;
         row.append(input, title);
-        parent.appendChild(row);
+        group.appendChild(row);
     }
-    const enabled = settings.modules?.xp !== false;
-    const stock = settings.progressionSettings?.stockProgression !== false;
     toggle('XP', enabled, xp => save({ modules: { ...settings.modules, xp } }));
     if (!enabled) return;
     toggle('Stock Progression (5e)', stock, stockProgression =>
         save({ progressionSettings: { ...settings.progressionSettings, stockProgression } }), true);
     const help = document.createElement('small');
+    help.className = 'rt-xp-help';
     help.textContent = stock ? 'Use built-in XP thresholds. Turn off to follow progression documents and character sheets.'
         : 'Each sheet sets its next threshold. XP Floor marks the start of a cumulative level and defaults to zero.';
-    parent.appendChild(help);
+    group.appendChild(help);
 }
 
 const bindings = new WeakMap();

@@ -5618,6 +5618,58 @@ body:has(> #rpg-tracker-agent.rt-detached-panel) #top-settings-holder:has(#right
 }
 
 /* ĂÂ˘Ă˘âŹÂĂ˘âÂŹĂÂ˘Ă˘âŹÂĂ˘âÂŹ Settings Module List ĂÂ˘Ă˘âŹÂĂ˘âÂŹĂÂ˘Ă˘âŹÂĂ˘âÂŹ */
+.rt-xp-module-card {
+    padding: 7px 8px;
+    margin-bottom: 6px;
+    border-radius: 4px;
+    border: 1px solid var(--smartThemeBorderColor);
+    background: var(--black30a);
+    transition: background 0.2s, opacity 0.2s;
+}
+.rt-xp-module-card.is-disabled {
+    background: transparent;
+    opacity: 0.65;
+}
+.rt-xp-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.rt-xp-toggle-row {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    font-size: 12px;
+    line-height: 1.3;
+    cursor: pointer;
+    width: fit-content;
+    user-select: none;
+}
+.rt-xp-toggle-row input[type="checkbox"] {
+    margin: 0;
+    flex: 0 0 auto;
+}
+.rt-xp-toggle-row-nested {
+    margin-left: 18px;
+    font-size: 11px;
+    opacity: 0.92;
+}
+.rt-xp-toggle-connector {
+    opacity: 0.5;
+    font-size: 11px;
+    line-height: 1;
+    margin-right: -1px;
+}
+.rt-xp-help {
+    display: block;
+    margin-left: 34px;
+    font-size: 0.78em;
+    line-height: 1.35;
+    opacity: 0.72;
+}
 .rt-order-item {
     transition: background 0.2s, opacity 0.2s;
     user-select: none;

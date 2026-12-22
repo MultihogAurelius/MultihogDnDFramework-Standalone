@@ -1011,7 +1011,13 @@ async function renderModuleOrderList(list, version) {
     list.innerHTML = '';
     const { chatId } = getChatIdentity();
     const snapshot = readStateComponent('campaign-config', { chatId, fields: ['modules', 'progressionSettings'] });
+    const xpHeading = document.createElement('div');
+    xpHeading.className = 'rt-module-pool-heading';
+    xpHeading.textContent = 'XP & Progression';
+    xpHeading.style.cssText = 'font-size:10px;font-weight:bold;text-transform:uppercase;letter-spacing:.55px;margin:2px 2px 4px;opacity:.8;';
+    list.appendChild(xpHeading);
     const xpControls = document.createElement('div');
+    xpControls.className = snapshot.value.modules?.xp === false ? 'rt-xp-module-card is-disabled' : 'rt-xp-module-card';
     list.appendChild(xpControls);
     appendXpControls(document, xpControls, snapshot.value, false, async values => {
         if (!panel.isCurrent() || version !== modulePanelRefresh) return refreshOrderList();
