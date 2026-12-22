@@ -41,7 +41,7 @@ export function composeLorebookAgentPrompt({ settings, manual, categories, npcBo
         relSection: resolveRelSection(settings, 'agent'),
         pcAppearanceGuidance: 'The linked player card uses only id "PC" for appearance/equipment. Never create a PC lore entry.',
     };
-    const expand = template => upgradeLegacyLorebookAgentPrompt(adjustPromptTimestamps(expandLorebookPromptTemplate(template, values), settings));
+    const expand = template => adjustPromptTimestamps(upgradeLegacyLorebookAgentPrompt(expandLorebookPromptTemplate(template, values)), settings);
     const system = [
         expand(settings.routerSystemPromptTemplate || 'You are the Lorebook Agent.'),
         expand(settings.routerAgentSharedContextTemplate || ''),
@@ -70,9 +70,10 @@ ${categories.join(', ') || 'None. Do not create entries.'}`,
             '## EVENTS & THREADS RULES (EVENT)',
             'Events & Threads (EVENT): record consequential world developments, multi-day incidents, and unfolding mysteries, threats, or arcs (e.g., floods, blackouts, deaths, raids, active conspiracies, creeping dangers, and their resolutions). Never use EVENT as a fallback for a disabled category.',
             'Boundary vs. Quests (QUEST): QUEST is strictly for objectives the player has unambiguously committed to pursue; EVENT tracks world-level incidents, active mysteries, and developing threads whether or not the player has formally taken them on as a quest.',
-            'Title & format: use a short, stable title in record.label (e.g., "Muskingum River Flood", "Vann Street Vault Signal") without a date prefix. Write concise dated lines in record.content using canonical DD MMM YYYY (or Day N in relative-day mode), e.g., "[05 Jun 2002] River crests at 11 ft, flooding Mingo Lane." -> "[07 Jun 2002] Floodwaters recede and county crews reopen the road."',
-            'Updates & self-terminating arcs: check for an existing topic first. When an existing EVENT develops, you may use commit.update to append new dated lines (preserving prior dated beats) rather than rewriting or deleting history. When an unfolding thread resolves, append a final dated resolution line.',
-            'Granularity guardrail (anti-bloat): append a new dated line ONLY for a material escalation, turning point, reveal, or resolution—never log routine turn-by-turn actions, minor dialogue, or duplicate lines.',
+            'Use a short, stable title without a date prefix. Every EVENT development must start on its own line with the full in-world date and clock time from the corresponding narrative footer. Preserve earlier timestamps. Never infer missing times from the current clock or copy date-only formatting from older entries.',
+            adjustPromptTimestamps('Example: "[Day 2, 10:42] River crests at 11 ft, flooding Mingo Lane."', settings),
+            'Updates & self-terminating arcs: check for an existing topic first. When an existing EVENT develops, you may use commit.update to append new timestamped lines (preserving prior timestamped beats) rather than rewriting or deleting history. When an unfolding thread resolves, append a final timestamped resolution line.',
+            'Granularity guardrail (anti-bloat): append a new timestamped line ONLY for a material escalation, turning point, reveal, or resolution—never log routine turn-by-turn actions, minor dialogue, or duplicate lines.',
         ].join('\n'),
     ].filter(Boolean).join('\n\n');
     return { system, mechanicalContext: [

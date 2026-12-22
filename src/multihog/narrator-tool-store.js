@@ -29,6 +29,7 @@ export function commitNarratorTool(repository, { job, call, lore, loreWrite, tra
         throw new MultihogStateError('An identified first-party tool result is required.', 'INVALID_TOOL_RESULT', 400);
     }
     const callJson = JSON.stringify(call);
+    let checkpointWritten = false;
     const result = commitGenerationMutation(repository, {
         mutationId: `narrator-tool:${job.runId}:${call.id}`,
         request: { action: 'narrator.tool', runId: job.runId, call },
@@ -40,7 +41,7 @@ export function commitNarratorTool(repository, { job, call, lore, loreWrite, tra
                 return { runId: job.runId, result: readNarratorToolResults(repository.database, job.runId)
                     .find(item => item.call.id === call.id).result };
             }
-            const current = repository.database.prepare("SELECT * FROM multihog_generation_jobs WHERE id = ? AND run_id = ? AND kind = 'narrator'")
+            const current = repository.database.prepare('SELECT * FROM multihog_generation_jobs WHERE id = ? AND run_id = ? AND kind = \'narrator\'')
                 .get(job.id, job.runId);
             if (!current || current.status !== 'running' || current.lease_token !== job.leaseToken
                 || Number(current.lease_expires_at) <= Date.now()) {
@@ -108,6 +109,7 @@ export function commitNarratorTool(repository, { job, call, lore, loreWrite, tra
                     if (!changed.changes || revision !== actualRevision) {
                         throw new MultihogStateError('Combat state changed during generation.', 'COMBAT_CONFLICT', 409);
                     }
+                    checkpointWritten = true;
                 }
 
                 if (prepared?.next) {
@@ -187,6 +189,7 @@ export function commitNarratorTool(repository, { job, call, lore, loreWrite, tra
             return { runId: run.id, result: answer };
         },
     });
+    if (checkpointWritten) combatCheckpoint.onCommitted?.(combatCheckpoint.payload);
     if (loreWrite) lore.reconcileProjections();
     return result.result;
 }
@@ -196,8 +199,11 @@ export function promoteNarratorToolEffects(database, { runId, chatId, variantId,
     const rows = database.prepare('SELECT * FROM multihog_narrator_tools WHERE run_id = ? AND effects IS NOT NULL ORDER BY ordinal').all(runId);
     for (const row of rows) {
         let serialized;
-        try { serialized = zlib.gunzipSync(row.effects, { maxOutputLength: MAX_PENDING_EFFECT_BYTES }).toString('utf8'); }
-        catch { throw new MultihogStateError('Pending tool effects cannot be decoded.', 'TOOL_EFFECT_CORRUPT', 503); }
+        try {
+            serialized = zlib.gunzipSync(row.effects, { maxOutputLength: MAX_PENDING_EFFECT_BYTES }).toString('utf8');
+        } catch {
+            throw new MultihogStateError('Pending tool effects cannot be decoded.', 'TOOL_EFFECT_CORRUPT', 503);
+        }
         if (hash(serialized) !== row.effects_checksum) throw new MultihogStateError('Pending tool effects failed their checksum.', 'TOOL_EFFECT_CORRUPT', 503);
         const parsed = JSON.parse(serialized);
         if (Array.isArray(parsed.componentEffects)) {

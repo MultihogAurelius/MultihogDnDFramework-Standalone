@@ -9,7 +9,7 @@ import { commitNarratorTool, readNarratorToolResults } from './narrator-tool-sto
 import { CREATE_AREA_MAP_TOOL_NAME } from './map-architect-executor.js';
 import { createNarratorDiceTools, DICE_TOOL_NAMES } from './dice-tools.js';
 import { executeJoinParty } from './party-recruitment.js';
-import { createNarratorStartCombatTool } from './combat-initializer.js';
+import { createNarratorStartCombatTool, executeJoinCombatTool } from './combat-initializer.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { START_COMBAT_TOOL_NAME } from '../../public/scripts/multihog/combat-tool-contract.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
@@ -126,7 +126,7 @@ function buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDu
 }
 
 function roundInterruptMessages({ run, avatar, content, reasoning, reasoningDuration, genStarted, invocations, api, model }) {
-    invocations = invocations.filter(item => item.name !== START_COMBAT_TOOL_NAME);
+    invocations = invocations.filter(item => item.name !== START_COMBAT_TOOL_NAME && item.name !== 'join_combat');
     if (!invocations.length && !content.trim()) return [];
     const intermediary = buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDuration, genStarted, api, model });
     if (!invocations.length) return intermediary ? [intermediary] : [];
@@ -210,7 +210,7 @@ export async function executeNarratorJob({
             continue;
         }
         messages = appendToolMessages(messages, stored.call, stored.result);
-        if (stored.call.name === START_COMBAT_TOOL_NAME) continue;
+        if (stored.call.name === START_COMBAT_TOOL_NAME || stored.call.name === 'join_combat') continue;
         if (!seenInvocationIds.has(stored.call.id)) {
             missingStoredInvocations.push(toInvocation({
                 call: stored.call,
@@ -220,7 +220,7 @@ export async function executeNarratorJob({
             seenInvocationIds.add(stored.call.id);
         }
     }
-    if (['JOIN_PARTY_UNAVAILABLE', 'INVALID_DICE_ARGUMENTS', 'BENCH_TOOL_UNAVAILABLE', 'DICE_TOOL_UNAVAILABLE', 'START_COMBAT_TOOL_UNAVAILABLE', 'NARRATOR_TOOL_LIMIT', 'NARRATOR_EMPTY_RESPONSE'].includes(job.error?.code)) {
+    if (['JOIN_COMBAT_UNAVAILABLE', 'JOIN_PARTY_UNAVAILABLE', 'INVALID_DICE_ARGUMENTS', 'BENCH_TOOL_UNAVAILABLE', 'DICE_TOOL_UNAVAILABLE', 'START_COMBAT_TOOL_UNAVAILABLE', 'NARRATOR_TOOL_LIMIT', 'NARRATOR_EMPTY_RESPONSE'].includes(job.error?.code)) {
         messages.push(...modelCorrection(job.error));
     }
     if (missingStoredInvocations.length) {
@@ -267,6 +267,7 @@ export async function executeNarratorJob({
     for (const name of DICE_TOOL_NAMES) delete activeTools[name];
     delete activeTools[BENCH_TOOL_NAME];
     delete activeTools[START_COMBAT_TOOL_NAME];
+    delete activeTools.join_combat;
     delete activeTools.join_party;
     if (run.promptSnapshot.joinPartyTool) {
         activeTools.join_party = { definition: run.promptSnapshot.joinPartyTool, execute: executeJoinParty };
@@ -297,10 +298,13 @@ export async function executeNarratorJob({
             },
         };
     }
-    const buildRegisteredTools = () => Object.entries(activeTools).map(([name, spec]) => spec.definition || ({
-        type: 'function',
-        function: { name, description: spec.description || name, parameters: spec.parameters || { type: 'object', properties: {} } },
-    }));
+    // Keep frozen dice definitions first as encounter and recruitment tools come and go.
+    const buildRegisteredTools = () => Object.entries(activeTools)
+        .sort(([a], [b]) => Number(diceNames.has(b)) - Number(diceNames.has(a)))
+        .map(([name, spec]) => spec.definition || ({
+            type: 'function',
+            function: { name, description: spec.description || name, parameters: spec.parameters || { type: 'object', properties: {} } },
+        }));
 
     const continuation = run.mode === 'continue'
         ? run.promptSnapshot.chat.messages.find(message => message.id === run.promptSnapshot.targetMessageId)?.payload : null;
@@ -396,6 +400,9 @@ export async function executeNarratorJob({
             streamed = true;
             break;
         }
+        if (run.promptSnapshot.joinCombatTool && isLiveCombatActive()) {
+            activeTools.join_combat = { definition: run.promptSnapshot.joinCombatTool, execute: executeJoinCombatTool };
+        } else delete activeTools.join_combat;
         const batch = prepareBatch(repository, run, job, draft, used);
         const control = latest.jobs.find(item => item.id === job.id)?.payload;
         if (batch?.count && !batch.closing && batch.progress.rolls === undefined
@@ -427,7 +434,11 @@ export async function executeNarratorJob({
             jobId: job.id,
             profile: narratorProfile,
             secrets,
-            messages: batch ? [...messages, batch.instruction] : messages,
+            messages: [
+                ...messages,
+                ...(activeTools.join_combat && !batch?.closing ? [{ role: 'system', content: 'When reinforcements arrive, call join_combat with only new enemies or non-party allies before declaring stats or taking their turns. Use join_party for permanent recruits. They receive initiative automatically. Follow the updated order without replaying actions.' }] : []),
+                ...(batch ? [batch.instruction] : []),
+            ],
             tools: batch?.closing ? [] : buildRegisteredTools(),
             signal,
         };
@@ -544,6 +555,9 @@ export async function executeNarratorJob({
             if (!handler && diceNames.has(call.name)) {
                 throw new MultihogStateError('Use only dice tools declared in this prompt. If none are available, continue without calling one.', 'DICE_TOOL_UNAVAILABLE', 409);
             }
+            if (!handler && call.name === 'join_combat') {
+                throw new MultihogStateError('join_combat requires an active encounter.', 'JOIN_COMBAT_UNAVAILABLE', 409);
+            }
             if (!handler && call.name === START_COMBAT_TOOL_NAME) {
                 throw new MultihogStateError('Combat is already active or start_combat is unavailable on this turn. Continue using the active combat state without calling start_combat.', 'START_COMBAT_TOOL_UNAVAILABLE', 409);
             }
@@ -581,20 +595,32 @@ export async function executeNarratorJob({
             }
             const source = call.name === 'join_party' ? 'party-recruitment' : diceNames.has(call.name)
                 ? 'dice'
-                : call.name === START_COMBAT_TOOL_NAME
+                : call.name === START_COMBAT_TOOL_NAME || call.name === 'join_combat'
                     ? 'combat-initializer'
                     : 'narrator-tool';
             const reportProgress = (stage, detail = null) => repository.recordGenerationActivity({ job, source, stage, detail });
             reportProgress('tool-start');
             try {
+                // Advance the frozen cursor's tracker revision in the same commit as the roster.
+                const progress = payload.combatProgress;
+                const combatCheckpoint = batch && ['join_party', 'join_combat'].includes(call.name) ? {
+                    revision: progress.revision, draftRevision: draft.revision,
+                    onCommitted(nextPayload) {
+                        payload = nextPayload;
+                        draft = { ...draft, revision: Number(draft.revision) + 1, payload };
+                    },
+                    payload: { ...payload, mes: batch.prefix, combatProgress: { ...progress, revision: progress.revision + 1 } },
+                } : undefined;
                 const returned = await handler.execute(parseToolArguments(call.arguments), {
                     run, job, chats, repository, lore, provider, directories, readSecret, signal, toolCall: call, reportProgress,
+                    combatCheckpoint, rollDie: testHooks.rollInitiativeDie,
                 });
                 signal?.throwIfAborted();
                 const result = commitNarratorTool(repository, { job, call, lore, renderResult: () => returned });
                 signal?.throwIfAborted();
                 logNarratorToolResult({ runId: run.id, jobId: job.id, call, result, secrets });
-                let toolError = call.name === 'join_party' && !result.startsWith('Joined:');
+                let toolError = (call.name === 'join_party' && !result.startsWith('Joined:'))
+                    || (call.name === 'join_combat' && result.startsWith('No change.'));
                 if (call.name === START_COMBAT_TOOL_NAME) {
                     const combatNowActive = isLiveCombatActive();
                     if (combatNowActive) {

@@ -69,7 +69,13 @@ export function upgradeLegacyLorebookAgentPrompt(prompt) {
         .replace('- **[CORE] by category:** NPC = structured fields inside [CORE] (see NPC instructions). LOC = plain [CORE], 1–2 sentences, no field headers. FAC = plain [CORE] wrapping permanent history/ideology, no field headers. QUEST/EVENT = no [CORE].',
             '- **Identity by category:** NPC uses the configured fields. LOC and FAC use fields.Overview. QUEST and EVENT use chronicle content.')
         .replace('Use timestamps only for time-sensitive chronicles. WI, SITUATION and EVENT summaries never use timestamp prefixes.',
-            'Use timestamps ([Day N, HH:MM]) for time-sensitive chronicles (NPC, LOC, FAC, QUEST), concise date prefixes ([DD MMM YYYY] or [Day N]) for Events & Threads (EVENT) entries, and undated standalone summaries for WI (Lore).')
+            'Use timestamps ([Day N, HH:MM]) for time-sensitive chronicles (NPC, LOC, FAC, QUEST, EVENT), and undated standalone summaries for WI (Lore).')
+        .replace(/QUEST\), concise date prefixes \(\[(?:DD MMM YYYY|Day N)\] or \[Day N\]\) for Events & Threads \(EVENT\) entries/g, 'QUEST, EVENT)')
+        .replaceAll(/concise dated lines using canonical (?:DD MMM YYYY|Day N) \(or Day N in relative-day mode\)/g, 'one timestamped line per development')
+        .replaceAll('[Day 2] Raiders storm the workshop', '[Day 2, 10:42] Raiders storm the workshop')
+        .replaceAll(/\[05 Jun 2002\](?= (?:River crests|<initial consequential))/g, '[Day 2, 10:42]')
+        .replaceAll(/\[07 Jun 2002\](?= (?:Floodwaters recede|<material escalation))/g, '[Day 4, 14:00]')
+        .replaceAll('faction and quest chronicles only', 'faction, quest and event chronicles only')
         .replace('EVENT, WI and SITUATION use standalone summaries in content.',
-            'QUEST and EVENT (Events & Threads) use chronological dated lines in content. WI (Lore) uses undated standalone summaries in content.');
+            'QUEST and Events & Threads (EVENT) use chronological timestamped lines in content. WI (Lore) uses undated standalone summaries in content.');
 }

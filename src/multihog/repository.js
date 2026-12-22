@@ -36,7 +36,7 @@ import { isSelectedVariantForChat, readVariantEffect, recordComponentEffect, rec
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from '../lorebooks/scope-state.js';
 import { composePromptContributions, mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { buildDiceToolDefinitions } from '../../public/scripts/multihog/dice-tool-contract.js';
-import { buildStartCombatToolDefinition } from '../../public/scripts/multihog/combat-tool-contract.js';
+import { buildStartCombatToolDefinition, JOIN_COMBAT_TOOL } from '../../public/scripts/multihog/combat-tool-contract.js';
 import { loadPromptSources, resolveNarratorName } from './prompt-sources.js';
 import { capturePromptAttachments, capturePromptMedia } from './prompt-attachments.js';
 import { measurePromptSnapshot } from './prompt-accounting.js';
@@ -3029,6 +3029,9 @@ export class MultihogRepository {
                 } else snapshotDraft.diceTools = buildDiceToolDefinitions(resolvedSettings);
                 const startCombatTool = buildStartCombatToolDefinition(resolvedSettings);
                 if (startCombatTool) snapshotDraft.startCombatTool = startCombatTool;
+                if (resolvedSettings.enabled !== false && !resolvedSettings.paused && resolvedSettings.modules?.combat !== false) {
+                    snapshotDraft.joinCombatTool = JOIN_COMBAT_TOOL;
+                }
                 if (resolvedSettings.enabled !== false && !resolvedSettings.paused && resolvedSettings.modules?.party !== false) {
                     snapshotDraft.joinPartyTool = joinPartyTool;
                 }

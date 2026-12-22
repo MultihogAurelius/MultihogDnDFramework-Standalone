@@ -11378,6 +11378,128 @@ dialog .rt-dungeon-graph-asset-tip,
 /* Chromium leaves huge gaps around unknown <choices> tags; we normalize to
    .rt-cyoa-choices (a real div). Firefox looked fine either way. */
 
+/* GM turn footer */
+.mes_text .rt-status-strip {
+    --status-gold: #e4be76;
+    --status-violet: #b5a9df;
+    --status-blue: #58afff;
+    --status-heart: #f17b83;
+    --status-muted: #c4c6ca;
+    --status-foreground: #f3efe7;
+    container-type: inline-size;
+    display: grid;
+    gap: .38em;
+    margin-top: .55em;
+    padding: .55em .85em;
+    border-block: 1px solid rgb(130 119 181 / 55%);
+    border-radius: 4px;
+    background: linear-gradient(105deg, rgb(29 28 42 / 88%), rgb(12 15 22 / 75%));
+    color: var(--status-foreground);
+    font-size: .86em;
+    font-weight: 500;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+    text-shadow: none;
+    white-space: normal;
+}
+
+body.rt-theme-light-active .mes_text .rt-status-strip {
+    --status-gold: #805509;
+    --status-violet: #64558f;
+    --status-blue: #0055b7;
+    --status-heart: #ac3446;
+    --status-muted: #535865;
+    --status-foreground: #29251f;
+    background: rgb(242 242 252 / 90%);
+}
+
+.rt-status-stats, .rt-status-scene, .rt-status-place,
+.rt-status-hp, .rt-status-xp, .rt-status-level, .rt-status-time {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .3em .55em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.rt-status-stats, .rt-status-scene {
+    column-gap: 1.4em;
+    justify-content: space-between;
+}
+
+.rt-status-stats {
+    font-weight: 650;
+}
+
+.rt-status-hp, .rt-status-xp {
+    flex: 1 1 14em;
+}
+
+.rt-status-strip i, .rt-status-separator {
+    color: var(--status-violet);
+}
+
+.rt-status-level i, .rt-status-time .fa-sun {
+    color: var(--status-gold);
+}
+
+.rt-status-xp i {
+    color: var(--status-blue);
+}
+
+.rt-status-hp i {
+    color: var(--status-heart);
+}
+
+.rt-status-track {
+    flex: 1 1 4em;
+    height: .36em;
+    border-radius: 1em;
+    overflow: hidden;
+    background: rgb(150 150 150 / 26%);
+}
+
+.rt-status-fill {
+    display: block;
+    height: 100%;
+    /* Match the character panel's DEFAULT_XP_COLOR. */
+    background: linear-gradient(90deg, #0055d4, #0080ff);
+    transform-origin: left;
+}
+
+.rt-status-hp .rt-status-fill {
+    background: linear-gradient(90deg, #ac394c, var(--status-heart));
+}
+
+.rt-status-scene {
+    color: var(--status-muted);
+    font-size: .95em;
+}
+
+.rt-status-current {
+    color: var(--status-foreground);
+    font-weight: 650;
+}
+
+@container (width < 40em) {
+    .rt-status-stats {
+        column-gap: .85em;
+    }
+
+    .rt-status-xp {
+        flex-basis: 100%;
+    }
+
+    .rt-status-hp {
+        flex-basis: 9em;
+    }
+
+    .rt-status-track {
+        flex-basis: 2em;
+    }
+}
+
 .mes_text .rt-cyoa-choices,
 .mes_text choices {
     display: flex !important;
@@ -11481,7 +11603,7 @@ dialog .rt-dungeon-graph-asset-tip,
 
 .mes_text button[data-cyoa-bound] .rt-cyoa-mod,
 .mes_text .rt-cyoa-choices button .rt-cyoa-mod {
-    color: #9fd4ff;
+    color: #ffd37a;
 }
 
 .mes_text button[data-cyoa-bound] .rt-cyoa-tag,

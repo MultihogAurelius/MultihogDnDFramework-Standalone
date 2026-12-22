@@ -13,10 +13,11 @@ export function violatesLoreSummaryPolicy(action, item, category = 'WI') {
 
 const normalizeEventLine = line => String(line || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
-/**
- * Validate EVENT (Events & Threads) mutations: permits dated entries, date ranges,
- * and chronological appends while guarding against empty content and duplicate lines.
- */
+const eventClock = String.raw`(?:(?:0?[1-9]|1[0-2]):[0-5]\d\s*[AP]M|(?:[01]?\d|2[0-3]):[0-5]\d)`;
+const eventTimestamp = new RegExp(String.raw`^\[\s*` + CAMPAIGN_DATE_PATTERN + String.raw`\s*,\s*` + eventClock + String.raw`\s*\]\s+`, 'i');
+const anotherEvent = new RegExp(String.raw`\[\s*` + CAMPAIGN_DATE_PATTERN + String.raw`\s*[,\]]`, 'i');
+
+/** Validate only submitted lines so legacy entries remain appendable. */
 export function validateLorebookEventMutation(action, item, existingContent = '') {
     if (action === 'record' && !String(item?.label || '').trim()) {
         invalid('EVENT entry requires a non-empty title.');
@@ -31,6 +32,10 @@ export function validateLorebookEventMutation(action, item, existingContent = ''
     const submittedLines = content.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     const seen = new Set();
     for (const line of submittedLines) {
+        const prefix = eventTimestamp.exec(line);
+        if (!prefix || anotherEvent.test(line.slice(prefix[0].length))) {
+            invalid('Each EVENT development needs its own line starting with the in-world date and clock time, e.g. [Day 1, 11:10 AM] or [05 Jun 2002, 14:00]. Use the corresponding narrative footer.');
+        }
         const normalized = normalizeEventLine(line);
         if (seen.has(normalized)) {
             invalid('EVENT entry contains duplicate lines.');

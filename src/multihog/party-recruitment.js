@@ -4,6 +4,9 @@ import { actorName, memoActors } from '../../public/scripts/multihog/memo-actor-
 import { guidance, guidanceText } from '../../public/scripts/multihog/progression-guidance.js';
 import { formatXpTablePromptBlock } from '../../public/scripts/multihog/xp-progression.js';
 import { MultihogStateError } from './errors.js';
+import { insertCombatants, occupiedNames } from './combat-arrivals.js';
+import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
+import { parseParticipantInitiativesFromMemo } from '../../public/scripts/multihog/combat-tool-contract.js';
 import { generationProfileFor } from './generation-profile-selection.js';
 import { generationSettings } from './generation-settings.js';
 import { commitNarratorTool, readNarratorToolResults } from './narrator-tool-store.js';
@@ -77,7 +80,7 @@ export function appendRecruit(memo, name, output) {
     return { currentMemo, sheet };
 }
 
-export async function executeJoinParty(args, { repository, run, toolCall, job, provider, directories, readSecret, signal, chats }) {
+export async function executeJoinParty(args, { repository, run, toolCall, job, provider, directories, readSecret, signal, chats, rollDie, combatCheckpoint }) {
     const previous = readNarratorToolResults(repository.database, run.id).find(item => item.call.id === toolCall.id);
     if (previous) return previous.result;
     const tracker = repository.getComponent('campaign', run.chatId, 'tracker');
@@ -85,6 +88,10 @@ export async function executeJoinParty(args, { repository, run, toolCall, job, p
     const { name, outline } = args || {};
     const problem = recruitmentProblem(memo, name, outline);
     if (problem) return 'No change. ' + problem;
+    const active = isCombatMemoActive(memo);
+    if (active && occupiedNames(tracker.value).has(name.trim().toLowerCase())) {
+        return 'No change. This actor already has a combat slot. Do not recruit them twice.';
+    }
     const settings = generationSettings(repository, run, []);
     const messages = recruitmentMessages({ settings, name, outline, memo,
         scene: [...chats.getChat(run.chatId).messages.filter(m => !m.is_system).slice(-4)
@@ -112,14 +119,27 @@ export async function executeJoinParty(args, { repository, run, toolCall, job, p
             messages.push({ role: 'user', content: error.message });
             continue;
         }
+        let arrival;
+        if (active) {
+            const members = parseParticipantInitiativesFromMemo(recruit.currentMemo).party
+                .filter(member => matches(member.name, name));
+            if (members.length === 1) arrival = insertCombatants(tracker.value, run, [], members, rollDie, recruit.currentMemo);
+            if (!arrival) return 'No change. Could not safely place the recruit in the current turn order.';
+        }
+        const currentMemo = arrival?.currentMemo ?? recruit.currentMemo;
         return commitNarratorTool(repository, {
-            job, call: toolCall,
+            job, call: toolCall, combatCheckpoint,
             trackerWrite(prior, revision) {
                 if (revision !== tracker.revision) throw new MultihogStateError('Roster changed during recruitment.', 'REVISION_CONFLICT', 409);
-                return { next: { ...prior, currentMemo: recruit.currentMemo, lastDelta: computeDelta(memo, recruit.currentMemo) },
-                    paths: ['currentMemo', 'lastDelta', 'memoActorBindings'] };
+                const next = { ...prior, currentMemo, lastDelta: computeDelta(memo, currentMemo) };
+                if (arrival) next.combatSchedule = arrival.combatSchedule;
+                return {
+                    next,
+                    paths: ['currentMemo', 'lastDelta', 'memoActorBindings', ...(arrival ? ['combatSchedule'] : [])],
+                };
             },
-            renderResult: () => 'Joined: ' + name + '. Use this committed sheet without repeating it.\n' + recruit.sheet,
+            renderResult: () => 'Joined: ' + name + '. Use this committed sheet without repeating it.\n' + recruit.sheet
+                + (arrival ? '\nAlready scheduled. Follow the updated turn order. Do not call join_combat again for this recruit.\n' + arrival.combatBlock : ''),
         });
     }
     return 'Recruitment failed. No change. Do not invent a sheet or claim a join. Tell the player and retry next turn.';

@@ -1146,7 +1146,7 @@ describe('durable manual Lorebook Agent foundation', () => {
                                 label: 'Muskingum River Flood',
                                 category: 'EVENT',
                                 keys: ['Muskingum River Flood', 'Mingo Lane'],
-                                content: '[05 Jun 2002] River crests at 11 ft, flooding Mingo Lane.',
+                                content: '[05 Jun 2002, 14:00] River crests at 11 ft, flooding Mingo Lane.',
                             }],
                         }),
                     };
@@ -1177,7 +1177,7 @@ describe('durable manual Lorebook Agent foundation', () => {
                         arguments: JSON.stringify({
                             update: [{
                                 id: eventRow.id,
-                                content: '[07 Jun 2002] Floodwaters recede and county crews reopen the road.',
+                                content: '[07 Jun 2002, 10:42 AM] Floodwaters recede and county crews reopen the road.',
                             }],
                         }),
                     };
@@ -1186,8 +1186,8 @@ describe('durable manual Lorebook Agent foundation', () => {
         });
         expect(state.getGenerationRun(queuedAppend.runId).status).toBe('finalized');
         const updatedEvent = lore.readEntries([eventRow.id])[0];
-        expect(updatedEvent.entry.content).toContain('[05 Jun 2002] River crests at 11 ft, flooding Mingo Lane.');
-        expect(updatedEvent.entry.content).toContain('[07 Jun 2002] Floodwaters recede and county crews reopen the road.');
+        expect(updatedEvent.entry.content).toContain('[05 Jun 2002, 14:00] River crests at 11 ft, flooding Mingo Lane.');
+        expect(updatedEvent.entry.content).toContain('[07 Jun 2002, 10:42 AM] Floodwaters recede and county crews reopen the road.');
 
         // 3. Reject duplicate line append on EVENT and reject SITUATION creation.
         const queuedReject = chats.queueLorebookTask({ ...request({ mode: 'update', instruction: '' }), mutationId: 'event-reject-dup' });
@@ -1207,7 +1207,7 @@ describe('durable manual Lorebook Agent foundation', () => {
                         arguments: JSON.stringify({
                             update: [{
                                 id: eventRow.id,
-                                content: '[07 Jun 2002] Floodwaters recede and county crews reopen the road.',
+                                content: '[07 Jun 2002, 10:42 AM] Floodwaters recede and county crews reopen the road.',
                             }],
                         }),
                     };

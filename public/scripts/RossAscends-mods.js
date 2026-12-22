@@ -1,4 +1,4 @@
-import { DOMPurify, Bowser } from '../lib.js';
+import { Bowser } from '../lib.js';
 
 import {
     characters,
@@ -11,7 +11,6 @@ import {
     setActiveGroup,
     setActiveCharacter,
     selectCharacterById,
-    eventSource,
     menu_type,
     substituteParams,
     sendTextareaMessage,
@@ -24,7 +23,8 @@ import {
     send_on_enter_options,
 } from './power-user.js';
 
-import { selected_group, is_group_generating } from './group-chats.js';
+// Load group chats before tags to keep the circular imports from using FilterHelper before initialization.
+import './group-chats.js';
 import { getTagKeyForEntity, applyTagsOnCharacterSelect } from './tags.js';
 import {
     SECRET_KEYS,
@@ -281,7 +281,6 @@ async function RA_autoloadchat() {
             console.warn(`Currently active character with ID ${active_character} not found. Resetting to no active character.`);
         }
     }
-
 }
 
 //changes input bar and send button display depending on connection status
@@ -304,9 +303,8 @@ function RA_checkOnlineStatus() {
             connection_made = true;
             retry_delay = 100;
 
-            if (!is_send_press && !(selected_group && is_group_generating)) {
-                $('#send_but').removeClass('displayNone'); //on connect, send button shows
-            }
+            // Generation and swipe CSS handle temporary hiding, even when we reconnect mid-reply.
+            $('#send_but').removeClass('displayNone');
         }
     }
 }

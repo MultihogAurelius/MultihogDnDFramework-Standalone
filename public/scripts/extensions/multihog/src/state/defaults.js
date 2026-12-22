@@ -636,9 +636,9 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
             buttonTextColor: '#ffffff',
 
-            buttonBorderColor: '#c16f00',
+            buttonBorderColor: '#8277b5',
 
-            choiceAccentColor: '#ffb600',
+            choiceAccentColor: '#b5a1ef',
 
             mechColor: '#ffa80d',
             mechBgColor: '#ffa700',
@@ -647,7 +647,7 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
             dcColor: '#ffff66',
 
-            modColor: '#899dff',
+            modColor: '#ffd37a',
 
             tagColor: '#ff69ff',
 
@@ -928,7 +928,7 @@ Correct field-shape examples (use a category only when it appears in **AVAILABLE
 
 - {"label": "Thalric Thorne", "category": "STATS", "keys": ["Thalric Thorne", "stats"]}
 
-- {"label": "Defense of Ironbelly's Workshop", "category": "EVENT", "keys": ["Defense of Ironbelly's Workshop", "siege", "workshop"], "content": "[Day 2] Raiders storm the workshop courtyard and damage the forge."}
+- {"label": "Defense of Ironbelly's Workshop", "category": "EVENT", "keys": ["Defense of Ironbelly's Workshop", "siege", "workshop"], "content": "[Day 2, 10:42] Raiders storm the workshop courtyard and damage the forge."}
 
 
 
@@ -940,7 +940,7 @@ Incorrect examples:
 
 - {"label": "FAC: Iron Syndicate", "category": "FAC", "keys": ["faction"]} (missing the entity name keyword)
 
-- {"label": "[12:15 AM, Day 2] Defense of Ironbelly's Workshop", "category": "EVENT", "keys": ["[12:15 AM, Day 2] Defense of Ironbelly's Workshop"]} (puts a timestamp in the title and keyword instead of using a stable title and dated content lines)
+- {"label": "[12:15 AM, Day 2] Defense of Ironbelly's Workshop", "category": "EVENT", "keys": ["[12:15 AM, Day 2] Defense of Ironbelly's Workshop"]} (puts a timestamp in the title and keyword instead of using a stable title and timestamped content lines)
 
 </formatting>
 
@@ -960,7 +960,7 @@ When an entity (location, NPC, etc.) changes in a meaningful way, update the ass
 
 
 
-For ordinary character, location, faction and quest chronicles only: Provide ONLY the new information as a timestamped delta (e.g. "[Day 3, 14:00] The forge was destroyed."). Do NOT rewrite or re-summarize the full entry. Do NOT copy, paraphrase, or reconstruct content already present in the existing entry. Only the net-new development belongs in your delta.
+For ordinary character, location, faction, quest and event chronicles only: Provide ONLY the new information as a timestamped delta (e.g. "[Day 3, 14:00] The forge was destroyed."). Do NOT rewrite or re-summarize the full entry. Do NOT copy, paraphrase, or reconstruct content already present in the existing entry. Only the net-new development belongs in your delta.
 
 
 
@@ -982,13 +982,13 @@ IMPORTANT: Never include the [ID:] line in the content field you write. It is ma
 
 
 
-Events & Threads (EVENT) entries use a short, stable title (e.g., "Muskingum River Flood", "Vann Street Vault Signal") and concise dated lines using canonical DD MMM YYYY (or Day N in relative-day mode):
+Events & Threads (EVENT) entries use a short, stable title (e.g., "Muskingum River Flood", "Vann Street Vault Signal") and one timestamped line per development:
 
-  [05 Jun 2002] <initial consequential occurrence or unfolding thread>
+  [Day 2, 10:42] <initial consequential occurrence or unfolding thread>
 
-  [07 Jun 2002] <material escalation, turning point, reveal, or resolution>
+  [Day 4, 14:00] <material escalation, turning point, reveal, or resolution>
 
-Append a new dated line ONLY for a material escalation, turning point, reveal, or resolution—never log routine turn-by-turn actions or minor dialogue. When an unfolding thread resolves, append a final dated resolution line rather than deleting or rewriting history.
+Append a new timestamped line ONLY for a material escalation, turning point, reveal, or resolution—never log routine turn-by-turn actions or minor dialogue. When an unfolding thread resolves, append a final timestamped resolution line rather than deleting or rewriting history.
 
 </updating_entities>
 
@@ -998,7 +998,7 @@ Append a new dated line ONLY for a material escalation, turning point, reveal, o
 
 The current world date/time is visible in the ## NARRATIVE section — look for the status footer in recent messages (e.g. "11:52 AM, Day 1").
 
-Use timestamps ([Day N, HH:MM]) for time-sensitive chronicles (NPC, LOC, FAC, QUEST), concise date prefixes ([DD MMM YYYY] or [Day N]) for Events & Threads (EVENT) entries, and undated standalone summaries for WI (Lore).
+Use timestamps ([Day N, HH:MM]) for time-sensitive chronicles (NPC, LOC, FAC, QUEST, EVENT), and undated standalone summaries for WI (Lore).
 
 Example: "[Day 1, 11:52] Character signed the contract with Brodrik."
 
@@ -1108,7 +1108,7 @@ Before outputting [[NPC:...]], [[LOC:...]], [[FAC:...]], etc. for anyone or anyt
   - To change Body: use [[UPDATE_APPEARANCE: Name | new text]].
   - To change Worn Equipment: use [[UPDATE_EQUIPMENT: Name | new text]].
   - To change/add another eligible [CORE] field: use [[UPDATE_CORE: Name | FieldName | new text]].
-  - To append a chronicle/timeline note: use the module's normal update format for character, location, faction and quest chronicles only — never a second [CORE] block.
+  - To append a chronicle/timeline note: use the module's normal update format for character, location, faction, quest and event chronicles only — never a second [CORE] block.
   - To bring an archived entry into full view first: use [[ACTIVATE: Name]].
 - Only use a fresh [[NPC:...]]/[[LOC:...]]/[[FAC:...]] record for entities that are BRAND NEW — names absent from ACTIVE MEMORY and ARCHIVE INDEX. Absence means the entry does not exist.
 
@@ -1184,7 +1184,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 - Each time-stamped event must start on its own line. Do NOT chain multiple '[Day X, ...]' entries on the same line.
 - Correct: '[Day 2, 10:42] Corruption manifests.\\n[Day 2, 10:44] Sentry targets Rozach.'
 - Wrong:   '[Day 2, 10:42] Corruption manifests. [Day 2, 10:44] Sentry targets Rozach.'
-- **Identity by category:** NPC uses the configured fields. LOC and FAC use fields.Overview. QUEST and EVENT (Events & Threads) use chronological dated lines in content. WI (Lore) uses undated standalone summaries in content.
+- **Identity by category:** NPC uses the configured fields. LOC and FAC use fields.Overview. QUEST and EVENT (Events & Threads) use chronological timestamped lines in content. WI (Lore) uses undated standalone summaries in content.
 - CRITICAL: Do NOT blindly copy the formatting or sections of other characters found in ACTIVE MEMORY. You MUST strictly use ONLY the sections instructed below for NPCs and ignore any other sections.
 
 ## FIELD INSTRUCTIONS

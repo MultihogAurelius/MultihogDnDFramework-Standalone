@@ -63,6 +63,7 @@ export function resolveToolDisplayName(name, promptSnapshot = null) {
     if (name === 'RollTheDiceD100') return 'Dice Roll d100 (with DC)';
     if (name === 'CreateAreaMap') return 'Map Architect';
     if (name === 'join_party') return 'Join Party';
+    if (name === 'join_combat') return 'Join Combat';
     if (name === 'start_combat') return 'Start Combat';
     return String(name || '');
 }
@@ -98,7 +99,7 @@ export function formatToolInvocationMessage(invocations) {
 export function visibleToolMessage(message) {
     const calls = message?.extra?.tool_invocations;
     if (!message?.is_system || !Array.isArray(calls)) return message;
-    const visible = calls.filter(item => item?.name !== 'start_combat' && item?.name !== 'long_rest');
+    const visible = calls.filter(item => item?.name !== 'start_combat' && item?.name !== 'join_combat' && item?.name !== 'long_rest');
     if (visible.length === calls.length) return message;
     if (!visible.length) return null;
     return { ...message, mes: formatToolInvocationMessage(visible),

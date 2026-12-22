@@ -36,6 +36,13 @@ function legacy(memo, cards, run) {
     return remaining.size ? null : createSchedule(entries, 'legacy-' + run.id, run.assistantMessageId);
 }
 
+export function encounterSchedule(tracker, run, joiningParty) {
+    const memo = tracker.currentMemo || '';
+    if (tracker.combatSchedule) return tracker.combatSchedule;
+    const existing = roster(memo).filter(card => card.role !== 'party' || !joiningParty.some(member => member.name === card.name));
+    return legacy(memo, existing, run);
+}
+
 function action(card) {
     if (!card || card.lines.some(isResolvedCombatantStatusLine)) return null;
     const body = card.lines.join('\n');

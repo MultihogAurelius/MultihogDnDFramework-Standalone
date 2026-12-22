@@ -2,6 +2,17 @@ import { expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createCyoaConfigurationEditor, readCyoaConfiguration, readCyoaVisualConfiguration } from '../../../multihog/cyoa-configuration-editor.js';
 import { prepareCyoaIntent, parseCyoaPresetExport, validateCyoaIntent } from '../../../multihog/cyoa-configuration-contract.js';
+it('refreshes the saved amber default frame while preserving custom and disabled colors', () => {
+    const resolve = cyoaVisualConfig => readCyoaVisualConfiguration({ read: () => ({ value: { cyoaVisualConfig } }) });
+    const old = { buttonBorderColor: '#c16f00', choiceAccentColor: '#ffb600', modColor: '#899dff' };
+    expect(resolve(old)).toEqual(resolve({}));
+    expect(resolve({ ...old, modColor: '#123456' }).modColor).toBe('#123456');
+    for (const choiceAccentColor of ['', '#112233']) {
+        const custom = { ...old, choiceAccentColor };
+        expect(resolve(custom)).toMatchObject(custom);
+    }
+});
+
 function fixture() {
     const fence = new AbortController(); let globalRevision = 2, campaignRevision = 3, config = { useXmlTag: true };
     const capture = vi.fn(() => ({ chat: { chatId: 'original', revision: 4 }, globalView: { revision: globalRevision }, campaignView: { revision: campaignRevision } }));

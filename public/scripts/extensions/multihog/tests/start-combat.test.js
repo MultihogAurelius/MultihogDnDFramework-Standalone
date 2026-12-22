@@ -366,6 +366,98 @@ describe('start_combat end-to-end Narrator execution', () => {
             .toBe(BASE_MEMO.replace('[/PARTY]', '\n' + sheet + '\n[/PARTY]'));
     });
 
+    it.each(['party', 'allies'])('joins only %s to a later round and preserves existing text and initiative', async side => {
+        const memo = BASE_MEMO + '\n\n[COMBAT]\nCOMBAT ROUND 5\nInitiative/Turn Order: Nimue Mortis (17) -> '
+            + (side === 'party' ? '' : 'Sera (12) -> ') + 'Wolf (8)\nENEMIES:\nWolf: 7/15 HP\nNotes: limping  \n[/COMBAT]';
+        setTrackerMemo(memo);
+        const { job } = queueTurn();
+        let calls = 0, builds = 0;
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'combat-initializer') {
+                    builds++;
+                    const text = builds === 1 ? VALID_INIT_RESPONSE
+                        : '[COMBAT]\nCOMBAT ROUND 1\nNON-PARTY ALLIES:' + VALID_INIT_RESPONSE.split('NON-PARTY ALLIES:')[1];
+                    yield { type: 'delta', text };
+                    return;
+                }
+                if (++calls === 1) {
+                    yield { type: 'tool_call', id: 'help', name: 'join_combat',
+                        arguments: JSON.stringify({ [side]: [side === 'party' ? 'Sera' : 'Sergeant Vey'], context: 'Help arrives.' }) };
+                } else yield { type: 'delta', text: 'Help arrives.' };
+            },
+        };
+        let rolls = 0;
+        await executeNarratorJob({ repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key',
+            testHooks: { rollInitiativeDie: () => { rolls++; return 9; } } });
+        const tracker = repository.getComponent('campaign', chat.chatId, 'tracker').value;
+        expect(rolls).toBe(1);
+        expect(builds).toBe(side === 'party' ? 0 : 2);
+        expect(tracker.currentMemo).toContain(BASE_MEMO + '\n\n[COMBAT]\nCOMBAT ROUND 5');
+        expect(tracker.currentMemo).toContain('Wolf: 7/15 HP\nNotes: limping  \n');
+        expect(tracker.currentMemo).toContain(side === 'party' ? 'Sera (13) -> Wolf (8)' : 'Sera (12) -> Sergeant Vey (11) -> Wolf (8)');
+        expect(tracker.combatSchedule.actors.filter(actor => actor.role === side)).toHaveLength(1);
+    });
+
+    it('inserts reinforcements and a recruit between batches without replaying or rerolling the opening', async () => {
+        repository.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: repository.getComponent('global', 'current', 'global-config').revision, mutationId: crypto.randomUUID(),
+            operations: [{ type: 'set', path: 'combatBatchSize', value: 1 }] });
+        const { job, queued } = queueTurn();
+        const turns = [];
+        const rolls = [5, 1, 15, 10, 16, 12, 12];
+        let calls = 0, builds = 0;
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'combat-initializer') {
+                    const opening = ++builds === 1;
+                    if (!opening) expect(JSON.stringify(request.messages)).toContain('REINFORCEMENTS ONLY');
+                    const text = opening ? VALID_INIT_RESPONSE.split('Goblin Archer:')[0] + '[/COMBAT]'
+                        : '[COMBAT]\nCOMBAT ROUND 1\nENEMIES:\nGoblin Archer:' + VALID_INIT_RESPONSE.split('Goblin Archer:')[1];
+                    yield { type: 'delta', text };
+                    return;
+                }
+                if (request.purpose === 'party-recruitment') {
+                    yield { type: 'delta', text: '[PARTY]\nLark (Scout): 20/20 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +3\nSaves: Fort +2 | Ref +4 | Will +1\n[/PARTY]' };
+                    return;
+                }
+                if (request.purpose === 'state-tracker') {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                    return;
+                }
+                const names = request.tools.map(tool => tool.function.name);
+                if (++calls === 1) {
+                    expect(names).not.toContain('join_combat');
+                    yield { type: 'tool_call', id: 'open', name: 'start_combat', arguments: JSON.stringify({ enemies: ['two raiders'], context: 'Bridge.' }) };
+                    return;
+                }
+                expect(names).toContain('join_combat');
+                expect(names).not.toContain('start_combat');
+                if (calls === 3 || calls === 5) {
+                    yield { type: 'tool_call', id: 'arrive-' + calls, name: 'join_combat',
+                        arguments: JSON.stringify({ enemies: ['Goblin Archer'], allies: ['Sergeant Vey'], context: 'They arrive.' }) };
+                    return;
+                }
+                if (calls === 4) {
+                    yield { type: 'tool_call', id: 'recruit', name: 'join_party', arguments: JSON.stringify({ name: 'Lark', outline: 'scout' }) };
+                    return;
+                }
+                turns.push(request.messages.at(-1).content.match(/Round 1 \| ([^|]+) \| act/)?.[1]);
+                yield { type: 'delta', text: 'A strike.' };
+            },
+        };
+        await executeNarratorJob({ repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key',
+            testHooks: { rollInitiativeDie: () => rolls.shift() } });
+        expect(turns).toEqual(['Goblin Raider One', 'Lark', 'Goblin Raider Two', 'Sergeant Vey']);
+        expect(builds).toBe(2);
+        expect(rolls).toEqual([]);
+        const tracker = repository.getComponent('campaign', chat.chatId, 'tracker').value;
+        expect(tracker.combatSchedule).toMatchObject({ encounterId: queued.runId, summary: 'Bridge.' });
+        expect(tracker.combatSchedule.actors.map(actor => actor.id)).toEqual(['added-4', '0-0', 'added-6', '1-0', 'added-5', '2-0', '3-0']);
+        expect(tracker.currentMemo).toContain('Goblin Archer (21) -> Goblin Raider One (19) -> Lark (16) -> Goblin Raider Two (14) -> Sergeant Vey (14)');
+        expect(tracker.currentMemo.match(/Lark \(Scout\):/g)).toHaveLength(1);
+    });
+
     it('isolates the opening and resolves eight enemies individually without hitting the batch limit', async () => {
         repository.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
             expectedRevision: repository.getComponent('global', 'current', 'global-config').revision, mutationId: crypto.randomUUID(),

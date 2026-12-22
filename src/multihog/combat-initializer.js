@@ -20,6 +20,7 @@ import { generationProfileFor } from './generation-profile-selection.js';
 import { generationSettings } from './generation-settings.js';
 import { visualMemoBlocks } from './memo-actors.js';
 import { modelCorrection } from './model-correction.js';
+import { insertCombatants, occupiedNames } from './combat-arrivals.js';
 import { createSchedule } from '../../public/scripts/multihog/combat-batches.js';
 import { commitNarratorTool, readNarratorToolResults } from './narrator-tool-store.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
@@ -80,7 +81,7 @@ function formatActiveLore(snapshot) {
 }
 
 /** Compose the system + user messages for the dedicated Combat Initializer call. */
-export function composeCombatInitializerMessages({ chats, run, args, settings, currentMemo }) {
+export function composeCombatInitializerMessages({ chats, run, args, settings, currentMemo, occupied }) {
     const combatFormat = resolveCombatPrompt(settings?.stockPrompts?.combat);
     const systemPrompt = `You are the Combat Initializer for a systemic TTRPG engine. Your ONLY job is to expand the requested encounter cast into discrete, canonical [COMBAT]...[/COMBAT] stat blocks.
 
@@ -111,6 +112,7 @@ ${combatFormat}
     const loreContext = formatActiveLore(run.promptSnapshot);
 
     const userPrompt = [
+        occupied && 'REINFORCEMENTS ONLY. Generate only the requested arrivals. Omit unrequested sides, including ENEMIES for allies alone. Never repeat existing actors. Use distinct names. Already present: ' + [...occupied].join(', '),
         `## ENEMIES TO INITIALIZE\n${args.enemies.map(item => `- ${item}`).join('\n')}`,
         `## NON-PARTY ALLIES TO INITIALIZE\n${args.allies.length ? args.allies.map(item => `- ${item}`).join('\n') : '(none)'}`,
         `## TACTICAL CONTEXT\n${args.context}`,
@@ -126,48 +128,8 @@ ${combatFormat}
     ];
 }
 
-function safeFailureResult(reason) {
-    return `Combat initialization failed: ${reason} Combat is NOT active and tracker state was left unchanged.`;
-}
-
-/** Execute `start_combat`: call Combat Initializer, validate, roll deterministic initiative, and commit Round 1. */
-export async function executeStartCombatTool(rawArgs, context = {}) {
-    const {
-        run,
-        job,
-        chats,
-        repository,
-        provider,
-        directories,
-        readSecret,
-        signal,
-        toolCall,
-        reportProgress,
-        rollDie,
-    } = context;
-    signal?.throwIfAborted();
-
-    if (toolCall?.id) {
-        const existing = readNarratorToolResults(repository.database, run.id)
-            .find(item => item.call.id === toolCall.id);
-        if (existing) return existing.result;
-    }
-
-    const parsedArgs = validateStartCombatArgs(rawArgs);
-    if (!parsedArgs.ok) {
-        return safeFailureResult(parsedArgs.error);
-    }
-
-    const liveTracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER).value || {};
-    const liveMemo = String(liveTracker.currentMemo || '');
-    if (isCombatMemoActive(liveMemo)) {
-        return 'Combat is already active. Continue using the current [COMBAT] state without calling start_combat.';
-    }
-
-    const settings = hydrateRuntimeView(generationSettings(repository, run, [
-        MULTIHOG_COMPONENTS.TRACKER,
-        MULTIHOG_COMPONENTS.SCHEDULER,
-    ]));
+async function initializeCast(context, args, settings, liveMemo, partyNames, occupied) {
+    const { run, job, chats, repository, provider, directories, readSecret, signal, reportProgress } = context;
     const generationProfile = generationProfileFor(run, 'combat-initializer');
     resolveProviderEndpoint(generationProfile);
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
@@ -176,14 +138,11 @@ export async function executeStartCombatTool(rawArgs, context = {}) {
         config: { ...asObject(generationProfile.config), stream: true },
     };
 
-    const fallbackPlayerName = run.promptSnapshot?.player?.name || run.promptSnapshot?.persona?.name || '';
-    const participants = parseParticipantInitiativesFromMemo(liveMemo, fallbackPlayerName);
-    const partyNames = participants.all.map(member => member.name);
-
     const baseMessages = composeCombatInitializerMessages({
         chats,
         run,
-        args: parsedArgs.value,
+        args,
+        occupied,
         settings,
         currentMemo: liveMemo,
     });
@@ -219,10 +178,20 @@ export async function executeStartCombatTool(rawArgs, context = {}) {
                 throw error;
             }
             const reason = redactSecrets(String(error?.message || 'Provider request failed.'), secrets);
-            return safeFailureResult(reason);
+            return { error: reason };
         }
 
-        const check = validateInitializedCombatBlock(rawOutput, { partyNames });
+        let check = validateInitializedCombatBlock(rawOutput, { partyNames, requireEnemies: args.enemies.length > 0 });
+        if (occupied && check.ok) {
+            const names = new Set([...occupied, ...partyNames.map(name => name.toLowerCase())]);
+            if (check.entities.some(entity => names.has(entity.name.toLowerCase()))) {
+                check = { error: 'Use unique new names. Do not repeat existing combatants or party members.' };
+            } else if (['enemies', 'allies'].some(side => Boolean(args[side].length) !== check.entities.some(entity => entity.side === side))) {
+                check = { error: 'Include exactly the requested sides, with individual sheets for all arrivals.' };
+            } else if (check.entities.some(entity => entity.lines.some(line => /^\[\/?[\w ]+\]|^(?:Initiative\/Turn Order:|COMBAT ROUND)/i.test(line)))) {
+                check = { error: 'Do not embed memo sections or initiative inside a combatant sheet.' };
+            }
+        }
         if (check.ok) {
             validated = check;
             break;
@@ -233,9 +202,93 @@ export async function executeStartCombatTool(rawArgs, context = {}) {
         }
     }
 
-    if (!validated) {
-        return safeFailureResult(lastError);
+    return validated || { error: lastError };
+}
+
+export async function executeJoinCombatTool(rawArgs, context) {
+    const { repository, run, toolCall, job, signal, rollDie, combatCheckpoint } = context;
+    signal?.throwIfAborted();
+    const previous = readNarratorToolResults(repository.database, run.id).find(item => item.call.id === toolCall.id);
+    if (previous) return previous.result;
+    const tracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
+    const memo = tracker.value.currentMemo;
+    if (!isCombatMemoActive(memo)) return 'No change. Combat is not active.';
+    const parsed = validateStartCombatArgs(rawArgs, { joining: true });
+    if (!parsed.ok) return 'No change. ' + parsed.error;
+    const args = parsed.value;
+    const participants = parseParticipantInitiativesFromMemo(memo);
+    const occupied = occupiedNames(tracker.value);
+    const party = [];
+    for (const name of args.party) {
+        const matches = participants.party.filter(member => member.name === name);
+        if (matches.length !== 1 || occupied.has(name.toLowerCase()) || party.includes(matches[0])) {
+            return 'No change. Specify each unscheduled party member once by exact sheet name.';
+        }
+        party.push(matches[0]);
     }
+    const names = participants.all.map(member => member.name);
+    if ([...args.enemies, ...args.allies].some(name => occupied.has(name.toLowerCase()) || names.some(n => n.toLowerCase() === name.toLowerCase()))) {
+        return 'No change. Supply only new combatants. Use party for existing unscheduled companions.';
+    }
+    let entities = [];
+    if (args.enemies.length || args.allies.length) {
+        const settings = hydrateRuntimeView(generationSettings(repository, run, [MULTIHOG_COMPONENTS.TRACKER, MULTIHOG_COMPONENTS.SCHEDULER]));
+        const result = await initializeCast(context, args, settings, memo, names, occupied);
+        if (result.error) return 'No change. ' + result.error;
+        entities = result.entities;
+    }
+    signal?.throwIfAborted();
+    const update = insertCombatants(tracker.value, run, entities, party, rollDie);
+    if (!update) return 'No change. Could not reconcile the current roster and turn order. Do not invent turns.';
+    const { currentMemo, combatSchedule, combatBlock, entries } = update;
+    return commitNarratorTool(repository, {
+        job, call: toolCall, combatCheckpoint,
+        trackerWrite(prior, revision) {
+            if (revision !== tracker.revision) throw new MultihogStateError('Combat changed during arrival.', 'COMBAT_CONFLICT', 409);
+            return { next: { ...prior, currentMemo, combatSchedule, lastDelta: computeDelta(memo, currentMemo) },
+                paths: ['currentMemo', 'combatSchedule', 'lastDelta', 'memoActorBindings'] };
+        },
+        renderResult: () => formatStartCombatToolResult({ combatBlock, entries,
+            directive: 'Joined combat. Continue from the current position. Follow the updated batch if present. Never replay turns. A passed initiative waits until next round.' }),
+    });
+}
+
+function safeFailureResult(reason) {
+    return `Combat initialization failed: ${reason} Combat is NOT active and tracker state was left unchanged.`;
+}
+
+/** Execute `start_combat`: call Combat Initializer, validate, roll deterministic initiative, and commit Round 1. */
+export async function executeStartCombatTool(rawArgs, context = {}) {
+    const { run, job, repository, signal, toolCall, rollDie } = context;
+    signal?.throwIfAborted();
+
+    if (toolCall?.id) {
+        const existing = readNarratorToolResults(repository.database, run.id)
+            .find(item => item.call.id === toolCall.id);
+        if (existing) return existing.result;
+    }
+
+    const parsedArgs = validateStartCombatArgs(rawArgs);
+    if (!parsedArgs.ok) {
+        return safeFailureResult(parsedArgs.error);
+    }
+
+    const liveTracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER).value || {};
+    const liveMemo = String(liveTracker.currentMemo || '');
+    if (isCombatMemoActive(liveMemo)) {
+        return 'Combat is already active. Continue using the current [COMBAT] state without calling start_combat.';
+    }
+
+    const settings = hydrateRuntimeView(generationSettings(repository, run, [
+        MULTIHOG_COMPONENTS.TRACKER,
+        MULTIHOG_COMPONENTS.SCHEDULER,
+    ]));
+    const fallbackPlayerName = run.promptSnapshot?.player?.name || run.promptSnapshot?.persona?.name || '';
+    const participants = parseParticipantInitiativesFromMemo(liveMemo, fallbackPlayerName);
+    const partyNames = participants.all.map(member => member.name);
+
+    const validated = await initializeCast(context, parsedArgs.value, settings, liveMemo, partyNames);
+    if (validated.error) return safeFailureResult(validated.error);
 
     const initiative = rollCombatInitiative(validated.entities, participants.all, { rollDie });
     const combatBlock = assembleCanonicalCombatBlock({

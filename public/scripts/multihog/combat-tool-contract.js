@@ -35,6 +35,23 @@ export const START_COMBAT_TOOL = Object.freeze({
     },
 });
 
+export const JOIN_COMBAT_TOOL = {
+    type: 'function',
+    function: {
+        name: 'join_combat',
+        description: 'During active combat call before newcomers act. Supply only arrivals, never the existing cast. Wait for rolled initiative and follow the updated batch. For permanent recruits use join_party first, which automatically schedules them.',
+        parameters: {
+            type: 'object',
+            properties: {
+                ...START_COMBAT_TOOL.function.parameters.properties,
+                party: { type: 'array', items: { type: 'string' }, description: 'Exact names of unscheduled active [PARTY] members only. Reuse their sheets.' },
+            },
+            required: ['context'],
+            additionalProperties: false,
+        },
+    },
+};
+
 const WORD_NUMBER_SUFFIX = '(?:One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve)';
 const ROMAN_SUFFIX = '(?:I|II|III|IV|V|VI|VII|VIII|IX|X)';
 const TRAILING_UNIT_INDEX_RX = new RegExp(`^(.+?)\\s+(?:#?\\d+|${WORD_NUMBER_SUFFIX}|${ROMAN_SUFFIX}|[A-Z])$`);
@@ -82,14 +99,19 @@ function validateStringList(raw, fieldName, { required = false } = {}) {
 }
 
 /** Validate and normalize arguments passed to `start_combat` by the Narrator. */
-export function validateStartCombatArgs(rawArgs) {
+export function validateStartCombatArgs(rawArgs, { joining = false } = {}) {
     if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) {
-        return { ok: false, error: 'start_combat requires an object with enemies and context.' };
+        return { ok: false, error: 'Supply a combat request object with cast and context.' };
     }
-    const enemies = validateStringList(rawArgs.enemies, 'enemies', { required: true });
+    const enemies = validateStringList(rawArgs.enemies, 'enemies', { required: !joining });
     if (!enemies.ok) return enemies;
     const allies = validateStringList(rawArgs.allies, 'allies', { required: false });
     if (!allies.ok) return allies;
+    const party = validateStringList(joining ? rawArgs.party : undefined, 'party');
+    if (!party.ok) return party;
+    if (!enemies.value.length && !allies.value.length && !party.value.length) {
+        return { ok: false, error: 'Specify at least one newcomer.' };
+    }
     if (typeof rawArgs.context !== 'string' || !rawArgs.context.trim()) {
         return { ok: false, error: 'context must be a non-empty string.' };
     }
@@ -102,6 +124,7 @@ export function validateStartCombatArgs(rawArgs) {
         value: {
             enemies: enemies.value,
             allies: allies.value,
+            ...(joining ? { party: party.value } : {}),
             context,
         },
     };
@@ -200,7 +223,7 @@ function parseHpNumbers(line) {
 }
 
 /** Parse and validate the Combat Initializer's `[COMBAT]...[/COMBAT]` output. */
-export function validateInitializedCombatBlock(rawText, { partyNames = [] } = {}) {
+export function validateInitializedCombatBlock(rawText, { partyNames = [], requireEnemies = true } = {}) {
     const body = extractCombatBlock(rawText);
     if (!body || /^END_COMBAT$/i.test(body)) {
         return { ok: false, error: 'Output must contain a non-empty [COMBAT]...[/COMBAT] block.' };
@@ -210,7 +233,7 @@ export function validateInitializedCombatBlock(rawText, { partyNames = [] } = {}
     if (!entities.length) {
         return { ok: false, error: 'No valid combatant stat blocks were found inside [COMBAT].' };
     }
-    if (!entities.some(entity => entity.side === 'enemies')) {
+    if (requireEnemies && !entities.some(entity => entity.side === 'enemies')) {
         return { ok: false, error: '[COMBAT] must include at least one enemy under ENEMIES:.' };
     }
 
@@ -366,7 +389,7 @@ function formatSignedMod(mod) {
 }
 
 /** Format the finalized `start_combat` tool response returned to the Narrator. */
-export function formatStartCombatToolResult({ combatBlock, entries }) {
+export function formatStartCombatToolResult({ combatBlock, entries, directive = START_COMBAT_ANTI_STUTTER_DIRECTIVE }) {
     const rollLines = (entries || [])
         .map(entry => `- ${entry.label}: d20(${entry.d20}) + Ref(${formatSignedMod(entry.mod)}) = ${entry.total}`);
     return [
@@ -375,6 +398,6 @@ export function formatStartCombatToolResult({ combatBlock, entries }) {
         'Initiative Rolls:',
         ...rollLines,
         '',
-        START_COMBAT_ANTI_STUTTER_DIRECTIVE,
+        directive,
     ].join('\n');
 }

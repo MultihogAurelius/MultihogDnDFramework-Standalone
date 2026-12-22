@@ -728,7 +728,7 @@ body.rt-theme-light-active #chat .mes_text button[data-cyoa-bound],
 body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button {
     background-color: var(--rt-light-base, #ffffff) !important;
     background-image: none !important;
-    border: 1px solid var(--nl-stroke-3, rgba(15, 17, 21, 0.12)) !important;
+    border: 1px solid rgb(99 84 150 / 36%) !important;
     color: var(--nl-text, #0f1115) !important;
     box-shadow: 0 1px 2px rgba(15, 17, 21, 0.04) !important;
 }
@@ -737,19 +737,13 @@ body.rt-theme-light-active #chat .mes_text button:not([class]):hover,
 body.rt-theme-light-active #chat .mes_text button[data-cyoa-bound]:hover,
 body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button:hover {
     background-color: rgba(15, 17, 21, 0.07) !important;
-    border-color: rgba(15, 17, 21, 0.20) !important;
+    border-color: rgb(99 84 150 / 65%) !important;
 }
 
 body.rt-theme-light-active #chat .mes_text button:not([class]):active,
 body.rt-theme-light-active #chat .mes_text button[data-cyoa-bound]:active,
 body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button:active {
     background-color: rgba(15, 17, 21, 0.10) !important;
-}
-
-/* 带检定的选项左侧仍保留琥珀色竖线（原样式深色下是 amber，亮色下压深） */
-body.rt-theme-light-active #chat .mes_text button[data-cyoa-bound]:has(.rt-cyoa-mech),
-body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button:has(.rt-cyoa-mech) {
-    border-left: 3px solid rgba(176, 114, 12, 0.70) !important;
 }
 
 /* 方括号里的检定/数值：深色主题那套浅色值在白底上对比不足，换成深色值 */
@@ -766,7 +760,7 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-dc {
 
 body.rt-theme-light-active #chat .mes_text button[data-cyoa-bound] .rt-cyoa-mod,
 body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-mod {
-    color: #175d99 !important;
+    color: #805509 !important;
 }
 
 body.rt-theme-light-active #chat .mes_text button[data-cyoa-bound] .rt-cyoa-tag,

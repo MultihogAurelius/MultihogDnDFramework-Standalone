@@ -12,7 +12,7 @@ export const operations = {
 export const samples = { who: 'Mira', for: 'Stealth', formula: '2d6+3', target: 14, compare: 'lte',
     min: 0, max: 1, labels: ['Heads', 'Tails'], options: ['Rain', 'Sun'], weights: [1, 2],
     faces: ['Blank', 'Blank', 'Star'], count: 4, sides: 6, trigger: 6, cap: 5 };
-const reserved = ['RollTheDice', 'RollTheDiceD100', 'BenchPartyMember', 'CreateAreaMap', 'start_combat', 'join_party', 'long_rest'];
+const reserved = ['RollTheDice', 'RollTheDiceD100', 'BenchPartyMember', 'CreateAreaMap', 'start_combat', 'join_combat', 'join_party', 'long_rest'];
 export class DiceArgumentError extends TypeError {}
 
 const record = value => value && typeof value === 'object' && !Array.isArray(value);

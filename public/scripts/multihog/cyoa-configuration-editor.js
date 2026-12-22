@@ -8,7 +8,15 @@ import { narratorConfigurationComponent, readNarratorConfiguration } from './nar
 
 export function readCyoaVisualConfiguration({ read = readStateComponent } = {}) {
     const global = read('global-config', { fields: ['cyoaVisualConfig'] });
-    return Object.fromEntries(CYOA_VISUAL_CONFIG_KEYS.map(key => [key, global.value.cyoaVisualConfig?.[key] ?? CYOA_DEFAULTS[key]]));
+    const visuals = Object.fromEntries(CYOA_VISUAL_CONFIG_KEYS.map(key => [key, global.value.cyoaVisualConfig?.[key] ?? CYOA_DEFAULTS[key]]));
+    // Older profiles saved the stock frame as explicit colors. Resolve that pair
+    // at display time without rewriting settings or changing custom frames.
+    if (visuals.buttonBorderColor === '#c16f00' && visuals.choiceAccentColor === '#ffb600') {
+        visuals.buttonBorderColor = CYOA_DEFAULTS.buttonBorderColor;
+        visuals.choiceAccentColor = CYOA_DEFAULTS.choiceAccentColor;
+        if (visuals.modColor === '#899dff') visuals.modColor = CYOA_DEFAULTS.modColor;
+    }
+    return visuals;
 }
 export function readCyoaConfiguration({ read = readStateComponent, identity = getChatIdentity } = {}) {
     const target = identity();
