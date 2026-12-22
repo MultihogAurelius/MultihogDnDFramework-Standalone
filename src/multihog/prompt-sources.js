@@ -28,6 +28,27 @@ function metadataFromChat(chat) {
     return {};
 }
 
+const BUILTIN_PROMPT_IDS = new Set([
+    'main',
+    'jailbreak',
+    'chatHistory',
+    'worldInfoBefore',
+    'worldInfoAfter',
+    ...LEGACY_PROMPT_IDS,
+]);
+
+function mapPromptEntry(entry, prompt) {
+    return {
+        identifier: entry.identifier,
+        enabled: entry.enabled === true,
+        role: prompt.role,
+        content: typeof prompt.content === 'string' ? prompt.content : '',
+        depth: prompt.injection_position === 1 ? Number(prompt.injection_depth ?? 4) : null,
+        priority: Number(prompt.injection_order ?? 100),
+        triggers: Array.isArray(prompt.injection_trigger) ? prompt.injection_trigger.filter(value => typeof value === 'string') : [],
+    };
+}
+
 function loadPromptManager(settings) {
     const openai = asObject(settings.oai_settings);
     const prompts = openai.prompts || settings.prompts || [];
@@ -36,26 +57,30 @@ function loadPromptManager(settings) {
     const legacyPrompts = order.filter(entry => LEGACY_PROMPT_IDS.has(entry.identifier)).map(entry => {
         const prompt = promptById(prompts, entry.identifier)
             || LEGACY_PROMPTS.find(item => item.identifier === entry.identifier);
-        return {
-            identifier: entry.identifier,
-            enabled: entry.enabled === true,
-            role: prompt.role,
-            content: typeof prompt.content === 'string' ? prompt.content : '',
-            depth: prompt.injection_position === 1 ? Number(prompt.injection_depth ?? 4) : null,
-            priority: Number(prompt.injection_order ?? 100),
-            triggers: Array.isArray(prompt.injection_trigger) ? prompt.injection_trigger.filter(value => typeof value === 'string') : [],
-        };
+        return mapPromptEntry(entry, prompt);
     });
+    const customPrompts = order
+        .filter(entry => typeof entry.identifier === 'string' && !BUILTIN_PROMPT_IDS.has(entry.identifier))
+        .map(entry => {
+            const prompt = promptById(prompts, entry.identifier);
+            if (!prompt || prompt.marker) return null;
+            return {
+                ...mapPromptEntry(entry, prompt),
+                ...(typeof prompt.name === 'string' && prompt.name.trim() ? { label: prompt.name.trim() } : {}),
+            };
+        })
+        .filter(Boolean);
     return {
         main: text(promptById(prompts, 'main')?.content || openai.main_prompt),
         jailbreak: text(promptById(prompts, 'jailbreak')?.content || openai.jailbreak_prompt),
         nsfw: text(promptById(prompts, 'nsfw')?.content),
+        ...(legacyPrompts.length || customPrompts.length ? { promptOrder } : {}),
         ...(legacyPrompts.length ? {
             legacyPrompts,
-            promptOrder,
             legacyFormats: Object.fromEntries(Object.entries(LEGACY_PROMPT_PRESET_DEFAULTS).map(([key, fallback]) =>
                 [key, typeof openai[key] === 'string' ? openai[key] : fallback])),
         } : {}),
+        ...(customPrompts.length ? { customPrompts } : {}),
     };
 }
 

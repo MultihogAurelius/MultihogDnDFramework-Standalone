@@ -15,6 +15,7 @@ export const LEGACY_PROMPTS = [
 ].map(prompt => ({ role: 'system', system_prompt: true, ...prompt }));
 
 export const LEGACY_PROMPT_IDS = new Set(LEGACY_PROMPTS.map(prompt => prompt.identifier));
+export const CUSTOM_PROMPT_KIND = 'customPrompt';
 export const CHAT_COMPLETION_ORDER_ID = 100001;
 
 export function getSillyTavernPromptOrder(orders) {
@@ -72,8 +73,11 @@ function parseExampleBlock(block, user, character) {
 
 export function legacyPromptContributions(snapshot, expand) {
     const manager = snapshot.promptManager;
-    if (!manager?.legacyPrompts?.length) return [];
-    const { legacyPrompts, promptOrder: order, legacyFormats: formats } = manager;
+    const legacyPrompts = Array.isArray(manager?.legacyPrompts) ? manager.legacyPrompts : [];
+    const customPrompts = Array.isArray(manager?.customPrompts) ? manager.customPrompts : [];
+    if (!legacyPrompts.length && !customPrompts.length) return [];
+    const order = Array.isArray(manager?.promptOrder) ? manager.promptOrder : [];
+    const formats = manager?.legacyFormats || LEGACY_PROMPT_PRESET_DEFAULTS;
     const character = snapshot.character || {};
     const metadata = snapshot.chat?.metadata;
     const scenario = metadata?.scenario || character.scenario;
@@ -94,13 +98,31 @@ export function legacyPromptContributions(snapshot, expand) {
     const main = order.indexOf('main');
     const history = order.indexOf('chatHistory');
     const jailbreak = order.indexOf('jailbreak');
-    return legacyPrompts.flatMap(prompt => {
-        if (!prompt.enabled || (prompt.triggers.length && !prompt.triggers.includes(generationType))) return [];
-        const kind = prompt.identifier;
-        const index = order.indexOf(kind);
+    const customSet = new Set(customPrompts);
+    const ordered = [...legacyPrompts, ...customPrompts].sort((a, b) => order.indexOf(a.identifier) - order.indexOf(b.identifier));
+    return ordered.flatMap(prompt => {
+        if (!prompt.enabled || (prompt.triggers?.length && !prompt.triggers.includes(generationType))) return [];
+        const isCustom = customSet.has(prompt);
+        const kind = isCustom ? CUSTOM_PROMPT_KIND : prompt.identifier;
+        const index = order.indexOf(prompt.identifier);
         const position = index < main ? 'beforeMain'
             : history < 0 || index < history ? 'beforeHistory'
                 : jailbreak < 0 || index < jailbreak ? 'afterHistory' : 'afterJailbreak';
+        if (isCustom) {
+            const role = ['system', 'assistant', 'user'].includes(prompt.role) ? prompt.role : 'system';
+            const content = expandLegacy(prompt.content);
+            const injection = Number.isFinite(prompt.depth)
+                ? { depth: Math.max(0, Math.trunc(prompt.depth)), priority: prompt.priority || 0 } : {};
+            return [{
+                kind,
+                identifier: prompt.identifier,
+                ...(prompt.label ? { label: prompt.label } : {}),
+                position,
+                role,
+                content,
+                ...injection,
+            }];
+        }
         const value = legacyPromptText(prompt.content) ?? fields[kind];
         if (kind === 'dialogueExamples') {
             const separator = expandLegacy(formats.new_example_chat_prompt);

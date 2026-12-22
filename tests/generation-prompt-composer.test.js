@@ -410,6 +410,59 @@ describe('first-party prompt composer', () => {
         const legacyContributions = composePromptContributions({ ...legacyCampaign, components }).contributions;
         expect(legacyContributions.filter(item => item.content.includes('A dwarven forgecleric.')).map(item => item.kind))
             .toEqual(['personaDescription']);
+
+        // Custom prompts added in the native ST Prompt Manager are wired in order, respecting enablement, role, depth, and triggers.
+        const customOrder = [
+            { identifier: 'main', enabled: true },
+            { identifier: 'nsfw', enabled: true },
+            { identifier: 'custom-before', enabled: true },
+            { identifier: 'custom-disabled', enabled: false },
+            { identifier: 'charPersonality', enabled: true },
+            { identifier: 'custom-after-personality', enabled: true },
+            { identifier: 'custom-depth', enabled: true },
+            { identifier: 'custom-swipe-only', enabled: true },
+            { identifier: 'chatHistory', enabled: true },
+            { identifier: 'jailbreak', enabled: true },
+            { identifier: 'custom-after-jb', enabled: true },
+        ];
+        database.prepare('UPDATE documents SET payload = ?').run(JSON.stringify({
+            ...nativeSettings,
+            oai_settings: {
+                ...nativeSettings.oai_settings,
+                prompts: [
+                    ...nativeSettings.oai_settings.prompts,
+                    { identifier: 'nsfw', name: 'Auxiliary Prompt', system_prompt: true, role: 'system', content: 'Auxiliary guidance.' },
+                    { identifier: 'custom-before', name: 'TESTPROMPT', system_prompt: false, role: 'system', content: 'Custom for {{user}} and {{char}}.' },
+                    { identifier: 'custom-disabled', name: 'OFF', system_prompt: false, role: 'system', content: 'Should not appear.' },
+                    { identifier: 'custom-after-personality', name: 'AFTER_P', system_prompt: false, role: 'user', content: 'After personality.' },
+                    { identifier: 'custom-depth', name: 'DEPTH', system_prompt: false, role: 'assistant', content: 'In-chat note.', injection_position: 1, injection_depth: 1, injection_order: 50 },
+                    { identifier: 'custom-swipe-only', name: 'SWIPE', system_prompt: false, role: 'system', content: 'Swipe only.', injection_trigger: ['swipe'] },
+                    { identifier: 'custom-after-jb', name: 'AFTER_JB', system_prompt: false, role: 'system', content: 'Final note.' },
+                ],
+                prompt_order: [{ character_id: String(CHAT_COMPLETION_ORDER_ID), order: customOrder }],
+            },
+        }));
+        const customSources = loadPromptSources({ userRoot: root, database, chat: { owner_kind: 'character', owner_external_key: 'gm.png' } });
+        const customSnapshot = {
+            ...customSources,
+            managedMain: 'Narrate.',
+            components: { 'global-config': { value: { enabled: false } } },
+            chat: { messages: [{ payload: { is_user: true, mes: 'I look around.' } }] },
+        };
+        customSnapshot.contributions = composePromptContributions(customSnapshot).contributions;
+        expect(composeNarratorMessages(customSnapshot)).toEqual([
+            { role: 'system', content: 'Narrate.\n\nKeeps the table honest.\n\nCormac of the ford.' },
+            { role: 'system', content: 'Auxiliary guidance.' },
+            { role: 'system', content: 'Custom for Cormac and Game Master.' },
+            { role: 'system', content: 'Even.' },
+            { role: 'user', content: 'After personality.' },
+            { role: 'assistant', content: 'In-chat note.' },
+            { role: 'user', content: 'I look around.' },
+            { role: 'system', content: 'End in the footer.' },
+            { role: 'system', content: 'Final note.' },
+        ]);
+        const swipeContributions = composePromptContributions({ ...customSnapshot, mode: 'swipe', contributions: undefined }).contributions;
+        expect(swipeContributions.some(item => item.content === 'Swipe only.')).toBe(true);
         database.close();
         fs.rmSync(root, { recursive: true, force: true });
     });

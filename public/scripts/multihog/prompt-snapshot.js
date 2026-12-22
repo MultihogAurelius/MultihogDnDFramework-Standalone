@@ -30,7 +30,7 @@ import { MULTIHOG_COMPONENTS } from './schema-registry.js';
 import { resolvePromptSettings } from './managed-main.js';
 import { RNG_DEFAULTS } from './rng-configuration-contract.js';
 import { isInitialScenarioTurn, scenarioContext } from './scenario-context.js';
-import { LEGACY_PROMPT_IDS, legacyPromptContributions } from './sillytavern-legacy-prompts.js';
+import { CUSTOM_PROMPT_KIND, LEGACY_PROMPT_IDS, legacyPromptContributions } from './sillytavern-legacy-prompts.js';
 import { applyBenchPromptRules, BENCH_TOOL_NAME, benchTriggerMode, hideBenchTagTiming } from './bench-contract.js';
 
 export const RNG_QUEUE_LEN = 12;
@@ -534,7 +534,7 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     const instructionFooter = hasInstruction
         ? contributions.find(item => item.kind === 'footer-reminder')
         : null;
-    const legacy = contributions.filter(item => LEGACY_PROMPT_IDS.has(item.kind));
+    const legacy = contributions.filter(item => LEGACY_PROMPT_IDS.has(item.kind) || item.kind === CUSTOM_PROMPT_KIND);
     const legacyMessage = ({ role, content, name }) => ({ role, content, ...(name ? { name } : {}) });
     const appendLegacy = position => messages.push(...legacy.filter(item => item.depth == null && item.position === position).map(legacyMessage));
     appendLegacy('beforeMain');
