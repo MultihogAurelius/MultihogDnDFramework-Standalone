@@ -62,6 +62,7 @@ export function resolveToolDisplayName(name, promptSnapshot = null) {
     }
     if (name === 'RollTheDiceD100') return 'Dice Roll d100 (with DC)';
     if (name === 'CreateAreaMap') return 'Map Architect';
+    if (name === 'join_party') return 'Join Party';
     if (name === 'start_combat') return 'Start Combat';
     return String(name || '');
 }
@@ -77,6 +78,15 @@ export function formatToolInvocationMessage(invocations) {
         if (!item || typeof item !== 'object') continue;
         item.parameters = tryParseToolJson(item.parameters);
         item.result = tryParseToolJson(item.result);
+    }
+    if (data.length === 1 && data[0]?.name === 'join_party' && typeof data[0].result === 'string') {
+        const [status, ...rows] = data[0].result.split('\n');
+        if (/^Joined: /.test(status) && rows.length) {
+            const member = rows[0].split(':')[0];
+            const level = rows[1]?.match(/^Level:\s*(\d+)/i)?.[1];
+            const summary = member + ' joined the party' + (level ? ' — Level ' + level : '');
+            return '<details><summary>' + escapeHtml(summary) + '</summary><pre>' + escapeHtml(rows.join('\n')) + '</pre></details>';
+        }
     }
     const toolNames = data.map(item => item?.displayName || item?.name || '');
     const summary = `Tool calls: ${groupToolNames(toolNames)}`;

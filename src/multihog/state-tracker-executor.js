@@ -19,6 +19,7 @@ import {
 } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+import { appendRecruit, recruitmentMessages, recruitmentProblem } from './party-recruitment.js';
 import { generationProfileFor } from './generation-profile-selection.js';
 import { measurePromptText } from './prompt-accounting.js';
 import { buildTrackerPatchInstruction } from '../../public/scripts/multihog/module-prompt.js';
@@ -225,6 +226,15 @@ function composeManualTrackerMessages(repository, run, job) {
         throw new MultihogStateError('Manual Tracker context is unavailable.', 'MANUAL_TRACKER_CONTEXT_REQUIRED', 409);
     }
     const trackerDocument = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
+    if (plan.recruit) {
+        const memo = trackerDocument.value.currentMemo || '';
+        if (trackerDocument.revision !== plan.options.expectedTrackerRevision) throw new MultihogStateError('Roster changed.', 'REVISION_CONFLICT', 409);
+        const problem = recruitmentProblem(memo, plan.recruit.name, plan.recruit.outline);
+        if (problem) throw new MultihogStateError(problem, 'INVALID_RECRUIT', 409);
+        return { trackerDocument, recruit: plan.recruit, scopeId: plan.scopeId, relationshipSettings: { npcRelationshipMax: plan.relationshipMax },
+            messages: recruitmentMessages({ settings: generationSettings(repository, run, []), ...plan.recruit,
+                memo, scene: plan.chunks[index], lore: plan.lore }) };
+    }
     const prepared = reconcileTrackerMemo(String(trackerDocument.value.currentMemo || '').replace(/<\/?memo>/gi, '').trim(),
         trackerDocument.value.quests || [], { checkDeadlines: true, questsFrustration: plan.memoPolicy?.questsFrustration === true });
     const currentMemo = prepared.memo;
@@ -348,6 +358,11 @@ export async function executeStateTrackerJob({
 
     const xpAwards = [];
     function applyTrackerResponse(rawText, previous = null) {
+        if (composed.recruit) {
+            const { currentMemo } = appendRecruit(exactMemo, composed.recruit.name, rawText);
+            return { result: { memo: currentMemo, quests: tracker.value.quests || [], combatDefeatedUi: tracker.value.combatDefeatedUi || [] },
+                priorMemo: exactMemo, commands: [] };
+        }
         const baseMemo = previous?.result.memo ?? exactMemo;
         const diffs = collision ? { requests: [], memo: rawText } : extractTrackerPatches(rawText, composed.statDiffEnabled, composed.xpEnabled && !previous);
         if (diffs.error) throw new MultihogStateError(diffs.error, 'TRACKER_INVALID_OUTPUT', 502);

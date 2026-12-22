@@ -30,6 +30,7 @@ import { captureEvolutionLeaves, recordEvolutionHistory, listEvolutionHistory, p
 import { commitGenerationMutation } from './generation-transaction.js';
 import { commitNarratorMessage } from '../chat-state/message-store.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
+import { joinPartyTool } from './party-recruitment.js';
 import { longRestTool } from '../../public/scripts/multihog/spell-preparation.js';
 import { isSelectedVariantForChat, readVariantEffect, recordComponentEffect, recordLoreEffect } from './variant-effects.js';
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from '../lorebooks/scope-state.js';
@@ -3028,6 +3029,9 @@ export class MultihogRepository {
                 } else snapshotDraft.diceTools = buildDiceToolDefinitions(resolvedSettings);
                 const startCombatTool = buildStartCombatToolDefinition(resolvedSettings);
                 if (startCombatTool) snapshotDraft.startCombatTool = startCombatTool;
+                if (resolvedSettings.enabled !== false && !resolvedSettings.paused && resolvedSettings.modules?.party !== false) {
+                    snapshotDraft.joinPartyTool = joinPartyTool;
+                }
                 if (composed.allowLongRest) snapshotDraft.longRestTool = longRestTool;
                 snapshotDraft.accounting = measurePromptSnapshot(snapshotDraft);
                 const promptSnapshot = { ...snapshotDraft, checksum: checksum(snapshotDraft) };

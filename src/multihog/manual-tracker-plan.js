@@ -26,7 +26,7 @@ export function validateManualTrackerOptions(value = {}) {
     }
     const { mode = 'update', instruction = '', lookback = null,
         systemPromptMode = DIRECT_PROMPT_SYSTEM_MODES.STATE_EXTRACTOR } = value;
-    if (!['update', 'audit', 'direct', 'character-setup', 'library-player'].includes(mode) || typeof instruction !== 'string'
+    if (!['update', 'audit', 'direct', 'character-setup', 'library-player', 'library-party'].includes(mode) || typeof instruction !== 'string'
         || Buffer.byteLength(instruction) > 64 * 1024 || (['direct', 'character-setup'].includes(mode) && !instruction.trim())
         || (lookback !== null && (!Number.isSafeInteger(lookback) || lookback < 0 || lookback > 10000))
         || !Object.values(DIRECT_PROMPT_SYSTEM_MODES).includes(systemPromptMode)
@@ -34,7 +34,7 @@ export function validateManualTrackerOptions(value = {}) {
         || (value.usePatches !== undefined && (mode !== 'direct' || typeof value.usePatches !== 'boolean'))) {
         throw new ChatStateError('Invalid manual Tracker mode, instruction or lookback.', 'INVALID_AGENT_OPTIONS', 400);
     }
-    if (mode === 'library-player') {
+    if (mode === 'library-player' || mode === 'library-party') {
         if (instruction || typeof value.libraryId !== 'string' || !value.libraryId.trim() || value.libraryId.length > 2048
             || ![value.expectedGlobalRevision, value.expectedTrackerRevision].every(revision => Number.isSafeInteger(revision) && revision >= 0)) {
             throw new ChatStateError('An inspected library identity and revision are required.', 'INVALID_AGENT_OPTIONS', 400);
@@ -50,17 +50,23 @@ export function validateManualTrackerOptions(value = {}) {
 
 /** Compile UI intent from committed database rows; no browser transcript or prompt snapshot is accepted. */
 export function composeManualTrackerPlan(database, chatId, options) {
-    if (options.mode === 'library-player') {
+    let recruit;
+    if (options.mode === 'library-player' || options.mode === 'library-party') {
         const row = database.prepare("SELECT revision,payload FROM multihog_components WHERE scope_type='global' AND scope_id='current' AND component_name='global-config'").get();
         if (Number(row?.revision || 0) !== options.expectedGlobalRevision) throw new ChatStateError('The inspected library changed.', 'REVISION_CONFLICT', 409);
         const record = JSON.parse(row?.payload || '{}').npcLibrary?.find(record => record.id === options.libraryId);
         if (!record) throw new ChatStateError('The inspected library record no longer exists.', 'NPC_LIBRARY_NOT_FOUND', 404);
         const tracker = database.prepare("SELECT revision,payload FROM multihog_components WHERE scope_type='campaign' AND scope_id=? AND component_name='tracker'").get(chatId);
-        const card = JSON.parse(tracker?.payload || '{}').playerCharacter;
-        if (Number(tracker?.revision || 0) !== options.expectedTrackerRevision || card?.name !== record.name || card?.bio !== record.content) {
-            throw new ChatStateError('The installed Player Card changed before Tracker could start.', 'REVISION_CONFLICT', 409);
+        if (Number(tracker?.revision || 0) !== options.expectedTrackerRevision) throw new ChatStateError('The tracker changed.', 'REVISION_CONFLICT', 409);
+        if (options.mode === 'library-party') {
+            recruit = { name: record.name, outline: record.content };
+        } else {
+            const card = JSON.parse(tracker?.payload || '{}').playerCharacter;
+            if (card?.name !== record.name || card?.bio !== record.content) {
+                throw new ChatStateError('The installed Player Card changed before Tracker could start.', 'REVISION_CONFLICT', 409);
+            }
+            options = { mode: 'direct', instruction: buildApplyLibraryCardAsPcPrompt(record), lookback: options.lookback, systemPromptMode: options.systemPromptMode };
         }
-        options = { mode: 'direct', instruction: buildApplyLibraryCardAsPcPrompt(record), lookback: options.lookback, systemPromptMode: options.systemPromptMode };
     }
     const settings = {};
     for (const row of database.prepare(`SELECT payload FROM multihog_components
@@ -158,7 +164,7 @@ export function composeManualTrackerPlan(database, chatId, options) {
         .map(row => memoHistoryText(readHistoryBlob(row.compressed_payload, row.raw_bytes, row.memo_checksum))).reverse() : [];
     const progressionGuidance = options.mode === 'direct' && options.attachProgressionDocs
         ? guidanceText(enabledProgressionGuidance(settings.progressionLibrary, settings.progressionSettings)) : '';
-    const plan = { system, lore, economyAnchor, chunks, options, contextTokens, priorMemos, progressionGuidance,
+    const plan = { ...(recruit ? { recruit } : {}), system, lore, economyAnchor, chunks, options, contextTokens, priorMemos, progressionGuidance,
         ...(options.usePatches ? { statDiffEnabled, statDiffCollision,
             statDiffModules: settings.modules || {}, statDiffCustomFields: settings.customFields } : {}),
         memoPolicy: { modules: { party: settings.modules?.party !== false, 'benched party': settings.modules?.['benched party'] !== false },

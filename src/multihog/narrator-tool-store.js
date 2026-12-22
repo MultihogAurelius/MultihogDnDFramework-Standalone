@@ -98,7 +98,7 @@ export function commitNarratorTool(repository, { job, call, lore, loreWrite, tra
                     WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = ?`).get(run.chatId, MULTIHOG_COMPONENTS.TRACKER);
                 const priorTracker = storedTracker ? JSON.parse(storedTracker.payload) : {};
                 const actualRevision = Number(storedTracker?.revision || 0);
-                const prepared = trackerWrite(structuredClone(priorTracker));
+                const prepared = trackerWrite(structuredClone(priorTracker), actualRevision);
                 if (combatCheckpoint) {
                     const { revision, draftRevision, payload } = combatCheckpoint;
                     const changed = repository.database.prepare(`UPDATE chat_stream_drafts SET payload_json = ?,

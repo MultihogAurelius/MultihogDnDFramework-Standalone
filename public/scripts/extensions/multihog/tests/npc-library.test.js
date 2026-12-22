@@ -11,7 +11,6 @@ import {
     slugifyNpcName,
     stripCampaignRelationshipLines,
     uniqueLibraryNpcName,
-    buildAddLibraryNpcToPartyPrompt,
     buildApplyLibraryCardAsPcPrompt,
 } from '../npc-library-lib.js';
 
@@ -115,23 +114,6 @@ describe('NPC package export/import', () => {
         expect(payload.mime).toBe('image/png');
         expect(dataUrlFromPortraitPayload(payload)).toBe(TINY_PNG);
         expect(portraitPayloadFromDataUrl('https://example/x.png')).toBeNull();
-    });
-});
-
-describe('Add library NPC to party prompt', () => {
-    it('includes the join trigger and the identity card', () => {
-        const rec = createLibraryRecord({
-            name: 'Keeper',
-            keys: ['Keeper', 'forge'],
-            content: '[CORE]\nSpecies: Bound dwarven forge spirit.\n[/CORE]',
-        });
-        const prompt = buildAddLibraryNpcToPartyPrompt(rec);
-        expect(prompt).toContain('(Keeper joins the party.)');
-        expect(prompt).toContain('active [PARTY] roster');
-        expect(prompt).toContain('NPC IDENTITY CARD:');
-        expect(prompt).toContain('Name: Keeper');
-        expect(prompt).toContain('Species: Bound dwarven forge spirit.');
-        expect(prompt).toContain('Do not rewrite [CHARACTER]');
     });
 });
 

@@ -2,7 +2,7 @@ import { AGENT_CONNECTION_BINDINGS } from '../generation-client.js';
 import { getChatIdentity } from '../chat-state-client.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
 
-const limits = Object.freeze({ 'combat-initializer': ['maxTokens', 0, 0],
+const limits = Object.freeze({ 'party-recruitment': ['levelUpMaxTokens', 0, 0], 'combat-initializer': ['maxTokens', 0, 0],
     'state-tracker': ['maxTokens', 0, 0], 'lorebook-agent': ['routerMaxTokens', 0, 0],
     'map-architect': ['mapArchitectMaxTokens', 1000, 25000], 'map-updater': ['mapUpdaterMaxTokens', 1000, 25000],
     'map-evolution': ['mapEvolutionMaxTokens', 1000, 25000], 'world-progression': ['routerMaxTokens', 0, 0] });

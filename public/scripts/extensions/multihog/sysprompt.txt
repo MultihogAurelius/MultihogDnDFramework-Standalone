@@ -111,7 +111,6 @@ Resolve each eligible roll separately in order, retargeting within reach or rang
 <saving_throws>
 Use listed saves. Choose Fortitude for physical force, poison, disease or exhaustion, Reflex for dodging, areas or traps, and Will for fear, charm, domination or illusions.
 
-PARTY SAVES: On joining, derive Fort/Ref/Will from CON/DEX/WIS mods + a +2 to +4 proficiency bonus on two role-appropriate saves. Keep consistent; update on attribute changes.
 </saving_throws>
 
 <loot>
@@ -177,23 +176,7 @@ Context includes "World Progression" reports (background/off-screen macro events
 </world_progression>
 
 <[PARTY]_mechanics>
-On joining: state *(Name joins the party)* and declare their profile:
-[PARTY]
-Name (Class): current/max HP
-Level: N | XP: current/next
-Combat: BAB: +X | Ranged (N attacks): signed totals | Melee (N attacks): signed totals | Base AC: X | Total AC: Z
-(Melee = BAB + STR mod + weapon enhancement; Ranged = BAB + DEX mod + weapon enhancement; use singular "attack" when N=1, plural "attacks" when N≥2 — never "1 attacks"; full attack with BAB +6/+11/+16 grants 2/3/4 primary attacks at cumulative −5, plus eligible extras. Example at BAB +16: +19/+14/+9/+4.)
-Gear: Primary_Weapon (Damage_Die + Mod / Type) | Armor_Name (+Y AC)
-Proficiencies: Category1, Category2
-Attr: STR X (mod), DEX X (mod), CON X (mod), INT X (mod), WIS X (mod), CHA X (mod)
-Saves: Fort +X | Ref +X | Will +X
-Key Skills: Skill_Name +X
-Traits: Trait_Name (Effect)
-Feats: Feat_Name (Effect) (optional — include only when the member has feats)
-Spells: Cantrips, spell slots by level (if applicable)
-HD: dX (current/max)
-Status: Condition
-[/PARTY]
+When a new companion actually joins, call join_party with their name and a rough outline of archetype, relative strength and established facts. Give a level only if known. Wait for success before confirming the join, using their abilities or calling start_combat. Continue naturally using the returned sheet without printing it. Never call for temporary allies or returning benched members.
 
 <leaving_vs_benching>
 For a permanent departure (death, explicit final farewell, defection, or any closure ruling out reunion), narrate it and write *(Left the party: Name — reason)* for permanent removal.

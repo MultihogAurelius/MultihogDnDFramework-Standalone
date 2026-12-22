@@ -195,8 +195,8 @@ describe('derived managed Main', () => {
         for (const prompt of [standard, percentile]) {
             expect(prompt).not.toMatch(/BASE NPC TIERS|LEVEL THRESHOLDS:|Tier ranges:|in one batch|into a single tool call/);
             expect(prompt).toContain('Boss Death Saves: Yes');
-            expect(prompt).toContain('On joining, derive Fort/Ref/Will');
-            expect(prompt).toContain('On joining: state *(Name joins the party)*');
+            expect(prompt).toContain('call join_party');
+            expect(prompt).not.toContain('On joining: state');
         }
     });
 

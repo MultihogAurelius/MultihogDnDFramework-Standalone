@@ -30,7 +30,7 @@ import {
 } from '../memo-processor.js';
 import { extractPartyMemberNames } from '../map-updater-lib.js';
 import { extractCharNameFromMemo } from '../src/state/player-identity.js';
-import { DEFAULT_STOCK_PROMPTS, RT_PROMPTS } from '../constants.js';
+import { DEFAULT_STOCK_PROMPTS, PARTY_SHEET_FORMAT, RT_PROMPTS } from '../constants.js';
 import { buildDefaultSettings } from '../src/state/defaults.js';
 import { applyLevelUpMemoSections } from '../../../multihog/level-up-contract.js';
 import { buildLevelUpPayload } from '../../../../../src/multihog/level-up-generation.js';
@@ -296,7 +296,7 @@ Status: Healthy`,
 });
 
 describe('Feats: prompt & agent alignment', () => {
-    it('documents Feats: as an official optional line in CHARACTER, PARTY, State Tracker, and narrator prompts', () => {
+    it('documents Feats: as an official optional line in CHARACTER, PARTY, State Tracker, and recruitment prompts', () => {
         expect(DEFAULT_STOCK_PROMPTS.character).toContain('Feats: Feat_Name (Effect) (optional — include only when the character has feats)');
         expect(DEFAULT_STOCK_PROMPTS.character).toContain('never mix feats into `Traits:` or `Gear:`');
 
@@ -307,6 +307,7 @@ describe('Feats: prompt & agent alignment', () => {
         expect(defaults.systemPromptTemplate).toContain('Record acquired feats under `Feats: Feat_Name (Effect)`');
         expect(defaults.systemPromptTemplate).toContain('never mix feats into `Traits:` or `Gear:`');
 
+        expect(PARTY_SHEET_FORMAT).toContain('Feats: Feat_Name (Effect) (optional — include only when the member has feats)');
         const narratorSources = [
             RT_PROMPTS['sysprompt.txt'],
             RT_PROMPTS['sysprompt_legacy.txt'],
@@ -314,7 +315,8 @@ describe('Feats: prompt & agent alignment', () => {
             readFileSync(new URL('../sysprompt_legacy.txt', import.meta.url), 'utf8'),
         ];
         for (const source of narratorSources) {
-            expect(source).toContain('Feats: Feat_Name (Effect) (optional — include only when the member has feats)');
+            expect(source).toContain('call join_party');
+            expect(source).not.toContain('Feats: Feat_Name');
         }
     });
 

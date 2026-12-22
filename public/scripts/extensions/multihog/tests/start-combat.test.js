@@ -11,6 +11,8 @@ import { MultihogRepository } from '../../../../../src/multihog/repository.js';
 import { GenerationCoordinator } from '../../../../../src/multihog/generation-coordinator.js';
 import { publicGenerationRun } from '../../../../../src/multihog/generation-event-stream.js';
 import { batchRolls } from '../../../../../src/multihog/combat-chain.js';
+import { executeStateTrackerJob } from '../../../../../src/multihog/state-tracker-executor.js';
+import { recruitmentProblem, recruitmentMessages, appendRecruit } from '../../../../../src/multihog/party-recruitment.js';
 import { executeNarratorJob } from '../../../../../src/multihog/narrator-executor.js';
 import { readNarratorToolResults } from '../../../../../src/multihog/narrator-tool-store.js';
 import { MULTIHOG_COMPONENTS } from '../../../multihog/schema-registry.js';
@@ -298,6 +300,70 @@ describe('start_combat end-to-end Narrator execution', () => {
     afterEach(() => {
         close();
         fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    it('uses the inspected library card to append one companion without rewriting the roster', async () => {
+        const library = repository.commitNpcLibrary({ expectedRevision: repository.getComponent('global', 'current', 'global-config').revision,
+            mutationId: 'library', operations: [{ op: 'create', name: 'Lark', content: 'A retired scout.', keys: ['Lark'] }] });
+        const identity = chats.getLoadIdentity(chat.chatId);
+        chats.queueTrackerTask({ chatId: chat.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
+            mutationId: 'recruit', profileId: trackerProfile.id, expectedProfileRevision: trackerProfile.revision,
+            options: { mode: 'library-party', libraryId: library.affectedIds[0], expectedGlobalRevision: library.revision,
+                expectedTrackerRevision: repository.getComponent('campaign', chat.chatId, 'tracker').revision } });
+        const job = repository.claimNextJob({ kinds: ['state-tracker'] });
+        const sheet = 'Lark (Scout): 20/20 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +3\nSaves: Fort +2 | Ref +4 | Will +1';
+        const provider = { async *dispatch(request) {
+            expect(JSON.stringify(request.messages)).toContain('A retired scout.');
+            expect(JSON.stringify(request.messages)).toContain('# Multihog Core');
+            yield { type: 'delta', text: '[PARTY]\n' + sheet + '\n[/PARTY]' };
+        } };
+        await executeStateTrackerJob({ repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key' });
+        expect(repository.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo)
+            .toBe(BASE_MEMO.replace('[/PARTY]', '\n' + sheet + '\n[/PARTY]'));
+    });
+
+    it('respects shared document selection and rejects unsafe recruitment', () => {
+        const settings = { progressionSettings: { shared: ['special'], actors: { player: { docs: ['core'] } } },
+            progressionLibrary: [{ id: 'special', title: 'Special', content: 'House rules' }] };
+        const prompt = JSON.stringify(recruitmentMessages({ settings, name: 'Lark', outline: 'Scout', memo: BASE_MEMO }));
+        expect(prompt).toContain('House rules');
+        expect(prompt).not.toContain('# Multihog Core');
+        expect(recruitmentProblem(BASE_MEMO.replaceAll('PARTY', 'BENCHED PARTY'), 'Sera', 'scout')).toContain('benched');
+        expect(recruitmentProblem('[PARTY]A: 1 HP\nB: 1 HP\nC: 1 HP\nD: 1 HP\nE: 1 HP[/PARTY]', 'Lark', 'scout')).toContain('full');
+        expect(() => appendRecruit(BASE_MEMO, 'Lark', '[PARTY]Lark: 1/1 HP\nLevel: 1 | XP: 0/300\nCombat: +1\nSaves: +1\nOther: 2 HP[/PARTY]')).toThrow();
+    });
+
+    it('builds a recruit with shared guidance before resuming the narrator, without duplicating members', async () => {
+        const { job } = queueTurn('Invite Lark.', { 'party-recruitment': trackerProfile.id });
+        const sheet = 'Lark (Scout): 20/20 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +3\nSaves: Fort +2 | Ref +4 | Will +1';
+        let calls = 0, builds = 0;
+        const provider = {
+            async *dispatch(request) {
+                const prompt = JSON.stringify(request.messages);
+                if (request.purpose === 'party-recruitment') {
+                    expect(prompt).toContain('# Multihog Core');
+                    expect(prompt).toContain('seasoned scout');
+                    expect(request.profile.config.model).toBe('fast/tracker-model');
+                    yield { type: 'delta', text: ++builds === 1 ? '[PARTY]Bad[/PARTY]' : '[PARTY]\n' + sheet + '\n[/PARTY]' };
+                    return;
+                }
+                expect(prompt).not.toContain('# Multihog Core');
+                if (++calls <= 2) {
+                    if (calls === 2) expect(prompt).toContain('Joined: Lark');
+                    expect(JSON.stringify(request.tools)).toContain('join_party');
+                    yield { type: 'tool_call', id: 'recruit-' + calls, name: 'join_party',
+                        arguments: JSON.stringify({ name: 'Lark', outline: 'seasoned scout' }) };
+                } else {
+                    expect(prompt).toContain('Already in the party');
+                    yield { type: 'delta', text: 'Lark joins us.' };
+                }
+            },
+        };
+        await executeNarratorJob({ repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key' });
+        expect(builds).toBe(2);
+        expect(chats.getChat(chat.chatId).messages.some(row => row.mes?.includes('Lark (Scout) joined the party — Level 3'))).toBe(true);
+        expect(repository.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo)
+            .toBe(BASE_MEMO.replace('[/PARTY]', '\n' + sheet + '\n[/PARTY]'));
     });
 
     it('isolates the opening and resolves eight enemies individually without hitting the batch limit', async () => {

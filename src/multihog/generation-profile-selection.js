@@ -1,5 +1,6 @@
 export const GENERATION_AGENT_KINDS = Object.freeze([
     'state-tracker',
+    'party-recruitment',
     'combat-initializer',
     'lorebook-agent',
     'map-architect',

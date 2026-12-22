@@ -126,6 +126,9 @@ ${DC_SCALE_PROMPT}
 
     if (tag === '[PARTY]_mechanics') {
         let content = innerContent.replace(/\s*<bench_ETA_system>[\s\S]*?<\/bench_ETA_system>/gi, '').trim();
+        if (settings.enabled === false || settings.paused || settings.modules?.party === false) {
+            content = content.replace(/^When a new companion actually joins, call join_party.*$/m, '').trim();
+        }
         if (mods.party_bench === false) {
             content = content.replace(/\s*<leaving_vs_benching>[\s\S]*?<\/leaving_vs_benching>/i, '').trim();
         }

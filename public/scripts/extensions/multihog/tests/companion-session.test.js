@@ -143,7 +143,8 @@ describe('typed Companion intent capture', () => {
         expect(request).toMatchObject({ callerId: 'companion-turn', expectedChatRevision: 7, expectedGlobalRevision: 3,
             expectedTrackerRevision: 3, expectedCompanionRevision: 3, intent: { kind: 'companion-turn', text: 'Hi' } });
         expect(request.messages).toBeUndefined(); expect(request.policy).toBeUndefined(); expect(request.tools).toBeUndefined();
-        expect(Object.keys(request.intent.profiles)).toHaveLength(8);
+        expect(Object.keys(request.intent.profiles)).toHaveLength(9);
+        expect(request.intent.profiles['party-recruitment']).toEqual(request.intent.profiles.narrator);
         expect(request.intent.profiles['combat-initializer']).toEqual(request.intent.profiles.narrator);
         expect(f.resolveProfile).toHaveBeenCalledTimes(2);
         expect(f.resolveProfile.mock.calls[0][0].settings).toEqual({ connectionSource: 'profile', connectionProfileId: 'companion', completionPresetId: 'gentle', maxTokens: 2000 });

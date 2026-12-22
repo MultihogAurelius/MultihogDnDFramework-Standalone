@@ -184,41 +184,6 @@ export function parseNpcPackages(text) {
 }
 
 /**
- * Direct Prompt for the State Tracker: add a library NPC to [PARTY] using the
- * identity card as source of truth. Includes the module join trigger.
- * @param {object} record
- * @returns {string}
- */
-export function buildAddLibraryNpcToPartyPrompt(record) {
-    const name = String(record?.name || 'Unnamed').trim() || 'Unnamed';
-    const keys = Array.isArray(record?.keys) && record.keys.length
-        ? record.keys.join(', ')
-        : name;
-    const content = String(record?.content || '').trim();
-    return `Add this NPC to the active [PARTY] roster as a new companion.
-
-This is an explicit party join. Treat the narrative trigger as already given: (${name} joins the party.)
-
-RULES:
-- Preserve their name exactly: ${name}
-- Use the identity card below as the source of truth for who they are (species, appearance, personality, background, habits, strengths, flaws).
-- Generate a complete mechanical [PARTY] member sheet that matches the current campaign's [PARTY] format and the module instructions.
-- Fit stats, class, gear, and abilities to the current story and existing party power level.
-- Output the entire updated [PARTY] block (all existing members plus this new one).
-- Do not rewrite [CHARACTER].
-- Do not add quests or output [QUESTS] unless they are already changing for another reason.
-- If ${name} is already in [PARTY], do not duplicate them; only fill missing mechanical fields if the existing sheet is incomplete.
-- [PARTY] is mechanics only — do not copy identity/biography prose into the party sheet.
-- If the active roster is already at the max size (5 + {{user}}), do not add them.
-
-NPC IDENTITY CARD:
-Name: ${name}
-Keywords: ${keys}
-
-${content}`;
-}
-
-/**
  * Direct Prompt for the State Tracker: make a library identity the player
  * character by replacing [CHARACTER] (and related player modules).
  * @param {object} record

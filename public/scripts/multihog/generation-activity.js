@@ -48,6 +48,11 @@ export function describeGenerationActivity(activity) {
         'map-updater': ['Map Updater', 'map_updater', updaterStages],
         'lorebook-agent': ['Lorebook Agent', 'lorebook_agent', lorebookStages],
         'lorebook-cleanup': ['Lorebook Cleanup', 'lorebook_agent', lorebookStages],
+        'party-recruitment': ['Party Recruitment', null, {
+            'tool-start': ['tool', 'Creating companion…'],
+            'tool-finished': ['finish', 'Companion joined the party.'],
+            'tool-failed': ['error', 'Companion could not join.'],
+        }],
         'combat-initializer': ['Combat Initializer', null, combatInitStages],
         dice: ['Dice Roll', null, toolStages],
         'narrator-tool': ['Narrator Tool', null, toolStages],

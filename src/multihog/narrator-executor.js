@@ -8,6 +8,7 @@ import { resolveNarratorName } from './prompt-sources.js';
 import { commitNarratorTool, readNarratorToolResults } from './narrator-tool-store.js';
 import { CREATE_AREA_MAP_TOOL_NAME } from './map-architect-executor.js';
 import { createNarratorDiceTools, DICE_TOOL_NAMES } from './dice-tools.js';
+import { executeJoinParty } from './party-recruitment.js';
 import { createNarratorStartCombatTool } from './combat-initializer.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { START_COMBAT_TOOL_NAME } from '../../public/scripts/multihog/combat-tool-contract.js';
@@ -219,7 +220,7 @@ export async function executeNarratorJob({
             seenInvocationIds.add(stored.call.id);
         }
     }
-    if (['INVALID_DICE_ARGUMENTS', 'BENCH_TOOL_UNAVAILABLE', 'DICE_TOOL_UNAVAILABLE', 'START_COMBAT_TOOL_UNAVAILABLE', 'NARRATOR_TOOL_LIMIT', 'NARRATOR_EMPTY_RESPONSE'].includes(job.error?.code)) {
+    if (['JOIN_PARTY_UNAVAILABLE', 'INVALID_DICE_ARGUMENTS', 'BENCH_TOOL_UNAVAILABLE', 'DICE_TOOL_UNAVAILABLE', 'START_COMBAT_TOOL_UNAVAILABLE', 'NARRATOR_TOOL_LIMIT', 'NARRATOR_EMPTY_RESPONSE'].includes(job.error?.code)) {
         messages.push(...modelCorrection(job.error));
     }
     if (missingStoredInvocations.length) {
@@ -266,6 +267,10 @@ export async function executeNarratorJob({
     for (const name of DICE_TOOL_NAMES) delete activeTools[name];
     delete activeTools[BENCH_TOOL_NAME];
     delete activeTools[START_COMBAT_TOOL_NAME];
+    delete activeTools.join_party;
+    if (run.promptSnapshot.joinPartyTool) {
+        activeTools.join_party = { definition: run.promptSnapshot.joinPartyTool, execute: executeJoinParty };
+    }
     delete activeTools.long_rest;
     if (run.promptSnapshot.longRestTool && !isLiveCombatActive()) {
         activeTools.long_rest = { definition: run.promptSnapshot.longRestTool };
@@ -530,6 +535,9 @@ export async function executeNarratorJob({
                 ...(toolIndex === 0 && roundProviderContinuity ? { providerContinuity: roundProviderContinuity } : {}),
             };
             const handler = activeTools[call.name];
+            if (!handler && call.name === 'join_party') {
+                throw new MultihogStateError('Recruitment is unavailable. Use only declared tools.', 'JOIN_PARTY_UNAVAILABLE', 409);
+            }
             if (!handler && call.name === BENCH_TOOL_NAME) {
                 throw new MultihogStateError('Skip bench tool calls for this turn. Continue using the tools declared in this prompt.', 'BENCH_TOOL_UNAVAILABLE', 409);
             }
@@ -571,7 +579,7 @@ export async function executeNarratorJob({
                     },
                 });
             }
-            const source = diceNames.has(call.name)
+            const source = call.name === 'join_party' ? 'party-recruitment' : diceNames.has(call.name)
                 ? 'dice'
                 : call.name === START_COMBAT_TOOL_NAME
                     ? 'combat-initializer'
@@ -586,7 +594,7 @@ export async function executeNarratorJob({
                 const result = commitNarratorTool(repository, { job, call, lore, renderResult: () => returned });
                 signal?.throwIfAborted();
                 logNarratorToolResult({ runId: run.id, jobId: job.id, call, result, secrets });
-                let toolError = false;
+                let toolError = call.name === 'join_party' && !result.startsWith('Joined:');
                 if (call.name === START_COMBAT_TOOL_NAME) {
                     const combatNowActive = isLiveCombatActive();
                     if (combatNowActive) {

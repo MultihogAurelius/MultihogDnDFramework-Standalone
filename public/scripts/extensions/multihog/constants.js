@@ -60,6 +60,28 @@ const SPELL_ROWS = `Write cantrips first without a counter, then one row per slo
 
 const ENTITY_RESOURCES = `Repeat the Abilities: prefix on each ability row. Repeat Spells: on each spell row. ${SPELL_ROWS}`;
 
+export const PARTY_SHEET_FORMAT = `Companion/Party members. MECHANICS ONLY: Never include Identity, Background, Appearance, personality, biography, or other narrative/lore fields in [PARTY]. ${SHEET_ROWS}
+Separate members with one blank line. ${abilityRows()} ${ENTITY_RESOURCES}
+Name (Class): current/max HP
+Level: N | XP: current/next
+Combat: BAB: +X | Ranged (N attacks): signed totals | Melee (N attacks): signed totals | Base AC: X | Total AC: Z
+Gear: Weapon (stats) | Armor Name (+Y AC)
+Proficiencies: Category1, Category2
+Attr: STR X (mod), DEX X (mod), CON X (mod), INT X (mod), WIS X (mod), CHA X (mod)
+Saves: Fort +X | Ref +X | Will +X
+Skills: Skill1 +X, Skill2 +X
+Traits: Trait1 (effect), Trait2 (effect)
+Feats: Feat_Name (Effect) (optional — include only when the member has feats)
+Abilities: Ability Name (effect; current/max per cadence)
+Spells: Cantrips: Spell1, Spell2
+Spells: Level N (avail/max): Spell1, Spell2
+HD: dX (current/max)
+Status: Effect (duration Xh Xm)
+
+${ATTACK_TOTAL_FORMULA_HINT}
+
+For spells: output ONE \`Spells:\` line per spell level. Do NOT merge multiple levels onto one line with pipes.`;
+
 export const DEFAULT_STOCK_PROMPTS = {
   character: `Main character's core stats. MECHANICS ONLY: Never include Identity, Background, Appearance, personality, biography, or other narrative/lore fields in [CHARACTER]. ${SHEET_ROWS}
 [CHARACTER]
@@ -80,32 +102,12 @@ AC CALCULATION: Calculate Total AC as Base AC (usually 10 + DEX modifier) plus t
 ${ATTACK_TOTAL_FORMULA_HINT}
 FEATS: Record acquired feats under \`Feats: Feat_Name (Effect), Feat2 (Effect)\` directly below \`Traits:\` — never mix feats into \`Traits:\` or \`Gear:\`. Omit the \`Feats:\` line entirely if the character has no feats.
 Upon LEVEL UP, incorporate attribute changes.`,
-  party: `Companion/Party members. MECHANICS ONLY: Never include Identity, Background, Appearance, personality, biography, or other narrative/lore fields in [PARTY]. ${SHEET_ROWS}
-Separate members with one blank line. ${abilityRows()} ${ENTITY_RESOURCES}
-Name (Class): current/max HP
-Level: N | XP: current/next
-Combat: BAB: +X | Ranged (N attacks): signed totals | Melee (N attacks): signed totals | Base AC: X | Total AC: Z
-Gear: Weapon (stats) | Armor Name (+Y AC)
-Proficiencies: Category1, Category2
-Attr: STR X (mod), DEX X (mod), CON X (mod), INT X (mod), WIS X (mod), CHA X (mod)
-Saves: Fort +X | Ref +X | Will +X
-Skills: Skill1 +X, Skill2 +X
-Traits: Trait1 (effect), Trait2 (effect)
-Feats: Feat_Name (Effect) (optional — include only when the member has feats)
-Abilities: Ability Name (effect; current/max per cadence)
-Spells: Cantrips: Spell1, Spell2
-Spells: Level N (avail/max): Spell1, Spell2
-HD: dX (current/max)
-Status: Effect (duration Xh Xm)
-
-${ATTACK_TOTAL_FORMULA_HINT}
-
-For spells: output ONE \`Spells:\` line per spell level. Do NOT merge multiple levels onto one line with pipes.
+  party: `${PARTY_SHEET_FORMAT}
 
 [PARTY] is the active roster (max 5 + {{user}}). The server records temporary departures before the State Tracker runs. Omit [PARTY] if only the departure changed.
 
 TRIGGERS:
-- ADD a new member if you see (X joins the party.)
+- New recruits are already recorded by join_party. Never add or rebuild a companion from join narration. Preserve the committed sheet, applying only subsequent changes.
 - REMOVE a member entirely ONLY if you see the exact annotation *(Left the party: X — reason)* — do NOT infer this from narration alone, no matter how final it looks. This is a hard, permanent deletion, so it always requires this exact string with no exceptions. (This applies regardless of whether [BENCHED PARTY] is enabled — remove the member from whichever block currently holds them.)
 
 PERSISTENCE: If [PARTY] changes, you MUST output the ENTIRE block (all remaining members), per standard BLOCK PERSISTENCE rules. If it had no changes this turn, omit it entirely from your output.
@@ -524,7 +526,6 @@ Resolve each eligible roll separately in order, retargeting within reach or rang
 <saving_throws>
 Use listed saves. Choose Fortitude for physical force, poison, disease or exhaustion, Reflex for dodging, areas or traps, and Will for fear, charm, domination or illusions.
 
-PARTY SAVES: On joining, derive Fort/Ref/Will from CON/DEX/WIS mods + a +2 to +4 proficiency bonus on two role-appropriate saves. Keep consistent; update on attribute changes.
 </saving_throws>
 
 <loot>
@@ -590,25 +591,7 @@ Context includes "World Progression" reports (background/off-screen macro events
 </world_progression>
 
 <[PARTY]_mechanics>
-On joining: state *(Name joins the party)* and declare their profile. Omit inapplicable rows. ${abilityRows()} ${ENTITY_RESOURCES}
-[PARTY]
-Name (Class): current/max HP
-Level: N | XP: current/next
-Combat: BAB: +X | Ranged (N attacks): signed totals | Melee (N attacks): signed totals | Base AC: X | Total AC: Z
-(Melee = BAB + STR mod + weapon enhancement; Ranged = BAB + DEX mod + weapon enhancement; use singular "attack" when N=1, plural "attacks" when N≥2 — never "1 attacks"; full attack with BAB +6/+11/+16 grants 2/3/4 primary attacks at cumulative −5, plus eligible extras. Example at BAB +16: +19/+14/+9/+4.)
-Gear: Primary_Weapon (Damage_Die + Mod / Type) | Armor_Name (+Y AC)
-Proficiencies: Category1, Category2
-Attr: STR X (mod), DEX X (mod), CON X (mod), INT X (mod), WIS X (mod), CHA X (mod)
-Saves: Fort +X | Ref +X | Will +X
-Skills: Skill_Name +X
-Traits: Trait_Name (Effect)
-Feats: Feat_Name (Effect) (optional — include only when the member has feats)
-Abilities: Ability Name (effect; current/max per cadence)
-Spells: Cantrips: Spell1, Spell2
-Spells: Level N (avail/max): Spell1, Spell2
-HD: dX (current/max)
-Status: Condition
-[/PARTY]
+When a new companion actually joins, call join_party with their name and a rough outline of archetype, relative strength and established facts. Give a level only if known. Wait for success before confirming the join, using their abilities or calling start_combat. Continue naturally using the returned sheet without printing it. Never call for temporary allies or returning benched members.
 
 <leaving_vs_benching>
 For a permanent departure (death, explicit final farewell, defection, or any closure ruling out reunion), narrate it and write *(Left the party: Name — reason)* for permanent removal.
@@ -808,7 +791,6 @@ Resolve each eligible roll separately in order, retargeting within reach or rang
 <saving_throws>
 Use listed saves. Choose Fortitude for physical force, poison, disease or exhaustion, Reflex for dodging, areas or traps, and Will for fear, charm, domination or illusions.
 
-PARTY SAVES: On joining, derive Fort/Ref/Will from CON/DEX/WIS mods + a +2 to +4 proficiency bonus on two role-appropriate saves. Keep consistent; update on attribute changes.
 </saving_throws>
 
 <loot>
@@ -874,25 +856,7 @@ Context includes "World Progression" reports (background/off-screen macro events
 </world_progression>
 
 <[PARTY]_mechanics>
-On joining: state *(Name joins the party)* and declare their profile. Omit inapplicable rows. ${abilityRows()} ${ENTITY_RESOURCES}
-[PARTY]
-Name (Class): current/max HP
-Level: N | XP: current/next
-Combat: BAB: +X | Ranged (N attacks): signed totals | Melee (N attacks): signed totals | Base AC: X | Total AC: Z
-(Melee = BAB + STR mod + weapon enhancement; Ranged = BAB + DEX mod + weapon enhancement; use singular "attack" when N=1, plural "attacks" when N≥2 — never "1 attacks"; full attack with BAB +6/+11/+16 grants 2/3/4 primary attacks at cumulative −5, plus eligible extras. Example at BAB +16: +19/+14/+9/+4.)
-Gear: Primary_Weapon (Damage_Die + Mod / Type) | Armor_Name (+Y AC)
-Proficiencies: Category1, Category2
-Attr: STR X (mod), DEX X (mod), CON X (mod), INT X (mod), WIS X (mod), CHA X (mod)
-Saves: Fort +X | Ref +X | Will +X
-Skills: Skill_Name +X
-Traits: Trait_Name (Effect)
-Feats: Feat_Name (Effect) (optional — include only when the member has feats)
-Abilities: Ability Name (effect; current/max per cadence)
-Spells: Cantrips: Spell1, Spell2
-Spells: Level N (avail/max): Spell1, Spell2
-HD: dX (current/max)
-Status: Condition
-[/PARTY]
+When a new companion actually joins, call join_party with their name and a rough outline of archetype, relative strength and established facts. Give a level only if known. Wait for success before confirming the join, using their abilities or calling start_combat. Continue naturally using the returned sheet without printing it. Never call for temporary allies or returning benched members.
 
 <leaving_vs_benching>
 For a permanent departure (death, explicit final farewell, defection, or any closure ruling out reunion), narrate it and write *(Left the party: Name — reason)* for permanent removal.

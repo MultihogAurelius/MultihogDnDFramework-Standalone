@@ -60,10 +60,10 @@ describe('NPC Manager portrait generation', () => {
         expect(sections.split('const renderSectionsHtml = ').length - 1).toBe(1);
     });
 
-    it('adds a library NPC to [PARTY] via a State Tracker Direct Prompt', () => {
+    it('adds a library NPC to [PARTY] via the recruitment agent', () => {
         expect(source).toContain("partyBtn.textContent = '+ Add to Party'");
-        expect(source).toContain('buildAddLibraryNpcToPartyPrompt(rec)');
-        expect(source).toContain('sendDirectPrompt(buildAddLibraryNpcToPartyPrompt(rec))');
+        expect(source).toContain("mode: 'library-party'");
+        expect(source).toContain("readAgentConnection('party-recruitment')");
         expect(source).toContain('getCardLibraryBlurb(rec.content');
         expect(source).toContain("iconRow.className = 'rt-npc-library-icon-row'");
     });

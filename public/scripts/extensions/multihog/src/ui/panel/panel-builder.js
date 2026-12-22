@@ -67,7 +67,8 @@ import { escapeHtml as escapeMapHtml } from '../../../memo-processor.js';
 import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTrackerHistoryView, readStateComponent } from '../../state/sqlite-state-store.js';
 
 
-import { buildAddLibraryNpcToPartyPrompt, extractLibraryIdentityContent } from '../../../npc-library-lib.js';
+import { readAgentConnection } from '../../../../../multihog/generation-configuration.js';
+import { extractLibraryIdentityContent } from '../../../npc-library-lib.js';
 import { readNpcLibrary } from '../../../npc-library.js';
 
 const MAPS_GUIDE_HTML = `
@@ -1600,14 +1601,18 @@ export function createPanel(dependencies) {
                         const partyBtn = document.createElement('button');
                         partyBtn.className = 'rt-charpicker-add-btn rt-npc-library-party-btn';
                         partyBtn.textContent = '+ Add to Party';
-                        partyBtn.title = 'Send this card to the State Tracker so they join [PARTY].';
+                        partyBtn.title = 'Create a companion from this card using shared progression guidance.';
                         partyBtn.addEventListener('click', async (e) => {
                             e.stopPropagation();
                             partyBtn.disabled = true;
                             partyBtn.textContent = '⏳ Adding...';
                             try {
-                                toastr['info'](`Adding "${rec.name}" to the party via State Tracker…`, 'Library');
-                                const result = await sendDirectPrompt(buildAddLibraryNpcToPartyPrompt(rec));
+                                toastr.info(`Creating companion "${rec.name}"…`, 'Library');
+                                const chatId = getChatIdentity().chatId;
+                                const result = await runManualTracker({ mode: 'library-party', libraryId: rec.id,
+                                    expectedGlobalRevision: libraryRevision,
+                                    expectedTrackerRevision: readStateComponent('tracker', { chatId, fields: [] }).revision },
+                                readAgentConnection('party-recruitment'), { chatId });
                                 if (result?.success && result.changed) {
                                     await applyLibraryPortrait(rec.name, rec.portraitPath);
                                     if (typeof refreshRenderedView === 'function') refreshRenderedView();
