@@ -2985,7 +2985,7 @@ export class MultihogRepository {
                         }
                     }
                 }
-                const sources = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components });
+                const sources = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components, messages, mode: queuedPrompt.mode });
                 const settings = resolvePromptSettings(mergeSnapshotSettings({ components }));
                 const triggerMode = benchTriggerMode(settings);
                 const tracker = components.tracker?.value || {};

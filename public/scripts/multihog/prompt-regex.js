@@ -83,6 +83,21 @@ export function isPromptRegexScript(script) {
 }
 
 /**
+ * True if a script applies to World Info text during prompt composition (`isPrompt: true`).
+ * @param {object} script
+ * @returns {boolean}
+ */
+export function isWorldInfoRegexScript(script) {
+    if (!script || script.disabled) return false;
+    if (typeof script.findRegex !== 'string' || !script.findRegex) return false;
+    if (typeof script.replaceString !== 'string') return false;
+    if (!Array.isArray(script.placement) || !script.placement.includes(REGEX_PLACEMENT.WORLD_INFO)) {
+        return false;
+    }
+    return Boolean(script.promptOnly) || (!script.markdownOnly && !script.promptOnly);
+}
+
+/**
  * Apply SillyTavern regex scripts to a single prompt message string (`isPrompt: true`).
  * @param {string} rawString
  * @param {Array<object>} scripts

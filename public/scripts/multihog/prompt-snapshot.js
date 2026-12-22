@@ -43,6 +43,9 @@ export const SYSTEM_CONTRIBUTION_KINDS = Object.freeze([
     'managed-main', 'character', 'scenario-context', 'persona',
 ]);
 export const POST_HISTORY_CONTRIBUTION_KINDS = Object.freeze(['jailbreak', 'bench-returns']);
+const NATIVE_WORLD_INFO_KINDS = new Set([
+    'worldInfoBefore', 'worldInfoAfter', 'worldInfoDepth', 'worldInfoExample', 'worldInfoAN',
+]);
 export const USER_CORE_CONTRIBUTION_KINDS = Object.freeze([
     'player-character', 'npc-relations', 'narrative-pacing', 'cyoa', 'rng',
     'memo', 'quests', 'maps', 'lore', 'world-progression', 'narrator-recall', 'footer-reminder',
@@ -358,6 +361,55 @@ export function composePromptContributions(snapshot, options = {}) {
     const legacy = legacyPromptContributions(source, value => expandPromptMacros(value, source));
     contributions.push(...legacy);
 
+    if (!source.skipWIAN && source.nativeWorldInfo && typeof source.nativeWorldInfo === 'object') {
+        const wi = source.nativeWorldInfo;
+        const order = Array.isArray(source.promptManager?.promptOrder) ? source.promptManager.promptOrder : [];
+        const slots = asObject(source.promptManager?.worldInfoSlots);
+        const positionFor = identifier => {
+            const index = order.indexOf(identifier);
+            if (index < 0) return 'beforeHistory';
+            const mainIndex = order.indexOf('main');
+            const historyIndex = order.indexOf('chatHistory');
+            const jailbreakIndex = order.indexOf('jailbreak');
+            if (mainIndex >= 0 && index < mainIndex) return 'beforeMain';
+            if (historyIndex < 0 || index < historyIndex) return 'beforeHistory';
+            if (jailbreakIndex < 0 || index < jailbreakIndex) return 'afterHistory';
+            return 'afterJailbreak';
+        };
+        const orderIndex = identifier => {
+            const idx = order.indexOf(identifier);
+            return idx >= 0 ? idx : undefined;
+        };
+        if (slots.worldInfoBefore !== false && text(wi.worldInfoBefore)) {
+            const idx = orderIndex('worldInfoBefore');
+            add('worldInfoBefore', wi.worldInfoBefore, { position: positionFor('worldInfoBefore'), role: 'system', ...(idx !== undefined ? { orderIndex: idx } : {}) });
+        }
+        if (slots.worldInfoAfter !== false && text(wi.worldInfoAfter)) {
+            const idx = orderIndex('worldInfoAfter');
+            add('worldInfoAfter', wi.worldInfoAfter, { position: positionFor('worldInfoAfter'), role: 'system', ...(idx !== undefined ? { orderIndex: idx } : {}) });
+        }
+        if (Array.isArray(wi.worldInfoExamples)) {
+            for (const example of wi.worldInfoExamples) {
+                if (text(example?.content)) {
+                    add('worldInfoExample', example.content, { position: 'beforeHistory', role: 'system' });
+                }
+            }
+        }
+        const anBefore = Array.isArray(wi.worldInfoAN?.before) ? wi.worldInfoAN.before.filter(Boolean).join('\n') : '';
+        const anAfter = Array.isArray(wi.worldInfoAN?.after) ? wi.worldInfoAN.after.filter(Boolean).join('\n') : '';
+        if (text(anBefore)) add('worldInfoAN', anBefore, { position: 'afterHistory', role: 'system' });
+        if (text(anAfter)) add('worldInfoAN', anAfter, { position: 'afterHistory', role: 'system' });
+        if (Array.isArray(wi.worldInfoDepth)) {
+            for (const item of wi.worldInfoDepth) {
+                if (!text(item?.content)) continue;
+                const role = ['system', 'assistant', 'user'].includes(item.role) ? item.role : 'system';
+                const depth = Number.isFinite(Number(item.depth)) ? Math.max(0, Math.trunc(Number(item.depth))) : 4;
+                const priority = Number.isFinite(Number(item.order)) ? Number(item.order) : 100;
+                add('worldInfoDepth', item.content, { role, depth, priority });
+            }
+        }
+    }
+
     if (enabled) {
         const player = settings.playerCharacter;
         const bio = expandPromptMacros(text(player?.bio), source).trim();
@@ -535,9 +587,21 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     const instructionFooter = hasInstruction
         ? contributions.find(item => item.kind === 'footer-reminder')
         : null;
-    const legacy = contributions.filter(item => LEGACY_PROMPT_IDS.has(item.kind) || item.kind === CUSTOM_PROMPT_KIND);
+    const legacy = contributions.filter(item => LEGACY_PROMPT_IDS.has(item.kind) || item.kind === CUSTOM_PROMPT_KIND || NATIVE_WORLD_INFO_KINDS.has(item.kind));
     const legacyMessage = ({ role, content, name }) => ({ role, content, ...(name ? { name } : {}) });
-    const appendLegacy = position => messages.push(...legacy.filter(item => item.depth == null && item.position === position).map(legacyMessage));
+    const order = Array.isArray(snapshot.promptManager?.promptOrder) ? snapshot.promptManager.promptOrder : [];
+    const slotOrder = item => {
+        if (Number.isFinite(item.orderIndex)) return item.orderIndex;
+        const key = item.identifier || item.kind;
+        const idx = order.indexOf(key);
+        if (idx >= 0) return idx;
+        if (item.kind === 'worldInfoBefore') return -1;
+        return Number.MAX_SAFE_INTEGER;
+    };
+    const appendLegacy = position => messages.push(...legacy
+        .filter(item => item.depth == null && item.position === position)
+        .sort((a, b) => slotOrder(a) - slotOrder(b))
+        .map(legacyMessage));
     appendLegacy('beforeMain');
     if (system.length) messages.push({ role: 'system', content: joinContents(system) });
     appendLegacy('beforeHistory');

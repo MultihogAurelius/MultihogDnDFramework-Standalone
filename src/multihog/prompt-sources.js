@@ -7,7 +7,8 @@ import { buildManagedMainPrompt, resolvePromptSettings } from '../../public/scri
 import { mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { resolveCampaignPlayer } from '../../public/scripts/extensions/multihog/src/state/player-identity.js';
 import { getSillyTavernPromptOrder, LEGACY_PROMPTS, LEGACY_PROMPT_IDS, LEGACY_PROMPT_PRESET_DEFAULTS } from '../../public/scripts/multihog/sillytavern-legacy-prompts.js';
-import { isPromptRegexScript } from '../../public/scripts/multihog/prompt-regex.js';
+import { isPromptRegexScript, isWorldInfoRegexScript } from '../../public/scripts/multihog/prompt-regex.js';
+import { evaluateNativeWorldInfo } from '../../public/scripts/multihog/native-world-info.js';
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -71,11 +72,17 @@ function loadPromptManager(settings) {
             };
         })
         .filter(Boolean);
+    const worldInfoSlots = {};
+    for (const id of ['worldInfoBefore', 'worldInfoAfter']) {
+        const entry = order.find(item => item.identifier === id);
+        if (entry) worldInfoSlots[id] = entry.enabled !== false;
+    }
     return {
         main: text(promptById(prompts, 'main')?.content || openai.main_prompt),
         jailbreak: text(promptById(prompts, 'jailbreak')?.content || openai.jailbreak_prompt),
         nsfw: text(promptById(prompts, 'nsfw')?.content),
-        ...(legacyPrompts.length || customPrompts.length ? { promptOrder } : {}),
+        ...(Object.keys(worldInfoSlots).length ? { worldInfoSlots } : {}),
+        ...(legacyPrompts.length || customPrompts.length || Object.keys(worldInfoSlots).length ? { promptOrder } : {}),
         ...(legacyPrompts.length ? {
             legacyPrompts,
             legacyFormats: Object.fromEntries(Object.entries(LEGACY_PROMPT_PRESET_DEFAULTS).map(([key, fallback]) =>
@@ -109,27 +116,39 @@ function characterFileCandidates(userRoot, ownerKey) {
     return [...new Set(names)].map(name => path.join(characters, name));
 }
 
-export function loadCharacter(userRoot, ownerKind, ownerKey) {
+function loadCharacterRecord(userRoot, ownerKind, ownerKey) {
     if (String(ownerKind || '') !== 'character') return null;
     for (const filePath of characterFileCandidates(userRoot, ownerKey)) {
         if (!fs.existsSync(filePath)) continue;
         try {
             const card = JSON.parse(readCharacterCard(fs.readFileSync(filePath)));
             const data = asObject(card.data || card);
+            const fileName = path.basename(filePath);
             return {
-                name: text(data.name || card.name),
-                description: text(data.description || card.description),
-                personality: text(data.personality || card.personality),
-                scenario: text(data.scenario || card.scenario),
-                ...(text(data.mes_example || card.mes_example) ? { messageExamples: text(data.mes_example || card.mes_example) } : {}),
-                systemPrompt: text(data.system_prompt),
-                postHistory: text(data.post_history_instructions),
+                character: {
+                    name: text(data.name || card.name),
+                    description: text(data.description || card.description),
+                    personality: text(data.personality || card.personality),
+                    scenario: text(data.scenario || card.scenario),
+                    ...(text(data.mes_example || card.mes_example) ? { messageExamples: text(data.mes_example || card.mes_example) } : {}),
+                    systemPrompt: text(data.system_prompt),
+                    postHistory: text(data.post_history_instructions),
+                },
+                world: text(data.extensions?.world),
+                depthPrompt: text(data.extensions?.depth_prompt?.prompt),
+                creatorNotes: text(data.creator_notes || card.creator_notes),
+                fileName,
+                fileStem: fileName.replace(/\.png$/i, ''),
             };
         } catch {
             continue;
         }
     }
     return null;
+}
+
+export function loadCharacter(userRoot, ownerKind, ownerKey) {
+    return loadCharacterRecord(userRoot, ownerKind, ownerKey)?.character || null;
 }
 
 export function resolveNarratorName({ profile, promptSnapshot }) {
@@ -196,18 +215,82 @@ function loadScopedRegexScripts(userRoot, settings, ownerKind, ownerKey) {
     return [];
 }
 
-function loadPromptRegexScripts(userRoot, settings, ownerKind, ownerKey) {
+function loadAllRegexScripts(userRoot, settings, ownerKind, ownerKey) {
     const ext = asObject(settings.extension_settings);
     if (Array.isArray(ext.disabledExtensions) && ext.disabledExtensions.includes('regex')) return [];
     const globalScripts = Array.isArray(ext.regex) ? ext.regex : [];
     const scopedScripts = loadScopedRegexScripts(userRoot, settings, ownerKind, ownerKey);
     const presetScripts = loadPresetRegexScripts(userRoot, settings);
     // Match SillyTavern SCRIPT_TYPES priority order: GLOBAL (0), SCOPED (1), PRESET (2).
-    return [...globalScripts, ...scopedScripts, ...presetScripts].filter(isPromptRegexScript);
+    return [...globalScripts, ...scopedScripts, ...presetScripts];
 }
 
-/** Character, player identity, and Prompt Manager text. Never copies secret values. */
-export function loadPromptSources({ userRoot, chat, database, components = {} }) {
+function readUnscopedLorebookEntries(database, name) {
+    const trimmed = text(name);
+    if (!trimmed) return [];
+    const book = database.prepare(`SELECT id, name FROM lorebooks
+        WHERE name = ? COLLATE NOCASE
+        AND NOT EXISTS (SELECT 1 FROM scope_books WHERE lorebook_id = lorebooks.id)`).get(trimmed);
+    if (!book) return [];
+    const rows = database.prepare('SELECT id, uid, label, content, extra_json FROM entries WHERE lorebook_id = ? ORDER BY uid').all(book.id);
+    const keywordStatement = database.prepare('SELECT kind, ordinal, value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal');
+    return rows.map(row => {
+        const keywords = keywordStatement.all(row.id);
+        let extra = {};
+        try { extra = JSON.parse(row.extra_json || '{}') || {}; } catch { extra = {}; }
+        return {
+            ...extra,
+            uid: Number(row.uid),
+            comment: row.label,
+            content: String(row.content || ''),
+            key: keywords.filter(item => Number(item.kind) === 0).map(item => item.value),
+            keysecondary: keywords.filter(item => Number(item.kind) === 1).map(item => item.value),
+        };
+    });
+}
+
+function hasLorebookTables(database) {
+    return Boolean(database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'lorebooks\'').get()
+        && database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'entries\'').get()
+        && database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'entry_keywords\'').get()
+        && database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'scope_books\'').get());
+}
+
+function resolveNativeWorldInfoBooks(database, settings, metadata, characterRecord) {
+    if (!hasLorebookTables(database)) return [];
+    const wi = asObject(settings.world_info);
+    const globalNames = Array.isArray(wi.globalSelect) ? wi.globalSelect.map(text).filter(Boolean) : [];
+    const chatName = text(metadata?.world_info);
+    const personaName = text(settings.power_user?.persona_description_lorebook);
+    const charNames = [];
+    if (characterRecord?.world) charNames.push(characterRecord.world);
+    const charLoreList = Array.isArray(wi.charLore) ? wi.charLore : [];
+    if (characterRecord?.fileStem || characterRecord?.fileName) {
+        const extra = charLoreList.find(item => item?.name === characterRecord.fileStem || item?.name === characterRecord.fileName);
+        if (Array.isArray(extra?.extraBooks)) {
+            charNames.push(...extra.extraBooks.map(text).filter(Boolean));
+        }
+    }
+
+    // Match SillyTavern deduplication precedence: global > chat > persona > character.
+    const seen = new Set();
+    const books = [];
+    const add = (source, name) => {
+        const lower = name.toLowerCase();
+        if (!name || seen.has(lower)) return;
+        seen.add(lower);
+        const entries = readUnscopedLorebookEntries(database, name);
+        if (entries.length) books.push({ source, name, entries });
+    };
+    for (const name of globalNames) add('global', name);
+    if (chatName) add('chat', chatName);
+    if (personaName) add('persona', personaName);
+    for (const name of charNames) add('character', name);
+    return books;
+}
+
+/** Character, player identity, Prompt Manager text, and evaluated native World Info. Never copies secret values. */
+export function loadPromptSources({ userRoot, chat, database, components = {}, messages = [], mode = 'normal' }) {
     if (!database) throw new Error('Prompt sources require the authoritative user database.');
     const document = database.prepare(`SELECT revision, payload FROM documents
         WHERE document_type = 'native-settings' AND document_key = 'current'`).get();
@@ -222,15 +305,53 @@ export function loadPromptSources({ userRoot, chat, database, components = {} })
     if (!values.customSysprompt) delete promptManager.main;
     const ownerKind = row.owner?.kind || row.owner_kind;
     const ownerKey = row.owner?.externalKey || row.owner_external_key;
-    const promptRegexScripts = loadPromptRegexScripts(userRoot, settings, ownerKind, ownerKey);
+    const characterRecord = loadCharacterRecord(userRoot, ownerKind, ownerKey);
+    const character = characterRecord?.character || null;
+    const usePlayer = values.enabled !== false && (player.name || player.bio);
+    const persona = usePlayer ? null : loadPersona(settings, metadata);
+    const allRegexScripts = loadAllRegexScripts(userRoot, settings, ownerKind, ownerKey);
+    const promptRegexScripts = allRegexScripts.filter(isPromptRegexScript);
+    const worldInfoRegexScripts = allRegexScripts.filter(isWorldInfoRegexScript);
+    const nativeBooks = resolveNativeWorldInfoBooks(database, settings, metadata, characterRecord);
+    const userLabel = text(usePlayer ? player.name : persona?.name) || 'User';
+    const charLabel = text(character?.name) || 'Narrator';
+    const expandMacros = value => String(value ?? '').split('{{user}}').join(userLabel).split('{{char}}').join(charLabel);
+    const chatMessagesForWI = Array.isArray(messages) && messages.length ? messages : (Array.isArray(row.messages) ? row.messages : []);
+    const nativeWorldInfo = nativeBooks.length ? evaluateNativeWorldInfo({
+        books: nativeBooks,
+        messages: chatMessagesForWI,
+        settings,
+        mode,
+        maxContext: Number(settings.oai_settings?.openai_max_context) || 8192,
+        expandMacros,
+        regexScripts: worldInfoRegexScripts,
+        globalScanData: {
+            personaDescription: usePlayer ? text(player.bio) : text(persona?.description),
+            characterDescription: text(character?.description),
+            characterPersonality: text(character?.personality),
+            characterDepthPrompt: text(characterRecord?.depthPrompt),
+            scenario: text(metadata.scenario || character?.scenario),
+            creatorNotes: text(characterRecord?.creatorNotes),
+            characterFileName: text(characterRecord?.fileStem),
+        },
+    }) : null;
+    const hasNativeWI = Boolean(nativeWorldInfo && (
+        nativeWorldInfo.worldInfoBefore
+        || nativeWorldInfo.worldInfoAfter
+        || nativeWorldInfo.worldInfoDepth.length
+        || nativeWorldInfo.worldInfoExamples.length
+        || nativeWorldInfo.worldInfoAN.before.length
+        || nativeWorldInfo.worldInfoAN.after.length
+    ));
     return {
         promptManager,
         ...(promptRegexScripts.length ? { promptRegexScripts } : {}),
+        ...(hasNativeWI ? { nativeWorldInfo } : {}),
         managedMain: values.customSysprompt ? null : buildManagedMainPrompt(raw, values),
         nativeSettingsRevision: Number(document?.revision || 0),
-        ...(values.enabled !== false && (player.name || player.bio)
+        ...(usePlayer
             ? { player }
-            : { persona: loadPersona(settings, metadata) }),
-        character: loadCharacter(userRoot, ownerKind, ownerKey),
+            : { persona }),
+        character,
     };
 }
