@@ -2,10 +2,20 @@ import { latestRunningActivity } from './generation-activity.js';
 import { multihogFetchJson } from './api-fetch.js';
 import { generateUuid } from './uuid.js';
 import { COMBAT_BATCH_SIZE, MAX_COMBAT_BATCH_SIZE } from './combat-settings.js';
+import { getChatIdentity } from '../chat-state-client.js';
 import { getActiveDatabaseCampaignId } from '../extensions/multihog/src/state/sqlite-state-store.js';
 
 const BANNER_ID = 'rt-combat-init-banner';
 const TERMINAL_RUN_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
+const menuCleanups = new WeakMap();
+let registeredReloadChat = null;
+
+export function registerCombatRetryReloadHandler(handler) {
+    registeredReloadChat = typeof handler === 'function' ? handler : null;
+    return () => {
+        if (registeredReloadChat === handler) registeredReloadChat = null;
+    };
+}
 
 function sendControl(run, action) {
     return multihogFetchJson('/api/generation/' + encodeURIComponent(run.id) + '/combat-batch', {
@@ -15,7 +25,63 @@ function sendControl(run, action) {
     });
 }
 
-function syncControls(doc, banner, run, job, waiting, control) {
+function sendRetryCombat(run, { chatId, expectedRevision, loadToken, keepRewindConflicts } = {}) {
+    return multihogFetchJson('/api/generation/' + encodeURIComponent(run.id) + '/retry-combat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            chatId: chatId || run.chatId,
+            expectedRevision: expectedRevision ?? run.chatRevision,
+            loadToken: loadToken || run.loadToken,
+            mutationId: generateUuid(),
+            ...(keepRewindConflicts ? { keepRewindConflicts } : {}),
+        }),
+    });
+}
+
+async function defaultConfirmRetryCombat() {
+    const text = 'Rewind to Round 1 of the current combat (the player’s first CYOA choices) and discard all later turns in this combat?';
+    const popup = globalThis.Popup?.show?.confirm;
+    if (typeof popup === 'function') {
+        const result = await popup('Retry Combat', text, { okButton: 'Retry Combat', cancelButton: 'Cancel' });
+        return Boolean(result);
+    }
+    if (typeof globalThis.confirm === 'function') return Boolean(globalThis.confirm(text));
+    return false;
+}
+
+async function defaultReviewRewindConflicts(fields = []) {
+    const list = fields.join(', ');
+    const text = `Some campaign data changed since those turns (${list}). Keep those conflicting values and still rewind to Round 1?`;
+    const popup = globalThis.Popup?.show?.confirm;
+    if (typeof popup === 'function') {
+        const result = await popup('Keep conflicting campaign data?', text, { okButton: 'Retry Combat', cancelButton: 'Cancel' });
+        return Boolean(result);
+    }
+    if (typeof globalThis.confirm === 'function') return Boolean(globalThis.confirm(text));
+    return false;
+}
+
+function defaultReloadChat() {
+    return registeredReloadChat?.();
+}
+
+function detachMenuListeners(doc) {
+    if (!doc) return;
+    const cleanup = menuCleanups.get(doc);
+    if (cleanup) {
+        cleanup();
+        menuCleanups.delete(doc);
+    }
+}
+
+function setMenuOpen(more, menu, open) {
+    if (!more || !menu) return;
+    menu.hidden = !open;
+    more.setAttribute('aria-expanded', String(Boolean(open)));
+}
+
+function syncControls(doc, banner, run, job, waiting, control, actions = {}) {
     let group = banner.querySelector('.rt-batch-controls');
     if (!group) {
         group = doc.createElement('div');
@@ -39,10 +105,61 @@ function syncControls(doc, banner, run, job, waiting, control) {
             if (name === 'next' && run.draft.payload.combatProgress.batchSize === 1) banner.appendChild(button);
             else group.appendChild(button);
         }
+        const moreWrap = doc.createElement('div');
+        moreWrap.className = 'rt-batch-more-wrap';
+        const more = doc.createElement('button');
+        more.type = 'button';
+        more.className = 'menu_button rt-batch-more';
+        more.setAttribute('aria-haspopup', 'menu');
+        more.setAttribute('aria-expanded', 'false');
+        more.setAttribute('aria-label', 'More combat actions');
+        more.title = 'More combat actions';
+        const chevron = doc.createElement('i');
+        chevron.className = 'fa-solid fa-chevron-down';
+        chevron.setAttribute('aria-hidden', 'true');
+        more.appendChild(chevron);
+        const menu = doc.createElement('div');
+        menu.className = 'rt-batch-more-menu';
+        menu.setAttribute('role', 'menu');
+        menu.hidden = true;
+        const retryCombat = doc.createElement('button');
+        retryCombat.type = 'button';
+        retryCombat.className = 'menu_button rt-batch-retry-combat';
+        retryCombat.setAttribute('role', 'menuitem');
+        const retryIcon = doc.createElement('i');
+        retryIcon.className = 'fa-solid fa-rotate-left';
+        retryIcon.setAttribute('aria-hidden', 'true');
+        const retryText = doc.createElement('span');
+        retryText.textContent = 'Retry Combat';
+        retryCombat.append(retryIcon, retryText);
+        menu.appendChild(retryCombat);
+        moreWrap.append(more, menu);
+        group.appendChild(moreWrap);
         banner.appendChild(group);
+
+        detachMenuListeners(doc);
+        const onDocClick = event => {
+            if (menu.hidden) return;
+            if (moreWrap.contains?.(event?.target)) return;
+            setMenuOpen(more, menu, false);
+        };
+        const onDocKeyDown = event => {
+            if (menu.hidden || event?.key !== 'Escape') return;
+            setMenuOpen(more, menu, false);
+            more.focus?.();
+        };
+        doc.addEventListener?.('click', onDocClick);
+        doc.addEventListener?.('keydown', onDocKeyDown);
+        menuCleanups.set(doc, () => {
+            doc.removeEventListener?.('click', onDocClick);
+            doc.removeEventListener?.('keydown', onDocKeyDown);
+        });
     }
     const mode = group.querySelector('.rt-batch-mode');
     const size = group.querySelector('.rt-batch-size');
+    const more = group.querySelector('.rt-batch-more');
+    const menu = group.querySelector('.rt-batch-more-menu');
+    const retryCombatBtn = group.querySelector('.rt-batch-retry-combat');
     const setting = doc.querySelector('#rpg_combat_batch_size');
     const activeSize = run.draft.payload.combatProgress.batchSize ?? COMBAT_BATCH_SIZE;
     if (doc.activeElement !== size && !size.disabled) size.value = setting?.value || String(activeSize);
@@ -70,19 +187,72 @@ function syncControls(doc, banner, run, job, waiting, control) {
     mode.title = (manual ? 'Resume automatic batches' : 'Pause after the current batch') + '. Saved for this chat.';
     next.textContent = activeSize === 1 ? 'Next Actor' : 'Next batch';
     next.hidden = !waiting;
+    const setBusy = busy => {
+        mode.disabled = next.disabled = busy;
+        if (more) more.disabled = busy;
+        if (retryCombatBtn) retryCombatBtn.disabled = busy;
+    };
     const submit = async action => {
         if (mode.disabled) return;
-        mode.disabled = next.disabled = true;
+        setBusy(true);
         try {
             await control(run, action);
         } catch (error) {
             globalThis.toastr?.error(error.message || 'Could not change combat mode.');
         } finally {
-            mode.disabled = next.disabled = false;
+            setBusy(false);
         }
     };
     mode.onclick = () => submit(manual ? 'auto' : 'manual');
     next.onclick = () => submit('next');
+    if (more && menu) {
+        more.onclick = event => {
+            event?.stopPropagation?.();
+            setMenuOpen(more, menu, menu.hidden);
+        };
+    }
+    if (retryCombatBtn) {
+        const {
+            retryCombat = sendRetryCombat,
+            confirmRetry = defaultConfirmRetryCombat,
+            reviewRewind = defaultReviewRewindConflicts,
+            reloadChat = defaultReloadChat,
+            readChatIdentity = getChatIdentity,
+        } = actions;
+        retryCombatBtn.onclick = async () => {
+            if (retryCombatBtn.disabled) return;
+            setMenuOpen(more, menu, false);
+            if (!await confirmRetry(run)) return;
+            const identity = readChatIdentity?.() || {};
+            const params = {
+                chatId: identity.chatId || run.chatId,
+                expectedRevision: identity.state === 'loaded' && Number.isInteger(identity.revision)
+                    ? identity.revision : run.chatRevision,
+                loadToken: identity.state === 'loaded' && identity.loadToken ? identity.loadToken : run.loadToken,
+            };
+            setBusy(true);
+            try {
+                try {
+                    await retryCombat(run, params);
+                } catch (error) {
+                    const { token, fields } = error?.details || {};
+                    if (error?.status === 409 && error?.code === 'CHAT_REWIND_CONFLICT' && token && fields?.length) {
+                        if (!await reviewRewind(fields)) return;
+                        await retryCombat(run, { ...params, keepRewindConflicts: token });
+                    } else {
+                        throw error;
+                    }
+                }
+                clearCombatInitBanner(doc);
+                await reloadChat?.();
+                globalThis.toastr?.success?.('Rewound to Round 1 of combat.');
+            } catch (error) {
+                globalThis.toastr?.error?.(error.message || 'Could not retry combat.');
+            } finally {
+                setBusy(false);
+            }
+        };
+    }
 }
 
 function syncWaitingState(doc, waiting, buttonLabel = '') {
@@ -104,8 +274,10 @@ function syncWaitingState(doc, waiting, buttonLabel = '') {
 
 /** Remove the Combat Initialization progress banner above the chat composer if present. */
 export function clearCombatInitBanner(root = globalThis.document) {
+    const doc = root?.ownerDocument || root;
+    detachMenuListeners(doc);
     root?.querySelector?.(`#${BANNER_ID}`)?.remove?.();
-    syncWaitingState(root?.ownerDocument || root, false);
+    syncWaitingState(doc, false);
 }
 
 /**
@@ -115,6 +287,11 @@ export function clearCombatInitBanner(root = globalThis.document) {
 export function syncCombatInitBannerFromRun(run, root = globalThis.document, {
     getActiveChatId = getActiveDatabaseCampaignId,
     control = sendControl,
+    retryCombat = sendRetryCombat,
+    confirmRetry = defaultConfirmRetryCombat,
+    reviewRewind = defaultReviewRewindConflicts,
+    reloadChat = defaultReloadChat,
+    readChatIdentity = getChatIdentity,
 } = {}) {
     if (!root || !run?.id || !run?.chatId) return null;
 
@@ -170,8 +347,12 @@ export function syncCombatInitBannerFromRun(run, root = globalThis.document, {
     banner.setAttribute('data-run-id', run.id);
     banner.setAttribute('aria-busy', String(!waiting));
     banner.querySelector('.rt-combat-init-spinner').hidden = Boolean(waiting);
-    if (progress && !progress.done && job) syncControls(doc, banner, run, job, waiting, control);
-    else {
+    if (progress && !progress.done && job) {
+        syncControls(doc, banner, run, job, waiting, control, {
+            retryCombat, confirmRetry, reviewRewind, reloadChat, readChatIdentity,
+        });
+    } else {
+        detachMenuListeners(doc);
         banner.querySelector('.rt-batch-next')?.remove();
         banner.querySelector('.rt-batch-controls')?.remove();
     }
@@ -184,7 +365,7 @@ export function syncCombatInitBannerFromRun(run, root = globalThis.document, {
         textNode.textContent = waiting && progress.batchSize === 1
             ? '⚔ ' + (latest?.stage === 'combat-batch' && latest.detail || 'Action complete')
             : waiting ? `⚔ Batch ${progress.count} complete`
-            : latest?.stage === 'combat-batch' ? `⚔ ${activity.content}` : `⚔ Combat Initializing — ${activity.content}`;
+                : latest?.stage === 'combat-batch' ? `⚔ ${activity.content}` : `⚔ Combat Initializing — ${activity.content}`;
     }
 
     if (textNode && progress?.batchSize > 1) textNode.textContent += ` · ${progress.batchSize} NPCs max this turn`;

@@ -59,7 +59,7 @@ import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, s
 import { installStoryMode } from './src/ui/story-mode.js';
 import { installCyoaKeyboardNav } from './src/ui/cyoa-keyboard-nav.js';
 import { power_user } from '../../power-user.js';
-import { applyMultihogUpdate, showMoreMessages, chat, deleteChatFrom, isGenerating, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock } from '../../../script.js';
+import { applyMultihogUpdate, showMoreMessages, chat, deleteChatFrom, isGenerating, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock, reloadCurrentChat } from '../../../script.js';
 import { readDeferredLevelUps } from '../../multihog/level-up-deferral.js';
 import { registerLevelUpChatBridge, runLevelUpAgent } from '../../multihog/level-up-agent.js';
 import { findActiveLevelUpPrompt } from '../../multihog/level-up-contract.js';
@@ -131,6 +131,7 @@ import {
     onStateViewsChanged,
 } from './src/state/sqlite-state-store.js';
 import { registerLevelUpTriggerHandler, registerLongRestHandler, resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
+import { registerCombatRetryReloadHandler } from '../../multihog/combat-init-banner.js';
 import { startPreparation } from '../../multihog/spell-preparation-ui.js';
 import { resumeAfterRest } from '../../../script.js';
 import { restContinuation } from '../../multihog/spell-preparation.js';
@@ -850,6 +851,7 @@ export const multihogReady = (async function init() {
             await refreshManagedMain();
         } });
         syncPendingLevelUpBanner(document);
+        registerCombatRetryReloadHandler(() => reloadCurrentChat());
         registerLongRestHandler((chatId, targetMessageId, mode, restRunId) => startPreparation({
             restRunId,
             resume: mode === 'manual' ? null : callerSignal => resumeAfterRest({ chatId, targetMessageId, instruction: restContinuation, callerSignal }),

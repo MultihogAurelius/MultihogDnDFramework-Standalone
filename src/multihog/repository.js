@@ -2573,6 +2573,14 @@ export class MultihogRepository {
         return { cancelledRunIds: runIds };
     }
 
+    /** Cancel active generation and companion runs inside a combat retry transaction. */
+    static cancelRunsForCombatRetry(database, generations, companions, now) {
+        const runIds = [...generations, ...companions].map(run => run.id);
+        for (const run of generations) this.#cancelGeneration(database, run, now);
+        for (const run of companions) this.#cancelUtility(database, run, now);
+        return { cancelledRunIds: runIds };
+    }
+
     static #cancelGeneration(database, run, now, saveReply = null) {
         const runId = run.id;
         const result = database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?

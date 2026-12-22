@@ -4,7 +4,7 @@ import { getChatStateRepository } from '../chat-state/registry.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
 import { publicGenerationRun, streamGenerationEvents } from '../multihog/generation-event-stream.js';
 import { MultihogStateError } from '../multihog/errors.js';
-import { abortNarratorGeneration, getMultihogRepository, readAgentPreviews, readNarratorPreview } from '../multihog/registry.js';
+import { abortNarratorGeneration, getMultihogRepository, readAgentPreviews, readNarratorPreview, signalTurnCancellation } from '../multihog/registry.js';
 import { readNpcSource } from '../multihog/npc-generation.js';
 import { readPromptInspection } from '../multihog/prompt-inspection.js';
 import { readSecret } from './secrets.js';
@@ -212,6 +212,33 @@ router.post('/:runId/combat-batch', (request, response) => {
         }));
     }
     catch (error) { sendError(response, error); }
+});
+
+router.post('/:runId/retry-combat', (request, response) => {
+    try {
+        const contract = actionContract(request);
+        const runId = String(request.params.runId || '');
+        const run = multihog(request).getGenerationRun(runId);
+        const chatId = String(request.body?.chatId || run.chatId || '');
+        const loadToken = String(request.body?.loadToken || '');
+        const result = getChatStateRepository(request.user.directories).retryCombat({
+            runId,
+            chatId,
+            expectedRevision: contract.expectedRevision,
+            loadToken,
+            mutationId: contract.mutationId,
+            keepRewindConflicts: request.body?.keepRewindConflicts,
+        });
+        if (result.cancelledRunIds?.length) {
+            signalTurnCancellation(request.user.directories.root, result.cancelledRunIds);
+        }
+        if (result.loreChanged) {
+            getLorebookRepository(request.user.directories.root, request.user.directories.worlds).reconcileProjections();
+        }
+        response.json(result);
+    } catch (error) {
+        sendError(response, error);
+    }
 });
 
 router.post('/:runId/abort', (request, response) => {

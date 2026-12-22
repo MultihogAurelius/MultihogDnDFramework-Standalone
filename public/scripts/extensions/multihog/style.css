@@ -13072,6 +13072,13 @@ dialog.popup.rt-help-popup {
 .rt-batch-size-label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .rt-batch-size-label .rt-batch-size { width: 4.5em; margin: 0; }
 .rt-batch-controls .menu_button { flex: none; width: max-content; white-space: nowrap; margin: 0; }
+.rt-batch-more-wrap { position: relative; display: inline-flex; align-items: center; }
+.rt-batch-more { min-width: 28px; padding-left: 8px; padding-right: 8px; display: inline-flex; align-items: center; justify-content: center; }
+.rt-batch-more i { transition: transform 150ms ease; }
+.rt-batch-more[aria-expanded="true"] i { transform: rotate(180deg); }
+.rt-batch-more-menu { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 40; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 6px; border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.25)); background: var(--SmartThemeBlurTintColor, rgba(24, 24, 28, 0.96)); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); backdrop-filter: blur(8px); min-width: max-content; }
+.rt-batch-more-menu .menu_button { display: inline-flex; align-items: center; gap: 6px; width: max-content; white-space: nowrap; margin: 0; }
+.rt-batch-retry-combat { border-color: rgba(248, 113, 113, 0.55); }
 .rt-batch-controls [hidden], .rt-combat-init-spinner[hidden] { display: none; }
 .rt-batch-mode[aria-pressed="true"] { border-color: #34d399; }
 #chat .mes.rt-levelup-intermediate { display: none !important; }

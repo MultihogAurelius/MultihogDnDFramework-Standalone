@@ -33,7 +33,7 @@ export function rebuildProfile(database, chatId) {
 }
 
 /** Reverse deleted turns from newest to oldest in the chat commit's transaction. */
-export function rewindDerivedTimeline(database, { chatId, ordinal, now, deletion }) {
+export function rewindDerivedTimeline(database, { chatId, ordinal, now, deletion, conflicts: sharedConflicts }) {
     const selected = database.prepare(`SELECT s.variant_id, m.message_id FROM chat_messages m
         JOIN multihog_variant_selection s ON s.message_id = m.message_id
         WHERE m.chat_id = ? AND m.ordinal >= ? AND coalesce(json_extract(m.payload_json, '$.is_user'), 0) = 0
@@ -43,7 +43,7 @@ export function rewindDerivedTimeline(database, { chatId, ordinal, now, deletion
     const result = { componentRevisions: {}, loreChanged: false };
     // Collect conflicts in the same transaction as the proposed rewind. Throwing
     // rolls the entire preview back. A retry must reproduce the reviewed values.
-    const conflicts = new Map();
+    const conflicts = sharedConflicts instanceof Map ? sharedConflicts : new Map();
     for (const row of selected) {
         const review = deletion && {
             kept: details => conflicts.has(JSON.stringify(details)),
@@ -81,7 +81,7 @@ export function rewindDerivedTimeline(database, { chatId, ordinal, now, deletion
     }
     database.prepare(`UPDATE multihog_variant_effect_sets SET invalidated_at = ?, updated_at = ? WHERE variant_id IN (
         SELECT v.id FROM multihog_message_variants v JOIN chat_messages m ON m.message_id = v.message_id
-        WHERE m.chat_id = ? AND m.ordinal >= ?)` ).run(now, now, chatId, ordinal);
+        WHERE m.chat_id = ? AND m.ordinal >= ?)`).run(now, now, chatId, ordinal);
     database.prepare('DELETE FROM campaign_history WHERE campaign_key = ?').run(chatId);
     database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(chatId);
     pruneHistoryWithinTransaction(database, HISTORY_RETENTION_BYTES);

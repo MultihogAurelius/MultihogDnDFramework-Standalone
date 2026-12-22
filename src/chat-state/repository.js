@@ -32,6 +32,7 @@ import { commitBenchReturns, committedBenchRequests, commitPartyDepartures, pars
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
 import { applyVariantDerivedState, readVariantEffect, variantEffectNeedsRebuild } from '../multihog/variant-effects.js';
 import { queueDerivedRebuild, rebuildProfile, rewindDerivedTimeline } from '../multihog/derived-rebuild.js';
+import { findCombatRetryTarget, rewindPendingNarratorToolEffects } from '../multihog/combat-retry.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { isGenerationAgentKind } from '../multihog/generation-profile-selection.js';
 import { deferRestJobs, queuePostTurnPipeline, resumeRestJobs } from '../multihog/post-turn-pipeline.js';
@@ -55,7 +56,7 @@ const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
 const CHAT_COMMIT_ACTIONS = new Set([
     'chat.create', 'chat.commit', 'chat.rename', 'chat.delete', 'chat.restore', 'chat.branch',
-    'generation.queue', 'generation.finalize', 'message.variant.select', 'message.variant.delete',
+    'combat.retry', 'generation.queue', 'generation.finalize', 'message.variant.select', 'message.variant.delete',
 ]);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // These components contain both preferences and data tied to the source campaign.
@@ -2304,6 +2305,97 @@ export class ChatStateRepository {
             } catch { /* A missing or unreadable compatibility projection must be regenerated. */ }
             if (!current) this.#projectSafely(row.id);
         }
+    }
+
+    /** Rewind the current combat back to its first round and first player CYOA message. */
+    retryCombat({ runId, chatId, expectedRevision, loadToken, mutationId, keepRewindConflicts }) {
+        const id = String(chatId || '');
+        const targetRunId = String(runId || '');
+        if (!id || !targetRunId || !Number.isInteger(expectedRevision) || expectedRevision < 1 || typeof mutationId !== 'string' || !mutationId.trim()) {
+            throw new ChatStateError('chatId, runId, expectedRevision, and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        this.#verifyLoadToken(loadToken, id, expectedRevision);
+        const payload = { action: 'combat.retry', chatId: id, runId: targetRunId, expectedRevision };
+        const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
+            const row = this.#chatRow(id);
+            if (Number(row.revision) !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, Number(row.revision));
+            const runRow = this.database.prepare(`SELECT id, chat_id, status, draft_id AS draftId,
+                selected_variant_id AS selectedVariantId, assistant_message_id
+                FROM multihog_generation_runs WHERE id = ? AND chat_id = ?`).get(targetRunId, id);
+            if (!runRow) throw new ChatStateError('Generation run not found for this chat.', 'GENERATION_RUN_NOT_FOUND', 404);
+            const generations = this.database.prepare(`SELECT id, draft_id AS draftId, selected_variant_id AS selectedVariantId,
+                assistant_message_id, status, created_at
+                FROM multihog_generation_runs WHERE chat_id = ? AND (
+                    status IN ('queued', 'streaming', 'awaiting_client_tool')
+                    OR (status = 'barrier_failed' AND id = ?)
+                    OR (status = 'barrier_failed' AND EXISTS (
+                        SELECT 1 FROM multihog_generation_jobs j WHERE j.run_id = multihog_generation_runs.id
+                            AND j.status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool')
+                    ))
+                ) ORDER BY created_at DESC, id DESC`).all(id, targetRunId);
+            const companions = this.database.prepare(`SELECT id, output_json FROM multihog_utility_runs
+                WHERE chat_id = ? AND caller_id = 'companion-turn' AND status IN ('queued', 'running', 'waiting_retry')`).all(id);
+            const activeRun = generations.find(entry => !entry.selectedVariantId) || (runRow.selectedVariantId ? null : runRow);
+            const target = findCombatRetryTarget(this.database, id, { activeRun });
+            const now = Date.now();
+            const conflicts = new Map();
+            const componentRevisions = {};
+            let loreChanged = false;
+            for (const generation of generations) {
+                if (generation.selectedVariantId) continue;
+                const reverted = rewindPendingNarratorToolEffects(this.database, {
+                    chatId: id, runId: generation.id, conflicts, now,
+                });
+                Object.assign(componentRevisions, reverted.componentRevisions);
+                loreChanged ||= reverted.loreChanged;
+            }
+            const derived = rewindDerivedTimeline(this.database, {
+                chatId: id,
+                ordinal: target.ordinal + 1,
+                now,
+                deletion: { revision: expectedRevision, confirmation: keepRewindConflicts },
+                conflicts,
+            });
+            Object.assign(componentRevisions, derived.componentRevisions);
+            loreChanged ||= derived.loreChanged;
+            const { cancelledRunIds } = MultihogRepository.cancelRunsForCombatRetry(this.database, generations, companions, now);
+            if (target.deletedMessageIds.length) {
+                this.#detachMessageReferences(id, target.deletedMessageIds);
+                this.database.prepare('DELETE FROM chat_messages WHERE chat_id = ? AND ordinal > ?')
+                    .run(id, target.ordinal);
+            }
+            const trackerRevision = MultihogRepository.clearOrphanedLevelUp(this.database, { chatId: id, mutationId, now });
+            if (trackerRevision !== null) componentRevisions.tracker = trackerRevision;
+            const nextRevision = expectedRevision + 1;
+            this.database.prepare('UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?')
+                .run(nextRevision, now, id);
+            if (Object.keys(componentRevisions).length) {
+                recordLifecycleEvent(this.database, {
+                    type: 'campaign:changed',
+                    chatId: id,
+                    chatRevision: nextRevision,
+                    componentRevisions,
+                    mutationId,
+                    payload: { action: 'combat.retry', targetMessageId: target.messageId },
+                    now,
+                });
+            }
+            return {
+                chatId: id,
+                revision: nextRevision,
+                source: target.source,
+                startMessageId: target.startMessageId,
+                targetMessageId: target.messageId,
+                targetOrdinal: target.ordinal,
+                deletedMessageIds: target.deletedMessageIds,
+                cancelledRunIds,
+                componentRevisions,
+                loreChanged,
+                projection: { pending: true },
+            };
+        } });
+        this.#projectSafely(id);
+        return { ok: true, ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
     }
 
     getStatus() {

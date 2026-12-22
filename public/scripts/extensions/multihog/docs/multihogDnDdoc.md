@@ -309,7 +309,7 @@ You can override the status footer's background color and opacityâ€”or **Re
 
 When you win initiative, the narrator offers your first combat choices before resolving any actions. Select your opening move to play it through the combat tracker.
 
-**Combat batch size** in Multihog Settings controls NPCs per batch (1â€“24, default 4). Smaller batches reduce the actions each model call must track; larger batches reduce calls. The combat progress banner offers **Auto / Manual** continuation and **Next batch** when paused. Manual mode is remembered per chat. Changing batch size applies to future turns. Wait for the chain to finish before expecting the player's next choices or level-up prompts.
+**Combat batch size** in Multihog Settings controls NPCs per batch (1â€“24, default 4). Smaller batches reduce the actions each model call must track; larger batches reduce calls. The combat progress banner offers **Auto / Manual** continuation and **Next batch** when paused. Manual mode is remembered per chat. Changing batch size applies to future turns. The small menu button next to **Auto / Manual** expands to offer **Retry Combat**, which confirms and rewinds the chat and campaign state back to the first round and first player CYOA choices of the current combat (aborting the active turn and discarding later combat turns). Wait for the chain to finish before expecting the player's next choices or level-up prompts.
 
 <p align="center">
 <img width="468" height="164" alt="Combat batch settings" src="https://github.com/user-attachments/assets/953755eb-5b96-4fc4-b7a7-357c4fb546d2" />

@@ -968,6 +968,83 @@ describe('combat-init banner and generation-activity', () => {
         expect(actions).toEqual(['manual', 'next', 'auto']);
     });
 
+    it('expands a menu next to Manual with Retry Combat and handles confirmation and conflicts', async () => {
+        const { doc } = createBannerDomHarness();
+        const listeners = new Map();
+        doc.addEventListener = (type, fn) => listeners.set(type, fn);
+        doc.removeEventListener = type => listeners.delete(type);
+
+        const calls = [];
+        let reloaded = 0;
+        let reviewedFields = null;
+        let confirmResult = false;
+        let failOnce = true;
+
+        const banner = syncCombatInitBannerFromRun({
+            id: 'run-r3',
+            chatId: 'chat-1',
+            chatRevision: 7,
+            loadToken: 'tok-7',
+            status: 'awaiting_client_tool',
+            draft: { payload: { combatProgress: { count: 2, batchSize: 1 } } },
+            jobs: [{ id: 'job', kind: 'narrator', status: 'awaiting_client_tool',
+                attempts: 1, payload: { combatManual: true, combatWaiting: true } }],
+            activity: [{ jobId: 'job', attempt: 1, source: 'combat-initializer', stage: 'combat-batch', detail: 'Round 3 — Goblin’s turn' }],
+        }, doc, {
+            getActiveChatId: () => 'chat-1',
+            readChatIdentity: () => ({ state: 'loaded', chatId: 'chat-1', revision: 7, loadToken: 'tok-7' }),
+            confirmRetry: async () => confirmResult,
+            reviewRewind: async fields => { reviewedFields = fields; return true; },
+            retryCombat: async (run, params) => {
+                calls.push({ runId: run.id, ...params });
+                if (failOnce) {
+                    failOnce = false;
+                    const err = new Error('Conflict');
+                    err.status = 409;
+                    err.code = 'CHAT_REWIND_CONFLICT';
+                    err.details = { token: 'confirm-tok', fields: ['tracker.currentMemo'] };
+                    throw err;
+                }
+                return { ok: true };
+            },
+            reloadChat: async () => { reloaded++; },
+        });
+
+        const more = banner.querySelector('.rt-batch-more');
+        const menu = banner.querySelector('.rt-batch-more-menu');
+        const retryBtn = banner.querySelector('.rt-batch-retry-combat');
+        expect(more).not.toBeNull();
+        expect(menu.hidden).toBe(true);
+        expect(more.getAttribute('aria-expanded')).toBe('false');
+        expect(retryBtn.querySelector('span').textContent).toBe('Retry Combat');
+
+        more.onclick();
+        expect(menu.hidden).toBe(false);
+        expect(more.getAttribute('aria-expanded')).toBe('true');
+
+        listeners.get('keydown')({ key: 'Escape' });
+        expect(menu.hidden).toBe(true);
+        expect(more.getAttribute('aria-expanded')).toBe('false');
+
+        // Cancelling confirmation performs no request.
+        more.onclick();
+        await retryBtn.onclick();
+        expect(menu.hidden).toBe(true);
+        expect(calls).toEqual([]);
+
+        // Confirming handles 409 CHAT_REWIND_CONFLICT, retries with token, clears banner, and reloads chat.
+        confirmResult = true;
+        more.onclick();
+        await retryBtn.onclick();
+        expect(reviewedFields).toEqual(['tracker.currentMemo']);
+        expect(calls).toEqual([
+            { runId: 'run-r3', chatId: 'chat-1', expectedRevision: 7, loadToken: 'tok-7' },
+            { runId: 'run-r3', chatId: 'chat-1', expectedRevision: 7, loadToken: 'tok-7', keepRewindConflicts: 'confirm-tok' },
+        ]);
+        expect(reloaded).toBe(1);
+        expect(doc.querySelector('#rt-combat-init-banner')).toBeNull();
+    });
+
     it('describes combat-initializer stages and extracts latest running activity', () => {
         expect(describeGenerationActivity({ source: 'combat-initializer', stage: 'combat-init' })).toEqual({
             source: 'combat-initializer',
