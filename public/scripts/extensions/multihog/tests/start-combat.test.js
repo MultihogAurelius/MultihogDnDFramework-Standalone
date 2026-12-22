@@ -1045,6 +1045,47 @@ describe('combat-init banner and generation-activity', () => {
         expect(doc.querySelector('#rt-combat-init-banner')).toBeNull();
     });
 
+    it('keeps Next Actor hidden until smooth streaming finishes', () => {
+        const { doc } = createBannerDomHarness();
+        const classes = new Set(['rt-smooth-streaming']);
+        const listeners = new Map();
+        doc.documentElement = {
+            classList: {
+                contains: name => classes.has(name),
+                toggle: (name, force) => {
+                    const add = force === undefined ? !classes.has(name) : Boolean(force);
+                    if (add) classes.add(name);
+                    else classes.delete(name);
+                },
+            },
+            dataset: {},
+        };
+        doc.addEventListener = (type, fn) => listeners.set(type, fn);
+        doc.removeEventListener = type => listeners.delete(type);
+
+        const banner = syncCombatInitBannerFromRun({
+            id: 'run-stream',
+            chatId: 'chat-1',
+            status: 'awaiting_client_tool',
+            draft: { payload: { combatProgress: { count: 1, batchSize: 1 } } },
+            jobs: [{ id: 'job', kind: 'narrator', status: 'awaiting_client_tool',
+                attempts: 1, payload: { combatManual: true, combatWaiting: true } }],
+            activity: [{ jobId: 'job', attempt: 1, source: 'combat-initializer', stage: 'combat-batch', detail: 'Round 1 — Goblin’s turn' }],
+        }, doc, { getActiveChatId: () => 'chat-1', control: () => {} });
+
+        expect(banner).not.toBeNull();
+        expect(banner.querySelector('.rt-batch-next').hidden).toBe(true);
+        expect(banner.querySelector('.rt-combat-init-spinner').hidden).toBe(false);
+        expect(classes.has('rt-combat-waiting')).toBe(false);
+
+        // Once smooth streaming finishes, the banner immediately reveals Next Actor.
+        classes.delete('rt-smooth-streaming');
+        listeners.get('rt_smooth_streaming_sync')();
+        expect(banner.querySelector('.rt-batch-next').hidden).toBe(false);
+        expect(banner.querySelector('.rt-combat-init-spinner').hidden).toBe(true);
+        expect(classes.has('rt-combat-waiting')).toBe(true);
+    });
+
     it('describes combat-initializer stages and extracts latest running activity', () => {
         expect(describeGenerationActivity({ source: 'combat-initializer', stage: 'combat-init' })).toEqual({
             source: 'combat-initializer',

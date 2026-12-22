@@ -1978,6 +1978,7 @@ function syncComposerPlaceholder() {
 function syncSmoothStreamingPlaceholder(active) {
     document.documentElement.classList.toggle('rt-smooth-streaming', active);
     syncComposerPlaceholder();
+    document.dispatchEvent(new CustomEvent('rt_smooth_streaming_sync', { detail: { active } }));
 }
 document.addEventListener('rt_composer_placeholder_sync', syncComposerPlaceholder);
 document.addEventListener('rt_combat_next_slice', () => generationDraftDisplay.clearSkip());

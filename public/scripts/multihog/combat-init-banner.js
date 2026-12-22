@@ -8,6 +8,7 @@ import { getActiveDatabaseCampaignId } from '../extensions/multihog/src/state/sq
 const BANNER_ID = 'rt-combat-init-banner';
 const TERMINAL_RUN_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
 const menuCleanups = new WeakMap();
+const streamSyncStates = new WeakMap();
 let registeredReloadChat = null;
 
 export function registerCombatRetryReloadHandler(handler) {
@@ -275,10 +276,39 @@ function syncWaitingState(doc, waiting, buttonLabel = '') {
     }
 }
 
+function detachStreamListener(doc) {
+    if (!doc) return;
+    const state = streamSyncStates.get(doc);
+    if (state) {
+        doc.removeEventListener?.('rt_smooth_streaming_sync', state.listener);
+        streamSyncStates.delete(doc);
+    }
+}
+
+function attachStreamListener(doc, run, options) {
+    if (!doc) return;
+    const existing = streamSyncStates.get(doc);
+    if (existing) {
+        existing.run = run;
+        existing.options = options;
+        return;
+    }
+    const state = {
+        run,
+        options,
+        listener() {
+            syncCombatInitBannerFromRun(state.run, doc, state.options);
+        },
+    };
+    doc.addEventListener?.('rt_smooth_streaming_sync', state.listener);
+    streamSyncStates.set(doc, state);
+}
+
 /** Remove the Combat Initialization progress banner above the chat composer if present. */
 export function clearCombatInitBanner(root = globalThis.document) {
     const doc = root?.ownerDocument || root;
     detachMenuListeners(doc);
+    detachStreamListener(doc);
     root?.querySelector?.(`#${BANNER_ID}`)?.remove?.();
     syncWaitingState(doc, false);
 }
@@ -309,18 +339,23 @@ export function syncCombatInitBannerFromRun(run, root = globalThis.document, {
     const activity = latestRunningActivity(run);
     const job = run.jobs?.find(item => item.kind === 'narrator');
     const progress = run.draft?.payload?.combatProgress;
-    const waiting = progress && job?.status === 'awaiting_client_tool' && job.payload?.combatWaiting;
+    const doc = root.ownerDocument || root;
+    const streamActive = Boolean(doc?.documentElement?.classList?.contains?.('rt-smooth-streaming'));
+    const serverWaiting = Boolean(progress && job?.status === 'awaiting_client_tool' && job.payload?.combatWaiting);
+    const waiting = serverWaiting && !streamActive;
     const hasActivity = activity?.source === 'combat-initializer' && activity.type === 'progress';
     let banner = root.querySelector?.(`#${BANNER_ID}`) || null;
     // Resuming queues the narrator before the next actor's activity arrives.
     const advancing = progress && !progress.done && ['queued', 'running', 'waiting_retry', 'awaiting_client_tool'].includes(job?.status)
         && banner?.getAttribute('data-run-id') === run.id;
-    if (!waiting && !hasActivity && !advancing) {
+    if (!serverWaiting && !hasActivity && !advancing) {
         clearCombatInitBanner(root);
         return null;
     }
 
-    const doc = root.ownerDocument || root;
+    attachStreamListener(doc, run, {
+        getActiveChatId, control, retryCombat, confirmRetry, reviewRewind, reloadChat, readChatIdentity,
+    });
     if (!banner) {
         banner = doc.createElement('div');
         banner.id = BANNER_ID;
