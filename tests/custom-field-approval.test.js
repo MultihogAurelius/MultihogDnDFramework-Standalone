@@ -191,4 +191,38 @@ describe('atomic custom-field approval', () => {
             .toMatchObject({ scope: 'global', globalEnabled: true });
         expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(0);
     });
+    test.each(['PATCH', 'STAT_DIFF', 'XP'])('rejects reserved tag %s on custom module create and edit', tag => {
+        expect(() => repo.commitCustomModules(modules([{ type: 'create', field: { ...field, tag }, scope: 'chat', enabled: true }], `create-${tag}`)))
+            .toThrow('unused module tag');
+        const created = repo.commitCustomModules(modules([{ type: 'create', field, scope: 'chat', enabled: true }], `seed-${tag}`));
+        const moduleId = created.created[0].id;
+        expect(() => repo.commitCustomModules(modules([{ type: 'edit', moduleId, field: { ...field, tag }, pageSize: 8 }], `edit-${tag}`)))
+            .toThrow('unused module tag');
+    });
+    test('renaming a custom module updates tags in its prompt, template, current memo, and other campaign memos', () => {
+        const other = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Other', mutationId: 'other-rename' });
+        const trackedField = {
+            ...field,
+            prompt: 'Update [CORRUPTION] blocks:\n[CORRUPTION]\nLevel: 0/10\n[/CORRUPTION]',
+            template: '[CORRUPTION]\n((BAR)) Level: 0/10\n[/CORRUPTION]',
+        };
+        const created = repo.commitCustomModules(modules([{ type: 'create', field: trackedField, scope: 'global', enabled: true }], 'create-rename'));
+        const moduleId = created.created[0].id;
+        repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'memo-current', operations: [{ type: 'set', path: 'currentMemo', value: '[CHARACTER]\nHero\n[/CHARACTER]\n[CORRUPTION]\nLevel: 3/10\n[/CORRUPTION]' }] });
+        repo.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'memo-other', operations: [{ type: 'set', path: 'currentMemo', value: '[corruption]\nLevel: 7/10\n[/corruption]' }] });
+        const renamed = repo.commitCustomModules(modules([{
+            type: 'edit', moduleId, pageSize: 8, field: { ...trackedField, tag: 'DREAD' },
+        }], 'do-rename'));
+        expect(renamed.affectedCampaigns.map(row => row.chatId)).toContain(other.chatId);
+        const saved = repo.getComponent('global', 'current', 'global-config').value.trackerModuleDatabase.find(row => row.id === moduleId);
+        expect(saved.tag).toBe('DREAD');
+        expect(saved.prompt).toBe('Update [DREAD] blocks:\n[DREAD]\nLevel: 0/10\n[/DREAD]');
+        expect(saved.template).toBe('[DREAD]\n((BAR)) Level: 0/10\n[/DREAD]');
+        expect(repo.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo)
+            .toBe('[CHARACTER]\nHero\n[/CHARACTER]\n[DREAD]\nLevel: 3/10\n[/DREAD]');
+        expect(repo.getComponent('campaign', other.chatId, 'tracker').value.currentMemo)
+            .toBe('[DREAD]\nLevel: 7/10\n[/DREAD]');
+    });
 });

@@ -1491,7 +1491,8 @@ export const BLOCK_ICONS = {
 // it's a sub-state of party membership, not an independent trackable system.
 export const BLOCK_ORDER = ['COMBAT', 'CHARACTER', 'PARTY', 'INVENTORY', 'ABILITIES', 'SPELLS', 'TIME', 'QUESTS'];
 // XP remains reserved so custom modules cannot collide with legacy campaign data.
-export const RESERVED_TRACKER_TAGS = Object.freeze([...BLOCK_ORDER, 'XP']);
+// PATCH and STAT_DIFF are tracker command tags and must never be used as module tags.
+export const RESERVED_TRACKER_TAGS = Object.freeze([...BLOCK_ORDER, 'XP', 'PATCH', 'STAT_DIFF']);
 
 export const PAGE_SIZE = 8;
 

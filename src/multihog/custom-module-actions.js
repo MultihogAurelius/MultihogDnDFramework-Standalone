@@ -46,6 +46,22 @@ export function removeCustomModuleMemoBlocks(memo, tags) {
     return result;
 }
 
+function replaceCustomModuleTagRefs(text, oldTag, newTag) {
+    if (typeof text !== 'string' || !text || !/^[A-Z][A-Z0-9_]{0,63}$/.test(oldTag) || !/^[A-Z][A-Z0-9_]{0,63}$/.test(newTag)) return text;
+    return text.replace(new RegExp(`\\[(\\/?)${oldTag}\\]`, 'gi'), (_, slash) => `[${slash}${newTag}]`);
+}
+
+/** Rename only explicitly matched module block delimiters; preserve unrelated bytes and body text. */
+export function renameCustomModuleMemoBlocks(memo, changes) {
+    let result = memo;
+    for (const { oldTag, newTag } of changes) {
+        if (!oldTag || !newTag || oldTag === newTag) continue;
+        if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(oldTag) || !/^[A-Z][A-Z0-9_]{0,63}$/.test(newTag)) fail('The inspected module tag is invalid.');
+        result = replaceCustomModuleTagRefs(result, oldTag, newTag);
+    }
+    return result;
+}
+
 /** Rename/delete references in a private campaign configuration, never a browser snapshot. */
 export function remapCustomModuleReferences(config, changes) {
     for (const { oldTag, newTag } of changes) {
@@ -92,6 +108,8 @@ export function applyCustomModuleOperations(settings, operations, chatId) {
             Object.assign(target, op.field);
             if (oldTag !== target.tag) {
                 const change = { oldTag, newTag: target.tag }; changes.push(change);
+                target.prompt = replaceCustomModuleTagRefs(target.prompt, oldTag, target.tag);
+                target.template = replaceCustomModuleTagRefs(target.template, oldTag, target.tag);
                 // Remove only the obsolete catalog row; the UUID-owned live row already has its new tag.
                 remapCustomModuleReferences(settings, [change]);
                 removeChatSetupCatalogEntries(settings, { customFieldTags: [oldTag] });

@@ -430,4 +430,41 @@ describe('server-owned Game Systems Wizard', () => {
         });
         expect(repository.getComponent('campaign', other.chatId, 'campaign-config').value.setup.syspromptSnippetStates).not.toHaveProperty(sectionId);
     });
+    test.each(['XP', 'PATCH', 'STAT_DIFF'])('rejects reserved tracker tag %s in Game System approval', trackerTag => {
+        const base = approval();
+        expect(() => repository.approveGameSystem({
+            ...base,
+            draft: {
+                ...base.draft,
+                trackerTag,
+                trackerContent: `[${trackerTag}]\n((TEXT)) Value: 1\n[/${trackerTag}]`,
+            },
+            mutationId: `reserved-${trackerTag}`,
+        })).toThrow(expect.objectContaining({ code: 'GAME_SYSTEM_TAG_CONFLICT' }));
+    });
+    test('removing a Game System tracker half cleans up activation records and blockOrder in other campaigns', () => {
+        const { systemId } = repository.approveGameSystem(approval());
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'other-half' });
+        repository.commitComponent({
+            scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+            mutationId: 'other-half-config',
+            operations: [
+                { type: 'set', path: 'setup', value: { version: 4, gameSystemStates: { [systemId]: true }, customFieldStates: { REPUTATION: true, OTHER: true } } },
+                { type: 'set', path: 'blockOrder', value: ['CHARACTER', 'REPUTATION', 'OTHER'] },
+            ],
+        });
+        const base = approval();
+        const edited = repository.approveGameSystem({
+            ...base,
+            existingSystemId: systemId,
+            draft: { ...base.draft, includeTracker: false },
+            mutationId: 'remove-tracker-half',
+        });
+        expect(edited.affectedCampaigns.map(row => row.chatId)).toContain(other.chatId);
+        const otherConfig = repository.getComponent('campaign', other.chatId, 'campaign-config').value;
+        expect(otherConfig.setup.customFieldStates).toEqual({ OTHER: true });
+        expect(otherConfig.blockOrder).toEqual(['CHARACTER', 'OTHER']);
+        const currentConfig = repository.getComponent('campaign', chat.chatId, 'campaign-config').value;
+        expect(currentConfig.setup.customFieldStates?.REPUTATION).toBeUndefined();
+    });
 });

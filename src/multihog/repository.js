@@ -59,7 +59,7 @@ import {
 import { applyCartridgeLoad, prepareNewCampaignCartridgePreferences, validateCartridgeLoad } from './cartridge-load.js';
 import { applyCartridgeOperation, validateCartridgeOperation } from './cartridge-library.js';
 import { getFactoryCartridgePayload } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
-import { applyCustomModuleOperations, remapCustomModuleReferences, removeCustomModuleMemoBlocks, validateCustomModuleOperations } from './custom-module-actions.js';
+import { applyCustomModuleOperations, remapCustomModuleReferences, removeCustomModuleMemoBlocks, renameCustomModuleMemoBlocks, validateCustomModuleOperations } from './custom-module-actions.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../public/scripts/multihog/control-room-contract.js';
 import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
@@ -1061,7 +1061,11 @@ export class MultihogRepository {
             } else if (operation) {
                 const target = applyGameSystemAction(settings, operation, { chatId });
                 if (target) removed.push(target);
-            } else applyGameSystemDraft(settings, draft, existingSystemId, { scope: chatId ? 'chat' : 'global' });
+            } else {
+                const draftRemoved = [];
+                applyGameSystemDraft(settings, draft, existingSystemId, { scope: chatId ? 'chat' : 'global', removed: draftRemoved });
+                removed.push(...draftRemoved);
+            }
             const globalFields = moduleOperations ? [...CONTROL_ROOM_GLOBAL_FIELDS.filter(field => field !== 'customSysprompt'), 'displayGroups', 'categoryRenderOptions']
                 : controlOperations ? CONTROL_ROOM_GLOBAL_FIELDS : CONTROL_ROOM_GLOBAL_FIELDS.filter(field => field !== 'customSysprompt');
             const campaignFields = moduleOperations ? ['setup', 'blockOrder', 'modulePageSizes']
@@ -1085,11 +1089,20 @@ export class MultihogRepository {
                     mutationId, operations }, now).revision : write.current.revision;
             }
             const affectedCampaigns = [];
+            const renames = moduleResult?.changes.filter(change => change.newTag) || [];
             if (tracker) {
                 revisions.tracker = clearedMemo !== (tracker.value.currentMemo || '')
                     ? this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId, component: MULTIHOG_COMPONENTS.TRACKER,
                         expectedRevision: tracker.revision, mutationId, operations: [{ type: 'set', path: 'currentMemo', value: clearedMemo }] }, now).revision
                     : tracker.revision;
+            } else if (chatId && renames.length) {
+                const currentTracker = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER);
+                const currentMemo = currentTracker.value.currentMemo || '';
+                const renamedMemo = renameCustomModuleMemoBlocks(currentMemo, renames);
+                if (renamedMemo !== currentMemo) {
+                    revisions.tracker = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: chatId, component: MULTIHOG_COMPONENTS.TRACKER,
+                        expectedRevision: currentTracker.revision, mutationId, operations: [{ type: 'set', path: 'currentMemo', value: renamedMemo }] }, now).revision;
+                }
             }
             if (removed.length || moduleResult?.changes.length) {
                 for (const row of this.#otherCampaignConfigs(chatId)) {
@@ -1104,6 +1117,25 @@ export class MultihogRepository {
                     const result = this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: row.scope_id,
                         component: MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, expectedRevision: current.revision, mutationId, operations }, now, { includeRecycled: true });
                     affectedCampaigns.push({ chatId: row.scope_id, revision: result.revision });
+                }
+            }
+            if (renames.length) {
+                const otherTrackers = this.database.prepare(`SELECT component.*, chat.deleted_at FROM multihog_components component
+                    JOIN chats chat ON chat.id = component.scope_id
+                    WHERE component.scope_type = 'campaign' AND component.component_name = 'tracker' AND component.scope_id <> ?`).all(chatId);
+                for (const row of otherTrackers) {
+                    const otherTracker = this.#componentView(componentRow(row));
+                    const otherMemo = otherTracker.value.currentMemo || '';
+                    const renamedOtherMemo = renameCustomModuleMemoBlocks(otherMemo, renames);
+                    if (renamedOtherMemo === otherMemo) continue;
+                    if (row.deleted_at === null) this.#assertCampaignIdle(row.scope_id);
+                    this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: row.scope_id,
+                        component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: otherTracker.revision, mutationId,
+                        operations: [{ type: 'set', path: 'currentMemo', value: renamedOtherMemo }] }, now, { includeRecycled: true });
+                    if (!affectedCampaigns.some(entry => entry.chatId === row.scope_id)) {
+                        const cfg = this.getComponent(CAMPAIGN_SCOPE, row.scope_id, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+                        affectedCampaigns.push({ chatId: row.scope_id, revision: cfg.revision });
+                    }
                 }
             }
             return { ok: true, chatId, revisions, affectedCampaigns, ...createdField,

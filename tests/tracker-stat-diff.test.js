@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { extractTrackerPatches, mergeTrackerPatchResponse, planTrackerPatches, spliceTrackerPatches } from '../src/multihog/tracker-stat-diff.js';
+import { extractTrackerPatches, hasTrackerPatchCollision, mergeTrackerPatchResponse, planTrackerPatches, spliceTrackerPatches } from '../src/multihog/tracker-stat-diff.js';
 import { mergeTrackerMemo } from '../public/scripts/extensions/multihog/memo-processor.js';
 import { buildModulesInstructionText, buildTrackerPatchInstruction } from '../public/scripts/multihog/module-prompt.js';
 
@@ -374,5 +374,13 @@ describe('tracker PATCH actions', () => {
         expect(run(stack.replace('-1', '-10')).memo).toBe(original);
         expect(run(spend.replace('-1', '+2')).memo).toBe(original);
         expect(run(spend, original.replace('Abilities: ', 'Abilities: ' + focus + '\r\nAbilities: ')).skipped[0].reason).toBe('duplicate-row');
+    });
+
+    test('hasTrackerPatchCollision flags enabled PATCH/STAT_DIFF modules and ignores disabled ones', () => {
+        expect(hasTrackerPatchCollision('', [{ tag: 'PATCH', enabled: false }])).toBe(false);
+        expect(hasTrackerPatchCollision('', [{ tag: 'STAT_DIFF', enabled: false }])).toBe(false);
+        expect(hasTrackerPatchCollision('', [{ tag: 'PATCH', enabled: true }])).toBe(true);
+        expect(hasTrackerPatchCollision('', [{ tag: 'STAT_DIFF' }])).toBe(true);
+        expect(hasTrackerPatchCollision('[PATCH]\nfoo\n[/PATCH]', [{ tag: 'PATCH', enabled: false }])).toBe(true);
     });
 });

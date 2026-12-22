@@ -21,7 +21,7 @@ const GROUP_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 
 export function hasTrackerPatchCollision(memo, customFields) {
     return /\[\s*\/?\s*(?:STAT_DIFF|PATCH)\s*\]/i.test(memo)
-        || (Array.isArray(customFields) && customFields.some(field => typeof field?.tag === 'string'
+        || (Array.isArray(customFields) && customFields.some(field => field?.enabled !== false && typeof field?.tag === 'string'
             && ['STAT_DIFF', 'PATCH'].includes(field.tag.trim().toUpperCase())));
 }
 

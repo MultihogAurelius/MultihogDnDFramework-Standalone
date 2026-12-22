@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { MultihogStateError } from './errors.js';
-import { BLOCK_ORDER } from '../../public/scripts/extensions/multihog/constants.js';
+import { BLOCK_ORDER, RESERVED_TRACKER_TAGS } from '../../public/scripts/extensions/multihog/constants.js';
 import { getChatSetupItemScope, removeChatSetupCatalogEntries, syncChatSetupCatalogs, captureChatSetupRecord, setChatSetupItemEnabled, setChatSetupItemScope } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
 import { normalizeGmContent } from '../../public/scripts/extensions/multihog/src/state/sysprompt-content.js';
 import { extractGameSystemWizardTemplate } from '../../public/scripts/extensions/multihog/src/features/game-system-wizard-preview.js';
@@ -80,7 +80,7 @@ export function validateGameSystemDraft(draft) {
             || !extractGameSystemWizardTemplate(draft.trackerContent, draft.trackerTag) || !(draft.driverTime || draft.driverGmAnnotation || draft.driverStatedFact)))) fail();
 }
 
-export function applyGameSystemDraft(settings, result, existingSystemId = null, { scope = 'chat' } = {}) {
+export function applyGameSystemDraft(settings, result, existingSystemId = null, { scope = 'chat', removed = null } = {}) {
     validateGameSystemDraft(result);
     if (!settings.customSyspromptLibrary) settings.customSyspromptLibrary = [];
     if (!settings.customFields) settings.customFields = [];
@@ -123,6 +123,8 @@ export function applyGameSystemDraft(settings, result, existingSystemId = null, 
         // User unchecked the GM half during edit — drop the linked library entry.
         settings.customSyspromptLibrary = settings.customSyspromptLibrary.filter(p => p.id !== syspromptLibraryId);
         removeChatSetupCatalogEntries(settings, { syspromptIds: [syspromptLibraryId] });
+        removeGameSystemReferences(settings, { syspromptLibraryId });
+        if (Array.isArray(removed)) removed.push({ syspromptLibraryId });
         syspromptLibraryId = null;
     }
 
@@ -141,7 +143,7 @@ export function applyGameSystemDraft(settings, result, existingSystemId = null, 
             field._chatSetupMember = true;
         } else {
             const isTaken = (tag) => settings.customFields.some(f => f.tag.toUpperCase() === tag) ||
-                BLOCK_ORDER.includes(tag);
+                RESERVED_TRACKER_TAGS.includes(tag);
             const finalTag = uniqueTag(result.trackerTag, isTaken);
             field = {
                 id: crypto.randomUUID(),
@@ -165,6 +167,8 @@ export function applyGameSystemDraft(settings, result, existingSystemId = null, 
         settings.customFields = settings.customFields.filter(f => f.tag.toUpperCase() !== customFieldTag);
         if (settings.blockOrder) settings.blockOrder = settings.blockOrder.filter(t => t.toUpperCase() !== customFieldTag);
         removeChatSetupCatalogEntries(settings, { customFieldTags: [customFieldTag] });
+        removeGameSystemReferences(settings, { customFieldTag });
+        if (Array.isArray(removed)) removed.push({ customFieldTag });
         customFieldTag = null;
     }
 
