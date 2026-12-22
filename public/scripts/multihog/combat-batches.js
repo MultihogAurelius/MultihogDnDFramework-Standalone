@@ -24,14 +24,18 @@ function legacy(memo, cards, run) {
     if (!order) return null;
     const entries = [];
     const remaining = new Set(cards);
-    for (const token of order.split(/\s*->\s*/)) {
+    const tokens = order.split(/\s*(?:->|→)\s*/).map(token => token.trim()).filter(Boolean);
+    if (!tokens.length) return null;
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i];
         const match = token.match(/^(.+?)\s*\((-?\d+)\)$/);
-        if (!match) return null;
-        const members = cards.filter(({ name }) => name === match[1] ||
-            (stripTrailingUnitIndex(name) !== name && pluralizeGroupName(stripTrailingUnitIndex(name)) === match[1]));
+        const label = (match ? match[1] : token).trim();
+        const total = match ? Number(match[2]) : (tokens.length - i) * 10;
+        const members = cards.filter(({ name }) => name === label ||
+            (stripTrailingUnitIndex(name) !== name && pluralizeGroupName(stripTrailingUnitIndex(name)) === label));
         if (!members.length || members.some(card => !remaining.delete(card) || card.role !== members[0].role)
             || new Set(members.map(card => card.name)).size !== members.length) return null;
-        entries.push({ label: match[1], role: members[0].role, members: members.map(card => card.name), total: Number(match[2]) });
+        entries.push({ label, role: members[0].role, members: members.map(card => card.name), total });
     }
     return remaining.size ? null : createSchedule(entries, 'legacy-' + run.id, run.assistantMessageId);
 }

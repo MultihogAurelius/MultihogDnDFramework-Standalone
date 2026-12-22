@@ -121,6 +121,7 @@ Native settings and Multihog state finish bootstrapping at different times. Defe
 - Server-side changes require a server restart for live testing. Client-only changes normally require a hard browser refresh.
 - Keep button labels on one horizontal line at every supported width. Size each button to fit its label, and let button groups wrap or stack on narrow screens.
 - Document every new Multihog feature in `public/scripts/extensions/multihog/docs/multihogDnDdoc.md`. When changing or removing an existing feature, update that document to reflect its current behavior in the same change.
+- Wire every added prompt into the Prompt Library in the same change. Keep the Prompt Library in 1:1 sync with the actual prompts, including additions, changes, and removals.
 
 ## Validation
 

@@ -1,5 +1,72 @@
 import { isCombatMemoActive } from './combat-state.js';
+import { parseDiceFormula, rollDiceFormula, secureRollDie } from './dice-engine.js';
 import { findActiveUnlockedBaseOverride } from '../extensions/multihog/src/state/section-enabled.js';
+
+export const ROLL_DICE_BATCH_TOOL_NAME = 'RollDiceBatch';
+export const MAX_DICE_BATCH_SIZE = 64;
+
+export const ROLL_DICE_BATCH_TOOL = Object.freeze({
+    type: 'function',
+    function: {
+        name: ROLL_DICE_BATCH_TOOL_NAME,
+        description: 'Roll multiple independent dice formulas in a single batch using the server RNG (no DC required). Use for initiative rolls or any multi-actor rolling in a single round-trip.',
+        parameters: {
+            type: 'object',
+            properties: {
+                rolls: {
+                    type: 'array',
+                    description: 'List of independent rolls to execute (up to 64).',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            who: { type: 'string', description: 'Combatant, party member, or side name for this roll.' },
+                            formula: { type: 'string', description: 'A single dice formula, e.g. "1d20+4", "1d10+2", "2d6+1", "2d20kh1+3".' },
+                        },
+                        required: ['who', 'formula'],
+                        additionalProperties: false,
+                    },
+                },
+            },
+            required: ['rolls'],
+            additionalProperties: false,
+        },
+    },
+});
+
+/** Validate and execute a `RollDiceBatch` invocation with the server RNG. */
+export function executeRollDiceBatch(rawArgs, { rollDie = secureRollDie } = {}) {
+    if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) {
+        return { ok: false, error: 'Supply an object with a non-empty "rolls" array.' };
+    }
+    const items = rawArgs.rolls;
+    if (!Array.isArray(items) || items.length === 0) {
+        return { ok: false, error: '"rolls" must be a non-empty array of { who, formula } objects.' };
+    }
+    if (items.length > MAX_DICE_BATCH_SIZE) {
+        return { ok: false, error: `"rolls" cannot exceed ${MAX_DICE_BATCH_SIZE} entries per batch.` };
+    }
+    const results = [];
+    for (let i = 0; i < items.length; i++) {
+        const entry = items[i];
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            return { ok: false, error: `Roll entry ${i + 1} must be an object with "who" and "formula".` };
+        }
+        const who = typeof entry.who === 'string' ? entry.who.trim() : '';
+        const formula = typeof entry.formula === 'string' ? entry.formula.trim() : '';
+        if (!who) return { ok: false, error: `Roll entry ${i + 1} must include a non-empty "who" string.` };
+        if (!formula || !parseDiceFormula(formula)) {
+            return { ok: false, error: `Roll entry ${i + 1} ("${who}") has an invalid dice formula: "${formula}".` };
+        }
+        const rolled = rollDiceFormula(formula, { rollDie });
+        results.push({
+            who,
+            formula: rolled.formula,
+            rolls: rolled.rolls,
+            total: Number.parseInt(rolled.total, 10),
+        });
+    }
+    return { ok: true, results };
+}
 
 /** Definitions are frozen with the committed prompt, never toggled by browser events. */
 export function buildDiceToolDefinitions(settings) {

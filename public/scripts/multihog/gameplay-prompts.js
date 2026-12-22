@@ -171,6 +171,14 @@ export const DEFAULT_COMBAT_INITIALIZER_PROMPT = `You are the Combat Initializer
 {{combatFormat}}
 </combat_module_reference>`;
 
+export const LLM_INITIATIVE_PROMPT_ADDENDUM = `<system_driven_initiative>
+Initiative Mode is set to System-driven (AI / Custom Rolls).
+1. You MUST include an \`Initiative/Turn Order:\` line directly beneath \`COMBAT ROUND 1\` inside \`[COMBAT]...[/COMBAT]\`, listing every active [PARTY] member, the Player Character, and every combatant you create, separated by \`->\`.
+2. If the game system or rules use dice rolls for initiative (e.g. d20+Ref, 1d10+Init, 2d6+AGI, side rolls, advantage/disadvantage), call \`RollDiceBatch\` ONCE with all needed rolls before outputting \`[COMBAT]\`. Never invent random roll results. You may include the rolled totals in parentheses (e.g. \`Alice (18) -> Goblin Raider One (12)\`).
+3. If the game system uses a fixed / no-roll turn order (e.g. highest Speed first, players before enemies, narrative order), skip \`RollDiceBatch\` and write the \`Initiative/Turn Order:\` line directly (bare names like \`Alice -> Bob -> Goblin Raider One\` or with scores if appropriate).
+4. \`Saves: ... Ref\` is NOT required when the active game system does not use Fort/Ref/Will saves.
+</system_driven_initiative>`;
+
 export const DEFAULT_PARTY_RECRUITMENT_PROMPT = `Create one complete playable companion. Return only their sheet inside [PARTY] and [/PARTY]. Preserve the exact name. Never include other members or instructions.
 
 Respect established facts including gear, injuries, spent resources, demonstrated abilities and explicit exceptions. Infer missing class, level and choices from the outline, relative strength and setting. Party power is context, not a required level. Improvise fitting homebrew where guidance is absent.
@@ -286,6 +294,7 @@ export const GAMEPLAY_GLOBAL_PROMPT_DEFAULTS = Object.freeze({
     companionPersonaPrompt: DEFAULT_COMPANION_PERSONA_PROMPT,
     gameSystemSectionGeneratorPrompt: DEFAULT_GAME_SYSTEM_SECTION_GENERATOR_PROMPT,
     biographyGenerationStylePrompt: DEFAULT_BIOGRAPHY_GENERATION_STYLE_PROMPT,
+    combatInitiativePrompt: LLM_INITIATIVE_PROMPT_ADDENDUM,
 });
 
 export const GAMEPLAY_CAMPAIGN_PROMPT_KEYS = Object.freeze(Object.keys(GAMEPLAY_CAMPAIGN_PROMPT_DEFAULTS));

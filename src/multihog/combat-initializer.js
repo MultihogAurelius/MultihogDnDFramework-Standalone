@@ -1,13 +1,22 @@
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import {
     assembleCanonicalCombatBlock,
+    extractCombatBlock,
+    formatLlmStartCombatToolResult,
     formatStartCombatToolResult,
+    parseAndValidateTurnOrder,
     parseParticipantInitiativesFromMemo,
     rollCombatInitiative,
     START_COMBAT_TOOL_NAME,
     validateInitializedCombatBlock,
     validateStartCombatArgs,
 } from '../../public/scripts/multihog/combat-tool-contract.js';
+import {
+    executeRollDiceBatch,
+    ROLL_DICE_BATCH_TOOL,
+    ROLL_DICE_BATCH_TOOL_NAME,
+} from '../../public/scripts/multihog/dice-tool-contract.js';
+import { initiativeMode } from '../../public/scripts/multihog/combat-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { resolveCombatPrompt } from '../../public/scripts/extensions/multihog/constants.js';
 import {
@@ -17,17 +26,22 @@ import {
 } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src/state/state-hydration.js';
 import { generationProfileFor } from './generation-profile-selection.js';
-import { DEFAULT_COMBAT_INITIALIZER_PROMPT, expandPromptTemplate } from '../../public/scripts/multihog/gameplay-prompts.js';
+import {
+    DEFAULT_COMBAT_INITIALIZER_PROMPT,
+    expandPromptTemplate,
+    LLM_INITIATIVE_PROMPT_ADDENDUM,
+} from '../../public/scripts/multihog/gameplay-prompts.js';
 import { generationSettings } from './generation-settings.js';
 import { visualMemoBlocks } from './memo-actors.js';
 import { modelCorrection } from './model-correction.js';
-import { insertCombatants, occupiedNames } from './combat-arrivals.js';
-import { createSchedule } from '../../public/scripts/multihog/combat-batches.js';
+import { insertCombatants, insertCombatantsWithOrder, occupiedNames } from './combat-arrivals.js';
+import { createSchedule, encounterSchedule } from '../../public/scripts/multihog/combat-batches.js';
 import { commitNarratorTool, readNarratorToolResults } from './narrator-tool-store.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { MultihogStateError } from './errors.js';
 
 const COMBAT_INIT_LEASE_MS = 5 * 60 * 1000;
+const MAX_INIT_TOOL_ROUNDS = 3;
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -82,12 +96,26 @@ function formatActiveLore(snapshot) {
 }
 
 /** Compose the system + user messages for the dedicated Combat Initializer call. */
-export function composeCombatInitializerMessages({ chats, run, args, settings, currentMemo, occupied }) {
+export function composeCombatInitializerMessages({
+    chats,
+    run,
+    args,
+    settings,
+    currentMemo,
+    occupied,
+    mode = 'stock',
+    existingOrderLine = '',
+    existingParticipants = [],
+}) {
     const combatFormat = resolveCombatPrompt(settings?.stockPrompts?.combat);
-    const systemPrompt = expandPromptTemplate(
+    const baseSystemPrompt = expandPromptTemplate(
         settings?.combatInitializerPrompt || DEFAULT_COMBAT_INITIALIZER_PROMPT,
         { combatFormat },
     );
+    const initiativePrompt = String(settings?.combatInitiativePrompt || '').trim() || LLM_INITIATIVE_PROMPT_ADDENDUM;
+    const systemPrompt = mode === 'llm'
+        ? `${baseSystemPrompt}\n\n${initiativePrompt}`
+        : baseSystemPrompt;
 
     const mechanicalContext = extractContextBlocks(currentMemo);
     const sceneContext = formatRecentScene(chats, run);
@@ -95,8 +123,11 @@ export function composeCombatInitializerMessages({ chats, run, args, settings, c
 
     const userPrompt = [
         occupied && 'REINFORCEMENTS ONLY. Generate only the requested arrivals. Omit unrequested sides, including ENEMIES for allies alone. Never repeat existing actors. Use distinct names. Already present: ' + [...occupied].join(', '),
-        `## ENEMIES TO INITIALIZE\n${args.enemies.map(item => `- ${item}`).join('\n')}`,
+        mode === 'llm' && existingOrderLine ? `## CURRENT INITIATIVE / TURN ORDER (include all active participants plus arrivals in your updated Initiative/Turn Order: line)\n${existingOrderLine}` : '',
+        mode === 'llm' && existingParticipants.length ? `## EXISTING ACTIVE PARTICIPANTS TO KEEP IN TURN ORDER\n${existingParticipants.map(item => `- ${item.name}`).join('\n')}` : '',
+        `## ENEMIES TO INITIALIZE\n${args.enemies.length ? args.enemies.map(item => `- ${item}`).join('\n') : '(none)'}`,
         `## NON-PARTY ALLIES TO INITIALIZE\n${args.allies.length ? args.allies.map(item => `- ${item}`).join('\n') : '(none)'}`,
+        mode === 'llm' && args.party?.length ? `## PARTY MEMBERS JOINING COMBAT\n${args.party.map(item => `- ${item}`).join('\n')}` : '',
         `## TACTICAL CONTEXT\n${args.context}`,
         mechanicalContext ? `## CURRENT CHARACTER & PARTY CONTEXT\n${mechanicalContext}` : '',
         sceneContext ? `## ACTIVE SCENE CONTEXT\n${sceneContext}` : '',
@@ -110,8 +141,47 @@ export function composeCombatInitializerMessages({ chats, run, args, settings, c
     ];
 }
 
-async function initializeCast(context, args, settings, liveMemo, partyNames, occupied) {
-    const { run, job, chats, repository, provider, directories, readSecret, signal, reportProgress } = context;
+function appendBatchToolExchange(messages, toolCalls, results) {
+    return [
+        ...messages,
+        {
+            role: 'assistant',
+            content: '',
+            tool_calls: toolCalls.map(call => ({
+                id: call.id || call.name,
+                type: 'function',
+                function: {
+                    name: call.name,
+                    arguments: typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments ?? {}),
+                },
+            })),
+        },
+        ...results.map(({ call, content }) => ({
+            role: 'tool',
+            tool_call_id: call.id || call.name,
+            content,
+        })),
+    ];
+}
+
+async function initializeCast(context, args, settings, liveMemo, partyNames, occupied, options = {}) {
+    const {
+        run,
+        job,
+        chats,
+        repository,
+        provider,
+        directories,
+        readSecret,
+        signal,
+        reportProgress,
+        rollDie,
+    } = context;
+    const mode = options.mode || 'stock';
+    const orderParticipants = options.orderParticipants || [];
+    const existingOrderLine = options.existingOrderLine || '';
+    const existingParticipants = options.existingParticipants || [];
+
     const generationProfile = generationProfileFor(run, 'combat-initializer');
     resolveProviderEndpoint(generationProfile);
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
@@ -127,11 +197,15 @@ async function initializeCast(context, args, settings, liveMemo, partyNames, occ
         occupied,
         settings,
         currentMemo: liveMemo,
+        mode,
+        existingOrderLine,
+        existingParticipants,
     });
 
     let attemptMessages = [...baseMessages];
     let validated = null;
     let lastError = 'Combat Initializer did not return a valid [COMBAT] block.';
+    const batchRolls = [];
 
     for (let attempt = 0; attempt <= 1; attempt++) {
         signal?.throwIfAborted();
@@ -141,30 +215,91 @@ async function initializeCast(context, args, settings, liveMemo, partyNames, occ
         reportProgress?.(attempt === 0 ? 'combat-init' : 'combat-init-retry');
 
         let rawOutput = '';
-        try {
-            for await (const event of provider.dispatch({
-                purpose: 'combat-initializer',
-                runId: run.id,
-                jobId: job?.id,
-                profile,
-                secrets,
-                messages: attemptMessages,
-                signal,
-            })) {
-                signal?.throwIfAborted();
-                if (event.type === 'delta' && event.text) rawOutput += event.text;
-            }
-        } catch (error) {
+        let loopMessages = [...attemptMessages];
+        const maxToolRounds = mode === 'llm' ? MAX_INIT_TOOL_ROUNDS : 0;
+
+        for (let round = 0; round <= maxToolRounds; round++) {
             signal?.throwIfAborted();
-            if (error instanceof MultihogStateError && error.code && error.code !== 'PROVIDER_DISPATCH_FAILED') {
-                throw error;
+            rawOutput = '';
+            const toolCalls = [];
+            try {
+                for await (const event of provider.dispatch({
+                    purpose: 'combat-initializer',
+                    runId: run.id,
+                    jobId: job?.id,
+                    profile,
+                    secrets,
+                    messages: loopMessages,
+                    tools: mode === 'llm' ? [ROLL_DICE_BATCH_TOOL] : undefined,
+                    signal,
+                })) {
+                    signal?.throwIfAborted();
+                    if (event.type === 'delta' && event.text) rawOutput += event.text;
+                    if (event.type === 'tool_call' && event.name) toolCalls.push(event);
+                }
+            } catch (error) {
+                signal?.throwIfAborted();
+                if (error instanceof MultihogStateError && error.code && error.code !== 'PROVIDER_DISPATCH_FAILED') {
+                    throw error;
+                }
+                const reason = redactSecrets(String(error?.message || 'Provider request failed.'), secrets);
+                return { error: reason };
             }
-            const reason = redactSecrets(String(error?.message || 'Provider request failed.'), secrets);
-            return { error: reason };
+
+            if (mode !== 'llm' || !toolCalls.length) break;
+
+            if (round >= maxToolRounds) {
+                return { error: 'Combat Initializer exceeded the maximum number of initiative roll tool rounds.' };
+            }
+
+            const toolResults = [];
+            for (const call of toolCalls) {
+                if (call.name !== ROLL_DICE_BATCH_TOOL_NAME) {
+                    toolResults.push({
+                        call,
+                        content: JSON.stringify({ error: `Unsupported tool "${call.name}". Use "${ROLL_DICE_BATCH_TOOL_NAME}" or output [COMBAT]...[/COMBAT].` }),
+                    });
+                    continue;
+                }
+                let parsedArgs;
+                try {
+                    parsedArgs = typeof call.arguments === 'string' ? JSON.parse(call.arguments || '{}') : call.arguments;
+                } catch {
+                    toolResults.push({
+                        call,
+                        content: JSON.stringify({ error: 'Invalid JSON arguments for RollDiceBatch.' }),
+                    });
+                    continue;
+                }
+                const rolled = executeRollDiceBatch(parsedArgs, { rollDie });
+                if (!rolled.ok) {
+                    toolResults.push({
+                        call,
+                        content: JSON.stringify({ error: rolled.error }),
+                    });
+                    continue;
+                }
+                batchRolls.push(...rolled.results);
+                toolResults.push({
+                    call,
+                    content: JSON.stringify({ rolls: rolled.results }),
+                });
+            }
+            loopMessages = appendBatchToolExchange(loopMessages, toolCalls, toolResults);
         }
 
-        let check = validateInitializedCombatBlock(rawOutput, { partyNames, requireEnemies: args.enemies.length > 0 });
-        if (occupied && check.ok) {
+        const hasNewEntities = args.enemies.length > 0 || args.allies.length > 0;
+        let check;
+        if (!hasNewEntities && mode === 'llm' && occupied) {
+            check = { ok: true, entities: [] };
+        } else {
+            check = validateInitializedCombatBlock(rawOutput, {
+                partyNames,
+                requireEnemies: args.enemies.length > 0,
+                requireRef: mode !== 'llm',
+            });
+        }
+        if (occupied && check.ok && check.entities.length) {
             const names = new Set([...occupied, ...partyNames.map(name => name.toLowerCase())]);
             if (check.entities.some(entity => names.has(entity.name.toLowerCase()))) {
                 check = { error: 'Use unique new names. Do not repeat existing combatants or party members.' };
@@ -174,13 +309,28 @@ async function initializeCast(context, args, settings, liveMemo, partyNames, occ
                 check = { error: 'Do not embed memo sections or initiative inside a combatant sheet.' };
             }
         }
+        if (check.ok && mode === 'llm') {
+            const orderCheck = parseAndValidateTurnOrder(rawOutput, {
+                entities: check.entities,
+                partyParticipants: orderParticipants,
+            });
+            if (!orderCheck.ok) {
+                check = orderCheck;
+            } else {
+                check = {
+                    ...check,
+                    orderResult: orderCheck,
+                    batchRolls,
+                };
+            }
+        }
         if (check.ok) {
             validated = check;
             break;
         }
         lastError = check.error;
         if (attempt === 0) {
-            attemptMessages = [...baseMessages, ...modelCorrection({ message: check.error })];
+            attemptMessages = [...loopMessages, ...modelCorrection({ message: check.error })];
         }
     }
 
@@ -212,10 +362,49 @@ export async function executeJoinCombatTool(rawArgs, context) {
     if ([...args.enemies, ...args.allies].some(name => occupied.has(name.toLowerCase()) || names.some(n => n.toLowerCase() === name.toLowerCase()))) {
         return 'No change. Supply only new combatants. Use party for existing unscheduled companions.';
     }
+    const settings = hydrateRuntimeView(generationSettings(repository, run, [MULTIHOG_COMPONENTS.TRACKER, MULTIHOG_COMPONENTS.SCHEDULER]));
+    const mode = initiativeMode(settings?.initiativeMode ?? run.promptSnapshot?.components?.['global-config']?.value?.initiativeMode);
+
+    if (mode === 'llm') {
+        const schedule = encounterSchedule(tracker.value, run, party);
+        const existingBody = extractCombatBlock(memo) || '';
+        const existingOrderLine = existingBody.match(/^\s*Initiative(?:\s*\/\s*turn order)?\s*:\s*(.+)$/im)?.[0]?.trim() || '';
+        const existingActors = (schedule?.actors || []).filter(actor => {
+            const lower = actor.name.toLowerCase();
+            return !(tracker.value.combatDefeatedUi || []).some(card => card.name?.toLowerCase() === lower);
+        });
+        const existingParticipants = existingActors.map(actor => ({ name: actor.name, role: actor.role }));
+        const orderParticipants = [...existingParticipants, ...party];
+        const result = await initializeCast(context, args, settings, memo, names, occupied, {
+            mode,
+            orderParticipants,
+            existingOrderLine,
+            existingParticipants,
+        });
+        if (result.error) return 'No change. ' + result.error;
+        signal?.throwIfAborted();
+        const update = insertCombatantsWithOrder(tracker.value, run, result.entities, result.orderResult);
+        if (!update) return 'No change. Could not reconcile the current roster and turn order. Do not invent turns.';
+        const { currentMemo, combatSchedule, combatBlock, entries } = update;
+        return commitNarratorTool(repository, {
+            job, call: toolCall, combatCheckpoint,
+            trackerWrite(prior, revision) {
+                if (revision !== tracker.revision) throw new MultihogStateError('Combat changed during arrival.', 'COMBAT_CONFLICT', 409);
+                return { next: { ...prior, currentMemo, combatSchedule, lastDelta: computeDelta(memo, currentMemo) },
+                    paths: ['currentMemo', 'combatSchedule', 'lastDelta', 'memoActorBindings'] };
+            },
+            renderResult: () => formatLlmStartCombatToolResult({
+                combatBlock,
+                entries,
+                batchRolls: result.batchRolls,
+                directive: 'Joined combat. Continue from the current position. Follow the updated batch if present. Never replay turns. A passed initiative waits until next round.',
+            }),
+        });
+    }
+
     let entities = [];
     if (args.enemies.length || args.allies.length) {
-        const settings = hydrateRuntimeView(generationSettings(repository, run, [MULTIHOG_COMPONENTS.TRACKER, MULTIHOG_COMPONENTS.SCHEDULER]));
-        const result = await initializeCast(context, args, settings, memo, names, occupied);
+        const result = await initializeCast(context, args, settings, memo, names, occupied, { mode: 'stock' });
         if (result.error) return 'No change. ' + result.error;
         entities = result.entities;
     }
@@ -269,19 +458,31 @@ export async function executeStartCombatTool(rawArgs, context = {}) {
     const participants = parseParticipantInitiativesFromMemo(liveMemo, fallbackPlayerName);
     const partyNames = participants.all.map(member => member.name);
 
-    const validated = await initializeCast(context, parsedArgs.value, settings, liveMemo, partyNames);
+    const mode = initiativeMode(settings?.initiativeMode ?? run.promptSnapshot?.components?.['global-config']?.value?.initiativeMode);
+    const validated = await initializeCast(context, parsedArgs.value, settings, liveMemo, partyNames, undefined, {
+        mode,
+        orderParticipants: participants.all,
+    });
     if (validated.error) return safeFailureResult(validated.error);
 
-    const initiative = rollCombatInitiative(validated.entities, participants.all, { rollDie });
+    const initiative = mode === 'llm'
+        ? validated.orderResult
+        : rollCombatInitiative(validated.entities, participants.all, { rollDie });
     const combatBlock = assembleCanonicalCombatBlock({
         entities: validated.entities,
         orderLine: initiative.orderLine,
         round: 1,
     });
-    const formattedResult = formatStartCombatToolResult({
-        combatBlock,
-        entries: initiative.entries,
-    });
+    const formattedResult = mode === 'llm'
+        ? formatLlmStartCombatToolResult({
+            combatBlock,
+            entries: initiative.entries,
+            batchRolls: validated.batchRolls,
+        })
+        : formatStartCombatToolResult({
+            combatBlock,
+            entries: initiative.entries,
+        });
 
     const memoPolicy = {
         modules: settings.modules || {},

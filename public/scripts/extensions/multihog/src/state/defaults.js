@@ -5,7 +5,7 @@ import { GAMEPLAY_PROMPT_DEFAULTS, DEFAULT_NEW_NPC_NAMING_RULE } from '../../../
  */
 
 import { DEFAULT_STOCK_PROMPTS } from '../../constants.js';
-import { COMBAT_BATCH_SIZE } from '../../../../multihog/combat-settings.js';
+import { COMBAT_BATCH_SIZE, DEFAULT_INITIATIVE_MODE } from '../../../../multihog/combat-settings.js';
 import { MODULE_NAME } from './schema-sections.js';
 import { DEFAULT_MODULES } from './default-modules.js';
 import {
@@ -1208,6 +1208,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
         combatProfileAutoSwitch: false,
         isolateCombatContext: true,
         combatBatchSize: COMBAT_BATCH_SIZE,
+        initiativeMode: DEFAULT_INITIATIVE_MODE,
         combatManual: true,
 
         combatConnectionProfileId: "",

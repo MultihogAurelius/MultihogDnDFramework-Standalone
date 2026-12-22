@@ -52,14 +52,18 @@ export function recruitmentProblem(memo, name, outline) {
 }
 
 export function recruitmentMessages({ settings, name, outline, memo, scene, lore }) {
+    const xpEnabled = settings.modules?.xp !== false;
     const docs = guidance(settings.progressionLibrary, settings.progressionSettings, null, settings);
-    const sheetFormat = settings.stockPrompts?.party || PARTY_SHEET_FORMAT;
+    const defaultSheetFormat = xpEnabled
+        ? PARTY_SHEET_FORMAT
+        : PARTY_SHEET_FORMAT.replace(/^Level:\s*N\s*\|\s*XP:\s*current\/next\r?\n/im, '');
+    const sheetFormat = settings.stockPrompts?.party || defaultSheetFormat;
     const template = settings.partyRecruitmentPrompt === undefined
         ? DEFAULT_PARTY_RECRUITMENT_PROMPT
         : String(settings.partyRecruitmentPrompt || '');
     const system = expandPromptTemplate(template, {
         sheetFormat,
-        xpTable: formatXpTablePromptBlock(),
+        xpTable: xpEnabled ? formatXpTablePromptBlock() : '',
         guidance: guidanceText(docs),
     }).trim();
     return [{ role: 'system', content: system }, { role: 'user', content: [
@@ -68,22 +72,35 @@ export function recruitmentMessages({ settings, name, outline, memo, scene, lore
     ].filter(Boolean).join('\n\n') }];
 }
 
-export function appendRecruit(memo, name, output, { strictDndFields = true } = {}) {
+export function recruitValidationOptions(settings = {}) {
+    const xpEnabled = settings.modules?.xp !== false;
+    const isDefaultPrompt = settings.partyRecruitmentPrompt === undefined
+        || settings.partyRecruitmentPrompt === DEFAULT_PARTY_RECRUITMENT_PROMPT;
+    return {
+        strictDndFields: xpEnabled && isDefaultPrompt,
+        requireLevelXp: xpEnabled,
+    };
+}
+
+export function appendRecruit(memo, name, output, { strictDndFields = true, requireLevelXp = strictDndFields } = {}) {
     const sheet = output.trim().match(/^\[PARTY\]([\s\S]*?)\[\/PARTY\]$/i)?.[1].trim();
     const actors = memoActors({ currentMemo: output });
     const firstLine = (sheet || '').split(/\r?\n/)[0]?.trim() || '';
     const hasValidHeader = strictDndFields
         ? (actors.length === 1 && actors[0].line === 0 && matches(actors[0].label, name))
         : (matches(firstLine, name) && (actors.length === 0 || (actors.length === 1 && actors[0].line === 0 && matches(actors[0].label, name))));
+    const headerPattern = requireLevelXp
+        ? /^.+:\s*-?\d+\s*\/\s*\d+\s*HP\s*\nLevel:\s*\d+\s*\|\s*XP:\s*[\d,]+\s*\/\s*[\d,]+/i
+        : /^.+:\s*-?\d+\s*\/\s*\d+\s*HP/i;
     const missingDndFields = strictDndFields && (
-        !/^.+:\s*-?\d+\s*\/\s*\d+\s*HP\s*\nLevel:\s*\d+\s*\|\s*XP:\s*[\d,]+\s*\/\s*[\d,]+/i.test(sheet || '')
+        !headerPattern.test(sheet || '')
         || !/^Combat:/im.test(sheet || '') || !/^Saves:/im.test(sheet || '')
     );
     if (!sheet || /\[\/[\w ]+\]|\[(?:PARTY|BENCHED PARTY|CHARACTER|COMBAT)\]|^\s*\[[\w ]+\]\s*$/im.test(sheet)
         || !hasValidHeader
         || missingDndFields) {
         const requirement = strictDndFields
-            ? 'Return exactly one [PARTY] sheet for ' + name + ' with HP, Level | XP, Combat and Saves.'
+            ? 'Return exactly one [PARTY] sheet for ' + name + ' with HP, ' + (requireLevelXp ? 'Level | XP, ' : '') + 'Combat and Saves.'
             : 'Return exactly one [PARTY] sheet for ' + name + '.';
         throw new MultihogStateError(requirement, 'TRACKER_INVALID_OUTPUT', 502);
     }
@@ -129,10 +146,8 @@ export async function executeJoinParty(args, { repository, run, toolCall, job, p
         }
         signal?.throwIfAborted();
         let recruit;
-        const strictDndFields = settings.modules?.xp !== false
-            && (settings.partyRecruitmentPrompt === undefined || settings.partyRecruitmentPrompt === DEFAULT_PARTY_RECRUITMENT_PROMPT);
         try {
-            recruit = appendRecruit(memo, name, output, { strictDndFields });
+            recruit = appendRecruit(memo, name, output, recruitValidationOptions(settings));
         } catch (error) {
             if (error.code !== 'TRACKER_INVALID_OUTPUT') throw error;
             messages.push({ role: 'user', content: error.message });

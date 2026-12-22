@@ -19,7 +19,7 @@ import {
 } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
-import { appendRecruit, recruitmentMessages, recruitmentProblem } from './party-recruitment.js';
+import { appendRecruit, recruitmentMessages, recruitmentProblem, recruitValidationOptions } from './party-recruitment.js';
 import { generationProfileFor } from './generation-profile-selection.js';
 import { measurePromptText } from './prompt-accounting.js';
 import { buildTrackerPatchInstruction } from '../../public/scripts/multihog/module-prompt.js';
@@ -238,8 +238,9 @@ function composeManualTrackerMessages(repository, run, job) {
         if (trackerDocument.revision !== plan.options.expectedTrackerRevision) throw new MultihogStateError('Roster changed.', 'REVISION_CONFLICT', 409);
         const problem = recruitmentProblem(memo, plan.recruit.name, plan.recruit.outline);
         if (problem) throw new MultihogStateError(problem, 'INVALID_RECRUIT', 409);
-        return { trackerDocument, recruit: plan.recruit, scopeId: plan.scopeId, relationshipSettings: { npcRelationshipMax: plan.relationshipMax },
-            messages: recruitmentMessages({ settings: generationSettings(repository, run, []), ...plan.recruit,
+        const recruitSettings = generationSettings(repository, run, []);
+        return { trackerDocument, recruit: plan.recruit, recruitSettings, scopeId: plan.scopeId, relationshipSettings: { npcRelationshipMax: plan.relationshipMax },
+            messages: recruitmentMessages({ settings: recruitSettings, ...plan.recruit,
                 memo, scene: plan.chunks[index], lore: plan.lore }) };
     }
     const prepared = reconcileTrackerMemo(String(trackerDocument.value.currentMemo || '').replace(/<\/?memo>/gi, '').trim(),
@@ -370,7 +371,7 @@ export async function executeStateTrackerJob({
     const xpAwards = [];
     function applyTrackerResponse(rawText, previous = null) {
         if (composed.recruit) {
-            const { currentMemo } = appendRecruit(exactMemo, composed.recruit.name, rawText);
+            const { currentMemo } = appendRecruit(exactMemo, composed.recruit.name, rawText, recruitValidationOptions(composed.recruitSettings));
             return { result: { memo: currentMemo, quests: tracker.value.quests || [], combatDefeatedUi: tracker.value.combatDefeatedUi || [] },
                 priorMemo: exactMemo, commands: [] };
         }

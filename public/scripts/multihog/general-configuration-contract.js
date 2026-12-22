@@ -1,9 +1,12 @@
 import { NARRATIVE_PACING_MODES } from './narrator-defaults.js';
-import { COMBAT_BATCH_SIZE, MAX_COMBAT_BATCH_SIZE } from './combat-settings.js';
+import { COMBAT_BATCH_SIZE, INITIATIVE_MODES, MAX_COMBAT_BATCH_SIZE } from './combat-settings.js';
+import { LLM_INITIATIVE_PROMPT_ADDENDUM } from './gameplay-prompts.js';
 
 export const PANEL_CONFIGURATION_CONTROLS = Object.freeze([
     ['rpg_isolate_combat_context', 'isolateCombatContext', 'checkbox'],
     ['rpg_combat_batch_size', 'combatBatchSize', 'number', 1, MAX_COMBAT_BATCH_SIZE, COMBAT_BATCH_SIZE],
+    ['rpg_initiative_mode', 'initiativeMode', 'choice', INITIATIVE_MODES],
+    ['rpg_combat_initiative_prompt', 'combatInitiativePrompt', 'text'],
     ['rt-cleanup-threshold-inp', 'routerCleanupTokenThreshold', 'number', 50, 5000, 300],
     ['rt-cleanup-every-inp', 'routerCleanupEvery', 'number', 0, 100, 0],
     ['rt-cleanup-use-threshold-chk', 'routerCleanupUseThreshold', 'checkbox'],
@@ -45,6 +48,14 @@ export function renderGeneralConfiguration(root, values) {
         const nodes = root?.querySelectorAll ? root.querySelectorAll(selector) : [root?.querySelector?.(selector)].filter(Boolean);
         for (const node of nodes) node.style.setProperty('--rt-base-size', `${values[key] ?? 13}px`);
     }
+    const initiativePromptWrap = root?.querySelector?.('#rpg_initiative_prompt_wrap');
+    if (initiativePromptWrap) {
+        initiativePromptWrap.style.display = values.initiativeMode === 'llm' ? '' : 'none';
+    }
+    const initiativePrompt = root?.querySelector?.('#rpg_combat_initiative_prompt');
+    if (initiativePrompt && !initiativePrompt.disabled && root.activeElement !== initiativePrompt && !initiativePrompt.value && values.combatInitiativePrompt == null) {
+        initiativePrompt.value = LLM_INITIATIVE_PROMPT_ADDENDUM;
+    }
     const narrator = root?.querySelector?.('#rpg_narrator_config_block');
     if (narrator) narrator.style.display = values.customSysprompt ? 'none' : '';
     renderNarrativePacing(root, values.narrativePacing);
@@ -57,10 +68,17 @@ export function renderGeneralConfiguration(root, values) {
 
 /** The server applies the same bounds as the panel, including non-UI callers. */
 export function invalidPanelConfiguration(value, changed) {
-    for (const [, key, kind, min, max] of PANEL_CONFIGURATION_CONTROLS) {
+    for (const [, key, kind, minOrChoices, max] of PANEL_CONFIGURATION_CONTROLS) {
         if (!changed.includes(key) || value[key] === undefined) continue;
-        if (kind === 'checkbox' ? typeof value[key] !== 'boolean'
-            : !Number.isSafeInteger(value[key]) || value[key] < min || value[key] > max) return `Invalid ${key} panel preference.`;
+        if (kind === 'checkbox') {
+            if (typeof value[key] !== 'boolean') return `Invalid ${key} panel preference.`;
+        } else if (kind === 'choice') {
+            if (!minOrChoices.includes(value[key])) return `Invalid ${key} panel preference.`;
+        } else if (kind === 'text') {
+            if (typeof value[key] !== 'string' || value[key].length > 256 * 1024) return `Invalid ${key} panel preference.`;
+        } else if (!Number.isSafeInteger(value[key]) || value[key] < minOrChoices || value[key] > max) {
+            return `Invalid ${key} panel preference.`;
+        }
     }
     return null;
 }

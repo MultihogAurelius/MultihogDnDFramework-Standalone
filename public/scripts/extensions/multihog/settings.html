@@ -790,6 +790,19 @@
                                         </select>
                                     </div>
                                     <small>Turn by turn resolves your action first, then each combatant individually. Choose Auto or Manual in the combat banner. Larger batches use fewer AI calls. Pacing applies to all chats from the next turn.</small>
+                                    <div class="flex-container alignItemsCenter" style="flex-wrap: wrap; margin-top: 8px;">
+                                        <label for="rpg_initiative_mode" style="flex: none; width: fit-content;"><b>Initiative Mode</b></label>
+                                        <select id="rpg_initiative_mode" class="text_pole" style="flex: 0 1 auto; width: auto; max-width: 100%;">
+                                            <option value="stock" selected>Standard (d20 + Ref)</option>
+                                            <option value="llm">System-driven (AI / Custom Rolls)</option>
+                                        </select>
+                                    </div>
+                                    <small>Standard rolls d20 + Ref on the server in a single call. System-driven lets the Combat Initializer handle custom rolling formulas in one batch (via RollDiceBatch) or emit fixed turn orders without rolling, and does not require a Ref save.</small>
+                                    <div id="rpg_initiative_prompt_wrap" class="flex-container flexFlowColumn gap-1" style="margin-top: 8px; display: none;">
+                                        <label for="rpg_combat_initiative_prompt"><b>System-driven Initializer Prompt</b></label>
+                                        <textarea id="rpg_combat_initiative_prompt" class="text_pole textarea_compact" rows="7" style="width: 100%; font-family: monospace; font-size: 12px;" placeholder="Instructions appended to the Combat Initializer when System-driven initiative mode is selected..."></textarea>
+                                        <small>Appended to the Combat Initializer system prompt when Initiative Mode is set to System-driven. Leave blank to use the built-in default.</small>
+                                    </div>
                                     <label class="flex-container alignItemsCenter" style="margin-top: 8px;">
                                         <input id="rpg_isolate_combat_context" type="checkbox" checked>
                                         <b>Isolate combat context</b>

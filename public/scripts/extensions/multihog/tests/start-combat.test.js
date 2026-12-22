@@ -331,6 +331,12 @@ describe('start_combat end-to-end Narrator execution', () => {
         expect(recruitmentProblem(BASE_MEMO.replaceAll('PARTY', 'BENCHED PARTY'), 'Sera', 'scout')).toContain('benched');
         expect(recruitmentProblem('[PARTY]A: 1 HP\nB: 1 HP\nC: 1 HP\nD: 1 HP\nE: 1 HP[/PARTY]', 'Lark', 'scout')).toContain('full');
         expect(() => appendRecruit(BASE_MEMO, 'Lark', '[PARTY]Lark: 1/1 HP\nLevel: 1 | XP: 0/300\nCombat: +1\nSaves: +1\nOther: 2 HP[/PARTY]')).toThrow();
+        expect(appendRecruit(BASE_MEMO, 'Lark', '[PARTY]Lark (Scout): 20/20 HP\nCombat: BAB: +3\nSaves: Fort +2 | Ref +4 | Will +1[/PARTY]', { requireLevelXp: false }).sheet)
+            .toContain('Lark (Scout): 20/20 HP');
+        expect(() => appendRecruit(BASE_MEMO, 'Lark', '[PARTY]Lark (Scout): 20/20 HP\nCombat: BAB: +3[/PARTY]', { requireLevelXp: false })).toThrow(/HP, Combat and Saves\./);
+        const noXpPrompt = JSON.stringify(recruitmentMessages({ settings: { ...settings, modules: { xp: false } }, name: 'Lark', outline: 'Scout', memo: BASE_MEMO }));
+        expect(noXpPrompt).not.toContain('Level: N | XP: current/next');
+        expect(noXpPrompt).not.toContain('Cumulative XP by level (XP_TABLE)');
     });
 
     it('builds a recruit with shared guidance before resuming the narrator, without duplicating members', async () => {

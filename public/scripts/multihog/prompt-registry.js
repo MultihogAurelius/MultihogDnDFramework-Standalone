@@ -590,6 +590,16 @@ function buildStaticEntries() {
             originalLocation: { tabId: 'gamesystems', label: 'Game Settings → Combat Settings', selector: '' },
         }),
         makeFieldEntry({
+            id: 'combat.initiativePrompt',
+            name: 'System-driven Initiative Prompt',
+            category: 'progression',
+            subcategory: 'Combat',
+            purpose: 'Instructions appended to the Combat Initializer when Initiative Mode is System-driven (AI / Custom Rolls).',
+            whenSent: 'When Initiative Mode is System-driven and start_combat or join_combat runs.',
+            key: 'combatInitiativePrompt',
+            originalLocation: { tabId: 'gamesystems', label: 'Game Settings → Combat Settings', selector: '#rpg_combat_initiative_prompt' },
+        }),
+        makeFieldEntry({
             id: 'combat.deathRule',
             name: 'Combat Batch: Enemy Death Rule',
             category: 'progression',

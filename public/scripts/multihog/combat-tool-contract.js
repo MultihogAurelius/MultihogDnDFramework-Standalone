@@ -223,7 +223,7 @@ function parseHpNumbers(line) {
 }
 
 /** Parse and validate the Combat Initializer's `[COMBAT]...[/COMBAT]` output. */
-export function validateInitializedCombatBlock(rawText, { partyNames = [], requireEnemies = true } = {}) {
+export function validateInitializedCombatBlock(rawText, { partyNames = [], requireEnemies = true, requireRef = true } = {}) {
     const body = extractCombatBlock(rawText);
     if (!body || /^END_COMBAT$/i.test(body)) {
         return { ok: false, error: 'Output must contain a non-empty [COMBAT]...[/COMBAT] block.' };
@@ -274,7 +274,7 @@ export function validateInitializedCombatBlock(rawText, { partyNames = [], requi
 
         const savesLine = entity.lines.find(line => /^Saves\s*:/i.test(line));
         const refMatch = savesLine?.match(REF_SAVE_RX);
-        if (!savesLine || !refMatch) {
+        if (requireRef && (!savesLine || !refMatch)) {
             return { ok: false, error: `Combatant "${name}" must include a Saves: line with a numeric Ref modifier (e.g. "Saves: Fort +2, Ref +4, Will +1").` };
         }
 
@@ -291,7 +291,7 @@ export function validateInitializedCombatBlock(rawText, { partyNames = [], requi
 
         enriched.push({
             ...entity,
-            refMod: Number.parseInt(refMatch[1], 10),
+            refMod: refMatch ? Number.parseInt(refMatch[1], 10) : 0,
         });
     }
 
@@ -386,6 +386,113 @@ export function assembleCanonicalCombatBlock({ entities, orderLine, round = 1 })
 
 function formatSignedMod(mod) {
     return mod >= 0 ? `+${mod}` : `${mod}`;
+}
+
+/** Parse and validate an LLM-authored `Initiative/Turn Order:` line (scored or bare names). */
+export function parseAndValidateTurnOrder(rawText, { entities = [], partyParticipants = [] } = {}) {
+    const body = extractCombatBlock(rawText);
+    if (!body) {
+        return { ok: false, error: 'Output must contain a [COMBAT]...[/COMBAT] block.' };
+    }
+    const orderMatch = body.match(/^\s*Initiative(?:\s*\/\s*turn order)?\s*:\s*(.+)$/im);
+    if (!orderMatch) {
+        return { ok: false, error: 'Missing "Initiative/Turn Order:" line inside [COMBAT]. List every active combatant and party member separated by "->".' };
+    }
+
+    const expected = new Map();
+    for (const member of partyParticipants || []) {
+        const name = String(member?.name || '').trim();
+        if (!name) continue;
+        expected.set(name.toLowerCase(), {
+            name,
+            role: member?.role === 'party' ? 'party' : 'player',
+        });
+    }
+    for (const entity of entities || []) {
+        const name = String(entity?.name || '').trim();
+        if (!name) continue;
+        expected.set(name.toLowerCase(), {
+            name,
+            role: entity.side === 'allies' ? 'allies' : 'enemies',
+        });
+    }
+
+    const rawTokens = orderMatch[1].split(/\s*(?:->|→)\s*/).map(token => token.trim()).filter(Boolean);
+    if (!rawTokens.length) {
+        return { ok: false, error: '"Initiative/Turn Order:" must not be empty.' };
+    }
+
+    const parsed = [];
+    const seen = new Set();
+    for (const token of rawTokens) {
+        const scored = token.match(/^(.+?)\s*\(([+-]?\d+)\)$/);
+        const rawName = (scored ? scored[1] : token).trim();
+        const score = scored ? Number.parseInt(scored[2], 10) : null;
+        if (score !== null && !Number.isSafeInteger(score)) {
+            return { ok: false, error: `Invalid initiative score in "${token}".` };
+        }
+        const key = rawName.toLowerCase();
+        const target = expected.get(key);
+        if (!target) {
+            return { ok: false, error: `Unknown participant "${rawName}" in Initiative/Turn Order:. Include only active party members and initialized combatants.` };
+        }
+        if (seen.has(key)) {
+            return { ok: false, error: `Duplicate participant "${target.name}" in Initiative/Turn Order:. List each participant exactly once.` };
+        }
+        seen.add(key);
+        parsed.push({
+            label: target.name,
+            role: target.role,
+            members: [target.name],
+            score,
+        });
+    }
+
+    const missing = [...expected.entries()]
+        .filter(([key]) => !seen.has(key))
+        .map(([, info]) => info.name);
+    if (missing.length) {
+        return { ok: false, error: `Initiative/Turn Order: is missing: ${missing.join(', ')}. Include every active party member and combatant.` };
+    }
+
+    const allScored = parsed.every(entry => entry.score !== null);
+    let entries;
+    if (allScored) {
+        // Stable descending sort when all entries carry explicit numeric scores.
+        entries = parsed
+            .map((entry, idx) => ({ ...entry, idx }))
+            .sort((a, b) => (b.score - a.score) || (a.idx - b.idx))
+            .map(({ idx: _idx, score, ...rest }) => ({ ...rest, total: score }));
+    } else {
+        // Preserve LLM-authored order with synthetic descending sort keys spaced for readability.
+        entries = parsed.map(({ score: _score, ...rest }, idx) => ({
+            ...rest,
+            total: (parsed.length - idx) * 10,
+        }));
+    }
+
+    const orderLine = allScored
+        ? `Initiative/Turn Order: ${entries.map(entry => `${entry.label} (${entry.total})`).join(' -> ')}`
+        : `Initiative/Turn Order: ${entries.map(entry => entry.label).join(' -> ')}`;
+
+    return { ok: true, orderLine, entries, scored: allScored };
+}
+
+/** Format the finalized tool response in system-driven (`llm`) initiative mode. */
+export function formatLlmStartCombatToolResult({ combatBlock, entries, batchRolls = [], directive = START_COMBAT_ANTI_STUTTER_DIRECTIVE }) {
+    const lines = [combatBlock, ''];
+    if (batchRolls.length) {
+        lines.push('Initiative Rolls:');
+        for (const roll of batchRolls) {
+            const detail = Array.isArray(roll.rolls) && roll.rolls.length ? ` [${roll.rolls.join(', ')}]` : '';
+            lines.push(`- ${roll.who}: ${roll.formula}${detail} = ${roll.total}`);
+        }
+        lines.push('');
+    } else if (entries?.length) {
+        lines.push(`Turn Order: ${entries.map(entry => entry.label).join(' -> ')}`, '');
+    }
+    lines.push(directive);
+    return lines.join('\n');
 }
 
 /** Format the finalized `start_combat` tool response returned to the Narrator. */
