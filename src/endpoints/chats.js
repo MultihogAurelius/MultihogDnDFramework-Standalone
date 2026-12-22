@@ -579,24 +579,9 @@ router.post('/mutation/status', (request, response) => {
     catch (error) { return sendChatStateError(response, error); }
 });
 
-router.post('/variants/select', (request, response) => {
-    try {
-        const result = sqliteChats(request).selectMessageVariant(request.body || {});
-        if (result.loreChanged) getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
-            .reconcileProjections();
-        return response.json(result);
-    }
-    catch (error) { return sendChatStateError(response, error); }
-});
-
-router.post('/variants/delete', (request, response) => {
-    try {
-        const result = sqliteChats(request).deleteMessageVariant(request.body || {});
-        if (result.loreChanged) getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
-            .reconcileProjections();
-        return response.json(result);
-    }
-    catch (error) { return sendChatStateError(response, error); }
+// Historical variants remain readable for existing chats and campaign effects.
+router.post(['/variants/select', '/variants/delete'], (_request, response) => {
+    response.status(410).json({ code: 'SWIPES_RETIRED', error: 'Use Delete last message to go back.' });
 });
 
 router.post('/variants/list', (request, response) => {

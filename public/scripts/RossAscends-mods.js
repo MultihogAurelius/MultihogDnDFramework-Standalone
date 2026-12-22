@@ -15,7 +15,6 @@ import {
     substituteParams,
     sendTextareaMessage,
     doNavbarIconClick,
-    isSwipingAllowed,
 } from '../script.js';
 
 import {
@@ -34,7 +33,7 @@ import { debounce, getStringHash, isValidUrl } from './utils.js';
 import { chat_completion_sources, oai_settings, POLLINATIONS_ENDPOINT } from './openai.js';
 import { getTokenCountAsync } from './tokenizers.js';
 import { textgen_types, textgenerationwebui_settings as textgen_settings, getTextGenServer } from './textgen-settings.js';
-import { debounce_timeout, SWIPE_SOURCE } from './constants.js';
+import { debounce_timeout } from './constants.js';
 
 import { Popup } from './popup.js';
 import { accountStorage } from './util/AccountStorage.js';
@@ -668,77 +667,6 @@ export function initRossMods() {
 
     restoreUserInput();
 
-    // Swipe gestures (see: https://www.npmjs.com/package/swiped-events)
-    document.addEventListener('swiped-left', function (e) {
-        if (power_user.gestures === false) {
-            return;
-        }
-        if (Popup.util.isPopupOpen()) {
-            return;
-        }
-        if (!$(e.target).closest('#sheld').length) {
-            return;
-        }
-        if ($('#curEditTextarea').length) {
-            // Don't swipe while in text edit mode
-            // the ios selection gestures get picked up
-            // as swipe gestures
-            return;
-        }
-        var SwipeButR = $('.swipe_right:last');
-        var SwipeTargetMesClassParent = $(e.target).closest('.last_mes');
-        if (SwipeTargetMesClassParent !== null) {
-            if (SwipeButR.is(':visible')) {
-                SwipeButR.trigger('click');
-            }
-        }
-    });
-    document.addEventListener('swiped-right', function (e) {
-        if (power_user.gestures === false) {
-            return;
-        }
-        if (Popup.util.isPopupOpen()) {
-            return;
-        }
-        if (!$(e.target).closest('#sheld').length) {
-            return;
-        }
-        if ($('#curEditTextarea').length) {
-            // Don't swipe while in text edit mode
-            // the ios selection gestures get picked up
-            // as swipe gestures
-            return;
-        }
-        var SwipeButL = $('.swipe_left:last');
-        var SwipeTargetMesClassParent = $(e.target).closest('.last_mes');
-        if (SwipeTargetMesClassParent !== null) {
-            if (SwipeButL.is(':visible')) {
-                SwipeButL.trigger('click');
-            }
-        }
-    });
-
-
-    function isInputElementInFocus() {
-        //return $(document.activeElement).is(":input");
-        var focused = $(':focus');
-        if (focused.is('input') || focused.is('textarea') || focused.prop('contenteditable') == 'true') {
-            if (focused.attr('id') === 'send_textarea') {
-                return false;
-            }
-            return true;
-        }
-        return false;
-    }
-
-    function isModifiedKeyboardEvent(event) {
-        return (event instanceof KeyboardEvent &&
-            (event.shiftKey ||
-            event.ctrlKey ||
-            event.altKey ||
-            event.metaKey));
-    }
-
     $(document).on('keydown', async function (event) {
         await processHotkeys(event.originalEvent);
     });
@@ -818,15 +746,6 @@ export function initRossMods() {
                 reasoningMesDone.trigger('click');
                 return;
             } else if (is_send_press == false) {
-                const skipConfirmKey = 'RegenerateWithCtrlEnter';
-                const skipConfirm = accountStorage.getItem(skipConfirmKey) === 'true';
-                function doRegenerate() {
-                    console.debug('Regenerating with Ctrl+Enter');
-                    $('#option_regenerate').trigger('click');
-                    $('#options').hide();
-                }
-
-                // If there is input text, we do not trigger a regenerate - we just send it
                 if ($('#send_textarea').val() !== '') {
                     if (shouldSendOnEnter()) {
                         console.debug('Sending with Ctrl+Enter');
@@ -837,71 +756,17 @@ export function initRossMods() {
                     }
                     return;
                 }
-
-                if (skipConfirm) {
-                    doRegenerate();
-                } else {
-                    let regenerateWithCtrlEnter = false;
-                    const result = await Popup.show.confirm('Regenerate Message', 'Are you sure you want to regenerate the latest message?', {
-                        customInputs: [{ id: 'regenerateWithCtrlEnter', label: 'Don\'t ask again' }],
-                        onClose: (popup) => {
-                            regenerateWithCtrlEnter = Boolean(popup.inputResults.get('regenerateWithCtrlEnter') ?? false);
-                        },
-                    });
-                    if (!result) {
-                        return;
-                    }
-
-                    accountStorage.setItem(skipConfirmKey, String(regenerateWithCtrlEnter));
-                    doRegenerate();
-                }
                 return;
             } else {
                 console.debug('Ctrl+Enter ignored');
             }
         }
 
-        // Helper function to check if nanogallery2's lightbox is active
-        function isNanogallery2LightboxActive() {
-            // Check if the body has the 'nGY2On' class, adjust this based on actual behavior
-            return document.body.classList.contains('nGY2_body_scrollbar');
-        }
-
-        if (event.key == 'ArrowLeft') {        //swipes left
-            if (
-                isSwipingAllowed() &&
-                !isNanogallery2LightboxActive() &&  // Check if lightbox is NOT active
-                $('#send_textarea').val() === '' &&
-                $('#shadow_select_chat_popup').css('display') === 'none' &&
-                !isInputElementInFocus() &&
-                !isModifiedKeyboardEvent(event) &&
-                !(document.activeElement instanceof HTMLVideoElement)
-            ) {
-                $('.swipe_left:last').trigger('click', { source: SWIPE_SOURCE.KEYBOARD, repeated: event.repeat });
-                return;
-            }
-        }
-        if (event.key == 'ArrowRight') { //swipes right
-            if (
-                isSwipingAllowed() &&
-                !isNanogallery2LightboxActive() &&  // Check if lightbox is NOT active
-                $('#send_textarea').val() === '' &&
-                $('#shadow_select_chat_popup').css('display') === 'none' &&
-                !isInputElementInFocus() &&
-                !isModifiedKeyboardEvent(event) &&
-                !(document.activeElement instanceof HTMLVideoElement)
-            ) {
-                $('.swipe_right:last').trigger('click', { source: SWIPE_SOURCE.KEYBOARD, repeated: event.repeat });
-                return;
-            }
-        }
-
-
         if (event.ctrlKey && event.key == 'ArrowUp') { //edits last USER message if chatbar is empty and focused
             if (
                 hotkeyTargets.send_textarea.value === '' &&
                 chatbarInFocus === true &&
-                ($('.swipe_right:last').css('display') === 'flex' || $('.last_mes').attr('is_system') === 'true') &&
+                !is_send_press &&
                 $('#shadow_select_chat_popup').css('display') === 'none'
             ) {
                 const isUserMesList = document.querySelectorAll('div[is_user="true"]');
@@ -919,7 +784,6 @@ export function initRossMods() {
             if (
                 hotkeyTargets.send_textarea.value === '' &&
                 chatbarInFocus === true &&
-                //$('.swipe_right:last').css('display') === 'flex' &&
                 $('.last_mes .mes_buttons').is(':visible') &&
                 $('#shadow_select_chat_popup').css('display') === 'none'
             ) {

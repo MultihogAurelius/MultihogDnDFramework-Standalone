@@ -173,11 +173,6 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass, ui = read
                             <span>Include hidden msgs (summarizer)</span>
                         </label>
 
-                        <label style="display: flex; align-items: center; gap: 5px; margin-bottom: 10px; cursor: pointer; font-size: 0.769em; opacity: 0.75;" title="When enabled, swiping away from a generation that triggered the agent undoes that lorebook pass. Swipes never advance the Run Every counter either way.">
-                            <input type="checkbox" id="rt-agent-router-swipe-rollback" >
-                            <span>Auto-rollback on swipe</span>
-                        </label>
-
                         <div style="display: flex; gap: 8px; margin-bottom: 10px; align-items: flex-end;">
                             <div style="flex: 1;" title="Max Turns: How many Thought/Action loops the agent can perform before timing out (Advanced Mode only).">
                                 <div style="margin-bottom: 5px; opacity: 0.8; font-size: 0.846em; color: var(--rt-text-muted);">Max Agent Turns:</div>

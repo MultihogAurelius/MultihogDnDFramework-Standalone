@@ -1243,11 +1243,6 @@
                             </label>
                             <button id="rpg_tracker_btn_edit_pc_sections" class="menu_button interactable" style="width: 100%; background: rgba(180, 100, 255, 0.15); border-color: rgba(180, 100, 255, 0.4);" title="Customize the persona sections for Player Characters (e.g. Appearance, Personality, Strengths). These fields are used when generating new characters."><i class="fa-solid fa-user"></i> Edit Playable Character Sections</button>
                         </div>
-                        <label class="checkbox_label" title="When enabled, automatically restores the State Tracker memo to the snapshot taken before the previous swipe if the user swipes away to a different generation.">
-                            <input id="rpg_tracker_state_swipe_rollback" type="checkbox" checked />
-                            Auto Rollback Memo on Swipe
-                            <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="Restores the State Tracker memo to its pre-update snapshot when you swipe to a different AI response. Prevents memo drift from discarded generations."></i>
-                        </label>
                             </div>
                         </div>
                     </div>
@@ -1316,10 +1311,6 @@
                                     <label class="checkbox_label">
                                         <input id="rpg_tracker_router_include_hidden" type="checkbox" />
                                         <span>Include hidden msgs (summarizer)</span>
-                                    </label>
-                                    <label class="checkbox_label" title="When enabled, swiping away from a generation that triggered the Lorebook Agent undoes that pass. Swipes never advance the Run Every N counter either way.">
-                                        <input id="rpg_tracker_router_swipe_rollback" type="checkbox" />
-                                        <span>Auto-rollback lorebook pass on swipe</span>
                                     </label>
                                     
                                     <label>Context Lookback</label>

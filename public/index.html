@@ -988,10 +988,6 @@
                                         <div class="fa-solid fa-circle-info opacity50p" title="Customize displayed samplers or add custom samplers." data-i18n="[title]Customize displayed samplers or add custom samplers."></div>
                                     </small>
                                 </div>
-                                <div data-tg-type="mancer, vllm, aphrodite, tabby, infermaticai, llamacpp" data-tg-samplers="n" class="flex-container flexFlowColumn alignitemscenter flexBasis100p flexGrow flexShrink gap0">
-                                    <small data-i18n="Multiple swipes per generation">Multiple swipes per generation</small>
-                                    <input type="number" id="n_textgenerationwebui" class="text_pole textAlignCenter" min="1" value="1" step="1" />
-                                </div>
                                 <div class="flex-container gap10h5v justifyCenter">
                                     <div data-tg-samplers="temp" class="alignitemscenter flex-container flexFlowColumn flexBasis30p flexGrow flexShrink gap0">
                                         <small>
@@ -4480,10 +4476,6 @@
                                     <input id="compact_input_area" type="checkbox" />
                                     <small data-i18n="Compact Input Area (Mobile)">Compact Input Area</small><i class="fa-solid fa-mobile-screen-button"></i>
                                 </label>
-                                <label for="show_swipe_num_all_messages" class="checkbox_label" title="Display swipe numbers for all messages, not just the last." data-i18n="[title]Display swipe numbers for all messages, not just the last.">
-                                    <input id="show_swipe_num_all_messages" type="checkbox" />
-                                    <small data-i18n="Swipe # for All Messages">Swipe # for All Messages</small>
-                                </label>
                                 <label for="click_to_edit" class="checkbox_label" title="Click the message text in the chat log to edit it." data-i18n="[title]Click the message text in the chat log to edit it.">
                                     <input id="click_to_edit" type="checkbox" />
                                     <small data-i18n="Click to Edit">Click to Edit</small>
@@ -4615,15 +4607,6 @@
                                     </select>
                                 </div>
                                 <div class="checkbox-container flex-container">
-                                    <label class="checkbox_label" for="swipes-checkbox" title="Show arrow buttons on the last in-chat message to generate alternative AI responses. Both PC and mobile." data-i18n="[title]Show arrow buttons on the last in-chat message to generate alternative AI responses. Both PC and mobile">
-                                        <input id="swipes-checkbox" type="checkbox" />
-                                        <small data-i18n="Swipes">Swipes</small><i class="fa-solid fa-desktop"></i><i class="fa-solid fa-mobile-screen-button"></i>
-                                    </label>
-                                    <label class="checkbox_label" for="gestures-checkbox" title="Allow using swiping gestures on the last in-chat message to trigger swipe generation. Mobile only, no effect on PC." , data-i18n="[title]Allow using swiping gestures on the last in-chat message to trigger swipe generation. Mobile only, no effect on PC">
-                                        <input id="gestures-checkbox" type="checkbox" />
-                                        <small data-i18n="Gestures">Gestures</small>
-                                        <i class="fa-solid fa-mobile-screen-button"></i>
-                                    </label>
                                 </div>
                                 <label class="checkbox_label" for="auto-load-chat-checkbox">
                                     <input id="auto-load-chat-checkbox" type="checkbox" />
@@ -6009,7 +5992,6 @@
                     <div class="mes_timer"></div>
                     <div class="tokenCounterDisplay"></div>
                 </div>
-                <div class="swipe_left fa-solid fa-chevron-left"></div>
                 <div class="mes_block">
                     <div class="ch_name flex-container justifySpaceBetween">
                         <div class="flex-container flex1 alignitemscenter">
@@ -6030,7 +6012,6 @@
                                 <div title="Toggle media display style" class="mes_button mes_media_gallery fa-solid fa-photo-film" data-i18n="[title]Toggle media display style"></div>
                                 <div title="Toggle media display style" class="mes_button mes_media_list fa-solid fa-table-cells-large" data-i18n="[title]Toggle media display style"></div>
                                 <div title="Embed media" class="mes_button mes_embed fa-solid fa-paperclip" data-i18n="[title]Embed media"></div>
-                                <div title="Jump to swipe history" class="mes_button mes_swipe_picker fa-solid fa-bookmark" data-i18n="[title]Jump to swipe history" style="display: none;"></div>
                                 <div title="Copy" class="mes_button mes_copy fa-solid fa-copy " data-i18n="[title]Copy"></div>
                             </div>
                             <div title="Edit" class="mes_button mes_edit fa-solid fa-pencil " data-i18n="[title]Edit"></div>
@@ -6067,10 +6048,6 @@
                     <div class="mes_text"></div>
                     <div class="mes_media_wrapper"></div>
                     <div class="mes_bias"></div>
-                </div>
-                <div class="flex-container swipeRightBlock flexFlowColumn flexNoGap">
-                    <div class="swipe_right fa-solid fa-chevron-right"></div>
-                    <div class="swipes-counter"></div>
                 </div>
             </div>
         </div>
@@ -6380,10 +6357,6 @@
             <a id="option_delete_mes">
                 <i class="fa-lg fa-solid fa-trash-can"></i>
                 <span data-i18n="Delete messages">Delete messages</span>
-            </a>
-            <a id="option_regenerate">
-                <i class="fa-lg fa-solid fa-repeat"></i>
-                <span data-i18n="Regenerate">Regenerate</span>
             </a>
             <a id="option_continue" title="Continue the last message" data-i18n="[title]Continue the last message">
                 <i class="fa-lg fa-solid fa-arrow-right"></i>

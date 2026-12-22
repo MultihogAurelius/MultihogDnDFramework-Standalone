@@ -128,6 +128,18 @@ describe('generation HTTP restart and reconnect acceptance', () => {
             mutationId: 'http-turn', profileId: 'http-profile', userMessage: { is_user: true, mes: 'Proceed.' } });
     }
 
+    test('retired reply operations cannot dispatch or select alternate outcomes', async () => {
+        for (const [route, body] of [
+            ['/start', { mode: 'swipe' }],
+            ['/start', { mode: 'regenerate' }],
+            ['/../chats/variants/select', {}],
+            ['/../chats/variants/delete', {}],
+        ]) {
+            expect(await post(route, body)).toMatchObject({ status: 410, body: { code: 'SWIPES_RETIRED' } });
+        }
+        expect(captures).toHaveLength(0);
+    });
+
     test('Narrator recall receives only this chat’s selected text and quotes the result before the action', async () => {
         const bench = '*(Benched: Ada — watch the gate | ETA: 2h | DC: 14)*';
         chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Archive', mutationId: 'archive',

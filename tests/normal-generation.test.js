@@ -31,11 +31,12 @@ test('an attachment-only send creates an append intent', () => {
 test('direct normal Generate is intercepted before browser prompt construction', () => {
     const source = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
     const start = source.indexOf('export async function Generate(');
-    expect(source.indexOf('return submitNormalGeneration(', start)).toBeLessThan(source.indexOf("console.log('Generate entered')", start));
-    expect(source).toContain("export async function Generate(type = 'normal'");
-    expect(source).toContain("['regenerate', 'continue', 'swipe'].includes(type)");
+    expect(source.indexOf('return submitNormalGeneration(', start)).toBeLessThan(source.indexOf('console.log(\'Generate entered\')', start));
+    expect(source).toContain('export async function Generate(type = \'normal\'');
+    expect(source).toContain('[\'regenerate\', \'swipe\'].includes(type)');
+    expect(source).toContain('!depth && type === \'continue\'');
     expect(source).toContain('Browser-owned foreground generation recursion is retired.');
-    const browserBody = source.slice(source.indexOf("console.log('Generate entered')", start), source.indexOf('//MARK: Generate() ends', start));
+    const browserBody = source.slice(source.indexOf('console.log(\'Generate entered\')', start), source.indexOf('//MARK: Generate() ends', start));
     expect(browserBody).not.toMatch(/\b(?:saveReply|saveChatConditional|sendMessageAsUser|deleteLastMessage|sendStreamingRequest)\(/);
     expect(source).not.toContain('class StreamingProcessor');
 });

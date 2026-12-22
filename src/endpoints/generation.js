@@ -46,6 +46,9 @@ function sendError(response, error) {
 }
 
 router.post('/start', (request, response) => {
+    if (['swipe', 'regenerate'].includes(request.body?.mode)) {
+        return response.status(410).json({ code: 'SWIPES_RETIRED', error: 'Use Delete last message to go back.' });
+    }
     try {
         const result = getChatStateRepository(request.user.directories).queueGeneration(request.body || {});
         response.status(202).json(result);
