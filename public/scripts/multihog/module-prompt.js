@@ -1,7 +1,7 @@
 import { normalizeCalendarDates } from './calendar-date.js';
 import { CHARACTER_PROGRESSION_PROMPT_RULE, DEFAULT_STOCK_PROMPTS, PARTY_PROGRESSION_PROMPT_RULE, resolveCombatPrompt, resolveTimePromptKey } from '../extensions/multihog/constants.js';
 import { formatXpTablePromptBlock } from './xp-progression.js';
-import { expandPromptTemplate } from './gameplay-prompts.js';
+import { expandPromptTemplate, memoXpRule } from './gameplay-prompts.js';
 
 const DEFEATED_COMBATANTS_PROMPT_RULE = '- DEFEATED COMBATANTS: Mark defeated enemies as Status: Defeated. Do not omit them from the memo.';
 const COMBAT_SIDES_PROMPT_RULE = '- COMBAT SIDES: Group combatants under ENEMIES: and NON-PARTY ALLIES: headers, with enemies first. NON-PARTY ALLIES are allied combatants who are NOT listed in [PARTY]. Never put any [PARTY] member in [COMBAT]. Include both headers when non-party allies are present; otherwise include ENEMIES: only.';
@@ -22,82 +22,48 @@ export function exactPatchSections(modules, customFields = []) {
 export function buildTrackerPatchInstruction(modules, customFields) {
     const sections = exactPatchSections(modules, customFields);
     if (!sections.size) return '';
-    const example = sections.values().next().value;
-    const exact = `### PATCHES FOR THIS TURN
-For confirmed changes only, use standalone [PATCH] blocks outside memo sections. This overrides block persistence. For custom modules, game systems and card fields without a matching specialized action, use EXACT. Allowed Section values: ${[...sections].join(', ')}.
+    return `### PATCHES FOR THIS TURN
+For confirmed changes to existing sections, use standalone [PATCH] blocks outside memo sections. This overrides block persistence. Allowed Section values: ${[...sections].join(', ')}.
 [PATCH]
 Action: EXACT
-Section: ${example}
+Section: ${[...sections][0]}
 Old: FP: 11/11
 New: FP: 9/11
 [/PATCH]
-Copy one entire unique existing line verbatim (ignore outer whitespace, max 1024 characters). Change only the intended value. No Entity or Category for EXACT. Verify the owner from context. Keep bracket tags unchanged. Combine changes on one line. For linked edits put the same Group ID: immediately after Action: in each block. Never edit XP or levels. Use full sections instead for ambiguous lines, additions/deletions without specialized actions, structural changes or Long Rest. Do not also return the section being edited by EXACT. A patch alone counts as a change.`;
-    if (!modules.character && !modules.party) return exact;
-    const ownerTargets = [modules.character && '[CHARACTER]', modules.party && '[PARTY]'].filter(Boolean).join(' or ');
-    const categories = [modules.spells && 'Spells', modules.abilities && 'Abilities',
-        modules.character && modules.inventory && 'Inventory',
-        (modules.character || modules.party) && 'Combat',
-        (modules.character || modules.party) && 'Status'].filter(Boolean);
-    const diffCategories = categories.filter(category => category !== 'Status');
-    const entryCategories = categories.filter(category => category !== 'Spells' && category !== 'Combat');
-    const diffLines = [
-        modules.spells && '  - Spells: `Item: Level N Slot`, negative signed integer `Change:` (actual slot level spent, including upcasts; no cantrips).',
-        modules.abilities && '  - Abilities: `Item:` exact ability name only, signed integer `Change:` (e.g. `-1`). The existing row must end with `; current/max per cadence`.',
-        modules.character && modules.inventory && '  - Inventory (player only): insert `Group: Gear` or `Group: Other Items` right after `Category: Inventory`. `Item:` name without bullet, emoji, rarity, `xN`, or stats; signed integer `Change:` for explicit `xN` stacks only (min `x1`; use `Action: REMOVE` for the last unit).',
-        '  - Combat: `Item: Total AC`, signed integer `Change:` (e.g. `+3` or `-3`).',
-    ].filter(Boolean);
-    const exampleCategory = modules.spells ? 'Spells' : modules.abilities ? 'Abilities' : 'Combat';
-    const exampleItem = exampleCategory === 'Spells' ? 'Level 1 Slot' : exampleCategory === 'Combat' ? 'Total AC' : 'Exact ability name';
-    const entryNotes = [
-        modules.character && modules.inventory && 'For `Inventory` (player only, unequipped items only), insert `Group: Gear` or `Group: Other Items` right after `Category: Inventory`. Include the leading `- `, emoji, rarity tag, and worth; omit `[E]`.',
-        modules.abilities && 'For `Abilities`, omit `[PARTY]`\'s `Abilities:` prefix; use `Name (effect)` or `Name (effect; current/max per cadence)`.',
-        'For `Status`, pass one status effect only (never the full `Status:` line).',
-    ].filter(Boolean);
-    return `${exact}
+The example replaces one line. To add one line immediately below an existing line use Action: INSERT with After: instead of Old: and then New:. To remove an entire line use Action: DELETE with Old: only. Always include Section: as shown.
+If Old: or After: repeats, add Context: immediately after Section: once per consecutive line directly above the target. Copy just enough preceding lines in memo order to make the match unique (up to 8, no gaps). Context is never edited.
+Copy the whole Old: or After: line verbatim (ignore outer whitespace, max 1024 characters per line). Verify the owner. Calculate final values, preserve unrelated text and bracket tags, and never edit XP or levels. Combine changes per line. For linked edits put the same Group ID: immediately after Action: in each block.
+For ambiguous targets, structural changes or Long Rest use complete sections. Never return a section alongside patches to it. Never replay past events. When consuming an already granted buff, do not decrement the granter's ability or spell slot again. A patch alone counts as a change. Output NO_CHANGES_DETECTED alone only for no change.`;
+}
 
-Specialized actions for built-in formats take priority when applicable. For these actions set \`Action:\` to the exact action (\`DIFF\`, \`ADD\`, \`REMOVE\`, or \`REPLACE\`), one field per line, in the exact order shown. Never mix fields from different actions (never put \`Entry:\`, \`ADD:\`, \`REMOVE:\`, \`Old:\`, or \`New:\` inside \`Action: DIFF\`).
+export function buildTrackerXpInstruction(distribution) {
+    const xpTarget = {
+        shared: 'Shared: use PARTY even for a solo achievement. Each active member receives the full amount.',
+        split: 'Split: use PARTY and the original total. The server divides the award.',
+        individual: 'Individual: use one patch per named recipient. Use their exact roster name including class if ambiguous. Use PARTY only for an explicitly collective award.',
+        'player-only': 'Player-only: use PARTY for the player reward. Ignore companion rewards.',
+    };
+    return `
 
-Allowed categories: ${categories.join(', ')}. Use only enabled categories and existing sections. \`Entity:\` must be the exact name from the HP header without its class suffix and must uniquely identify a character in ${ownerTargets} (NEVER use [PATCH] for [COMBAT] enemies or non-party allies; use full [COMBAT] sections for those).
-
-1. \`Action: DIFF\` (${diffCategories.join(', ')} only — NEVER \`Status\`):
+XP awards are reported separately even when other patches are unavailable. For each explicit NEW XP reward in the final narrator reply (or current combat slice), return one standalone block outside memo sections, for example:
 [PATCH]
-Action: DIFF
-Entity: Exact name
-Category: ${exampleCategory}
-Item: ${exampleItem}
-Change: -1
+Action: XP
+Entity: ${distribution === 'individual' ? 'Nimue Mortis' : 'PARTY'}
+Category: XP
+Item: Diagnosed the wound
+Change: +50
 [/PATCH]
-\`Change:\` is ALWAYS a nonzero signed integer like \`-1\` or \`+3\` (never \`1/3 per long rest\`).
-${diffLines.join('\n')}
+Read meaning regardless of punctuation, Markdown or prose. ${xpTarget[distribution] || xpTarget.shared} Item is the brief reason. Copy the full positive integer amount before distribution. Never infer rewards from accomplishments, player requests, examples, past awards, totals, thresholds, or hypothetical rewards. Never repeat a reward. Combine awards with identical recipient and reason into one sum. Only report new continuation text. Leave sheet XP and levels unchanged. An XP patch alone is a valid response.`;
+}
 
-2. \`Action: ADD\`, \`Action: REMOVE\`, or \`Action: REPLACE\` (${entryCategories.join(', ')} only — NEVER \`Spells\` or \`Combat\`):
-[PATCH]
-Action: ADD
-Entity: Exact name
-Category: Status
-Entry: (+) Effect Name (effect, duration)
-[/PATCH]
-[PATCH]
-Action: REMOVE
-Entity: Exact name
-Category: Status
-Old: (+) Exact Existing Effect (effect, duration)
-[/PATCH]
-[PATCH]
-Action: REPLACE
-Entity: Exact name
-Category: Status
-Old: (+) Exact Existing Effect (old effect, duration)
-New: (+) Exact Existing Effect (new effect, duration)
-[/PATCH]
-${entryNotes.join('\n')}
-
-Status and its dependent stat changes (such as \`Total AC\`) must share the same optional \`Group ID:\` line immediately after \`Action:\` (e.g. \`Group ID: 1\`) so they succeed or fail together.
-Consuming or expending an already-active \`Status\` buff (such as Bardic Inspiration) removes it from the holder's \`Status\` only — do not decrement the granter's ability or spell slot unless a new use is granted this turn.
-Combine changes per target. Never double-apply in a returned section. Copy patched rows unchanged if also returning that sheet. Use complete sections for Long Rest, equipment, spell selection, complex or dependent changes. Never replay past events. A command alone counts as a change. Output NO_CHANGES_DETECTED alone only for no change.`;
+export function partyXpFormat(text, settings) {
+    if (settings.modules?.xp !== false && settings.progressionSettings?.stockProgression !== false) return text;
+    return text.replace(PARTY_PROGRESSION_PROMPT_RULE, '').replace('Level: 3 | XP: 900/2700\n', '')
+        .replace('Level: N | XP: current/next\n', '');
 }
 
 export function buildModulesInstructionText(settings) {
+    const stockXp = settings.modules.xp !== false && settings.progressionSettings?.stockProgression !== false;
     let modulesText = '';
     const promptsMap = settings.stockPrompts || DEFAULT_STOCK_PROMPTS;
 
@@ -113,7 +79,7 @@ export function buildModulesInstructionText(settings) {
                 if (/Infer benching\/reunion from the narrative/i.test(p)) p = DEFAULT_STOCK_PROMPTS[key];
                 p = p.replace(/^(?:Bench ETAs:|The ETA must always be|ETA \[BENCH\] example:).*$/gim, '').trim();
             }
-            if (key === 'character' && settings.modules.xp !== false) {
+            if (key === 'character' && stockXp) {
                 const charRule = settings.trackerProgressionCharacterRule === undefined
                     ? CHARACTER_PROGRESSION_PROMPT_RULE
                     : String(settings.trackerProgressionCharacterRule || '').trim();
@@ -122,7 +88,8 @@ export function buildModulesInstructionText(settings) {
             if (key === 'party') {
                 p = p.replace(/^\[PARTY\] is the active roster.*output \[BENCH\] only.*$/gim,
                     '[PARTY] is the active roster. The server records temporary departures before the State Tracker runs.');
-                const partyRule = settings.trackerProgressionPartyRule === undefined
+                p = partyXpFormat(p, settings);
+                const partyRule = !stockXp ? '' : settings.trackerProgressionPartyRule === undefined
                     ? PARTY_PROGRESSION_PROMPT_RULE
                     : expandPromptTemplate(String(settings.trackerProgressionPartyRule || ''), { xpTable: '' }).trim();
                 if (partyRule && !p.includes(PARTY_PROGRESSION_PROMPT_RULE) && settings.trackerProgressionPartyRule === undefined) {
@@ -179,7 +146,9 @@ export function buildModulesInstructionText(settings) {
         }
     }
 
-    if (settings.modules.party && Object.hasOwn(promptsMap, 'party')) {
+    const customXp = memoXpRule(settings);
+    if (customXp && (settings.modules.character || settings.modules.party)) modulesText += '\n' + customXp + '\n';
+    if (stockXp && settings.modules.party && Object.hasOwn(promptsMap, 'party')) {
         const xpTableBlock = formatXpTablePromptBlock('Companion cumulative XP by level (PARTY_XP_TABLE)');
         if (settings.trackerProgressionPartyRule === undefined) {
             modulesText += `\n${xpTableBlock}\n`;

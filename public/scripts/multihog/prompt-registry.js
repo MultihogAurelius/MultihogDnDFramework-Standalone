@@ -19,16 +19,15 @@ import {
 import { DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT } from '../extensions/multihog/map-updater-direct-prompt.js';
 import { DEFAULT_MAP_EVOLUTION_DIRECT_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-direct-prompt.js';
 import { buildWizardSystemPrompt } from './game-system-contract.js';
-import { STOCK_CREATION, CREATION_DEFAULTS, creationProfile, creationRequest, creationSystem, expandCreationTemplate } from './creation-prompts.js';
-import { GAMEPLAY_PROMPT_DEFAULTS, expandPromptTemplate } from './gameplay-prompts.js';
+import { creationProfile, creationRequest, creationSystem, expandCreationTemplate } from './creation-prompts.js';
+import { GAMEPLAY_PROMPT_DEFAULTS } from './gameplay-prompts.js';
 import { COMPANION_ACTION_CONTRACT } from './companion-contract.js';
 import { buildManagedMainPrompt } from './managed-main.js';
 import { extractTopLevelSections } from './prompt-sections.js';
 import { findActiveUnlockedBaseOverride } from '../extensions/multihog/src/state/section-enabled.js';
 import { unwrapManagedSectionContent } from '../extensions/multihog/src/state/sysprompt-content.js';
-import { buildModulesInstructionText, buildTrackerPatchInstruction } from './module-prompt.js';
+import { buildModulesInstructionText, buildTrackerPatchInstruction, buildTrackerXpInstruction } from './module-prompt.js';
 import { STATE_TRACKER_RELATIONSHIP_COMMAND_TEMPLATE } from '../extensions/multihog/src/state/relationship-prompts.js';
-import { getNpcRelationshipMax } from '../extensions/multihog/src/state/relationship-math.js';
 import { CARTRIDGE_PAYLOAD_GROUPS } from '../extensions/multihog/src/state/factory-and-diff.js';
 import { componentKeys, stateAuthorityForKey } from './schema-registry.js';
 import { composeWorldProgressionSystemPrompt } from '../extensions/multihog/world-progression-prompt.js';
@@ -482,7 +481,7 @@ function buildStaticEntries() {
             category: 'creation',
             subcategory: 'Dynamic Creation Hints',
             purpose: 'Controls {{xpGuide}} injected during character creation when XP and numeric levels are active.',
-            whenSent: 'During character creation when XP module and numeric levels are enabled.',
+            whenSent: 'During character creation with numeric levels, XP and Stock Progression enabled.',
             key: 'creationXpGuidePrompt',
             placeholders: [
                 { token: '{{level}}', description: 'Starting numeric level.' },
@@ -550,6 +549,16 @@ function buildStaticEntries() {
             originalLocation: { tabId: 'gamesystems', label: 'Game Settings → Character Progression Settings', selector: '' },
         }),
         makeFieldEntry({
+            id: 'progression.memoXp',
+            name: 'Memo-driven XP',
+            category: 'progression',
+            subcategory: 'Progression & Level-Up',
+            purpose: 'How to write per-character XP thresholds and optional floors for custom progression.',
+            whenSent: 'Creation, recruitment, Tracker and advancement when XP is on and Stock Progression is off.',
+            key: 'memoXpPrompt',
+            originalLocation: { tabId: 'gamesystems', label: 'Character Progression Settings', selector: '' },
+        }),
+        makeFieldEntry({
             id: 'progression.levelUpAgent',
             name: 'Level-Up Agent Rules Prompt',
             category: 'progression',
@@ -558,7 +567,7 @@ function buildStaticEntries() {
             whenSent: 'Every Level-Up Agent run and choice resolution turn.',
             key: 'levelUpAgentPrompt',
             placeholders: [
-                { token: '{{xpTable}}', description: 'Cumulative XP threshold table.' },
+                { token: '{{xpTable}}', description: 'Cumulative XP threshold table with Stock Progression enabled. Otherwise empty.' },
                 { token: '{{#notReverse}}', description: 'Included on normal level-ups, omitted on level reversals.' },
             ],
             originalLocation: { tabId: 'gamesystems', label: 'Game Settings → Character Progression Settings', selector: '' },
@@ -573,7 +582,7 @@ function buildStaticEntries() {
             key: 'partyRecruitmentPrompt',
             placeholders: [
                 { token: '{{sheetFormat}}', description: 'Active [PARTY] module format (falls back to stock PARTY_SHEET_FORMAT).' },
-                { token: '{{xpTable}}', description: 'Cumulative XP threshold table.' },
+                { token: '{{xpTable}}', description: 'Cumulative XP threshold table with Stock Progression enabled. Otherwise empty.' },
                 { token: '{{guidance}}', description: 'Active progression guidance documents.' },
             ],
             originalLocation: { tabId: 'gamesystems', label: 'Game Settings → Character Progression Settings', selector: '' },
@@ -672,7 +681,7 @@ function buildStaticEntries() {
             category: 'tracker',
             subcategory: 'Injected Module Rules',
             purpose: 'Appended to [CHARACTER] when XP tracking is enabled. Clear it for levelless or non-XP systems.',
-            whenSent: 'Every State Tracker & creation call when [CHARACTER] and XP are enabled.',
+            whenSent: 'State Tracker and creation with Character, XP and Stock Progression enabled.',
             key: 'trackerProgressionCharacterRule',
             originalLocation: { tabId: 'statetracker', label: 'State Tracker → Modules', selector: '' },
         }),
@@ -682,7 +691,7 @@ function buildStaticEntries() {
             category: 'tracker',
             subcategory: 'Injected Module Rules',
             purpose: 'Appended to [PARTY] when enabled. Remove {{xpTable}} or clear the field to drop the 5e XP table.',
-            whenSent: 'Every State Tracker & creation call when [PARTY] is enabled.',
+            whenSent: 'State Tracker and creation with Party, XP and Stock Progression enabled.',
             key: 'trackerProgressionPartyRule',
             placeholders: [{ token: '{{xpTable}}', description: '5e cumulative XP threshold table for companions.' }],
             originalLocation: { tabId: 'statetracker', label: 'State Tracker → Modules', selector: '' },
@@ -693,7 +702,7 @@ function buildStaticEntries() {
             category: 'tracker',
             subcategory: 'Injected Module Rules',
             purpose: 'Appended to Direct Prompt Tracker calls. Clear or rewrite for non-5e progression.',
-            whenSent: 'Every manual Direct Prompt run of the State Tracker.',
+            whenSent: 'Direct Prompt with XP and Stock Progression enabled.',
             key: 'trackerDirectPromptXpRule',
             placeholders: [{ token: '{{xpTable}}', description: '5e cumulative XP threshold table.' }],
             originalLocation: { tabId: 'statetracker', label: 'State Tracker → Direct Prompt', selector: '' },
@@ -714,7 +723,7 @@ function buildStaticEntries() {
             category: 'tracker',
             subcategory: 'Injected Module Rules',
             purpose: 'Note appended to automatic State Tracker turns about preserving custom mechanics and suggesting level/XP on recruitment.',
-            whenSent: 'Every automatic State Tracker turn.',
+            whenSent: 'Automatic State Tracker turns with Stock Progression and XP enabled.',
             key: 'trackerRecruitmentNote',
             originalLocation: { tabId: 'statetracker', label: 'State Tracker', selector: '' },
         }),
@@ -1220,12 +1229,22 @@ function buildStaticEntries() {
             getText: () => STATE_MEMO_INJECT_PREAMBLE,
         }),
         makeReadonlyEntry({
+            id: 'readonly.trackerXpAwards',
+            name: 'State Tracker XP Awards',
+            category: 'tracker',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Reports explicit rewards independently of sheet edits.',
+            whenSent: 'XP-enabled turns use the matching distribution rule.',
+            readonlyReason: 'The server validates and distributes rewards.',
+            getText: () => ['shared', 'split', 'individual', 'player-only'].map(buildTrackerXpInstruction).join('\n'),
+        }),
+        makeReadonlyEntry({
             id: 'readonly.trackerPatchProtocol',
             name: 'State Tracker [PATCH] Wire Protocol',
             category: 'tracker',
             subcategory: 'Fixed Technical Contracts',
-            purpose: 'Exact syntax required for deterministic DIFF/ADD/REMOVE/REPLACE stat-diff patches.',
-            whenSent: 'Automatic non-combat State Tracker turns when Tracker PATCH mode is enabled.',
+            purpose: 'Exact syntax required for EXACT, INSERT and DELETE line edits with optional preceding context.',
+            whenSent: 'Eligible automatic non-combat turns and opted-in manual tracker requests.',
             readonlyReason: 'Coupled directly to the deterministic server parser in src/multihog/tracker-stat-diff.js. Altering field names or syntax would break atomic state updates.',
             getText: () => buildTrackerPatchInstruction({ character: true, party: true, inventory: true, abilities: true, spells: true }),
         }),

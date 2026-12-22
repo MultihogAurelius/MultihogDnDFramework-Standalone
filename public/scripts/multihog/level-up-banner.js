@@ -47,7 +47,8 @@ export function syncPendingLevelUpBanner(root = globalThis.document, {
         .find(item => !isLevelUpDeferred(current.chatId, item));
     const hasPending = Boolean(pending && Number.isInteger(pending.targetLevel));
 
-    if (!working && !hasPending && !queued) {
+    if ((!working && !hasPending && !queued)
+        || read('campaign-config', { chatId: current.chatId, fields: ['modules'] })?.value?.modules?.xp === false) {
         existing?.remove();
         return null;
     }

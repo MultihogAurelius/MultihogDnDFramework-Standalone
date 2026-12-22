@@ -418,7 +418,7 @@ Active companions (max 5 + `{{user}}`). Same general sheet shape as the player, 
 - Permanent remove **only** on exact annotation `*(Left the party: X — reason)*`
 - The State Tracker maintains the roster when members leave or return from a bench. New permanent recruits are added through the recruitment tool.
 
-When a new permanent companion joins, the Narrator calls `join_party` with their name and a rough outline of their archetype, relative strength and established facts. The recruitment agent creates the mechanical sheet using the shared Character Creation & Progression connection and selected progression guidance. It chooses missing stats, abilities and equipment while preserving established facts. When the XP module is disabled (or the recruitment prompt is customized), the XP table and `Level: N | XP: a/b` requirement are omitted so levelless or custom systems do not need a fake progression line; the same rules apply to NPC-library recruitment. The Narrator continues after recruitment succeeds. Temporary allies use combat sheets when needed, and returning benched members keep their existing sheets.
+When a new permanent companion joins, the Narrator calls `join_party` with their name and a rough outline of their archetype, relative strength and established facts. The recruitment agent creates the mechanical sheet using the shared Character Creation & Progression connection and selected progression guidance. It chooses missing stats, abilities and equipment while preserving established facts. When the XP module is disabled (or the recruitment prompt is customized), the XP table and `Level: N | XP: a/b` requirement are omitted so levelless or custom systems do not need a fake progression line; the same rules apply to NPC-library recruitment. With XP disabled or a custom recruitment prompt, `join_party` accepts both a name on its own line and a header such as `Kit Rooke (Courier): 10/10 HP`. The name must match the requested companion. The Narrator continues after recruitment succeeds. Temporary allies use combat sheets when needed, and returning benched members keep their existing sheets.
 
 #### `[BENCHED PARTY]`
 
@@ -508,7 +508,7 @@ With Deadlines + Frustration enabled, overdue NPC quests decay giver mood via `F
 
 ### Party levels and XP awards
 
-Party members have their own levels and XP alongside the player. The Narrator marks awards in its response, for example `*(XP: [XP:PARTY:40|Backed the Open Road charter])*`. The State Tracker reads explicit rewards regardless of punctuation and reports them through XP DIFF patches. The server applies the Party XP setting and checks level thresholds. XP reporting works independently of the optional sheet patch toggle.
+Party members have their own levels and XP alongside the player. The Narrator marks awards in its response, for example `*(XP: [XP:PARTY:40|Backed the Open Road charter])*`. The State Tracker reads explicit rewards regardless of punctuation and reports them through `Action: XP` awards. The server applies the Party XP setting and checks level thresholds. XP reporting works independently of the optional sheet patch toggle.
 
 <p align="center">
 <img width="530" height="304" alt="Party progression in the State Tracker" src="https://github.com/user-attachments/assets/dd6a0fd6-de0f-47df-b56c-bf0100864ee8" />
@@ -538,6 +538,16 @@ Multihog ships with **Multihog Core**, an adaptation of D&D covering the mathema
 
 Open **Progression Manager** from Multihog Settings, Character Creator, Quick Start, the character sheet, party panel or level-up window. Settings also manages the reusable document library. Guidance is optional, including **Multihog Core**. Create or select text documents, set personal guidance ahead of shared party guidance, or opt an actor out of shared guidance. With no documents selected, creation, recruitment and level-up still work from the memo and available suggestions. Documents guide AI decisions and do not enforce a character schema. Explicit memo edits and player choices take precedence.
 
+The **XP** and **Stock Progression (5e)** checkboxes appear in **Campaign rules** and above the State Tracker module list. Both start enabled, including in existing campaigns. These settings are saved per campaign and travel with Game Cartridges. Changing them does not rewrite existing sheets. Finish pending level-ups before switching progression systems.
+
+- **XP off** pauses automatic awards and level-ups, hides the stock checkbox and remembers its value. Direct Prompt and recruitment omit the built-in XP rules and tables.
+- **Stock Progression on** uses the built-in cumulative table through level 20, independently of whether Multihog Core is selected.
+- **Stock Progression off** lets each sheet supply its own threshold. Give the AI your advancement rules through shared or individual progression documents. The Prompt Library entry **Memo-driven XP** controls the instructions for creation, recruitment, tracking and advancement.
+
+For cumulative XP, `Level: 2 | XP: 300/900 | XP Floor: 300` shows an empty bar. The floor is the total at which the level began. For resetting XP, omit the floor. Then `Level: 2 | XP: 300/900` shows one third. The Level-Up Agent writes the next threshold from guidance. Cumulative advancement keeps the total and sets the new floor to the threshold just reached. Resetting advancement subtracts that threshold once. Overflow can trigger another level after the updated sheet is accepted. A next threshold of zero ends automatic advancement. Timed assignment XP scales with the sheet’s level span.
+
+Use one progression line per sheet. Missing or ambiguous values can prevent automatic advancement. You can always edit the plain text in Raw View. When using Direct Prompt, enable progression documents to include your custom rules.
+
 Set **Party XP** under **Campaign rules**.
 
 <p align="center">
@@ -557,36 +567,33 @@ Each actor has an Assisted, Automatic or Manual level-up mode. Players default t
 
 Switching swipes restores recorded recipients, rolls and choices without duplicate XP. Editing narration leaves credited XP unchanged. Document changes affect future advancement; explicitly regenerate pending choices to use new guidance. Use Raw View or State Tracker Direct Prompt for corrections, preserving unrelated custom facts.
 
-### State Tracker PATCH diffs
+### State Tracker line edits
 
-The tracker ignores parenthetical notes, including nested notes, when matching ability and item names, spell levels, Total AC and status names. Numeric edits preserve the notes and change only the targeted number. Duplicate targets or ambiguous counters are left for manual review. Removal and replacement still require the original entry text.
-
-For supported built-in sections, the tracker can report a targeted change without repeating an entire sheet. An ability use can be represented as
-
-~~~text
-[PATCH]
-Action: DIFF
-Entity: Liora Reed
-Category: Abilities
-Item: Bardic Inspiration
-Change: -1
-[/PATCH]
-~~~
-
-The tracker also supports ADD, REMOVE and REPLACE for eligible entries. These actions must identify the intended player or party member uniquely. Consuming a buff removes it from its holder without spending the grantor's resource again. The Direct Prompt bar offers a **PATCH diffs** toggle.
-
-On PATCH-enabled turns, EXACT can update a single line in an enabled custom module or in CHARACTER, PARTY, INVENTORY, ABILITIES or SPELLS. It works without a standard HP header or a registered field format. For example, spending two fatigue points on a custom card could produce
+Enable **Use State Tracker PATCH updates** for automatic non-combat turns. The tracker can edit CHARACTER, PARTY, INVENTORY, ABILITIES, SPELLS and enabled custom sections using the same three operations. It calculates final values and copies the entire affected line.
 
 ~~~text
 [PATCH]
 Action: EXACT
-Section: CHARACTER
-Old: FP: 11/11
-New: FP: 9/11
+Section: MANA
+Old: Fire: 3/5
+New: Fire: 2/5
 [/PATCH]
 ~~~
 
-For a custom module such as [MANA], the section name is MANA. The old line must match exactly once in that section. Surrounding whitespace and other lines stay intact. Stale or ambiguous targets are skipped with a notice. Linked edits can share a Group ID so they succeed or fail together. Use full sections for repeated lines, lines over 1,024 characters, structural changes and Long Rest. Section markup and character progression stay protected.
+Use `INSERT` with `Section`, `After` and `New` to add one line below a unique anchor, or `DELETE` with `Section` and `Old` to remove one line. Matching ignores outer whitespace. Lines are limited to 1024 characters. Linked edits share a `Group ID` immediately after `Action` and succeed or fail together. Missing, stale or ambiguous targets are skipped with a notice. Manual editing remains available. Use complete sections for ambiguous or structural changes and Long Rest. XP awards are separate.
+
+When a line repeats, add `Context` after `Section` for any of the three operations. Copy consecutive lines immediately above `Old` or `After`, one `Context` per line in memo order, up to eight. The combination must match exactly once. Context stays untouched. If a blank line or another section interrupts the match, use a complete section instead.
+
+~~~text
+[PATCH]
+Action: EXACT
+Section: PARTY
+Context: Lyra (Bard): 18/18 HP
+Context: AC: 14
+Old: Status: Healthy
+New: Status: Poisoned
+[/PATCH]
+~~~
 
 ### Spell preparation after a Long Rest
 
@@ -887,7 +894,7 @@ Gameplay and creative instructions that were previously hardcoded—including **
 A small set of structural contracts remain **Read-only** (inspectable and searchable with explicit explanations) because deterministic server plumbing depends on them:
 
 - **State Memo Injection Preamble** — protects read-only tracker state integrity on Narrator turns.
-- **State Tracker `[PATCH]` Wire Protocol** — coupled directly to the deterministic stat-diff parser.
+- **State Tracker `[PATCH]` Wire Protocol** — coupled directly to the line-edit parser.
 - **Companion 4-Action Security Boundary** — enforces the four sanctioned Companion tool intents and XML fallback syntax.
 - **Map Updater / Map Evolution Direct Command Prompts** — enforce transaction operation schemas and player-bubble freeze safety invariants.
 

@@ -105,7 +105,7 @@ import { readStoredMap } from '../lorebooks/map-store.js';
 import { buildLocationPath, descendantEntryRowIds } from '../lorebooks/location-tree.js';
 import { formatEntityBody, readEntryFields, splitEmbeddedCore } from '../lorebooks/entity-fields.js';
 import { normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
-import { commitAwards, progressionRoster, reconcileCompanionProgression, trackCompanionXpCrossings } from './progression.js';
+import { commitAwards, completeMemoLevel, progressionPlayerId, progressionRoster, reconcileCompanionProgression, trackCompanionXpCrossings } from './progression.js';
 
 const GLOBAL_SCOPE = 'global';
 const CAMPAIGN_SCOPE = 'campaign';
@@ -1529,7 +1529,9 @@ export class MultihogRepository {
             if (Object.keys(bindings).length) value.memoActorBindings = bindings;
             else delete value.memoActorBindings;
             const item = completedLevel && selectedLevel;
-            if (item && !item.player) {
+            if (item?.memoXp) {
+                completeMemoLevel(stored.value, value, item);
+            } else if (item && !item.player) {
                 const matches = progressionRoster(value).filter(actor => actor.id === item.actorId);
                 const actor = matches[0];
                 if (matches.length !== 1 || actor.level !== (item.reverse ? item.previousLevel : item.newLevel)
@@ -1545,7 +1547,11 @@ export class MultihogRepository {
                 const config = database.prepare(`SELECT * FROM multihog_components
                     WHERE scope_type = ? AND scope_id = ? AND component_name = ?`)
                     .get(scope, scopeId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
-                trackCompanionXpCrossings(stored?.value || {}, value, trackerProgressionRunId, componentRow(config)?.value?.progressionSettings);
+                const campaign = componentRow(config)?.value;
+                if (campaign?.modules?.xp !== false) {
+                    const playerId = campaign?.progressionSettings?.stockProgression === false ? progressionPlayerId(database, scopeId) : undefined;
+                    trackCompanionXpCrossings(stored?.value || {}, value, trackerProgressionRunId, campaign?.progressionSettings, playerId);
+                }
             }
         }
         if (serialize(value) !== serialize(stripRetiredConnections(value))) {

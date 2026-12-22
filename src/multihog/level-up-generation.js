@@ -7,7 +7,7 @@ import { LEVEL_UP_CHOICE_STEPS, LEVEL_UP_SECTION_TAGS, formatXpBlockLine } from 
 import { foldLegacyPlayerXp } from '../../public/scripts/multihog/player-xp.js';
 import { guidance, guidanceText } from '../../public/scripts/multihog/progression-guidance.js';
 import { formatXpTablePromptBlock, getNextLevelXp } from '../../public/scripts/multihog/xp-progression.js';
-import { DEFAULT_LEVEL_UP_AGENT_PROMPT, expandPromptTemplate } from '../../public/scripts/multihog/gameplay-prompts.js';
+import { DEFAULT_LEVEL_UP_AGENT_PROMPT, expandPromptTemplate, memoXpRule } from '../../public/scripts/multihog/gameplay-prompts.js';
 
 const checksum = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = (message, code = 'INVALID_LEVEL_UP_INTENT', status = 400) => {
@@ -68,16 +68,17 @@ export function validateLevelUpIntent(intent, scope = 'campaign') {
         if (Object.keys(intent).some(key => !allowed.includes(key))) fail('Unexpected fields in level-up intent.');
         if (intent.actorId !== undefined && (typeof intent.actorId !== 'string' || !intent.actorId || intent.actorId.length > 128)) fail('Invalid level-up actor ID.');
         if (intent.regenerate !== undefined && intent.regenerate !== true) fail('regenerate must be true when supplied.');
-        if (!Number.isSafeInteger(intent.previousLevel) || intent.previousLevel < 1 || intent.previousLevel > 19) {
+        if (!Number.isSafeInteger(intent.previousLevel) || intent.previousLevel < 1 || (!intent.actorId && intent.previousLevel > 19)) {
             fail('previousLevel must be an integer between 1 and 19.');
         }
-        if (!Number.isSafeInteger(intent.newLevel) || intent.newLevel <= intent.previousLevel || intent.newLevel > 20) {
+        if (!Number.isSafeInteger(intent.newLevel) || intent.newLevel <= intent.previousLevel || (!intent.actorId && intent.newLevel > 20)) {
             fail('newLevel must be an integer greater than previousLevel up to 20.');
         }
         for (const key of ['currentXp', 'rolledXp']) {
             if (!Number.isSafeInteger(intent[key]) || intent[key] < 0) fail(`${key} must be a non-negative integer.`);
         }
         for (const key of ['xpThreshold', 'nextThreshold']) {
+            if (intent.actorId && key === 'nextThreshold' && intent[key] === undefined) continue;
             if (!Number.isSafeInteger(intent[key]) || intent[key] <= 0) fail(`${key} must be a positive integer.`);
         }
         return;
@@ -123,7 +124,7 @@ function buildCompactPlaystyleSummary(database, chatId) {
     return lines.join('\n\n') || '(No recent narrative activity recorded yet.)';
 }
 
-function advancementMessages({ actor, memo, playstyle, docs, mode, pending, intent, promptTemplate }) {
+function advancementMessages({ actor, memo, playstyle, docs, mode, pending, intent, promptTemplate, xpRule }) {
     const allocation = {
         automatic: 'Allocate rewards now. Set requiresChoice false.',
         manual: 'Ask the player to allocate the rewards directly. Set requiresChoice true.',
@@ -156,19 +157,20 @@ function advancementMessages({ actor, memo, playstyle, docs, mode, pending, inte
     const customGuidance = promptTemplate !== undefined && promptTemplate !== DEFAULT_LEVEL_UP_AGENT_PROMPT;
     const expandedTemplate = expandPromptTemplate(
         promptTemplate === undefined ? DEFAULT_LEVEL_UP_AGENT_PROMPT : String(promptTemplate || ''),
-        { notReverse: !actor.reverse, xpTable: formatXpTablePromptBlock() },
+        { notReverse: !actor.reverse, xpTable: actor.memoXp ? '' : formatXpTablePromptBlock() },
     ).trim();
     return [{ role: 'system', content: [
         expandedTemplate,
+        xpRule,
         actor.reverse ? 'Return to previousLevel. Undo only benefits from newLevel using the recorded gains. Keep later unrelated edits. Set requiresChoice false.' : task,
         sequence,
         !customGuidance && (actor.player ? 'In [SPELLS] use bare rows without bullets or prefixes.' : 'Prefix each companion spell row with "Spells: ".'),
         'Return JSON matching the schema. For updatedMemoSections return changed section bodies without wrappers and empty strings for unchanged sections. Update level and threshold in place on the selected character or companion sheet.',
-        !customGuidance && !actor.player && `For this companion return only their complete updated sheet in "${actor.benched ? 'BENCHED PARTY' : 'PARTY'}". Preserve their heading and use this exact progression line: ${formatXpBlockLine({
+        !actor.memoXp && !customGuidance && !actor.player && `For this companion return only their complete updated sheet in "${actor.benched ? 'BENCHED PARTY' : 'PARTY'}". Preserve their heading and use this exact progression line: ${formatXpBlockLine({
             level: actor.reverse ? actor.previousLevel : actor.newLevel, currentXp: actor.currentXp, xpThreshold: actor.nextThreshold,
         })}.`,
         intent.kind === 'level-up' && 'Include a concise summaryMarkdown and precomputedGains. When requiresChoice is true, keep sections empty and supply choicePrompt with <choices><button> and an emoji for each editable option.',
-        !customGuidance && actor.player && `Use this exact progression line below the player’s HP header in [CHARACTER]: ${formatXpBlockLine({
+        !actor.memoXp && !customGuidance && actor.player && `Use this exact progression line below the player’s HP header in [CHARACTER]: ${formatXpBlockLine({
             level: actor.reverse ? actor.previousLevel : actor.newLevel, currentXp: actor.currentXp,
             xpThreshold: getNextLevelXp(actor.reverse ? actor.previousLevel : actor.newLevel),
         })}.`,
@@ -194,6 +196,11 @@ export function buildLevelUpPayload(intent, _values, _main, { database, scope = 
         || ((intent.regenerate || intent.kind === 'level-up-resolve') && pending?.actor?.actorId !== actorId))) {
         fail('The selected level changed.', 'REVISION_CONFLICT', 409);
     }
+    if (campaignConfig.modules?.xp === false) fail('XP is disabled for this campaign.');
+    if (Boolean(queued?.memoXp) !== (config.stockProgression === false)) {
+        fail('The queued level uses different progression rules. Restore the original XP settings to finish it.');
+    }
+    if (!queued?.memoXp && intent.kind === 'level-up' && (intent.newLevel > 20 || !intent.nextThreshold)) fail('Invalid stock level or threshold.');
     const actor = currentSuggestion(trackerValue, queued || { player: true, newLevel: intent.newLevel ?? trackerValue.pendingLevelUp?.targetLevel,
         currentXp: intent.currentXp ?? trackerValue.pendingLevelUp?.currentXp });
     const key = actor.player ? 'player' : actor.actorId;
@@ -207,7 +214,7 @@ export function buildLevelUpPayload(intent, _values, _main, { database, scope = 
     const messages = advancementMessages({ actor: { ...actor, label: trackerValue.memoActorBindings?.[key]?.label || actor.label },
         memo: foldLegacyPlayerXp(trackerValue.currentMemo), playstyle: buildCompactPlaystyleSummary(database, chatId), docs, mode,
         pending: (intent.regenerate || intent.kind === 'level-up-resolve') && pending, intent,
-        promptTemplate: campaignConfig.levelUpAgentPrompt });
+        xpRule: memoXpRule(campaignConfig), promptTemplate: campaignConfig.levelUpAgentPrompt });
     inputRevisions.tracker = components.tracker?.revision ?? 0;
     inputRevisions.levelUpDocs = checksum(docs.map(doc => ({ id: doc.id, scope: doc.scope, title: doc.title, updatedAt: doc.updatedAt })));
 
@@ -226,7 +233,7 @@ export function buildLevelUpPayload(intent, _values, _main, { database, scope = 
                 targetLevel: intent.newLevel,
                 previousLevel: intent.previousLevel,
                 rolledXp: actor.currentXp,
-                nextThreshold: actor.nextThreshold ?? getNextLevelXp(actor.reverse ? actor.previousLevel : actor.newLevel),
+                nextThreshold: actor.memoXp ? undefined : actor.nextThreshold ?? getNextLevelXp(actor.reverse ? actor.previousLevel : actor.newLevel),
                 automaticCompanion: !actor.player && mode === 'automatic' && !intent.regenerate,
                 remainingSteps: intent.regenerate ? pending.remainingSteps : undefined,
                 jsonSchema: LEVEL_UP_PHASE1_SCHEMA,
@@ -248,7 +255,7 @@ export function buildLevelUpPayload(intent, _values, _main, { database, scope = 
             targetLevel: Number(pending.targetLevel),
             previousLevel: Number(pending.previousLevel),
             rolledXp: actor.currentXp,
-            nextThreshold: actor.nextThreshold ?? getNextLevelXp(actor.reverse ? actor.previousLevel : actor.newLevel),
+            nextThreshold: actor.memoXp ? undefined : actor.nextThreshold ?? getNextLevelXp(actor.reverse ? actor.previousLevel : actor.newLevel),
             remainingSteps: pending.remainingSteps,
             jsonSchema: LEVEL_UP_PHASE2_SCHEMA,
         },

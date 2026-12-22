@@ -184,6 +184,7 @@ export function applyLevelUpMemoSections(currentMemo, updatedMemoSections = {}, 
     }
     let memo = currentMemo || '';
     const blocks = LEVEL_UP_SECTION_TAGS.flatMap(tag => {
+        if (xpState.actor?.memoXp && (tag === 'PARTY' || tag === 'BENCHED PARTY')) return [];
         const body = unwrapSectionBody(tag, sections[tag]);
         return body ? ['[' + tag + ']\n' + body + '\n[/' + tag + ']'] : [];
     });
@@ -197,6 +198,7 @@ export function applyLevelUpMemoSections(currentMemo, updatedMemoSections = {}, 
         memo = mergeTrackerMemo(memo, blocks.join('\n\n'), { allowBench: false }).memo;
     }
 
+    if (xpState.actor?.memoXp) return memo;
     const level = xpState.actor?.reverse ? xpState.actor.previousLevel : xpState.newLevel;
     const earned = Number.isInteger(level) && level >= 1
         ? { level, currentXp: xpState.rolledXp, xpThreshold: xpState.actor?.nextThreshold ?? getNextLevelXp(level) }
@@ -297,10 +299,10 @@ export function invalidLevelUpTrackerState(value, changed = []) {
     if (changed.includes('pendingLevelUp') && value.pendingLevelUp !== undefined && value.pendingLevelUp !== null) {
         const pending = asObject(value.pendingLevelUp);
         if (!pending) return 'pendingLevelUp must be null or an object.';
-        if (!Number.isSafeInteger(pending.previousLevel) || pending.previousLevel < 1 || pending.previousLevel > 19) {
+        if (!Number.isSafeInteger(pending.previousLevel) || pending.previousLevel < 1 || (!pending.actor?.memoXp && pending.previousLevel > 19)) {
             return 'pendingLevelUp.previousLevel must be an integer between 1 and 19.';
         }
-        if (!Number.isSafeInteger(pending.targetLevel) || pending.targetLevel <= pending.previousLevel || pending.targetLevel > 20) {
+        if (!Number.isSafeInteger(pending.targetLevel) || pending.targetLevel <= pending.previousLevel || (!pending.actor?.memoXp && pending.targetLevel > 20)) {
             return 'pendingLevelUp.targetLevel must be an integer greater than previousLevel up to 20.';
         }
         for (const numKey of ['currentXp', 'xpThreshold', 'rolledXp', 'nextThreshold']) {

@@ -23,7 +23,7 @@ const PLAYER_XP_ROW = '.rt-xp-row[data-xp-current][data-xp-max]:not([data-compan
  */
 export function getXpGainTransition(previous, next) {
     if (!previous || !next) return null;
-    if (previous.level !== next.level || previous.max !== next.max) return null;
+    if (previous.floor !== next.floor || previous.level !== next.level || previous.max !== next.max) return null;
     if (!Number.isFinite(previous.current) || !Number.isFinite(next.current) || !Number.isFinite(next.max) || next.max <= 0) return null;
 
     const gained = Math.round(next.current - previous.current);
@@ -31,8 +31,8 @@ export function getXpGainTransition(previous, next) {
 
     return {
         gained,
-        fromPct: computeXpBarPercentage(previous.current, next.max, next.level),
-        toPct: computeXpBarPercentage(next.current, next.max, next.level),
+        fromPct: computeXpBarPercentage(previous.current, next.max, next.level, next.floor),
+        toPct: computeXpBarPercentage(next.current, next.max, next.level, next.floor),
     };
 }
 
@@ -42,9 +42,9 @@ export function getXpGainTransition(previous, next) {
  * @param {boolean} showAsPercentage
  * @param {string|number} [level]
  */
-export function formatAnimatedXpValue(current, max, showAsPercentage, level = '') {
+export function formatAnimatedXpValue(current, max, showAsPercentage, level = '', floor) {
     const value = showAsPercentage
-        ? Math.round(computeXpBarPercentage(current, max, level))
+        ? Math.round(computeXpBarPercentage(current, max, level, floor))
         : Math.round(current);
     return value.toLocaleString('en-US');
 }
@@ -64,6 +64,7 @@ function readXpSnapshot(container) {
     return {
         current,
         max,
+        ...(row.dataset.xpFloor ? { floor: Number(row.dataset.xpFloor) } : {}),
         level: row.dataset.xpLevel || '',
         showAsPercentage: row.dataset.xpShowPercentage === 'true',
     };
@@ -113,7 +114,7 @@ export function playXpGainAnimation(container, captured, contextKey) {
 
     bar.style.transition = 'none';
     bar.style.width = `${transition.fromPct.toFixed(1)}%`;
-    currentLabel.textContent = formatAnimatedXpValue(oldCurrent, next.max, next.showAsPercentage, next.level);
+    currentLabel.textContent = formatAnimatedXpValue(oldCurrent, next.max, next.showAsPercentage, next.level, next.floor);
     row.dataset.xpVisibleCurrent = String(oldCurrent);
 
     const floater = document.createElement('span');
@@ -128,7 +129,7 @@ export function playXpGainAnimation(container, captured, contextKey) {
     const finish = () => {
         bar.style.width = `${transition.toPct.toFixed(1)}%`;
         bar.style.transition = '';
-        currentLabel.textContent = formatAnimatedXpValue(next.current, next.max, next.showAsPercentage, next.level);
+        currentLabel.textContent = formatAnimatedXpValue(next.current, next.max, next.showAsPercentage, next.level, next.floor);
         row.dataset.xpVisibleCurrent = String(next.current);
         floater.textContent = '+0 XP';
         floater.classList.add('rt-xp-gain-complete');
@@ -152,7 +153,7 @@ export function playXpGainAnimation(container, captured, contextKey) {
 
             floater.textContent = `+${remaining.toLocaleString('en-US')} XP`;
             bar.style.width = `${visiblePct.toFixed(2)}%`;
-            currentLabel.textContent = formatAnimatedXpValue(visibleCurrent, next.max, next.showAsPercentage, next.level);
+            currentLabel.textContent = formatAnimatedXpValue(visibleCurrent, next.max, next.showAsPercentage, next.level, next.floor);
             row.dataset.xpVisibleCurrent = String(visibleCurrent);
 
             if (progress < 1) {

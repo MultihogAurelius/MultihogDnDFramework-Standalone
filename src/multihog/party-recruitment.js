@@ -1,9 +1,10 @@
+import { partyXpFormat } from '../../public/scripts/multihog/module-prompt.js';
 import { PARTY_SHEET_FORMAT } from '../../public/scripts/extensions/multihog/constants.js';
 import { computeDelta } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { actorName, memoActors } from '../../public/scripts/multihog/memo-actor-identity.js';
 import { guidance, guidanceText } from '../../public/scripts/multihog/progression-guidance.js';
 import { formatXpTablePromptBlock } from '../../public/scripts/multihog/xp-progression.js';
-import { DEFAULT_PARTY_RECRUITMENT_PROMPT, expandPromptTemplate } from '../../public/scripts/multihog/gameplay-prompts.js';
+import { DEFAULT_PARTY_RECRUITMENT_PROMPT, expandPromptTemplate, memoXpRule } from '../../public/scripts/multihog/gameplay-prompts.js';
 import { MultihogStateError } from './errors.js';
 import { insertCombatants, occupiedNames } from './combat-arrivals.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
@@ -57,14 +58,17 @@ export function recruitmentMessages({ settings, name, outline, memo, scene, lore
     const defaultSheetFormat = xpEnabled
         ? PARTY_SHEET_FORMAT
         : PARTY_SHEET_FORMAT.replace(/^Level:\s*N\s*\|\s*XP:\s*current\/next\r?\n/im, '');
-    const sheetFormat = settings.stockPrompts?.party || defaultSheetFormat;
+    const sheetFormat = partyXpFormat(settings.stockPrompts?.party || defaultSheetFormat, settings);
+    const stockXp = xpEnabled && settings.progressionSettings?.stockProgression !== false;
     const template = settings.partyRecruitmentPrompt === undefined
         ? DEFAULT_PARTY_RECRUITMENT_PROMPT
         : String(settings.partyRecruitmentPrompt || '');
-    const system = expandPromptTemplate(template, {
+    const instructions = !stockXp && template === DEFAULT_PARTY_RECRUITMENT_PROMPT
+        ? template.replace(' Preserve established XP or use the starting level floor and next cumulative threshold.', '') : template;
+    const system = expandPromptTemplate(instructions, {
         sheetFormat,
-        xpTable: xpEnabled ? formatXpTablePromptBlock() : '',
-        guidance: guidanceText(docs),
+        xpTable: stockXp ? formatXpTablePromptBlock() : '',
+        guidance: [memoXpRule(settings), guidanceText(docs)].filter(Boolean).join('\n\n'),
     }).trim();
     return [{ role: 'system', content: system }, { role: 'user', content: [
         'Current memo:\n' + memo, lore && 'Active lore:\n' + lore, scene && 'Recent events:\n' + scene,
@@ -88,7 +92,7 @@ export function appendRecruit(memo, name, output, { strictDndFields = true, requ
     const firstLine = (sheet || '').split(/\r?\n/)[0]?.trim() || '';
     const hasValidHeader = strictDndFields
         ? (actors.length === 1 && actors[0].line === 0 && matches(actors[0].label, name))
-        : (matches(firstLine, name) && (actors.length === 0 || (actors.length === 1 && actors[0].line === 0 && matches(actors[0].label, name))));
+        : (matches(firstLine.split(':')[0].trim(), name) && (actors.length === 0 || (actors.length === 1 && actors[0].line === 0 && matches(actors[0].label, name))));
     const headerPattern = requireLevelXp
         ? /^.+:\s*-?\d+\s*\/\s*\d+\s*HP\s*\nLevel:\s*\d+\s*\|\s*XP:\s*[\d,]+\s*\/\s*[\d,]+/i
         : /^.+:\s*-?\d+\s*\/\s*\d+\s*HP/i;

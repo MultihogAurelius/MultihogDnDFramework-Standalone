@@ -37,6 +37,30 @@ describe('format-independent EXACT patches', () => {
         return mergeTrackerPatchResponse({ original, displayed: original, modules: { character: true }, customFields,
             output: '', requests: parsed.requests, unchanged: { memo: original }, ...options });
     }
+
+    test('matches only contiguous unique context for all three operations', () => {
+        const sheet = '[MANA]\r\nA\r\n  Pool  \r\nFull\r\nB\r\nPool\r\nFull\r\n[/MANA]';
+        const run = (...commands) => apply(commands, { original: sheet, displayed: sheet, unchanged: { memo: sheet } });
+        const patch = (owner, action, body) => `[PATCH]\nAction: ${action}\nSection: MANA\nContext: ${owner}\nContext: Pool\n${body}\n[/PATCH]`;
+        const change = patch('B', 'EXACT', 'Old: Full\nNew: Empty');
+        const remove = patch('A', 'DELETE', 'Old: Full');
+        const insert = patch('B', 'INSERT', 'After: Full\nNew: Ice');
+        expect(run(change, remove).memo).toBe(sheet.replace('Full\r\nB', 'B').replace('Full', 'Empty'));
+        expect(run(insert).memo).toBe(sheet.replace('Full\r\n[', 'Full\r\nIce\r\n['));
+        for (const bad of [change.replace('Context: B\n', ''), change.replace('Context: Pool\n', ''), change.replace('Context: B', 'Context: C')]) {
+            expect(run(bad).applied).toBe(0);
+        }
+        expect(run(insert, insert.replace('Context: B', 'Context: Full\nContext: B')).invalid).toBe(true);
+    });
+
+    test('inserts and deletes linked lines without normalizing adjacent text', () => {
+        const insert = '[PATCH]\nAction: INSERT\nGroup ID: turn\nSection: CHARACTER\nAfter: FP: 11/11\nNew: Heat: 3\n[/PATCH]';
+        const remove = '[PATCH]\nAction: DELETE\nGroup ID: turn\nSection: MANA\nOld: | Fire | 3 |\n[/PATCH]';
+        expect(apply([insert, remove]).memo).toBe(original.replace('11/11  \r\n', '11/11  \r\n  Heat: 3\r\n').replace('| Fire | 3 |\n', ''));
+        expect(apply([insert, remove.replace('Fire', 'Ice')]).memo).toBe(original);
+        expect(apply([insert.replace('Heat: 3', '[/CHARACTER]')]).memo).toBe(original);
+    });
+
     test('preserves unrelated bytes and formatting across card and custom sections', () => {
         const result = apply([fatigue, mana, exact('CHARACTER', 'Gear: .38 (shots 6/6) | Knife', 'Gear: .38 (shots 5/6) | Knife')]);
         expect(result.applied).toBe(3);
@@ -71,7 +95,7 @@ function command(scope = 'PLAYER', entity = player, level = 1, change = '-1') {
 }
 
 test('XP accepts positive awards only on eligible turns and coexists with sheet patches', () => {
-    const award = '[PATCH]\nAction: DIFF\nEntity: PARTY\nCategory: XP\nItem: Discovery\nChange: +50\n[/PATCH]';
+    const award = '[PATCH]\nAction: XP\nEntity: PARTY\nCategory: XP\nItem: Discovery\nChange: +50\n[/PATCH]';
     expect(extractTrackerPatches(award, true).error).toBeTruthy();
     expect(extractTrackerPatches(award, false, true).requests).toMatchObject([{ category: 'XP', change: 50 }]);
     expect(extractTrackerPatches(command() + '\n' + award, true, true).requests).toHaveLength(2);
@@ -286,21 +310,11 @@ describe('tracker PATCH actions', () => {
         expect(result.memo).toBe(original.replace('x10', 'x9'));
         expect(result.skipped[0].reason).toBe('section-conflict');
     });
-    test('instructs explicit actions, signed DIFF changes, and no double-spend for active buffs', () => {
+
+    test('offers just three memo operations', () => {
         const prompt = buildTrackerPatchInstruction(enabled);
-        for (const action of ['Action: DIFF', 'Action: ADD', 'Action: REMOVE', 'Action: REPLACE']) {
-            expect(prompt).toContain(action);
-        }
-        expect(prompt).toContain('NEVER `Status`');
-        expect(prompt).toContain('NEVER `Spells` or `Combat`');
-        expect(prompt).toContain('nonzero signed integer');
-        expect(prompt).toContain('do not decrement the granter\'s ability or spell slot');
-        expect(prompt).not.toContain('Scope');
-        const minimal = buildTrackerPatchInstruction({ character: true });
-        expect(minimal).toContain('Category: Combat');
-        expect(minimal).not.toContain('Category: Spells');
-        expect(minimal).not.toContain('Inventory (player only)');
-        expect(minimal).not.toContain('For `Abilities`');
+        expect(prompt.match(/Action: [A-Z]+/g)).toEqual(['Action: EXACT', 'Action: INSERT', 'Action: DELETE']);
+        expect(prompt).not.toMatch(/Category:|Entity:|DIFF/);
     });
 
     test('reports patch number, target, offending line, and multiple errors within retry bounds', () => {

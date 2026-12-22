@@ -43,6 +43,15 @@ it('freezes only enabled progression documents for an opted-in direct prompt', (
     const options = { mode: 'direct', instruction: 'Update the memo' };
     const plan = opts => composeManualTrackerPlan(state.database, chat.chatId, validateManualTrackerOptions(opts));
     expect(plan(options).progressionGuidance).toBe('');
+    expect(plan(options).system).toContain('XP_TABLE');
+    set('campaign', chat.chatId, 'campaign-config', 'modules', { character: true, party: true, xp: false });
+    expect(plan(options).system).not.toMatch(/XP_TABLE|5e cumulative XP|XP Floor|PARTY PROGRESSION/);
+    set('campaign', chat.chatId, 'campaign-config', 'modules', { character: true, party: true, xp: true });
+    set('campaign', chat.chatId, 'campaign-config', 'progressionSettings', { stockProgression: false });
+    expect(plan(options).system).toContain('XP Floor');
+    expect(plan(options).system).not.toMatch(/XP_TABLE|5e cumulative XP/);
+    set('campaign', chat.chatId, 'campaign-config', 'progressionSettings',
+        { distribution: 'individual', shared: ['core'], actors: { player: { docs: ['custom'] } } });
     const attached = plan({ ...options, attachProgressionDocs: true });
     expect(attached.progressionGuidance).toContain(coreRules.content);
     expect(attached.progressionGuidance).toContain('CUSTOM_RULES');

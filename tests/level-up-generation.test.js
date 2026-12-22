@@ -229,6 +229,47 @@ describe('server-owned Level-Up Agent pipeline', () => {
         expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('XP: 50/300');
     });
 
+    test.each([
+        ['Level: 21 | XP: 175/150 | XP Floor: 100', 175],
+        ['Level: 21 | XP: 75/50', 75],
+    ])('advances one memo level at a time with overflow in %s', async (line, xp) => {
+        const { chatId } = chat;
+        multihog.commitComponent({ scope: 'campaign', scopeId: chatId, component: 'campaign-config',
+            expectedRevision: 0, mutationId: 'custom-xp',
+            operations: [{ type: 'set', path: 'progressionSettings', value: { stockProgression: false } }] });
+        await finalizeTrackerTurn('[CHARACTER]Iris: 8/8 HP\nLevel: 20 | XP: 75/100[/CHARACTER]',
+            xpPatch(100, 'Door'), '[XP:PARTY:100|Door]');
+        const before = multihog.getComponent('campaign', chatId, 'tracker');
+        expect(before.value.progressionQueue).toMatchObject([{ newLevel: 21, memoXp: true, currentXp: 175 }]);
+        const current = chats.getChat(chatId);
+        const resolve = progression => chats.commitChat({
+            chatId, expectedRevision: current.revision, loadToken: current.loadToken, mutationId: 'advance-' + progression.length,
+            operations: [{
+                type: 'level-up.append',
+                payload: { mes: 'Iris reaches level 21.', is_user: false, is_system: true,
+                    extra: { multihogLevelUp: true, levelUpPhase: 'resolved', targetLevel: 21, actorId: before.value.progressionQueue[0].actorId } },
+                levelUpUpdate: { expectedRevision: before.revision, values: {
+                    currentMemo: '[CHARACTER]Iris: 8/8 HP\n' + progression + '[/CHARACTER]', progressionQueue: [], pendingLevelUp: null,
+                } },
+            }],
+        });
+        expect(() => resolve('Level: 21 | XP: 0/50')).toThrow(/XP Floor/);
+        resolve(line);
+        expect(multihog.getComponent('campaign', chatId, 'tracker').value.progressionQueue)
+            .toMatchObject([{ newLevel: 22, currentXp: xp }]);
+    });
+
+    test('XP off prevents awards and preserves the existing sheet', async () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',
+            expectedRevision: 0, mutationId: 'xp-off',
+            operations: [{ type: 'set', path: 'modules', value: { character: true, party: true, xp: false } }] });
+        await finalizeTrackerTurn('[CHARACTER]Iris: 8/8 HP\nLevel: 1 | XP: 0/300[/CHARACTER]',
+            'NO_CHANGES_DETECTED', '[XP:PARTY:300|Door]');
+        const { value } = multihog.getComponent('campaign', chat.chatId, 'tracker');
+        expect(value.currentMemo).toContain('XP: 0/300');
+        expect(value.progressionQueue).toBeUndefined();
+    });
+
     test('a narrator tag alone cannot credit XP', async () => {
         await finalizeTrackerTurn('[CHARACTER]Iris: 8/8 HP\nLevel: 1 | XP: 0/300[/CHARACTER]',
             'NO_CHANGES_DETECTED', '[XP:PARTY:300|Door]');

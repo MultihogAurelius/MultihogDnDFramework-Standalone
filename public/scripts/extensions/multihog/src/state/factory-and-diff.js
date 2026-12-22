@@ -634,7 +634,7 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
             'systemPromptTemplate', 'userPromptSuffix', 'modules', 'blockOrder', 'stockPrompts',
             'syspromptModules', 'narrativePacing', 'syspromptSectionOrder', 'customSyspromptLibrary',
             'economyAnchor', 'economyPricingRulePrompt',
-            'trackerProgressionCharacterRule', 'trackerProgressionPartyRule', 'trackerDirectPromptXpRule',
+            'trackerProgressionCharacterRule', 'trackerProgressionPartyRule', 'trackerDirectPromptXpRule', 'memoXpPrompt',
             'trackerLongRestRule', 'trackerRecruitmentNote',
             'narratorDcScalePrompt', 'narratorNarrativeRulesPrompt', 'narratorRelationshipTrackingPrompt',
             'narratorXpAwardRulesPrompt',

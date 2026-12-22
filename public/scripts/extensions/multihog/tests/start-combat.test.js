@@ -12,7 +12,7 @@ import { GenerationCoordinator } from '../../../../../src/multihog/generation-co
 import { publicGenerationRun } from '../../../../../src/multihog/generation-event-stream.js';
 import { batchRolls } from '../../../../../src/multihog/combat-chain.js';
 import { executeStateTrackerJob } from '../../../../../src/multihog/state-tracker-executor.js';
-import { recruitmentProblem, recruitmentMessages, appendRecruit } from '../../../../../src/multihog/party-recruitment.js';
+import { recruitmentProblem, recruitmentMessages, appendRecruit, recruitValidationOptions } from '../../../../../src/multihog/party-recruitment.js';
 import { executeNarratorJob } from '../../../../../src/multihog/narrator-executor.js';
 import { readNarratorToolResults } from '../../../../../src/multihog/narrator-tool-store.js';
 import { MULTIHOG_COMPONENTS } from '../../../multihog/schema-registry.js';
@@ -320,6 +320,17 @@ describe('start_combat end-to-end Narrator execution', () => {
         await executeStateTrackerJob({ repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key' });
         expect(repository.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo)
             .toBe(BASE_MEMO.replace('[/PARTY]', '\n' + sheet + '\n[/PARTY]'));
+    });
+
+    it.each([
+        ['XP disabled', { modules: { xp: false } }, 'Kit Rooke (Courier): 10/10 HP Combat: Dodge 9 | Parry 8 (Knife) | Move 6 Saves: Fort +12 | Ref +6 | Will +12 Status: Healthy'],
+        ['a custom prompt', { partyRecruitmentPrompt: 'Use courier stats.' }, 'Kit Rooke (Courier) : 10/10 HP\nCombat: Dodge 9'],
+    ])('validates the recruit name separately from HP with %s', (_, settings, sheet) => {
+        const options = recruitValidationOptions(settings);
+        const output = `[PARTY] ${sheet} [/PARTY]`;
+        expect(appendRecruit(BASE_MEMO, 'Kit Rooke', output, options).sheet).toBe(sheet);
+        expect(() => appendRecruit(BASE_MEMO, 'Lark', output, options)).toThrow(/exactly one/);
+        expect(() => appendRecruit(BASE_MEMO, 'Kit Rooke', output.replace('[/PARTY]', '\nOther: 2 HP[/PARTY]'), options)).toThrow(/exactly one/);
     });
 
     it('respects shared document selection and rejects unsafe recruitment', () => {

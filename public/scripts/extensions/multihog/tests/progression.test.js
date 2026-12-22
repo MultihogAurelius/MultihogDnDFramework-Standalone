@@ -1,11 +1,56 @@
 import showdown from 'showdown';
 import { guidance, guidanceText } from '../../../multihog/progression-guidance.js';
+import { creationRequest, creationSystem } from '../../../multihog/creation-prompts.js';
+import { applyAwards, progressionRoster, preserveTrackedXp } from '../../../../../src/multihog/progression.js';
+import { buildLevelUpPayload } from '../../../../../src/multihog/level-up-generation.js';
+import { recruitmentMessages } from '../../../../../src/multihog/party-recruitment.js';
 import { applyLevelUpMemoSections } from '../../../multihog/level-up-contract.js';
 import { buildModulesInstructionText } from '../../../multihog/module-prompt.js';
 import { allocateAwards, formatAwards, stripAwards } from '../../../multihog/xp-awards.js';
 import { memoActors, reconcileMemoActorBindings } from '../../../../../src/multihog/memo-actors.js';
 import { it, expect } from 'vitest';
 import { suggestLevel, benchReward, conAdjustment } from '../../../multihog/progression.js';
+
+it('preserves companion floors during tracking and skips ambiguous XP edits', () => {
+    const currentMemo = '[PARTY]Kit: 10/10 HP\nLevel: 2 | XP: 300/900 | XP Floor: 300\nNotes: Hello[/PARTY]';
+    const tracker = { currentMemo, memoActorBindings: reconcileMemoActorBindings({}, currentMemo) };
+    const output = currentMemo.replace(' | XP Floor: 300', '').replace('Hello', 'Updated');
+    expect(preserveTrackedXp(tracker, output, true)).toEqual(currentMemo.replace('Hello', 'Updated'));
+    tracker.currentMemo = currentMemo.replace('Notes:', 'XP: 1/5\nNotes:');
+    const actors = progressionRoster(tracker);
+    const result = applyAwards(tracker, actors, [{ grants: { [actors[0].id]: 999 } }], [], 'v', 'm', { stockProgression: false });
+    expect(result.currentMemo).toBe(tracker.currentMemo);
+});
+
+it('omits stock XP values in custom and XP-off creation prompts', () => {
+    for (const xp of [true, false]) {
+        const settings = { modules: { character: true, party: true, xp }, progressionSettings: { stockProgression: false } };
+        const prompt = creationSystem(settings) + creationRequest(settings, { level: 5 });
+        expect(prompt).not.toMatch(/XP_TABLE|xpMin|xpMax|6,500\/14,000/);
+        expect(prompt.includes('XP Floor')).toBe(xp);
+    }
+});
+
+it('uses selected guidance and sheet values for custom advancement and recruitment', () => {
+    const settings = { progressionSettings: { stockProgression: false, shared: ['house'] },
+        progressionLibrary: [{ id: 'house', title: 'House', content: 'Advance every 100 XP.' }] };
+    const actor = { actorId: 'player', player: true, memoXp: true, previousLevel: 22, newLevel: 23, xpThreshold: 100, currentXp: 110, rolledXp: 110 };
+    const currentMemo = '[CHARACTER]Kit: 10/10 HP\nLevel: 22 | XP: 110/100[/CHARACTER]';
+    const { memoXp, player, ...intent } = actor;
+    const payload = buildLevelUpPayload({ ...intent, kind: 'level-up' }, {}, '', {
+        database: { prepare: () => ({ all: () => [] }) }, chatId: 'chat', inputRevisions: {},
+        components: { 'campaign-config': { value: settings }, 'global-config': { value: settings },
+            tracker: { value: { currentMemo, progressionQueue: [actor] } } },
+    });
+    for (const messages of [payload.messages, recruitmentMessages({ settings, name: 'Finn', outline: 'Scout', memo: currentMemo })]) {
+        expect(messages[0].content).toContain('Advance every 100 XP.');
+        expect(messages[0].content).toContain('XP Floor');
+        expect(messages[0].content).not.toMatch(/XP_TABLE|355,000/);
+    }
+    const updated = applyLevelUpMemoSections(currentMemo, { CHARACTER: 'Kit: 11/11 HP\nLevel: 23 | XP: 10/100' },
+        { actor, newLevel: 23, rolledXp: 110 });
+    expect(updated).toContain('Level: 23 | XP: 10/100');
+});
 
 it('suggests simultaneous rewards without changing inputs or rerolling', () => {
     const input = Object.freeze({ level: 12, archetype: 'Spellcaster', casting: 'full', int: 4, con: 1,

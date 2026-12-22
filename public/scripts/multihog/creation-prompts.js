@@ -3,7 +3,7 @@ import { suggestLevel } from './progression.js';
 import { DEFAULT_CALENDAR_DATE, normalizeCalendarDate } from './calendar-date.js';
 import { DEFAULT_STOCK_PROMPTS, resolveTimePromptKey, getOnboardingLevelXpValues, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint } from '../extensions/multihog/constants.js';
 import { formatXpTablePromptBlock } from './xp-progression.js';
-import { DEFAULT_CREATION_GEAR_GUIDE_PROMPT, DEFAULT_CREATION_TIME_GUIDE_PROMPT, DEFAULT_CREATION_XP_GUIDE_PROMPT, expandPromptTemplate } from './gameplay-prompts.js';
+import { DEFAULT_CREATION_GEAR_GUIDE_PROMPT, DEFAULT_CREATION_TIME_GUIDE_PROMPT, DEFAULT_CREATION_XP_GUIDE_PROMPT, expandPromptTemplate, memoXpRule } from './gameplay-prompts.js';
 
 // Keep the original neutral profile and its sparse cartridge defaults independent.
 export const STOCK_CREATION = Object.freeze({
@@ -119,7 +119,14 @@ export function expandCreationTemplate(template, values) {
 export function creationProfile(settings) {
     const config = { ...CREATION_DEFAULTS, ...settings };
     const custom = Boolean(config.customCreationEnabled);
-    return key => config[custom ? 'creation' + key : 'stockCreation' + key];
+    return key => {
+        const value = config[custom ? 'creation' + key : 'stockCreation' + key];
+        if (!custom && (settings.modules?.xp === false || settings.progressionSettings?.stockProgression === false)) {
+            if (key === 'Preamble' && value === STOCK_CREATION.stockCreationPreamble) return value.split(' Suggest cumulative')[0];
+            if (key === 'UserPrompt' && value === STOCK_CREATION.stockCreationUserPrompt) return value.replace(' and XP range', '');
+        }
+        return value;
+    };
 }
 
 export function creationSystem(settings) {
@@ -150,13 +157,14 @@ export function creationRequest(settings, inputs) {
     const profile = creationProfile(settings);
     const fixedLevel = Boolean(inputs.level && !inputs.fallbackLevel);
     const hasXp = settings.modules?.character && settings.modules.xp !== false;
-    const xpValues = level ? getOnboardingLevelXpValues(level) : null;
+    const stockXp = hasXp && settings.progressionSettings?.stockProgression !== false;
+    const xpValues = stockXp && level ? getOnboardingLevelXpValues(level) : null;
     const gearTemplate = settings.creationGearGuidePrompt ?? DEFAULT_CREATION_GEAR_GUIDE_PROMPT;
     const xpTemplate = settings.creationXpGuidePrompt ?? DEFAULT_CREATION_XP_GUIDE_PROMPT;
     const timeTemplate = settings.creationTimeGuidePrompt ?? DEFAULT_CREATION_TIME_GUIDE_PROMPT;
     const autoGearGuide = buildStartingGearHint(level || 1, genre, !!settings.modules?.inventory, gearTier);
     const resolvedGearGuide = gearTemplate ? expandPromptTemplate(gearTemplate, { autoGearGuide, level: level || 1, genre: genre || '', gearTier: gearTier || 'auto' }) : '';
-    const resolvedXpGuide = hasXp && level && xpTemplate
+    const resolvedXpGuide = !stockXp ? (hasXp && level && !profile('SystemPrompt')?.includes('{{trackerModules}}') ? memoXpRule(settings) : '') : level && xpTemplate
         ? `\n\n${expandPromptTemplate(xpTemplate, {
             level: xpValues.level,
             currentXp: xpValues.currentXp.toLocaleString('en-US'),
@@ -177,7 +185,7 @@ export function creationRequest(settings, inputs) {
         traits: '', abilities: '', background: '', appearance: '', additional: '', initialSetup: '', card: '', world: '',
         time: settings.modules?.time ? `Current time: ${time}, ${date}` : '',
         timeGuide: resolvedTimeGuide,
-        rewards: level ? JSON.stringify(suggestLevel({ level })) : '',
+        rewards: level ? JSON.stringify(suggestLevel({ level, includeXp: stockXp })) : '',
         gearGuide: resolvedGearGuide,
         xpGuide: resolvedXpGuide,
         combatGuide: combatEnabled && !settings.customCreationEnabled ? STOCK_CREATION.stockCreationCombat : '',

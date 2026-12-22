@@ -9,6 +9,34 @@ import {
 import { invalidLevelUpReferenceDocs } from './level-up-contract.js';
 import { isStatFieldLabel } from './memo-actor-identity.js';
 
+export function appendXpControls(document, parent, settings, disabled, save) {
+    function toggle(label, checked, onChange, nested = false) {
+        const row = document.createElement('label');
+        row.style.display = 'block';
+        if (nested) row.style.paddingLeft = '1.5em';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.className = nested ? 'rt-stock-progression-toggle' : 'rt-xp-toggle';
+        input.checked = checked;
+        input.disabled = disabled;
+        input.addEventListener('change', () => onChange(input.checked));
+        const title = document.createElement('span');
+        title.textContent = ' ' + label;
+        row.append(input, title);
+        parent.appendChild(row);
+    }
+    const enabled = settings.modules?.xp !== false;
+    const stock = settings.progressionSettings?.stockProgression !== false;
+    toggle('XP', enabled, xp => save({ modules: { ...settings.modules, xp } }));
+    if (!enabled) return;
+    toggle('Stock Progression (5e)', stock, stockProgression =>
+        save({ progressionSettings: { ...settings.progressionSettings, stockProgression } }), true);
+    const help = document.createElement('small');
+    help.textContent = stock ? 'Use built-in XP thresholds. Turn off to follow progression documents and character sheets.'
+        : 'Each sheet sets its next threshold. XP Floor marks the start of a cumulative level and defaults to zero.';
+    parent.appendChild(help);
+}
+
 const bindings = new WeakMap();
 
 function stripExtension(name) {
@@ -20,6 +48,7 @@ export function bindLevelUpDocsControls(root = globalThis.document, {
     read = readStateComponent,
     commitGlobal = commitGlobalValues,
     commitCampaign = commitCampaignValues,
+    onXpChange = () => {},
     identity = getChatIdentity,
     report = (error) => globalThis.toastr?.error(error.message || 'Could not save Level-Up reference document.', 'Level-Up Agent'),
 } = {}) {
@@ -43,10 +72,10 @@ export function bindLevelUpDocsControls(root = globalThis.document, {
         const global = read('global-config', { fields: ['progressionLibrary'] });
         const { state: status, chatId } = identity();
         const loaded = status === 'loaded' && Boolean(chatId);
-        const campaign = loaded && read('campaign-config', { chatId, fields: ['progressionSettings'] });
+        const campaign = loaded && read('campaign-config', { chatId, fields: ['progressionSettings', 'modules'] });
         const tracker = loaded && read('tracker', { chatId, fields: ['memoActorBindings', 'progressionQueue'] });
         return { chatId, status, loaded, actors: tracker?.value?.memoActorBindings || {}, head: tracker?.value?.progressionQueue?.[0],
-            revision: campaign?.revision, config: structuredClone(campaign?.value?.progressionSettings || {}),
+            modules: campaign?.value?.modules, revision: campaign?.revision, config: structuredClone(campaign?.value?.progressionSettings || {}),
             globalRevision: global.revision, docs: global.value.progressionLibrary || [] };
     }
 
@@ -286,6 +315,13 @@ export function bindLevelUpDocsControls(root = globalThis.document, {
             list.appendChild(row);
         }
         sectionHeading('Campaign rules', 'These settings apply to everyone in this campaign.');
+        appendXpControls(document, list, { modules: snapshot.modules, progressionSettings: config }, state.busy || !loaded,
+            values => withLock(async () => {
+                if (!loaded || identity().chatId !== snapshot.chatId) throw new Error('Reopen the campaign.');
+                await commitCampaign(values, { chatId: snapshot.chatId, component: 'campaign-config',
+                    expectedRevision: snapshot.revision, mutationId: generateUuid() });
+                await onXpChange();
+            }));
         field('Party XP', config.distribution || 'shared', { shared: 'Shared', split: 'Split', individual: 'Individual', 'player-only': 'Player-only' },
             mode => save(() => { config.distribution = mode; }), 'Split divides party XP softly by active party size (÷√N, minimum 1 XP).');
         field('HP gains', config.hpMode || 'fixed', { fixed: 'Fixed', roll: 'Roll once', minimum: 'Half minimum', higher: 'Higher of two', maximum: 'Maximum' },

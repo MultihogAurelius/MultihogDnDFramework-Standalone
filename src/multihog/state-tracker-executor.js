@@ -22,7 +22,7 @@ import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from
 import { appendRecruit, recruitmentMessages, recruitmentProblem, recruitValidationOptions } from './party-recruitment.js';
 import { generationProfileFor } from './generation-profile-selection.js';
 import { measurePromptText } from './prompt-accounting.js';
-import { buildTrackerPatchInstruction } from '../../public/scripts/multihog/module-prompt.js';
+import { buildTrackerPatchInstruction, buildTrackerXpInstruction } from '../../public/scripts/multihog/module-prompt.js';
 import { restContinuation } from '../../public/scripts/multihog/spell-preparation.js';
 import {
     extractTrackerPatches, hasTrackerPatchCollision, mergeTrackerPatchResponse, omitTrackerSections, trackerPatchNotice, trackerRestChanged,
@@ -158,27 +158,11 @@ export function composeStateTrackerMessages(repository, chats, run, sliceText) {
     const expiringBlock = statusDurationPlan?.expiring?.length ? formatExpiringBlock(statusDurationPlan.expiring) : '';
     const economyAnchor = text(settings.economyAnchor);
     const history = sliceText ?? (turnLines(chats, run).join('\n\n') || '(no committed turn text)');
-    const xpEnabled = (sliceText != null || (['append', 'reply', 'continue', 'swipe'].includes(run.mode)
+    const xpEnabled = settings.modules?.xp !== false && (sliceText != null || (['append', 'reply', 'continue', 'swipe'].includes(run.mode)
         && Boolean(run.assistantMessage?.revision && run.selectedVariantId)))
         && !hasTrackerPatchCollision(trackerDocument.value.currentMemo, settings.customFields);
     const distribution = run.promptSnapshot?.components?.['campaign-config']?.value?.progressionSettings?.distribution || 'shared';
-    const xpTarget = {
-        shared: 'Shared: use PARTY even for a solo achievement. Each active member receives the full amount.',
-        split: 'Split: use PARTY and the original total. The server divides the award.',
-        individual: 'Individual: use one patch per named recipient. Use their exact roster name including class if ambiguous. Use PARTY only for an explicitly collective award.',
-        'player-only': 'Player-only: use PARTY for the player reward. Ignore companion rewards.',
-    };
-    if (xpEnabled) systemPrompt += `
-
-XP awards are a separate allowed DIFF category even when other patches are unavailable. For each explicit NEW XP reward in the final narrator reply (or current combat slice), return one standalone block outside memo sections, for example:
-[PATCH]
-Action: DIFF
-Entity: ${distribution === 'individual' ? 'Nimue Mortis' : 'PARTY'}
-Category: XP
-Item: Diagnosed the wound
-Change: +50
-[/PATCH]
-Read meaning regardless of punctuation, Markdown or prose. ${xpTarget[distribution] || xpTarget.shared} Item is the brief reason. Copy the full positive integer amount before distribution. Never infer rewards from accomplishments, player requests, examples, past awards, totals, thresholds, or hypothetical rewards. Never repeat a reward. Combine awards with identical recipient and reason into one sum. Only report new continuation text. Leave sheet XP and levels unchanged. An XP patch alone is a valid response.`;
+    if (xpEnabled) systemPrompt += buildTrackerXpInstruction(distribution);
     const longRestRule = settings.trackerLongRestRule === undefined
         ? 'Process the completed Long Rest once, including elapsed time, Last Rest and resource recovery. The current sheet already includes all preparation choices. Preserve prepared spells for every caster while restoring available slots.'
         : String(settings.trackerLongRestRule || '').trim();
@@ -190,14 +174,14 @@ Read meaning regardless of punctuation, Markdown or prose. ${xpTarget[distributi
         : String(settings.economyPricingRulePrompt || '').trim();
     const userPrompt = [
         xpEnabled
-            ? 'Report explicit narrator rewards with XP DIFF patches only. The server calculates totals and levels. Preserve progression lines verbatim.'
+            ? 'Report explicit narrator rewards with Action: XP patches only. The server calculates totals and levels. Preserve progression lines verbatim.'
             : 'Preserve existing character and party progression lines verbatim.',
         `## TRACKER STATE 0 (Current)\n${currentMemo || '(empty)'}`,
         `## NARRATIVE HISTORY (This turn)\n${history}`,
         run.promptSnapshot?.instruction === restContinuation && longRestRule ? longRestRule : '',
         statusDurationPlan?.targetClock ? `## VERIFIED TARGET TIME\n${statusDurationPlan.targetClock.raw}` : '',
         expiringBlock,
-        recruitmentNote,
+        settings.modules?.xp !== false && settings.progressionSettings?.stockProgression !== false && recruitmentNote,
         direct ? `## DIRECT PROMPT\n${direct}` : '',
         economyAnchor ? `## ECONOMY ANCHOR (AUTHORITATIVE PRICING)\n${economyAnchor}${pricingRule ? `\n${pricingRule}` : ''}` : '',
         settings.userPromptSuffix || '## OUTPUT ONLY CHANGED SECTIONS:',
@@ -382,9 +366,11 @@ export async function executeStateTrackerJob({
             if (request.category === 'XP') xpAwards.push({ target: request.entity, amount: request.change, reason: request.item });
         }
         diffs.requests = diffs.requests.filter(request => request.category !== 'XP');
-        // A repair is relative to the candidate. Replaying a successful DIFF would spend it twice.
-        if (previous && diffs.requests.some(request => request.action === 'DIFF' && previous.diffs.some(prior =>
-            prior.entity === request.entity && prior.category === request.category
+        // A repair is relative to the candidate. Never replay an applied edit.
+        if (previous && diffs.requests.some(request => previous.diffs.some(prior =>
+            prior.action === request.action && prior.section === request.section && prior.old === request.old
+            && JSON.stringify(prior.context) === JSON.stringify(request.context)
+            && prior.replacement === request.replacement && prior.entity === request.entity && prior.category === request.category
             && prior.group === request.group && prior.item === request.item && prior.change === request.change))) {
             throw new MultihogStateError('Repair repeated an applied PATCH.', 'TRACKER_INVALID_OUTPUT', 502);
         }
@@ -423,14 +409,15 @@ export async function executeStateTrackerJob({
                 const authoritativeXp = suppliedXp ?? priorXp;
                 const mergedXp = parseXpProgression(extractMemoSection(mergedMemo, 'CHARACTER'));
                 if (authoritativeXp?.level !== mergedXp?.level || authoritativeXp?.currentXp !== mergedXp?.currentXp
-                    || authoritativeXp?.xpThreshold !== mergedXp?.xpThreshold) {
+                    || authoritativeXp?.xpFloor !== mergedXp?.xpFloor || authoritativeXp?.xpThreshold !== mergedXp?.xpThreshold) {
                     mergedMemo = writeCharacterProgression(mergedMemo, authoritativeXp);
                 }
             }
             const reconciled = reconcileTrackerMemo(foldLegacyPlayerXp(mergedMemo),
                 previous?.result.quests ?? composed.quests, { ...composed.memoPolicy, checkDeadlines: true });
             return { ...reconciled, combatDefeatedUi: merge.combatDefeatedUi,
-                memo: run.mode === 'manual' ? reconciled.memo : preserveTrackedXp(tracker.value, reconciled.memo) };
+                memo: run.mode === 'manual' ? reconciled.memo : preserveTrackedXp(tracker.value, reconciled.memo,
+                    composed.settings.modules?.xp !== false && composed.settings.progressionSettings?.stockProgression === false) };
         };
         const priorMemo = preserveExact ? exactMemo : exactMemo.trim();
         const result = previous || preserveExact ? mergeTrackerPatchResponse({
@@ -445,8 +432,7 @@ export async function executeStateTrackerJob({
             result.applied += previous.result.applied ?? 0;
             result.skipped = [...(previous.result.skipped ?? []), ...result.skipped];
         }
-        const appliedDiffs = diffs.requests.filter(request => request.action === 'DIFF'
-            && !result.skipped?.some(skip => skip.request === request));
+        const appliedDiffs = diffs.requests.filter(request => !result.skipped?.some(skip => skip.request === request));
         return { result, diffs: appliedDiffs, commands: previous?.commands ?? commands, preserveExact: previous?.preserveExact || preserveExact,
             priorMemo: previous?.priorMemo ?? priorMemo };
     }

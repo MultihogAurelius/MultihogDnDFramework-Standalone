@@ -25,6 +25,10 @@ const DEFAULT_XP_COLOR = 'linear-gradient(90deg, #0055d4, #0080ff)';
 const BUY_ME_A_COFFEE_ICON = new URL('./src/ui/buy_me_a_coffee-63ed78263f6e.svg', import.meta.url).href;
 
 /** CSS tint for any browser-supported solid color token (named or hexadecimal). */
+function barFloor(xp) {
+    return readRendererConfiguration(['progressionSettings']).progressionSettings?.stockProgression === false ? xp?.xpFloor ?? 0 : undefined;
+}
+
 function makeColorTintStyle(color, backgroundPct = 12, borderPct = 40) {
     return `background:color-mix(in srgb, ${color} ${backgroundPct}%, transparent);border-color:color-mix(in srgb, ${color} ${borderPct}%, transparent);color:${color};`;
 }
@@ -202,7 +206,8 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
                     const cur = parseInt(xm[1].replace(/,/g, ''), 10);
                     const max = parseInt(xm[2].replace(/,/g, ''), 10);
                     const level = lm?.[1] || '';
-                    const pct = computeXpBarPercentage(cur, max, level);
+                    const floor = barFloor(options);
+                    const pct = computeXpBarPercentage(cur, max, level, floor);
                     const levelStr = (level && !/level\s*\d+/i.test(labelText)) ? `<span style="font-size:0.8em; opacity:0.75;">Lv ${level}</span> ` : '';
                     let barBg = rule.color ? rule.color : DEFAULT_XP_COLOR;
                     if (barId) barBg = getBarBackground(barId, barBg, pct);
@@ -213,7 +218,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
                     const dispCur = showAsPct ? Math.round(pct) : xm[1];
                     const dispMax = showAsPct ? 100 : xm[2];
 
-                    return `<div class="rt-entity-sub-line rt-xp-row"${options.companion ? ' data-companion-xp' : ''} data-xp-current="${cur}" data-xp-max="${max}" data-xp-level="${level}" data-xp-show-percentage="${showAsPct}" style="gap:6px;">
+                    return `<div class="rt-entity-sub-line rt-xp-row"${options.companion ? ' data-companion-xp' : ''} data-xp-current="${cur}" data-xp-max="${max}"${floor === undefined ? '' : ` data-xp-floor="${floor}"`} data-xp-level="${level}" data-xp-show-percentage="${showAsPct}" style="gap:6px;">
                         ${labelHtml}
                         <div class="rt-xp-bar-wrap"${recolorData} role="progressbar" aria-label="XP progress" aria-valuenow="${Math.round(pct)}" style="flex:1; height:12px;">
                             <div class="rt-xp-bar" style="width:${pct.toFixed(1)}%; background:${barBg};"></div>
@@ -858,7 +863,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
             if (progression) {
                 const { level, currentXp, xpThreshold } = progression;
                 const value = `XP: ${currentXp.toLocaleString('en-US')}/${xpThreshold.toLocaleString('en-US')} (Level ${level})`;
-                return renderSubFieldByRule({ renderType: 'xp_bar' }, value, `PARTY:${entityName}:XP`, { companion: true });
+                return renderSubFieldByRule({ renderType: 'xp_bar' }, value, `PARTY:${entityName}:XP`, { companion: true, xpFloor: progression.xpFloor });
             }
         }
 
@@ -1699,12 +1704,13 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     if (frame) {
                         const xp = tag === 'CHARACTER' ? playerXp : frame.xp;
                         const xpId = tag === 'CHARACTER' ? 'XP::XP' : `${tag}:${frame.name}:XP`;
-                        const xpPct = xp ? computeXpBarPercentage(xp.currentXp, xp.xpThreshold, xp.level) : 0;
+                        const floor = xp && barFloor(xp);
+                        const xpPct = xp ? computeXpBarPercentage(xp.currentXp, xp.xpThreshold, xp.level, floor) : 0;
                         const xpBg = xp ? getBarBackground(xpId, DEFAULT_XP_COLOR, xpPct) : '';
                         const xpDisplay = xp && getBarShowAsPercentage(xpId)
                             ? `${Math.round(xpPct)}/100`
                             : xp ? `${xp.currentXp.toLocaleString('en-US')}/${xp.xpThreshold.toLocaleString('en-US')}` : '';
-                        const xpBar = xp ? `<div class="rt-xp-row rt-unit-frame-xp"${tag !== 'CHARACTER' ? ' data-companion-xp' : ''} data-xp-current="${xp.currentXp}" data-xp-max="${xp.xpThreshold}" data-xp-level="${escapeHtml(String(xp.level))}" data-xp-show-percentage="${getBarShowAsPercentage(xpId)}">
+                        const xpBar = xp ? `<div class="rt-xp-row rt-unit-frame-xp"${tag !== 'CHARACTER' ? ' data-companion-xp' : ''} data-xp-current="${xp.currentXp}" data-xp-max="${xp.xpThreshold}"${floor === undefined ? '' : ` data-xp-floor="${floor}"`} data-xp-level="${escapeHtml(String(xp.level))}" data-xp-show-percentage="${getBarShowAsPercentage(xpId)}">
                             <div class="rt-xp-bar-wrap" title="Click to recolor XP" data-recolor-id="${escapeHtml(xpId)}" data-recolor-current="${escapeHtml(xpBg)}" role="progressbar" aria-label="XP progress" aria-valuenow="${Math.round(xpPct)}"><div class="rt-xp-bar" style="width:${xpPct.toFixed(1)}%;background:${xpBg};"></div></div>
                             <div class="rt-unit-frame-bar-label"><span>XP: <span class="rt-xp-current">${xpDisplay.split('/')[0]}</span>/${xpDisplay.split('/')[1]}</span><span>Lv ${escapeHtml(String(xp.level))}</span></div>
                         </div>` : '';
@@ -1786,7 +1792,8 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         const [, curRaw, maxRaw, level] = m;
                         const cur = Number(curRaw.replace(/,/g, ''));
                         const max = Number(maxRaw.replace(/,/g, ''));
-                        const pct = computeXpBarPercentage(cur, max, level);
+                        const floor = barFloor(parseXpProgression(line));
+                        const pct = computeXpBarPercentage(cur, max, level, floor);
                         const barId = 'XP::XP';
                         const barBg = getBarBackground(barId, DEFAULT_XP_COLOR, pct);
 
@@ -1794,7 +1801,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         const dispCur = showAsPct ? Math.round(pct) : curRaw;
                         const dispMax = showAsPct ? 100 : maxRaw;
 
-                        return `<div class="rt-xp-row" data-xp-current="${cur}" data-xp-max="${max}" data-xp-level="${level}" data-xp-show-percentage="${showAsPct}">
+                        return `<div class="rt-xp-row" data-xp-current="${cur}" data-xp-max="${max}"${floor === undefined ? '' : ` data-xp-floor="${floor}"`} data-xp-level="${level}" data-xp-show-percentage="${showAsPct}">
                             <div class="rt-xp-label"><span>Level ${level}</span><span>XP: <span class="rt-xp-current">${dispCur}</span> / <span class="rt-xp-max">${dispMax}</span></span></div>
                             <div class="rt-xp-bar-wrap" title="Click to recolor XP" data-recolor-id="${escapeHtml(barId)}" data-recolor-current="${escapeHtml(barBg)}">
                                 <div class="rt-xp-bar" style="width:${pct.toFixed(1)}%; background:${barBg};"></div>
@@ -1808,7 +1815,8 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         const [, level, curRaw, maxRaw] = m;
                         const cur = Number(curRaw.replace(/,/g, ''));
                         const max = Number(maxRaw.replace(/,/g, ''));
-                        const pct = computeXpBarPercentage(cur, max, level);
+                        const floor = barFloor(parseXpProgression(line));
+                        const pct = computeXpBarPercentage(cur, max, level, floor);
                         const levelHtml = level ? `<span>Level ${level}</span>` : '';
                         const barId = 'XP::XP';
                         const barBg = getBarBackground(barId, DEFAULT_XP_COLOR, pct);
@@ -1817,7 +1825,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         const dispCur = showAsPct ? Math.round(pct) : curRaw;
                         const dispMax = showAsPct ? 100 : maxRaw;
 
-                        return `<div class="rt-xp-row" data-xp-current="${cur}" data-xp-max="${max}" data-xp-level="${level || ''}" data-xp-show-percentage="${showAsPct}">
+                        return `<div class="rt-xp-row" data-xp-current="${cur}" data-xp-max="${max}"${floor === undefined ? '' : ` data-xp-floor="${floor}"`} data-xp-level="${level || ''}" data-xp-show-percentage="${showAsPct}">
                             <div class="rt-xp-label">${levelHtml}<span>XP: <span class="rt-xp-current">${dispCur}</span> / <span class="rt-xp-max">${dispMax}</span></span></div>
                             <div class="rt-xp-bar-wrap" title="Click to recolor XP" data-recolor-id="${escapeHtml(barId)}" data-recolor-current="${escapeHtml(barBg)}">
                                 <div class="rt-xp-bar" style="width:${pct.toFixed(1)}%; background:${barBg};"></div>

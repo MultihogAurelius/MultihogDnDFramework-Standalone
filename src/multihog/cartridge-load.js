@@ -20,7 +20,7 @@ const PROGRESSION_DISTRIBUTIONS = ['shared', 'split', 'individual', 'player-only
 const PROGRESSION_HP_MODES = ['fixed', 'roll', 'minimum', 'higher', 'maximum'];
 const PROGRESSION_DEFAULT_MODES = ['automatic', 'assisted', 'manual'];
 const PROGRESSION_DEFAULT_SCOPES = ['companions', 'all'];
-const PROGRESSION_SETTINGS_KEYS = ['distribution', 'hpMode', 'defaultMode', 'defaultScope', 'shared', 'actors'];
+const PROGRESSION_SETTINGS_KEYS = ['stockProgression', 'distribution', 'hpMode', 'defaultMode', 'defaultScope', 'shared', 'actors'];
 const PROGRESSION_ACTOR_KEYS = ['mode', 'optOut', 'docs', 'preparationDocs'];
 
 function isPlainObject(value) {
@@ -81,6 +81,10 @@ export function validateAndNormalizeProgressionSettings(raw, { allowedDocIds = n
         fail('Progression settings contain an unsupported field.');
     }
     const normalized = {};
+    if (raw.stockProgression !== undefined) {
+        if (typeof raw.stockProgression !== 'boolean') fail('Invalid stock progression toggle.');
+        normalized.stockProgression = raw.stockProgression;
+    }
     if (raw.distribution !== undefined) {
         if (!PROGRESSION_DISTRIBUTIONS.includes(raw.distribution)) fail('Invalid progression distribution mode.');
         normalized.distribution = raw.distribution;

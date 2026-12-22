@@ -86,6 +86,7 @@ export async function maybeInterceptPendingLevelUp(options = {}) {
     const current = getChatIdentity();
     const chatId = options.chatId || current.chatId;
     if (!chatId || current.chatId !== chatId || current.state !== 'loaded') return { intercepted: false };
+    if (readStateComponent('campaign-config', { chatId, fields: ['modules'] }).value?.modules?.xp === false) return { intercepted: false };
     const tracker = readStateComponent('tracker', { chatId, fields: ['pendingLevelUp', 'progressionQueue'] });
     if (!tracker?.value?.pendingLevelUp) {
         const { runLevelUpAgent } = await import('./level-up-agent.js');

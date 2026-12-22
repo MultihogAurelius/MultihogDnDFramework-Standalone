@@ -32,6 +32,20 @@ beforeEach(() => {
 });
 
 describe('PARTY compact mode', () => {
+    it('uses the memo floor or zero for custom player, party and benched bars', () => {
+        const previous = rendererSettings.progressionSettings;
+        rendererSettings.progressionSettings = { stockProgression: false };
+        try {
+            for (const tag of ['CHARACTER', 'PARTY', 'BENCHED PARTY']) {
+                const sheet = 'Kit: 10/10 HP\nLevel: 37 | XP: 300/900';
+                const cumulative = blockToItems(tag, sheet + ' | XP Floor: 300').join('');
+                expect(cumulative).toContain('data-xp-floor="300"');
+                expect(cumulative).toContain('width:0.0%');
+                expect(blockToItems(tag, sheet).join('')).toContain('width:33.3%');
+            }
+        } finally { rendererSettings.progressionSettings = previous; }
+    });
+
     it('renders cumulative XP independently for active and benched sheets', () => {
         const content = 'Elara (Ranger): 26/45 HP\nLevel: 3 | XP: 1,800/2,700\n'
             + 'Kael: 40/40 HP\nTotal: 125 / 300 XP (Level 1)\n\nPerrin: 10/13 HP\nXP from awards: 50';

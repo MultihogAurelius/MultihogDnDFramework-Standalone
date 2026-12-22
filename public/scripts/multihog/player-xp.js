@@ -39,7 +39,7 @@ export function parseXpProgression(body) {
             const xpThreshold = parseIntString(totalMatch[2]);
             const level = parseIntString(totalMatch[3]);
             if (level && level >= 1 && currentXp !== null && xpThreshold !== null) {
-                return { level, currentXp, xpThreshold, raw: body };
+                return { level, currentXp, xpThreshold, ...floorFields(line), raw: body };
             }
         }
         const inlineMatch = line.match(/\bLevel\s+(\d+)\s*:\s*([\d,]+)\s*\/\s*([\d,]+)\s*XP\b/i)
@@ -53,22 +53,27 @@ export function parseXpProgression(body) {
                 level = levelLine ? parseIntString(levelLine[1]) : null;
             }
             if (level && level >= 1 && currentXp !== null && xpThreshold !== null) {
-                return { level, currentXp, xpThreshold, raw: body };
+                return { level, currentXp, xpThreshold, ...floorFields(line), raw: body };
             }
         }
     }
     return null;
 }
 
+function floorFields(line) {
+    const floor = line.match(/\|\s*XP Floor:\s*([\d,]+)\s*$/i);
+    return floor ? { xpFloor: parseIntString(floor[1]) } : {};
+}
+
 /** Format a canonical progression line. */
-export function formatXpBlockLine({ level, currentXp, xpThreshold }) {
+export function formatXpBlockLine({ level, currentXp, xpThreshold, xpFloor }) {
     const fmt = n => Math.max(0, Math.round(Number(n) || 0)).toLocaleString('en-US');
-    return `Level: ${level} | XP: ${fmt(currentXp)}/${fmt(xpThreshold)}`;
+    return `Level: ${level} | XP: ${fmt(currentXp)}/${fmt(xpThreshold)}` + (Number.isSafeInteger(xpFloor) ? ' | XP Floor: ' + fmt(xpFloor) : '');
 }
 const characterBlock = /\[CHARACTER\]([\s\S]*?)\[\/CHARACTER\]/i;
 const legacyXpBlock = /\[XP\]([\s\S]*?)\[\/XP\]/i;
 export function isPlayerProgressionLine(line) {
-    const field = line.trim().replace(/^\(\((?:XB|XPBAR)\)\)[ \t]*/i, '');
+    const field = line.trim().replace(/\s*\|\s*XP Floor:\s*[\d,]+$/i, '').replace(/^\(\((?:XB|XPBAR)\)\)[ \t]*/i, '');
     return /^Level[ \t]*:[ \t]*\d+$/i.test(field)
         || /^(?:Level[ \t]*:?[ \t]*\d+[ \t]*\|?[ \t]*)?XP[ \t]*:[ \t]*[\d,]+[ \t]*\/[ \t]*[\d,]+$/i.test(field)
         || /^Level[ \t]+\d+[ \t]*:[ \t]*[\d,]+[ \t]*\/[ \t]*[\d,]+[ \t]*XP$/i.test(field)

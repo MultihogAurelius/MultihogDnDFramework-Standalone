@@ -90,7 +90,7 @@ export function composeManualTrackerPlan(database, chatId, options) {
         system = direct ? buildDirectPromptSystemPrompt(settings, modules, options.systemPromptMode)
             : String(settings.systemPromptTemplate).replace('{{modulesText}}', modules);
     }
-    if (options.mode === 'direct') {
+    if (options.mode === 'direct' && settings.modules?.xp !== false && settings.progressionSettings?.stockProgression !== false) {
         const xpRuleTemplate = settings.trackerDirectPromptXpRule === undefined
             ? DEFAULT_TRACKER_DIRECT_PROMPT_XP_RULE
             : String(settings.trackerDirectPromptXpRule || '').trim();

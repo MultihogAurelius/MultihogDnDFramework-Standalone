@@ -823,7 +823,12 @@ export const multihogReady = (async function init() {
                 button.disabled = false;
             }
         });
-        bindLevelUpDocsControls(document);
+        bindLevelUpDocsControls(document, { onXpChange: async () => {
+            refreshOrderList();
+            refreshRenderedView();
+            syncPendingLevelUpBanner(document);
+            await refreshManagedMain();
+        } });
         syncPendingLevelUpBanner(document);
         registerLongRestHandler((chatId, targetMessageId, mode, restRunId) => startPreparation({
             restRunId,

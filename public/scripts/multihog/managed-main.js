@@ -50,12 +50,17 @@ export function buildManagedMainPrompt(rawText, values = {}) {
             return item?.enabled && !isBlankSectionContent(item.content) ? item.content : '';
         }
         const tag = key.slice(5);
+        if (tag === 'xp_system' && settings.modules?.xp === false) return '';
         if (tag === 'CYOA_mode' || tag === 'level_up_protocol') return '';
         const override = findActiveUnlockedBaseOverride(library, tag);
         if (override) return override.enabled && !isBlankSectionContent(override.content) ? override.content : '';
         return isBaseSectionEnabled(tag, settings) ? transformBaseSectionContent(tag, base.get(tag) || '', settings) : '';
     }).filter(Boolean);
     let content = pieces.join('\n\n');
+    if (settings.progressionSettings?.stockProgression === false) {
+        content = content.replace(' For example, a major quest at level 6 should give 5000-10,000 XP.', '')
+            .replace('Use cumulative XP from the tracker', 'Use XP from the tracker');
+    }
     const economyAnchor = String(settings.economyAnchor || '').trim();
     if (economyAnchor) {
         const pricingLine = settings.economyPricingRulePrompt === undefined

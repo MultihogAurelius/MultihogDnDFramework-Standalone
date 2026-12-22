@@ -790,6 +790,27 @@ describe('Reference Docs UI & Pending Level-Up Banner DOM', () => {
         }
     });
 
+    it('keeps the stock choice when XP is disabled and preserves other campaign settings', async () => {
+        const { root, container } = createDomHarness();
+        mocks.campaignValue.modules = { party: true };
+        mocks.campaignValue.progressionSettings = { distribution: 'split' };
+        bindLevelUpDocsControls(root);
+        const change = (selector, checked) => {
+            const input = container.querySelector(selector);
+            input.checked = checked;
+            input.dispatchEvent({ type: 'change' });
+        };
+        expect(container.querySelector('.rt-stock-progression-toggle').checked).toBe(true);
+        change('.rt-stock-progression-toggle', false);
+        await vi.waitFor(() => expect(mocks.campaignValue.progressionSettings).toEqual({ stockProgression: false, distribution: 'split' }));
+        await vi.waitFor(() => expect(container.querySelector('.rt-xp-toggle').disabled).toBe(false));
+        change('.rt-xp-toggle', false);
+        await vi.waitFor(() => expect(container.querySelector('.rt-stock-progression-toggle')).toBeNull());
+        expect(mocks.campaignValue.modules).toEqual({ party: true, xp: false });
+        change('.rt-xp-toggle', true);
+        await vi.waitFor(() => expect(container.querySelector('.rt-stock-progression-toggle').checked).toBe(false));
+    });
+
     it('adds, edits, toggles, uploads, and deletes reference docs in SQLite', async () => {
         const { root, container } = createDomHarness();
         bindLevelUpDocsControls(root);

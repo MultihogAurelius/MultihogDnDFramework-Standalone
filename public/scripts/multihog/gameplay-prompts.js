@@ -135,6 +135,13 @@ export const DEFAULT_COMBAT_DEATH_RULE_PROMPT = 'Enemies die immediately at 0 HP
 
 export const DEFAULT_ECONOMY_PRICING_RULE_PROMPT = 'PRICING RULE: Override generic D&D or module example prices (ignore sample values like "~350 GP"). Derive every item worth, starting cash amount, and gear price directly from the Benchmarks above: ordinary gear stays near the working-gear benchmark, +1/fine/enchanted gear scales modestly above it (not 20–50×), and starting pocket money matches a realistic fraction of the character\'s daily/weekly wage rather than a windfall.';
 
+export function memoXpRule(settings) {
+    if (settings.modules?.xp === false || settings.progressionSettings?.stockProgression !== false) return '';
+    return settings.memoXpPrompt ?? DEFAULT_MEMO_XP_PROMPT;
+}
+
+export const DEFAULT_MEMO_XP_PROMPT = 'Use the selected progression documents and established sheet rules for XP. Below each HP header write Level: N | XP: current/next. For cumulative XP append | XP Floor: amount (the XP at which this level began). For resetting XP omit the floor. Use whole numbers. Preserve established progression on ordinary updates. When advancing one level, set the new threshold from guidance. Keep the earned total and set the floor to the old threshold for cumulative XP, or subtract the old threshold once and retain overflow for resetting XP. At the final level use 0 for next.';
+
 export const DEFAULT_TRACKER_DIRECT_PROMPT_XP_RULE = [
     'When creating a player character with numeric levels through Direct Prompt, put a progression line immediately below its HP header in [CHARACTER], formatted as `Level: X | XP: current/next`.',
     'Use the 5e cumulative XP table below for any missing values. Use the starting level’s XP as the default current total and the following level’s XP as the default threshold. At level 20, use the level 20 value as the threshold.',
@@ -261,6 +268,7 @@ export const GAMEPLAY_CAMPAIGN_PROMPT_DEFAULTS = Object.freeze({
     combatDeathRulePrompt: DEFAULT_COMBAT_DEATH_RULE_PROMPT,
     trackerProgressionCharacterRule: CHARACTER_PROGRESSION_PROMPT_RULE,
     trackerProgressionPartyRule: `${PARTY_PROGRESSION_PROMPT_RULE}\n\n{{xpTable}}`,
+    memoXpPrompt: DEFAULT_MEMO_XP_PROMPT,
     trackerDirectPromptXpRule: DEFAULT_TRACKER_DIRECT_PROMPT_XP_RULE,
     trackerLongRestRule: DEFAULT_TRACKER_LONG_REST_RULE,
     trackerRecruitmentNote: DEFAULT_TRACKER_RECRUITMENT_NOTE,

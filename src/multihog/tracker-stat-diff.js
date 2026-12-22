@@ -5,6 +5,9 @@ const COMMAND_TAG = /\[[ \t]*\/?[ \t]*(?:STAT_DIFF|PATCH)(?=[ \t\]\r\n]|$)[^\]\r
 const SECTION_TAG = /\[(\/)?([^\][\r\n]+)\]/g;
 const ACTION_FIELDS = new Map([
     ['EXACT', ['Section', 'Old', 'New']],
+    ['INSERT', ['Section', 'After', 'New']],
+    ['DELETE', ['Section', 'Old']],
+    // Accept older replies during rollout. Never advertise these sheet formats.
     ['DIFF', ['Item', 'Change']],
     ['ADD', ['Entry']],
     ['REMOVE', ['Old']],
@@ -108,26 +111,35 @@ export function extractTrackerPatches(response, enabled, xpEnabled = false) {
             continue;
         }
         const body = response.slice(start + tags[i][0].length, close);
-        if (body.length > 2400) {
+        if (body.length > 2400 + 8 * 1040) {
             addError(`${patchLabel(patchNumber)}: PATCH fields are too long.`);
             continue;
         }
         const lines = body.split(/\r?\n/);
-        const action = legacy ? 'DIFF' : lines[1]?.match(/^Action: (.+)$/)?.[1];
+        const award = !legacy && lines[1] === 'Action: XP';
+        const action = legacy || award ? 'DIFF' : lines[1]?.match(/^Action: (.+)$/)?.[1];
+        const lineEdit = ['EXACT', 'INSERT', 'DELETE'].includes(action);
         const tail = ACTION_FIELDS.get(action);
         if (!tail) {
             const rawAction = legacy ? 'DIFF' : lines[1]?.trim() || '';
-            addError(`${patchLabel(patchNumber)}: Unknown PATCH action${rawAction ? ` ${JSON.stringify(preview(rawAction))}` : ''}. Expected Action: EXACT, DIFF, ADD, REMOVE, or REPLACE.`);
+            addError(`${patchLabel(patchNumber)}: Unknown PATCH action${rawAction ? ` ${JSON.stringify(preview(rawAction))}` : ''}. Expected Action: EXACT, INSERT or DELETE.`);
             continue;
         }
         const fields = legacy ? [] : ['Action'];
         if (!legacy && lines[2]?.trimStart().startsWith('Group ID:')) fields.push('Group ID');
-        if (action !== 'EXACT') {
+        if (!lineEdit) {
             if (legacy || lines[fields.length + 1]?.trimStart().startsWith('Scope:')) fields.push('Scope');
             fields.push('Entity', 'Category');
             if (lines[fields.length]?.trim() === 'Category: Inventory') fields.push('Group');
         }
-        fields.push(...tail);
+        const context = [];
+        if (lineEdit) {
+            fields.push('Section');
+            for (let n = 0; n < 8 && lines[fields.length + 1]?.trimStart().startsWith('Context:'); n++) {
+                fields.push('Context');
+            }
+            fields.push(...tail.slice(1));
+        } else fields.push(...tail);
         if (lines.length > fields.length + 2 || lines[0].trim() || lines.at(-1).trim()) {
             addError(`${patchLabel(patchNumber)}: Use one line per PATCH field with no extra or blank lines.`);
             continue;
@@ -153,13 +165,14 @@ export function extractTrackerPatches(response, enabled, xpEnabled = false) {
                 break;
             }
             const value = line.slice(label.length + 1).trim();
-            const limit = action === 'EXACT' && field !== 'Section' ? 1024 : ['Entry', 'Old', 'New'].includes(field) ? 512 : MAX_FIELD_LENGTH;
+            const limit = lineEdit && field !== 'Section' ? 1024 : ['Entry', 'Old', 'New'].includes(field) ? 512 : MAX_FIELD_LENGTH;
             if (!value || value.length > limit || /[\r\n\u2028\u2029\0]/.test(value)) {
                 addError(`${patchLabel(patchNumber, data)}: ${action} patch requires a nonempty single-line ${field} value up to ${limit} characters.`);
                 fieldError = true;
                 break;
             }
-            data[field] = value;
+            if (field === 'Context') context.push(value);
+            else data[field] = value;
         }
         if (fieldError) continue;
         const { Scope: scope, Entity: entity, Category: category, Group: group, Change: amount } = data;
@@ -168,25 +181,27 @@ export function extractTrackerPatches(response, enabled, xpEnabled = false) {
             addError(`${patchLabel(patchNumber, data)}: Invalid PATCH Group ID ${JSON.stringify(preview(groupId, 40))}.`);
             continue;
         }
+        if (award && category !== 'XP') return invalid('Expected Category: XP.');
         if (category === 'XP' ? !xpEnabled : !enabled) {
             addError(`${patchLabel(patchNumber, data)}: This PATCH category is unavailable for this turn.`);
             continue;
         }
-        if (action === 'EXACT') {
+        if (lineEdit) {
+            const old = data.Old ?? data.After;
             const section = data.Section.toUpperCase();
-            const key = JSON.stringify([section, data.Old]);
-            if (selectors.has(key) || data.Old === data.New || /[[\]]/.test(section)) {
-                addError(`${patchLabel(patchNumber)}: Use one EXACT change per line with a bare section name.`);
+            const key = JSON.stringify([section, old, context]);
+            if (selectors.has(key) || old === data.New || /[[\]]/.test(section)) {
+                addError(`${patchLabel(patchNumber)}: Use one change per line with a bare section name.`);
                 continue;
             }
             selectors.add(key);
-            requests.push({ action, groupId, section, old: data.Old, replacement: data.New });
+            requests.push({ action, groupId, section, old, context, replacement: data.New ?? '' });
             memo += response.slice(end, start);
             end = after;
             continue;
         }
         if (category === 'XP' && (legacy || action !== 'DIFF' || scope || groupId || !amount.startsWith('+'))) {
-            addError(`${patchLabel(patchNumber, data)}: Use a standalone positive XP DIFF without Scope or Group ID.`);
+            addError(`${patchLabel(patchNumber, data)}: Use a standalone positive XP award without Scope or Group ID.`);
             continue;
         }
         if ((scope && !['PLAYER', 'PARTY'].includes(scope)) || !['Spells', 'Abilities', 'Inventory', 'Status', 'Combat', 'XP'].includes(category)
@@ -482,24 +497,48 @@ function resolveExactLine(memo, request) {
     const matches = sectionsFor(sections, request.section);
     if (matches.length !== 1) return { reason: matches.length ? 'duplicate-section' : 'missing-section' };
     const [section] = matches;
-    const rows = linesIn(memo, sections, section).filter(line => line.text.trim() === request.old);
+    // Match a contiguous suffix, never search forward from a distant header.
+    const context = request.context ?? [];
+    const lines = linesIn(memo, sections, section);
+    const rows = lines.filter((line, index) => {
+        if (line.text.trim() !== request.old || index < context.length) return false;
+        return context.every((text, offset) => {
+            const at = index - context.length + offset;
+            const prev = lines[at];
+            return prev.text.trim() === text
+                && /^\r?\n$/.test(memo.slice(prev.start + prev.text.length, lines[at + 1].start));
+        });
+    });
     if (rows.length !== 1) return { reason: rows.length ? 'duplicate-row' : 'missing-row' };
     const [row] = rows;
     const start = row.start + row.text.indexOf(request.old);
     const end = start + request.old.length;
     // Keep memo structure intact, including inline annotations and nested blocks.
     const brackets = text => JSON.stringify(text.match(/\[[^\][]*\]|[[\]]/g));
-    if (brackets(request.old) !== brackets(request.replacement)
-        || (['CHARACTER', 'PARTY'].includes(request.section) && /\b(?:XP|Level|Lvl)\b/i.test(request.old + ' ' + request.replacement))
+    const insert = request.action === 'INSERT';
+    const remove = request.action === 'DELETE';
+    const counter = memo.slice(section.bodyStart, section.bodyEnd).replaceAll('\r\n', '\n').trim();
+    if (brackets(insert ? '' : request.old) !== brackets(request.replacement)
+        || (['CHARACTER', 'PARTY'].includes(request.section) && /\b(?:XP|Level|Lvl)\b/i.test((insert ? '' : request.old) + ' ' + request.replacement))
         || sections.some(other => other !== section && other.start < end && other.end > start)) {
         return { reason: 'protected-line' };
     }
-    return { start, end, expected: request.old, newValue: request.replacement,
-        counter: memo.slice(section.bodyStart, section.bodyEnd).replaceAll('\r\n', '\n').trim() };
+    const rowEnd = row.start + row.text.length;
+    const newline = memo.slice(rowEnd).match(/^\r?\n/)?.[0];
+    if (insert) {
+        const indent = row.text.slice(0, start - row.start);
+        const separator = newline ?? (memo.includes('\r\n') ? '\r\n' : '\n');
+        return { rowStart: row.start, start: rowEnd, end: rowEnd, expected: '', newValue: separator + indent + request.replacement, counter };
+    }
+    if (remove) {
+        const stop = rowEnd + (newline?.length ?? 0);
+        return { rowStart: row.start, start: row.start, end: stop, expected: memo.slice(row.start, stop), newValue: '', counter };
+    }
+    return { rowStart: row.start, start, end, expected: request.old, newValue: request.replacement, counter };
 }
 
 function resolveTarget(memo, modules, request) {
-    if (request.action === 'EXACT') return resolveExactLine(memo, request);
+    if (request.section) return resolveExactLine(memo, request);
     if (!request.scope) {
         const owner = locateOwner(memo, request.entity);
         if (owner.reason) return owner;
@@ -583,6 +622,12 @@ export function planTrackerPatches(original, modules, requests, { displayed = or
 /** Verify all original text and overlapping spans before applying any splice. */
 export function spliceTrackerPatches(memo, edits) {
     const descending = [...edits].reverse().sort((a, b) => b.start - a.start || b.end - a.end);
+    const anchors = new Set();
+    for (const edit of descending) {
+        if (!edit.request?.section) continue;
+        if (anchors.has(edit.rowStart)) return null;
+        anchors.add(edit.rowStart);
+    }
     let nextStart = memo.length;
     for (const edit of descending) {
         if (edit.end > nextStart || memo.slice(edit.start, edit.end) !== edit.expected) return null;
@@ -721,8 +766,8 @@ export function trackerPatchNotice({ request, reason }) {
         'missing-section': 'A required memo section is missing.',
         'ambiguous-owner': 'More than one sheet header matches.',
         'missing-owner': 'The named owner was not found.',
-        'duplicate-row': 'More than one resource row matches.',
-        'missing-row': 'The resource row was not found.',
+        'duplicate-row': 'More than one line matches. Include more preceding context.',
+        'missing-row': 'The line or its preceding context was not found.',
         'invalid-counter': 'The resource counter is invalid.',
         'displayed-target-changed': 'The displayed counter differs from the saved memo.',
         'section-conflict': 'The returned sheet conflicts with the saved resource row.',

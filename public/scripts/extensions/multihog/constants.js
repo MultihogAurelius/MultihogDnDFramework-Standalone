@@ -1143,12 +1143,13 @@ export function getLevelThreshold(level) {
  * @param {number|string|null|undefined} [level]
  * @returns {number}
  */
-export function computeXpBarPercentage(currentXp, nextLevelXp, level) {
+export function computeXpBarPercentage(currentXp, nextLevelXp, level, memoFloor) {
     const cur = Number(currentXp);
     const max = Number(nextLevelXp);
     if (!Number.isFinite(cur) || !Number.isFinite(max) || max <= 0) return 0;
 
     const lvl = Number.parseInt(String(level ?? '').trim(), 10);
+    if (memoFloor !== undefined) return max > memoFloor ? Math.min(100, Math.max(0, (cur - memoFloor) / (max - memoFloor) * 100)) : 0;
     const floorXp = getLevelThreshold(level);
     if (floorXp === null) {
         return Math.min(100, Math.max(0, (cur / max) * 100));

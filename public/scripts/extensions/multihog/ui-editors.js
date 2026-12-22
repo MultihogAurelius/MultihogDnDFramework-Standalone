@@ -19,7 +19,8 @@ import { inspectCustomModuleImport } from '../../multihog/custom-module-import.j
 import { BLOCK_ICONS, BLOCK_ORDER, DEFAULT_STOCK_PROMPTS, PAGE_SIZE, resolveTimePromptKey, resolveTimePromptDisplayTag } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { makeDraggable, makeResizableBR } from './ui-geometry.js';
-import { readStateComponent, manageGameSystemValues, flushStateSaves } from './src/state/sqlite-state-store.js';
+import { appendXpControls, refreshLevelUpDocsControls } from '../../multihog/level-up-docs-ui.js';
+import { readStateComponent, commitCampaignValues, manageGameSystemValues, flushStateSaves } from './src/state/sqlite-state-store.js';
 import { refreshRenderedView, syncMemoView } from '../../multihog/tracker-view.js';
 import { bindRenderedCardEvents } from './src/ui/panel/card-events.js';
 import { sectionPages as _sectionPages } from '../../multihog/tracker-render-state.js';
@@ -1008,6 +1009,21 @@ async function renderModuleOrderList(list, version) {
         finally { if (version === modulePanelRefresh) list.inert = false; }
     };
     list.innerHTML = '';
+    const { chatId } = getChatIdentity();
+    const snapshot = readStateComponent('campaign-config', { chatId, fields: ['modules', 'progressionSettings'] });
+    const xpControls = document.createElement('div');
+    list.appendChild(xpControls);
+    appendXpControls(document, xpControls, snapshot.value, false, async values => {
+        if (!panel.isCurrent() || version !== modulePanelRefresh) return refreshOrderList();
+        list.inert = true;
+        try {
+            await commitCampaignValues(values, { chatId, expectedRevision: snapshot.revision, mutationId: generateUuid() });
+            refreshLevelUpDocsControls(document);
+            refreshRenderedView();
+            await refreshManagedMain();
+        } catch (error) { reportEditorSaveError('XP settings', error); }
+        finally { refreshOrderList(); }
+    });
 
     const getIcon = (tag) => {
         if (BLOCK_ICONS[tag]) return BLOCK_ICONS[tag];

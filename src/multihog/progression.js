@@ -46,8 +46,10 @@ export function progressionRoster(tracker, playerId, narratorPlayerName) {
             const digits = token?.[group];
             const thresholdDigits = match?.[group + 1];
             const level = inlineProgression?.level ?? Number(source.match(levelPattern)?.[1] || entry.match(levelPattern)?.[1]);
+            const progression = parseXpProgression(source);
             const label = player ? resolveCampaignPlayer(tracker).name || narratorPlayerName || member.label : member.label;
             result.push({ id, label, player, benched: tag === 'BENCHED PARTY', entry, level,
+                ...(progression?.xpFloor !== undefined ? { xpFloor: progression.xpFloor } : {}),
                 xp: digits ? Number(digits.replaceAll(',', '')) : null,
                 threshold: thresholdDigits ? Number(thresholdDigits.replaceAll(',', '')) : null,
                 thresholdDigits,
@@ -60,7 +62,7 @@ export function progressionRoster(tracker, playerId, narratorPlayerName) {
 }
 
 // Tracker output can describe an injury or relocation but has no authority to award XP.
-export function preserveTrackedXp(tracker, memo) {
+export function preserveTrackedXp(tracker, memo, memoXp = false) {
     const prior = progressionRoster(tracker);
     const actors = progressionRoster({ ...tracker, currentMemo: memo });
     for (const actor of actors.reverse()) {
@@ -68,6 +70,16 @@ export function preserveTrackedXp(tracker, memo) {
         const matches = prior.filter(other => other.id === actor.id && other.partial === actor.partial);
         const old = matches[0];
         if (matches.length !== 1 || !old.digits) continue;
+        if (memoXp) {
+            if (!validMemoXp(old)) continue;
+            const row = memoXpLine(actor);
+            if (row && parseXpProgression(row)) {
+                const start = memo.lastIndexOf('\n', actor.position) + 1;
+                const end = start + row.length;
+                memo = memo.slice(0, start) + memoXpLine(old) + memo.slice(end);
+            }
+            continue;
+        }
         if (actor.thresholdPosition !== null && old.thresholdDigits && actor.level === old.level) {
             memo = memo.slice(0, actor.thresholdPosition) + old.thresholdDigits + memo.slice(actor.thresholdPosition + actor.thresholdDigits.length);
         }
@@ -83,7 +95,7 @@ function suggestion(actor, level, config, rolls) {
         return value ? Number(value[1]) : undefined;
     };
     const hp = entry.match(/(\d+)\s*\/\s*(\d+)\s*HP\b/i);
-    return suggestLevel({ level, hpMode: config.hpMode, rolls,
+    return suggestLevel({ level, includeXp: config.stockProgression !== false && !config.memoXp, hpMode: config.hpMode, rolls,
         contributions: entry.match(/Pre-CON HP:\s*(\d+(?:\s*,\s*\d+)*)/i)?.[1]?.split(',').map(Number),
         previousCon: Number(entry.match(/Previous CON mod:\s*([+-]?\d+)/i)?.[1]),
         archetype: entry.match(/Archetype:\s*([^|,\n]+)/i)?.[1],
@@ -116,6 +128,15 @@ function advancementThreshold(actor, target) {
 }
 
 function queueCrossedLevels(queue, actor, previousXp, xp, source, config) {
+    if (config.stockProgression === false) {
+        if (!validMemoXp(actor) || !actor.threshold || previousXp >= actor.threshold || xp < actor.threshold
+            || queue.some(item => item.actorId === actor.id)) return;
+        queue.push({ ...source, memoXp: true, actorId: actor.id, player: actor.player, label: actor.label, benched: actor.benched,
+            previousLevel: actor.level, newLevel: actor.level + 1, currentXp: xp, rolledXp: xp,
+            xpThreshold: actor.threshold, xpFloor: actor.xpFloor ?? 0, hpMode: config.hpMode || 'fixed',
+            advice: suggestion(actor, actor.level + 1, config) });
+        return;
+    }
     if (!Number.isInteger(actor.level) || actor.level < 1 || actor.level >= 20 || actor.partial) return;
     for (let target = actor.level + 1; target <= 20; target++) {
         const xpThreshold = advancementThreshold(actor, target);
@@ -126,6 +147,39 @@ function queueCrossedLevels(queue, actor, previousXp, xp, source, config) {
             previousLevel: target - 1, newLevel: target, currentXp: xp, rolledXp: xp,
             xpThreshold, nextThreshold: getNextLevelXp(target), hpMode: config.hpMode || 'fixed', advice: suggestion(actor, target, config) });
     }
+}
+
+function memoXpLine(actor) {
+    const lines = actor.entry.split(/\r?\n/).filter(line => /\bXP\s*:/i.test(line));
+    return lines.length === 1 ? lines[0] : null;
+}
+
+function validMemoXp(actor) {
+    if (!actor || actor.partial || !Number.isSafeInteger(actor.level + 1) || actor.level < 1) return false;
+    const floor = actor.xpFloor === undefined ? 0 : actor.xpFloor;
+    const line = memoXpLine(actor);
+    const parsed = line && parseXpProgression(line);
+    return parsed && parsed.level === actor.level && parsed.currentXp === actor.xp && parsed.xpThreshold === actor.threshold
+        && Number.isSafeInteger(floor) && floor <= actor.xp && (actor.threshold === 0 || actor.threshold > floor);
+}
+
+export function completeMemoLevel(prior, value, item) {
+    const find = tracker => {
+        const rows = progressionRoster(tracker, item.player ? item.actorId : undefined).filter(actor => actor.id === item.actorId);
+        return rows.length === 1 ? rows[0] : null;
+    };
+    const before = find(prior);
+    const after = find(value);
+    if (!validMemoXp(before) || before.level !== item.previousLevel || before.xp !== item.currentXp
+        || before.threshold !== item.xpThreshold || before.xp < before.threshold || !before.threshold
+        || !validMemoXp(after) || after.level !== before.level + 1
+        || (before.xpFloor > 0 && !after.xpFloor)
+        || (after.xpFloor > 0 ? after.xpFloor !== before.threshold || after.xp !== before.xp
+            : after.xp !== before.xp - before.threshold)) {
+        throw new ChatStateError('Check the level, XP total, next threshold and XP Floor for the selected character.', 'INVALID_LEVEL_UP', 422);
+    }
+    const { messageId, variantId, trackerRunId, hpMode } = item;
+    queueCrossedLevels(value.progressionQueue, after, 0, after.xp, { messageId, variantId, trackerRunId }, { stockProgression: false, hpMode });
 }
 
 export function applyAwards(tracker, actors, awards, previous, variantId, messageId, config = {}) {
@@ -139,6 +193,7 @@ export function applyAwards(tracker, actors, awards, previous, variantId, messag
         const { id, player, label, level, position, digits } = actor;
         const delta = (sums[id] || 0) - (old[id] || 0);
         if (!id || !delta || actors.filter(a => a.id === id).length !== 1) continue;
+        if (config.stockProgression === false && !actor.partial && !validMemoXp(actor)) continue;
         if (position === null) {
             // A missing baseline cannot establish eligibility. Keep the delta in the editable sheet.
             next.currentMemo = next.currentMemo.slice(0, actor.end) + '\nXP from awards: ' + delta + next.currentMemo.slice(actor.end);
@@ -147,6 +202,22 @@ export function applyAwards(tracker, actors, awards, previous, variantId, messag
         const xp = actor.xp + delta;
         if (!Number.isSafeInteger(xp) || xp < 0) throw new ChatStateError('Review the edited XP total.', 'XP_CONFLICT', 409);
         next.currentMemo = next.currentMemo.slice(0, position) + (digits.includes(',') ? xp.toLocaleString('en-US') : xp) + next.currentMemo.slice(position + digits.length);
+        if (config.stockProgression === false) {
+            for (let i = queue.length - 1; i >= 0; i--) {
+                const pending = queue[i];
+                if (pending.actorId !== id) continue;
+                const choice = next.pendingLevelUp?.actor?.actorId === id;
+                if (xp < actor.threshold || !actor.threshold || !validMemoXp(actor)) {
+                    queue.splice(i, 1);
+                    if (choice) next.pendingLevelUp = null;
+                } else {
+                    pending.currentXp = pending.rolledXp = xp;
+                    if (choice) Object.assign(next.pendingLevelUp, { actor: pending, currentXp: xp, rolledXp: xp });
+                }
+            }
+            queueCrossedLevels(queue, actor, actor.xp, xp, { variantId, messageId }, config);
+            continue;
+        }
         if (actor.partial || !Number.isInteger(level) || level < 1 || level > 20) continue;
         // The current companion sheet can carry a threshold from an older campaign or a hand edit.
         // If a later level is earned in the same award, the shared table governs that transition.
@@ -191,6 +262,12 @@ export function reconcileCompanionProgression(tracker) {
     if (!queue?.length) return tracker;
     const actors = progressionRoster(tracker);
     const progressionQueue = queue.flatMap(item => {
+        if (item.memoXp) {
+            const rows = actors.filter(actor => item.player ? actor.player : actor.id === item.actorId);
+            const actor = rows[0];
+            return rows.length === 1 && validMemoXp(actor) && actor.level === item.previousLevel && actor.threshold && actor.xp >= actor.threshold
+                ? [{ ...item, label: actor.label, xpThreshold: actor.threshold, currentXp: actor.xp, rolledXp: actor.xp }] : [];
+        }
         if (item.player) return [item];
         const matches = actors.filter(actor => actor.id === item.actorId && !actor.partial && Number.isSafeInteger(actor.xp));
         if (matches.length !== 1) return [];
@@ -203,7 +280,7 @@ export function reconcileCompanionProgression(tracker) {
     });
     const next = { ...tracker, progressionQueue };
     const pending = tracker.pendingLevelUp;
-    if (pending?.actor && !pending.actor.player) {
+    if (pending?.actor && (!pending.actor.player || pending.actor.memoXp)) {
         const head = progressionQueue.find(item => item.actorId === pending.actor.actorId);
         next.pendingLevelUp = head?.actorId === pending.actor.actorId && head.newLevel === pending.targetLevel
             ? { ...pending, actor: head, currentXp: head.currentXp, rolledXp: head.rolledXp } : null;
@@ -212,9 +289,9 @@ export function reconcileCompanionProgression(tracker) {
 }
 
 /** An explicit State Tracker task may set companion XP directly. */
-export function trackCompanionXpCrossings(prior, value, trackerRunId, config = {}) {
-    const before = progressionRoster(prior);
-    const after = progressionRoster(value);
+export function trackCompanionXpCrossings(prior, value, trackerRunId, config = {}, playerId) {
+    const before = progressionRoster(prior, playerId);
+    const after = progressionRoster(value, playerId);
     const queue = [...value.progressionQueue || []];
     for (const actor of after) {
         if (!actor.id || actor.xp === null || after.filter(row => row.id === actor.id).length !== 1) continue;
@@ -225,6 +302,17 @@ export function trackCompanionXpCrossings(prior, value, trackerRunId, config = {
         queueCrossedLevels(queue, actor, previous.xp, actor.xp, { trackerRunId }, config);
     }
     if (queue.length) value.progressionQueue = queue;
+}
+
+// Allocate once inside the owning transaction so branches and edits retain the same player.
+export function progressionPlayerId(db, chatId, chat = db.prepare('SELECT metadata_json FROM chats WHERE id = ?').get(chatId)) {
+    const metadata = JSON.parse(chat.metadata_json);
+    const origin = metadata.multihogProgression ?? {};
+    if (!origin.playerId) {
+        metadata.multihogProgression = { version: 1, ...origin, playerId: randomUUID() };
+        db.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?').run(JSON.stringify(metadata), chatId);
+    }
+    return metadata.multihogProgression.playerId;
 }
 
 // Called inside the owning chat mutation, after the outer response has been assembled.
@@ -239,16 +327,11 @@ export function commitAwards(db, { chatId, messageId, variantId, rewards = [], n
     if (hash(row.payload) !== row.checksum || (settings && hash(settings.payload) !== settings.checksum)) {
         throw new ChatStateError('Progression data failed verification.', 'CHECKSUM_MISMATCH', 503);
     }
-    // Allocate once inside the narrator transaction so branches and edits retain the same player.
-    const metadata = JSON.parse(chat.metadata_json);
-    const origin = metadata.multihogProgression ?? {};
-    if (!origin.playerId) {
-        metadata.multihogProgression = { version: 1, ...origin, playerId: randomUUID() };
-        db.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?').run(JSON.stringify(metadata), chatId);
-    }
-    const { playerId } = metadata.multihogProgression;
     const components = snapshot?.components;
-    const config = (components ? components['campaign-config']?.value : JSON.parse(settings?.payload || '{}'))?.progressionSettings || {};
+    const campaign = components ? components['campaign-config']?.value : JSON.parse(settings?.payload || '{}');
+    if (campaign?.modules?.xp === false) return;
+    const playerId = progressionPlayerId(db, chatId, chat);
+    const config = campaign?.progressionSettings || {};
     const tracker = JSON.parse(row.payload);
     const narratorPlayerName = snapshot?.player?.name || snapshot?.persona?.name;
     const actors = progressionRoster(tracker, playerId, narratorPlayerName);
@@ -263,6 +346,15 @@ export function commitAwards(db, { chatId, messageId, variantId, rewards = [], n
             notices.push(`Skipped ${reward.amount} XP for ${reward.target}. Check the active roster and Party XP setting.`);
             continue;
         }
+        if (config.stockProgression === false) {
+            for (const actor of actors.filter(row => Object.hasOwn(award.grants, row.id))) {
+                if (validMemoXp(actor)) continue;
+                if (!actor.partial) {
+                    notices.push('Skipped ' + award.grants[actor.id] + ' XP for ' + actor.label + '. Check for ambiguous XP lines or an invalid threshold or floor.');
+                    delete award.grants[actor.id];
+                } else notices.push('Check the XP line for ' + actor.label + '. Automatic advancement needs one level, XP total and threshold.');
+            }
+        }
         awards.push(award);
     }
     const bench = [...previous?.bench || []];
@@ -273,7 +365,8 @@ export function commitAwards(db, { chatId, messageId, variantId, rewards = [], n
         if (!actor || !timer?.roll_result_json) continue;
         const result = JSON.parse(timer.roll_result_json);
         const tier = { 'CRITICAL SUCCESS': 'criticalSuccess', SUCCESS: 'success', FAILURE: 'failure', 'CRITICAL FAILURE': 'criticalFailure' }[result.tier];
-        bench.push({ timerId, grants: { [actor.id]: benchReward(actor.level, result.weight || 'standard', tier) } });
+        const span = config.stockProgression === false ? (validMemoXp(actor) && actor.threshold ? actor.threshold - (actor.xpFloor ?? 0) : 0) : undefined;
+        bench.push({ timerId, grants: { [actor.id]: benchReward(actor.level, result.weight || 'standard', tier, span) } });
     }
     const next = applyAwards(tracker, actors, [...awards, ...bench], [...previous?.awards || [], ...previous?.bench || []], variantId, messageId, config);
     recordProgression(db, { chatId, variantId, now, progression: { roster, awards, mode, bench } });

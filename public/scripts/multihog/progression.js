@@ -25,8 +25,7 @@ export function spellSlotsAtLevel(casting, level) {
     return row && row !== '-' ? Array.from(row, Number) : [];
 }
 
-export function benchReward(level, weight, outcome) {
-    const span = floors[level] - floors[level - 1];
+export function benchReward(level, weight, outcome, span = floors[level] - floors[level - 1]) {
     const factor = { routine: 0, minor: 2, standard: 4, major: 8 }[weight];
     const result = { criticalSuccess: 6, success: 4, failure: 1, criticalFailure: 0 }[outcome];
     return Math.floor(span * factor * result / 160) || 0;
@@ -39,11 +38,11 @@ export function conAdjustment(contributions, before, after) {
     return total(after) - total(before);
 }
 
-export function suggestLevel({ level, archetype, casting, int, con, dex, wis, hpMode = 'fixed', rolls, hp, maxHp,
+export function suggestLevel({ level, includeXp = true, archetype, casting, int, con, dex, wis, hpMode = 'fixed', rolls, hp, maxHp,
     previousCon, contributions }, roll = die => Math.floor(Math.random() * die) + 1) {
     if (!Number.isInteger(level) || !Object.hasOwn(floors, level - 1)) return {};
     const advice = {
-        level, xpMin: floors[level - 1], xpMax: level < 20 ? floors[level] - 1 : null,
+        level, ...(includeXp ? { xpMin: floors[level - 1], xpMax: level < 20 ? floors[level] - 1 : null } : {}),
         feat: level === 1 || level % 3 === 0,
         attribute: level % 4 === 0, feature: level === 1 || level % 2 === 0,
     };

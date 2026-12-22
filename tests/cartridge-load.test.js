@@ -206,6 +206,7 @@ test('applyCartridgeLoad merges progression documents additively, resolves colli
                 { id: newId, title: 'Spell Prep Guide', content: 'Custom prep' },
             ],
             progressionSettings: {
+                stockProgression: false,
                 distribution: 'split',
                 hpMode: 'higher',
                 shared: [matchingId, conflictId, 'core'],
@@ -224,6 +225,7 @@ test('applyCartridgeLoad merges progression documents additively, resolves colli
     const variant = settings.progressionLibrary.find(d => d.content === 'Cartridge version');
     expect(variant.id).not.toBe(conflictId);
     expect(settings.progressionSettings).toEqual({
+        stockProgression: false,
         distribution: 'split',
         hpMode: 'higher',
         shared: [matchingId, variant.id, 'core'],
@@ -249,6 +251,7 @@ test('applyCartridgeLoad fails closed on invalid progression docs, settings, and
         content: 'Body',
     }));
     const badPayloads = [
+        { progressionLibrary: [validDoc], progressionSettings: { stockProgression: 'false' } },
         { progressionLibrary: [{ id: 'core', title: 'Reserved', content: 'No' }] },
         { progressionLibrary: [{ id: 'a', title: '', content: 'Missing title' }] },
         { progressionLibrary: [validDoc, validDoc] },
