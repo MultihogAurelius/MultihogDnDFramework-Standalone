@@ -1,5 +1,5 @@
 import { generateTrackerTheme } from '../../multihog/theme-generation-client.js';
-import { applyLightThemeBrightnessToDom, applyTrackerThemeToDom } from './src/ui/panel/panel-appearance.js';
+import { applyLightThemeBrightnessToDom, applyStatusFooterBackgroundToDom, applyTrackerThemeToDom } from './src/ui/panel/panel-appearance.js';
 import { commitGlobalValues, readStateComponent } from './src/state/sqlite-state-store.js';
 import { createBarColorController } from './src/features/bar-color-controller.js';
 import { resolveBarBackground } from './src/features/bar-colors.js';
@@ -37,6 +37,61 @@ export function bindLightThemeBrightness() {
         } finally {
             slider.disabled = false;
         }
+    });
+}
+
+export function bindStatusFooterBackground() {
+    const colorInput = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_status_footer_bg_color'));
+    const opacityInput = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_status_footer_bg_opacity'));
+    const resetButton = /** @type {HTMLButtonElement|null} */ (document.getElementById('rpg_tracker_status_footer_bg_reset'));
+    if (!colorInput && !opacityInput && !resetButton) return;
+
+    const read = () => readStateComponent('global-config', { fields: ['statusFooterBgColor', 'statusFooterBgOpacity'] });
+    const initial = read().value;
+    applyStatusFooterBackgroundToDom(initial.statusFooterBgColor, initial.statusFooterBgOpacity);
+    if (colorInput) colorInput.disabled = false;
+    if (opacityInput) opacityInput.disabled = false;
+
+    const setBusy = (busy) => {
+        if (colorInput) colorInput.disabled = busy;
+        if (opacityInput) opacityInput.disabled = busy;
+        if (resetButton && busy) resetButton.disabled = true;
+    };
+
+    const currentOpacity = () => opacityInput ? opacityInput.valueAsNumber : (read().value.statusFooterBgOpacity ?? 90);
+    const save = async (nextValues, title) => {
+        const view = read();
+        setBusy(true);
+        try {
+            const result = await commitGlobalValues(nextValues, { expectedRevision: view.revision });
+            applyStatusFooterBackgroundToDom(result.value.statusFooterBgColor, result.value.statusFooterBgOpacity);
+        } catch (error) {
+            const saved = read().value;
+            applyStatusFooterBackgroundToDom(saved.statusFooterBgColor, saved.statusFooterBgOpacity);
+            toastr.error(error.message, title);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    colorInput?.addEventListener('input', () => {
+        applyStatusFooterBackgroundToDom(colorInput.value, currentOpacity());
+    });
+    colorInput?.addEventListener('change', () => {
+        void save({ statusFooterBgColor: colorInput.value, statusFooterBgOpacity: currentOpacity() }, 'Status footer background save failed');
+    });
+
+    opacityInput?.addEventListener('input', () => {
+        applyStatusFooterBackgroundToDom(colorInput?.value || read().value.statusFooterBgColor || '', opacityInput.valueAsNumber);
+    });
+    opacityInput?.addEventListener('change', () => {
+        const saved = read().value;
+        const color = saved.statusFooterBgColor || colorInput?.value || '#1d1c2a';
+        void save({ statusFooterBgColor: color, statusFooterBgOpacity: opacityInput.valueAsNumber }, 'Status footer opacity save failed');
+    });
+
+    resetButton?.addEventListener('click', () => {
+        void save({ statusFooterBgColor: '', statusFooterBgOpacity: 90 }, 'Status footer background reset failed');
     });
 }
 

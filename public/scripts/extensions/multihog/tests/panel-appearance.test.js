@@ -8,6 +8,7 @@ import {
     getPanelBgConfig,
     applyTrackerThemeToDom,
     applyPanelBackgroundToDom,
+    applyStatusFooterBackgroundToDom,
     refreshDayNightCycleFromCurrentMemo,
     refreshDayNightCycleFromMemo,
 } from '../src/ui/panel/panel-appearance.js';
@@ -118,6 +119,17 @@ describe('committed panel appearance rendering', () => {
         expect(panel.names.has('rt-has-bg-image')).toBe(false);
         expect(panel.properties.size).toBe(0);
         expect(agent.names.has('rt-has-bg-image')).toBe(false);
+    });
+
+    it('applies, clamps, and clears the status footer background override', () => {
+        applyStatusFooterBackgroundToDom('#336699', 120);
+        expect(document.body.properties.get('--rt-status-footer-bg')).toBe('rgba(51, 102, 153, 1)');
+        applyStatusFooterBackgroundToDom('#123456', 45);
+        expect(document.body.properties.get('--rt-status-footer-bg')).toBe('rgba(18, 52, 86, 0.45)');
+        applyStatusFooterBackgroundToDom('not-a-color', 50);
+        expect(document.body.properties.has('--rt-status-footer-bg')).toBe(false);
+        applyStatusFooterBackgroundToDom('', 90);
+        expect(document.body.properties.has('--rt-status-footer-bg')).toBe(false);
     });
 
     it('contains no settings facade or runtime bridge and fails closed before startup', () => {

@@ -85,7 +85,7 @@ import { fileToDataUrl } from '../../multihog/image-file.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, loadLocationEntryByPath, loadNpcEntryByKey } from "./immersion.js";
 import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
-import { applyCustomTheme, bindLightThemeBrightness, openThemeWizard, readThemeSettings, refreshSavedThemesList, saveThemeToLibrary, selectTrackerTheme, undoThemeChange } from './theme-manager.js';
+import { applyCustomTheme, bindLightThemeBrightness, bindStatusFooterBackground, openThemeWizard, readThemeSettings, refreshSavedThemesList, saveThemeToLibrary, selectTrackerTheme, undoThemeChange } from './theme-manager.js';
 
 import { createOrSelectGameMasterCard, resolveNarratorCardName } from './src/ui/game-master-card.js';
 
@@ -1079,6 +1079,7 @@ export const multihogReady = (async function init() {
         void promptRelease.startup.then(() => {
             if (themeSelect) themeSelect.disabled = false;
             bindLightThemeBrightness();
+            bindStatusFooterBackground();
         });
 
         themeSelect?.addEventListener('change', async () => {

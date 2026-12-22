@@ -12,7 +12,6 @@ import { captureBarChangeAnimationState, playBarChangeAnimations } from '../exte
 import { bindRenderedCardEvents } from '../extensions/multihog/src/ui/panel/card-events.js';
 import { isCharacterCreatorPanelOpen } from './character-creator-state.js';
 import { showCharacterRollPanel } from '../extensions/multihog/character-creator.js';
-import { getCurrentLocationText } from '../extensions/multihog/immersion.js';
 import { createDetachedPanel } from '../extensions/multihog/src/ui/panel/detached-panel.js';
 import { checkAndTriggerAutoGenerations } from '../extensions/multihog/portraits.js';
 import { renderCommittedMemo } from './raw-memo-editor.js';
@@ -154,15 +153,6 @@ export function refreshRenderedView() {
                 }
             }
         }
-
-        // Update footer location: try parsing from recent chat status footer first, fallback to memo
-        const locText = getCurrentLocationText(memo);
-        const locLabel = locText || 'Unknown Location';
-        const locTitle = locText ? `Location: ${locText}` : 'Unknown Location';
-        document.querySelectorAll('#rt-footer-location, #rt-agent-footer-location').forEach((el) => {
-            el.textContent = locLabel;
-            el.title = locTitle;
-        });
 
         // In Tab Mode, surface the current in-world time in the footer so it stays
         // glanceable without needing to open the Time tab.

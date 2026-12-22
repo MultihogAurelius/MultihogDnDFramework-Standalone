@@ -145,6 +145,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'routerRelSectionBasicTemplate', 'routerRunEvery', 'routerSwipeRollback', 'routerSystemPromptTemplate',
     'routerUndockHintShown', 'savedMapThemePresets', 'savedPortraitPromptPresets',
     'savedThemes', 'settingsOverlayAppearance', 'sillyTavernChangesNoticeSeen', 'stateTrackerRunEvery', 'stateTrackerSwipeRollback',
+    'statusFooterBgColor', 'statusFooterBgOpacity',
     'syspromptSnippetDatabase', 'trackerHistoryCount', 'trackerModuleDatabase', 'trackerTheme',
     'worldCompletionPresetId', 'worldConnectionProfileId', 'worldConnectionSource', 'worldProgressionEnabled',
     'worldProgressionIntervalHours', 'worldProgressionKeepActive', 'worldProgressionSkeletonSystemPrompt', 'worldProgressionSystemPrompt',

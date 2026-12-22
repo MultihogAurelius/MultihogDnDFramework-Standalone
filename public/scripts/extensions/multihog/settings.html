@@ -178,6 +178,22 @@
                             </div>
                             <input id="rpg_agent_panel_bg_overlay" type="range" class="text_pole" style="width: 100%; cursor: pointer;" min="0" max="100" value="55" title="Higher = stronger day/night (or neutral) tint over the image" />
                         </div>
+                        <div id="rpg_tracker_status_footer_bg_block" style="margin-top: 6px; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 8px; background: rgba(255,255,255,0.03);">
+                            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
+                                <b style="font-size: 0.85em;">Status Footer Background</b>
+                                <i class="fa-solid fa-circle-question interactable" title="Overrides the background color and opacity of the graphical status footer below narrator messages. Reset restores the active theme default."></i>
+                            </div>
+                            <div class="rt-status-footer-bg-row">
+                                <label for="rpg_tracker_status_footer_bg_color" style="font-size: 0.82em; opacity: 0.8;">Color</label>
+                                <input id="rpg_tracker_status_footer_bg_color" type="color" value="#1d1c2a" disabled />
+                                <button type="button" id="rpg_tracker_status_footer_bg_reset" class="menu_button interactable" style="margin-left: auto;" disabled>Reset</button>
+                            </div>
+                            <div class="flex-container alignitemscenter" style="width: 100%; margin-top: 8px;">
+                                <label for="rpg_tracker_status_footer_bg_opacity" style="font-size: 0.85em;">Opacity</label>
+                                <output for="rpg_tracker_status_footer_bg_opacity" id="rpg_tracker_status_footer_bg_opacity_val" style="margin-left: auto; font-weight: bold; opacity: 0.8;">90%</output>
+                            </div>
+                            <input id="rpg_tracker_status_footer_bg_opacity" type="range" class="text_pole" style="width: 100%; cursor: pointer;" min="0" max="100" step="1" value="90" disabled />
+                        </div>
                         <div class="flex-container flexFlowColumn gap-1" style="margin-top: 4px;">
                             <div class="flex-container alignitemscenter" style="width: 100%;">
                                 <span style="font-size: 0.85em;">Tracker Font Size</span>

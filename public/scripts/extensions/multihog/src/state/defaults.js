@@ -366,6 +366,8 @@ export function buildDefaultSettings() {
 
         trackerTheme: 'rt-theme-native',
         lightThemeBrightness: 100,
+        statusFooterBgColor: '',
+        statusFooterBgOpacity: 90,
         customTheme: null,
 
         savedThemes: {},

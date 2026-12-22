@@ -453,9 +453,6 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass, ui = read
                             <button class="rpg-tracker-nav-btn" id="rt-agent-nav-fwd" title="Redo lorebook pass">→</button>
                         </div>
                     </div>
-                    <div class="rt-agent-footer-center">
-                        <div id="rt-agent-footer-location" class="rt-footer-location-text" title="Current Location (Main, Sub)"></div>
-                    </div>
                     <div class="rt-agent-footer-right">
                         <div id="rt-agent-last-run"></div>
                     </div>
@@ -507,7 +504,6 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass, ui = read
                 </div>
                 <div class="rt-footer-center-group" id="rt-footer-center-group" style="display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;">
                     <div id="rt-footer-time" style="display: none; font-size: 0.769em; color: var(--rt-accent); white-space: nowrap; flex-shrink: 0; opacity: 0.9; cursor: help;" title="Current in-world time"></div>
-                    <div id="rt-footer-location" class="rt-footer-location-text" title="Current Location (Main, Sub)"></div>
                 </div>
                 <div class="flex-container gap-1 alignitemscenter rt-utility-footer-group">
                     <span id="rpg-tracker-count">~${Math.round(settings.currentMemo.length / 2.62)} tokens</span>

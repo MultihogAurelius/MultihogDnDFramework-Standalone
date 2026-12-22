@@ -5093,32 +5093,6 @@ a.rt-discord-btn:hover {
     border-color: var(--rt-accent-dim);
 }
 
-/* Footer location ĂÂ˘Ă˘âÂŹĂ˘âŹÂ accent glow tracks day/night cycle via --rt-accent */
-.rt-footer-location-text {
-    flex: 1;
-    min-width: 0;
-    font-size: 0.9em;
-    font-weight: 500;
-    color: var(--rt-accent);
-    text-align: center;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    opacity: 0.95;
-    cursor: help;
-    text-shadow:
-        0 0 6px var(--rt-accent-dim),
-        0 0 14px color-mix(in srgb, var(--rt-accent) 45%, transparent);
-    transition: color 2s ease, text-shadow 2s ease;
-}
-
-.rpg-tracker-panel.rt-daynight-active .rt-footer-location-text {
-    text-shadow:
-        0 0 4px var(--rt-accent),
-        0 0 10px var(--rt-accent-dim),
-        0 0 22px color-mix(in srgb, var(--rt-accent) 40%, transparent);
-}
-
 /* Footer direct-prompt toggle (bottom-right in both modes) */
 .rt-footer-prompt-btn {
     flex-shrink: 0;
@@ -5138,15 +5112,6 @@ a.rt-discord-btn:hover {
     display: flex;
     align-items: center;
     min-width: 0;
-}
-
-.rt-agent-footer-center {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 6px;
 }
 
 .rt-agent-footer-right {
@@ -11393,7 +11358,7 @@ dialog .rt-dungeon-graph-asset-tip,
     padding: .55em .85em;
     border-block: 1px solid rgb(130 119 181 / 55%);
     border-radius: 4px;
-    background: linear-gradient(105deg, rgb(29 28 42 / 88%), rgb(12 15 22 / 75%));
+    background: var(--rt-status-footer-bg, linear-gradient(105deg, rgb(29 28 42 / 88%), rgb(12 15 22 / 75%)));
     color: var(--status-foreground);
     font-size: .86em;
     font-weight: 500;
@@ -11410,7 +11375,31 @@ body.rt-theme-light-active :is(.mes_text, .rt-footer-designer) .rt-status-strip 
     --status-heart: #ac3446;
     --status-muted: #535865;
     --status-foreground: #29251f;
-    background: rgb(242 242 252 / 90%);
+    background: var(--rt-status-footer-bg, rgb(242 242 252 / 90%));
+}
+
+#rpg_tracker_status_footer_bg_block .rt-status-footer-bg-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+#rpg_tracker_status_footer_bg_color {
+    width: 44px;
+    height: 28px;
+    padding: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+#rpg_tracker_status_footer_bg_reset {
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-size: 11px;
 }
 
 .rt-status-stats, .rt-status-scene, .rt-status-place,

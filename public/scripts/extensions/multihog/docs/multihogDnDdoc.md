@@ -291,6 +291,8 @@ In **System Prompt Control Room**, unlock `<end_of_output_footer>` and edit its 
 
 Designs match labels and support a custom punctuation separator. They apply when replies render. Reopen the chat to refresh earlier replies. Rendering runs locally and leaves the original message intact. Unrecognized footers stay in plain text.
 
+You can override the status footer's background color and opacity—or **Reset** them to the active theme default—under **General & UI → UI Appearance → Status Footer Background**. Changes preview live and apply immediately without reopening the chat.
+
 When you win initiative, the narrator offers your first combat choices before resolving any actions. Select your opening move to play it through the combat tracker.
 
 **Combat batch size** in Multihog Settings controls NPCs per batch (1–24, default 4). Smaller batches reduce the actions each model call must track; larger batches reduce calls. The combat progress banner offers **Auto / Manual** continuation and **Next batch** when paused. Manual mode is remembered per chat. Changing batch size applies to future turns. Wait for the chain to finish before expecting the player's next choices or level-up prompts.

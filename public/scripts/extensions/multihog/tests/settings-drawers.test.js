@@ -254,6 +254,18 @@ describe('General & UI settings', () => {
         expect(settingsMarkup).not.toContain('âˆ’value');
     });
 
+    it('places status footer background controls in UI Appearance', () => {
+        const appearance = settingsMarkup.indexOf('<b>UI Appearance</b>');
+        const footerBlock = settingsMarkup.indexOf('id="rpg_tracker_status_footer_bg_block"', appearance);
+        const fontBlock = settingsMarkup.indexOf('id="rpg_tracker_font_size"', appearance);
+        expect(footerBlock).toBeGreaterThan(appearance);
+        expect(fontBlock).toBeGreaterThan(footerBlock);
+        const markup = settingsMarkup.slice(footerBlock, fontBlock);
+        expect(markup).toContain('id="rpg_tracker_status_footer_bg_color"');
+        expect(markup).toContain('id="rpg_tracker_status_footer_bg_opacity"');
+        expect(markup).toContain('id="rpg_tracker_status_footer_bg_reset"');
+    });
+
     it('aligns nested settings accordions flush-left and consolidates State Tracker module actions', () => {
         const style = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
         expect(style).toContain('.rt-settings-overlay .rt-so-panel .inline-drawer .inline-drawer');

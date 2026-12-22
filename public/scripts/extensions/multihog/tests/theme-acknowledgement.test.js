@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-const services = vi.hoisted(() => ({ read: vi.fn(), commit: vi.fn(), send: vi.fn(), apply: vi.fn(), brightness: vi.fn() }));
+const services = vi.hoisted(() => ({ read: vi.fn(), commit: vi.fn(), send: vi.fn(), apply: vi.fn(), brightness: vi.fn(), footerBg: vi.fn() }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: services.read, commitGlobalValues: services.commit }));
 vi.mock('../../../multihog/theme-generation-client.js', () => ({ generateTrackerTheme: services.send }));
 vi.mock('../src/ui/panel/panel-appearance.js', () => ({
-    applyTrackerThemeToDom: services.apply, applyLightThemeBrightnessToDom: services.brightness,
+    applyTrackerThemeToDom: services.apply,
+    applyLightThemeBrightnessToDom: services.brightness,
+    applyStatusFooterBackgroundToDom: services.footerBg,
 }));
 
 const keys = ['bg', 'blur', 'border', 'text', 'text-muted', 'font', 'font-mono', 'accent', 'accent-dim',
@@ -118,6 +120,47 @@ describe('acknowledged theme actions', () => {
         await listeners.get('change')();
         expect(services.brightness).toHaveBeenLastCalledWith(80);
         expect(slider.disabled).toBe(false);
+    });
+
+    it('previews status footer background locally, commits by revision, rolls back on error, and resets to default', async () => {
+        value.statusFooterBgColor = '#223344';
+        value.statusFooterBgOpacity = 80;
+        const colorListeners = new Map();
+        const opacityListeners = new Map();
+        const resetListeners = new Map();
+        const colorInput = { value: '#223344', disabled: true, addEventListener: (type, cb) => colorListeners.set(type, cb) };
+        const opacityInput = { valueAsNumber: 80, disabled: true, addEventListener: (type, cb) => opacityListeners.set(type, cb) };
+        const resetButton = { disabled: true, addEventListener: (type, cb) => resetListeners.set(type, cb) };
+        fields.set('rpg_tracker_status_footer_bg_color', colorInput);
+        fields.set('rpg_tracker_status_footer_bg_opacity', opacityInput);
+        fields.set('rpg_tracker_status_footer_bg_reset', resetButton);
+
+        module.bindStatusFooterBackground();
+        expect(services.footerBg).toHaveBeenLastCalledWith('#223344', 80);
+
+        colorInput.value = '#445566';
+        colorListeners.get('input')();
+        expect(services.footerBg).toHaveBeenLastCalledWith('#445566', 80);
+        expect(services.commit).not.toHaveBeenCalled();
+
+        colorListeners.get('change')();
+        await vi.waitFor(() => expect(value.statusFooterBgColor).toBe('#445566'));
+        expect(services.commit).toHaveBeenCalledWith(
+            { statusFooterBgColor: '#445566', statusFooterBgOpacity: 80 },
+            { expectedRevision: 9 },
+        );
+
+        opacityInput.valueAsNumber = 50;
+        services.commit.mockRejectedValueOnce(new Error('Rejected'));
+        opacityListeners.get('change')();
+        await vi.waitFor(() => expect(services.footerBg).toHaveBeenLastCalledWith('#445566', 80));
+        expect(colorInput.disabled).toBe(false);
+        expect(opacityInput.disabled).toBe(false);
+
+        resetListeners.get('click')();
+        await vi.waitFor(() => expect(value.statusFooterBgColor).toBe(''));
+        expect(value.statusFooterBgOpacity).toBe(90);
+        expect(services.footerBg).toHaveBeenLastCalledWith('', 90);
     });
 
     it('has no flat settings or runtime-action authority', () => {

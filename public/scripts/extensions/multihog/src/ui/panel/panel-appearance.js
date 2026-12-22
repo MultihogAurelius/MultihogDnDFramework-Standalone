@@ -2,7 +2,7 @@ import { getActiveDatabaseCampaignId, readStateComponent } from '../../state/sql
 import { extractCurrentTimeStr } from '../../../memo-processor.js';
 import { getTimeOfDayInfo, renderDayNightBadge } from '../../features/day-night.js';
 
-const APPEARANCE_FIELDS = ['enabled', 'trackerTheme', 'lightThemeBrightness', 'dayNightCycleEnabled',
+const APPEARANCE_FIELDS = ['enabled', 'trackerTheme', 'lightThemeBrightness', 'statusFooterBgColor', 'statusFooterBgOpacity', 'dayNightCycleEnabled',
     'panelBgImage', 'panelBgImageNight', 'panelBgOverlayStrength',
     'agentPanelBgImage', 'agentPanelBgImageNight', 'agentPanelBgOverlayStrength'];
 
@@ -143,6 +143,7 @@ export function applyTrackerThemeToDom(newTheme) {
     const theme = newTheme || settings.trackerTheme || 'rt-theme-native';
     document.body.classList.toggle('rt-theme-light-active', theme === 'rt-theme-light');
     applyLightThemeBrightnessToDom(settings.lightThemeBrightness);
+    applyStatusFooterBackgroundToDom(settings.statusFooterBgColor, settings.statusFooterBgOpacity);
 
     const swapThemeOn = (/** @type {HTMLElement} */ el) => {
         Array.from(el.classList).filter(c => c.startsWith('rt-theme-')).forEach(c => el.classList.remove(c));
@@ -175,4 +176,33 @@ export function applyLightThemeBrightnessToDom(value = 100) {
     if (slider) slider.value = String(brightness);
     const output = document.getElementById('rpg_tracker_light_brightness_value');
     if (output) output.textContent = percent;
+}
+
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+
+export function applyStatusFooterBackgroundToDom(color = '', opacity = 90) {
+    const rawColor = typeof color === 'string' ? color.trim() : '';
+    const hasCustomColor = HEX_COLOR_RE.test(rawColor);
+    const normalizedOpacity = typeof opacity === 'number' && Number.isFinite(opacity)
+        ? Math.max(0, Math.min(100, Math.round(opacity))) : 90;
+
+    if (hasCustomColor) {
+        const r = parseInt(rawColor.slice(1, 3), 16);
+        const g = parseInt(rawColor.slice(3, 5), 16);
+        const b = parseInt(rawColor.slice(5, 7), 16);
+        const alpha = normalizedOpacity / 100;
+        document.body.style.setProperty('--rt-status-footer-bg', `rgba(${r}, ${g}, ${b}, ${alpha})`);
+    } else {
+        document.body.style.removeProperty('--rt-status-footer-bg');
+    }
+
+    const fallbackSwatch = document.body.classList.contains('rt-theme-light-active') ? '#f2f2fc' : '#1d1c2a';
+    const colorInput = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_status_footer_bg_color'));
+    if (colorInput) colorInput.value = hasCustomColor ? rawColor.toLowerCase() : fallbackSwatch;
+    const opacityInput = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_status_footer_bg_opacity'));
+    if (opacityInput) opacityInput.value = String(normalizedOpacity);
+    const opacityValue = document.getElementById('rpg_tracker_status_footer_bg_opacity_val');
+    if (opacityValue) opacityValue.textContent = `${normalizedOpacity}%`;
+    const resetButton = /** @type {HTMLButtonElement|null} */ (document.getElementById('rpg_tracker_status_footer_bg_reset'));
+    if (resetButton) resetButton.disabled = !hasCustomColor;
 }
