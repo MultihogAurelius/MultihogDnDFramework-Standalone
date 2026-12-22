@@ -12,6 +12,8 @@ But I am also conscious of **efficiency**, which means that this is not some blo
 
 The D&D game part is based on a "Frankenstein" version of D&D where I pull from multiple versions, taking whatever I think works best for an LLM implementation (at least the way I am doing it.) The system adapts to any kind of scenario; you don't have to play fantasy D&D with dragons.
 
+---
+
 <div align="center">
 
 https://github.com/user-attachments/assets/d60295d1-c54d-44da-9702-b6c27e6232d0
