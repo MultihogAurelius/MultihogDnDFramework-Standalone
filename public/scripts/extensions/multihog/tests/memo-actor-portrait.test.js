@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../memo-processor.js', () => ({ decodeHtml: value => value }));
 vi.mock('../../../multihog/visual-reference-clear.js', () => ({ clearCampaignVisualReferences: vi.fn() }));
 import { findMemoActorId, memoActorSelector } from '../../../multihog/memo-actor-identity.js';
-import { lookupCustomPortraitSrc } from '../portrait-storage.js';
+import { lookupCombatPortraitSrc, lookupCustomPortraitSrc } from '../portrait-storage.js';
 
 const actorId = '11111111-1111-4111-8111-111111111111';
 const otherId = '22222222-2222-4222-8222-222222222222';
@@ -14,6 +14,14 @@ const settings = () => ({
 });
 
 describe('committed memo actor portrait identities', () => {
+    it('ignores class suffixes on both sides of a combat portrait lookup', () => {
+        const state = settings();
+        state.memoActorBindings[actorId].label = 'Valerith Sunstrider (Mage)';
+        expect(lookupCombatPortraitSrc(state, 'Valerith Sunstrider')).toBe('actor-image');
+        expect(lookupCombatPortraitSrc(state, 'Valerith Sunstrider (Wizard)')).toBe('actor-image');
+        state.memoActorBindings[otherId] = { label: 'Valerith Sunstrider (Bard)' };
+        expect(lookupCombatPortraitSrc(state, 'Valerith Sunstrider')).toBe('');
+    });
     it('matches case and spacing but never removes identity qualifiers', () => {
         expect(findMemoActorId(settings().memoActorBindings, ' SERA   (Captain) ')).toBe(actorId);
         expect(findMemoActorId(settings().memoActorBindings, 'Sera')).toBeNull();

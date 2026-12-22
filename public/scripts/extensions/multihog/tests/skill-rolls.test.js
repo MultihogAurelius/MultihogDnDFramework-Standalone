@@ -29,6 +29,8 @@ describe('GM combat roll presentation', () => {
 
     it.each([
         ['d8 + 3 →', '9', 'piercing'],
+        ['d8 + 3 + d6 [Hunter’s Mark] → 4 + 3 + 3 =', '10', 'piercing'],
+        ['d8 [Bow] + d6 [Hunter\'s Mark] →', '8', 'piercing'],
         ['2d6 →', '7', 'fire'],
         ['3 darts → 2 + 3 + 5 =', '10', 'force'],
     ])('preserves %s with its total and type', (formula, total, type) => {
@@ -39,6 +41,8 @@ describe('GM combat roll presentation', () => {
         '(Damage: 3 darts → 2 + 3 + 5 = 11 force)',
         '(Damage: 3 darts → 2 + 3 = 5 force)',
         '(Damage: d8 + 3 → unknown)',
+        '(Damage: d8 + 3 + d6 [Hunter’s Mark] → 4 + 3 + 3 = 11 piercing)',
+        '(Damage: d8 [Bow]6 → 6 piercing)',
         '(Attack: 13 [Roll] + 9 [Mod] = 21 vs AC 15)',
     ])('leaves %s untouched', text => {
         expect(parseCombatRoll(text)).toBeNull();

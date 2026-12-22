@@ -12990,3 +12990,53 @@ dialog.popup.rt-help-popup {
 }
 .mh-roll-pass { color: #83dcb0; font-weight: bold; }
 .mh-roll-fail { color: #f48989; font-weight: bold; }
+
+.mes_text .mh-combat-turn {
+    display: flex;
+    align-items: center;
+    gap: 0.6em;
+    margin-block: 0.85em 0.35em;
+    font-size: 0.94em;
+    overflow-wrap: anywhere;
+}
+
+.mes_text .mh-combat-turn::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(to right, currentColor, transparent);
+    opacity: 0.35;
+}
+
+.mes_text .mh-combat-turn img {
+    flex: none;
+    width: 2.5em;
+    height: 2.5em;
+    margin: 0;
+    object-fit: cover;
+    object-position: center 25%;
+    border-radius: 22%;
+    box-shadow: 0 0 0 1px #ffffff38, 0 2px 5px #0005;
+}
+
+body:not(.documentstyle, .hideChatAvatars) #chat .mes_block:has(.mh-combat-turn img) {
+    min-width: 0;
+    overflow: visible;
+}
+
+body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn:has(img) {
+    position: relative;
+}
+
+body:not(.documentstyle, .hideChatAvatars) #chat .mes_text > p:first-child > .mh-combat-turn:has(img) {
+    margin-top: var(--avatar-base-height);
+}
+
+body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
+    position: absolute;
+    top: 0;
+    right: 100%;
+    margin-right: 10px;
+    width: var(--avatar-base-width);
+    height: var(--avatar-base-width);
+}

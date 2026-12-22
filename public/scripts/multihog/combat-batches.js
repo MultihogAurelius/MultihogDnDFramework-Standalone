@@ -111,6 +111,7 @@ export function combatDirective(plan, count) {
         'If combat ends, immediately skip ALL remaining turns, even the entire list. Narrate the outcome, then put <end_combat/> on its own line and give normal noncombat choices and footer. This overrides all batch limits below. Never fill turns with standby actions or HP recaps.',
         'Only while combat continues, resolve ONLY these actors in order, observing round boundaries exactly once. Allow reactions. Skip newly defeated actors. Stop for incapacitation or required player input.',
         'Never mention batches, count who has acted or is waiting, or recap initiative progress. Continue directly with the action.',
+        'Start each turn actually narrated (including a submitted player action) with **⚔ Name** in its own paragraph, blank line before and after. Replace Name with the exact actor name from initiative. No headings for targets, reactions, skipped turns or choices.',
         ...plan.slice.map(item => 'Round ' + item.round + ' | ' + item.name + ' | ' + item.type),
         plan.final ? 'Return control in round ' + plan.playerRound + '. Present updated CYOA options if appropriate.'
             : 'End on the final assigned action or its immediate consequence. No summary, transition, closing remark or footer. Do NOT advance to the player or output CYOA options.',

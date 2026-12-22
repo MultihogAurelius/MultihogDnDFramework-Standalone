@@ -203,6 +203,7 @@ import {
 import { applyExtensionSettings, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
 import { formatAwards, stripAwards } from './scripts/multihog/xp-awards.js';
 import { decorateChatRolls } from './scripts/multihog/skill-rolls.js';
+import { decorateCombatTurns } from './scripts/multihog/combat-turns.js';
 import { flushFirstPartyMultihogState, readFirstPartyGenerationConfiguration, readFirstPartyAgentConnection, initFirstPartyMultihog, notifyFirstPartyChatOpened, offerFirstPartyQueuedLevelUp, refreshFirstPartyCampaign, syncFirstPartyServerRun, maybeInterceptPendingLevelUp } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
@@ -2791,7 +2792,7 @@ export function updateMessageBlock(messageId, message, { rerenderMessage = true,
     if (rerenderMessage) {
         const text = message?.extra?.display_text ?? message.mes;
         const content = messageElement.find('.mes_text').html(messageFormatting(text, message.name, message.is_system, message.is_user, messageId, {}, false));
-        decorateChatRolls(content[0], message, usesStockChecks);
+        decorateMessageContent(content[0], message);
     }
 
     updateReasoningUI(messageElement, { message });
@@ -3441,7 +3442,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
 
     appendMediaToMessage(mes, messageElement, adjustMediaScroll);
     const rollContent = messageElement.find('.mes_text').html(messageHTML);
-    decorateChatRolls(rollContent[0], visibleMessage, usesStockChecks);
+    decorateMessageContent(rollContent[0], visibleMessage);
     notifyMessageRendered({
         messageElement: messageElement[0],
         messageId,
@@ -8024,6 +8025,7 @@ async function messageEditCancel(messageId = this_edit_mes_id) {
             {},
             false,
         ));
+    decorateMessageContent(thisMesBlock.find('.mes_text')[0], chat[messageId]);
     appendMediaToMessage(chat[messageId], thisMesDiv);
     addCopyToCodeBlocks(thisMesDiv);
     notifyMessageRendered({
@@ -8097,6 +8099,11 @@ async function messageEditMove(sourceId, targetId) {
     return true;
 }
 
+function decorateMessageContent(root, message) {
+    decorateChatRolls(root, message, usesStockChecks);
+    decorateCombatTurns(root, message);
+}
+
 async function messageEditDone(div) {
     if (!(this_edit_mes_id >= 0)) {
         console.trace('this_edit_mes_id cannot be blank when calling messageEditDone.');
@@ -8121,6 +8128,7 @@ async function messageEditDone(div) {
             false,
         ),
     );
+    decorateMessageContent(mesBlock.find('.mes_text')[0], mes);
     mesBlock.find('.mes_bias').empty();
     mesBlock.find('.mes_bias').append(messageFormatting(bias, '', false, false, -1, {}, false));
     appendMediaToMessage(mes, div.closest('.mes'));

@@ -1,6 +1,6 @@
 import { decodeHtml } from './memo-processor.js';
 import { clearCampaignVisualReferences } from '../../multihog/visual-reference-clear.js';
-import { findMemoActorId } from '../../multihog/memo-actor-identity.js';
+import { actorName, findMemoActorId } from '../../multihog/memo-actor-identity.js';
 
 /** Subfolder under `user/images/` for all Multihog portrait files. */
 export const PORTRAIT_STORAGE_FOLDER = 'multihogframework_portraits';
@@ -14,6 +14,17 @@ function normalizeEntityName(name) {
 }
 
 export { normalizeEntityName };
+
+// Initiative omits class annotations. Keep this matching local to chat display.
+export function lookupCombatPortraitSrc(state, heading, player) {
+    const base = label => actorName(normalizeEntityName(label));
+    const name = base(heading);
+    if (!name) return '';
+    if (name === base(player)) return lookupCustomPortraitSrc(state, heading, undefined, null, null, 'player');
+    const matches = Object.values(state.memoActorBindings || {}).filter(record => base(record?.label) === name);
+    if (matches.length > 1) return '';
+    return lookupCustomPortraitSrc(state, matches[0]?.label ?? heading);
+}
 
 /** Resolve a stored portrait ref for an entity label (handles HTML entities + class suffix). */
 export function lookupCustomPortraitSrc(settings, entityName, portraitsMap, entryId = null, actorId = null, kind = null) {

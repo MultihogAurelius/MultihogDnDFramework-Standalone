@@ -30,7 +30,9 @@ export function parseCombatRoll(text) {
     if (!damage) return null;
     const [, source, breakdown, total, type] = damage;
     const group = /^([1-9]\d{0,2})\s+[\p{L}-]+$/u.exec(source);
-    if (!diceFormula.test(source) && !(group && breakdown)) return null;
+    // Validate the arithmetic without its source labels, preserving them for display.
+    const dice = source.replace(/(\d)\s*\[[\p{L}\p{N}][\p{L}\p{M}\p{N} '’.-]*\]/gu, '$1 ').trimEnd();
+    if (!diceFormula.test(dice) && !(group && breakdown)) return null;
     if (breakdown) {
         const parts = breakdown.split('+').map(Number);
         if (group && parts.length !== Number(group[1])) return null;

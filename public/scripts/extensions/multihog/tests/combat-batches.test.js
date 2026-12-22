@@ -46,6 +46,7 @@ describe('combat scheduling', () => {
         const plan = planCombat(fixture(size + 1), configured);
         expect(plan.slice).toHaveLength(size);
         expect(combatDirective(plan, 0)).toContain('BATCH 1/2');
+        expect(combatDirective(plan, 0)).toContain('**⚔ Name**');
         expect(planCombat(fixture(25), run, { batchSize: size }).slice).toHaveLength(size);
     });
 
