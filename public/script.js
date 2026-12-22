@@ -2122,6 +2122,15 @@ const generationSession = createGenerationSession({
                 }
                 if (nearBottom) scrollChatToBottom();
             }
+            function updateGenerationMessage(message) {
+                // Measure before the final render replaces draft text with choices and the status footer.
+                const { scrollHeight, clientHeight, scrollTop } = chatElement[0];
+                updateMessageBlock(index, message, render);
+                if (scrollHeight - clientHeight - scrollTop < 10) {
+                    scrollChatToBottom({ waitForFrame: !render.streaming });
+                }
+            }
+
             if (render.streaming && run.draft?.payload) {
                 const view = getChatViewSignal();
                 const message = chat[index];
@@ -2140,15 +2149,13 @@ const generationSession = createGenerationSession({
                         ? { ...message, mes: visible, ...(extra !== message.extra ? { extra } : {}) }
                         : { ...message, extra };
                     if (chatElement.find(`.mes[mesid="${index}"]`).length) {
-                        const { scrollHeight, clientHeight, scrollTop } = chatElement[0];
-                        updateMessageBlock(index, frame, render);
-                        if (scrollHeight - clientHeight - scrollTop < 10) scrollChatToBottom();
+                        updateGenerationMessage(frame);
                     } else addOneMessage(frame, { ...render, forceId: index });
                 }, { live: livePreview, reasoning });
                 return;
             }
             generationDraftDisplay.reset();
-            if (previous) updateMessageBlock(index, chat[index], render);
+            if (previous) updateGenerationMessage(chat[index]);
             else addOneMessage(chat[index], render);
             if (run.selectedVariantId || (isTerminalGenerationStatus(run.status) && ['swipe', 'continue'].includes(run.mode))) {
                 void updateSwipeCounter(index, { message: chat[index] });

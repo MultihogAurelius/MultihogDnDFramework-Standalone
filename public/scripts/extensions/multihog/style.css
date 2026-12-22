@@ -11579,16 +11579,6 @@ body.rt-theme-light-active .mes_text .rt-status-strip {
     display: none !important;
 }
 
-/* Filter only the icons so the configured text and roll colors stay intact. */
-.mes_text button .rt-cyoa-icon {
-    display: inline-block;
-    filter: saturate(0.4) contrast(1.1) brightness(0.9);
-}
-
-.mes_text button .rt-cyoa-mech .rt-cyoa-icon {
-    filter: grayscale(1) sepia(1) saturate(2.5) brightness(0.95);
-}
-
 /* CYOA choice button: bracketed mechanics */
 .mes_text button[data-cyoa-bound] .rt-cyoa-mech,
 .mes_text .rt-cyoa-choices button .rt-cyoa-mech {
