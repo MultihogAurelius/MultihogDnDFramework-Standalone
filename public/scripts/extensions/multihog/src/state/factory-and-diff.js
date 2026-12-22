@@ -623,7 +623,7 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
     {
         id: 'characterCreation',
         label: 'Character Creation',
-        description: 'D&D and custom creation templates, genre rules, gear/XP/time hints, active selection and progression document settings',
+        description: 'D&D and custom creation templates, genre rules, gear/XP/time hints, active selection and progression document toggles',
         keys: [...CREATION_KEYS, 'creationGearGuidePrompt', 'creationXpGuidePrompt', 'creationTimeGuidePrompt'],
     },
     {
@@ -646,7 +646,7 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
     {
         id: 'progressionAndCombat',
         label: 'Progression, Recruitment & Combat',
-        description: 'Core progression rules, spell preparation, Level-Up Agent, recruitment, Combat Initializer, death rules, and bench returns',
+        description: 'Progression documents & selection, core progression rules, spell preparation, Level-Up Agent, recruitment, Combat Initializer, death rules, and bench returns',
         keys: [
             'progressionLibrary', 'progressionSettings',
             'progressionCoreRulesPrompt', 'spellPreparationRulesPrompt',

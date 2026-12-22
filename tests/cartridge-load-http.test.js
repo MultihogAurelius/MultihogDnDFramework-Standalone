@@ -113,6 +113,69 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
         expect(convertedId).toMatch(/^[0-9a-f-]{36}$/);
         expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptSectionOrder).toEqual([`lib:${convertedId}`]);
         expect(afterLegacy.gameCartridges.find(row => row.id === stored.cartridgeId)).toEqual(legacyCartridge);
+
+        // Progression docs HTTP round-trip: additive merge on load, Stock resets campaign settings without wiping global docs.
+        const existingGlobalDocId = '77777777-7777-4777-8777-777777777777';
+        repo.commitComponent({
+            scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            mutationId: 'seed-global-prog-doc',
+            operations: [{
+                type: 'set', path: 'progressionLibrary',
+                value: [{ id: existingGlobalDocId, title: 'Existing Global', content: 'Keep across loads' }],
+            }],
+        });
+        const progCartridge = repo.commitCartridge({
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            mutationId: 'import-prog-cartridge',
+            operation: {
+                type: 'import',
+                cartridge: {
+                    format: 'multihog-game-cartridge', version: 1, name: 'Progression Pack', description: '', icon: 'P',
+                    payload: {
+                        progressionLibrary: [{ id: 'pack-doc-1', title: 'Pack Rules', content: 'Creation rules body' }],
+                        progressionSettings: {
+                            distribution: 'split',
+                            shared: ['pack-doc-1', 'core'],
+                            actors: { player: { docs: ['pack-doc-1'] } },
+                        },
+                    },
+                },
+            },
+        });
+        const importedPackDocId = progCartridge.cartridge.payload.progressionLibrary[0].id;
+        const loadProg = await post({
+            chatId: chat.chatId,
+            expectedChatRevision: chat.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision,
+            mutationId: 'load-prog-group',
+            cartridgeId: progCartridge.cartridgeId,
+            groups: ['progressionAndCombat'],
+        });
+        expect(loadProg.status).toBe(200);
+        const afterProgGlobal = repo.getComponent('global', 'current', 'global-config').value;
+        expect(afterProgGlobal.progressionLibrary).toHaveLength(2);
+        expect(afterProgGlobal.progressionLibrary.find(d => d.id === existingGlobalDocId)).toMatchObject({ content: 'Keep across loads' });
+        expect(afterProgGlobal.progressionLibrary.find(d => d.id === importedPackDocId)).toMatchObject({ content: 'Creation rules body' });
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.progressionSettings).toEqual({
+            distribution: 'split',
+            shared: [importedPackDocId, 'core'],
+            actors: { player: { docs: [importedPackDocId] } },
+        });
+        const loadStockProg = await post({
+            chatId: chat.chatId,
+            expectedChatRevision: chat.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision,
+            mutationId: 'load-stock-prog-group',
+            cartridgeId: '__stock__',
+            groups: ['progressionAndCombat'],
+        });
+        expect(loadStockProg.status).toBe(200);
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.progressionSettings).toBeUndefined();
+        expect(repo.getComponent('global', 'current', 'global-config').value.progressionLibrary).toHaveLength(2);
+
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     } finally {
         closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);

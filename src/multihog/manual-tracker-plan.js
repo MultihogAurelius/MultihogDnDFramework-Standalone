@@ -170,7 +170,7 @@ export function composeManualTrackerPlan(database, chatId, options) {
         WHERE h.campaign_key = ? ORDER BY h.position LIMIT ?`).all(chatId, historyCount)
         .map(row => memoHistoryText(readHistoryBlob(row.compressed_payload, row.raw_bytes, row.memo_checksum))).reverse() : [];
     const progressionGuidance = options.mode === 'direct' && options.attachProgressionDocs
-        ? guidanceText(enabledProgressionGuidance(settings.progressionLibrary, settings.progressionSettings)) : '';
+        ? guidanceText(enabledProgressionGuidance(settings.progressionLibrary, settings.progressionSettings, settings)) : '';
     const plan = { ...(recruit ? { recruit } : {}), system, lore, economyAnchor, chunks, options, contextTokens, priorMemos, progressionGuidance,
         ...(options.usePatches ? { statDiffEnabled, statDiffCollision,
             statDiffModules: settings.modules || {}, statDiffCustomFields: settings.customFields } : {}),

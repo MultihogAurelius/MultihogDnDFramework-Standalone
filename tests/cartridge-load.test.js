@@ -182,3 +182,128 @@ test('prepareNewCampaignCartridgePreferences rejects invalid cartridge payloads'
     expect(() => prepareNewCampaignCartridgePreferences({}, { id: 'x', payload: { openaiKey: 'secret' } })).toThrow();
     expect(() => prepareNewCampaignCartridgePreferences({}, { id: 'x', payload: { unknownKey: true } })).toThrow();
 });
+
+test('applyCartridgeLoad merges progression documents additively, resolves collisions deterministically, and preserves existing docs on Stock load', () => {
+    const existingId = 'aaaaaaaa-1111-4111-8111-111111111111';
+    const matchingId = 'bbbbbbbb-2222-4222-8222-222222222222';
+    const conflictId = 'cccccccc-3333-4333-8333-333333333333';
+    const newId = 'dddddddd-4444-4444-8444-444444444444';
+
+    const settings = resolvePromptSettings({
+        progressionLibrary: [
+            { id: existingId, title: 'Other Campaign Doc', content: 'Keep me' },
+            { id: matchingId, title: 'Shared Rules', content: 'Same text' },
+            { id: conflictId, title: 'Homebrew', content: 'Live version' },
+        ],
+        progressionSettings: { shared: [existingId] },
+    });
+    const stored = {
+        id: 'eeeeeeee-5555-4555-8555-555555555555',
+        payload: {
+            progressionLibrary: [
+                { id: matchingId, title: 'Shared Rules', content: 'Same text' },
+                { id: conflictId, title: 'Homebrew', content: 'Cartridge version' },
+                { id: newId, title: 'Spell Prep Guide', content: 'Custom prep' },
+            ],
+            progressionSettings: {
+                distribution: 'split',
+                hpMode: 'higher',
+                shared: [matchingId, conflictId, 'core'],
+                actors: {
+                    player: { mode: 'manual', docs: [conflictId], preparationDocs: [newId] },
+                    'old-companion-uuid': { docs: [newId] },
+                },
+            },
+        },
+    };
+
+    applyCartridgeLoad(settings, stored, ['progressionAndCombat']);
+    expect(settings.progressionLibrary).toHaveLength(5);
+    expect(settings.progressionLibrary.find(d => d.id === existingId)).toMatchObject({ content: 'Keep me' });
+    expect(settings.progressionLibrary.find(d => d.id === conflictId)).toMatchObject({ content: 'Live version' });
+    const variant = settings.progressionLibrary.find(d => d.content === 'Cartridge version');
+    expect(variant.id).not.toBe(conflictId);
+    expect(settings.progressionSettings).toEqual({
+        distribution: 'split',
+        hpMode: 'higher',
+        shared: [matchingId, variant.id, 'core'],
+        actors: { player: { mode: 'manual', docs: [variant.id], preparationDocs: [newId] } },
+    });
+
+    // Re-applying is idempotent — no duplicate variant is created.
+    const countAfterFirst = settings.progressionLibrary.length;
+    applyCartridgeLoad(settings, stored, ['progressionAndCombat']);
+    expect(settings.progressionLibrary).toHaveLength(countAfterFirst);
+
+    // Loading Stock resets progressionSettings to {} without deleting global docs.
+    applyCartridgeLoad(settings, { id: '__stock__', payload: getFactoryCartridgePayload() }, ['progressionAndCombat']);
+    expect(settings.progressionSettings).toEqual({});
+    expect(settings.progressionLibrary).toHaveLength(countAfterFirst);
+});
+
+test('applyCartridgeLoad fails closed on invalid progression docs, settings, and dangling references', () => {
+    const validDoc = { id: '11111111-1111-4111-8111-111111111111', title: 'Valid', content: 'Body' };
+    const manyDocs = Array.from({ length: 21 }, (_, i) => ({
+        id: `doc-${i}`,
+        title: `Doc ${i}`,
+        content: 'Body',
+    }));
+    const badPayloads = [
+        { progressionLibrary: [{ id: 'core', title: 'Reserved', content: 'No' }] },
+        { progressionLibrary: [{ id: 'a', title: '', content: 'Missing title' }] },
+        { progressionLibrary: [validDoc, validDoc] },
+        { progressionLibrary: manyDocs },
+        { progressionLibrary: [validDoc], progressionSettings: { distribution: 'bogus' } },
+        { progressionLibrary: [validDoc], progressionSettings: { shared: 'not-array' } },
+        { progressionLibrary: [validDoc], progressionSettings: { actors: { player: { preparationDocs: ['core'] } } } },
+        { progressionLibrary: [validDoc], progressionSettings: { shared: ['missing-doc-id'] } },
+        { progressionLibrary: [validDoc], progressionSettings: { actors: { player: { docs: ['missing-doc-id'] } } } },
+        { progressionLibrary: [validDoc], progressionSettings: { actors: { player: { preparationDocs: ['missing-doc-id'] } } } },
+    ];
+    for (const payload of badPayloads) {
+        expect(() => applyCartridgeLoad(resolvePromptSettings({}), { id: 'test', payload }, ['progressionAndCombat'])).toThrow();
+    }
+});
+
+test('prepareNewCampaignCartridgePreferences merges progression docs additively and is idempotent on repeat runs', () => {
+    const existingId = '11111111-1111-4111-8111-111111111111';
+    const conflictId = '22222222-2222-4222-8222-222222222222';
+    const newId = '33333333-3333-4333-8333-333333333333';
+    const config = {
+        progressionLibrary: [
+            { id: existingId, title: 'Existing', content: 'Stay untouched' },
+            { id: conflictId, title: 'Rules', content: 'Existing rules' },
+        ],
+    };
+    const stored = {
+        id: '44444444-4444-4444-8444-444444444444',
+        payload: {
+            progressionLibrary: [
+                { id: conflictId, title: 'Rules', content: 'Cartridge rules' },
+                { id: newId, title: 'Creation Guide', content: 'Use these stats' },
+            ],
+            progressionSettings: {
+                shared: [conflictId, newId],
+                actors: { player: { docs: [newId], preparationDocs: [newId] } },
+            },
+        },
+    };
+    const before = structuredClone(config);
+    const prepared = prepareNewCampaignCartridgePreferences(config, stored);
+    expect(config).toEqual(before);
+
+    const nextLib = prepared.globalCatalogUpdates.progressionLibrary;
+    expect(nextLib.find(d => d.id === existingId).content).toBe('Stay untouched');
+    expect(nextLib.find(d => d.id === conflictId).content).toBe('Existing rules');
+    const variant = nextLib.find(d => d.content === 'Cartridge rules');
+    expect(variant.id).not.toBe(conflictId);
+    expect(nextLib.find(d => d.id === newId).content).toBe('Use these stats');
+    expect(prepared.campaignConfig.progressionSettings).toEqual({
+        shared: [variant.id, newId],
+        actors: { player: { docs: [newId], preparationDocs: [newId] } },
+    });
+
+    const second = prepareNewCampaignCartridgePreferences({ ...config, ...prepared.globalCatalogUpdates }, stored);
+    expect(second.globalCatalogUpdates).toBeNull();
+    expect(second.campaignConfig.progressionSettings).toEqual(prepared.campaignConfig.progressionSettings);
+});

@@ -2,7 +2,15 @@ import { compileCustomRng } from '../../public/scripts/multihog/custom-rng.js';
 import crypto from 'node:crypto';
 import { getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
-import { applyCartridgeLoad } from './cartridge-load.js';
+import { coreRules } from '../../public/scripts/multihog/progression-guidance.js';
+import {
+    applyCartridgeLoad,
+    progressionDocCopy,
+    referencedProgressionDocIds,
+    remapProgressionSettingsDocIds,
+    validateAndNormalizeProgressionSettings,
+    validateProgressionLibrary,
+} from './cartridge-load.js';
 import { MultihogStateError } from './errors.js';
 
 const fail = message => { throw new MultihogStateError(message, 'INVALID_CARTRIDGE_OPERATION', 400); };
@@ -34,9 +42,21 @@ export function validateCartridgeOperation(input) {
     }
 }
 
-function sparsePayload(settings) {
+function sparsePayload(settings, { filterProgressionLibrary = true } = {}) {
     const factory = getFactoryCartridgePayload();
     const values = { ...settings, cyoaConfig: { ...settings.cyoaConfig, ...settings.cyoaVisualConfig } };
+    if (filterProgressionLibrary) {
+        const rawLibrary = Array.isArray(values.progressionLibrary) ? values.progressionLibrary : [];
+        const validIds = new Set(rawLibrary.map(doc => doc?.id).filter(id => typeof id === 'string' && id));
+        values.progressionSettings = validateAndNormalizeProgressionSettings(values.progressionSettings || {}, {
+            allowedDocIds: validIds,
+            stripNonPlayerActors: true,
+            pruneMissingDocIds: true,
+        });
+        const referenced = referencedProgressionDocIds(values.progressionSettings);
+        values.progressionLibrary = rawLibrary.filter(doc => referenced.has(doc.id)).map(doc => progressionDocCopy(doc));
+        validateProgressionLibrary(values.progressionLibrary);
+    }
     return Object.fromEntries(Object.keys(factory).filter(key => JSON.stringify(values[key]) !== JSON.stringify(factory[key]))
         .map(key => [key, structuredClone(values[key])]));
 }
@@ -87,9 +107,27 @@ export function applyCartridgeOperation(libraryValue, settings, operation, now) 
             }
             if (Array.isArray(imported.payload?.syspromptSectionOrder)) imported.payload.syspromptSectionOrder = imported.payload.syspromptSectionOrder.map(key =>
                 typeof key === 'string' && key.startsWith('lib:') && ids.has(key.slice(4)) ? `lib:${ids.get(key.slice(4))}` : key);
+            const docIds = new Map();
+            if (imported.payload?.progressionLibrary !== undefined) {
+                const rows = imported.payload.progressionLibrary;
+                if (!Array.isArray(rows)) fail('Imported progression library must be an array.');
+                for (const row of rows) {
+                    if (!row || typeof row !== 'object' || Array.isArray(row) || typeof row.id !== 'string' || !row.id.trim() || row.id === coreRules.id || docIds.has(row.id)) {
+                        fail('Imported progression document IDs must be present, unique and not use "core".');
+                    }
+                    docIds.set(row.id, crypto.randomUUID());
+                }
+                for (const row of rows) row.id = docIds.get(row.id);
+            }
+            if (imported.payload?.progressionSettings !== undefined) {
+                const normalized = validateAndNormalizeProgressionSettings(imported.payload.progressionSettings, {
+                    stripNonPlayerActors: true,
+                });
+                imported.payload.progressionSettings = remapProgressionSettingsDocIds(normalized, docIds);
+            }
             const resolved = resolvePromptSettings({});
             applyCartridgeLoad(resolved, imported, CARTRIDGE_PAYLOAD_GROUPS.map(group => group.id));
-            payload = sparsePayload(resolved);
+            payload = sparsePayload(resolved, { filterProgressionLibrary: false });
         }
         const record = { id: crypto.randomUUID(), ...metadata({ name: meta.name, description: meta.description, icon: meta.icon }),
             format: 'multihog-game-cartridge', version: 1, createdAt: now, updatedAt: now, payload };

@@ -11,9 +11,191 @@ import { resolveCatalogSettings } from '../../public/scripts/multihog/managed-ma
 import { BENCH_TRIGGER_MODES } from '../../public/scripts/multihog/bench-contract.js';
 import { validWorldDriftSettings } from '../../public/scripts/multihog/world-drift-config.js';
 import { validEvolutionCurveballSettings } from '../../public/scripts/extensions/multihog/map-evolution-curveballs.js';
+import { invalidLevelUpReferenceDocs, LEVEL_UP_MAX_DOCS_PER_SCOPE } from '../../public/scripts/multihog/level-up-contract.js';
+import { coreRules } from '../../public/scripts/multihog/progression-guidance.js';
 
 const fail = message => { throw new MultihogStateError(message, 'INVALID_CARTRIDGE_LOAD', 400); };
 const catalogs = { customFields: 'trackerModuleDatabase', customSyspromptLibrary: 'syspromptSnippetDatabase', gameSystems: 'gameSystemDatabase' };
+const PROGRESSION_DISTRIBUTIONS = ['shared', 'split', 'individual', 'player-only'];
+const PROGRESSION_HP_MODES = ['fixed', 'roll', 'minimum', 'higher', 'maximum'];
+const PROGRESSION_DEFAULT_MODES = ['automatic', 'assisted', 'manual'];
+const PROGRESSION_DEFAULT_SCOPES = ['companions', 'all'];
+const PROGRESSION_SETTINGS_KEYS = ['distribution', 'hpMode', 'defaultMode', 'defaultScope', 'shared', 'actors'];
+const PROGRESSION_ACTOR_KEYS = ['mode', 'optOut', 'docs', 'preparationDocs'];
+
+function isPlainObject(value) {
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function progressionDocSignature(doc) {
+    return stableJson({ title: doc?.title ?? '', content: doc?.content ?? '' });
+}
+
+export function progressionDocCopy(doc, overrides = {}) {
+    return {
+        id: doc.id,
+        title: doc.title,
+        content: doc.content,
+        ...(doc.updatedAt !== undefined ? { updatedAt: doc.updatedAt } : {}),
+        ...overrides,
+    };
+}
+
+export function validateProgressionLibrary(docs) {
+    const error = invalidLevelUpReferenceDocs({ progressionLibrary: docs }, ['progressionLibrary']);
+    if (error) fail(error);
+    if (docs.some(doc => doc.id === coreRules.id)) {
+        fail('Progression document IDs cannot use the reserved "core" identifier.');
+    }
+}
+
+function normalizeProgressionDocIdList(value, label, { allowCore, allowedDocIds, pruneMissingDocIds }) {
+    if (!Array.isArray(value)) fail(`${label} must be an array of document IDs.`);
+    const maxLen = LEVEL_UP_MAX_DOCS_PER_SCOPE + (allowCore ? 1 : 0);
+    if (value.length > maxLen) fail(`${label} cannot exceed ${maxLen} document IDs.`);
+    const seen = new Set();
+    const result = [];
+    for (const id of value) {
+        if (typeof id !== 'string' || !id.trim() || id.length > 128 || /[\x00-\x1f]/.test(id)) {
+            fail(`${label} entries must be bounded non-empty document ID strings.`);
+        }
+        if (seen.has(id)) fail(`${label} contains duplicate document IDs.`);
+        seen.add(id);
+        if (id === coreRules.id) {
+            if (!allowCore) fail(`${label} cannot include the reserved "core" document.`);
+            result.push(id);
+            continue;
+        }
+        if (allowedDocIds === null || allowedDocIds.has(id)) {
+            result.push(id);
+        } else if (!pruneMissingDocIds) {
+            fail(`${label} references a progression document that is missing from the cartridge.`);
+        }
+    }
+    return result;
+}
+
+export function validateAndNormalizeProgressionSettings(raw, { allowedDocIds = null, stripNonPlayerActors = true, pruneMissingDocIds = false } = {}) {
+    if (!isPlainObject(raw)) fail('Progression settings must be an object.');
+    if (Object.keys(raw).some(key => !PROGRESSION_SETTINGS_KEYS.includes(key))) {
+        fail('Progression settings contain an unsupported field.');
+    }
+    const normalized = {};
+    if (raw.distribution !== undefined) {
+        if (!PROGRESSION_DISTRIBUTIONS.includes(raw.distribution)) fail('Invalid progression distribution mode.');
+        normalized.distribution = raw.distribution;
+    }
+    if (raw.hpMode !== undefined) {
+        if (!PROGRESSION_HP_MODES.includes(raw.hpMode)) fail('Invalid progression HP mode.');
+        normalized.hpMode = raw.hpMode;
+    }
+    if (raw.defaultMode !== undefined) {
+        if (!PROGRESSION_DEFAULT_MODES.includes(raw.defaultMode)) fail('Invalid progression default level-up mode.');
+        normalized.defaultMode = raw.defaultMode;
+    }
+    if (raw.defaultScope !== undefined) {
+        if (!PROGRESSION_DEFAULT_SCOPES.includes(raw.defaultScope)) fail('Invalid progression default level-up scope.');
+        normalized.defaultScope = raw.defaultScope;
+    }
+    if (Object.hasOwn(raw, 'shared') && raw.shared !== undefined) {
+        normalized.shared = normalizeProgressionDocIdList(raw.shared, 'progressionSettings.shared', {
+            allowCore: true,
+            allowedDocIds,
+            pruneMissingDocIds,
+        });
+    }
+    if (Object.hasOwn(raw, 'actors') && raw.actors !== undefined) {
+        if (!isPlainObject(raw.actors)) fail('Progression actor settings must be an object.');
+        const nextActors = {};
+        for (const [actorKey, actorVal] of Object.entries(raw.actors)) {
+            if (!isPlainObject(actorVal)) fail('Progression actor settings entries must be objects.');
+            if (Object.keys(actorVal).some(key => !PROGRESSION_ACTOR_KEYS.includes(key))) {
+                fail('Progression actor settings contain an unsupported field.');
+            }
+            const nextActor = {};
+            if (actorVal.mode !== undefined) {
+                if (!PROGRESSION_DEFAULT_MODES.includes(actorVal.mode)) fail('Invalid actor progression mode.');
+                nextActor.mode = actorVal.mode;
+            }
+            if (actorVal.optOut !== undefined) {
+                if (typeof actorVal.optOut !== 'boolean') fail('Actor progression optOut flag must be boolean.');
+                nextActor.optOut = actorVal.optOut;
+            }
+            if (Object.hasOwn(actorVal, 'docs') && actorVal.docs !== undefined) {
+                const docs = normalizeProgressionDocIdList(actorVal.docs, `progressionSettings.actors.${actorKey}.docs`, {
+                    allowCore: true,
+                    allowedDocIds,
+                    pruneMissingDocIds,
+                });
+                if (!pruneMissingDocIds || actorVal.docs.length === 0 || docs.length > 0) nextActor.docs = docs;
+            }
+            if (Object.hasOwn(actorVal, 'preparationDocs') && actorVal.preparationDocs !== undefined) {
+                const prepDocs = normalizeProgressionDocIdList(actorVal.preparationDocs, `progressionSettings.actors.${actorKey}.preparationDocs`, {
+                    allowCore: false,
+                    allowedDocIds,
+                    pruneMissingDocIds,
+                });
+                if (!pruneMissingDocIds || actorVal.preparationDocs.length === 0 || prepDocs.length > 0) nextActor.preparationDocs = prepDocs;
+            }
+            if ((!stripNonPlayerActors || actorKey === 'player') && Object.keys(nextActor).length > 0) {
+                nextActors[actorKey] = nextActor;
+            }
+        }
+        if (Object.keys(nextActors).length > 0) normalized.actors = nextActors;
+    }
+    return normalized;
+}
+
+export function referencedProgressionDocIds(progressionSettings) {
+    const ids = new Set();
+    const add = list => {
+        for (const id of Array.isArray(list) ? list : []) {
+            if (id && id !== coreRules.id) ids.add(id);
+        }
+    };
+    add(progressionSettings?.shared);
+    add(progressionSettings?.actors?.player?.docs);
+    add(progressionSettings?.actors?.player?.preparationDocs);
+    return ids;
+}
+
+export function remapProgressionSettingsDocIds(progressionSettings, idMap) {
+    const copy = structuredClone(progressionSettings || {});
+    const remapList = list => [...new Set(list.map(id => idMap.get(id) ?? id))];
+    if (Array.isArray(copy.shared)) copy.shared = remapList(copy.shared);
+    if (copy.actors?.player) {
+        if (Array.isArray(copy.actors.player.docs)) copy.actors.player.docs = remapList(copy.actors.player.docs);
+        if (Array.isArray(copy.actors.player.preparationDocs)) copy.actors.player.preparationDocs = remapList(copy.actors.player.preparationDocs);
+    }
+    return copy;
+}
+
+export function mergeProgressionDocuments(existingDocs, incomingDocs, cartridgeKey) {
+    const docs = Array.isArray(existingDocs) ? existingDocs.map(doc => progressionDocCopy(doc)) : [];
+    let changed = false;
+    const docIdMap = new Map();
+    for (const row of Array.isArray(incomingDocs) ? incomingDocs : []) {
+        const signature = progressionDocSignature(row);
+        let target = docs.find(entry => entry.id === row.id);
+        if (!target) {
+            target = progressionDocCopy(row);
+            docs.push(target);
+            changed = true;
+        } else if (progressionDocSignature(target) !== signature) {
+            const variantId = deterministicCatalogUuid('cartridge-progression-doc', `${cartridgeKey}:${row.id}:${signature}`);
+            let variant = docs.find(entry => entry.id === variantId);
+            if (!variant) {
+                variant = progressionDocCopy(row, { id: variantId });
+                docs.push(variant);
+                changed = true;
+            }
+            target = variant;
+        }
+        docIdMap.set(row.id, target.id);
+    }
+    if (changed) validateProgressionLibrary(docs);
+    return { docs, docIdMap, changed };
+}
 
 function deterministicCatalogUuid(namespace, key) {
     const bytes = createHash('sha256').update(`multihog:${namespace}:${key}`).digest();
@@ -95,6 +277,7 @@ export function applyCartridgeLoad(settings, stored, groups) {
     const expanded = resolveCatalogSettings(payload);
     normalizeLegacyCatalogIds(expanded);
     for (const key of keys) {
+        if (key === 'progressionLibrary' || key === 'progressionSettings') continue;
         const value = Object.hasOwn(payload, key) ? payload[key] : factory[key];
         if (key === 'customRng') {
             if (value !== null) {
@@ -118,6 +301,18 @@ export function applyCartridgeLoad(settings, stored, groups) {
             || (Array.isArray(value) && value.length > 1000)
             || (typeof value === 'number' && !Number.isFinite(value))) fail(`Invalid stored cartridge field: ${key}.`);
         settings[key] = structuredClone(expanded[key]);
+    }
+    if (keys.includes('progressionLibrary') || keys.includes('progressionSettings')) {
+        const incomingDocs = Object.hasOwn(payload, 'progressionLibrary') ? payload.progressionLibrary : factory.progressionLibrary;
+        validateProgressionLibrary(incomingDocs);
+        const incomingSettings = Object.hasOwn(payload, 'progressionSettings') ? payload.progressionSettings : factory.progressionSettings;
+        const normalizedSettings = validateAndNormalizeProgressionSettings(incomingSettings, {
+            allowedDocIds: new Set(incomingDocs.map(doc => doc.id)),
+            stripNonPlayerActors: true,
+        });
+        const merged = mergeProgressionDocuments(before.progressionLibrary, incomingDocs, stored?.id || 'cartridge');
+        settings.progressionLibrary = merged.docs;
+        settings.progressionSettings = remapProgressionSettingsDocIds(normalizedSettings, merged.docIdMap);
     }
     const removed = { modules: [], snippets: [], systems: [] };
     for (const [field, database] of Object.entries(catalogs)) {
@@ -253,6 +448,9 @@ export function prepareNewCampaignCartridgePreferences(config, stored) {
         ));
     }
 
+    const docMerge = mergeProgressionDocuments(config?.progressionLibrary, settings.progressionLibrary, cartridgeKey);
+    settings.progressionSettings = remapProgressionSettingsDocIds(settings.progressionSettings, docMerge.docIdMap);
+
     const campaignConfig = {};
     const scheduler = {};
     for (const key of keys) {
@@ -279,6 +477,7 @@ export function prepareNewCampaignCartridgePreferences(config, stored) {
     if (fieldsChanged) globalCatalogUpdates.trackerModuleDatabase = fields;
     if (snippetsChanged) globalCatalogUpdates.syspromptSnippetDatabase = snippets;
     if (systemsChanged) globalCatalogUpdates.gameSystemDatabase = systems;
+    if (docMerge.changed) globalCatalogUpdates.progressionLibrary = docMerge.docs;
 
     return {
         campaignConfig,

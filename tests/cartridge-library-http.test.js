@@ -112,6 +112,110 @@ test('Cartridge library operations capture committed source and allocate identit
         expect(deleted.status).toBe(200);
         expect(repo.getComponent('global', 'current', 'global-config').value.newCampaignCartridgeId).toBeUndefined();
         expect(repo.getComponent('global', 'current', 'global-config').value.gameCartridges).toHaveLength(1);
+
+        // Progression docs: create/update bundles only referenced docs, strips companion actors, preserves explicit shared: [].
+        const docShared = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+        const docPlayer = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
+        const docCompanionOnly = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
+        const docUnselected = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4';
+        const globalRev = repo.getComponent('global', 'current', 'global-config').revision;
+        repo.commitComponent({
+            scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: globalRev,
+            mutationId: 'seed-prog-library',
+            operations: [{
+                type: 'set', path: 'progressionLibrary',
+                value: [
+                    { id: docShared, title: 'Shared Rules', content: 'Shared body' },
+                    { id: docPlayer, title: 'Player Rules', content: 'Player body' },
+                    { id: docCompanionOnly, title: 'Companion Rules', content: 'Companion body' },
+                    { id: docUnselected, title: 'Other Campaign', content: 'Do not bundle' },
+                ],
+            }],
+        });
+        const campaignRev = repo.getComponent('campaign', chat.chatId, 'campaign-config').revision;
+        repo.commitComponent({
+            scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config', expectedRevision: campaignRev,
+            mutationId: 'seed-prog-settings',
+            operations: [{
+                type: 'set', path: 'progressionSettings',
+                value: {
+                    distribution: 'individual',
+                    shared: [docShared],
+                    actors: {
+                        player: { docs: [docPlayer], preparationDocs: [docPlayer] },
+                        'companion-actor-uuid': { docs: [docCompanionOnly] },
+                    },
+                },
+            }],
+        });
+        const savedProg = await post(base({ type: 'create', metadata: { name: 'Prog Pack', description: '', icon: 'P' } }, 'create-prog-pack'));
+        expect(savedProg.status).toBe(200);
+        expect(savedProg.body.cartridge.payload.progressionLibrary.map(d => d.id).sort()).toEqual([docShared, docPlayer].sort());
+        expect(savedProg.body.cartridge.payload.progressionSettings).toEqual({
+            distribution: 'individual',
+            shared: [docShared],
+            actors: { player: { docs: [docPlayer], preparationDocs: [docPlayer] } },
+        });
+
+        // Explicit shared: [] is preserved and bundles zero docs.
+        repo.commitComponent({
+            scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config',
+            expectedRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision,
+            mutationId: 'empty-shared-prog',
+            operations: [{ type: 'set', path: 'progressionSettings', value: { shared: [] } }],
+        });
+        const savedEmpty = await post(base({ type: 'update', cartridgeId: savedProg.body.cartridgeId }, 'update-empty-shared'));
+        expect(savedEmpty.status).toBe(200);
+        expect(savedEmpty.body.cartridge.payload.progressionSettings).toEqual({ shared: [] });
+        expect(savedEmpty.body.cartridge.payload.progressionLibrary).toBeUndefined();
+
+        // Import reallocates fresh UUIDs, remaps references, keeps 'core', preserves unreferenced imported docs, and rejects bad docs/dangling refs.
+        const importedDocId = 'legacy-doc-1';
+        const importedExtraDocId = 'legacy-doc-extra';
+        const progImport = await post(base({
+            type: 'import',
+            cartridge: {
+                format: 'multihog-game-cartridge', version: 1, name: 'Imported Prog', description: '', icon: 'I',
+                payload: {
+                    progressionLibrary: [
+                        { id: importedDocId, title: 'Imported Guide', content: 'Imported rules' },
+                        { id: importedExtraDocId, title: 'Extra Doc', content: 'Optional reference' },
+                    ],
+                    progressionSettings: {
+                        shared: [importedDocId, 'core'],
+                        actors: { player: { docs: [importedDocId], preparationDocs: [importedDocId] }, 'old-npc': { docs: [importedExtraDocId] } },
+                    },
+                },
+            },
+        }, 'import-prog-pack'));
+        expect(progImport.status).toBe(200);
+        const importedDocs = progImport.body.cartridge.payload.progressionLibrary;
+        expect(importedDocs).toHaveLength(2);
+        const remappedMain = importedDocs.find(d => d.title === 'Imported Guide').id;
+        expect(remappedMain).toMatch(/^[0-9a-f-]{36}$/);
+        expect(remappedMain).not.toBe(importedDocId);
+        expect(progImport.body.cartridge.payload.progressionSettings).toEqual({
+            shared: [remappedMain, 'core'],
+            actors: { player: { docs: [remappedMain], preparationDocs: [remappedMain] } },
+        });
+        expect((await post(base({
+            type: 'import',
+            cartridge: {
+                format: 'multihog-game-cartridge', version: 1, name: 'Bad Core ID', description: '', icon: 'X',
+                payload: { progressionLibrary: [{ id: 'core', title: 'Bad', content: 'No' }] },
+            },
+        }, 'import-bad-core'))).status).toBe(400);
+        expect((await post(base({
+            type: 'import',
+            cartridge: {
+                format: 'multihog-game-cartridge', version: 1, name: 'Dangling', description: '', icon: 'X',
+                payload: {
+                    progressionLibrary: [{ id: 'd1', title: 'One', content: 'Body' }],
+                    progressionSettings: { shared: ['missing-id'] },
+                },
+            },
+        }, 'import-dangling-ref'))).status).toBe(400);
+
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     } finally {
         closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);

@@ -549,7 +549,7 @@ export async function openManageGameCartridges() {
     const html = `
         <div id="rt-gc-manage-container" style="display:flex; flex-direction:column; gap:12px; width:100%; box-sizing:border-box; max-height:85vh;">
             <div style="font-size:11px; opacity:0.8; line-height:1.4;">
-                Save your entire configuration — system prompt sections, ordering, on/off toggles, Game Systems, tracker modules, block order, stock prompts, and the State Tracker's extractor prompt — as a named <b>Game Cartridge</b>. Export it to share with others, or Import one someone else made. Loading a cartridge <b>fully replaces</b> your current configuration.
+                Save your entire configuration — system prompt sections, ordering, on/off toggles, Game Systems, tracker modules, block order, stock prompts, progression documents & settings, and the State Tracker's extractor prompt — as a named <b>Game Cartridge</b>. Export it to share with others, or Import one someone else made. Loading a cartridge <b>fully replaces</b> your current configuration for the selected groups while merging progression documents additively so other campaigns keep theirs.
             </div>
             <div style="display:flex; gap:6px;">
                 <button id="rt_gc_btn_save_new" class="menu_button interactable" style="flex:1; background:rgba(80,180,120,0.15); border-color:rgba(80,180,120,0.4); font-size:11px; padding:4px 8px;">
@@ -567,7 +567,7 @@ export async function openManageGameCartridges() {
                     </select>
                 </div>
                 <div style="font-size:10px; opacity:0.6; line-height:1.35;">
-                    Applies per-campaign setup automatically when starting a campaign with no chat open (Control Room, tracker modules, Character Creation, CYOA, RNG, time format, and linked Game Systems/snippets/custom modules). Global settings (Lorebook Agent, Portraits, Map/World prompts, NPC/PC sheet layouts) apply when you click <b>Load</b>.
+                    Applies per-campaign setup automatically when starting a campaign with no chat open (Control Room, tracker modules, Character Creation, progression documents & rules, CYOA, RNG, time format, and linked Game Systems/snippets/custom modules). Progression documents and linked catalogs are added without altering existing campaigns. Global settings (Lorebook Agent, Portraits, Map/World prompts, NPC/PC sheet layouts) apply when you click <b>Load</b>.
                 </div>
             </div>
             <div id="rt-gc-manage-list-wrap" style="overflow-y:auto; padding-right:10px; flex:1;">

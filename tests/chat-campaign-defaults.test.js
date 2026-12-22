@@ -9,6 +9,7 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
+import { guidance } from '../public/scripts/multihog/progression-guidance.js';
 
 let root, directories, app, lore, chats, state;
 function open() {
@@ -339,4 +340,67 @@ test('missing default cartridge fails chat creation closed without partial rows'
     expect(() => chats.createChat(request())).toThrow(expect.objectContaining({ code: 'CARTRIDGE_NOT_FOUND', status: 503 }));
     expect(chats.database.prepare('SELECT count(*) AS n FROM chats').get().n).toBe(0);
     expect(chats.database.prepare("SELECT count(*) AS n FROM multihog_components WHERE scope_type = 'campaign'").get().n).toBe(0);
+});
+
+test('default cartridge installs progression documents atomically for Quick Start, creator, and companions on new campaigns', () => {
+    const existingCampaign = chats.createChat(request());
+    const docId = '55555555-5555-4555-8555-555555555555';
+    const imported = state.commitCartridge({
+        expectedGlobalRevision: state.getComponent('global', 'current', 'global-config').revision,
+        mutationId: 'import-prog-default-cartridge',
+        operation: {
+            type: 'import',
+            cartridge: {
+                format: 'multihog-game-cartridge',
+                version: 1,
+                name: 'Custom Ruleset',
+                description: 'Carries progression doc',
+                icon: 'C',
+                payload: {
+                    progressionLibrary: [
+                        { id: docId, title: 'Custom Creation Rules', content: 'Use 3d6 in order and custom classes.' },
+                    ],
+                    progressionSettings: {
+                        distribution: 'shared',
+                        hpMode: 'maximum',
+                        shared: [docId],
+                        actors: { player: { docs: [docId], preparationDocs: [docId] } },
+                    },
+                },
+            },
+        },
+    });
+    const installedDocId = imported.cartridge.payload.progressionLibrary[0].id;
+    state.commitCartridge({
+        expectedGlobalRevision: state.getComponent('global', 'current', 'global-config').revision,
+        mutationId: 'set-prog-default-cartridge',
+        operation: { type: 'setDefault', cartridgeId: imported.cartridgeId },
+    });
+
+    const first = chats.createChat(request({ messages: [] }));
+    const globalAfterFirst = state.getComponent('global', 'current', 'global-config');
+    const campaignFirst = state.getStoredComponent('campaign', first.chatId, 'campaign-config').value;
+    expect(globalAfterFirst.value.progressionLibrary).toEqual([
+        expect.objectContaining({ id: installedDocId, title: 'Custom Creation Rules', content: 'Use 3d6 in order and custom classes.' }),
+    ]);
+    expect(campaignFirst.progressionSettings).toEqual({
+        distribution: 'shared',
+        hpMode: 'maximum',
+        shared: [installedDocId],
+        actors: { player: { docs: [installedDocId], preparationDocs: [installedDocId] } },
+    });
+
+    // Quick Start / Character Creator ('player') and Companions / party recruitment (null) both see the doc immediately.
+    expect(guidance(globalAfterFirst.value.progressionLibrary, campaignFirst.progressionSettings, 'player', campaignFirst))
+        .toEqual([expect.objectContaining({ id: installedDocId, title: 'Custom Creation Rules' })]);
+    expect(guidance(globalAfterFirst.value.progressionLibrary, campaignFirst.progressionSettings, null, campaignFirst))
+        .toEqual([expect.objectContaining({ id: installedDocId, title: 'Custom Creation Rules' })]);
+
+    // Existing campaign remains untouched.
+    expect(state.getStoredComponent('campaign', existingCampaign.chatId, 'campaign-config').revision).toBe(0);
+
+    // Second new campaign reuses the installed doc without bumping global-config revision.
+    const second = chats.createChat(request({ messages: [] }));
+    expect(state.getComponent('global', 'current', 'global-config').revision).toBe(globalAfterFirst.revision);
+    expect(state.getStoredComponent('campaign', second.chatId, 'campaign-config').value.progressionSettings).toEqual(campaignFirst.progressionSettings);
 });
