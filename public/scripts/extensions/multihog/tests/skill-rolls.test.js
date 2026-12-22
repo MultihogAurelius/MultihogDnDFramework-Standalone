@@ -11,6 +11,21 @@ describe('GM skill roll presentation', () => {
         expect(parseSkillRoll('(Rune-lore: DC 10)', '(Roll: 1 + 9 = 10)')).toMatchObject({ die: '1', success: true });
     });
 
+    it('accepts [Roll]/[Mod] labels and trailing verdicts on separate roll lines', () => {
+        expect(parseSkillRoll('(Beast-Tongue: DC 10)', '(Roll: 1 [Roll] + 2 [Mod] = 3)')).toMatchObject({
+            label: 'Beast-Tongue', target: 'DC 10', die: '1', formula: '1 + 2 =', total: '3', success: false,
+        });
+        expect(parseSkillRoll('(Investigation: DC 15)', '(Roll: 10 + 0 = 10 — failure)')).toMatchObject({
+            label: 'Investigation', target: 'DC 15', die: '10', formula: '10 + 0 =', total: '10', success: false,
+        });
+        expect(parseSkillRoll('(Will save: DC 14)', '(Roll: 7 + 3 = 10 — failure)')).toMatchObject({
+            label: 'Will save', target: 'DC 14', die: '7', formula: '7 + 3 =', total: '10', success: false,
+        });
+        expect(parseSkillRoll('(Will save: DC 14)', '(Roll: 7 + 3 = 10 — success)')).toMatchObject({
+            success: false,
+        });
+    });
+
     it.each(['(Roll: 21 + 0 = 21)', '(Roll: 3 + 2 = 6)', '(Roll: 12)', '(Roll: 5 + 9 = 14) prose'])('leaves %s untouched', roll => {
         expect(parseSkillRoll('(Perception: DC 14)', roll)).toBeNull();
     });
@@ -33,12 +48,17 @@ describe('GM combat roll presentation', () => {
         ['d8 [Bow] + d6 [Hunter\'s Mark] →', '8', 'piercing'],
         ['2d6 →', '7', 'fire'],
         ['3 darts → 2 + 3 + 5 =', '10', 'force'],
+        ['Magic Missile dart 1 → 2 + 1 =', '3', 'force'],
+        ['Magic Missile dart 2 → 2 + 1 =', '3', 'force'],
+        ['Magic Missile dart 3 → 4 + 1 =', '5', 'force'],
     ])('preserves %s with its total and type', (formula, total, type) => {
         expect(parseCombatRoll(`(Damage: ${formula} ${total} ${type})`)).toEqual({ label: 'Damage', formula, total, type });
     });
 
     it.each([
         '(Damage: 3 darts → 2 + 3 + 5 = 11 force)',
+        '(Damage: Magic Missile dart 1 → 2 + 1 = 4 force)',
+        '(Damage: Magic Missile dart 1 → 3 force)',
         '(Damage: 3 darts → 2 + 3 = 5 force)',
         '(Damage: d8 + 3 → unknown)',
         '(Damage: d8 + 3 + d6 [Hunter’s Mark] → 4 + 3 + 3 = 11 piercing)',

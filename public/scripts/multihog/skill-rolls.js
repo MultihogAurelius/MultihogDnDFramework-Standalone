@@ -1,5 +1,5 @@
 const checkPattern = /^\(([\p{L}][\p{L}\p{M} '’-]{0,59}):\s*DC\s+(\d{1,3})\)$/iu;
-const rollPattern = /^\(Roll:\s*([1-9]|1\d|20)\s*([+−-])\s*(\d{1,3})\s*=\s*(-?\d{1,4})\)$/i;
+const rollPattern = /^\(Roll:\s*([1-9]|1\d|20)(?:\s*\[Roll\])?\s*([+−-])\s*(\d{1,3})(?:\s*\[Mod\])?\s*=\s*(-?\d{1,4})(?:\s*[—–-]\s*(?:critical\s+)?(?:success|failure|pass|fail))?\)$/i;
 const attackPattern = /^\(Attack:\s*([1-9]|1\d|20)\s*\[Roll\]\s*([+−-])\s*(\d{1,3})\s*\[Mod\]\s*=\s*(-?\d{1,4})\s+vs\s+AC\s+(\d{1,3})\)$/i;
 const damagePattern = /^\(Damage:\s*([^→()\r\n]{1,100}?)\s*→\s*(?:(\d+(?:\s*\+\s*\d+)+)\s*=\s*)?(\d{1,6})\s+([\p{L}][\p{L} -]{0,39})\)$/iu;
 const diceFormula = /^(?:[1-9]\d{0,2})?d[1-9]\d{0,2}(?:\s*[+−-]\s*(?:\d{0,3}d)?\d{1,3})*$/i;
@@ -30,9 +30,10 @@ export function parseCombatRoll(text) {
     if (!damage) return null;
     const [, source, breakdown, total, type] = damage;
     const group = /^([1-9]\d{0,2})\s+[\p{L}-]+$/u.exec(source);
+    const named = /^[\p{L}][\p{L}\p{M}\p{N} '’.:-]*$/u.exec(source);
     // Validate the arithmetic without its source labels, preserving them for display.
     const dice = source.replace(/(\d)\s*\[[\p{L}\p{N}][\p{L}\p{M}\p{N} '’.-]*\]/gu, '$1 ').trimEnd();
-    if (!diceFormula.test(dice) && !(group && breakdown)) return null;
+    if (!diceFormula.test(dice) && !((group || named) && breakdown)) return null;
     if (breakdown) {
         const parts = breakdown.split('+').map(Number);
         if (group && parts.length !== Number(group[1])) return null;
