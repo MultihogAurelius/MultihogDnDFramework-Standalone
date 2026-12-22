@@ -3,19 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_STOCK_PROMPTS as stock, resolveCombatPrompt } from '../constants.js';
 import { parseQuestsFromText } from '../memo-processor.js';
 import { blockToItems, renderQuestLog } from '../renderer.js';
-import { buildDefaultSettings, FULL_REVIEW_STATE_SYSTEM_PROMPT } from '../src/state/defaults.js';
+import { buildDefaultSettings } from '../src/state/defaults.js';
 import { buildModulesInstructionText } from '../../../multihog/module-prompt.js';
 
 describe('stock memo row contracts', () => {
-    it('uses the same preservation rules for delta and full review', () => {
+    it('preserves unchanged and ambiguous memo rows', () => {
         const delta = buildDefaultSettings().systemPromptTemplate;
         const rules = delta.match(/<list_formatting>[\s\S]*?<\/list_formatting>/)[0];
         expect(rules).toContain('copy unchanged lines verbatim');
         expect(rules).toContain('Leave ambiguous entries unchanged');
-        expect(FULL_REVIEW_STATE_SYSTEM_PROMPT).toContain(rules);
-        for (const prompt of [delta, FULL_REVIEW_STATE_SYSTEM_PROMPT]) {
-            expect(prompt).not.toMatch(/resource count FIRST|Resource\/Max, Effect/);
-        }
+        expect(delta).not.toMatch(/resource count FIRST|Resource\/Max, Effect/);
     });
 
     it('keeps ability counters at the end even with dice, ranges and commas', () => {

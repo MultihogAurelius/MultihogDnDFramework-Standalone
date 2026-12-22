@@ -1,3 +1,4 @@
+import { buildDicePayload, validateDiceIntent } from './dice-builder.js';
 import { MultihogStateError } from './errors.js';
 import { validatePreparationIntent, buildPreparationPayload } from './spell-preparation.js';
 import { buildThemeGenerationPayload, validateThemeIntent } from './theme-generation.js';
@@ -22,6 +23,7 @@ import {
 } from './adventure-generation.js';
 
 const definitions = {
+    'dice-builder': { purpose: 'Dice Builder', scopes: ['global'], kind: 'dice-builder', error: 'INVALID_DICE_INTENT', validate: validateDiceIntent, build: buildDicePayload },
     'companion-turn': { purpose: 'Adventure Companion', scopes: ['global', 'campaign'], kind: 'companion-turn', tracker: 'campaign', companion: 'campaign',
         error: 'INVALID_COMPANION_INTENT', validate: validateCompanionIntent, build: buildCompanionPayload },
     'game-system-preview': { purpose: 'Game Systems Wizard', scopes: ['global', 'campaign'], kind: 'game-system', tracker: 'campaign',

@@ -50,6 +50,7 @@ export function groupToolNames(toolNames) {
  * @returns {string}
  */
 export function resolveToolDisplayName(name, promptSnapshot = null) {
+    if (promptSnapshot?.dicePolicy && promptSnapshot.diceTools?.some(item => item.function.name === name)) return 'Dice · ' + name;
     if (name === 'RollTheDice') {
         const schema = Array.isArray(promptSnapshot?.diceTools)
             ? promptSnapshot.diceTools.find(item => item?.function?.name === 'RollTheDice')

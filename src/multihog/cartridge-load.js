@@ -1,3 +1,4 @@
+import { compileCustomRng } from '../../public/scripts/multihog/custom-rng.js';
 import { createHash } from 'node:crypto';
 import { getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
 import { CYOA_VISUAL_CONFIG_KEYS, captureChatSetupRecord, syncChatSetupCatalogs } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
@@ -56,6 +57,13 @@ export function applyCartridgeLoad(settings, stored, groups) {
     normalizeLegacyCatalogIds(expanded);
     for (const key of keys) {
         const value = Object.hasOwn(payload, key) ? payload[key] : factory[key];
+        if (key === 'customRng') {
+            if (value !== null) {
+                try { compileCustomRng(value); } catch (error) { fail(error.message); }
+            }
+            settings.customRng = structuredClone(value);
+            continue;
+        }
         const expected = factory[key];
         if (value === null || Array.isArray(value) !== Array.isArray(expected) || typeof value !== typeof expected
             || (Array.isArray(value) && value.length > 1000)

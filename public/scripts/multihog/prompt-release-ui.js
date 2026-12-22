@@ -6,7 +6,6 @@ import { isDatabaseCampaignActive, readStateComponent } from '../extensions/mult
 import { getChatIdentity } from '../chat-state-client.js';
 import { refreshNativeAgentConfiguration } from './native-agent-configuration.js';
 import { refreshPromptConfigurationViews } from './prompt-configuration-views.js';
-import { FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX } from '../extensions/multihog/src/state/defaults.js';
 
 /** Popup-local listeners, installed synchronously on open; no delayed DOM rebinding. */
 export async function choosePromptRelease(view, { show = Popup.show.confirm, document = globalThis.document } = {}) {
@@ -43,7 +42,7 @@ const promptInputs = {
     routerExistingNpcNudgeTemplate: 'rpg_tracker_router_existing_npc_nudge',
 };
 export function renderPromptReleaseUi(root = globalThis.document) {
-    const global = readStateComponent('global-config', { fields: ['customSysprompt', 'autoResetPromptsOnUpdate', 'fullReviewStateMode', ...Object.keys(promptInputs)] }).value;
+    const global = readStateComponent('global-config', { fields: ['customSysprompt', 'autoResetPromptsOnUpdate', ...Object.keys(promptInputs)] }).value;
     for (const [key, id] of Object.entries(promptInputs)) { const input = root.getElementById(id); if (input) input.value = global[key] || ''; }
     for (const [key, id] of [['customSysprompt', 'rpg_tracker_custom_sysprompt'], ['autoResetPromptsOnUpdate', 'rpg_tracker_auto_reset_prompts']]) {
         const input = root.getElementById(id); if (input) input.checked = Boolean(global[key]);
@@ -53,8 +52,8 @@ export function renderPromptReleaseUi(root = globalThis.document) {
     if (chat.state === 'loaded' && isDatabaseCampaignActive(chat.chatId)) {
         const campaign = readStateComponent('campaign-config', { chatId: chat.chatId, fields: ['systemPromptTemplate', 'userPromptSuffix'] });
         if (campaign.scopeId !== chat.chatId) throw new Error('The prompt campaign is not loaded.');
-        for (const [id, value] of [['rpg_tracker_core_prompt', global.fullReviewStateMode ? FULL_REVIEW_STATE_SYSTEM_PROMPT : campaign.value.systemPromptTemplate],
-            ['rpg_tracker_user_prompt_suffix', global.fullReviewStateMode ? FULL_REVIEW_USER_PROMPT_SUFFIX : campaign.value.userPromptSuffix]]) {
+        for (const [id, value] of [['rpg_tracker_core_prompt', campaign.value.systemPromptTemplate],
+            ['rpg_tracker_user_prompt_suffix', campaign.value.userPromptSuffix]]) {
             const input = root.getElementById(id); if (input) input.value = value || '';
         }
     }

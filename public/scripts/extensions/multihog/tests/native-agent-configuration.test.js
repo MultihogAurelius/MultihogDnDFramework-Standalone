@@ -22,7 +22,7 @@ function fixture(initialTarget = { state: 'loaded', chatId: 'a' }) {
         mapArchitectLookback: 12, mapArchitectMaxTokens: 25000, mapArchitectSystemPrompt: 'Custom Architect',
         mapUpdaterEnabled: true, mapUpdaterRunEvery: 1, mapUpdaterMaxTokens: 25000, mapUpdaterSystemPrompt: 'Custom Updater',
         worldProgressionKeepActive: 1, worldProgressionSystemPrompt: 'Custom World', worldProgressionSkeletonSystemPrompt: 'Custom Skeleton',
-        fullReviewStateMode: false, routerSystemPromptTemplate: 'Custom Agent', routerAgentSharedContextTemplate: 'Custom Shared' },
+        routerSystemPromptTemplate: 'Custom Agent', routerAgentSharedContextTemplate: 'Custom Shared' },
     map: { mapEvolutionWorldReportLookback: 5, worldProgressionConsolidateEnabled: false,
         worldProgressionConsolidateInterval: 7, worldProgressionExclusionList: '', worldProgressionSkeletonAtmosphereSummary: 'Existing source',
         worldProgressionSkeletonAtmosphereLookback: 30, worldProgressionSkeletonFactions: 4,
@@ -40,6 +40,7 @@ function fixture(initialTarget = { state: 'loaded', chatId: 'a' }) {
         routerDefaultPosition: 4, routerDefaultRole: 0, routerDefaultDepth: 4, routerDefaultOrder: 100 });
     const defaults = buildDefaultSettings();
     for (const [, key] of [...GENERAL_CONFIGURATION_CONTROLS, ...RNG_CONTROLS, ...PORTRAIT_PROMPT_CONTROLS, ...IMAGE_PREFERENCE_CONTROLS, ...NPC_CARD_CONTROLS]) values[stateAuthorityForKey(key)][key] = defaults[key];
+    values['campaign-config'].diceD100Mode = defaults.diceD100Mode;
     values['global-config'].locationImages = true;
     const read = vi.fn(component => ({ component, scopeId: component === 'global-config' ? 'current' : target.chatId,
         revision: revisions[component], value: structuredClone(values[component]) }));
@@ -66,7 +67,7 @@ function fixture(initialTarget = { state: 'loaded', chatId: 'a' }) {
         'skeleton_atmosphere', 'skeleton_atmosphere_lookback', 'skeleton_factions', 'skeleton_locations', 'skeleton_conflicts', 'skeleton_system_prompt', 'btn_reset_skeleton_prompt']) {
         const node = new Control(); node.style = {}; nodes.set('#rpg_world_progression_' + suffix, node);
     }
-    for (const id of ['full_review_mode', 'patch_enabled', 'full_review_note', 'core_prompt', 'user_prompt_suffix', 'btn_reset_prompt', 'router_prompt', 'router_agent_context']) {
+    for (const id of ['patch_enabled', 'core_prompt', 'user_prompt_suffix', 'btn_reset_prompt', 'router_prompt', 'router_agent_context']) {
         const node = new Control(); node.style = {}; nodes.set('#rpg_tracker_' + id, node);
     }
     for (const [id, key, kind] of AGENT_POLICY_CONTROLS) {
@@ -111,7 +112,7 @@ function fixture(initialTarget = { state: 'loaded', chatId: 'a' }) {
 it('edits pacing, advanced RNG and relationship defaults with no chat open', async () => {
     const f = fixture({ state: 'unloaded', chatId: '' });
     const pacing = f.nodes.get('input[name="rpg_narrative_pacing"][value="shorter_outputs"]');
-    const dice = f.nodes.get('#rpg_tracker_dice_d100_mode');
+    const dice = f.nodes.get('#rpg_rng_queue_d100');
     const relationship = f.nodes.get('#rpg_sysprompt_mod_npc_rel_bars');
     for (const node of [pacing, dice, relationship]) {
         expect(node.disabled).toBe(false);
@@ -239,13 +240,13 @@ describe('shared native and Agent-panel policy ownership', () => {
         expect(input.value).toBe(buildDefaultSettings().portraitNpcSystemPrompt);
     });
     it('serializes mode and d100 transforms against acknowledged state, and drains both before navigation', async () => {
-        const f = fixture(), hybrid = f.nodes.get('input[name="rpg_sysprompt_rng_mode"][value="hybrid"]'), d100 = f.nodes.get('#rpg_tracker_dice_d100_mode');
+        const f = fixture(), hybrid = f.nodes.get('input[name="rpg_sysprompt_rng_mode"][value="hybrid"]'), d100 = f.nodes.get('#rpg_rng_queue_d100');
         hybrid.checked = true; hybrid.dispatchEvent(new Event('change'));
         d100.checked = true; d100.dispatchEvent(new Event('change'));
         await f.flush();
         expect(f.write).toHaveBeenCalledTimes(2);
         expect(f.write.mock.calls[0][1]).toMatchObject({ diceFunctionTool: true, rngToolD20: true });
-        expect(f.write.mock.calls[1][1]).toMatchObject({ diceD100Mode: true, rngToolD100: true, rngQueueD100: true, rngToolD20: false, rngQueueD20: false });
+        expect(f.write.mock.calls[1][1]).toMatchObject({ diceD100Mode: true, rngToolD100: false, rngQueueD100: true, rngToolD20: true, rngQueueD20: true });
         expect(f.values['campaign-config']).toMatchObject({ rngEnabled: true, diceFunctionTool: true, diceD100Mode: true });
     });
     it('coalesces general fonts and agent prompt fields through the same inspected global owner', async () => {
@@ -374,30 +375,11 @@ describe('owning Tracker and Lore prompt inputs', () => {
         expect(f.write).toHaveBeenCalledExactlyOnceWith('global-config', { routerSystemPromptTemplate: 'Typed Agent',
             routerAgentSharedContextTemplate: 'Typed Shared', mapEvolutionSystemPrompt: 'Typed Evolution' }, expect.objectContaining({ expectedRevision: 3 }));
     });
-    it('drains pending Core text before enabling Full Review and restores custom text after disabling', async () => {
-        const f = fixture(), core = f.nodes.get('#rpg_tracker_core_prompt'), mode = f.nodes.get('#rpg_tracker_full_review_mode');
-        core.value = 'Keep my custom Core'; core.dispatchEvent(new Event('input'));
-        mode.checked = true; mode.dispatchEvent(new Event('change'));
-        await vi.waitFor(() => expect(f.write).toHaveBeenCalledTimes(2));
-        expect(f.write.mock.calls.map(call => call[0])).toEqual(['campaign-config', 'global-config']);
-        expect(f.values['campaign-config'].systemPromptTemplate).toBe('Keep my custom Core'); expect(core.disabled).toBe(true);
-        expect(core.value).not.toBe('Keep my custom Core');
-        mode.checked = false; mode.dispatchEvent(new Event('change'));
-        await vi.waitFor(() => expect(core.disabled).toBe(false)); expect(core.value).toBe('Keep my custom Core');
-    });
     it('retains typed text through a failed save/refresh and retries the same envelope', async () => {
         const f = fixture(), core = f.nodes.get('#rpg_tracker_core_prompt'); core.value = 'Unsaved Core'; core.dispatchEvent(new Event('input'));
         f.write.mockRejectedValueOnce(new Error('lost text acknowledgement')); await expect(f.flush()).rejects.toThrow('lost text');
         refreshNativeAgentConfiguration(f.root); expect(core.value).toBe('Unsaved Core');
         await f.flush(); expect(f.write.mock.calls[0]).toEqual(f.write.mock.calls[1]);
-    });
-    it('does not change Full Review when drain fails or navigation occurs during drain', async () => {
-        const f = fixture(), mode = f.nodes.get('#rpg_tracker_full_review_mode');
-        f.options.flush.mockRejectedValueOnce(new Error('pending memo failure')); mode.checked = true; mode.dispatchEvent(new Event('change'));
-        await vi.waitFor(() => expect(f.report).toHaveBeenCalled()); expect(f.write).not.toHaveBeenCalled();
-        let finish; f.options.flush.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-        mode.dispatchEvent(new Event('change')); f.navigate(); finish();
-        await Promise.resolve(); await Promise.resolve(); expect(f.write).not.toHaveBeenCalled();
     });
 });
 

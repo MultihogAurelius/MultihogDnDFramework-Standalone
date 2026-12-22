@@ -114,7 +114,7 @@ export function composeStateTrackerMessages(repository, chats, run, sliceText) {
     if (settings.useDdMmYyFormat) systemPrompt = normalizeCalendarDates(systemPrompt.replace(/DD\/MM\/YYYY/gi, 'DD MMM YYYY'));
     const direct = text(settings.stateTrackerDirectPrompt);
     const statDiffTurn = settings.trackerPatchEnabled && sliceText == null && !direct
-        && !settings.fullReviewStateMode && ['append', 'reply'].includes(run.mode)
+        && ['append', 'reply'].includes(run.mode)
         && run.assistantMessage?.revision && run.selectedVariantId && !isCombatMemoActive(currentMemo);
     const patchInstruction = statDiffTurn ? buildTrackerPatchInstruction(settings.modules) : '';
     const statDiffCollision = Boolean(patchInstruction)

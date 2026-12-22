@@ -6,7 +6,7 @@ The opt-in spell-slot editor from `7a3e644d8` now accepts a shared PATCH envelop
 
 PATCH is enabled by default. To switch back to complete affected sections, clear **Use State Tracker PATCH updates** under **State Tracker & Modules**. The setting applies to newly queued turns and covers all supported actions, including removals. The old STAT_DIFF spell expenditure syntax is still accepted. Emit PATCH for new requests.
 
-Only eligible automatic append/reply turns outside combat advertise commands. Manual updates, audits, Direct Prompt, Full Review, combat slices and character setup retain their existing paths. A custom PATCH or STAT_DIFF tag disables commands to protect existing content. Long Rest uses complete affected sections. A changed Last Rest marker suppresses patches in the same response.
+Only eligible automatic append/reply turns outside combat advertise commands. Manual updates, audits, Direct Prompt, combat slices and character setup retain their existing paths. A custom PATCH or STAT_DIFF tag disables commands to protect existing content. Long Rest uses complete affected sections. A changed Last Rest marker suppresses patches in the same response.
 
 | Category | Scope | DIFF | ADD, REMOVE, REPLACE |
 | --- | --- | --- | --- |

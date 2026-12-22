@@ -1,0 +1,447 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`stock outcomes and fallback 1`] = `
+[
+  "The result of a 1d20 roll is: 4. Individual rolls: 4",
+  "The result of a 1d20 roll against DC 5 is: 4. Individual rolls: 4 (Result: FAILURE)",
+  "The result of a 1d100 roll is: 4. Individual rolls: 4",
+  "The result of a 1d100 roll against DC 5 is: 4. Individual rolls: 4 (Result: 4 ≤ 5% → HIT)",
+  "The result of a 1d6 roll is: 4. Individual rolls: 4 (requested formula "bad" was invalid, defaulted to 1d6)",
+  "The result of a 1d20 roll against DC 5 is: 4. Individual rolls: 4 (requested formula "bad" was invalid, defaulted to 1d20) (Result: FAILURE)",
+]
+`;
+
+exports[`stock provider contract combat 1`] = `
+{
+  "input": [
+    {
+      "content": "Go",
+      "role": "user",
+    },
+  ],
+  "instructions": "<rng_system>
+[RNG_QUEUE v7.0] is the sole RNG mechanic — internal physics, never revealed or explained.
+<rng_queue_instructions>
+Pop lines in order (1, 2, 3...). Each line has labeled dice (d20=, d4=, d6=, d8=, d10=, d12=). Queue length 12, wraps on exhaustion.
+- d20 = attacks/checks. Damage dice = matching label on the same line.
+- Always fold in ability scores/proficiency. Reveal a roll only right before it appears in the narrative.
+</rng_queue_instructions>
+
+ROLL FORMAT (strict):
+- Attack: *(Attack: 12 [Roll] + 1 [Mod] = 13 vs AC 14)*
+- Save / effect: *(Dexterity Save: 12 [Roll] + 3 [Mod] = 15 vs DC 14)*
+- Damage: *(Damage: d10 + 3 → 8 piercing)*
+
+DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
+Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).
+
+Unknown skill bonuses: judge from background/archetype + situational mods.
+[FALLBACK]: No queue provided → simulate a fair d20 internally, same ROLL FORMAT.
+</rng_system>
+
+<leaving_vs_benching>
+<bench_rules>
+When a party member leaves temporarily on an errand, annotate the departure with *(Benched: Name — task | ETA: 6h | DC: 14)*. Choose the world-hour duration and DC for that errand.
+Prefix the task with [routine], [minor], [standard] or [major] according to its stakes. On return interpret the recorded outcome. The engine grants assignment XP separately.
+Do NOT spontaneously return or unbench a benched party member. Keep them off-screen until a [BENCH RETURN DUE — MANDATORY] directive for that member. The only exception is when the player physically travels to their location to intercept them early.
+</bench_rules>
+</leaving_vs_benching>",
+  "model": "fixture",
+  "store": false,
+  "stream": true,
+}
+`;
+
+exports[`stock provider contract d20 1`] = `
+{
+  "input": [
+    {
+      "content": "Go",
+      "role": "user",
+    },
+  ],
+  "instructions": "<rng_system>
+For each roll, call RollTheDice with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail.
+
+DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
+Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).
+</rng_system>
+
+<leaving_vs_benching>
+<bench_rules>
+When a party member leaves temporarily on an errand, annotate the departure with *(Benched: Name — task | ETA: 6h | DC: 14)*. Choose the world-hour duration and DC for that errand.
+Prefix the task with [routine], [minor], [standard] or [major] according to its stakes. On return interpret the recorded outcome. The engine grants assignment XP separately.
+Do NOT spontaneously return or unbench a benched party member. Keep them off-screen until a [BENCH RETURN DUE — MANDATORY] directive for that member. The only exception is when the player physically travels to their location to intercept them early.
+</bench_rules>
+</leaving_vs_benching>",
+  "model": "fixture",
+  "store": false,
+  "stream": true,
+  "tools": [
+    {
+      "description": "Rolls dice using the provided formula and returns the numeric result. Use for skill/attack checks (1d20+mod vs DC, compare gte) and percentage / existence checks (1d100 vs %, compare lte). Each invocation takes one formula. For multiple independent rolls, issue parallel invocations in the same turn — never comma-join formulas into one call.",
+      "name": "RollTheDice",
+      "parameters": {
+        "properties": {
+          "compare": {
+            "description": "Optional. "gte" (default for non-d100 formulas): roll ≥ dc = SUCCESS. "lte" (default for 1d100 / percentage formulas): roll ≤ dc% = HIT. Use lte for existence checks and other percentage odds.",
+            "type": "string",
+          },
+          "dc": {
+            "description": "For skill/attack checks (compare=gte): Difficulty Class — roll ≥ dc = SUCCESS. For percentage / existence checks (compare=lte or formula 1d100): the trigger % chance — roll ≤ dc = HIT. Always pass the probability directly (e.g. 35 for Dangerous-tier existence). Anchors difficulty BEFORE the roll is made.",
+            "type": "number",
+          },
+          "for": {
+            "description": "What is being rolled for, 1-3 words",
+            "type": "string",
+          },
+          "formula": {
+            "description": "A SINGLE dice formula to roll per invocation, e.g. "1d20", "1d100", "2d6+3", "1d20+5". Supports one or more die groups joined by + or - (e.g. "1d20+1d4+2"), and keep/drop modifiers (e.g. "2d20kh1" for advantage, "2d20kl1" for disadvantage). Provide EXACTLY ONE formula string per call — do NOT comma-separate multiple formulas in one invocation. When several independent rolls are needed, issue multiple parallel RollTheDice invocations in the same turn (e.g. initiative for each combatant, existence check then detection, or random-event occurrence + type). Use formula "1d100" with compare "lte" for percentage / existence checks.",
+            "type": "string",
+          },
+          "who": {
+            "description": "The name of the persona rolling the dice",
+            "type": "string",
+          },
+        },
+        "required": [
+          "who",
+          "for",
+          "formula",
+          "dc",
+        ],
+        "type": "object",
+      },
+      "strict": false,
+      "type": "function",
+    },
+  ],
+}
+`;
+
+exports[`stock provider contract disabled 1`] = `
+{
+  "input": [
+    {
+      "content": "Go",
+      "role": "user",
+    },
+  ],
+  "instructions": "<rng_system>
+To resolve actions, simulate a fair d20 roll internally and maintain all ROLL FORMAT rules.
+
+Output rolls as \`[ROLL: 1d20+Mod vs DC X (Result: Y) -> Outcome]\` or \`[ROLL: 1d20+Mod (Result: Y) -> Outcome]\`.
+</rng_system>
+
+<leaving_vs_benching>
+<bench_rules>
+When a party member leaves temporarily on an errand, annotate the departure with *(Benched: Name — task | ETA: 6h | DC: 14)*. Choose the world-hour duration and DC for that errand.
+Prefix the task with [routine], [minor], [standard] or [major] according to its stakes. On return interpret the recorded outcome. The engine grants assignment XP separately.
+Do NOT spontaneously return or unbench a benched party member. Keep them off-screen until a [BENCH RETURN DUE — MANDATORY] directive for that member. The only exception is when the player physically travels to their location to intercept them early.
+</bench_rules>
+</leaving_vs_benching>",
+  "model": "fixture",
+  "store": false,
+  "stream": true,
+}
+`;
+
+exports[`stock provider contract legacy 1`] = `
+{
+  "input": [
+    {
+      "content": "Go",
+      "role": "user",
+    },
+  ],
+  "instructions": "<rng_system>
+For each roll, call RollTheDice with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail.
+
+DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
+Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).
+</rng_system>
+
+<leaving_vs_benching>
+<bench_rules>
+When a party member leaves temporarily on an errand, annotate the departure with *(Benched: Name — task | ETA: 6h | DC: 14)*. Choose the world-hour duration and DC for that errand.
+Prefix the task with [routine], [minor], [standard] or [major] according to its stakes. On return interpret the recorded outcome. The engine grants assignment XP separately.
+Do NOT spontaneously return or unbench a benched party member. Keep them off-screen until a [BENCH RETURN DUE — MANDATORY] directive for that member. The only exception is when the player physically travels to their location to intercept them early.
+</bench_rules>
+</leaving_vs_benching>",
+  "model": "fixture",
+  "store": false,
+  "stream": true,
+  "tools": [
+    {
+      "description": "Rolls dice using the provided formula and returns the numeric result. Use for skill/attack checks (1d20+mod vs DC, compare gte) and percentage / existence checks (1d100 vs %, compare lte). Each invocation takes one formula. For multiple independent rolls, issue parallel invocations in the same turn — never comma-join formulas into one call.",
+      "name": "RollTheDice",
+      "parameters": {
+        "properties": {
+          "formula": {
+            "description": "A SINGLE dice formula to roll per invocation, e.g. "1d6", "1d100", "2d6+3", "1d20+5". Supports one or more die groups joined by + or - (e.g. "1d20+1d4+2"), and keep/drop modifiers (e.g. "2d20kh1" for advantage, "2d20kl1" for disadvantage). Provide EXACTLY ONE formula string per call — do NOT comma-separate multiple formulas in one invocation. When several independent rolls are needed, issue multiple parallel RollTheDice invocations in the same turn (e.g. initiative for each combatant, existence check then detection, or random-event occurrence + type). Use formula "1d100" with compare "lte" for percentage / existence checks.",
+            "type": "string",
+          },
+          "who": {
+            "description": "The name of the persona rolling the dice",
+            "type": "string",
+          },
+        },
+        "required": [
+          "who",
+          "formula",
+        ],
+        "type": "object",
+      },
+      "type": "function",
+    },
+  ],
+}
+`;
+
+exports[`stock provider contract mixed 1`] = `
+{
+  "input": [
+    {
+      "content": "Go",
+      "role": "user",
+    },
+  ],
+  "instructions": "<rng_system>
+For each roll, call RollTheDice with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail.
+
+DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
+Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).
+</rng_system>
+
+<leaving_vs_benching>
+<bench_rules>
+When a party member leaves temporarily on an errand, annotate the departure with *(Benched: Name — task | ETA: 6h | DC: 14)*. Choose the world-hour duration and DC for that errand.
+Prefix the task with [routine], [minor], [standard] or [major] according to its stakes. On return interpret the recorded outcome. The engine grants assignment XP separately.
+Do NOT spontaneously return or unbench a benched party member. Keep them off-screen until a [BENCH RETURN DUE — MANDATORY] directive for that member. The only exception is when the player physically travels to their location to intercept them early.
+</bench_rules>
+</leaving_vs_benching>",
+  "model": "fixture",
+  "store": false,
+  "stream": true,
+  "tools": [
+    {
+      "description": "Rolls dice using the provided formula and returns the numeric result. Use for skill/attack checks (1d20+mod vs DC, compare gte) and percentage / existence checks (1d100 vs %, compare lte). Each invocation takes one formula. For multiple independent rolls, issue parallel invocations in the same turn — never comma-join formulas into one call.",
+      "name": "RollTheDice",
+      "parameters": {
+        "properties": {
+          "compare": {
+            "description": "Optional. "gte" (default for non-d100 formulas): roll ≥ dc = SUCCESS. "lte" (default for 1d100 / percentage formulas): roll ≤ dc% = HIT. Use lte for existence checks and other percentage odds.",
+            "type": "string",
+          },
+          "dc": {
+            "description": "For skill/attack checks (compare=gte): Difficulty Class — roll ≥ dc = SUCCESS. For percentage / existence checks (compare=lte or formula 1d100): the trigger % chance — roll ≤ dc = HIT. Always pass the probability directly (e.g. 35 for Dangerous-tier existence). Anchors difficulty BEFORE the roll is made.",
+            "type": "number",
+          },
+          "for": {
+            "description": "What is being rolled for, 1-3 words",
+            "type": "string",
+          },
+          "formula": {
+            "description": "A SINGLE dice formula to roll per invocation, e.g. "1d20", "1d100", "2d6+3", "1d20+5". Supports one or more die groups joined by + or - (e.g. "1d20+1d4+2"), and keep/drop modifiers (e.g. "2d20kh1" for advantage, "2d20kl1" for disadvantage). Provide EXACTLY ONE formula string per call — do NOT comma-separate multiple formulas in one invocation. When several independent rolls are needed, issue multiple parallel RollTheDice invocations in the same turn (e.g. initiative for each combatant, existence check then detection, or random-event occurrence + type). Use formula "1d100" with compare "lte" for percentage / existence checks.",
+            "type": "string",
+          },
+          "who": {
+            "description": "The name of the persona rolling the dice",
+            "type": "string",
+          },
+        },
+        "required": [
+          "who",
+          "for",
+          "formula",
+          "dc",
+        ],
+        "type": "object",
+      },
+      "strict": false,
+      "type": "function",
+    },
+    {
+      "description": "Rolls a d100 (1-100) using the provided formula and returns the numeric result. Use for percentage-based rulesets (global d100 Mode) and percentage probability checks. Each invocation takes one formula (e.g. "1d100"). For multiple independent rolls, issue parallel invocations in the same turn. The dc parameter is the direct success/trigger percentage (roll ≤ dc = success). In a normal d20 game, prefer RollTheDice with formula "1d100" and compare "lte" instead.",
+      "name": "RollTheDiceD100",
+      "parameters": {
+        "properties": {
+          "dc": {
+            "description": "The success/trigger percentage chance for this roll (roll-under system). Set this to the actual % probability of success or occurrence (e.g. 83 for an 83% chance to hit/succeed, or 25 for a 25% hazard failure chance). A roll ≤ dc = HIT/SUCCESS/TRIGGER, a roll > dc = MISS/FAILURE/NO-TRIGGER. Do NOT invert the percentage — always pass the probability directly.",
+            "type": "number",
+          },
+          "for": {
+            "description": "What is being rolled for, 1-3 words",
+            "type": "string",
+          },
+          "formula": {
+            "description": "A SINGLE dice formula to roll per invocation, e.g. "1d100", "2d6+3", "1d100+5". Supports one or more die groups joined by + or - (e.g. "1d100+1d4+2"), and keep/drop modifiers. Provide EXACTLY ONE formula string per call — do NOT comma-separate multiple formulas in one invocation. When several independent rolls are needed, issue multiple parallel RollTheDiceD100 invocations in the same turn.",
+            "type": "string",
+          },
+          "who": {
+            "description": "The name of the persona rolling the dice",
+            "type": "string",
+          },
+        },
+        "required": [
+          "who",
+          "for",
+          "formula",
+          "dc",
+        ],
+        "type": "object",
+      },
+      "type": "function",
+    },
+  ],
+}
+`;
+
+exports[`stock provider contract override 1`] = `
+{
+  "input": [
+    {
+      "content": "Go",
+      "role": "user",
+    },
+  ],
+  "instructions": "My dice
+
+<leaving_vs_benching>
+<bench_rules>
+When a party member leaves temporarily on an errand, annotate the departure with *(Benched: Name — task | ETA: 6h | DC: 14)*. Choose the world-hour duration and DC for that errand.
+Prefix the task with [routine], [minor], [standard] or [major] according to its stakes. On return interpret the recorded outcome. The engine grants assignment XP separately.
+Do NOT spontaneously return or unbench a benched party member. Keep them off-screen until a [BENCH RETURN DUE — MANDATORY] directive for that member. The only exception is when the player physically travels to their location to intercept them early.
+</bench_rules>
+</leaving_vs_benching>",
+  "model": "fixture",
+  "store": false,
+  "stream": true,
+  "tools": [
+    {
+      "description": "Rolls dice using the provided formula and returns the numeric result. Use for skill/attack checks (1d20+mod vs DC, compare gte) and percentage / existence checks (1d100 vs %, compare lte). Each invocation takes one formula. For multiple independent rolls, issue parallel invocations in the same turn — never comma-join formulas into one call.",
+      "name": "RollTheDice",
+      "parameters": {
+        "properties": {
+          "compare": {
+            "description": "Optional. "gte" (default for non-d100 formulas): roll ≥ dc = SUCCESS. "lte" (default for 1d100 / percentage formulas): roll ≤ dc% = HIT. Use lte for existence checks and other percentage odds.",
+            "type": "string",
+          },
+          "dc": {
+            "description": "For skill/attack checks (compare=gte): Difficulty Class — roll ≥ dc = SUCCESS. For percentage / existence checks (compare=lte or formula 1d100): the trigger % chance — roll ≤ dc = HIT. Always pass the probability directly (e.g. 35 for Dangerous-tier existence). Anchors difficulty BEFORE the roll is made.",
+            "type": "number",
+          },
+          "for": {
+            "description": "What is being rolled for, 1-3 words",
+            "type": "string",
+          },
+          "formula": {
+            "description": "A SINGLE dice formula to roll per invocation, e.g. "1d20", "1d100", "2d6+3", "1d20+5". Supports one or more die groups joined by + or - (e.g. "1d20+1d4+2"), and keep/drop modifiers (e.g. "2d20kh1" for advantage, "2d20kl1" for disadvantage). Provide EXACTLY ONE formula string per call — do NOT comma-separate multiple formulas in one invocation. When several independent rolls are needed, issue multiple parallel RollTheDice invocations in the same turn (e.g. initiative for each combatant, existence check then detection, or random-event occurrence + type). Use formula "1d100" with compare "lte" for percentage / existence checks.",
+            "type": "string",
+          },
+          "who": {
+            "description": "The name of the persona rolling the dice",
+            "type": "string",
+          },
+        },
+        "required": [
+          "who",
+          "for",
+          "formula",
+          "dc",
+        ],
+        "type": "object",
+      },
+      "strict": false,
+      "type": "function",
+    },
+  ],
+}
+`;
+
+exports[`stock provider contract percent 1`] = `
+{
+  "input": [
+    {
+      "content": "Go",
+      "role": "user",
+    },
+  ],
+  "instructions": "<rng_system>
+For each roll, call RollTheDiceD100 with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail. For percentage checks, pass the trigger chance as dc (roll ≤ dc).
+
+DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
+Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).
+</rng_system>
+
+<leaving_vs_benching>
+<bench_rules>
+When a party member leaves temporarily on an errand, annotate the departure with *(Benched: Name — task | ETA: 6h | DC: 14)*. Choose the world-hour duration and DC for that errand.
+Prefix the task with [routine], [minor], [standard] or [major] according to its stakes. On return interpret the recorded outcome. The engine grants assignment XP separately.
+Do NOT spontaneously return or unbench a benched party member. Keep them off-screen until a [BENCH RETURN DUE — MANDATORY] directive for that member. The only exception is when the player physically travels to their location to intercept them early.
+</bench_rules>
+</leaving_vs_benching>",
+  "model": "fixture",
+  "store": false,
+  "stream": true,
+  "tools": [
+    {
+      "description": "Rolls a d100 (1-100) using the provided formula and returns the numeric result. Use for percentage-based rulesets (global d100 Mode) and percentage probability checks. Each invocation takes one formula (e.g. "1d100"). For multiple independent rolls, issue parallel invocations in the same turn. The dc parameter is the direct success/trigger percentage (roll ≤ dc = success). In a normal d20 game, prefer RollTheDice with formula "1d100" and compare "lte" instead.",
+      "name": "RollTheDiceD100",
+      "parameters": {
+        "properties": {
+          "dc": {
+            "description": "The success/trigger percentage chance for this roll (roll-under system). Set this to the actual % probability of success or occurrence (e.g. 83 for an 83% chance to hit/succeed, or 25 for a 25% hazard failure chance). A roll ≤ dc = HIT/SUCCESS/TRIGGER, a roll > dc = MISS/FAILURE/NO-TRIGGER. Do NOT invert the percentage — always pass the probability directly.",
+            "type": "number",
+          },
+          "for": {
+            "description": "What is being rolled for, 1-3 words",
+            "type": "string",
+          },
+          "formula": {
+            "description": "A SINGLE dice formula to roll per invocation, e.g. "1d100", "2d6+3", "1d100+5". Supports one or more die groups joined by + or - (e.g. "1d100+1d4+2"), and keep/drop modifiers. Provide EXACTLY ONE formula string per call — do NOT comma-separate multiple formulas in one invocation. When several independent rolls are needed, issue multiple parallel RollTheDiceD100 invocations in the same turn.",
+            "type": "string",
+          },
+          "who": {
+            "description": "The name of the persona rolling the dice",
+            "type": "string",
+          },
+        },
+        "required": [
+          "who",
+          "for",
+          "formula",
+          "dc",
+        ],
+        "type": "object",
+      },
+      "type": "function",
+    },
+  ],
+}
+`;
+
+exports[`stock provider contract queue 1`] = `
+{
+  "input": [
+    {
+      "content": "Go",
+      "role": "user",
+    },
+  ],
+  "instructions": "<rng_system>
+Stock queue
+</rng_system>
+
+<leaving_vs_benching>
+<bench_rules>
+When a party member leaves temporarily on an errand, annotate the departure with *(Benched: Name — task | ETA: 6h | DC: 14)*. Choose the world-hour duration and DC for that errand.
+Prefix the task with [routine], [minor], [standard] or [major] according to its stakes. On return interpret the recorded outcome. The engine grants assignment XP separately.
+Do NOT spontaneously return or unbench a benched party member. Keep them off-screen until a [BENCH RETURN DUE — MANDATORY] directive for that member. The only exception is when the player physically travels to their location to intercept them early.
+</bench_rules>
+</leaving_vs_benching>",
+  "model": "fixture",
+  "store": false,
+  "stream": true,
+}
+`;

@@ -270,7 +270,13 @@ export async function executeNarratorJob({
     if (run.promptSnapshot.longRestTool && !isLiveCombatActive()) {
         activeTools.long_rest = { definition: run.promptSnapshot.longRestTool };
     }
-    Object.assign(activeTools, createNarratorDiceTools(run.promptSnapshot));
+    const diceTools = createNarratorDiceTools(run.promptSnapshot);
+    const configured = run.promptSnapshot.components?.['campaign-config']?.value?.customRng;
+    const diceNames = new Set([...DICE_TOOL_NAMES, ...Object.keys(diceTools), ...(configured?.tools || []).map(tool => tool.name)]);
+    if ([...diceNames].some(name => Object.hasOwn(activeTools, name))) {
+        throw new MultihogStateError('Dice tool name conflicts with another tool.', 'INVALID_DICE_TOOL', 409);
+    }
+    Object.assign(activeTools, diceTools);
     if (run.promptSnapshot.startCombatTool && !isLiveCombatActive()) {
         Object.assign(activeTools, createNarratorStartCombatTool(run.promptSnapshot, {
             rollDie: testHooks.rollInitiativeDie,
@@ -396,7 +402,7 @@ export async function executeNarratorJob({
         if (batch && !batchStarted) {
             batchStarted = true;
             delete activeTools[START_COMBAT_TOOL_NAME];
-            if (batch.rolls) for (const name of DICE_TOOL_NAMES) delete activeTools[name];
+            if (batch.rolls && !run.promptSnapshot.dicePolicy) for (const name of diceNames) delete activeTools[name];
             const base = composeNarratorMessages(run.promptSnapshot, { ...composeOptions, omitRng: true });
             messages = [...base, ...messages.slice(initialMessageCount)];
         }
@@ -527,7 +533,7 @@ export async function executeNarratorJob({
             if (!handler && call.name === BENCH_TOOL_NAME) {
                 throw new MultihogStateError('Skip bench tool calls for this turn. Continue using the tools declared in this prompt.', 'BENCH_TOOL_UNAVAILABLE', 409);
             }
-            if (!handler && DICE_TOOL_NAMES.includes(call.name)) {
+            if (!handler && diceNames.has(call.name)) {
                 throw new MultihogStateError('Use only dice tools declared in this prompt. If none are available, continue without calling one.', 'DICE_TOOL_UNAVAILABLE', 409);
             }
             if (!handler && call.name === START_COMBAT_TOOL_NAME) {
@@ -565,7 +571,7 @@ export async function executeNarratorJob({
                     },
                 });
             }
-            const source = DICE_TOOL_NAMES.includes(call.name)
+            const source = diceNames.has(call.name)
                 ? 'dice'
                 : call.name === START_COMBAT_TOOL_NAME
                     ? 'combat-initializer'

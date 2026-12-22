@@ -1,3 +1,5 @@
+import { compileCustomRng } from '../public/scripts/multihog/custom-rng.js';
+import { skillExample } from '../public/scripts/multihog/dice-presets.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -135,4 +137,93 @@ test('comparison, legacy default, d100 default and invalid-formula fallback reta
     expect(renderDiceToolResult({}, { isLegacy: true }, () => 4)).toBe('The result of a 1d6 roll is: 4. Individual rolls: 4');
     expect(renderDiceToolResult({ dc: 30 }, { forceLte: true, defaultFormula: '1d100' }, () => 40)).toContain('40 ≤ 30% → MISS');
     expect(renderDiceToolResult({ formula: 'bad' }, { defaultFormula: '1d100' }, () => 35)).toContain('requested formula "bad" was invalid, defaulted to 1d100');
+});
+
+test('the dice wizard runs through the server and returns a validated draft without changing campaign settings', async () => {
+    const profile = repository.saveGenerationProfile({ name: 'Wizard', provider: 'openrouter', config: { model: 'fixture/model' },
+        secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'wizard' });
+    const queuedDraft = repository.queueUtilityRun({ callerId: 'dice-builder', purpose: 'Dice Builder', scope: 'global',
+        profileId: profile.id, expectedProfileRevision: profile.revision, expectedGlobalRevision: 0, mutationId: 'design',
+        intent: { kind: 'dice-builder', description: '3d6 under skill with damage' } });
+    const provider = { async *dispatch() { yield { type: 'delta', text: JSON.stringify(skillExample()) }; yield { type: 'done' }; } };
+    await new GenerationCoordinator(repository, { chats, directories, provider, readSecret: () => 'fixture-key' }).waitForIdle();
+    const draft = repository.getUtilityRun(queuedDraft.runId);
+    expect(draft.status).toBe('succeeded');
+    expect(compileCustomRng(draft.output.customRng)).toEqual(compileCustomRng(skillExample()));
+    expect(repository.getComponent('campaign', chat.chatId, 'campaign-config').value.customRng).toBeUndefined();
+});
+
+test('custom calls survive edits and restart and reject mismatched frozen policies', () => {
+    configure({ customRng: skillExample() });
+    queue();
+    const snapshot = repository.getGenerationRun(queued.runId).promptSnapshot;
+    expect(snapshot.diceTools.map(t => t.function.name)).toEqual(['SkillCheck', 'DamageRoll']);
+    expect(snapshot.diceTools[0].function.parameters.required).toEqual(['who', 'for', 'skill']);
+    expect(snapshot.rng).toEqual({});
+    expect(() => createNarratorDiceTools({ ...snapshot, dicePolicy: undefined })).toThrow(/policy/);
+    const changed = structuredClone(snapshot);
+    changed.dicePolicy.tools[0].inputs.formula.value = '1d20';
+    expect(() => createNarratorDiceTools(changed)).toThrow(/policy/);
+    configure({ customRng: null });
+    const check = { id: 'check', name: 'SkillCheck', arguments: JSON.stringify({ who: 'Mira', for: 'Stealth', skill: 14 }) };
+    const random = jest.fn().mockReturnValueOnce(3).mockReturnValueOnce(5).mockReturnValueOnce(3);
+    const result = toolRequest(check, random)();
+    expect(result).toBe('Mira (Stealth) · 3d6 [3, 5, 3] = 11\n11 ≤ 14 → SUCCESS (margin +3)');
+    close(); open();
+    expect(toolRequest(check, random)()).toBe(result);
+    expect(random).toHaveBeenCalledTimes(3);
+    expect(readNarratorToolResults(repository.database, queued.runId)).toHaveLength(1);
+});
+
+test('custom provider dispatch supports parallel calls and correctable errors without exposing policies', async () => {
+    const profile = skillExample();
+    profile.tools[0].inputs.for.mode = 'optional';
+    configure({ customRng: profile });
+    queue();
+    const requests = [];
+    const provider = { async *dispatch(request) {
+        requests.push(request);
+        if (requests.length === 1) {
+            yield { type: 'tool_call', id: 'a', name: 'SkillCheck', arguments: '{"who":"Mira","skill":14}' };
+            yield { type: 'tool_call', id: 'b', name: 'DamageRoll', arguments: '{"who":"Mira","formula":"bad"}' };
+        } else yield { type: 'delta', text: 'Resolved.' };
+    } };
+    await executeNarratorJob({ repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key' });
+    const { body } = buildProviderRequest({ ...requests[0], secrets: { apiKey: 'fixture-key' },
+        profile: { provider: 'openai', config: { apiFormat: 'responses', model: 'fixture' } } });
+    expect(body.tools.find(t => t.name === 'SkillCheck')).toMatchObject({ strict: false, parameters: { required: ['who', 'skill'] } });
+    expect(JSON.stringify(body)).not.toMatch(/dicePolicy|RollTheDice|RNG_QUEUE/);
+    expect(requests[1].messages.filter(m => m.role === 'tool').map(m => m.content)).toEqual([
+        expect.stringContaining('3d6 ['), expect.stringContaining('Correct the call')]);
+    expect(readNarratorToolResults(repository.database, queued.runId)).toHaveLength(2);
+});
+
+test('loading the example into combat keeps both tools available and cancellation draws nothing', () => {
+    const { cartridgeId } = repository.commitCartridge({ expectedGlobalRevision: 0, mutationId: 'custom-cartridge',
+        operation: { type: 'import', cartridge: { format: 'multihog-game-cartridge', version: 1, name: 'Skill game',
+            description: '', icon: 'G', payload: { customRng: skillExample() } } } });
+    repository.loadCartridge({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedGlobalRevision: 1,
+        expectedCampaignRevision: 1, mutationId: 'load-custom', cartridgeId, groups: ['stateTracker'] });
+    repository.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+        mutationId: 'combat', operations: [{ type: 'set', path: 'currentMemo', value: '[COMBAT]\nRound 2\n[/COMBAT]' }] });
+    queue();
+    const snapshot = repository.getGenerationRun(queued.runId).promptSnapshot;
+    const rollDie = jest.fn();
+    const tools = createNarratorDiceTools(snapshot, { rollDie });
+    expect(Object.keys(tools)).toEqual(['SkillCheck', 'DamageRoll']);
+    expect(snapshot.rng).toEqual({});
+    const args = { who: 'Mira', formula: '1d6' };
+    const toolCall = { id: 'cancel-roll', name: 'DamageRoll', arguments: JSON.stringify(args) };
+    expect(() => tools.DamageRoll.execute(args, { job, repository, toolCall, signal: AbortSignal.abort() })).toThrow();
+    expect(rollDie).not.toHaveBeenCalled();
+    expect(readNarratorToolResults(repository.database, queued.runId)).toEqual([]);
+});
+
+test('RNG off suppresses custom tools despite mixed stock flags', () => {
+    configure({ customRng: skillExample(), rngEnabled: false });
+    queue();
+    const snapshot = repository.getGenerationRun(queued.runId).promptSnapshot;
+    expect(snapshot.diceTools).toEqual([]);
+    expect(snapshot.rng).toEqual({});
+    expect(createNarratorDiceTools(snapshot)).toEqual({});
 });

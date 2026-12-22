@@ -1,3 +1,4 @@
+import { compileCustomRng } from '../../public/scripts/multihog/custom-rng.js';
 import { keywordHits } from './lore-keywords.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import crypto from 'node:crypto';
@@ -637,7 +638,8 @@ export class MultihogRepository {
             this.#assertCampaignIdle(input.chatId);
             const write = prepareSkeletonSourceIntent(this, input);
             this.#applyComponentWrite({ scope: CAMPAIGN_SCOPE, scopeId: input.chatId, ...write, mutationId: input.mutationId }, Date.now());
-            const { books: _books, ...inspection } = inspectSkeletonSources(this, { chatId: input.chatId });
+            const inspection = { ...inspectSkeletonSources(this, { chatId: input.chatId }) };
+            delete inspection.books;
             return { ok: true, chatId: input.chatId, mutationId: input.mutationId, inspection };
         } });
     }
@@ -1478,6 +1480,9 @@ export class MultihogRepository {
                 'SECRET_VALUE_REJECTED', 400);
         }
         const value = applyOperations(stripRetiredConnections(stored?.value || {}), operations);
+        if (component === MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG && value.customRng != null) {
+            try { compileCustomRng(value.customRng); } catch (error) { throw new MultihogStateError(error.message, 'INVALID_CUSTOM_RNG', 400); }
+        }
         const completedLevel = component === MULTIHOG_COMPONENTS.TRACKER && operations.some(op => op.path === 'progressionQueue');
         if (completedLevel) {
             const item = selectedLevel;
@@ -2283,7 +2288,7 @@ export class MultihogRepository {
                         values = { ...values, ...campaign.value };
                     }
                     let main = null;
-                    if (intentSpec.kind !== 'tracker-theme') {
+                    if (!['tracker-theme', 'dice-builder'].includes(intentSpec.kind)) {
                         const sources = loadPromptSources({ userRoot: this.userRoot, database: this.database, components });
                         inputRevisions.nativeSettings = sources.nativeSettingsRevision;
                         main = sources.managedMain ?? sources.promptManager.main;
@@ -2736,7 +2741,7 @@ export class MultihogRepository {
 
     getJobsStatus({ chatId = null } = {}) {
         const rows = chatId
-            ? this.database.prepare(`SELECT * FROM multihog_generation_jobs WHERE chat_id = ? ORDER BY created_at`).all(chatId)
+            ? this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE chat_id = ? ORDER BY created_at').all(chatId)
             : this.database.prepare(`SELECT * FROM multihog_generation_jobs
                 WHERE status NOT IN ('succeeded', 'waived', 'cancelled') ORDER BY created_at`).all();
         const jobs = rows.map(row => ({ id: row.id, runId: row.run_id, chatId: row.chat_id, kind: row.kind,
@@ -2920,7 +2925,7 @@ export class MultihogRepository {
                     };
                 }) : [];
                 const scopedMaps = {};
-                if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'map_sites'").get()) {
+                if (this.database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'map_sites\'').get()) {
                     const mapRows = this.database.prepare(`SELECT e.id AS row_id, e.public_id, e.label FROM map_sites m
                         JOIN entries e ON e.id = m.entry_id JOIN scope_books sb ON sb.lorebook_id = e.lorebook_id
                         WHERE sb.scope_id = ? AND e.category = 'LOC'
@@ -3016,7 +3021,11 @@ export class MultihogRepository {
                 snapshotDraft.contributions = composed.contributions;
                 snapshotDraft.rng = composed.rng;
                 const resolvedSettings = resolvePromptSettings(composed.settings);
-                snapshotDraft.diceTools = buildDiceToolDefinitions(resolvedSettings);
+                if (resolvedSettings.customRng != null) {
+                    const active = resolvedSettings.enabled !== false && resolvedSettings.rngEnabled;
+                    snapshotDraft.dicePolicy = active ? structuredClone(resolvedSettings.customRng) : null;
+                    snapshotDraft.diceTools = active ? compileCustomRng(snapshotDraft.dicePolicy).definitions : [];
+                } else snapshotDraft.diceTools = buildDiceToolDefinitions(resolvedSettings);
                 const startCombatTool = buildStartCombatToolDefinition(resolvedSettings);
                 if (startCombatTool) snapshotDraft.startCombatTool = startCombatTool;
                 if (composed.allowLongRest) snapshotDraft.longRestTool = longRestTool;
@@ -3089,7 +3098,7 @@ export class MultihogRepository {
                 lease_token = ?, lease_expires_at = ?, next_attempt_at = NULL, updated_at = ? WHERE id = ?`)
                     .run(attempt, leaseToken, now + Math.max(1_000, Number(leaseMs) || DEFAULT_JOB_LEASE_MS), now, row.id);
                 if (row.kind === 'narrator') {
-                    this.database.prepare(`UPDATE multihog_generation_runs SET status = 'streaming', updated_at = ? WHERE id = ?`)
+                    this.database.prepare('UPDATE multihog_generation_runs SET status = \'streaming\', updated_at = ? WHERE id = ?')
                         .run(now, row.run_id);
                 }
                 return { id: row.id, runId: row.run_id, leaseToken };
@@ -3439,7 +3448,7 @@ export class MultihogRepository {
                     throw new MultihogStateError('Generation job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
                 }
                 const nextExpiry = now + Math.max(1_000, Number(leaseMs) || DEFAULT_JOB_LEASE_MS);
-                this.database.prepare(`UPDATE multihog_generation_jobs SET lease_expires_at = ?, updated_at = ? WHERE id = ?`)
+                this.database.prepare('UPDATE multihog_generation_jobs SET lease_expires_at = ?, updated_at = ? WHERE id = ?')
                     .run(nextExpiry, now, job.id);
                 return { jobId: job.id, leaseExpiresAt: nextExpiry };
             } });
@@ -3818,7 +3827,7 @@ export class MultihogRepository {
     } = {}) {
         const runId = run.id;
         if (run.draftId && run.draft?.payload?.combatProgress) {
-            const job = this.database.prepare(`SELECT * FROM multihog_generation_jobs WHERE run_id = ? AND kind = 'narrator'`).get(runId);
+            const job = this.database.prepare('SELECT * FROM multihog_generation_jobs WHERE run_id = ? AND kind = \'narrator\'').get(runId);
             this.#failJobWithinTransaction(job, { code: 'COMBAT_PAUSED', message: 'Combat paused.' }, now);
             this.#recordRunLifecycle(runId, 'generation:failed', mutationId, { status: 'barrier_failed' }, now);
             return { aborted: true, paused: true };

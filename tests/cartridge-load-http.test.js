@@ -1,3 +1,4 @@
+import { skillExample } from '../public/scripts/multihog/dice-presets.js';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
@@ -35,7 +36,7 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
         };
         const stored = repo.commitCartridge({ expectedGlobalRevision: 0, mutationId: 'stored-cartridge',
             operation: { type: 'import', cartridge: { format: 'multihog-game-cartridge', version: 1, name: 'Stored', description: '', icon: 'G',
-                payload: { systemPromptTemplate: 'Stored custom extractor', npcRelationshipBars: true } } } });
+                payload: { customRng: skillExample(), systemPromptTemplate: 'Stored custom extractor', npcRelationshipBars: true } } } });
         const input = { chatId: chat.chatId, expectedChatRevision: chat.revision, expectedGlobalRevision: 1,
             expectedCampaignRevision: 0, mutationId: 'load-stored', cartridgeId: stored.cartridgeId, groups: ['stateTracker', 'characterSheets'] };
         const result = await post(input);
@@ -45,6 +46,7 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
         const global = repo.getComponent('global', 'current', 'global-config');
         const campaign = repo.getComponent('campaign', chat.chatId, 'campaign-config');
         expect(campaign.value.systemPromptTemplate).toBe('Stored custom extractor');
+        expect(campaign.value.customRng).toEqual(skillExample());
         expect(campaign.value.npcRelationshipBars).toBe(true);
         expect((await post({ ...input, mutationId: 'stale' })).status).toBe(409);
         expect((await post({ ...input, mutationId: 'forged', payload: {} })).status).toBe(400);
@@ -54,6 +56,7 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
         const stock = await post({ ...input, mutationId: 'stock', cartridgeId: '__stock__',
             expectedGlobalRevision: global.revision, expectedCampaignRevision: campaign.revision, groups: ['cyoa'] });
         expect(stock.status).toBe(200);
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.customRng).toEqual(skillExample());
         const visual = repo.getComponent('global', 'current', 'global-config').value.cyoaVisualConfig;
         const choices = repo.getComponent('campaign', chat.chatId, 'campaign-config').value.cyoaConfig;
         expect(visual.buttonColor).toBeDefined();
@@ -91,15 +94,17 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
         const legacyId = '1700000000000';
         const legacyGlobal = repo.getComponent('global', 'current', 'global-config');
         const legacyCartridge = legacyGlobal.value.gameCartridges.find(row => row.id === stored.cartridgeId);
+        delete legacyCartridge.payload.customRng;
         legacyCartridge.payload.customSyspromptLibrary = [{ id: legacyId, scope: 'chat', enabled: true, content: '<custom>Rules</custom>' }];
         legacyCartridge.payload.syspromptSectionOrder = [`lib:${legacyId}`];
         const payload = JSON.stringify(legacyGlobal.value);
-        repo.database.prepare("UPDATE multihog_components SET payload = ?, checksum = ? WHERE scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config'")
+        repo.database.prepare('UPDATE multihog_components SET payload = ?, checksum = ? WHERE scope_type = \'global\' AND scope_id = \'current\' AND component_name = \'global-config\'')
             .run(payload, createHash('sha256').update(payload).digest('hex'));
         const legacyLoad = await post({ ...input, mutationId: 'load-legacy', groups: ['stateTracker', 'gameSystems'],
             expectedGlobalRevision: legacyGlobal.revision,
             expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision });
         expect(legacyLoad.status).toBe(200);
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.customRng).toBeUndefined();
         const afterLegacy = repo.getComponent('global', 'current', 'global-config').value;
         const convertedId = afterLegacy.syspromptSnippetDatabase[0].id;
         expect(convertedId).toMatch(/^[0-9a-f-]{36}$/);

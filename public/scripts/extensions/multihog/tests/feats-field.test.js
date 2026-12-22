@@ -31,7 +31,7 @@ import {
 import { extractPartyMemberNames } from '../map-updater-lib.js';
 import { extractCharNameFromMemo } from '../src/state/player-identity.js';
 import { DEFAULT_STOCK_PROMPTS, RT_PROMPTS } from '../constants.js';
-import { FULL_REVIEW_STATE_SYSTEM_PROMPT, buildDefaultSettings } from '../src/state/defaults.js';
+import { buildDefaultSettings } from '../src/state/defaults.js';
 import { applyLevelUpMemoSections } from '../../../multihog/level-up-contract.js';
 import { buildLevelUpPayload } from '../../../../../src/multihog/level-up-generation.js';
 
@@ -306,8 +306,6 @@ describe('Feats: prompt & agent alignment', () => {
         const defaults = buildDefaultSettings();
         expect(defaults.systemPromptTemplate).toContain('Record acquired feats under `Feats: Feat_Name (Effect)`');
         expect(defaults.systemPromptTemplate).toContain('never mix feats into `Traits:` or `Gear:`');
-        expect(FULL_REVIEW_STATE_SYSTEM_PROMPT).toContain('Record acquired feats under `Feats: Feat_Name (Effect)`');
-        expect(FULL_REVIEW_STATE_SYSTEM_PROMPT).toContain('never mix feats into `Traits:` or `Gear:`');
 
         const narratorSources = [
             RT_PROMPTS['sysprompt.txt'],

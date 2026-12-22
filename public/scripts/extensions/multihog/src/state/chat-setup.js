@@ -41,7 +41,7 @@ export const CHAT_SETUP_KEYS = Object.freeze([
     'cyoaConfig',
     'narrativePacing',
     'npcRelationshipBars',
-    'rngEnabled',
+    'rngEnabled', 'customRng',
     'diceFunctionTool',
     'diceD100Mode',
     'rngToolD20',

@@ -33,7 +33,7 @@ describe('first-party prompt release UI', () => {
         const nodes = new Map(['rpg_tracker_core_prompt', 'rpg_tracker_user_prompt_suffix', 'rpg_tracker_router_prompt', 'rpg_tracker_custom_sysprompt', 'rpg_narrator_config_block'].map(id => [id, new Node()]));
         const root = { getElementById: id => nodes.get(id) };
         mocks.read.mockImplementation(component => ({ scopeId: component === 'global-config' ? 'current' : 'a', value: component === 'global-config'
-            ? { customSysprompt: false, routerSystemPromptTemplate: 'ACK LORE', fullReviewStateMode: false } : { systemPromptTemplate: 'ACK TRACKER', userPromptSuffix: 'ACK SUFFIX' } }));
+            ? { customSysprompt: false, routerSystemPromptTemplate: 'ACK LORE' } : { systemPromptTemplate: 'ACK TRACKER', userPromptSuffix: 'ACK SUFFIX' } }));
         renderPromptReleaseUi(root); expect(nodes.get('rpg_tracker_core_prompt').value).toBe('ACK TRACKER');
         expect(nodes.get('rpg_tracker_router_prompt').value).toBe('ACK LORE'); expect(mocks.refresh).toHaveBeenCalledWith(root);
         for (const [component, options] of mocks.read.mock.calls) expect(options.fields).not.toContain('currentMemo');

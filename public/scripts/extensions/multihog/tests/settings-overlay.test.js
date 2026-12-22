@@ -53,13 +53,19 @@ describe('settings overlay', () => {
             "id: 'connections'",
             "id: 'portraits'",
             "id: 'gamesystems'",
-            "id: 'customization'",
             "id: 'statetracker'",
             "id: 'agent'",
             "id: 'maparchitect'",
             "id: 'worldprog'",
             "id: 'companion'",
         ].forEach((fragment) => expect(overlaySource).toContain(fragment));
+
+        const tabDefinitions = overlaySource.split('const TAB_DEFS = [')[1].split('];')[0];
+        expect([...tabDefinitions.matchAll(/label: '([^']+)'/g)].map(match => match[1])).toEqual([
+            'General & UI', 'Connections', 'Game Settings', 'State Tracker', 'Customization', 'Portraits',
+            'Lorebook Agent', 'Persistent Maps', 'World Progression', 'Adventure Companion',
+        ]);
+        expect(tabDefinitions).toContain('match: /Customization/i');
 
         const agentIdx = overlaySource.indexOf("id: 'agent'");
         const mapIdx = overlaySource.indexOf("id: 'maparchitect'");

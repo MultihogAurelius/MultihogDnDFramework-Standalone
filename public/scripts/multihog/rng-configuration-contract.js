@@ -3,7 +3,6 @@ export const RNG_DEFAULTS = Object.freeze({ rngEnabled: true, diceFunctionTool: 
 export const RNG_FIELDS = Object.freeze(Object.keys(RNG_DEFAULTS));
 export const RNG_CONTROLS = [
     ['rpg_tracker_legacy_dice', 'legacyDiceNaming', 'checkbox'],
-    ['rpg_tracker_dice_d100_mode', 'diceD100Mode', 'rng-d100'],
     ...[['rpg_rng_tool_d20', 'rngToolD20'], ['rpg_rng_tool_d100', 'rngToolD100'],
         ['rpg_rng_queue_d20', 'rngQueueD20'], ['rpg_rng_queue_d100', 'rngQueueD100'],
         ['rpg_tracker_dice_function_tool', 'diceFunctionTool']].map(([id, key]) => [id, key, 'rng-flag']),

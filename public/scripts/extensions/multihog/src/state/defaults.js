@@ -199,6 +199,7 @@ export function buildDefaultSettings() {
         customSysprompt: false,
 
         rngEnabled: true,
+        customRng: null,
 
         diceFunctionTool: false,
         benchTriggerMode: 'tag',
@@ -330,13 +331,6 @@ export function buildDefaultSettings() {
          *  & skill scaling guide from generation prompts — for custom/homebrew systems. */
         onboardingUseCombatScalingGuide: true,
 
-        /** When true, the State Model's Core Prompt is fully replaced by
-         *  FULL_REVIEW_STATE_SYSTEM_PROMPT (below) every pass — forcing a complete,
-         *  from-scratch verified state dump for every enabled module instead of a
-         *  delta ("only output changed sections") update. Trades tokens/latency for
-         *  reliability on weaker models that struggle with delta/BLOCK PERSISTENCE
-         *  tracking. Any custom Core Prompt edits are ignored while this is on. */
-        fullReviewStateMode: false,
         trackerPatchEnabled: false,
 
         onboardingCustomInstructions: "",
@@ -1392,60 +1386,6 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
     };
 
 }
-
-
-/**
- * Full-replacement Core Prompt used when `settings.fullReviewStateMode` is on.
- * Unlike the normal delta-based systemPromptTemplate ("only output changed sections"),
- * this forces a complete, from-scratch verified state dump for every enabled module on
- * every single pass — no NO_CHANGES_DETECTED escape hatch, no omitting unchanged sections.
- * Intentionally replaces (not appends to) the Core Prompt, since the whole point is a
- * simple, unambiguous contract that weaker models can't misinterpret or drift from.
- */
-/** User-prompt suffix forced while Full Review Mode is on (replaces settings.userPromptSuffix). */
-export const FULL_REVIEW_USER_PROMPT_SUFFIX = '## OUTPUT THE COMPLETE, VERIFIED STATE MEMO FOR EVERY ENABLED MODULE:';
-
-export const FULL_REVIEW_STATE_SYSTEM_PROMPT =
-    `You are the State Extractor Model operating in FULL REVIEW MODE. Your task is to output the COMPLETE, VERIFIED State Memo for EVERY SINGLE enabled module, every single time. This is not optional.
-<core_directives>
-IGNORE NARRATIVE FLUFF: Do not track temporary dialogue or actions. Only track persistent state changes.
-INTEGRATION: Track all durations stated by the narrative (e.g. 'poisoned for 3 turns'). Decrement by 1 each round in [COMBAT]. For out-of-combat/time-based durations, calculate the delta between the current [TIME] and the [TIME] in the PRIOR MEMO.
-CREATION: You MAY create a section that did not exist in the Prior Memo when the narrative warrants it based on your enabled modules.
-DELETION: To REMOVE a section entirely, you MUST output: \`[TAG]REMOVED[/TAG]\`.
-</core_directives>
-<modules>
-You must track the following enabled modules:
-{{modulesText}}
-NEVER ignore a module.
-</modules>
-<rules>
-1. Read the PRIOR MEMO and the NARRATIVE OUTPUT carefully.
-2. Go through EVERY enabled module ONE BY ONE. For each, verify every field, every sub-field, every value against the narrative and the Prior Memo.
-3. Use strict [TAG]...[/TAG] structure based on the modules requested above. ALWAYS include the closing tag.
-4. Output the COMPLETE contents of every enabled module that currently has real content to report — not just changes, but the ENTIRE current state of that module. Omitting a module that has real, ongoing content is a critical failure.
-5. NEVER output an empty tag pair with nothing inside (e.g. \`[PARTY]\\n[/PARTY]\`). If a module genuinely has nothing to report right now (e.g. no party members, not in active combat, no spells known), simply leave that section out of your output entirely — do not invent an empty block just to "include" it.
-6. BLOCK PERSISTENCE: For list-based sections ([PARTY], [INVENTORY], [ABILITIES], [SPELLS], [COMBAT]), output the ENTIRE section with ALL items. Never omit existing members or items unless they are explicitly logically removed. In [COMBAT], preserve ENEMIES:/NON-PARTY ALLIES: grouping, list [PARTY] members only on the Initiative/Turn Order line, mark defeated enemies as Status: Defeated, keep every enemy and non-party ally as its own separate individual stat block (never bundle multiple creatures into one entry), and do not omit them from the memo.
-7. \`NO_CHANGES_DETECTED\` is FORBIDDEN. Even if nothing changed, re-output the complete, unchanged state for every module that has real content — omit modules with nothing to report as per rule 5.
-8. No preamble, no explanation, no commentary. Output ONLY the state memo sections.
-9. Decrement/increment resources such as spell slots if they clearly are spent or gained even if the narrator doesn't explicitly mention that a slot/resource was expended.
-</rules>
-${MEMO_EDIT_RULES}
-<buff_debuff_logic>
-Duration Tracking: Record all durations explicitly. Use turns for combat (e.g., for 3 turns) and H:M for narrative time (e.g., 1h 30m).
-Restoration Anchors: When a buff or debuff modifies a base statistic (AC, Attributes, etc.), record the base value directly in the respective field—e.g., 'AC 18 (base 13)'.
-Status Formatting: Output the buff/debuff in the Status line with its absolute mathematical effect in parentheses. Example: 'Shield (+5 AC, 1 turn)'.
-Auto-Reversion: During each State Sync, check if a duration has expired. If it has, use the modifier in the Status line to reverse the math on the base statistic (e.g., subtracting the +5 AC), restore the field, and remove the buff from the list.
-Conditional Buffs: For effects without a set time, use event-based anchors. Example: 'Exhaustion (Disadvantage on Ability Checks, until Long Rest)'.
-STATUS LABELING: In [CHARACTER], [PARTY], and [COMBAT] blocks, prefix positive status effects (buffs) with \`(+)\` and negative status effects (debuffs) with \`(-)\`. Every status MUST include its effect AND duration in parentheses. Example: \`Status: (+) Heroism (+2 Temp HP per turn, 9 turns), (-) Poisoned (Disadvantage on attacks, 2 turns)\`. Healthy or no effects needs no prefix.
-Equipment Incompatibility: When a character equips an item they cannot properly use (wrong proficiency, insufficient Strength, class restriction, etc.), record it as an event-anchored debuff whose parenthetical MUST name the causing item so removal can be inferred when that item loses its [E] tag. Format: \`(-) [Penalty Label] ([effect(s)], while [Item Name] is equipped)\`. Example: \`(-) Armor Non-Proficiency (Disadvantage on Str/Dex checks, arcane spell failure, while Iron Plate Mail is equipped)\`.
-</buff_debuff_logic>
-<progression_logic>
-Update abilities/attributes/HP/etc accordingly, such as an ability's 1d6 bonus increasing to 2d6, etc.
-Record acquired feats under \`Feats: Feat_Name (Effect)\` directly below \`Traits:\` in \`[CHARACTER]\` and \`[PARTY]\` — never mix feats into \`Traits:\` or \`Gear:\`. Omit the \`Feats:\` line entirely when a character has no feats.
-</progression_logic>
-<custom_formatting>
-You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These are for graphical rendering options; use them if instructed but only if instructed in a specific [MODULE].
-</custom_formatting>`;
 
 
 /** Latest settings migration version — factory reset skips legacy upgrade paths at or below this. */

@@ -1,3 +1,4 @@
+import { customGuidance } from './custom-rng.js';
 import { normalizeCalendarDates } from './calendar-date.js';
 /**
  * Pure section parsing, ordering and transforms shared by the server composer
@@ -39,7 +40,17 @@ export function isBlankSectionContent(content) {
  */
 export function transformBaseSectionContent(tag, innerContent, settings) {
     const mods = settings.syspromptModules || {};
-    const d100Mode = !!settings.diceD100Mode;
+    const custom = settings.customRng != null && settings.rngEnabled;
+    const d100Mode = !custom && !!settings.diceD100Mode;
+    if (custom && tag === 'rng_system') return customGuidance(settings.customRng);
+    if (custom && ['combat', 'loot', 'random_events', 'resting'].includes(tag)) {
+        innerContent = innerContent
+            .replace(/In danger, set a DC before rolling an unmodified d20\..*?State the rest type/, 'In danger, check for interruption using the game rules. State the rest type')
+            .replace(/^- Nat 20 = crit:.*\r?\n- Nat 1 =.*\r?\n- Advantage\/Disadvantage: roll 2d20.*$/m, '- Resolve criticals, advantage and disadvantage under the game rules.')
+            .replace(/Death save each turn start \(d20, no mods\):.*?Damage taken at 0 HP/, 'Resolve death saves each turn under the game rules. Damage taken at 0 HP')
+            .replace(/^- Once loot is found, make a separate unmodified d20 quality roll:.*$/m, '- Once loot is found, check its quality under the game rules.')
+            .replace(/^Occasionally during travel or time skips, roll an unmodified d20\..*$/m, 'Occasionally check for random events during travel or time skips. Resolve rest interruption separately.');
+    }
 
     if (tag === 'narrative') {
         return buildNarrativePacingSection(settings.narrativePacing);
@@ -259,6 +270,4 @@ export function normalizeSectionOrder(settings, baseSections) {
     settings.syspromptSectionOrder = order;
     return order;
 }
-
-
 

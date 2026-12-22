@@ -1,3 +1,4 @@
+import { customQueue } from '../../public/scripts/multihog/custom-rng.js';
 import { stripAwards } from '../../public/scripts/multihog/xp-awards.js';
 import { randomInt } from 'node:crypto';
 import { buildRngBlock, combatFooterReminder, makeRngQueue, mergeSnapshotSettings, RNG_QUEUE_LEN } from '../../public/scripts/multihog/prompt-snapshot.js';
@@ -23,6 +24,7 @@ export function visibleBeat(text, final) {
 export function batchRolls(snapshot, turnId, random = () => randomInt(2 ** 32) / 2 ** 32, actors = 0) {
     const settings = mergeSnapshotSettings(snapshot);
     if (settings.enabled === false || !settings.rngEnabled) return '';
+    if (settings.customRng != null) return customQueue(settings.customRng);
     const blocks = [];
     if (settings.rngQueueD20 !== false) blocks.push(buildRngBlock(makeRngQueue(Math.max(RNG_QUEUE_LEN, actors), false, random), false, turnId));
     if (settings.rngQueueD100) blocks.push(buildRngBlock(makeRngQueue(null, true, random), true, turnId));
@@ -57,7 +59,7 @@ export function prepareBatch(repository, run, job, draft, used) {
     return { plan, closing, prefix, count, revision: tracker.revision, progress, rolls, instruction: {
         role: 'system', content: [directive, 'Latest authoritative state:', tracker.value.currentMemo,
             prefix && 'Already narrated (continue without replay):\n' + stripAwards(prefix).slice(-8000),
-            rolls && 'Only the queues below apply to these actions. Start each at line 1. Earlier narration consumes no lines here. Never infer offsets from previous attacks or damage. Use these queues instead of dice tools.',
+            rolls && !run.promptSnapshot.dicePolicy && 'Only the queues below apply to these actions. Start each at line 1. Earlier narration consumes no lines here. Never infer offsets from previous attacks or damage. Use these queues instead of dice tools.',
             rolls, (closing || plan.final) && combatFooterReminder(run.promptSnapshot)].filter(Boolean).join('\n'),
     } };
 }

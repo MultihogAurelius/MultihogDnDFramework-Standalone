@@ -637,13 +637,13 @@
                 <div class="inline-drawer-content">
                     <div class="flex-container flexFlowColumn gap-1">
 
-                        <div class="inline-drawer" id="rpg_narrator_config_block">
+                        <div class="inline-drawer open" id="rpg_narrator_config_block">
                             <div class="inline-drawer-toggle inline-drawer-header">
                                 <i class="fa-solid fa-feather" style="margin-right: 6px; opacity: 0.65;" aria-hidden="true"></i>
                                 <b>Narrator Configuration</b>
                                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
                             </div>
-                            <div class="inline-drawer-content">
+                            <div class="inline-drawer-content" style="display: block;">
                                 <small id="rpg_narrator_config_scope"></small>
                                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 4px;">
                                     <span style="font-size: 0.85em; font-weight: bold; opacity: 0.8;">Pacing/Output Length</span>
@@ -670,21 +670,14 @@
                                     <div style="margin-top: 6px; display: flex; flex-direction: column; gap: 6px; cursor: default;">
 
                                         <div style="margin-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.06); padding-bottom: 8px;">
+                                            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+                                                <button type="button" id="rt_build_rng" class="menu_button interactable" style="min-width:max-content; white-space:nowrap;">Custom RNG Builder</button>
+                                            </div>
                                             <label class="checkbox_label">
                                                 <input id="rpg_tracker_legacy_dice" type="checkbox" />
                                                 <span>Legacy Dice Logic (Vanilla)</span>
                                                 <i class="fa-solid fa-circle-question interactable" title="Uses the vanilla SillyTavern RollTheDice tool with no DC commitment before the roll."></i>
                                             </label>
-                                        </div>
-
-                                        <div style="margin-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.06); padding-bottom: 8px;">
-                                            <label class="checkbox_label" title="Uses d100 instead of d20 for all rolls. Swaps RollTheDice ➔ RollTheDiceD100 and generates RNG_QUEUE_d100 pre-seeded values in 1-100 range. Ideal for percentage-based systems.">
-                                                <input id="rpg_tracker_dice_d100_mode" type="checkbox" />
-                                                <span>🎲 d100 Mode <i class="fa-solid fa-circle-question" style="opacity:0.6;font-size:0.85em;" title="Uses d100 instead of d20 for all rolls. Swaps RollTheDice ➔ RollTheDiceD100 and generates RNG_QUEUE_d100 pre-seeded values in 1-100 range. Ideal for percentage-based systems."></i></span>
-                                            </label>
-                                            <small style="display: block; margin-top: 4px; opacity: 0.65; font-style: italic; line-height: 1.2; font-weight: normal;">
-                                                ⚠️ Note: d100 Mode is not officially supported by the stock system prompt beyond basic <tt>&lt;rng_system&gt;</tt> tag adaptations. You may need to manually customize your system prompt content to fully support this mode using the <b>System Prompt Control Room</b> under Customization.
-                                            </small>
                                         </div>
 
                                         <div style="margin-bottom: 4px;">
@@ -695,9 +688,9 @@
                                                 <input id="rpg_rng_tool_d20" type="checkbox" />
                                                 <span>RollTheDice (unified Tool)</span>
                                             </label>
-                                            <label class="checkbox_label" title="Registers RollTheDiceD100 for global d100 Mode / percentage-based rulesets (roll-under). Not required for existence checks when RollTheDice is enabled.">
+                                            <label class="checkbox_label" title="Registers RollTheDiceD100 for percentage-based rulesets (roll-under). Not required for existence checks when RollTheDice is enabled.">
                                                 <input id="rpg_rng_tool_d100" type="checkbox" />
-                                                <span>RollTheDiceD100 (d100 Mode Tool)</span>
+                                                <span>RollTheDiceD100 (percentile tool)</span>
                                             </label>
                                             <label class="checkbox_label" title="Injects [RNG_QUEUE] pre-seeded rolls (d20 format, length 12) during combat context.">
                                                 <input id="rpg_rng_queue_d20" type="checkbox" />
@@ -840,6 +833,18 @@
                 </div>
                 <div class="inline-drawer-content">
                     <div class="flex-container flexFlowColumn gap-1">
+                        <aside class="rt-customization-guide">
+                            <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                            <div>
+                                <strong>Looking for other customization options?</strong>
+                                Here you can manage Game Systems, the main GM system prompt, and Game Cartridges.
+                                Most prompts and settings live in each feature’s own tab. For example, edit agent prompts in
+                                <button type="button" data-jump-tab="agent">Lorebook Agent</button> or
+                                <button type="button" data-jump-tab="maparchitect">Persistent Maps</button>,
+                                and manage modules and rendering options in
+                                <button type="button" data-jump-tab="statetracker">State Tracker</button>.
+                            </div>
+                        </aside>
                         <div style="font-weight: bold; font-size: 0.85em; opacity: 0.8; margin-bottom: 4px; margin-top: 4px;">Game System Wizard</div>
                         <div style="font-size: 0.78em; opacity: 0.6; line-height: 1.4; margin-bottom: 6px;">
                             Describe a mechanic (e.g. "radiation zones", "farming sim", "construction skill", "faction reputation") and the wizard drafts a matching GM sysprompt section and, if needed, a linked tracker module — both editable together as one bundle.
@@ -921,16 +926,6 @@
                             <i class="fa-solid fa-circle-question interactable"
                                 title="Power for Multihog campaign systems (same as the ⏻ button on the panel). In managed mode, Multihog generates System Prompt Editor. Powering off stops all Multihog injection and aborts in-flight agent runs. Use Custom System Prompt mode to edit the prompt manually. The Lorebook Agent checkbox below applies while Multihog power is on."></i>
                         </label>
-
-                        <label class="checkbox_label" title="Forces the State Model to output the COMPLETE, verified state for every enabled module on every pass, instead of only the changed sections. Trades tokens/latency for reliability — recommended for weaker/local models that struggle to keep delta-tracked state consistent. While enabled, the Core Prompt and User Prompt Suffix (further below) are temporarily replaced by built-in Full Review versions; your custom edits are preserved and restored when you turn this off.">
-                            <input id="rpg_tracker_full_review_mode" type="checkbox" />
-                            <span>Full Review Mode</span>
-                            <span style="opacity:0.55; font-size:0.88em;">(recommended for weaker/local models)</span>
-                            <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="Forces a complete state dump for every enabled module every pass instead of a delta ('only changed sections') update. Costs more tokens per pass but is far more reliable for models that struggle with delta tracking. Overrides the Core Prompt and User Prompt Suffix while active — your custom text is preserved and restored when disabled."></i>
-                        </label>
-                        <div id="rpg_tracker_full_review_note" style="display:none; font-size:0.85em; opacity:0.85; padding:6px 8px; border:1px solid rgba(255,221,136,0.3); border-radius:6px; background:rgba(255,221,136,0.06);">
-                            Full Review Mode is active — the Core Prompt and User Prompt Suffix boxes (further below) show the built-in Full Review versions being used. Your custom versions are saved and will reappear if you disable this.
-                        </div>
 
                         <label class="checkbox_label" title="Use PATCH commands for supported changes on eligible automatic turns. Turn this off to use complete affected sections.">
                             <input id="rpg_tracker_patch_enabled" type="checkbox" />

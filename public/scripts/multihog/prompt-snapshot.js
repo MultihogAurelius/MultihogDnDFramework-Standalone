@@ -1,6 +1,7 @@
+import { customQueue } from './custom-rng.js';
 import { formatXpBlockLine, parseXpBlock } from './level-up-contract.js';
 import { normalizeCalendarDates } from './calendar-date.js';
-﻿/**
+/**
  * First-party Narrator prompt composer.
  *
  * Builds named contributions from a committed prompt snapshot, then turns them
@@ -366,10 +367,21 @@ export function composePromptContributions(snapshot, options = {}) {
     if (enabled || hasInjectableNarrativePacing(settings.narrativePacing)) {
         add('narrative-pacing', buildNarrativeModeTags(settings.narrativePacing));
         const cyoa = resolveCyoa(settings);
-        if (isCyoaEnabled(cyoa)) add('cyoa', buildCyoaModeBlock(cyoa.cyoaConfig));
+        if (isCyoaEnabled(cyoa)) {
+            const block = buildCyoaModeBlock(cyoa.cyoaConfig);
+            const customChoices = settings.customRng && settings.rngEnabled && !cyoa.cyoaConfig.useCustomPrompt;
+            add('cyoa', customChoices ? block.replace('</CYOA_mode>',
+                'Adapt example checks to the cartridge mechanics. Preserve targets when the player chooses. Resolve rolls only after selection.\n</CYOA_mode>') : block);
+        }
     }
     const rng = {};
-    if (enabled && settings.rngEnabled && (!settings.diceFunctionTool || isCombatActive(memo))) {
+    if (enabled && settings.rngEnabled && settings.customRng != null) {
+        const queue = source.rng?.custom ?? customQueue(settings.customRng);
+        if (queue) {
+            rng.custom = queue;
+            add('rng', queue);
+        }
+    } else if (enabled && settings.rngEnabled && (!settings.diceFunctionTool || isCombatActive(memo))) {
         const rngParts = [];
         const frozen = asObject(source.rng);
         if (settings.rngQueueD20 !== false) {

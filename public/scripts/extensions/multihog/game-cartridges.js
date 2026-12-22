@@ -1,3 +1,4 @@
+import { diceWarning } from '../../multihog/dice-builder.js';
 import { refreshSettingsView } from '../../multihog/settings-view.js';
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 // ─────────────────────────────────────────────────────────────────────────
@@ -154,6 +155,7 @@ export async function loadCartridge(cartridge) {
                 Only checked sections will replace your current configuration.
                 <b style="color:#ffaa55;">✏️ modified</b> means the cartridge differs from factory defaults.
             </p>
+            ${cartridge.payload?.customRng ? '<p>State Tracker includes custom dice. ' + await diceWarning() + '</p>' : ''}
             <div id="rt-gc-load-group-list" style="display:flex; flex-direction:column; gap:6px;">
                 ${rowsHtml}
             </div>

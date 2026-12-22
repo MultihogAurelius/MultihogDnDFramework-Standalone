@@ -1,3 +1,4 @@
+import { skillExample } from '../public/scripts/multihog/dice-presets.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,10 +37,12 @@ test('Cartridge library operations capture committed source and allocate identit
             expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
             expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision });
         repo.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'campaign-config', expectedRevision: 0,
-            mutationId: 'custom-source', operations: [{ type: 'set', path: 'systemPromptTemplate', value: 'Committed extractor' }] });
+            mutationId: 'custom-source', operations: [{ type: 'set', path: 'systemPromptTemplate', value: 'Committed extractor' },
+                { type: 'set', path: 'customRng', value: skillExample() }] });
         const create = base({ type: 'create', metadata: { name: 'Rules', description: '', icon: 'G' } }, 'create-library');
         const first = await post(create); expect(first.status).toBe(200); expect(await post(create)).toEqual(first);
         const id = first.body.cartridgeId; expect(id).toMatch(/^[0-9a-f-]{36}$/);
+        expect(first.body.cartridge.payload.customRng).toEqual(skillExample());
         expect(first.body.cartridge.payload.systemPromptTemplate).toBe('Committed extractor');
         expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(1);
         expect(() => repo.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 1,
@@ -64,6 +67,13 @@ test('Cartridge library operations capture committed source and allocate identit
         const updated = await post(base({ type: 'update', cartridgeId: id }, 'update-library'));
         expect(updated.status).toBe(200); expect(updated.body.cartridge.id).toBe(id);
         expect((await post(base({ type: 'delete', cartridgeId: '__stock__' }, 'delete-stock'))).status).toBe(400);
+        const dice = base({ type: 'rng', cartridgeId: id, customRng: skillExample() }, 'edit-dice');
+        const edited = await post(dice);
+        expect(edited.body.cartridge.payload).toEqual({ ...updated.body.cartridge.payload, customRng: skillExample() });
+        expect(await post(dice)).toEqual(edited);
+        expect((await post({ ...dice, mutationId: 'stale-dice' })).status).toBe(409);
+        expect((await post(base({ ...dice.operation, customRng: { version: 99 } }, 'invalid-dice'))).status).toBe(400);
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.customRng).toEqual(skillExample());
         const deleted = await post(base({ type: 'delete', cartridgeId: id }, 'delete-library'));
         expect(deleted.status).toBe(200);
         expect(repo.getComponent('global', 'current', 'global-config').value.gameCartridges).toHaveLength(1);

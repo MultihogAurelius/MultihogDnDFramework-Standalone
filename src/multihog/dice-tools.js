@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { compileCustomRng, DiceArgumentError, renderCustomRoll } from '../../public/scripts/multihog/custom-rng.js';
 import { rollDiceFormula } from '../../public/scripts/multihog/dice-engine.js';
 import { resolveDiceCompare } from '../../public/scripts/extensions/multihog/src/state/dice-compare.js';
 import { MultihogStateError } from './errors.js';
@@ -43,6 +45,30 @@ export function renderDiceToolResult(args, opts = {}, rollDie) {
 /** Resolve only the immutable prompt's policy. Random answers are recorded in the recovery transaction. */
 export function createNarratorDiceTools(snapshot, { rollDie } = {}) {
     const definitions = snapshot.diceTools || [];
+    const frozen = snapshot.components?.['campaign-config']?.value?.customRng;
+    if (Object.hasOwn(snapshot, 'dicePolicy') || frozen != null) {
+        if (snapshot.dicePolicy === null && !definitions.length
+            && (snapshot.components?.['campaign-config']?.value?.rngEnabled === false
+                || snapshot.components?.['global-config']?.value?.enabled === false)) return {};
+        const invalid = new MultihogStateError('Missing or inconsistent frozen dice policy.', 'INVALID_DICE_TOOL', 503);
+        if (!snapshot.dicePolicy || (frozen && !isDeepStrictEqual(snapshot.dicePolicy, frozen))) throw invalid;
+        const { definitions: expected, policies } = compileCustomRng(snapshot.dicePolicy);
+        if (!isDeepStrictEqual(expected, definitions)) throw invalid;
+        return Object.fromEntries(definitions.map(definition => {
+            const name = definition.function.name;
+            const policy = policies.find(tool => tool.name === name);
+            return [name, { definition, execute(args, { repository, job, toolCall, signal }) {
+                signal?.throwIfAborted();
+                if (toolCall.name !== name) throw invalid;
+                return commitNarratorTool(repository, { job, call: toolCall, renderResult() {
+                    try { return renderCustomRoll(policy, args, rollDie); } catch (error) {
+                        if (!(error instanceof DiceArgumentError)) throw error;
+                        return 'Invalid dice arguments. ' + error.message + ' Correct the call and retry.';
+                    }
+                } });
+            } }];
+        }));
+    }
     return Object.fromEntries(definitions.map(definition => {
         const name = definition.function.name;
         if (!DICE_TOOL_NAMES.includes(name)) throw new MultihogStateError('Invalid frozen dice tool.', 'INVALID_DICE_TOOL', 503);

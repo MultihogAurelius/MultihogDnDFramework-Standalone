@@ -1,3 +1,4 @@
+import { parseDiceDraft } from './dice-builder.js';
 import { modelCorrection } from './model-correction.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
@@ -92,6 +93,10 @@ export async function executeUtilityGeneration({
         if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');
         if (policy.outputCleanup === 'template-persona') {
             output.content = normalizeTemplateOutput(output.content, policy.templatePersonaNames || []);
+        }
+        if (policy.resultContract === 'dice-builder-v1') {
+            output.customRng = parseDiceDraft(output.content);
+            output.content = JSON.stringify(output.customRng);
         }
         if (policy.resultContract === 'tracker-theme-v1') {
             output.theme = parseGeneratedTheme(output.content);

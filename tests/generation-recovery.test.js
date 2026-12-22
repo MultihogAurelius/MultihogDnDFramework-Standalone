@@ -74,13 +74,13 @@ describe('durable generation bookkeeping', () => {
         expect(multihog.recordProviderAccounting(context, start)).toEqual(first);
         expect(() => multihog.recordProviderAccounting(context, { ...start, footprint: { ...start.footprint, wireBytes: 1 } }))
             .toThrow(expect.objectContaining({ code: 'MUTATION_ID_REUSED' }));
-        const seed = multihog.database.prepare(`INSERT INTO multihog_provider_accounting VALUES (?, ?, NULL, ?, ?, NULL, 'completed', 'missing', 1, 1)`);
+        const seed = multihog.database.prepare('INSERT INTO multihog_provider_accounting VALUES (?, ?, NULL, ?, ?, NULL, \'completed\', \'missing\', 1, 1)');
         multihog.database.exec('BEGIN IMMEDIATE');
         for (let index = 0; index < 4096; index++) seed.run(`old-${index}`, queued.runId, context.jobId, JSON.stringify(start.footprint));
         multihog.database.exec('COMMIT');
         multihog.recordProviderAccounting(context, { ...start, requestId: crypto.randomUUID() });
         expect(multihog.database.prepare('SELECT COUNT(*) AS count FROM multihog_provider_accounting').get().count).toBe(4096);
-        expect(multihog.database.prepare("SELECT id FROM multihog_provider_accounting WHERE id='old-0'").get()).toBeUndefined();
+        expect(multihog.database.prepare('SELECT id FROM multihog_provider_accounting WHERE id=\'old-0\'').get()).toBeUndefined();
         multihog.database.prepare('DELETE FROM multihog_generation_runs WHERE id=?').run(queued.runId);
         expect(multihog.database.prepare('SELECT COUNT(*) AS count FROM multihog_provider_accounting').get().count).toBe(0);
     });
@@ -119,7 +119,7 @@ describe('durable generation bookkeeping', () => {
         const snapshot = multihog.getGenerationRun(queued.runId).promptSnapshot;
         multihog.recordProviderAccounting(context, start);
         // Trailers may arrive after the execution lease was released.
-        multihog.database.prepare("UPDATE multihog_generation_jobs SET status='succeeded', lease_token=NULL WHERE id=?").run(context.jobId);
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET status=\'succeeded\', lease_token=NULL WHERE id=?').run(context.jobId);
         const finish = { phase: 'finish', requestId: start.requestId, outcome: 'completed', usageStatus: 'reported',
             usage: { promptTokens: 12, completionTokens: 3, totalTokens: 15, inputDetails: {}, outputDetails: { reasoning_tokens: 2 } } };
         const result = multihog.recordProviderAccounting(context, finish);
@@ -140,14 +140,14 @@ describe('durable generation bookkeeping', () => {
         const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
         chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
             mutationId: 'lore-recovery-finalize', payload: { mes: 'Mira welcomes you.', is_user: false } });
-        multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'succeeded' WHERE run_id = ? AND kind <> 'lorebook-agent'")
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET status = \'succeeded\' WHERE run_id = ? AND kind <> \'lorebook-agent\'')
             .run(queued.runId);
         const job = multihog.claimNextJob({ kinds: ['lorebook-agent'] });
         await maintainRecoveryBases(chats);
         multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, loreRepository: lore,
             loreWrite: { expectedScopeRevision: 0, operations: [{ op: 'create', book: 'Recovered NPCs',
                 category: 'NPC', label: 'Mira', keys: ['Mira', 'Ferry keeper'], content: 'She keeps the river crossing.' }],
-                scopeState: { activeRouterKeys: ['$created:0'], campaignBooks: ['Recovered NPCs'] } },
+            scopeState: { activeRouterKeys: ['$created:0'], campaignBooks: ['Recovered NPCs'] } },
             componentWrites: [{ component: 'scheduler', expectedRevision: 0,
                 operations: [{ type: 'set', path: 'routerLastRunChatLength', value: 2 }] }] });
         let bookName = 'Recovered NPCs';
@@ -167,10 +167,9 @@ describe('durable generation bookkeeping', () => {
         recoverUserStateDatabase(directories);
         open();
         expect(lore.getBook(bookName)).toEqual(expectedBook);
-        if (renamed) {
-            expect(lore.getBook('Recovered NPCs')).toBeNull();
-            expect(fs.existsSync(path.join(directories.worlds, 'Recovered NPCs.json'))).toBe(false);
-            expect(fs.existsSync(path.join(directories.worlds, 'River Keepers.json'))).toBe(false);
+        expect(lore.getBook('Recovered NPCs')).toEqual(renamed ? null : expectedBook);
+        for (const filename of renamed ? ['Recovered NPCs.json', 'River Keepers.json'] : []) {
+            expect(fs.existsSync(path.join(directories.worlds, filename))).toBe(false);
         }
         expect(lore.getScopeState(chat.chatId)).toEqual(expectedScope);
         expect(lore.listHistory(chat.chatId)).toEqual(expectedHistory);
@@ -299,11 +298,10 @@ describe('durable generation bookkeeping', () => {
                 expect(() => multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken }))
                     .toThrow(expect.objectContaining({ code: 'GENERATION_JOB_LEASE_CONFLICT' }));
                 expect(multihog.claimNextJob()).toBeNull();
-                if (attempt <= retryDelays.length) {
-                    now += retryDelays[attempt - 1] - 1;
-                    expect(multihog.claimNextJob()).toBeNull();
-                    now += 1;
-                }
+                if (attempt > retryDelays.length) break;
+                now += retryDelays[attempt - 1] - 1;
+                expect(multihog.claimNextJob()).toBeNull();
+                now += 1;
             }
             const run = multihog.getGenerationRun(queued.runId);
             expect(run.status).toBe('barrier_failed');
@@ -328,11 +326,10 @@ describe('durable generation bookkeeping', () => {
         if (mode === 'restart') {
             close();
             open();
-        } else {
-            multihog.testHooks = {};
-            const nextJob = multihog.claimNextJob({ kinds: ['prompt-snapshot'] });
-            expect(nextJob.kind).toBe('prompt-snapshot');
         }
+        multihog.testHooks = {};
+        const nextJob = mode === 'restart' ? null : multihog.claimNextJob({ kinds: ['prompt-snapshot'] });
+        expect(nextJob?.kind).toBe(mode === 'restart' ? undefined : 'prompt-snapshot');
         expect(chats.redo.hasCommit(receipt.commit_sequence, mutationId)).toBe(true);
     });
 
@@ -340,7 +337,7 @@ describe('durable generation bookkeeping', () => {
         const coordinator = new GenerationCoordinator(multihog);
         for (const withPendingTurn of [false, true]) {
             if (withPendingTurn) queue();
-            if (withPendingTurn) expect(coordinator.runOnce()).toBe(2);
+            expect(coordinator.runOnce()).toBe(withPendingTurn ? 2 : 0);
             const before = multihog.database.prepare('SELECT max(sequence) AS sequence FROM user_commit_ledger').get();
             const status = multihog.getStatus();
             for (let count = 0; count < 50; count++) expect(coordinator.runOnce()).toBe(0);
@@ -352,9 +349,9 @@ describe('durable generation bookkeeping', () => {
     test.each(['beforeRedo', 'afterRedo', 'beforeCommit', 'afterCommit'])(
         'revision-bound retry is idempotent across %s and never resets attempts twice', boundary => {
             const queued = queue();
-            multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'failed', attempt_count = 4 WHERE id = ?")
+            multihog.database.prepare('UPDATE multihog_generation_jobs SET status = \'failed\', attempt_count = 4 WHERE id = ?')
                 .run(queued.prePromptJobId);
-            multihog.database.prepare("UPDATE multihog_generation_runs SET status = 'barrier_failed' WHERE id = ?").run(queued.runId);
+            multihog.database.prepare('UPDATE multihog_generation_runs SET status = \'barrier_failed\' WHERE id = ?').run(queued.runId);
             const before = multihog.getGenerationRun(queued.runId);
             const contract = { expectedRevision: queued.revision, mutationId: 'revisioned-retry' };
             expect(() => multihog.retryGeneration(queued.runId, { ...contract, expectedRevision: chat.revision, mutationId: 'stale-retry' }))
@@ -487,12 +484,11 @@ describe('durable generation bookkeeping', () => {
             const before = Date.now();
             const run = multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: { code: 'INJECTED' } });
             failedJob = run.jobs.find(item => item.id === job.id);
-            if (index < 3) {
-                expect(failedJob.nextAttemptAt).toBeGreaterThanOrEqual(before + delays[index]);
-                expect(failedJob.nextAttemptAt).toBeLessThanOrEqual(Date.now() + delays[index]);
-                expect(multihog.claimNextJob()).toBeNull();
-                multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
-            }
+            if (index === delays.length) break;
+            expect(failedJob.nextAttemptAt).toBeGreaterThanOrEqual(before + delays[index]);
+            expect(failedJob.nextAttemptAt).toBeLessThanOrEqual(Date.now() + delays[index]);
+            expect(multihog.claimNextJob()).toBeNull();
+            multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
         }
         const waiver = { runId: queued.runId, jobIds: [failedJob.id], inputRevisions: queued.inputRevisions,
             mutationId: 'waive-named-post-turn' };
@@ -608,22 +604,24 @@ describe('durable generation bookkeeping', () => {
         await maintainRecoveryBases(chats);
         multihog.abortGeneration(queued.runId);
         const before = multihog.getGenerationRun(queued.runId);
+        const interrupted = chats.getChat(chat.chatId).messages;
+        expect(interrupted.map(message => message.mes)).toEqual(['Proceed.', 'An interrupted reply.']);
         close();
         fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable DB');
         recoverUserStateDatabase(directories);
         open();
         expect(multihog.getGenerationRun(queued.runId)).toEqual(before);
         expect(chats.getChat(chat.chatId).drafts).toHaveLength(0);
-        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
+        expect(chats.getChat(chat.chatId).messages).toEqual(interrupted);
         expect(multihog.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     });
 
     test('a recreated Narrator retry draft is included in corrupt-primary recovery', async () => {
         const queued = queue();
         multihog.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(queued.draftId);
-        multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'failed', attempt_count = 4 WHERE id = ?")
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET status = \'failed\', attempt_count = 4 WHERE id = ?')
             .run(queued.narratorJobId);
-        multihog.database.prepare("UPDATE multihog_generation_runs SET status = 'barrier_failed' WHERE id = ?").run(queued.runId);
+        multihog.database.prepare('UPDATE multihog_generation_runs SET status = \'barrier_failed\' WHERE id = ?').run(queued.runId);
         await maintainRecoveryBases(chats);
         const retried = multihog.retryGeneration(queued.runId);
         const draftId = retried.run.draftId;

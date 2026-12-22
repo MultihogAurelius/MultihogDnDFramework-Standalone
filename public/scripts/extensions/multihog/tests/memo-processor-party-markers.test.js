@@ -74,7 +74,7 @@ describe('mergeMemo + hydratePartyRelocationStats — custom marker [PARTY] head
         expect(result).not.toMatch(/\[PARTY\]\s*\[\/PARTY\]/);
     });
 
-    // Regression for Full Review Mode: weaker models sometimes emit a hollow `[TAG]\n[/TAG]`
+    // Weaker models sometimes emit a hollow `[TAG]\n[/TAG]`
     // for a module with nothing to report (solo character, no active combat, no spells known)
     // instead of omitting the section. Without this, the empty block got written verbatim into
     // the persisted memo and re-injected as noise on every future turn.

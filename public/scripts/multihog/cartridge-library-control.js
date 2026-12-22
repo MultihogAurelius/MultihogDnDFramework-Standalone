@@ -5,9 +5,9 @@ import { getChatViewSignal } from '../chat-state-client.js';
 
 export function inspectCartridgeOperation(type, cartridgeId = null, { capture = captureUtilityEditorContext, assert = assertUtilityEditorContext,
     write = commitCartridgeValues, signal = getChatViewSignal(), newMutationId = generateUuid } = {}) {
-    if (!['create', 'update', 'metadata', 'delete', 'import'].includes(type)) throw new Error('Unknown cartridge operation.');
+    if (!['create', 'update', 'metadata', 'delete', 'rng', 'import'].includes(type)) throw new Error('Unknown cartridge operation.');
     const context = capture({ globalFields: ['gameCartridges'] });
-    if (['update', 'metadata', 'delete'].includes(type) && !context.globalView.value.gameCartridges?.some(row => row.id === cartridgeId)) throw new Error('The reviewed cartridge no longer exists.');
+    if (['update', 'metadata', 'delete', 'rng'].includes(type) && !context.globalView.value.gameCartridges?.some(row => row.id === cartridgeId)) throw new Error('The reviewed cartridge no longer exists.');
     context.viewSignal = signal;
     let pending, inFlight = false, completed = false;
     return { async submit(values = {}) {
@@ -21,7 +21,6 @@ export function inspectCartridgeOperation(type, cartridgeId = null, { capture = 
             const result = await write(pending.operation, { context, mutationId: pending.mutationId });
             completed = true;
             return { ...result, detached: result.detached || !!signal?.aborted };
-        } catch (error) { if (signal?.aborted) error.detached = true; throw error; }
-        finally { inFlight = false; }
+        } catch (error) { if (signal?.aborted) error.detached = true; throw error; } finally { inFlight = false; }
     } };
 }

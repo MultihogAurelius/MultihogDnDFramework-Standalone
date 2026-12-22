@@ -1,3 +1,4 @@
+import { compileCustomRng } from '../../public/scripts/multihog/custom-rng.js';
 import crypto from 'node:crypto';
 import { getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
@@ -5,7 +6,7 @@ import { applyCartridgeLoad } from './cartridge-load.js';
 import { MultihogStateError } from './errors.js';
 
 const fail = message => { throw new MultihogStateError(message, 'INVALID_CARTRIDGE_OPERATION', 400); };
-const specs = { create: ['metadata'], update: ['cartridgeId'], metadata: ['cartridgeId', 'metadata'], delete: ['cartridgeId'], import: ['cartridge'] };
+const specs = { rng: ['cartridgeId', 'customRng'], create: ['metadata'], update: ['cartridgeId'], metadata: ['cartridgeId', 'metadata'], delete: ['cartridgeId'], import: ['cartridge'] };
 const bounded = (value, max) => typeof value === 'string' && value.length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value);
 function metadata(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['name', 'description', 'icon'].includes(key))
@@ -19,6 +20,9 @@ export function validateCartridgeOperation(input) {
     if (!op || typeof op !== 'object' || Array.isArray(op) || !Object.hasOwn(specs, op.type)
         || Object.keys(op).some(key => key !== 'type' && !specs[op.type].includes(key)) || specs[op.type].some(key => !Object.hasOwn(op, key))) fail('Unknown or incomplete cartridge operation.');
     if ('cartridgeId' in op && (!bounded(op.cartridgeId, 160) || !op.cartridgeId || op.cartridgeId === '__stock__')) fail('An immutable stored cartridge ID is required.');
+    if (op.type === 'rng' && op.customRng !== null) {
+        try { compileCustomRng(op.customRng); } catch (error) { fail(error.message); }
+    }
     if ('metadata' in op) metadata(op.metadata);
     if (op.type === 'import') {
         const value = op.cartridge;
@@ -52,6 +56,11 @@ export function applyCartridgeOperation(libraryValue, settings, operation, now) 
     let result;
     if (operation.type === 'delete') {
         library.splice(library.indexOf(target), 1); result = { cartridgeId: target.id };
+    } else if (operation.type === 'rng') {
+        if (operation.customRng === null) delete target.payload.customRng;
+        else target.payload.customRng = structuredClone(operation.customRng);
+        target.updatedAt = now;
+        result = { cartridgeId: target.id, cartridge: target };
     } else if (operation.type === 'metadata') {
         Object.assign(target, metadata(operation.metadata), { updatedAt: now });
         target.name = uniqueName(target.name, library, target.id); result = { cartridgeId: target.id, cartridge: target };

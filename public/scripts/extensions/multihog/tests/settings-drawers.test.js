@@ -10,6 +10,10 @@ function divDepthAt(marker) {
 }
 
 describe('General & UI settings', () => {
+    it('opens Narrator Configuration by default', () => {
+        expect(settingsMarkup).toMatch(/<div class="inline-drawer open" id="rpg_narrator_config_block">[\s\S]*?<b>Narrator Configuration<\/b>[\s\S]*?<div class="inline-drawer-content" style="display: block;">/);
+    });
+
     it('keeps every primary section inside the framework drawer', () => {
         const primaryHeaders = [
             '<b>General &amp; UI</b>',

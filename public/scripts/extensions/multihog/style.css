@@ -11901,6 +11901,34 @@ dialog.popup.rt-help-popup {
     background: var(--rt-so-bg-rail);
 }
 
+.rt-settings-overlay .rt-customization-guide {
+    display: flex;
+    align-items: baseline;
+    gap: 0.65em;
+    padding: 0.75em 1em;
+    margin-bottom: 0.75em;
+    border-radius: 8px;
+    background: color-mix(in srgb, currentColor 5%, transparent);
+    font-size: 0.8em;
+    line-height: 1.5;
+}
+
+.rt-customization-guide strong {
+    display: block;
+}
+
+.rt-settings-overlay .rt-customization-guide button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
 .rt-settings-overlay .rt-so-tab-btn {
     display: flex;
     align-items: center;
@@ -12898,3 +12926,31 @@ dialog.popup.rt-help-popup {
 #chat .mes.multihog-hidden-tool {
     display: none !important;
 }
+
+.mh-dice-builder { text-align: left; overflow-wrap: anywhere; min-width: 0; }
+.mh-dice-builder section, .mh-dice-builder details {
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    padding: 10px;
+    margin-block: 10px;
+    min-width: 0;
+}
+.mh-dice-builder summary { cursor: pointer; }
+.mh-dice-builder pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9em; }
+.mh-dice-row, #rt-gc-manage-container .rt-gc-item, #rt-gc-manage-container > div:has(> #rt_gc_btn_save_new) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+#rt-gc-manage-container .rt-gc-item { width: 100%; }
+#rt-gc-manage-container .rt-gc-item > div:nth-child(2) { flex-basis: 135px !important; }
+.mh-dice-row { margin-block: 8px; }
+.mh-dice-row label { flex: 1 1 130px; min-width: 0; }
+.mh-dice-row .text_pole, .mh-dice-builder textarea { width: 100%; min-width: 0; }
+.mh-dice-builder button, #rt-gc-manage-container button {
+    white-space: nowrap;
+    width: max-content;
+    min-width: max-content;
+}
+.mh-dice-builder button[aria-pressed="true"] { outline: 2px solid currentColor; }

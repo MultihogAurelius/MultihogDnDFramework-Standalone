@@ -1,7 +1,5 @@
 import { normalizeCalendarDates } from '../../public/scripts/multihog/calendar-date.js';
 import { formatXpTablePromptBlock } from '../../public/scripts/multihog/xp-progression.js';
-import { FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX }
-    from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { buildModulesInstructionText, cleanToolCallMessage } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { buildDirectPromptSystemPrompt, DIRECT_PROMPT_SYSTEM_MODES }
     from '../../public/scripts/extensions/multihog/src/state/direct-prompt-system.js';
@@ -76,7 +74,7 @@ export function composeManualTrackerPlan(database, chatId, options) {
     const direct = options.mode === 'direct' || options.mode === 'character-setup';
     let system = direct
         ? buildDirectPromptSystemPrompt(settings, modules, options.systemPromptMode)
-        : String(settings.fullReviewStateMode ? FULL_REVIEW_STATE_SYSTEM_PROMPT : settings.systemPromptTemplate)
+        : String(settings.systemPromptTemplate)
             .replace('{{modulesText}}', modules);
     if (options.mode === 'direct') {
         system += '\n\n' + [
@@ -166,7 +164,7 @@ export function composeManualTrackerPlan(database, chatId, options) {
         memoPolicy: { modules: { party: settings.modules?.party !== false, 'benched party': settings.modules?.['benched party'] !== false },
             questsFrustration: !!settings.syspromptModules?.questsFrustration },
         relationshipMax: getNpcRelationshipMax(settings), scopeId,
-        suffix: settings.fullReviewStateMode ? FULL_REVIEW_USER_PROMPT_SUFFIX : settings.userPromptSuffix,
+        suffix: settings.userPromptSuffix,
         relationshipCommands: Boolean(settings.npcRelationshipBars)
             && getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER };
     if (Buffer.byteLength(JSON.stringify(plan)) > MAX_PLAN_BYTES) {

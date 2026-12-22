@@ -1,6 +1,6 @@
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
-import { buildDefaultSettings, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX } from '../extensions/multihog/src/state/defaults.js';
+import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
 import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-prompt.js';
 import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-compress-prompt.js';
 import { DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT } from '../extensions/multihog/map-architect-prompt.js';
@@ -36,7 +36,6 @@ const controls = [
     ...IMAGE_PREFERENCE_CONTROLS,
     ...NPC_CARD_CONTROLS,
     ...AGENT_POLICY_CONTROLS,
-    ['rpg_tracker_full_review_mode', 'fullReviewStateMode', 'checkbox'],
     ['rpg_tracker_patch_enabled', 'trackerPatchEnabled', 'checkbox'],
     ['rpg_tracker_core_prompt', 'systemPromptTemplate', 'text'],
     ['rpg_tracker_user_prompt_suffix', 'userPromptSuffix', 'text'],
@@ -106,7 +105,7 @@ const authority = stateAuthorityForKey;
 const narratorFields = ['narrativePacing', 'npcRelationshipBars', ...RNG_FIELDS];
 const { systemPromptTemplate, userPromptSuffix } = buildDefaultSettings();
 const defaultTrackerPrompts = { systemPromptTemplate, userPromptSuffix };
-const keys = [...new Set([...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, ...IMAGE_PREFERENCE_FIELDS, ...RELATIONSHIP_PREFERENCE_FIELDS, 'enabled', 'narratorDefaults'])];
+const keys = [...new Set([...RNG_FIELDS, ...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, ...IMAGE_PREFERENCE_FIELDS, ...RELATIONSHIP_PREFERENCE_FIELDS, 'enabled', 'narratorDefaults'])];
 const fields = Object.fromEntries([...new Set(keys.map(authority))].map(component => [component,
     keys.filter(key => authority(key) === component)]));
 const valid = (key, value) => {
@@ -116,7 +115,7 @@ const valid = (key, value) => {
     if (IMAGE_PREFERENCE_FIELDS.includes(key)) return validImagePreferenceValue(key, value);
     if (NPC_CARD_FIELDS.includes(key)) return validNpcCardValue(key, value);
     if (Object.values(AGENT_POSITION_ROLES).includes(key)) return [0, 1, 2].includes(value);
-    if (AGENT_LOOKBACK_FIELDS.includes(key)) return typeof value === 'boolean';
+    if (RNG_FIELDS.includes(key) || AGENT_LOOKBACK_FIELDS.includes(key)) return typeof value === 'boolean';
     const definition = controls.find(([, field]) => field === key);
     if (!definition) return false;
     const [, , kind, min, max] = definition;
@@ -124,7 +123,7 @@ const valid = (key, value) => {
     if (kind === 'text') return typeof value === 'string' && value.length <= 256 * 1024;
     if (kind === 'choice') return min.includes(value);
     if (['choice-button', 'choice-radio'].includes(kind)) return controls.filter(([, field]) => field === key).some(([, , , choice]) => choice === value);
-    if (['checkbox', 'toggle', 'rng-mode', 'rng-d100', 'rng-flag'].includes(kind)) return typeof value === 'boolean';
+    if (['checkbox', 'toggle', 'rng-mode', 'rng-flag'].includes(kind)) return typeof value === 'boolean';
     if (kind === 'select') return ['standard', 'dynamic'].includes(value);
     if (kind === 'position-role') return (key === 'routerDefaultPosition' ? [0, 1, 2, 3, 4, 5, 6, 7] : [0, 4]).includes(value);
     return Number.isSafeInteger(value) && value >= min && value <= max;
@@ -286,18 +285,16 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         const lookbackMode = values.routerLookbackSinceLastRun !== false ? 'since_last_run' : values.routerLookbackSinceLastUser ? 'since_last_user' : 'fixed';
         for (const [index, [, key, kind, mode]] of controls.entries()) {
             const node = nodes[index]; if (!node) continue;
-            const reviewText = ['systemPromptTemplate', 'userPromptSuffix'].includes(key);
             const component = controlAuthority(key, target);
-            node.disabled = isScheduleControlBusy(node) || !component || (component !== 'global-config' && target.state !== 'loaded') || (reviewText && Boolean(values.fullReviewStateMode));
+            node.disabled = isScheduleControlBusy(node) || !component || (component !== 'global-config' && target.state !== 'loaded');
             if (kind === 'portrait-npcs') node.disabled ||= Boolean(values.portraitAutoGenerateSceneView);
-            if (reviewText) node.style.opacity = values.fullReviewStateMode ? '0.4' : '1';
             if (['text', 'number'].includes(kind) && [...editors.values()].some(editor => editor.isCurrent() && editor.hasPending(key))) continue;
             if (kind === 'position-role') {
                 for (const option of node.options) option.selected = Number(option.value) === values[key]
                     && (values[key] !== 4 || Number(option.dataset.role) === values[AGENT_POSITION_ROLES[key]]);
             } else if (['checkbox', 'portrait-npcs', 'image-toggle'].includes(kind)) {
                 node.checked = Boolean(values[key]);
-            } else if (['rng-d100', 'rng-flag'].includes(kind)) node.checked = Boolean(values[key]);
+            } else if (kind === 'rng-flag') node.checked = Boolean(values[key]);
             else if (kind === 'rng-mode') node.checked = rngMode(values) === mode;
             else if (kind === 'choice-radio') node.checked = values[key] === mode;
             else if (kind === 'choice-button') node.classList.toggle('active', values[key] === mode);
@@ -309,9 +306,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                     : values[key] ? 'Resume Agent (auto-runs paused)' : 'Pause Agent (skip auto-runs)';
                 node.style.color = values[key] ? '#ffa500' : '';
             }
-            else node.value = reviewText && values.fullReviewStateMode
-                ? key === 'systemPromptTemplate' ? FULL_REVIEW_STATE_SYSTEM_PROMPT : FULL_REVIEW_USER_PROMPT_SUFFIX
-                : String(values[key] ?? defaultTrackerPrompts[key] ?? (key === 'benchTriggerMode' ? 'tag' : ''));
+            else node.value = String(values[key] ?? defaultTrackerPrompts[key] ?? (key === 'benchTriggerMode' ? 'tag' : ''));
         }
         for (const [id, active] of [['rpg_tracker_lookback_numeric_row', !values.lookbackSinceLastUser],
             ['rpg_tracker_router_lookback_numeric_row', lookbackMode === 'fixed'], ['rt-agent-router-lookback-container', lookbackMode === 'fixed']]) {
@@ -336,12 +331,10 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         const nativeGroup = root?.querySelector?.('#rpg_tracker_native_group');
         if (nativeGroup) nativeGroup.style.display = values.portraitGeneratorSource === 'native' ? '' : 'none';
         const banner = root?.querySelector?.('#rt-agent-pause-banner'); if (banner) banner.textContent = values.routerPaused ? 'AGENT PAUSED' : '';
-        const reviewNote = root?.querySelector?.('#rpg_tracker_full_review_note');
-        if (reviewNote) reviewNote.style.display = values.fullReviewStateMode ? 'block' : 'none';
         const coreReset = root?.querySelector?.('#rpg_tracker_btn_reset_prompt');
         const promptPreview = root?.querySelector?.('#rpg_tracker_prompt_preview_note');
         if (promptPreview) promptPreview.hidden = target.state === 'loaded';
-        if (coreReset) { coreReset.disabled = isScheduleControlBusy(coreReset) || Boolean(values.fullReviewStateMode) || target.state !== 'loaded'; coreReset.style.opacity = values.fullReviewStateMode ? '0.4' : '1'; }
+        if (coreReset) coreReset.disabled = isScheduleControlBusy(coreReset) || target.state !== 'loaded';
         const consolidation = root?.querySelector?.('#rpg_world_progression_consolidate_interval_container');
         if (consolidation) consolidation.style.display = values.worldProgressionConsolidateEnabled ? '' : 'none';
         const depth = root?.querySelector?.('#rpg_world_progression_injection_depth_container');
@@ -378,10 +371,6 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
             const target = identity(), fence = signal(), release = holdScheduleControl(node, fence); let editor;
             const checked = node.checked;
             try {
-                if (key === 'fullReviewStateMode') {
-                    await flush();
-                    if (fence.aborted || identity().chatId !== target.chatId) return;
-                }
                 const component = controlAuthority(key, target);
                 if (!component) return;
                 editor = owner(component);
@@ -399,7 +388,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                 }
                 if (kind.startsWith('rng-')) {
                     const intent = kind === 'rng-mode' ? { type: 'mode', value: min }
-                        : kind === 'rng-d100' ? { type: 'd100', enabled: checked } : { type: 'flag', key, enabled: checked };
+                        : { type: 'flag', key, enabled: checked };
                     refresh();
                     if (editDefaults) await editor.transform(['narratorDefaults'], ({ narratorDefaults }) => ({
                         narratorDefaults: { ...narratorDefaults, ...rngConfigurationChange(narratorDefaults || {}, intent) },

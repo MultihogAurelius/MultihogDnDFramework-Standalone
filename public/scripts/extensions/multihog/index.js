@@ -96,6 +96,7 @@ import { bindNativeNarratorOptions, readNarratorOptions } from '../../multihog/n
 import { readCyoaConfiguration } from '../../multihog/cyoa-configuration-editor.js';
 import { showCyoaSettingsPopup } from '../../multihog/cyoa-settings-dialog.js';
 import { updateCyoaStyle } from '../../multihog/cyoa-style.js';
+import { openDiceBuilder } from '../../multihog/dice-builder.js';
 import { openManageGameCartridges, promptAndSaveCurrentAsCartridge } from './game-cartridges.js';
 import {
     deleteNpcFromLibrary,
@@ -1367,6 +1368,7 @@ export const multihogReady = (async function init() {
 
         // ── Game Cartridges (save/load/export/import full configuration) ──
         // Heavy logic lives in game-cartridges.js; this is a thin binding only.
+        $('#rt_build_rng').on('click', () => openDiceBuilder().catch(error => toastr.error(error.message, 'Custom RNG Builder')));
         $('#rpg_tracker_btn_manage_cartridges').on('click', () => openManageGameCartridges());
 
 

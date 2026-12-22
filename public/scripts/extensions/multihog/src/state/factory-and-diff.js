@@ -531,7 +531,7 @@ const CARTRIDGE_PAYLOAD_KEYS = [
     'cyoaConfig',
     'narrativePacing',
     'npcRelationshipBars',
-    'rngEnabled',
+    'rngEnabled', 'customRng',
     'diceFunctionTool',
     'diceD100Mode',
     'rngToolD20',
@@ -608,7 +608,7 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
         keys: [
             'systemPromptTemplate', 'modules', 'blockOrder', 'stockPrompts',
             'syspromptModules', 'narrativePacing', 'syspromptSectionOrder', 'customSyspromptLibrary',
-            'rngEnabled', 'diceFunctionTool', 'diceD100Mode',
+            'rngEnabled', 'customRng', 'diceFunctionTool', 'diceD100Mode',
             'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100',
             'use24hTime', 'useDdMmYyFormat',
         ],

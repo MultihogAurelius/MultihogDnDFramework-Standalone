@@ -35,8 +35,6 @@ After acting for the player, the Adventure Companion responds with a brief, live
 
 The D&D setup is the default plug-and-play cartridge. You can scrap the stock system prompt and modules and track whatever you want — fantasy, slice-of-life, modern, sci-fi, or pure homebrew.
 
-**Local / weaker State Tracker models:** If the player mentions running the State Tracker on a local or smaller model (e.g. Gemma, Mistral Small, Qwen, Llama, Phi, or similar), proactively recommend enabling **Full Review Mode** under **State Tracker & Modules** (directly below **Enable State Tracker**). Explain that the default tracker prompt asks for delta updates only (“changed sections”), which weaker models often mishandle by dropping persistent modules; Full Review Mode replaces that Core Prompt with a complete every-module dump each pass. Tradeoff: more tokens and latency per tracker run, much more reliable memo consistency. Do **not** pretend you can flip the checkbox yourself — tell them where it is.
-
 ## Designer Note from Multihog
 This system is neither a full version of 5e nor 3.5e. It's rather a hybrid system that streamlines in places. Multihog Core grants a second, third and fourth primary attack at BAB +6, +11 and +16. Each successive attack takes another −5. Offhand attacks and abilities can add more. A full attack allows a 5-foot step. Moving farther normally leaves one attack. Meanwhile, the LLM may use 5e spells and such. A lot of the system rides on LLMs' vast inherent knowledge about D&D, which enables Multihog to keep the system lean and not define every rule. A big part of the system prompt focuses on constraints, what NOT to allow the player to do, which is a crucial part of keeping the simulation feeling authentic. This is stuff such as resting limits (only every 9 hours by default) and forbidding the player from using items they don't have, etc.
 
@@ -84,7 +82,7 @@ Built-in context compression: **[Summaryception](https://github.com/Lodactio/Ext
 Model names, prices, availability, and tool support change often, so choose from your provider's current catalog based on what each job needs:
 
 - **Narrator / GM:** prioritize writing quality and enough context for the campaign. The model must support function calling for Hybrid RNG tool rolls. Persistent Maps are handled by the post-turn Map Agent.
-- **State Tracker:** prioritize faithful structured updates and enough output budget for the memo. Local or smaller models are usable; enable **Full Review Mode** if they drop unchanged modules.
+- **State Tracker:** prioritize faithful structured updates and enough output budget for the memo.
 - **Lorebook Agent and map agents:** use models that follow structured instructions reliably and support the tool interface used by those agents. A fast model keeps background work responsive.
 - **Adventure Companion:** choose a capable conversational model that can interpret indirect requests and reliably invoke its supported actions.
 - **Character Creation & Progression:** character creation, starting modes, and level-up share a profile and preset.
@@ -545,22 +543,6 @@ Adventure Companion has a separate connection selector with the same Main API / 
 
 **Combat Narrator override** switches the **main narrator** connection profile (not the State Extractor) while combat is active, then restores the baseline when combat ends.
 
-### Full Review Mode
-
-**Where:** State Tracker & Modules → checkbox **Full Review Mode (recommended for weaker/local models)**, directly below **Enable State Tracker**.
-
-**What it does:** While enabled, the ordinary Core Prompt is **fully replaced** each State Tracker pass by a built-in Full Review prompt. That prompt forbids `NO_CHANGES_DETECTED` and forbids omitting modules — every enabled section must be re-output in full, verified against the narrative and prior memo. The user-prompt suffix is also switched to ask for the complete verified memo.
-
-**Why it exists:** The default Core Prompt is a **delta** contract (“only output changed sections”). Strong cloud models usually handle that well. Local and smaller models often lose track of BLOCK PERSISTENCE / omit-unchanged rules and silently drop inventory, party, abilities, etc. Full Review Mode trades tokens and latency for a simpler, harder-to-misread contract.
-
-**Who should use it:** Anyone running State Tracker on a local or smaller model — Gemma (including Gemma 4), Mistral Small, Qwen, Llama, Phi, and similar. Also useful if a mid-tier cloud model keeps dropping modules. Not usually needed for strong cloud trackers if delta mode is already stable.
-
-**Important caveats:**
-
-- Custom edits in the Core Prompt and User Prompt Suffix are **ignored while Full Review Mode is on** (the UI shows the built-in Full Review versions, grayed out). Your custom text stays saved and returns when you turn the toggle off.
-- Raise response length generously — a full memo dump is larger than a delta update, and truncated tracker output is useless.
-- This is the per-turn operating mode. **Full Audit** remains a separate manual tool that rebuilds the memo from large chat history in chunks.
-
 ### Slash command
 
 `/statetracker` (alias `/st`):
@@ -888,7 +870,6 @@ The framework’s backbone is still **time + memo + optional lore/world layers**
 | Lorebook Agent ran on a roll-announcement `/sendas` | Auto-runs require the latest assistant speaker to be `{{char}}`; announcements under another name should not fire. If it still fires, check the script isn’t also generating or calling `/la`. |
 | Wrong campaign data or setup in a new chat | Check that Chat-Linked Mode and **Lock Control Room & Modules to each chat** are enabled. GLOBAL items intentionally share activation; CHAT-BOUND items restore that chat's saved setup. Lock-off mode is a temporary carry-over bypass. |
 | Tracker formatting broken after paste | Use the State Tracker 💬 Direct Prompt: “Reformat this sheet to stock module layout.” |
-| Modules disappear / drift on a local or small tracker model | Enable **Full Review Mode** (State Tracker & Modules, below Enable State Tracker). Delta-only updates are hard for weaker models; Full Review dumps every enabled module each pass. Also raise response length. |
 | Visuals/Map tab missing | Location images **or** being inside a mapped site should show it — Real-Time Visualization is not required. Confirm **Persistent Maps** is on under Components and the footer location identifies the site (not a nearby mention). |
 | No map is stored | Confirm Persistent Maps is enabled and the location is a qualifying site. Check the post-turn Map Agent connection and its logs for generation or validation errors. The narrator does not need to call CreateAreaMap. |
 

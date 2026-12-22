@@ -435,11 +435,9 @@ describe('SQLite-only persistence architecture', () => {
         expect(portraitLibrary).toContain('commitNativePortraitPromptIntent');
         expect(portraitLibrary).not.toMatch(/getSettings|saveSettings|\.innerHTML\s*=/);
         expect(source).toContain('bindPortraitPromptLibrary(document)');
-        expect(source).not.toContain('const fullReviewChk =');
         const trackerPrompts = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
         expect(trackerPrompts).toContain("'rpg_tracker_core_prompt', 'systemPromptTemplate', 'text'");
         expect(trackerPrompts).toContain("'rpg_tracker_user_prompt_suffix', 'userPromptSuffix', 'text'");
-        expect(trackerPrompts).toContain('await flush()');
         expect(trackerPrompts).not.toContain('getSettings');
     });
 
