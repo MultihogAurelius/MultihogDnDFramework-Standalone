@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
-import { createGenerationDraftDisplay } from '../public/scripts/multihog/generation-draft-display.js';
+import { createGenerationDraftDisplay, getSmoothStreamingDelay } from '../public/scripts/multihog/generation-draft-display.js';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -67,4 +67,74 @@ test('paces large live reasoning bursts across frames', () => {
     expect(render.mock.calls.at(-1)[1].length).toBeLessThan(reasoningBurst.length);
     jest.runAllTimers();
     expect(render).toHaveBeenLastCalledWith('', reasoningBurst);
+});
+
+test('getSmoothStreamingDelay matches speed slider and punctuation pauses', () => {
+    expect(getSmoothStreamingDelay('', 50)).toBe(0);
+    expect(getSmoothStreamingDelay('a', 50)).toBe(20);
+    expect(getSmoothStreamingDelay(',', 50)).toBe(250);
+    expect(getSmoothStreamingDelay('\n', 50)).toBe(250);
+    expect(getSmoothStreamingDelay('.', 50)).toBe(500);
+    expect(getSmoothStreamingDelay('a', 0)).toBe(40);
+    expect(getSmoothStreamingDelay('a', 100)).toBeCloseTo(0.4);
+});
+
+test('smooth streaming decouples character pacing from faster backend preview updates', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 50, noThink: false }),
+        hasFocus: () => true,
+    });
+    const render = jest.fn();
+
+    display.show('run', 'Hi, bye.', '', render, { live: true });
+    expect(render).toHaveBeenLastCalledWith('H');
+
+    // Backend pushes more text before the 20ms delay elapses; display must NOT jump ahead.
+    jest.advanceTimersByTime(5);
+    display.show('run', 'Hi, bye. More!', '', render, { live: true });
+    expect(render).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(15);
+    expect(render).toHaveBeenLastCalledWith('Hi');
+
+    jest.advanceTimersByTime(20);
+    expect(render).toHaveBeenLastCalledWith('Hi,');
+
+    // Comma pauses for 250ms at speed 50.
+    jest.advanceTimersByTime(249);
+    expect(render).toHaveBeenLastCalledWith('Hi,');
+    jest.advanceTimersByTime(1);
+    expect(render).toHaveBeenLastCalledWith('Hi, ');
+
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith('Hi, bye. More!');
+});
+
+test('smooth streaming noThink renders reasoning immediately while pacing body text', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 50, noThink: true }),
+        hasFocus: () => true,
+    });
+    const render = jest.fn();
+
+    display.show('run', 'Hello', '', render, { live: true, reasoning: 'Long thought process' });
+    expect(render).toHaveBeenLastCalledWith('H', 'Long thought process');
+
+    jest.advanceTimersByTime(20);
+    expect(render).toHaveBeenLastCalledWith('He', 'Long thought process');
+
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith('Hello', 'Long thought process');
+});
+
+test('smooth streaming bypasses pacing when the document does not have focus', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 0, noThink: false }),
+        hasFocus: () => false,
+    });
+    const render = jest.fn();
+
+    display.show('run', 'Instant text', '', render, { live: true });
+    expect(render).toHaveBeenLastCalledWith('Instant text');
+    expect(render).toHaveBeenCalledTimes(1);
 });

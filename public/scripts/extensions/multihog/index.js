@@ -56,7 +56,9 @@ import { initializeDebugViewer, refreshDebugViewer, toggleDebugViewer } from './
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
-import { applyMultihogUpdate, chat, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock } from '../../../script.js';
+import { installStoryMode } from './src/ui/story-mode.js';
+import { power_user } from '../../power-user.js';
+import { applyMultihogUpdate, showMoreMessages, chat, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock } from '../../../script.js';
 import { readDeferredLevelUps } from '../../multihog/level-up-deferral.js';
 import { registerLevelUpChatBridge, runLevelUpAgent } from '../../multihog/level-up-agent.js';
 import { findActiveLevelUpPrompt } from '../../multihog/level-up-contract.js';
@@ -416,6 +418,16 @@ function toggleTrackerPanelVisibility() {
     localStorage.setItem('rpg_tracker_visible', String(isHidden));
 }
 
+export function installWandTrackerToggle() {
+    const menu = document.getElementById('extensionsMenu');
+    if (!menu) return;
+    document.getElementById('multihog_toggle_tracker_wand')?.remove();
+    const wandToggle = $('<button type="button" id="multihog_toggle_tracker_wand" class="wand-menu-action list-group-item"></button>');
+    wandToggle.append('<i class="fa-solid fa-table-columns" aria-hidden="true"></i>', $('<span></span>').text('Toggle State Tracker'));
+    wandToggle.on('click', toggleTrackerPanelVisibility);
+    $(menu).append(wandToggle);
+}
+
 /** Re-render the panels that read campaign state a server-owned job just committed. */
 function applyServerCampaignRefresh({ components = [], loreScopeChanged = false } = {}) {
     if (components.includes('tracker') || components.includes('map')) {
@@ -763,10 +775,8 @@ export const multihogReady = (async function init() {
     createPanel();
     applyTrackerThemeToDom();
 
-    const wandToggle = $('<button type="button" id="multihog_toggle_tracker_wand" class="wand-menu-action list-group-item"></button>');
-    wandToggle.append('<i class="fa-solid fa-table-columns" aria-hidden="true"></i>', $('<span></span>').text('Toggle State Tracker'));
-    $('#extensionsMenu').append(wandToggle);
-    wandToggle.on('click', toggleTrackerPanelVisibility);
+    installStoryMode({ getChat: () => chat, showMoreMessages, autoScroll: () => power_user.auto_scroll_chat_to_bottom });
+    installWandTrackerToggle();
 
     try {
         // Load Settings UI using the dynamic folder name

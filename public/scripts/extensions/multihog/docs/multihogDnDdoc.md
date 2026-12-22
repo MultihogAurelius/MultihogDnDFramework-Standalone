@@ -63,6 +63,16 @@ The full development and release history is in [GitHub Releases](https://github.
 
 ---
 
+## Story Mode
+
+The player action, narration and choices sit together in the middle of the space between navigation and the status bar. Longer turns start at the top and scroll.
+
+With chat auto-scroll enabled, Story Mode follows a streaming reply as it grows past the bottom of the window. Scroll up to pause following and return to the bottom to resume.
+
+Use the reading icon in the top toolbar or **Alt+Shift+S** to switch between the full transcript (Power User Mode) and a single GM turn. The speech bubbles or **History** bring back the full transcript for editing, swipes and reasoning. Power User Mode is the initial default. This browser remembers your last choice across chats and reloads.
+
+Use the arrows to read older turns and **Present** to return. History opens at the turn you are reviewing. Click the player action to expand it. The status strip follows the displayed turn when available. Older choices are inactive. The composer always sends to the live conversation. On the current turn, click a choice or use **1–9** outside text fields. Your chat, draft and generation are shared across both views.
+
 ## The Core Components
 
 1. **The System Prompt** — the brain of the Game Master (GM) / Narrator; game logic lives here.

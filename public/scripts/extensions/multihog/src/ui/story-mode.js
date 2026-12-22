@@ -1,0 +1,228 @@
+const STORY_MODE_KEY = 'rpg_tracker_story_mode';
+
+/** A view over native message nodes. Never replace the transcript or its composer. */
+export function installStoryMode({ getChat, showMoreMessages, autoScroll = () => true }) {
+    const chat = document.querySelector('#chat');
+    const toolbar = document.querySelector('#top-settings-holder');
+    if (!chat || !toolbar || document.querySelector('#rt-story-toggle')) return;
+
+    const slot = document.createElement('div');
+    slot.className = 'drawer';
+    slot.innerHTML = '<button type="button" id="rt-story-toggle" class="drawer-icon fa-solid fa-book-reader closedIcon" aria-keyshortcuts="Alt+Shift+S"></button>';
+    toolbar.querySelector('#multihog-lore-editor-button')?.parentElement?.after(slot);
+    if (!slot.isConnected) toolbar.append(slot);
+    const toggle = slot.firstElementChild;
+    const bar = document.createElement('div');
+    bar.id = 'rt-story-bar';
+    bar.innerHTML = `
+        <nav aria-label="Story turns">
+            <button type="button" aria-label="Previous turn"><i class="fa-solid fa-chevron-left"></i></button>
+            <span aria-live="polite"></span>
+            <button type="button" aria-label="Next turn"><i class="fa-solid fa-chevron-right"></i></button>
+            <button type="button">Present</button>
+            <button type="button">History</button>
+        </nav>
+        <button type="button" class="rt-story-action" aria-expanded="false"></button>`;
+    const [prev, next, present, history, action] = bar.querySelectorAll('button');
+    const label = bar.querySelector('span');
+    const hud = document.createElement('div');
+    hud.id = 'rt-story-hud';
+    hud.className = 'rt-footer-designer';
+    chat.before(bar);
+    chat.after(hud);
+
+    let enabled = false;
+    let selected = null;
+    let current = null;
+    let footer = null;
+    let transcriptTop = 0;
+    let storyTop = 0;
+    let savedPage = null;
+    let tail = null;
+    let loading = false;
+    let locked = false;
+    let turnNumber = 0;
+    let lastIndex = -1;
+    let follow = true;
+    let writing = false;
+    let scrollFrame = null;
+    let lastTop = 0;
+
+    // The turn itself scrolls in Story Mode. Ignore our own scroll events even
+    // when another chunk has already increased the height before delivery.
+    chat.addEventListener('scroll', event => {
+        if (!enabled || event.target !== current || current.scrollTop === lastTop) return;
+        lastTop = current.scrollTop;
+        follow = current.scrollHeight - current.clientHeight - lastTop <= 10;
+    }, true);
+    const streaming = () => document.documentElement.classList.contains('rt-cyoa-streaming');
+    const rows = () => Array.from(chat.querySelectorAll(':scope > .mes[is_user="false"]:not([is_system="true"], .multihog-hidden-tool)'));
+    const indexOf = node => Number(node.getAttribute('mesid'));
+    const choiceSelector = 'button[data-cyoa-bound], .rt-cyoa-choices button, button[data-levelup-choice]';
+
+    function render() {
+        const turns = enabled ? rows() : [];
+        const latest = turns.at(-1);
+        // Keep the last scene visible until the new draft actually contains prose.
+        if (streaming() && turns.length > 1 && !latest.querySelector('.mes_text')?.textContent.trim().replace(/^\.{3}$|^…$/, '')) turns.pop();
+        if (!turns.includes(selected) || selected === turns.at(-1)) selected = null;
+        const page = selected || turns.at(-1);
+        const active = Boolean(page);
+        chat.classList.toggle('rt-story', active);
+        bar.hidden = !active;
+        hud.hidden = !active;
+        if (current !== page) {
+            cancelAnimationFrame(scrollFrame);
+            scrollFrame = null;
+            writing = false;
+            lastIndex = -1;
+            current?.classList.remove('rt-story-page', 'rt-story-locked');
+            current = page;
+            action.remove();
+            action.setAttribute('aria-expanded', 'false');
+            if (page) {
+                page.prepend(action);
+                page.classList.add('rt-story-page');
+                page.scrollTop = page === savedPage ? storyTop : 0;
+                lastTop = page.scrollTop;
+                follow = page !== savedPage || page.scrollHeight - page.clientHeight - lastTop <= 10;
+                savedPage = null;
+            }
+        }
+        if (!page) {
+            hud.replaceChildren();
+            footer = null;
+            return;
+        }
+
+        const messages = getChat();
+        const index = indexOf(page);
+        const at = turns.indexOf(page);
+        const before = messages[index - 1];
+        const after = messages[index + 1];
+        const pending = !selected && after?.is_user;
+        const input = pending ? after : before?.is_user ? before : null;
+        const caption = input?.mes?.trim() || '';
+        action.hidden = !caption;
+        if (action.textContent !== '↳ ' + caption) action.textContent = '↳ ' + caption;
+        prev.disabled = loading || (!at && !chat.querySelector('#show_more_messages'));
+        next.disabled = !selected;
+        present.hidden = !selected;
+        if (lastIndex !== index) {
+            lastIndex = index;
+            turnNumber = messages.slice(0, index + 1).filter(m => !m.is_user && !m.is_system && !m.extra?.tool_invocations?.length).length;
+        }
+        label.textContent = 'Turn ' + turnNumber + (!selected && streaming() ? ' · Writing…' : '');
+        locked = Boolean(selected || pending || streaming());
+        page.classList.toggle('rt-story-locked', locked);
+        for (const button of page.querySelectorAll(choiceSelector)) {
+            const raw = (button.dataset.cyoaRaw || button.textContent).trim();
+            button.classList.toggle('rt-story-picked', Boolean(after?.is_user && raw && raw === after.mes?.trim()));
+        }
+
+        const strip = page.querySelector('.rt-status-strip') || (!selected && streaming() && turns.at(-2)?.querySelector('.rt-status-strip'));
+        if (footer !== strip) {
+            footer = strip;
+            hud.replaceChildren(...(strip ? [strip.cloneNode(true)] : []));
+        }
+
+        // Include the final render, when choices and the HUD can change height.
+        const live = !selected && !pending && page === latest && streaming();
+        if ((live || writing) && scrollFrame === null) {
+            scrollFrame = requestAnimationFrame(() => {
+                scrollFrame = null;
+                if (!follow || !autoScroll() || page.scrollTop < lastTop) return;
+                page.scrollTop = page.scrollHeight;
+                lastTop = page.scrollTop;
+            });
+        }
+        writing = live;
+    }
+
+    const observer = new MutationObserver(() => {
+        if (chat.querySelector('.edit_textarea, .reasoning_edit_textarea')) switchMode(false);
+        else render();
+    });
+    function switchMode(remember = true) {
+        if (!enabled && chat.querySelector('.edit_textarea, .reasoning_edit_textarea')) {
+            toastr.info('Finish editing the message before entering Story Mode.');
+            return;
+        }
+        enabled = !enabled;
+        if (remember) {
+            try { localStorage.setItem(STORY_MODE_KEY, String(enabled)); } catch { /* Keep switching available without browser storage. */ }
+        }
+        toggle.title = (enabled ? 'Power User Mode' : 'Story Mode') + ' (Alt+Shift+S)';
+        toggle.setAttribute('aria-label', toggle.title);
+        toggle.classList.toggle('fa-comments', enabled);
+        toggle.classList.toggle('fa-book-reader', !enabled);
+        if (enabled) {
+            transcriptTop = chat.scrollTop;
+            tail = chat.lastElementChild;
+            observer.observe(chat, { childList: true, subtree: true, characterData: true });
+            observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+            render();
+        } else {
+            observer.disconnect();
+            const anchor = selected;
+            const old = current;
+            const offset = old?.scrollTop || 0;
+            render();
+            selected = anchor;
+            storyTop = offset;
+            if (anchor?.isConnected) anchor.scrollIntoView({ block: 'start' });
+            else chat.scrollTop = tail === chat.lastElementChild ? transcriptTop : chat.scrollHeight;
+            savedPage = old;
+        }
+    }
+    toggle.title = 'Story Mode (Alt+Shift+S)';
+    toggle.setAttribute('aria-label', toggle.title);
+    bar.hidden = hud.hidden = true;
+    toggle.onclick = history.onclick = () => switchMode();
+    let restoreStory = false;
+    try { restoreStory = localStorage.getItem(STORY_MODE_KEY) === 'true'; } catch { /* Use the default transcript view. */ }
+    if (restoreStory) switchMode(false);
+    action.onclick = () => action.setAttribute('aria-expanded', String(action.getAttribute('aria-expanded') !== 'true'));
+    function go(page) {
+        selected = page;
+        storyTop = 0;
+        render();
+    }
+    present.onclick = () => go(null);
+    next.onclick = () => go(rows()[rows().indexOf(current) + 1]);
+    prev.onclick = async () => {
+        const origin = current;
+        loading = true;
+        prev.disabled = true;
+        try {
+            if (rows()[0] === origin) await showMoreMessages();
+            if (!enabled || current !== origin) return;
+            const turns = rows();
+            const previous = turns[turns.indexOf(origin) - 1];
+            if (previous) go(previous);
+        } finally {
+            loading = false;
+            if (enabled) render();
+        }
+    };
+    chat.addEventListener('click', event => {
+        if (enabled && locked && event.target.closest(choiceSelector)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, true);
+    document.addEventListener('keydown', event => {
+        if (event.defaultPrevented || event.repeat || event.isComposing || event.ctrlKey || event.metaKey || document.querySelector('dialog[open]')) return;
+        if (event.altKey && event.shiftKey && event.code === 'KeyS') {
+            event.preventDefault();
+            switchMode();
+        } else if (enabled && current && !locked && !event.altKey && !event.shiftKey && /^[1-9]$/.test(event.key)
+            && !event.target.closest('input, textarea, select, [contenteditable], .drawer-content, .rpg-tracker-panel')) {
+            const button = current.querySelectorAll('button[data-cyoa-bound="true"]')[Number(event.key) - 1];
+            if (button?.getClientRects().length) {
+                event.preventDefault();
+                button.click();
+            }
+        }
+    });
+}

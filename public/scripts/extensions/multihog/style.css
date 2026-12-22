@@ -13218,25 +13218,43 @@ dialog.popup.rt-help-popup {
 }
 .rt-pl-overlay {
     position: fixed;
-    inset: 0;
+    top: 0;
+    left: 0;
+    /* Explicit viewport units: on mobile html's transform/perspective + fixed body
+       makes html 0px tall, so inset:0 alone collapses fixed overlays to 0px. */
+    width: 100vw;
+    width: 100dvw;
+    height: 100vh;
+    height: 100dvh;
     z-index: 10050;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: clamp(8px, 2vw, 24px);
+    /* Keep the dialog inside the visible frame (mobile URL bars / notches). */
+    padding: 8px;
+    padding:
+        max(8px, env(safe-area-inset-top, 0px))
+        max(8px, env(safe-area-inset-right, 0px))
+        max(8px, env(safe-area-inset-bottom, 0px))
+        max(8px, env(safe-area-inset-left, 0px));
     box-sizing: border-box;
+    overflow: hidden;
     font-family: var(--mainFontFamily, inherit);
 }
 .rt-pl-backdrop {
-    position: fixed;
+    position: absolute;
     inset: 0;
     background: rgba(0, 0, 0, 0.62);
 }
 .rt-pl-shell {
     position: relative;
     z-index: 1;
-    width: min(1420px, 98vw);
-    height: min(92dvh, 960px);
+    width: min(1420px, 100%);
+    max-width: 100%;
+    /* vh first — unknown units inside min() can invalidate the whole declaration. */
+    height: min(92vh, 960px);
+    max-height: 100%;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     border-radius: 12px;
@@ -13245,6 +13263,11 @@ dialog.popup.rt-help-popup {
     color: #e8ecf5;
     border: 1px solid rgba(255, 255, 255, 0.14);
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+@supports (height: 100dvh) {
+    .rt-pl-shell {
+        height: min(92dvh, 960px);
+    }
 }
 .rt-pl-overlay[data-rt-theme="light"] .rt-pl-shell {
     background: #f6f7fa;
@@ -13259,6 +13282,7 @@ dialog.popup.rt-help-popup {
     padding: 10px 14px;
     border-bottom: 1px solid rgba(128, 128, 140, 0.22);
     flex-wrap: wrap;
+    flex-shrink: 0;
 }
 .rt-pl-title-wrap {
     display: flex;
@@ -13286,6 +13310,7 @@ dialog.popup.rt-help-popup {
     padding: 8px 14px;
     border-bottom: 1px solid rgba(128, 128, 140, 0.18);
     flex-wrap: wrap;
+    flex-shrink: 0;
 }
 .rt-pl-search-box {
     position: relative;
@@ -13354,6 +13379,7 @@ dialog.popup.rt-help-popup {
 .rt-pl-body {
     flex: 1 1 auto;
     min-height: 0;
+    overflow: hidden;
     display: grid;
     grid-template-columns: minmax(270px, 340px) minmax(0, 1fr);
 }
@@ -13715,6 +13741,27 @@ dialog.popup.rt-help-popup {
     transition: outline-color 0.4s ease;
 }
 @media (max-width: 860px) {
+    .rt-pl-overlay {
+        padding:
+            max(4px, env(safe-area-inset-top, 0px))
+            max(4px, env(safe-area-inset-right, 0px))
+            max(4px, env(safe-area-inset-bottom, 0px))
+            max(4px, env(safe-area-inset-left, 0px));
+    }
+    .rt-pl-shell {
+        width: 100%;
+        height: 100%;
+        max-height: 100%;
+        border-radius: 8px;
+    }
+    .rt-pl-header {
+        padding: 8px 10px;
+    }
+    .rt-pl-toolbar {
+        padding: 6px 10px;
+        max-height: 36%;
+        overflow-y: auto;
+    }
     .rt-pl-sidebar-toggle {
         display: inline-flex;
     }
@@ -13847,3 +13894,112 @@ body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
 .rt-status-strip [data-color="violet"] { --accent-stat: var(--status-violet); }
 .rt-status-strip [data-color] i { color: var(--accent-stat); }
 .rt-status-resource .rt-status-fill { background: var(--accent-stat); }
+
+/* Story Mode keeps the native transcript mounted. Only the active turn scrolls. */
+#rt-story-toggle {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    min-width: 0;
+}
+#rt-story-bar, #rt-story-hud {
+    flex: none;
+    background: var(--SmartThemeChatTintColor);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    padding: 0 3%;
+}
+#rt-story-hud:empty, #rt-story-bar [hidden], #rt-story-bar[hidden], #rt-story-hud[hidden] {
+    display: none;
+}
+#rt-story-hud .rt-status-strip {
+    /* Inline-size containment makes an auto-margin grid item shrink to its padding. */
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0 auto;
+    max-width: 90ch;
+}
+#rt-story-bar nav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: clamp(2px, 1vw, 14px);
+    font-size: .88em;
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
+}
+#rt-story-bar button, #chat .rt-story-action {
+    background: transparent;
+    color: inherit;
+    border: none;
+    border-radius: 6px;
+    padding: 8px clamp(4px, 1vw, 12px);
+    font: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+}
+#rt-story-bar button:hover:enabled, #chat .rt-story-action:hover { background: rgb(145 130 185 / 20%); }
+#rt-story-bar button:disabled { opacity: .3; cursor: default; }
+#chat .rt-story-action:not([hidden]) {
+    display: block;
+    margin: 0 auto 1em;
+    width: min(100%, 88ch);
+    text-align: left;
+    font-size: .9em;
+    opacity: .78;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#chat .rt-story-action[aria-expanded="true"] {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 20dvh;
+    overflow-y: auto;
+}
+#chat.rt-story {
+    min-height: 0;
+    overflow: clip;
+    flex: 1 1 0;
+    padding: 0;
+}
+#chat.rt-story > :not(.rt-story-page),
+#chat.rt-story .rt-story-page :is(.mesAvatarWrapper, .ch_name, .mes_reasoning_details, .swipe_left, .swipe_right, .swipeRightBlock, .rt-status-strip) {
+    display: none !important;
+}
+#chat.rt-story > .rt-story-page {
+    display: block;
+    align-content: safe center;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-anchor: none;
+    border: none;
+    padding: 1em 4%;
+    background: none;
+}
+#chat.rt-story .rt-story-page .mes_block {
+    width: 100%;
+    max-width: 80ch;
+    margin: 0 auto;
+    padding: 0;
+}
+#chat.rt-story .rt-story-page .mes_text {
+    padding: 0;
+    line-height: 1.65;
+}
+#chat.rt-story .rt-cyoa-choices {
+    margin-top: 1.5em;
+    border-left: none;
+    padding-left: 0;
+}
+#chat.rt-story .rt-story-locked :is(button[data-cyoa-bound], .rt-cyoa-choices button, button[data-levelup-choice]) {
+    opacity: .48;
+    cursor: default;
+}
+#chat.rt-story .rt-story-locked button.rt-story-picked {
+    opacity: 1;
+    box-shadow: inset 3px 0 #bd9be6;
+}
+@media (prefers-reduced-motion: no-preference) {
+    #chat.rt-story .rt-story-page { animation: rt-story-enter .2s ease-out; }
+}
+@keyframes rt-story-enter { from { opacity: .25; } to { opacity: 1; } }

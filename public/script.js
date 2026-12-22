@@ -204,7 +204,7 @@ import { applyExtensionSettings, cancelDebouncedMetadataSave, doDailyExtensionUp
 import { formatAwards, stripAwards } from './scripts/multihog/xp-awards.js';
 import { decorateChatRolls } from './scripts/multihog/skill-rolls.js';
 import { decorateCombatTurns } from './scripts/multihog/combat-turns.js';
-import { flushFirstPartyMultihogState, readFirstPartyGenerationConfiguration, readFirstPartyAgentConnection, initFirstPartyMultihog, notifyFirstPartyChatOpened, offerFirstPartyQueuedLevelUp, refreshFirstPartyCampaign, syncFirstPartyServerRun, maybeInterceptPendingLevelUp } from './scripts/multihog/runtime.js';
+import { flushFirstPartyMultihogState, readFirstPartyGenerationConfiguration, readFirstPartyAgentConnection, initFirstPartyMultihog, mountFirstPartyWandActions, notifyFirstPartyChatOpened, offerFirstPartyQueuedLevelUp, refreshFirstPartyCampaign, syncFirstPartyServerRun, maybeInterceptPendingLevelUp } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
 import {
@@ -897,6 +897,7 @@ async function firstLoadInit() {
     initSystemPrompts();
     await initFirstPartyMultihog();
     await initExtensions();
+    await mountFirstPartyWandActions();
     $('#inspect_prompts').on('click', async () => {
         const replies = chat.filter(message => !message.is_user && !message.is_system && message.message_id);
         const latest = replies.at(-1);
@@ -1979,7 +1980,13 @@ function reportServerGenerationFailure(error) {
     toastr.error(error?.code ? `${message} (${error.code})` : message, t`Generation failed`);
 }
 
-const generationDraftDisplay = createGenerationDraftDisplay();
+const generationDraftDisplay = createGenerationDraftDisplay({
+    getSmoothStreaming: () => ({
+        enabled: Boolean(power_user.smooth_streaming),
+        speed: Number(power_user.smooth_streaming_speed ?? 50),
+        noThink: Boolean(power_user.smooth_streaming_no_think),
+    }),
+});
 let lastResponsesApiNoticeRunId;
 async function resolveTurnNarrator(multihogSettings) {
     const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})

@@ -22,6 +22,14 @@ export function initFirstPartyMultihog() {
     return initialization;
 }
 
+/** Mount Multihog's Wand menu actions once initExtensions() has created #extensionsMenu. */
+export async function mountFirstPartyWandActions() {
+    if (!initialization) return;
+    await initialization;
+    const module = await import('../extensions/multihog/index.js');
+    module.installWandTrackerToggle();
+}
+
 /** Forward server-owned turn progress to the Multihog panels once the subsystem is loaded. */
 export function syncFirstPartyServerRun(run) {
     if (!initialization) return;

@@ -2,6 +2,33 @@ const FRAME_MS = 1000 / 60;
 const REVEAL_MS = 440;
 const LIVE_REVEAL_MS = 180;
 const LIVE_BURST_THRESHOLD = 24;
+const MIN_TIMER_MS = 4;
+
+/** Delay in ms before revealing the next character in Smooth Streaming mode. */
+export function getSmoothStreamingDelay(char, speed = 50) {
+    if (!char) {
+        return 0;
+    }
+
+    const numericSpeed = Number.isFinite(Number(speed)) ? Number(speed) : 50;
+    const speedFactor = Math.max(100 - Math.max(0, Math.min(100, numericSpeed)), 1);
+    const defaultDelayMs = speedFactor * 0.4;
+    const punctuationDelayMs = defaultDelayMs * 25;
+
+    if ([',', '\n'].includes(char)) {
+        return punctuationDelayMs / 2;
+    }
+
+    if (['.', '!', '?'].includes(char)) {
+        return punctuationDelayMs;
+    }
+
+    return defaultDelayMs;
+}
+
+function defaultHasFocus() {
+    return typeof document === 'undefined' || typeof document.hasFocus !== 'function' || document.hasFocus();
+}
 
 function planChannel(current, target, live, durationMs) {
     if (target === undefined) {
@@ -18,22 +45,137 @@ function planChannel(current, target, live, durationMs) {
     return { immediate: current, remaining, step };
 }
 
-/** Show live frames smoothly (pacing large provider bursts) or pace checkpoint batches. */
-export function createGenerationDraftDisplay() {
+/** Show live frames smoothly (pacing large provider bursts or honoring Smooth Streaming) or pace checkpoint batches. */
+export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFocus = defaultHasFocus } = {}) {
     let runId = null;
     let visible = '';
     let visibleReasoning = '';
+    let targetText = '';
+    let targetReasoning = undefined;
+    let activeRender = null;
+    let activeSpeed = 50;
     let timer;
+    let smoothMode = false;
 
     function reset() {
         clearTimeout(timer);
+        timer = undefined;
+        smoothMode = false;
         runId = null;
         visible = '';
         visibleReasoning = '';
+        targetText = '';
+        targetReasoning = undefined;
+        activeRender = null;
+    }
+
+    function emitRender(render) {
+        if (!render) return;
+        if (targetReasoning !== undefined) render(visible, visibleReasoning);
+        else render(visible);
+    }
+
+    function takeSmoothChars(current, target, speed) {
+        const remaining = Array.from(target.slice(current.length));
+        if (!remaining.length) return { next: current, lastChar: '', delayMs: 0 };
+        const first = remaining[0];
+        const firstDelay = getSmoothStreamingDelay(first, speed);
+        if (firstDelay >= MIN_TIMER_MS) {
+            return { next: current + first, lastChar: first, delayMs: firstDelay };
+        }
+        // At max speed (< 4ms per char), group characters up to one timer tick while still pausing at punctuation.
+        const maxChars = Math.max(1, Math.round(MIN_TIMER_MS / Math.max(firstDelay, 0.1)));
+        let taken = '';
+        let lastChar = '';
+        let delayMs = 0;
+        for (let i = 0; i < remaining.length && i < maxChars; i++) {
+            const ch = remaining[i];
+            taken += ch;
+            lastChar = ch;
+            delayMs = getSmoothStreamingDelay(ch, speed);
+            if (delayMs >= MIN_TIMER_MS) break;
+        }
+        return { next: current + taken, lastChar, delayMs };
+    }
+
+    function stepSmooth() {
+        timer = undefined;
+        if (!smoothMode) return;
+        if (!hasFocus()) {
+            visible = targetText;
+            if (targetReasoning !== undefined) visibleReasoning = targetReasoning;
+            emitRender(activeRender);
+            return;
+        }
+        let delayMs = 0;
+        if (targetReasoning !== undefined && targetReasoning.length > visibleReasoning.length) {
+            const step = takeSmoothChars(visibleReasoning, targetReasoning, activeSpeed);
+            visibleReasoning = step.next;
+            delayMs = step.delayMs;
+            emitRender(activeRender);
+        } else if (targetText.length > visible.length) {
+            const step = takeSmoothChars(visible, targetText, activeSpeed);
+            visible = step.next;
+            delayMs = step.delayMs;
+            emitRender(activeRender);
+        } else {
+            return;
+        }
+        timer = setTimeout(stepSmooth, Math.max(MIN_TIMER_MS, delayMs));
     }
 
     function show(id, text, initialText, render, { live = false, reasoning = undefined, initialReasoning = '' } = {}) {
+        const smooth = getSmoothStreaming?.();
+        const useSmooth = Boolean(smooth?.enabled) && hasFocus();
+
+        if (useSmooth) {
+            if (runId !== id || !smoothMode) {
+                clearTimeout(timer);
+                timer = undefined;
+                if (runId !== id) {
+                    runId = id;
+                    visible = initialText;
+                    visibleReasoning = initialReasoning;
+                }
+                smoothMode = true;
+            }
+            activeRender = render;
+            activeSpeed = Number.isFinite(Number(smooth.speed)) ? Number(smooth.speed) : 50;
+            targetText = text;
+            targetReasoning = reasoning;
+
+            let immediateFlush = false;
+            if (!targetText.startsWith(visible)) {
+                visible = targetText;
+                immediateFlush = true;
+            }
+            if (targetReasoning !== undefined) {
+                if (smooth.noThink || !targetReasoning.startsWith(visibleReasoning)) {
+                    if (visibleReasoning !== targetReasoning) {
+                        visibleReasoning = targetReasoning;
+                        immediateFlush = true;
+                    }
+                }
+            }
+
+            const hasMoreReasoning = targetReasoning !== undefined && targetReasoning.length > visibleReasoning.length;
+            const hasMoreText = targetText.length > visible.length;
+
+            if (timer !== undefined) {
+                if (immediateFlush) emitRender(activeRender);
+                return;
+            }
+            if (!hasMoreReasoning && !hasMoreText) {
+                emitRender(activeRender);
+                return;
+            }
+            stepSmooth();
+            return;
+        }
+
         clearTimeout(timer);
+        timer = undefined;
+        smoothMode = false;
         if (runId !== id) {
             runId = id;
             visible = initialText;

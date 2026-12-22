@@ -62,6 +62,7 @@ describe('SQLite-only persistence architecture', () => {
             'rpg_tracker_geometry_adventure_companion', 'rpg_tracker_geometry_debug_viewer',
             'rpg_tracker_geometry_lorebook_agent', 'rpg_tracker_visible',
             'rpg_tracker_deferred_level_ups',
+            'rpg_tracker_story_mode',
             'multihog_onboarding_drafts_v1',
             'multihog.lastSeenPatchId',
         ]);
