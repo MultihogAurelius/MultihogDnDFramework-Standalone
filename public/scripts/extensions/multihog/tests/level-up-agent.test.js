@@ -801,11 +801,14 @@ describe('Reference Docs UI & Pending Level-Up Banner DOM', () => {
             input.dispatchEvent({ type: 'change' });
         };
         expect(container.querySelector('.rt-stock-progression-toggle').checked).toBe(true);
+        expect(container.querySelector('.rt-xp-memo-example')).toBeNull();
         change('.rt-stock-progression-toggle', false);
         await vi.waitFor(() => expect(mocks.campaignValue.progressionSettings).toEqual({ stockProgression: false, distribution: 'split' }));
         await vi.waitFor(() => expect(container.querySelector('.rt-xp-toggle').disabled).toBe(false));
+        expect(container.querySelector('.rt-xp-memo-example').textContent).toBe('Level: 2 | XP: 300/900 | XP Floor: 300');
         change('.rt-xp-toggle', false);
         await vi.waitFor(() => expect(container.querySelector('.rt-stock-progression-toggle')).toBeNull());
+        expect(container.querySelector('.rt-xp-memo-example')).toBeNull();
         expect(mocks.campaignValue.modules).toEqual({ party: true, xp: false });
         change('.rt-xp-toggle', true);
         await vi.waitFor(() => expect(container.querySelector('.rt-stock-progression-toggle').checked).toBe(false));

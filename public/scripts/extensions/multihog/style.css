@@ -5670,6 +5670,14 @@ body:has(> #rpg-tracker-agent.rt-detached-panel) #top-settings-holder:has(#right
     line-height: 1.35;
     opacity: 0.72;
 }
+.rt-xp-help .rt-xp-memo-example {
+    display: block;
+    margin: 0.4em 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    color: inherit;
+    user-select: text;
+}
 .rt-order-item {
     transition: background 0.2s, opacity 0.2s;
     user-select: none;

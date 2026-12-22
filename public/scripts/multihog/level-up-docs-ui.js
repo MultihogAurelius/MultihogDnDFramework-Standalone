@@ -42,8 +42,17 @@ export function appendXpControls(document, parent, settings, disabled, save) {
         save({ progressionSettings: { ...settings.progressionSettings, stockProgression } }), true);
     const help = document.createElement('small');
     help.className = 'rt-xp-help';
-    help.textContent = stock ? 'Use built-in XP thresholds. Turn off to follow progression documents and character sheets.'
-        : 'Each sheet sets its next threshold. XP Floor marks the start of a cumulative level and defaults to zero.';
+    if (stock) {
+        help.textContent = 'Use built-in XP thresholds. Turn off to follow progression documents and character sheets.';
+    } else {
+        help.textContent = 'Supply a Progression Document with a table showing every level and its XP threshold. Select it in Progression Settings so the AI can follow your system. Put current XP and the next threshold on one line below each character’s HP. For cumulative XP, add the total at which the level began.';
+        const example = document.createElement('code');
+        example.className = 'rt-xp-memo-example';
+        example.textContent = 'Level: 2 | XP: 300/900 | XP Floor: 300';
+        const explanation = document.createElement('span');
+        explanation.textContent = 'Here the bar starts empty at 300 XP and fills at 900. If XP resets each level, omit “| XP Floor: 300”. The bar then starts at zero and shows 33% at 300 XP.';
+        help.append(example, explanation);
+    }
     group.appendChild(help);
 }
 
