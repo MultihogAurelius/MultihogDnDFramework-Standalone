@@ -1595,8 +1595,8 @@ export async function printMessages() {
 
     await redisplayChat({ startIndex, fade: false });
 
-    scrollChatToBottom({ waitForFrame: true });
-    delay(debounce_timeout.short).then(() => scrollOnMediaLoad());
+    scrollChatToBottom({ waitForFrame: true, force: true });
+    delay(debounce_timeout.short).then(() => scrollOnMediaLoad({ force: true }));
 }
 
 /**
@@ -1641,7 +1641,7 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
     console.info(`Rendered ${targetChat.length - startIndex} messages in ${((performance.now() - t1) / 1000).toFixed(3)} seconds.`);
 }
 
-export function scrollOnMediaLoad() {
+export function scrollOnMediaLoad({ force = false } = {}) {
     const started = Date.now();
     const media = chatElement.find('.mes_block img, .mes_block video, .mes_block audio').toArray();
     let mediaLoaded = 0;
@@ -1672,7 +1672,7 @@ export function scrollOnMediaLoad() {
         }
         mediaLoaded++;
         if (mediaLoaded === media.length) {
-            scrollChatToBottom({ waitForFrame: true });
+            scrollChatToBottom({ waitForFrame: true, force });
         }
     }
 }
@@ -3539,9 +3539,10 @@ let requestId = null;
  * Scrolls the chat to the bottom if configured to do so.
  * @param {object} [options] Options
  * @param {boolean} [options.waitForFrame] If true, waits for the animation frame before scrolling
+ * @param {boolean} [options.force] If true, scrolls even when auto-scroll is disabled
  */
-export function scrollChatToBottom({ waitForFrame } = {}) {
-    if (!power_user.auto_scroll_chat_to_bottom) {
+export function scrollChatToBottom({ waitForFrame, force = false } = {}) {
+    if (!force && !power_user.auto_scroll_chat_to_bottom) {
         return;
     }
 
