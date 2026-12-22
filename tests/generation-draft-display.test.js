@@ -127,6 +127,55 @@ test('smooth streaming noThink renders reasoning immediately while pacing body t
     expect(render).toHaveBeenLastCalledWith('Hello', 'Long thought process');
 });
 
+test('smooth streaming reveals reply text without waiting for a long reasoning backlog', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 0, noThink: false }),
+        hasFocus: () => true,
+    });
+    const render = jest.fn();
+    display.show('run', '', '', render, { live: true, reasoning: 'x'.repeat(500) });
+    display.show('run', 'Reply', '', render, { live: true, reasoning: 'x'.repeat(500) });
+    jest.advanceTimersByTime(100);
+    expect(render.mock.calls.at(-1)[1]).toHaveLength(500);
+    expect(render.mock.calls.at(-1)[0].length).toBeGreaterThan(0);
+});
+
+test('smooth streaming ignores stale shorter checkpoints and drains before the final commit', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 50, noThink: false }),
+        hasFocus: () => true,
+    });
+    const render = jest.fn();
+    display.show('run', 'abcdef', '', render, { live: true });
+    jest.advanceTimersByTime(25);
+    const before = render.mock.calls.at(-1)[0];
+    display.show('run', 'abc', '', render, { live: false });
+    expect(render.mock.calls.at(-1)[0].length).toBeGreaterThanOrEqual(before.length);
+
+    const committed = jest.fn();
+    expect(display.isPending()).toBe(true);
+    display.onDrained(committed);
+    expect(committed).not.toHaveBeenCalled();
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith('abcdef');
+    expect(committed).toHaveBeenCalledTimes(1);
+});
+
+test('smooth streaming reveals CYOA buttons immediately once the reveal reaches them', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 0, noThink: false }),
+        hasFocus: () => true,
+    });
+    const render = jest.fn();
+    const text = 'Go.\n<button>1. A</button>\n<button>2. B</button>';
+    display.show('run', text, '', render, { live: true });
+    jest.advanceTimersByTime(10);
+    expect(render.mock.calls.at(-1)[0].length).toBeLessThan(text.length);
+    jest.advanceTimersByTime(4000);
+    expect(render).toHaveBeenLastCalledWith(text);
+    expect(display.isPending()).toBe(false);
+});
+
 test('smooth streaming bypasses pacing when the document does not have focus', () => {
     const display = createGenerationDraftDisplay({
         getSmoothStreaming: () => ({ enabled: true, speed: 0, noThink: false }),

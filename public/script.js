@@ -2161,22 +2161,34 @@ const generationSession = createGenerationSession({
                 }, { live: livePreview, reasoning });
                 return;
             }
-            generationDraftDisplay.reset();
-            if (previous) updateGenerationMessage(chat[index]);
-            else addOneMessage(chat[index], render);
-            if (run.selectedVariantId || (isTerminalGenerationStatus(run.status) && ['swipe', 'continue'].includes(run.mode))) {
-                void updateSwipeCounter(index, { message: chat[index] });
-            }
-            if (run.selectedVariantId) {
-                const view = getChatViewSignal();
-                const type = ['swipe', 'continue'].includes(run.mode) ? run.mode : 'normal';
-                const ownsMessage = () => !view.aborted && chat[index]?.message_id === run.assistantMessageId;
-                void Promise.resolve().then(async () => {
-                    if (!ownsMessage()) return;
-                    await eventSource.emit(event_types.MESSAGE_RECEIVED, index, type);
-                    if (ownsMessage()) await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, index, type);
-                }).catch(error => console.error('Committed message event failed.', error));
-            }
+            const commitFinalRender = () => {
+                if (getChatViewSignal().aborted || chat[index]?.message_id !== run.assistantMessageId) {
+                    generationDraftDisplay.reset();
+                    return;
+                }
+                generationDraftDisplay.reset();
+                if (previous) updateGenerationMessage(chat[index]);
+                else addOneMessage(chat[index], render);
+                finishCommittedRender();
+            };
+            const finishCommittedRender = () => {
+                if (run.selectedVariantId || (isTerminalGenerationStatus(run.status) && ['swipe', 'continue'].includes(run.mode))) {
+                    void updateSwipeCounter(index, { message: chat[index] });
+                }
+                if (run.selectedVariantId) {
+                    const view = getChatViewSignal();
+                    const type = ['swipe', 'continue'].includes(run.mode) ? run.mode : 'normal';
+                    const ownsMessage = () => !view.aborted && chat[index]?.message_id === run.assistantMessageId;
+                    void Promise.resolve().then(async () => {
+                        if (!ownsMessage()) return;
+                        await eventSource.emit(event_types.MESSAGE_RECEIVED, index, type);
+                        if (ownsMessage()) await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, index, type);
+                    }).catch(error => console.error('Committed message event failed.', error));
+                }
+            };
+            // Let Smooth Streaming finish revealing buffered text before the committed render replaces it.
+            if (run.selectedVariantId) generationDraftDisplay.onDrained(commitFinalRender);
+            else commitFinalRender();
         },
         onActionError(error) { reportServerGenerationFailure(error); },
         onReload() { return reloadCurrentChat(); },
@@ -2562,6 +2574,8 @@ registerWorldTaskController(createManualTaskController({
  *   output (affects regex placement and some display rules).
  * @returns {string} Sanitized HTML string ready to assign to `innerHTML`.
  */
+let streamingOpenQuotes = false;
+
 export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, sanitizerOverrides = {}, isReasoning = false) {
     if (!isSystem && !isUser && isReasoning && typeof mes === 'string') mes = stripAwards(mes);
     if (!mes) {
@@ -2664,9 +2678,14 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
         }
 
         mes = mes.replace(
-            /<style>[\s\S]*?<\/style>|```[\s\S]*?```|~~~[\s\S]*?~~~|``[\s\S]*?``|`[\s\S]*?`|(".*?")|(\u201C.*?\u201D)|(\u00AB.*?\u00BB)|(\u300C.*?\u300D)|(\u300E.*?\u300F)|(\uFF02.*?\uFF02)/gim,
-            function (match, p1, p2, p3, p4, p5, p6) {
-                if (p1) {
+            /<style>[\s\S]*?<\/style>|```[\s\S]*?```|~~~[\s\S]*?~~~|``[\s\S]*?``|`[\s\S]*?`|(".*?")|(\u201C.*?\u201D)|(\u00AB.*?\u00BB)|(\u300C.*?\u300D)|(\u300E.*?\u300F)|(\uFF02.*?\uFF02)|("[^"]*(?![\s\S]))|(\u201C[^\u201D]*(?![\s\S]))/gim,
+            function (match, p1, p2, p3, p4, p5, p6, p7, p8) {
+                if (streamingOpenQuotes && p7) {
+                    // Unclosed opening quote of a streaming draft: colour the speech as soon as it begins.
+                    return `<q>"${p7.slice(1)}</q>`;
+                } else if (streamingOpenQuotes && p8) {
+                    return `<q>“${p8.slice(1)}</q>`;
+                } else if (p1) {
                     // English double quotes
                     return `<q>"${p1.slice(1, -1)}"</q>`;
                 } else if (p2) {
@@ -2805,7 +2824,15 @@ export function updateMessageBlock(messageId, message, { rerenderMessage = true,
     }
     if (rerenderMessage) {
         const text = message?.extra?.display_text ?? message.mes;
-        const content = messageElement.find('.mes_text').html(messageFormatting(text, message.name, message.is_system, message.is_user, messageId, {}, false));
+        // Colour an unfinished quotation while its draft is still streaming.
+        streamingOpenQuotes = Boolean(streaming);
+        let html;
+        try {
+            html = messageFormatting(text, message.name, message.is_system, message.is_user, messageId, {}, false);
+        } finally {
+            streamingOpenQuotes = false;
+        }
+        const content = messageElement.find('.mes_text').html(html);
         decorateMessageContent(content[0], message);
     }
 

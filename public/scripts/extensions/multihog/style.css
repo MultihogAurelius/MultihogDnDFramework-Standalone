@@ -13902,6 +13902,37 @@ body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
     color: inherit;
     min-width: 0;
 }
+#rt-story-options {
+    background: transparent;
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    font-size: .7em;
+    padding: 4px 2px;
+    opacity: .7;
+    white-space: nowrap;
+}
+#rt-story-options:hover, #rt-story-options[aria-expanded="true"] { opacity: 1; }
+#rt-story-streaming {
+    position: fixed;
+    z-index: 5000;
+    box-sizing: border-box;
+    width: min(280px, calc(100vw - 16px));
+    padding: 10px 12px;
+    background: var(--SmartThemeBlurTintColor);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 45%);
+    font-size: .9em;
+}
+#rt-story-streaming[hidden], #rt-story-streaming [hidden] { display: none; }
+#rt-story-streaming .rt-story-streaming-hint { margin: 0 0 8px; line-height: 1.35; }
+#rt-story-streaming em { opacity: .7; font-style: normal; }
+#rt-story-streaming .rt-story-streaming-speed { margin-top: 8px; }
+#rt-story-streaming .rt-story-streaming-speed input { width: 100%; margin: 0; }
+#rt-story-streaming .rt-story-streaming-speed div { display: flex; justify-content: space-between; font-size: .85em; opacity: .8; }
+#rt-story-streaming input:disabled { opacity: .4; }
 #rt-story-bar, #rt-story-hud {
     flex: none;
     background: var(--SmartThemeChatTintColor);
@@ -14003,3 +14034,24 @@ body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
     #chat.rt-story .rt-story-page { animation: rt-story-enter .2s ease-out; }
 }
 @keyframes rt-story-enter { from { opacity: .25; } to { opacity: 1; } }
+
+/* Choice block and status strip fade in when a reply finishes streaming (see src/ui/reveal-in.js). */
+@keyframes rt-reveal-in {
+    from { opacity: 0; transform: translateY(8px) scale(0.985); filter: blur(3px); }
+    to { opacity: 1; transform: none; filter: none; }
+}
+
+.mes_text .rt-reveal-in {
+    animation: rt-reveal-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: calc(var(--rt-reveal-delay, 0ms) - var(--rt-reveal-elapsed, 0ms));
+}
+
+.mes_text .rt-reveal-in > button {
+    animation: rt-reveal-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: calc(var(--rt-reveal-stagger, 0ms) - var(--rt-reveal-elapsed, 0ms));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mes_text .rt-reveal-in,
+    .mes_text .rt-reveal-in > button { animation: none; }
+}

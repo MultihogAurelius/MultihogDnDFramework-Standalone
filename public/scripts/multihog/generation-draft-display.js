@@ -3,6 +3,7 @@ const REVEAL_MS = 440;
 const LIVE_REVEAL_MS = 180;
 const LIVE_BURST_THRESHOLD = 24;
 const MIN_TIMER_MS = 4;
+const BUTTON_TAG = /<button\b/i;
 
 /** Delay in ms before revealing the next character in Smooth Streaming mode. */
 export function getSmoothStreamingDelay(char, speed = 50) {
@@ -56,10 +57,33 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
     let activeSpeed = 50;
     let timer;
     let smoothMode = false;
+    let drainCallback = null;
+
+    function runDrainCallback() {
+        const callback = drainCallback;
+        drainCallback = null;
+        callback?.();
+    }
+
+    /** True while Smooth Streaming still has hidden backlog to reveal. */
+    function isPending() {
+        return smoothMode && (targetText.length > visible.length
+            || (targetReasoning !== undefined && targetReasoning.length > visibleReasoning.length));
+    }
+
+    /** Run callback once the backlog is fully revealed (immediately when nothing is pending). Replaces any earlier callback. */
+    function onDrained(callback) {
+        if (!isPending()) {
+            callback();
+            return;
+        }
+        drainCallback = callback;
+    }
 
     function reset() {
         clearTimeout(timer);
         timer = undefined;
+        drainCallback = null;
         smoothMode = false;
         runId = null;
         visible = '';
@@ -98,16 +122,37 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         return { next: current + taken, lastChar, delayMs };
     }
 
+    /** CYOA <button> choices are exempt from pacing: once the reveal reaches them, show everything at once. */
+    function flushIfButtonsReached() {
+        const cutoff = targetText.search(BUTTON_TAG);
+        if (cutoff < 0 || visible.length < cutoff || visible.length >= targetText.length) return false;
+        clearTimeout(timer);
+        timer = undefined;
+        visible = targetText;
+        if (targetReasoning !== undefined) visibleReasoning = targetReasoning;
+        emitRender(activeRender);
+        runDrainCallback();
+        return true;
+    }
+
     function stepSmooth() {
         timer = undefined;
         if (!smoothMode) return;
+        if (flushIfButtonsReached()) return;
         if (!hasFocus()) {
             visible = targetText;
             if (targetReasoning !== undefined) visibleReasoning = targetReasoning;
             emitRender(activeRender);
+            runDrainCallback();
             return;
         }
         let delayMs = 0;
+        // Reasoning precedes the reply, so once reply text exists the thinking is complete: show it at once
+        // instead of starving the reply behind a long thought.
+        if (targetText.length > 0 && targetReasoning !== undefined && targetReasoning.length > visibleReasoning.length) {
+            visibleReasoning = targetReasoning;
+            emitRender(activeRender);
+        }
         if (targetReasoning !== undefined && targetReasoning.length > visibleReasoning.length) {
             const step = takeSmoothChars(visibleReasoning, targetReasoning, activeSpeed);
             visibleReasoning = step.next;
@@ -119,6 +164,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
             delayMs = step.delayMs;
             emitRender(activeRender);
         } else {
+            runDrainCallback();
             return;
         }
         timer = setTimeout(stepSmooth, Math.max(MIN_TIMER_MS, delayMs));
@@ -127,6 +173,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
     function show(id, text, initialText, render, { live = false, reasoning = undefined, initialReasoning = '' } = {}) {
         const smooth = getSmoothStreaming?.();
         const useSmooth = Boolean(smooth?.enabled) && hasFocus();
+        if (runId !== id) runDrainCallback();
 
         if (useSmooth) {
             if (runId !== id || !smoothMode) {
@@ -141,10 +188,14 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
             }
             activeRender = render;
             activeSpeed = Number.isFinite(Number(smooth.speed)) ? Number(smooth.speed) : 50;
+            let immediateFlush = false;
+            // A stale, shorter durable checkpoint must not rewind text the preview already delivered.
+            if (targetText.startsWith(text) && text.length < targetText.length) {
+                text = targetText;
+                if (reasoning === undefined || (targetReasoning ?? '').startsWith(reasoning)) reasoning = targetReasoning ?? reasoning;
+            }
             targetText = text;
             targetReasoning = reasoning;
-
-            let immediateFlush = false;
             if (!targetText.startsWith(visible)) {
                 visible = targetText;
                 immediateFlush = true;
@@ -160,6 +211,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
 
             const hasMoreReasoning = targetReasoning !== undefined && targetReasoning.length > visibleReasoning.length;
             const hasMoreText = targetText.length > visible.length;
+            if (flushIfButtonsReached()) return;
 
             if (timer !== undefined) {
                 if (immediateFlush) emitRender(activeRender);
@@ -167,6 +219,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
             }
             if (!hasMoreReasoning && !hasMoreText) {
                 emitRender(activeRender);
+                runDrainCallback();
                 return;
             }
             stepSmooth();
@@ -213,5 +266,5 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         frame();
     }
 
-    return { show, reset };
+    return { show, reset, isPending, onDrained };
 }

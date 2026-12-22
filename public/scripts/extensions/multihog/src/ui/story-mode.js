@@ -1,3 +1,5 @@
+import { installSmoothStreamingMenu } from './story-smooth-streaming.js';
+
 const STORY_MODE_KEY = 'rpg_tracker_story_mode';
 
 /** A view over native message nodes. Never replace the transcript or its composer. */
@@ -8,10 +10,16 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
 
     const slot = document.createElement('div');
     slot.className = 'drawer';
-    slot.innerHTML = '<button type="button" id="rt-story-toggle" class="drawer-icon fa-solid fa-book-reader closedIcon" aria-keyshortcuts="Alt+Shift+S"></button>';
+    slot.innerHTML = '<button type="button" id="rt-story-toggle" class="drawer-icon fa-solid fa-book-reader closedIcon" aria-keyshortcuts="Alt+Shift+S"></button>'
+        + '<button type="button" id="rt-story-options" class="fa-solid fa-caret-down" title="Story Mode streaming options" aria-label="Story Mode streaming options" aria-haspopup="dialog" aria-expanded="false"></button>';
     toolbar.querySelector('#multihog-lore-editor-button')?.parentElement?.after(slot);
     if (!slot.isConnected) toolbar.append(slot);
     const toggle = slot.firstElementChild;
+    const streamingMenu = installSmoothStreamingMenu({ anchor: slot.lastElementChild });
+    toggle.addEventListener('contextmenu', event => {
+        event.preventDefault();
+        slot.lastElementChild.click();
+    });
     const bar = document.createElement('div');
     bar.id = 'rt-story-bar';
     bar.innerHTML = `
@@ -162,6 +170,7 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             observer.observe(chat, { childList: true, subtree: true, characterData: true });
             observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
             render();
+            if (remember) streamingMenu.hintOnce();
         } else {
             observer.disconnect();
             const anchor = selected;

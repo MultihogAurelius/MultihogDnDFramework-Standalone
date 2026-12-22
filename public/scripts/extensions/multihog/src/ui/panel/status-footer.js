@@ -1,4 +1,5 @@
 import { parseFlexibleFooter } from './footer-layout.js';
+import { applyRevealIn } from '../reveal-in.js';
 
 // Match the entire rendered suffix. Unfamiliar stats and annotations stay in the prose.
 export function parseStatusFooter(text) {
@@ -128,7 +129,10 @@ export function decorateStatusFooter(message, generationUpdate = false, layout =
         const strip = items ? buildFlexibleStrip(items) : buildStrip(legacy);
         range.deleteContents();
         root.append(strip);
-        if (generationUpdate) requestAnimationFrame(() => animateChange(message, strip));
+        if (generationUpdate) {
+            requestAnimationFrame(() => animateChange(message, strip));
+            applyRevealIn(message, 'status', [strip], { baseDelayMs: 220 });
+        }
         return;
     }
 }

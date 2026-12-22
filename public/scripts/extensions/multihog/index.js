@@ -158,6 +158,7 @@ import { installSillyTavernChangesNotice } from './src/ui/sillytavern-changes-no
 import { installWhatsNew } from './src/ui/whatsnew.js';
 import { decorateCyoaMechanicsInButton, replaceCyoaChoiceHosts, restoreEscapedCyoaChoiceMarkup, splitMixedCyoaChoiceHost } from './src/ui/panel/cyoa-markup.js';
 import { decorateStatusFooter } from './src/ui/panel/status-footer.js';
+import { applyRevealIn } from './src/ui/reveal-in.js';
 
 
 import { applyMapThemeToRoot } from './src/state/map-themes.js';
@@ -1746,6 +1747,11 @@ export const multihogReady = (async function init() {
             updateCyoaStyle();
             if (!streaming) bindLevelUpChoicesIn(messageElement, message);
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
+            if (generationUpdate && messageElement?.querySelectorAll) {
+                applyRevealIn(messageElement, 'choices',
+                    Array.from(messageElement.querySelectorAll('.mes_text .rt-cyoa-choices, .mes_text choices')),
+                    { staggerSelector: 'button', staggerMs: 70 });
+            }
             if (!streaming && !message?.is_user && !message?.is_system && readStateComponent('global-config', { fields: ['enabled'] }).value.enabled !== false) {
                 decorateStatusFooter(messageElement, generationUpdate, currentFooterLayout());
             }
