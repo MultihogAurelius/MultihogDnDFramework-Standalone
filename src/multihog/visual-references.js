@@ -54,13 +54,13 @@ export function applyVisualReference(database, chatId, references, target, refer
 
 const portraitName = label => actorName(String(label || '').trim().replace(/(?:\s+\([^()]*\))+$/, ''));
 
-function projectMemoPortraitsForNpcCards(database, chatId, byActorId, byEntryId) {
-    if (!Object.keys(byActorId).length) return;
+function projectMatchedPortraits(database, chatId, byActorId, byEntryId) {
+    if (!Object.keys(byActorId).length && !Object.keys(byEntryId).length) return;
     const { scopeId, tracker } = visualCampaign(database, chatId);
     const actorsByName = new Map();
     for (const [actorId, { label }] of Object.entries(tracker.value.memoActorBindings || {})) {
         const name = portraitName(label);
-        actorsByName.set(name, actorsByName.has(name) ? null : byActorId[actorId]);
+        actorsByName.set(name, actorsByName.has(name) ? null : { actorId, label, portrait: byActorId[actorId] || null });
     }
     for (const label of [tracker.value.playerCharacter?.name,
         ...memoActors(tracker.value).filter(actor => actor.tag === 'CHARACTER').map(actor => actor.label)]) {
@@ -71,12 +71,16 @@ function projectMemoPortraitsForNpcCards(database, chatId, byActorId, byEntryId)
         JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? AND e.category = 'NPC'`).all(scopeId);
     for (const entry of entries) {
         const name = portraitName(entry.label);
-        entriesByName.set(name, entriesByName.has(name) ? null : entry);
+        entriesByName.set(name, entriesByName.has(name) ? null : { ...entry, portrait: byEntryId[entry.public_id] || null });
     }
     for (const [name, entry] of entriesByName) {
         const actor = actorsByName.get(name);
-        if (name && entry && actor && !byEntryId[entry.public_id]) {
-            byEntryId[entry.public_id] = { ...actor, category: 'NPC', entryId: entry.public_id, label: entry.label };
+        if (!name || !entry || !actor) continue;
+        if (actor.portrait && !entry.portrait && !byEntryId[entry.public_id]) {
+            byEntryId[entry.public_id] = { ...actor.portrait, category: 'NPC', entryId: entry.public_id, label: entry.label };
+        } else if (entry.portrait && !actor.portrait && !byActorId[actor.actorId]) {
+            const { subjectId, reference, available } = entry.portrait;
+            byActorId[actor.actorId] = { subjectId, reference, available, label: actor.label, category: 'ACTOR', actorId: actor.actorId };
         }
     }
 }
@@ -125,6 +129,6 @@ export function projectVisualReferences(database, chatId, references) {
             map[group.key] = group.records[0].reference;
         }
     }
-    projectMemoPortraitsForNpcCards(database, chatId, byActorId, byEntryId);
+    projectMatchedPortraits(database, chatId, byActorId, byEntryId);
     return { bySubjectId, byEntryId, byActorId, customPortraits, customLocationImages, unavailableSubjects, ambiguousLabels };
 }

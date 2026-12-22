@@ -66,6 +66,12 @@ describe('NPC Manager portrait generation', () => {
         expect(source).toContain("readAgentConnection('party-recruitment')");
         expect(source).toContain('getCardLibraryBlurb(rec.content');
         expect(source).toContain("iconRow.className = 'rt-npc-library-icon-row'");
+        const partyStart = source.indexOf("partyBtn.textContent = '+ Add to Party'");
+        const partyEnd = source.indexOf("const pcBtn = document.createElement('button')", partyStart);
+        const party = source.slice(partyStart, partyEnd);
+        expect(party).toContain("selector: { kind: 'actor', actorId }");
+        expect(party).toContain('propagate: true');
+        expect(party).not.toContain('await applyLibraryPortrait(rec.name, rec.portraitPath);');
     });
 
     it('treats library cards as role-agnostic PC or NPC identities', () => {

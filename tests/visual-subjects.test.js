@@ -120,6 +120,40 @@ describe('immutable campaign visual subjects', () => {
         expect(project(stored)[duplicate]).toBeUndefined();
     });
 
+    test('roster actors display a uniquely matching NPC card portrait and prefer their own portrait', () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'npc-roster',
+            operations: [{ type: 'set', path: 'currentMemo', value: '[CHARACTER]\nHero: 20/20 HP\n[/CHARACTER]\n[PARTY]\nNeris Valen (Druid): 9/9 HP\nSera (Scout): 10/10 HP\n[/PARTY]' }] });
+        const bindings = multihog.getComponent('campaign', chat.chatId, 'tracker').value.memoActorBindings;
+        const actorIdFor = prefix => Object.entries(bindings).find(([, { label }]) => label.startsWith(prefix))[0];
+        const nerisActorId = actorIdFor('Neris Valen');
+        const seraActorId = actorIdFor('Sera');
+        const nerisNpc = seedNpc('Neris Valen');
+        const seraNpc = seedNpc('Sera');
+        const heroNpc = seedNpc('Hero');
+        const stored = {};
+        for (const [entryId, url] of [[nerisNpc, 'neris-lore.png'], [seraNpc, 'sera-lore.png'], [heroNpc, 'hero-lore.png']]) {
+            const subject = resolve({ kind: 'npc', entryId }, `resolve-${entryId}`).subject;
+            Object.assign(stored, canonicalWrite(stored, subject, `https://example.invalid/${url}`));
+        }
+        const projectActors = references => projectVisualReferences(multihog.database, chat.chatId, references).byActorId;
+        expect(projectActors(stored)[nerisActorId]).toMatchObject({
+            actorId: nerisActorId, category: 'ACTOR', label: 'Neris Valen (Druid)', available: true,
+            reference: 'https://example.invalid/neris-lore.png',
+        });
+        expect(projectActors(stored)[nerisActorId].entryId).toBeUndefined();
+        expect(projectActors(stored)[seraActorId]).toMatchObject({
+            actorId: seraActorId, category: 'ACTOR', reference: 'https://example.invalid/sera-lore.png',
+        });
+        expect(Object.values(projectActors(stored)).some(record => record.reference === 'https://example.invalid/hero-lore.png')).toBe(false);
+        const ownNeris = resolve({ kind: 'actor', actorId: nerisActorId }, 'own-neris-actor').subject;
+        const direct = canonicalWrite(stored, ownNeris, 'https://example.invalid/neris-actor.png');
+        const directDisplay = projectVisualReferences(multihog.database, chat.chatId, direct);
+        expect(directDisplay.byActorId[nerisActorId].reference).toBe('https://example.invalid/neris-actor.png');
+        expect(directDisplay.byEntryId[nerisNpc].reference).toBe('https://example.invalid/neris-lore.png');
+        seedNpc('Sera (Captain)', 'Other NPCs');
+        expect(projectActors(stored)[seraActorId]).toBeUndefined();
+    });
+
     test('deleted subjects retain their reference and cannot donate it to a replacement with the same name', () => {
         const id = seedNpc();
         const subject = resolve({ kind: 'npc', entryId: id }).subject;

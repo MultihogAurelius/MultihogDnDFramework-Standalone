@@ -68,6 +68,7 @@ import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTr
 
 
 import { readAgentConnection } from '../../../../../multihog/generation-configuration.js';
+import { actorName } from '../../../../../multihog/memo-actor-identity.js';
 import { extractLibraryIdentityContent } from '../../../npc-library-lib.js';
 import { readNpcLibrary } from '../../../npc-library.js';
 
@@ -1609,12 +1610,40 @@ export function createPanel(dependencies) {
                             try {
                                 toastr.info(`Creating companion "${rec.name}"…`, 'Library');
                                 const chatId = getChatIdentity().chatId;
+                                const beforeTracker = readStateComponent('tracker', { chatId, fields: ['memoActorBindings'] });
+                                const beforeActorIds = new Set(Object.keys(beforeTracker.value.memoActorBindings || {}));
                                 const result = await runManualTracker({ mode: 'library-party', libraryId: rec.id,
                                     expectedGlobalRevision: libraryRevision,
-                                    expectedTrackerRevision: readStateComponent('tracker', { chatId, fields: [] }).revision },
+                                    expectedTrackerRevision: beforeTracker.revision },
                                 readAgentConnection('party-recruitment'), { chatId });
                                 if (result?.success && result.changed) {
-                                    await applyLibraryPortrait(rec.name, rec.portraitPath);
+                                    if (rec.portraitPath) {
+                                        const bindingsAfter = readStateComponent('tracker', { chatId, fields: ['memoActorBindings'] }).value.memoActorBindings || {};
+                                        const baseName = value => actorName(String(value || '').trim().replace(/(?:\s+\([^()]*\))+$/, ''));
+                                        const want = baseName(rec.name);
+                                        const addedIds = Object.keys(bindingsAfter).filter(id => !beforeActorIds.has(id) && baseName(bindingsAfter[id]?.label) === want);
+                                        const matchingIds = addedIds.length === 1
+                                            ? addedIds
+                                            : Object.keys(bindingsAfter).filter(id => baseName(bindingsAfter[id]?.label) === want);
+                                        const actorId = matchingIds.length === 1 ? matchingIds[0] : null;
+                                        if (actorId) {
+                                            try {
+                                                await applyLibraryPortrait(rec.name, rec.portraitPath, {
+                                                    selector: { kind: 'actor', actorId },
+                                                    assertCurrent: () => {
+                                                        if (getChatIdentity().chatId !== chatId) {
+                                                            throw new Error('Campaign changed before portrait was applied.');
+                                                        }
+                                                    },
+                                                    propagate: true,
+                                                });
+                                            } catch (error) {
+                                                toastr.warning(`Added "${rec.name}" to party; portrait was not applied: ${error.message}`, 'Library');
+                                            }
+                                        } else {
+                                            toastr.warning(`Added "${rec.name}" to party; could not uniquely match the new party member for portrait copy.`, 'Library');
+                                        }
+                                    }
                                     if (typeof refreshRenderedView === 'function') refreshRenderedView();
                                     dismissOverlay();
                                 } else if (!result?.success && result?.status !== 'busy') {
