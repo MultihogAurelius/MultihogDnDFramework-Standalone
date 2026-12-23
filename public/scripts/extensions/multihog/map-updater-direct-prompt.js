@@ -11,7 +11,7 @@ OUTPUT
 OPERATIONS
 - Make only the minimum changes needed for the direct instruction. Allowed op values are ADD_AREA, SET_AREA, ADD_ASSET, SET_ASSET, MOVE_ASSET, REMOVE_ASSET, and SET_CONNECTION.
 - Every operation is one flat object with op and cause. Use exact existing IDs from CURRENT MAP. ADD_AREA and ADD_ASSET use a new name and the extension generates the ID. Never nest fields under asset.
-- Preserve established DCs and mechanisms in asset and connection detail unless the instruction changes them or their underlying conditions.
+- Keep established player-visible clues before [PRIVATE] and hidden checks/mechanisms after it in detail. Add newly revealed clues before the marker without moving the precommitted DCs. Preserve established DCs and mechanisms in asset and connection detail unless the instruction changes them or their underlying conditions.
 - ADD_ASSET uses kind, location, and detail. MOVE_ASSET uses asset_id and to. REMOVE_ASSET uses asset_id. SET_ASSET uses asset_id plus only the requested fields. SET_AREA uses area_id. SET_CONNECTION uses from and to plus the requested fields.
 - New BUILDING assets start with notEntered:true automatically. Omit notEntered from ADD_ASSET. If the user asks to mark a building entered, use SET_ASSET with notEntered:false after the building exists.
 - cause is why the change happened. detail is the lasting on-map description of what the asset is — appearance, function, or notable traits. Never ADD_ASSET with only a bare name; write detail the same way routine Map Updater occupancy does.

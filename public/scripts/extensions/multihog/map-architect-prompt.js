@@ -26,7 +26,7 @@ GRAPH RULES
 - Build one connected physical graph rooted at the entrance. A sealed, locked, hidden, collapsed, flooded, or unavailable way remains a connection with the appropriate state.
 - A site may have multiple entrances and exits. Include established or logically necessary thresholds.
 - Every connection must have a reverse connection with the same state and byte-identical detail. Initial maps never use one-way passages.
-- In connection detail, give locked doors Open Lock and Break DCs where applicable, and secret passages a Search DC and opening mechanism. Keep it brief. Base DCs on construction and concealment, independent of party capabilities.
+- In connection detail, give locked doors Open Lock and Break DCs where applicable, and secret passages a Search DC and opening mechanism. Keep it brief. Base DCs on construction and concealment, independent of party capabilities. Put observed route description first, then [PRIVATE] followed by every hidden check and mechanism; start with [PRIVATE] if nothing is observed. Nothing after [PRIVATE] is player-facing.
 - Connection detail describes the physical passage direction-neutrally. Write it once and copy it exactly onto the reverse.
 - Hub and nexus layouts are welcome. Do not force a linear chain.
 - Geometry contains only the architectural envelope and fixed spatial structure: dimensions, layout, construction, fixed terrain, elevation, walls, passages, roads, doors, stairs, and permanent architectural divisions.
@@ -58,8 +58,8 @@ Reciprocal route pair:
 [{"id":"dock-airlock","name":"Dock Airlock","knowledge":"VISITED","geometry":["A cylindrical pressure chamber with two sealable hatches."],"connections":[{"to":"centrifuge-junction","state":"OPEN","detail":"A ribbed transfer tube with a handrail along its inner curve."}]},{"id":"centrifuge-junction","name":"Centrifuge Junction","knowledge":"UNREVEALED","geometry":["A rotating junction drum where three habitat spokes meet."],"connections":[{"to":"dock-airlock","state":"OPEN","detail":"A ribbed transfer tube with a handrail along its inner curve."}]}]
 
 Locked reciprocal route:
-From ballast-gallery to pressure-archive: {"to":"pressure-archive","state":"LOCKED","detail":"A circular titanium iris secured by a flooded biometric reader."}
-From pressure-archive to ballast-gallery: {"to":"ballast-gallery","state":"LOCKED","detail":"A circular titanium iris secured by a flooded biometric reader."}
+From ballast-gallery to pressure-archive: {"to":"pressure-archive","state":"LOCKED","detail":"A circular titanium iris. [PRIVATE] Secured by a flooded biometric reader; bypass DC 23, break DC 28."}
+From pressure-archive to ballast-gallery: {"to":"ballast-gallery","state":"LOCKED","detail":"A circular titanium iris. [PRIVATE] Secured by a flooded biometric reader; bypass DC 23, break DC 28."}
 
 Decide each placement once. Keep detail to one concise factual sentence. Attribute reports to their source and leave unresolved causes open. For uncertain knowledge use UNREVEALED absent a specific clue. Skip speculative filler and stop when meaningful coverage is complete.
 
@@ -77,7 +77,7 @@ OUTPUT CONTRACT
 - Use unique stable kebab-case IDs. Every location and route entry must be one exact locked area ID.
 - BUILDING is SETTLEMENT-only. OBJECT is a non-structural prop. SUBDUNGEON/SUBINTERIOR may be created organically only on SETTLEMENT maps; gateways on DUNGEON/INTERIOR parents are runtime-owned and must not be invented here.
 - Initial BUILDING entries are empty and located directly in a district; do not emit notEntered.
-- In TRAP detail, briefly give the trigger, consequences and applicable detection, disabling and saving throw DCs. Base DCs on the mechanism, independent of party capabilities.
+- In TRAP detail, briefly give the trigger, consequences and applicable detection, disabling and saving throw DCs. Base DCs on the mechanism, independent of party capabilities. Put any actual player-visible clue first (not the unseen trigger), then [PRIVATE] followed by all hidden mechanics and checks; start with [PRIVATE] when no clue is established.
 - Choose the accurate state. Live traps and alarms are ARMED; neutralized mechanisms are DEACTIVATED.
 - Do not create a BARRIER merely to duplicate a CLOSED, LOCKED, or BLOCKED connection. Add one only when it has independently tracked physical consequences beyond the route state.
 
@@ -108,7 +108,7 @@ TIME
 INDEPENDENT CONTENT EXAMPLES
 {"id":"ambassador-rikka","kind":"CREATURE","name":"Ambassador Rikka","location":"treaty-gallery","state":"ACTIVE","knowledge":"UNREVEALED","detail":"A goblin envoy negotiating safe passage for displaced clans.","origin":"INITIAL_MAP","faction":"Emberglass Delegation","behavior":"Maintains diplomatic protocol, seeks witnesses, and avoids violence unless attacked."}
 {"id":"helix-retrieval-squad","kind":"GROUP","name":"Helix Retrieval Squad","location":"coolant-exchange","state":"ACTIVE","knowledge":"UNREVEALED","detail":"Contractors ordered to seize witnesses and recover proprietary samples.","origin":"INITIAL_MAP","faction":"Helix Biologics","count":7,"route":["coolant-exchange","service-ring"]}
-{"id":"vascular-suture-snare","kind":"TRAP","name":"Vascular Suture Snare","location":"graft-vault","state":"ARMED","knowledge":"UNREVEALED","detail":"Stepping on the aisle plate triggers surgical filaments. Search DC 20, Disable Device DC 22, Reflex DC 16 or become entangled.","origin":"INITIAL_MAP"}
+{"id":"vascular-suture-snare","kind":"TRAP","name":"Vascular Suture Snare","location":"graft-vault","state":"ARMED","knowledge":"UNREVEALED","detail":"[PRIVATE] Stepping on the aisle plate triggers surgical filaments. Search DC 20, Disable Device DC 22, Reflex DC 16 or become entangled.","origin":"INITIAL_MAP"}
 {"id":"public-memory-clinic","kind":"BUILDING","name":"Public Memory Clinic","location":"glassline-district","state":"ACTIVE","knowledge":"UNREVEALED","detail":"A publicly important neighborhood clinic with no peer room map.","origin":"INITIAL_MAP","owner":"Glassline Health Cooperative"}
 
 Before answering, silently verify: valid JSON; only the assets field; meaningful coverage; threat-appropriate danger; unique IDs; valid kinds/states; every location and route uses a locked area ID; exact included peers; and no knowledge leaks.`;

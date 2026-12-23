@@ -12,6 +12,7 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { executeMapEvolutionJob } from '../src/multihog/map-evolution-executor.js';
+import { executeMapUpdaterJob } from '../src/multihog/map-updater-executor.js';
 import { executeLorebookAgentJob } from '../src/multihog/lorebook-agent-executor.js';
 
 const SECRET = 'sk-modeled-agent-test';
@@ -62,7 +63,7 @@ describe('complete server-owned modeled-agent pipeline', () => {
         }
     }
 
-    function finalizedTurn(agentProfileIds = {}) {
+    function finalizedTurn(agentProfileIds = {}, narration = 'Sera looks up.') {
         const profile = multihog.saveGenerationProfile({
             name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
             secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'profile',
@@ -76,12 +77,12 @@ describe('complete server-owned modeled-agent pipeline', () => {
         new GenerationCoordinator(multihog).runOnce();
         const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
         chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
-            mutationId: 'finalize', payload: { name: 'Narrator', is_user: false, mes: 'Sera looks up.' } });
+            mutationId: 'finalize', payload: { name: 'Narrator', is_user: false, mes: narration } });
         return queued;
     }
 
-    function claimLoreCompletion(kind = 'lorebook-agent') {
-        const queued = finalizedTurn();
+    function claimLoreCompletion(kind = 'lorebook-agent', narration) {
+        const queued = finalizedTurn({}, narration);
         // Isolate completion from provider execution and the earlier jobs in this fixture.
         multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'succeeded' WHERE run_id = ? AND kind <> ?")
             .run(queued.runId, kind);
@@ -602,6 +603,55 @@ describe('complete server-owned modeled-agent pipeline', () => {
                 .toEqual([expect.objectContaining({ entryId: id, trigger: 'site_exit', changed: false })]);
         }
         expect(after.mapEvolutionLastFiredBySite[id]).toBe('06:00 AM, Day 2');
+    });
+
+    test.each([
+        ['map-updater', '4:40 AM', true],
+        ['map-updater', '6:40 AM', false],
+        ['map-evolution', '4:40 AM', true],
+        ['map-evolution', '6:40 AM', false],
+    ])('%s sends the %s ward deadline and route DC on initial and correction passes', async (kind, deadline, due) => {
+        const updater = kind === 'map-updater';
+        const duration = `Until Day 2, ${deadline}`;
+        const site = 'Bell Archive';
+        const detail = 'Iron door. Open Lock DC 23.';
+        const map = { version: 3, site, kind: 'DUNGEON', areas: [
+            { id: 'hall', name: 'Hall', knowledge: 'VISITED', connections: [{ to: 'vault', state: 'LOCKED', detail }] },
+            { id: 'vault', name: 'Vault', knowledge: 'KNOWN', connections: [{ to: 'hall', state: 'LOCKED', detail }] },
+        ], assets: [{ id: 'ward', name: 'Temporary Ward', kind: 'EFFECT', location: 'hall', state: 'ACTIVE',
+            knowledge: 'KNOWN', origin: 'INITIAL_MAP', duration, detail: 'Fades at the deadline.' }] };
+        lore.replaceBook('Test_Locations', { entries: { 0: { comment: site, key: [site], extensions: { rpgCategory: 'LOC' },
+            content: `[MAP]\n${JSON.stringify(map)}\n[/MAP]` } } }, { scopeId: chat.chatId });
+        const id = lore.catalog({ scopeId: chat.chatId })[0].id;
+        commit('tracker', [
+            { type: 'set', path: 'routerCampaignPrefix', value: 'Test' },
+            { type: 'set', path: 'currentMemo', value: '[TIME]\nCurrent Time: 05:00 AM, Day 2\n[/TIME]' },
+            { type: 'set', path: 'mapEvolutionLastFiredBySite', value: { [id]: '05:00 PM, Day 1' } },
+        ], 'ward-time');
+        const { job } = claimLoreCompletion(kind, updater ? 'Sera waits.\n\n(Location: Bell Archive, Hall)' : undefined);
+        const prompts = [];
+        const execute = updater ? executeMapUpdaterJob : executeMapEvolutionJob;
+        await execute({ repository: multihog, chats, lore, job, directories, readSecret: () => SECRET,
+            provider: { async *dispatch(request) {
+                if (request.purpose === 'map-updater:classify') {
+                    yield { type: 'delta', text: JSON.stringify({ action: 'UPDATE_EXISTING', site }) };
+                    return;
+                }
+                prompts.push(request.messages[1].content);
+                const response = due ? { operation_id: 'expire-ward', operations: [{ op: 'SET_ASSET', asset_id: 'ward',
+                    state: 'EXPIRED', duration: '', evidence: updater ? 'CONFIRMED' : 'EVOLVED', cause: 'The ward deadline passed.' }] } : { noop: true };
+                yield { type: 'delta', text: prompts.length === 1 ? 'invalid' : JSON.stringify(response) };
+            } } });
+        expect(prompts).toHaveLength(2);
+        expect(prompts[1]).toContain('CORRECTION PASS');
+        for (const prompt of prompts) {
+            expect(prompt).toContain('05:00 AM, Day 2');
+            expect(prompt).toContain(`vault:LOCKED (detail="${detail}")`);
+            expect(prompt).toContain(`duration=${duration}`);
+        }
+        const ward = lore.getMap(id).document.assets[0];
+        expect(ward.state).toBe(due ? 'EXPIRED' : 'ACTIVE');
+        expect(ward.duration).toBe(due ? undefined : duration);
     });
 
     test.each([0, 2000])('automatic Evolution respects a distinct per-site due time %i', async due => {

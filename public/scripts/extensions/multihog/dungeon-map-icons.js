@@ -4,6 +4,8 @@
  * Knowledge is separate: player-facing views only show KNOWN/SUSPECTED.
  */
 
+import { playerVisibleMapDetail } from './dungeon-reality.js';
+
 const KIND_ORDER = ['CREATURE', 'GROUP', 'SUBDUNGEON', 'SUBINTERIOR', 'BUILDING', 'TRAP', 'HAZARD', 'ALARM', 'BARRIER', 'EFFECT', 'LOOT', 'OBJECT', 'OTHER'];
 
 const GONE_STATES = new Set(['DEAD', 'DESTROYED', 'TAKEN', 'REMOVED']);
@@ -145,7 +147,7 @@ export function collectAreaAssetIcons(assets, areaId, { playerFacing = true, man
             knowledge,
             state: String(asset.state || '').toUpperCase(),
             name: String(asset.name || '').trim(),
-            detail: String(asset.detail || '').trim(),
+            detail: playerFacing ? playerVisibleMapDetail(asset) : String(asset.detail || '').trim(),
             count: Number.isInteger(asset.count) ? asset.count : null,
         };
     });

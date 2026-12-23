@@ -154,13 +154,20 @@ describe('committed Companion prompt context', () => {
         const map = serializeDungeonMapDocument({ version: 3, site: 'Abbey', areas: [
             { id: 'landing', name: 'Landing', knowledge: 'VISITED', geometry: ['Visible oak beams.'], connections: [{ to: 'vault', state: 'LOCKED', detail: 'Secret glyph mechanism.' }] },
             { id: 'vault', name: 'Secret Vault', knowledge: 'UNREVEALED', geometry: ['Hidden gold shelves.'], connections: [] },
-        ], assets: [{ id: 'trap', kind: 'TRAP', name: 'Secret Glyph Trap', location: 'vault', state: 'ACTIVE', knowledge: 'UNREVEALED', detail: 'Hidden explosion.' }] });
+        ], assets: [
+            { id: 'trap', kind: 'TRAP', name: 'Secret Glyph Trap', location: 'vault', state: 'ACTIVE', knowledge: 'UNREVEALED', detail: 'Hidden explosion.' },
+            { id: 'tile', kind: 'TRAP', name: 'Odd tile', location: 'landing', state: 'ARMED', knowledge: 'SUSPECTED',
+                detail: 'Chipped glaze. [PRIVATE] Pressure plate fires darts. Search DC 23.' },
+        ] });
         lore.commitEntries({ scopeId: chat.chatId, mutationId: 'map', operations: [
             { op: 'create', book: 'Locations', category: 'LOC', label: 'Abbey', fields: { Overview: 'Public abbey history.' }, content: '', keys: ['Abbey'], map: { document: JSON.parse(map) } },
         ] });
         configure({ lookback: 2, injectMap: true, injectLore: true, injectMemo: true });
         const system = queued().messages[0].content;
         expect(system).toContain('Visible oak beams.');
+        expect(system).toContain('Chipped glaze.');
+        expect(system).not.toContain('Pressure plate fires darts');
+        expect(system).not.toContain('Search DC 23');
         expect(system).toContain('Unexplored');
         for (const secret of ['Secret Vault', 'Hidden gold shelves.', 'Secret Glyph Trap', 'Hidden explosion.', 'Secret glyph mechanism.']) expect(system).not.toContain(secret);
     });

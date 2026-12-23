@@ -6,6 +6,7 @@
 
 import {
     normalizeDungeonMapDocument,
+    playerVisibleMapDetail,
     MAP_HOSTED_GATEWAY_ASSET_KINDS,
     resolveAssetEffectiveArea,
     resolveCurrentMapPlacement,
@@ -37,7 +38,7 @@ function truncateLabel(name, max = 18) {
     return `${text.slice(0, Math.max(1, max - 1))}…`;
 }
 
-function uniqueConnectionEdges(areas) {
+function uniqueConnectionEdges(areas, playerFacing) {
     const edges = [];
     const seen = new Set();
     const areasById = new Map(areas.map(area => [area.id, area]));
@@ -46,14 +47,15 @@ function uniqueConnectionEdges(areas) {
             const target = areasById.get(connection.to);
             if (!target) continue;
             const pairKey = [area.id, target.id].sort().join('|');
-            const key = `${pairKey}:${connection.state}:${connection.detail || ''}`;
+            const detail = playerFacing ? playerVisibleMapDetail(connection) : String(connection.detail || '').trim();
+            const key = `${pairKey}:${connection.state}:${detail}`;
             if (seen.has(key)) continue;
             seen.add(key);
             edges.push({
                 from: area.id,
                 to: target.id,
                 state: connection.state || 'OPEN',
-                detail: String(connection.detail || '').trim(),
+                detail,
             });
         }
     }
@@ -116,7 +118,7 @@ export function buildDungeonMapGraph(document, { playerFacing = true, currentLoc
                 icons,
             };
         });
-    const edges = uniqueConnectionEdges(map.areas).filter(edge =>
+    const edges = uniqueConnectionEdges(map.areas, playerFacing).filter(edge =>
         visibleIds.has(edge.from) && visibleIds.has(edge.to));
     return {
         site: map.site,
@@ -404,6 +406,7 @@ export function renderDungeonMapReadableHtml(mapDocument, { revealAll = true, ma
     const renderAsset = (asset, ancestors = new Set()) => {
         const id = String(asset?.id || '').trim();
         if (id && ancestors.has(id)) return '';
+        const detail = revealAll ? asset.detail : playerVisibleMapDetail(asset);
         const nested = new Set(ancestors);
         if (id) nested.add(id);
         const metadata = [];
@@ -435,7 +438,7 @@ export function renderDungeonMapReadableHtml(mapDocument, { revealAll = true, ma
         return `<div class="rt-dungeon-map-asset"${manageAssets ? ` data-map-asset="${escapeHtml(id)}"` : ''}>
                     <div class="rt-dungeon-map-asset-head">${drag}<i class="fa-solid fa-diamond"></i><strong>${escapeHtml(asset.name)}</strong>${renderTag(asset.kind)}${renderTag(asset.state, 'rt-dungeon-map-state')}${renderTag(asset.knowledge, 'rt-dungeon-map-knowledge')}
                     ${manageAssets ? `<button type="button" class="menu_button" data-map-asset-action="edit" aria-label="Edit ${escapeHtml(asset.name)}">Edit</button>` : ''}</div>
-                    ${asset.detail ? `<div class="rt-dungeon-map-asset-detail">${escapeHtml(asset.detail)}</div>` : ''}
+                    ${detail ? `<div class="rt-dungeon-map-asset-detail">${escapeHtml(detail)}</div>` : ''}
                     ${metadata.length ? `<div class="rt-dungeon-map-asset-meta">${metadata.join('<span class="rt-dungeon-map-meta-sep">&bull;</span>')}</div>` : ''}
                     ${children.length ? `<div class="rt-dungeon-map-assets rt-dungeon-map-contained">${children.map(child => renderAsset(child, nested)).join('')}</div>` : ''}
                 </div>`;
@@ -451,7 +454,7 @@ export function renderDungeonMapReadableHtml(mapDocument, { revealAll = true, ma
         const connections = (area.connections || []).length
             ? `<div class="rt-dungeon-map-connections"><span class="rt-dungeon-map-section-label">Routes</span>${area.connections.map(connection => {
                 const name = areaDisplayName(connection.to, revealAll, visibleIds, areasById);
-                const detail = connection.detail || '';
+                const detail = revealAll ? connection.detail || '' : playerVisibleMapDetail(connection);
                 return `<span class="rt-dungeon-map-route"><i class="fa-solid fa-arrow-right"></i>${escapeHtml(name)}${renderTag(connection.state)}${detail ? `<span class="rt-dungeon-map-route-detail">${escapeHtml(detail)}</span>` : ''}</span>`;
             }).join('')}</div>`
             : '';

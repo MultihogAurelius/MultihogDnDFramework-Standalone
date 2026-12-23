@@ -1006,6 +1006,23 @@ function isContainedByOtherAsset(assets, asset) {
     });
 }
 
+/**
+ * Private checks live in the authoritative free-text detail, never in the
+ * player projection. A private suffix lets the model retain public clues
+ * independently of the mechanics. Legacy mixed detail cannot be split safely.
+ */
+export function playerVisibleMapDetail(record, { allowUnmarked = true } = {}) {
+    const detail = String(record?.detail || '').trim();
+    const marker = detail.search(/\[PRIVATE\]/i);
+    const publicDetail = marker >= 0 ? detail.slice(0, marker).trim() : detail;
+    if (/\b(?:DCs?|Difficulty Class)\s*[:=]?\s*\d+|\b\d+\s*DC\b/i.test(publicDetail)) return '';
+    if (marker >= 0) return publicDetail;
+    if (!allowUnmarked) return '';
+    if (record?.kind === 'TRAP' && record.knowledge === 'SUSPECTED') return '';
+    if (record?.state === 'UNKNOWN' && !record.kind) return '';
+    return detail;
+}
+
 function formatMapAsset(asset, areasById, depth = 0) {
     const indent = '  '.repeat(depth);
     const tags = [asset.kind, asset.state, asset.knowledge].filter(Boolean).join(' / ');
@@ -1029,15 +1046,15 @@ function formatMapAsset(asset, areasById, depth = 0) {
     return lines;
 }
 
-function formatMapAssetTree(document, asset, areasById, { visible = () => true, depth = 0, ancestors = new Set() } = {}) {
+function formatMapAssetTree(document, asset, areasById, { visible = () => true, depth = 0, ancestors = new Set(), playerFacing = false } = {}) {
     if (!visible(asset)) return [];
     const id = mapAssetId(asset);
     if (id && ancestors.has(id)) return [];
     const nested = new Set(ancestors);
     if (id) nested.add(id);
-    const lines = formatMapAsset(asset, areasById, depth);
+    const lines = formatMapAsset(playerFacing ? { ...asset, detail: playerVisibleMapDetail(asset) } : asset, areasById, depth);
     for (const child of listDirectContainedAssets(document.assets, id, nested)) {
-        lines.push(...formatMapAssetTree(document, child, areasById, { visible, depth: depth + 1, ancestors: nested }));
+        lines.push(...formatMapAssetTree(document, child, areasById, { visible, depth: depth + 1, ancestors: nested, playerFacing }));
     }
     return lines;
 }
@@ -1163,11 +1180,11 @@ export function formatDungeonMapForPlayer(documentOrContent, currentLocation = '
             const target = areasById.get(connection.to);
             if (!target) continue;
             const pairKey = [area.id, target.id].sort().join('|');
-            const key = `${pairKey}:${connection.state}:${connection.detail || ''}`;
+            const visibleDetail = playerVisibleMapDetail(connection, { allowUnmarked: revealedIds.has(connection.to) });
+            const key = `${pairKey}:${connection.state}:${visibleDetail}`;
             if (seen.has(key)) continue;
             seen.add(key);
-            const targetRevealed = revealedIds.has(connection.to);
-            const detail = targetRevealed && connection.detail ? ` — ${connection.detail}` : '';
+            const detail = visibleDetail ? ` — ${visibleDetail}` : '';
             routes.push(`- ${area.name} -> ${areaLabel(connection.to)} [${connection.state}]${detail}`);
         }
     }
@@ -1185,7 +1202,7 @@ export function formatDungeonMapForPlayer(documentOrContent, currentLocation = '
             asset.location === area.id && assetOccupiesMap(asset) && isPlayerVisibleAsset(asset));
         if (assets.length) {
             lines.push('Known occupants / objects:');
-            for (const asset of assets) lines.push(...formatMapAssetTree(document, asset, areasById, { visible: isPlayerVisibleAsset }));
+            for (const asset of assets) lines.push(...formatMapAssetTree(document, asset, areasById, { visible: isPlayerVisibleAsset, playerFacing: true }));
         }
     }
     if (!revealedAreas.length) {
@@ -2552,7 +2569,9 @@ export function formatDungeonMapForUpdater(document, currentLocation = '', optio
     const unmatchedInterior = placement.unmatchedInterior;
     const interiorAsset = placement.interiorAsset;
     const areaLines = (map.areas || []).map(area => {
-        const routes = (area.connections || []).map(connection => `${connection.to}:${connection.state}`).join(', ') || 'none';
+        const routes = (area.connections || []).map(connection =>
+            `${connection.to}:${connection.state}${connection.detail ? ` (detail=${JSON.stringify(connection.detail)})` : ''}`,
+        ).join(', ') || 'none';
         return `${area.id} | ${area.name} | ${area.knowledge} | ${routes}`;
     });
     const assetDepth = (asset) => {
@@ -2596,6 +2615,7 @@ export function formatDungeonMapForUpdater(document, currentLocation = '', optio
         if (asset.faction) bits.push(`faction=${asset.faction}`);
         if (asset.behavior) bits.push(`behavior=${asset.behavior}`);
         if (Array.isArray(asset.route) && asset.route.length) bits.push(`route=${asset.route.join('>')}`);
+        if (asset.duration) bits.push(`duration=${asset.duration}`);
         if (asset.actor) bits.push(`actor=${asset.actor}`);
         if (asset.changed_at) bits.push(`since=${asset.changed_at}`);
         if (asset.cause) bits.push(`cause=${asset.cause}`);

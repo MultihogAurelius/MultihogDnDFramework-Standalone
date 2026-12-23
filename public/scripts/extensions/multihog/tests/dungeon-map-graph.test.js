@@ -8,7 +8,7 @@ import {
     resolveDungeonGraphCurrentArea,
 } from '../dungeon-map-graph.js';
 import { collectAreaAssetIcons, MAP_ICON_MAX, MAP_ICON_SIZE, mapAssetIconMood, mapAssetIconToken, renderAreaAssetIconsSvg, renderDungeonGraphAssetTipHtml, renderDungeonGraphOverflowTipHtml } from '../dungeon-map-icons.js';
-import { getLocationLeaf, resolveCurrentMapPlacement, resolveDungeonMapForLocation } from '../dungeon-reality.js';
+import { getLocationLeaf, resolveCurrentMapPlacement, resolveDungeonMapForLocation, formatDungeonMapForNarrator, formatDungeonMapForPlayer, parseDungeonMapDocument, serializeDungeonMapDocument } from '../dungeon-reality.js';
 
 const midExplorationMap = {
     version: 3,
@@ -604,5 +604,81 @@ describe('dungeon map graph', () => {
         expect(html).toContain('Alpha');
         expect(html).toContain('Beta');
         expect(html.indexOf('Beta')).toBeGreaterThan(html.indexOf('Alpha'));
+    });
+});
+
+describe('precommitted private map checks', () => {
+    function fixture(dc, clue = 'A yellow tile is slightly raised.', legacy = false) {
+        const route = legacy
+            ? `Iron door. Open Lock DC ${dc}. Break DC 27.`
+            : `Iron door. [PRIVATE] Open Lock DC ${dc}. Break DC 27. Hidden latch behind frame.`;
+        const trap = legacy
+            ? `Silk filament triggers darts. Search DC ${dc}.`
+            : `${clue} [PRIVATE] Silk filament triggers darts. Search DC ${dc}.`;
+        return {
+            version: 3, site: 'Bell Archive', kind: 'DUNGEON',
+            areas: [
+                { id: 'hall', name: 'Hall', knowledge: 'VISITED', geometry: [], connections: [{ to: 'stacks', state: 'LOCKED', detail: route }] },
+                { id: 'stacks', name: 'Stacks', knowledge: 'UNREVEALED', geometry: [], connections: [{ to: 'hall', state: 'LOCKED', detail: route }] },
+            ],
+            assets: [{ id: 'tile-trap', kind: 'TRAP', name: 'Odd tile', location: 'hall', state: 'ARMED', knowledge: 'SUSPECTED', origin: 'INITIAL_MAP', detail: trap }],
+        };
+    }
+
+    function views(map, revealAll) {
+        return [
+            renderDungeonMapReadableHtml(map, { revealAll }),
+            renderDungeonMapGraphSvg(buildDungeonMapGraph(map, { playerFacing: !revealAll })),
+            revealAll ? formatDungeonMapForNarrator(map) : formatDungeonMapForPlayer(map),
+        ];
+    }
+
+    it.each([false, true])('does not expose changed hidden checks (legacy: %s)', legacy => {
+        const original = fixture(23, undefined, legacy);
+        const saved = serializeDungeonMapDocument(original);
+        const map = parseDungeonMapDocument(saved).document;
+        const changed = fixture(29, undefined, legacy);
+        const publicViews = views(map, false);
+        expect(publicViews).toEqual(views(changed, false));
+        for (const view of publicViews) {
+            expect(view).not.toContain('DC 23');
+            expect(view).not.toContain('DC 27');
+            expect(view).not.toContain('Silk filament');
+            expect(view).not.toContain('Hidden latch');
+            expect(view).toContain('Odd tile');
+            if (!legacy) {
+                expect(view).toContain('A yellow tile is slightly raised.');
+                expect(view).toContain('Iron door.');
+            }
+        }
+        for (const view of views(map, true)) {
+            expect(view).toContain('DC 23');
+            expect(view).toContain('Silk filament');
+        }
+        for (const view of views(changed, true)) expect(view).toContain('DC 29');
+        expect(serializeDungeonMapDocument(map)).toBe(saved);
+    });
+
+    it('hides unmarked suspected mechanisms and checks on other asset kinds', () => {
+        const map = fixture(23);
+        map.assets[0].detail = 'Silk filament triggers darts.';
+        map.assets.push({ ...map.assets[0], id: 'gate', name: 'Gate', kind: 'BARRIER', knowledge: 'KNOWN',
+            state: 'INTACT', detail: 'Hidden bolt. Break DC27.' });
+        for (const view of views(map, false)) {
+            expect(view).toContain('Gate');
+            expect(view).not.toContain('Silk filament');
+            expect(view).not.toContain('Hidden bolt');
+            expect(view).not.toContain('DC27');
+        }
+    });
+
+    it('updates player-visible clues independently of hidden facts', () => {
+        const before = views(fixture(23), false);
+        const after = views(fixture(23, 'The tile has a fresh scratch.'), false);
+        for (let i = 0; i < before.length; i++) {
+            expect(before[i]).toContain('A yellow tile is slightly raised.');
+            expect(after[i]).toContain('The tile has a fresh scratch.');
+            expect(after[i]).not.toContain('Search DC');
+        }
     });
 });

@@ -1353,6 +1353,40 @@ Area: Ossuary Behind Rotten Tapestry
         expect(snapshot).toContain('A damp stair landing.');
     });
 
+    it('includes existing route details and absolute durations in both map agent snapshots', () => {
+        const fixture = (deadline) => {
+            const detail = 'Iron door. Open Lock DC 23. Break DC 27.';
+            return {
+                version: 3, site: 'Bell Archive', kind: 'DUNGEON',
+                areas: [
+                    { id: 'hall', name: 'Hall', knowledge: 'VISITED', geometry: ['Stone floor.'], connections: [{ to: 'vault', state: 'LOCKED', detail }] },
+                    { id: 'vault', name: 'Vault', knowledge: 'UNREVEALED', geometry: ['Gold-lined shelves.'], connections: [{ to: 'hall', state: 'LOCKED', detail }] },
+                ],
+                assets: [{
+                    id: 'ward', kind: 'EFFECT', name: 'Temporary Ward', location: 'hall', state: 'ACTIVE',
+                    knowledge: 'KNOWN', origin: 'INITIAL_MAP', detail: 'The protective ward fades when its duration ends.',
+                    duration: deadline,
+                }, {
+                    id: 'lantern', kind: 'OBJECT', name: 'Lantern', location: 'hall', state: 'ACTIVE', knowledge: 'KNOWN',
+                    origin: 'INITIAL_MAP',
+                }],
+            };
+        };
+        for (const format of [formatDungeonMapForUpdater, formatDungeonMapForEvolution]) {
+            const before = format(fixture('Until Day 2, 4:40 AM'), 'Bell Archive, Hall');
+            const changed = format(fixture('Until Day 2, 6:40 AM'), 'Bell Archive, Hall');
+            expect(before).toContain('vault:LOCKED');
+            expect(before).toContain('Open Lock DC 23. Break DC 27.');
+            expect(before).toContain('duration=Until Day 2, 4:40 AM');
+            expect(changed).toBe(before.replace('4:40 AM', '6:40 AM'));
+            expect(changed).toContain('duration=Until Day 2, 6:40 AM');
+            expect(changed).not.toContain('duration=Until Day 2, 4:40 AM');
+            expect(before).not.toContain('Gold-lined shelves.');
+            expect(before.split('\n').find(line => line.startsWith('lantern |'))).not.toContain('duration=');
+        }
+        expect(formatDungeonMapForEvolution(fixture('Until Day 2, 4:40 AM'))).not.toContain('## CURRENT AREA GEOMETRY');
+    });
+
     it('lists living occupants for Map Evolution and flags same-room crowding', () => {
         const snapshot = formatDungeonMapForEvolution({
             version: 3,
