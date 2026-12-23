@@ -725,6 +725,9 @@ export let online_status = 'no_connection';
 export let is_send_press = false; //Send generation
 let activeServerRunId = null;
 let pendingMetadataSave = null;
+let pendingChatSave = null;
+let pendingChatSaveFlushPromise = null;
+const isUnresolvedServerRun = run => Boolean(run?.id && !['finalized', 'failed', 'aborted'].includes(run.status));
 export const isGenerating = () => (is_send_press || is_group_generating);
 
 let this_del_mes = -1;
@@ -2062,8 +2065,8 @@ const generationSession = createGenerationSession({
                 if (run?.mode !== 'manual') void eventSource.emit(event_types.GENERATION_STARTED, run?.mode === 'swipe' ? 'swipe' : 'normal',
                     { serverOwned: true, chatId: getChatIdentity().chatId, generationId: run?.id });
             } else {
-                activeServerRunId = null;
-                flushPendingMetadataSave();
+                activeServerRunId = isUnresolvedServerRun(run) ? run.id : null;
+                if (!activeServerRunId) void flushPendingChatSaves();
                 hideStopButton({ emitEnded: false });
                 showSwipeButtons();
                 if (run?.mode !== 'manual') void eventSource.emit(event_types.GENERATION_ENDED, run?.mode === 'swipe' ? 'swipe' : 'normal',
@@ -2084,8 +2087,8 @@ const generationSession = createGenerationSession({
                 pendingInterruptFlush = null;
                 generationDraftDisplay.reset();
             }
-            activeServerRunId = run?.id && !['finalized', 'failed', 'aborted'].includes(run.status) ? run.id : null;
-            if (!activeServerRunId) flushPendingMetadataSave();
+            activeServerRunId = isUnresolvedServerRun(run) ? run.id : null;
+            if (!activeServerRunId) void flushPendingChatSaves();
             if (activeServerRunId && is_send_press) showStopButton();
             renderGenerationStatus(document.getElementById('generation-session-status'), status, actOnGenerationSession);
         },
@@ -2322,22 +2325,55 @@ const generationSession = createGenerationSession({
     },
 });
 
-async function flushPendingMetadataSave() {
-    if (!pendingMetadataSave || activeServerRunId) return;
-    const pending = pendingMetadataSave;
+async function flushPendingChatSaves() {
+    while (pendingChatSaveFlushPromise) {
+        await pendingChatSaveFlushPromise;
+    }
+    if (activeServerRunId || (!pendingChatSave && !pendingMetadataSave)) return;
+    const chatPending = pendingChatSave;
+    const metadataPending = pendingMetadataSave;
+    pendingChatSave = null;
     pendingMetadataSave = null;
     const identity = getChatIdentity();
-    if (identity.state !== 'loaded' || identity.chatId !== pending.chatId) return;
-    void saveSqliteChatMetadata({
+    if (chatPending) {
+        if (chatPending.signal.aborted || identity.state !== 'loaded' || identity.chatId !== chatPending.chatId) {
+            return;
+        }
+        const task = saveChatConditional({ throwOnError: true }).catch(error => {
+            console.warn('Deferred chat save failed:', error);
+            if (error?.status !== 409 && !pendingChatSave && !chatPending.signal.aborted
+                && getChatIdentity().state === 'loaded' && getChatIdentity().chatId === chatPending.chatId) {
+                pendingChatSave = chatPending;
+            }
+        });
+        pendingChatSaveFlushPromise = task;
+        try {
+            await task;
+        } finally {
+            if (pendingChatSaveFlushPromise === task) pendingChatSaveFlushPromise = null;
+        }
+        return;
+    }
+    if (!metadataPending || metadataPending.signal?.aborted || identity.state !== 'loaded' || identity.chatId !== metadataPending.chatId) {
+        return;
+    }
+    const task = saveSqliteChatMetadata({
         identity,
-        metadata: pending.metadata,
+        metadata: metadataPending.metadata,
         headers: getRequestHeaders(),
     }).catch(error => {
         console.warn('Deferred chat metadata save failed:', error);
-        if (!pendingMetadataSave && getChatIdentity().chatId === pending.chatId) {
-            pendingMetadataSave = pending;
+        if (error?.status !== 409 && !pendingMetadataSave && !pendingChatSave && !metadataPending.signal?.aborted
+            && getChatIdentity().state === 'loaded' && getChatIdentity().chatId === metadataPending.chatId) {
+            pendingMetadataSave = metadataPending;
         }
     });
+    pendingChatSaveFlushPromise = task;
+    try {
+        await task;
+    } finally {
+        if (pendingChatSaveFlushPromise === task) pendingChatSaveFlushPromise = null;
+    }
 }
 
 async function actOnGenerationSession(action) {
@@ -2515,8 +2551,12 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
     try {
         await flushNativeSettings();
         await flushFirstPartyMultihogState();
+        await flushPendingChatSaves();
         if (signal.aborted) return { detached: true };
         callerSignal?.throwIfAborted();
+        const refreshedIdentity = getChatIdentity();
+        if (refreshedIdentity.chatId !== identity.chatId || refreshedIdentity.state !== 'loaded') return { detached: true };
+        identity = refreshedIdentity;
         if (mode === 'append' && typeof text === 'string' && text.trim()) {
             const player = readCampaignChatPlayer();
             const progression = readStateComponent('tracker', { chatId: identity.chatId, fields: ['pendingLevelUp', 'progressionQueue'] })?.value;
@@ -9051,14 +9091,19 @@ export async function saveMetadata() {
 
 export async function saveChatConditional({ throwOnError = false, metadataOnly = false } = {}) {
     if (activeServerRunId) {
-        if (metadataOnly) {
-            const identity = getChatIdentity();
-            if (identity.state === 'loaded' && identity.chatId) {
-                pendingMetadataSave = { chatId: identity.chatId, metadata: structuredClone(chat_metadata) };
+        const identity = getChatIdentity();
+        if (identity.state === 'loaded' && identity.chatId) {
+            const signal = getChatViewSignal();
+            if (metadataOnly) {
+                if (pendingChatSave?.chatId !== identity.chatId || pendingChatSave.signal !== signal) {
+                    pendingMetadataSave = { chatId: identity.chatId, signal, metadata: structuredClone(chat_metadata) };
+                }
+                console.debug('Chat metadata save deferred until server-owned generation finishes.', activeServerRunId);
+            } else {
+                pendingChatSave = { chatId: identity.chatId, signal };
+                pendingMetadataSave = null;
+                console.debug('Chat save deferred until server-owned generation finishes.', activeServerRunId);
             }
-            console.debug('Chat metadata save deferred until server-owned generation finishes.', activeServerRunId);
-        } else {
-            console.debug('Chat save skipped while server-owned generation is unresolved.', activeServerRunId);
         }
         return;
     }
