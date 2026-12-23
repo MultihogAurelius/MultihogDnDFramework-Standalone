@@ -94,6 +94,160 @@ describe('evaluateNativeWorldInfo', () => {
         expect(result.worldInfoBefore).not.toContain('exceeds the budget');
         expect(result.worldInfoBefore).toContain('Critical rule stays.');
     });
+
+    test('supports recursive chains beyond 8 passes when max recursion steps is 0, and respects explicit cap', () => {
+        const chainEntries = [];
+        for (let i = 0; i < 12; i++) {
+            chainEntries.push({
+                uid: i + 1,
+                key: [`hop_${i}`],
+                order: 100 - i,
+                content: i < 11 ? `Lead to hop_${i + 1}.` : 'Final secret.',
+            });
+        }
+        const unlimited = evaluateNativeWorldInfo({
+            books: [{ source: 'global', name: 'Chain', entries: chainEntries }],
+            messages: [{ payload: { is_user: true, mes: 'Start at hop_0.' } }],
+            settings: { world_info_recursive: true, world_info_max_recursion_steps: 0 },
+        });
+        expect(unlimited.worldInfoBefore).toContain('Final secret.');
+        expect(unlimited.activated).toHaveLength(12);
+
+        const capped = evaluateNativeWorldInfo({
+            books: [{ source: 'global', name: 'Chain', entries: chainEntries }],
+            messages: [{ payload: { is_user: true, mes: 'Start at hop_0.' } }],
+            settings: { world_info_recursive: true, world_info_max_recursion_steps: 3 },
+        });
+        expect(capped.worldInfoBefore).not.toContain('Final secret.');
+        expect(capped.activated).toHaveLength(3);
+    });
+
+    test('applies sticky, cooldown, delay, and sticky-to-cooldown transition across turns', () => {
+        const book = {
+            source: 'global',
+            name: 'Timed',
+            entries: [
+                { uid: 1, key: ['lantern'], sticky: 2, cooldown: 2, content: 'Lantern glows.' },
+                { uid: 2, constant: true, delay: 3, content: 'Late omen.' },
+            ],
+        };
+        const msg = text => ({ payload: { is_user: true, mes: text } });
+
+        // Length 1: delay suppresses entry 2; entry 1 activates and starts sticky+cooldown.
+        const turn1 = evaluateNativeWorldInfo({
+            books: [book],
+            messages: [msg('I light the lantern.')],
+        });
+        expect(turn1.worldInfoBefore).toContain('Lantern glows.');
+        expect(turn1.worldInfoBefore).not.toContain('Late omen.');
+        expect(turn1.timedWorldInfo.sticky['Timed.1']).toMatchObject({ start: 1, end: 3, protected: false });
+
+        // Length 2: keyword absent, entry 1 stays active via sticky even though cooldown overlaps.
+        const turn2 = evaluateNativeWorldInfo({
+            books: [book],
+            messages: [msg('I light the lantern.'), msg('I walk quietly.')],
+            timedWorldInfo: turn1.timedWorldInfo,
+        });
+        expect(turn2.worldInfoBefore).toContain('Lantern glows.');
+        expect(turn2.worldInfoBefore).not.toContain('Late omen.');
+
+        // Length 3: delay lifted for entry 2; entry 1 sticky ends and starts protected cooldown [3, 5).
+        const turn3 = evaluateNativeWorldInfo({
+            books: [book],
+            messages: [msg('I light the lantern.'), msg('I walk quietly.'), msg('I light the lantern again.')],
+            timedWorldInfo: turn2.timedWorldInfo,
+        });
+        expect(turn3.worldInfoBefore).not.toContain('Lantern glows.');
+        expect(turn3.worldInfoBefore).toContain('Late omen.');
+        expect(turn3.timedWorldInfo.sticky['Timed.1']).toBeUndefined();
+        expect(turn3.timedWorldInfo.cooldown['Timed.1']).toMatchObject({ start: 3, end: 5, protected: true });
+
+        // Length 4: still suppressed by protected cooldown even with keyword match.
+        const turn4 = evaluateNativeWorldInfo({
+            books: [book],
+            messages: [msg('a'), msg('b'), msg('c'), msg('lantern')],
+            timedWorldInfo: turn3.timedWorldInfo,
+        });
+        expect(turn4.worldInfoBefore).not.toContain('Lantern glows.');
+
+        // Length 5: cooldown expired; keyword reactivates entry 1.
+        const turn5 = evaluateNativeWorldInfo({
+            books: [book],
+            messages: [msg('a'), msg('b'), msg('c'), msg('d'), msg('lantern')],
+            timedWorldInfo: turn4.timedWorldInfo,
+        });
+        expect(turn5.worldInfoBefore).toContain('Lantern glows.');
+        expect(turn5.timedWorldInfo.sticky['Timed.1']).toMatchObject({ start: 5, end: 7, protected: false });
+        expect(turn5.timedWorldInfo.cooldown['Timed.1']).toMatchObject({ start: 5, end: 7, protected: false });
+
+        // Dry run applies delay but does not mutate sticky/cooldown.
+        const dry = evaluateNativeWorldInfo({
+            books: [book],
+            messages: [msg('lantern')],
+            dryRun: true,
+        });
+        expect(dry.worldInfoBefore).toContain('Lantern glows.');
+        expect(dry.worldInfoBefore).not.toContain('Late omen.');
+        expect(dry.timedWorldInfo).toEqual({ sticky: {}, cooldown: {} });
+    });
+
+    test('extends scan depth for minimum activations and respects max depth', () => {
+        const books = [{
+            source: 'global',
+            name: 'DepthBook',
+            entries: [
+                { uid: 1, key: ['recent'], content: 'Recent lore.' },
+                { uid: 2, key: ['mid'], content: 'Mid lore.' },
+                { uid: 3, key: ['ancient'], content: 'Ancient lore.' },
+            ],
+        }];
+        const messages = [
+            { payload: { is_user: true, mes: 'An ancient relic.' } },
+            { payload: { is_user: false, mes: 'A mid clue.' } },
+            { payload: { is_user: true, mes: 'Quiet pause.' } },
+            { payload: { is_user: true, mes: 'A recent spark.' } },
+        ];
+
+        const reached = evaluateNativeWorldInfo({
+            books,
+            messages,
+            settings: { world_info_depth: 1, world_info_min_activations: 3, world_info_min_activations_depth_max: 0 },
+        });
+        expect(reached.worldInfoBefore).toContain('Recent lore.');
+        expect(reached.worldInfoBefore).toContain('Mid lore.');
+        expect(reached.worldInfoBefore).toContain('Ancient lore.');
+
+        const capped = evaluateNativeWorldInfo({
+            books,
+            messages,
+            settings: { world_info_depth: 1, world_info_min_activations: 3, world_info_min_activations_depth_max: 3 },
+        });
+        expect(capped.worldInfoBefore).toContain('Recent lore.');
+        expect(capped.worldInfoBefore).toContain('Mid lore.');
+        expect(capped.worldInfoBefore).not.toContain('Ancient lore.');
+    });
+
+    test('filters entries by character tags for both inclusion and exclusion', () => {
+        const books = [{
+            source: 'global',
+            name: 'Tags',
+            entries: [
+                { uid: 1, constant: true, characterFilter: { tags: ['tag-fantasy'], isExclude: false }, content: 'Fantasy only.' },
+                { uid: 2, constant: true, characterFilter: { tags: ['tag-scifi'], isExclude: false }, content: 'Scifi only.' },
+                { uid: 3, constant: true, characterFilter: { tags: ['tag-fantasy'], isExclude: true }, content: 'Not fantasy.' },
+                { uid: 4, constant: true, characterFilter: { tags: ['tag-scifi'], isExclude: true }, content: 'Not scifi.' },
+            ],
+        }];
+        const result = evaluateNativeWorldInfo({
+            books,
+            messages: [{ payload: { is_user: true, mes: 'hi' } }],
+            globalScanData: { characterFileName: 'wizard', characterTags: ['tag-fantasy'] },
+        });
+        expect(result.worldInfoBefore).toContain('Fantasy only.');
+        expect(result.worldInfoBefore).not.toContain('Scifi only.');
+        expect(result.worldInfoBefore).not.toContain('Not fantasy.');
+        expect(result.worldInfoBefore).toContain('Not scifi.');
+    });
 });
 
 describe('native World Info end-to-end prompt pipeline', () => {
@@ -292,6 +446,176 @@ describe('native World Info end-to-end prompt pipeline', () => {
                 components: { 'global-config': { value: { enabled: false } } },
             });
             expect(sources.nativeWorldInfo?.worldInfoBefore).toContain('All-chat global lore.');
+        } finally {
+            database.close();
+            lore.close();
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test('expands {{outlet::name}}, preserves example before/after order, and wraps Author\'s Note placement', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'native-wi-outlets-'));
+        const lore = new LorebookRepository(root);
+        const database = new DatabaseSync(path.join(root, 'user-state.sqlite3'));
+        try {
+            database.exec(`CREATE TABLE IF NOT EXISTS documents (
+                document_type TEXT NOT NULL,
+                document_key TEXT NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 1,
+                payload TEXT NOT NULL,
+                PRIMARY KEY (document_type, document_key)
+            )`);
+            lore.replaceBook('OutletOnly', {
+                entries: {
+                    0: { uid: 0, key: [], content: 'Injected via outlet.', constant: true, position: 7, outletName: 'my_facts', order: 10 },
+                    1: { uid: 1, key: [], content: 'Example before.', constant: true, position: 5, order: 10 },
+                    2: { uid: 2, key: [], content: 'Example after.', constant: true, position: 6, order: 10 },
+                    3: { uid: 3, key: [], content: 'AN top lore.', constant: true, position: 2, order: 10 },
+                    4: { uid: 4, key: [], content: 'AN bottom lore.', constant: true, position: 3, order: 10 },
+                },
+            });
+            database.prepare('INSERT INTO documents (document_type, document_key, revision, payload) VALUES (?, ?, ?, ?)')
+                .run('native-settings', 'current', 1, JSON.stringify({
+                    world_info: { globalSelect: ['OutletOnly'] },
+                    oai_settings: {
+                        prompts: [
+                            { identifier: 'main', role: 'system', content: 'Main.' },
+                            { identifier: 'dialogueExamples', marker: true },
+                            { identifier: 'chatHistory', marker: true },
+                        ],
+                        prompt_order: [{
+                            character_id: 100001,
+                            order: [
+                                { identifier: 'main', enabled: true },
+                                { identifier: 'dialogueExamples', enabled: true },
+                                { identifier: 'chatHistory', enabled: true },
+                            ],
+                        }],
+                    },
+                    extension_settings: {
+                        note: { default: 'Core Author Note.', defaultPosition: 1, defaultDepth: 1, defaultRole: 0 },
+                    },
+                }));
+
+            const sources = loadPromptSources({
+                userRoot: root,
+                database,
+                chat: { metadata_json: '{}' },
+                messages: [
+                    { payload: { is_user: true, mes: 'First.' } },
+                    { payload: { is_user: false, mes: 'Second.' } },
+                    { payload: { is_user: true, mes: 'Third.' } },
+                ],
+                components: { 'global-config': { value: { enabled: false } } },
+            });
+            expect(sources.nativeWorldInfo?.worldInfoOutlets).toEqual({ my_facts: ['Injected via outlet.'] });
+
+            const messages = composeNarratorMessages({
+                ...sources,
+                managedMain: 'Rules: {{outlet::my_facts}} | Missing: {{outlet::none}}',
+                character: { name: 'GM', messageExamples: '<START>\nPlayer: Hi\nGM: Hello' },
+                player: { name: 'Player', bio: '' },
+                components: { 'global-config': { value: { enabled: false } } },
+                chat: {
+                    messages: [
+                        { payload: { is_user: true, mes: 'First.' } },
+                        { payload: { is_user: false, mes: 'Second.' } },
+                        { payload: { is_user: true, mes: 'Third.' } },
+                    ],
+                },
+            });
+            const contents = messages.map(m => m.content);
+            expect(contents[0]).toContain('Rules: Injected via outlet. | Missing:');
+            expect(contents[0]).not.toContain('{{outlet::');
+
+            const exBeforeIdx = contents.findIndex(c => c === 'Example before.');
+            const charExIdx = contents.findIndex(c => c === '[Example Chat]');
+            const exAfterIdx = contents.findIndex(c => c === 'Example after.');
+            expect(exBeforeIdx).toBeGreaterThan(-1);
+            expect(charExIdx).toBeGreaterThan(exBeforeIdx);
+            expect(exAfterIdx).toBeGreaterThan(charExIdx);
+
+            // AN entries wrap the Author's Note at depth 1 (before final user message 'Third.').
+            const anTopIdx = contents.findIndex(c => c === 'AN top lore.');
+            const anCoreIdx = contents.findIndex(c => c === 'Core Author Note.');
+            const anBotIdx = contents.findIndex(c => c === 'AN bottom lore.');
+            const lastUserIdx = contents.findIndex(c => c === 'Third.');
+            expect(anTopIdx).toBeGreaterThan(-1);
+            expect(anCoreIdx).toBe(anTopIdx + 1);
+            expect(anBotIdx).toBe(anCoreIdx + 1);
+            expect(lastUserIdx).toBe(anBotIdx + 1);
+
+            // skipWIAN suppresses outlet expansion too.
+            const skipped = composePromptContributions({
+                ...sources,
+                skipWIAN: true,
+                managedMain: 'Rules: {{outlet::my_facts}}',
+                components: { 'global-config': { value: { enabled: false } } },
+                chat: { messages: [] },
+            }).contributions;
+            expect(skipped.find(c => c.kind === 'managed-main')?.content).toBe('Rules:');
+        } finally {
+            database.close();
+            lore.close();
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test('loadPromptSources applies tag_map filtering and emits timedWorldInfo updates', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'native-wi-tags-'));
+        const lore = new LorebookRepository(root);
+        const database = new DatabaseSync(path.join(root, 'user-state.sqlite3'));
+        try {
+            database.exec(`CREATE TABLE IF NOT EXISTS documents (
+                document_type TEXT NOT NULL,
+                document_key TEXT NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 1,
+                payload TEXT NOT NULL,
+                PRIMARY KEY (document_type, document_key)
+            )`);
+            lore.replaceBook('TagBook', {
+                entries: {
+                    0: { uid: 0, key: ['gem'], content: 'Ruby lore.', sticky: 2, characterFilter: { tags: ['tag-1'], isExclude: false } },
+                    1: { uid: 1, key: [], constant: true, content: 'Excluded lore.', characterFilter: { tags: ['tag-1'], isExclude: true } },
+                },
+            });
+            makeCharacterPng(path.join(root, 'characters', 'hero.png'), {
+                name: 'Hero',
+                description: 'A hero.',
+            });
+            database.prepare('INSERT INTO documents (document_type, document_key, revision, payload) VALUES (?, ?, ?, ?)')
+                .run('native-settings', 'current', 1, JSON.stringify({
+                    world_info: { globalSelect: ['TagBook'] },
+                    tag_map: { 'hero.png': ['tag-1'] },
+                }));
+            const sources = loadPromptSources({
+                userRoot: root,
+                database,
+                chat: { owner_kind: 'character', owner_external_key: 'hero.png', metadata_json: '{}' },
+                messages: [{ payload: { is_user: true, mes: 'I find a gem.' } }],
+                components: { 'global-config': { value: { enabled: false } } },
+            });
+            expect(sources.nativeWorldInfo?.worldInfoBefore).toContain('Ruby lore.');
+            expect(sources.nativeWorldInfo?.worldInfoBefore).not.toContain('Excluded lore.');
+            expect(sources.nativeWorldInfoTimedEffects?.sticky['TagBook.0']).toMatchObject({ start: 1, end: 3 });
+
+            // Re-running with outlet-only book still attaches nativeWorldInfo.
+            lore.replaceBook('OnlyOutlet', {
+                entries: {
+                    0: { uid: 0, key: [], content: 'Sole outlet.', constant: true, position: 7, outletName: 'solo' },
+                },
+            });
+            database.prepare('UPDATE documents SET payload = ?').run(JSON.stringify({
+                world_info: { globalSelect: ['OnlyOutlet'] },
+            }));
+            const outletOnly = loadPromptSources({
+                userRoot: root,
+                database,
+                chat: { metadata_json: '{}' },
+                messages: [{ payload: { is_user: true, mes: 'Hi.' } }],
+                components: { 'global-config': { value: { enabled: false } } },
+            });
+            expect(outletOnly.nativeWorldInfo?.worldInfoOutlets).toEqual({ solo: ['Sole outlet.'] });
         } finally {
             database.close();
             lore.close();
