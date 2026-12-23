@@ -8,7 +8,8 @@ function failures(database) {
 export function userStateQuickCheckFailures(database) {
     const result = failures(database);
     if (!result.length || database.isTransaction
-        || !result.every(row => row.quick_check.startsWith('malformed inverted index for FTS5 table '))) return result;
+        || !result.every(row => row.quick_check.startsWith('malformed inverted index for FTS5 table ')
+            || row.quick_check.startsWith('fts5: corruption found reading blob '))) return result;
     const filename = database.location();
     if (!filename || filename === ':memory:') return result;
     const verification = new DatabaseSync(filename, { readOnly: true, allowExtension: false, timeout: 5000 });
