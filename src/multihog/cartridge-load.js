@@ -263,11 +263,24 @@ function normalizeLegacyCatalogIds(settings) {
     }
 }
 
+function mergeRouterCustomTags(existingTags, incomingTags) {
+    const result = Array.isArray(existingTags) ? structuredClone(existingTags) : [];
+    const seen = new Set(result.map(row => String(row?.tag || '').trim().toUpperCase()).filter(Boolean));
+    for (const row of Array.isArray(incomingTags) ? incomingTags : []) {
+        const tag = String(row?.tag || '').trim().toUpperCase();
+        if (tag && seen.has(tag)) continue;
+        result.push(structuredClone(row));
+        if (tag) seen.add(tag);
+    }
+    return result;
+}
+
 export function validateCartridgeLoad(input) {
-    const keys = ['chatId', 'expectedChatRevision', 'expectedGlobalRevision', 'expectedCampaignRevision', 'mutationId', 'cartridgeId', 'groups'];
+    const keys = ['chatId', 'expectedChatRevision', 'expectedGlobalRevision', 'expectedCampaignRevision', 'mutationId', 'cartridgeId', 'groups', 'updateExistingModules'];
     if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !keys.includes(key))
         || typeof input.cartridgeId !== 'string' || !input.cartridgeId || input.cartridgeId.length > 160
         || !Array.isArray(input.groups) || !input.groups.length || new Set(input.groups).size !== input.groups.length
+        || (Object.hasOwn(input, 'updateExistingModules') && typeof input.updateExistingModules !== 'boolean')
         || input.groups.some(id => !CARTRIDGE_PAYLOAD_GROUPS.some(group => group.id === id))) fail('Select known, unique cartridge groups and an immutable cartridge ID.');
 }
 
@@ -279,6 +292,7 @@ function readCartridgeGroups(settings, stored, groups) {
         || credentialConfigPaths(payload).length || Object.keys(payload).some(key => !Object.hasOwn(factory, key))) fail('The stored cartridge payload is invalid.');
     const keys = [...new Set(groups.flatMap(id => CARTRIDGE_PAYLOAD_GROUPS.find(group => group.id === id).keys))];
     const existingDocs = settings.progressionLibrary;
+    const existingRouterCustomTags = Array.isArray(settings.routerCustomTags) ? settings.routerCustomTags : [];
     const expanded = resolveCatalogSettings(payload);
     normalizeLegacyCatalogIds(expanded);
     for (const key of keys) {
@@ -305,6 +319,10 @@ function readCartridgeGroups(settings, stored, groups) {
             || (typeof value === 'string' && value.length > 256 * 1024)
             || (Array.isArray(value) && value.length > 1000)
             || (typeof value === 'number' && !Number.isFinite(value))) fail(`Invalid stored cartridge field: ${key}.`);
+        if (key === 'routerCustomTags') {
+            settings.routerCustomTags = mergeRouterCustomTags(existingRouterCustomTags, expanded.routerCustomTags);
+            continue;
+        }
         settings[key] = structuredClone(expanded[key]);
     }
     if (keys.includes('progressionLibrary') || keys.includes('progressionSettings')) {
@@ -347,11 +365,12 @@ function readCartridgeGroups(settings, stored, groups) {
     return { keys };
 }
 
-function mergeCatalogs(config, settings, keys, stored) {
+function mergeCatalogs(config, settings, keys, stored, { updateExistingModules = false } = {}) {
     const snippets = structuredClone(Array.isArray(config?.syspromptSnippetDatabase) ? config.syspromptSnippetDatabase : []);
     const fields = structuredClone(Array.isArray(config?.trackerModuleDatabase) ? config.trackerModuleDatabase : []);
     const systems = structuredClone(Array.isArray(config?.gameSystemDatabase) ? config.gameSystemDatabase : []);
     let snippetsChanged = false, fieldsChanged = false, systemsChanged = false;
+    const keptModules = [];
     const setup = {
         version: CHAT_SETUP_RECORD_VERSION,
         customFieldStates: {},
@@ -388,7 +407,8 @@ function mergeCatalogs(config, settings, keys, stored) {
     for (const row of keys.includes('customFields') ? settings.customFields : []) {
         const enabled = Boolean(row.enabled);
         const tag = String(row.tag || '').trim().toUpperCase();
-        let target = fields.find(entry => String(entry?.tag || '').trim().toUpperCase() === tag);
+        const index = fields.findIndex(entry => String(entry?.tag || '').trim().toUpperCase() === tag);
+        let target = index >= 0 ? fields[index] : null;
         if (!target) {
             const id = fields.some(entry => entry.id === row.id)
                 ? deterministicCatalogUuid('cartridge-field', `${cartridgeKey}:${row.id}:${tag}`)
@@ -396,6 +416,16 @@ function mergeCatalogs(config, settings, keys, stored) {
             target = catalogDefinitionCopy(row, { id, scope: 'chat' });
             fields.push(target);
             fieldsChanged = true;
+        } else if (catalogDefinitionSignature(target) !== catalogDefinitionSignature(row)) {
+            if (updateExistingModules) {
+                const preserved = { id: target.id, scope: target.scope };
+                if (Object.hasOwn(target, 'globalEnabled')) preserved.globalEnabled = target.globalEnabled;
+                target = catalogDefinitionCopy(row, preserved);
+                fields[index] = target;
+                fieldsChanged = true;
+            } else {
+                keptModules.push({ tag, label: row.label || target.label || tag });
+            }
         }
         if (target.scope !== 'global') setup.customFieldStates[tag] = enabled;
     }
@@ -439,12 +469,12 @@ function mergeCatalogs(config, settings, keys, stored) {
     if (fieldsChanged) globalCatalogUpdates.trackerModuleDatabase = fields;
     if (snippetsChanged) globalCatalogUpdates.syspromptSnippetDatabase = snippets;
     if (systemsChanged) globalCatalogUpdates.gameSystemDatabase = systems;
-    return { setup, globalCatalogUpdates };
+    return { setup, globalCatalogUpdates, keptModules };
 }
 
-export function applyCartridgeLoad(settings, stored, groups) {
+export function applyCartridgeLoad(settings, stored, groups, { updateExistingModules = false } = {}) {
     const { keys } = readCartridgeGroups(settings, stored, groups);
-    const { setup, globalCatalogUpdates } = mergeCatalogs(settings, settings, keys, stored);
+    const { setup, globalCatalogUpdates, keptModules } = mergeCatalogs(settings, settings, keys, stored, { updateExistingModules });
     Object.assign(settings, globalCatalogUpdates);
     keys.push(...Object.keys(globalCatalogUpdates));
     const previous = settings.setup || {};
@@ -455,7 +485,7 @@ export function applyCartridgeLoad(settings, stored, groups) {
     applyChatSetup(settings, settings.setup);
     keys.push('setup');
     // Persist definitions and setup only. The live arrays include this chat's activation flags.
-    return { keys: [...new Set(keys)].filter(key => !Object.hasOwn(catalogs, key)) };
+    return { keys: [...new Set(keys)].filter(key => !Object.hasOwn(catalogs, key)), keptModules };
 }
 
 /**

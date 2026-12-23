@@ -170,14 +170,20 @@ export async function loadCartridge(cartridge) {
             <div id="rt-gc-load-group-list" style="display:flex; flex-direction:column; gap:6px;">
                 ${rowsHtml}
             </div>
+            ${Array.isArray(cartridge.payload?.customFields) && cartridge.payload.customFields.length > 0 ? `
+            <label style="display:flex; align-items:center; gap:8px; margin-top:4px; font-size:11px; opacity:0.85; cursor:pointer;">
+                <input type="checkbox" class="rt-gc-update-modules-cb" style="width:14px; height:14px; flex-shrink:0; cursor:pointer; accent-color:#ffaa55;">
+                <span>Update existing tracker modules with matching tags (replaces their prompt and template everywhere they are used).</span>
+            </label>` : ''}
             <p style="margin:6px 0 0; font-size:10px; opacity:0.45;">
-                ⚠️ Loading replaces the selected settings. Shared game systems, tracker modules, prompt sections and progression documents are kept.
+                ⚠️ Loading replaces the selected settings. Shared game systems, tracker modules, prompt sections, lore categories and progression documents are kept unless you choose to update matching tracker modules.
                 This cannot be undone unless you first saved your current setup as a cartridge.
             </p>
         </div>`;
 
     // Keep track of which groups are checked in real-time.
     const checkedGroups = {};
+    let updateExistingModules = false;
     CARTRIDGE_PAYLOAD_GROUPS.forEach(g => {
         checkedGroups[g.id] = true;
     });
@@ -195,6 +201,13 @@ export async function loadCartridge(cartridge) {
                 });
             }
         });
+        const updateModulesCb = dialog.querySelector('.rt-gc-update-modules-cb');
+        if (updateModulesCb) {
+            updateExistingModules = updateModulesCb.checked;
+            updateModulesCb.addEventListener('change', () => {
+                updateExistingModules = updateModulesCb.checked;
+            });
+        }
     }
 
     const result = await showSettingsConfirmPopup(`🎮 Load Cartridge: ${escapeHtml(cartridge.name)}`, dialog, {
@@ -216,7 +229,10 @@ export async function loadCartridge(cartridge) {
         return false;
     }
 
-    const committed = await review.submit(CARTRIDGE_PAYLOAD_GROUPS.filter(group => checkedGroups[group.id]).map(group => group.id));
+    const committed = await review.submit(
+        CARTRIDGE_PAYLOAD_GROUPS.filter(group => checkedGroups[group.id]).map(group => group.id),
+        updateExistingModules ? { updateExistingModules: true } : undefined,
+    );
     if (committed.detached) return false;
     refreshOrderList();
     syncAllNarratorTogglesForUnlockState();
@@ -224,6 +240,10 @@ export async function loadCartridge(cartridge) {
     await refreshManagedMain();
     refreshSettingsView();
     toastr['success'](`Cartridge "${cartridge.name}" loaded! 🎮`, 'Game Cartridges');
+    if (Array.isArray(committed.keptModules) && committed.keptModules.length > 0) {
+        const tags = committed.keptModules.map(m => m.tag).join(', ');
+        toastr['warning'](`Kept existing definition for tracker module(s): ${tags}. Check "Update existing tracker modules" when loading to replace their prompt and template.`, 'Game Cartridges');
+    }
     return true;
 }
 

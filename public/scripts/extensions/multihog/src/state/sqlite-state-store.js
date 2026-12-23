@@ -684,8 +684,10 @@ export async function commitTrackerModuleValue(operation, { context, mutationId 
         expectedSchedulerRevision: context?.schedulerView?.revision }, context, mutationId);
 }
 
-export async function loadCartridgeValues(cartridgeId, groups, { context, mutationId = generateUuid() } = {}) {
-    return writeGameSystemIntent('/api/multihog/cartridges/load', { cartridgeId, groups: clone(groups) }, context, mutationId);
+export async function loadCartridgeValues(cartridgeId, groups, { context, mutationId = generateUuid(), updateExistingModules = false } = {}) {
+    const body = { cartridgeId, groups: clone(groups) };
+    if (updateExistingModules) body.updateExistingModules = true;
+    return writeGameSystemIntent('/api/multihog/cartridges/load', body, context, mutationId);
 }
 
 export async function commitCartridgeValues(operation, { context, mutationId = generateUuid() } = {}) {

@@ -391,9 +391,10 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
     } else if (result === 4) {
         try {
             if (referenceEditor) imageContext = await referenceEditor.inspectContext();
+            const useNpcPrompt = options.kind !== 'player' && npcContent !== null;
             if (s.portraitSkipPromptDialog) {
                 imageGenToast('info', `Generating portrait for ${entityName} in background…`, 'RPG Tracker');
-                const aiPrompt = npcContent !== null
+                const aiPrompt = useNpcPrompt
                     ? await generateNpcPortraitPrompt(entityName, imageContext)
                     : await generatePortraitPrompt(entityName, imageContext);
                 if (!aiPrompt) {
@@ -410,7 +411,7 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
                 imageGenToast('success', `Portrait auto-generated and applied for ${entityName}!`, 'RPG Tracker');
             } else {
                 imageGenToast('info', 'Generating portrait prompt…', 'RPG Tracker');
-                const aiPrompt = npcContent !== null
+                const aiPrompt = useNpcPrompt
                     ? await generateNpcPortraitPrompt(entityName, imageContext)
                     : await generatePortraitPrompt(entityName, imageContext);
                 if (aiPrompt) {

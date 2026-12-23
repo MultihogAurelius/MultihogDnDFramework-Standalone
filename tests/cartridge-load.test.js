@@ -387,3 +387,57 @@ test('progressionDocSignature normalizes CRLF and LF line endings and customFiel
     expect(settings.progressionLibrary).toEqual([docLf]);
     expect(settings.progressionSettings.shared).toEqual(['core', 'doc-lf']);
 });
+
+test('cartridge load reports kept tracker modules by default and updates them in place when opted in', () => {
+    const fieldId = '11111111-1111-4111-8111-111111111111';
+    const settings = resolvePromptSettings({});
+    const v1 = {
+        id: 'cart-v1',
+        payload: {
+            customFields: [{ id: fieldId, tag: 'SANITY', label: 'Sanity', icon: 'S', prompt: 'Old prompt', template: 'Old tpl', scope: 'chat', enabled: true }],
+        },
+    };
+    const v2 = {
+        id: 'cart-v2',
+        payload: {
+            customFields: [{ id: '22222222-2222-4222-8222-222222222222', tag: 'SANITY', label: 'Sanity', icon: 'S', prompt: 'New prompt', template: 'New tpl', scope: 'chat', enabled: true }],
+        },
+    };
+
+    const first = applyCartridgeLoad(settings, v1, ['gameSystems']);
+    expect(first.keptModules).toEqual([]);
+    expect(settings.trackerModuleDatabase[0].prompt).toBe('Old prompt');
+
+    const kept = applyCartridgeLoad(settings, v2, ['gameSystems']);
+    expect(kept.keptModules).toEqual([{ tag: 'SANITY', label: 'Sanity' }]);
+    expect(settings.trackerModuleDatabase).toHaveLength(1);
+    expect(settings.trackerModuleDatabase[0]).toMatchObject({ id: fieldId, prompt: 'Old prompt', template: 'Old tpl', scope: 'chat' });
+
+    const updated = applyCartridgeLoad(settings, v2, ['gameSystems'], { updateExistingModules: true });
+    expect(updated.keptModules).toEqual([]);
+    expect(settings.trackerModuleDatabase).toHaveLength(1);
+    expect(settings.trackerModuleDatabase[0]).toMatchObject({ id: fieldId, prompt: 'New prompt', template: 'New tpl', scope: 'chat' });
+});
+
+test('cartridge load merges routerCustomTags additively so user-created lore categories are preserved', () => {
+    const userTag = { tag: 'MAGIC_ITEMS', instruction: 'Track magic items', format: 'Name | Effect | Notes' };
+    const sharedTagExisting = { tag: 'FACTIONS', instruction: 'User factions', format: 'Name | Goal | Notes' };
+    const sharedTagIncoming = { tag: 'factions', instruction: 'Cartridge factions', format: 'Name | Leader | Notes' };
+    const newTag = { tag: 'RELICS', instruction: 'Track relics', format: 'Name | Lore | Notes' };
+    const settings = resolvePromptSettings({
+        routerCustomTags: [userTag, sharedTagExisting],
+    });
+
+    applyCartridgeLoad(settings, { id: 'lore-cart', payload: { routerCustomTags: [sharedTagIncoming, newTag] } }, ['lorebookAgent']);
+    expect(settings.routerCustomTags).toEqual([userTag, sharedTagExisting, newTag]);
+
+    applyCartridgeLoad(settings, { id: '__stock__', payload: getFactoryCartridgePayload() }, ['lorebookAgent']);
+    expect(settings.routerCustomTags).toEqual([userTag, sharedTagExisting, newTag]);
+});
+
+test('validateCartridgeLoad accepts optional boolean updateExistingModules and rejects non-boolean values', () => {
+    const base = { cartridgeId: 'stored', groups: ['gameSystems'] };
+    expect(() => validateCartridgeLoad({ ...base, updateExistingModules: true })).not.toThrow();
+    expect(() => validateCartridgeLoad({ ...base, updateExistingModules: false })).not.toThrow();
+    expect(() => validateCartridgeLoad({ ...base, updateExistingModules: 'yes' })).toThrow();
+});

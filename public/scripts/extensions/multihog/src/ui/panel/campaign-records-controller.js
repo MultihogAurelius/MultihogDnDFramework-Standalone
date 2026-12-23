@@ -469,7 +469,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                     if (typeof refreshManifest === 'function') refreshManifest();
                                     if (typeof refreshRenderedView === 'function') refreshRenderedView();
                                 };
-                                await showPortraitSettingsMenu(pc.name, refreshBoth, pc.bio || '', { kind: 'player' });
+                                await showPortraitSettingsMenu(pc.name, refreshBoth, null, { kind: 'player' });
                             }
                         });
                     }

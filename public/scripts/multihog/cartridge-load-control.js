@@ -10,15 +10,17 @@ export function inspectCartridgeLoad(cartridgeId, { capture = captureUtilityEdit
     if (cartridgeId !== '__stock__' && !context.globalView.value.gameCartridges?.some(row => row.id === cartridgeId)) throw new Error('The reviewed cartridge no longer exists.');
     context.viewSignal = signal;
     let pending, inFlight = false, completed = false;
-    return { async submit(groups) {
+    return { async submit(groups, { updateExistingModules = false } = {}) {
         if (inFlight || completed || signal?.aborted) throw new Error('The cartridge review is no longer writable.');
         assert(context);
-        const fingerprint = JSON.stringify(groups);
+        const fingerprint = JSON.stringify({ groups, updateExistingModules: Boolean(updateExistingModules) });
         if (pending && pending.fingerprint !== fingerprint) throw new Error('Retry the original cartridge selection or reload.');
-        pending ||= { fingerprint, groups: structuredClone(groups), mutationId: newMutationId() };
+        pending ||= { fingerprint, groups: structuredClone(groups), updateExistingModules: Boolean(updateExistingModules), mutationId: newMutationId() };
         inFlight = true;
         try {
-            const result = await write(cartridgeId, pending.groups, { context, mutationId: pending.mutationId });
+            const writeOptions = { context, mutationId: pending.mutationId };
+            if (pending.updateExistingModules) writeOptions.updateExistingModules = true;
+            const result = await write(cartridgeId, pending.groups, writeOptions);
             completed = true;
             return { ...result, detached: result.detached || !!signal?.aborted };
         } finally { inFlight = false; }
