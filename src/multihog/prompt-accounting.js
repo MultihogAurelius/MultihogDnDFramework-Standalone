@@ -49,7 +49,7 @@ export function publicPromptAccounting(value) {
     const metrics = row => ({ index: count(row.index), utf16Units: count(row.utf16Units),
         utf8Bytes: count(row.utf8Bytes), textTokens: count(row.textTokens) });
     const kinds = new Set(['managed-main', 'character', 'persona', 'jailbreak', 'player-character', 'npc-relations',
-        'narrative-pacing', 'cyoa', 'rng', 'memo', 'quests', 'footer-reminder', 'maps', 'lore', 'world-progression', 'narrator-recall', 'bench-returns']);
+        'narrative-pacing', 'cyoa', 'rng', 'memo', 'quests', 'footer-reminder', 'maps', 'lore', 'world-progression', 'narrator-recall', 'bench-returns', 'summaryception']);
     return {
         version: 1, tokenizer: ENCODING, accuracy: 'reference-text-only',
         contributions: (Array.isArray(value.contributions) ? value.contributions : []).slice(0, 32)

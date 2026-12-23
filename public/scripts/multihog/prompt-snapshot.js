@@ -410,6 +410,22 @@ export function composePromptContributions(snapshot, options = {}) {
         }
     }
 
+    if (source.summaryception && text(source.summaryception.content)) {
+        const sc = source.summaryception;
+        const role = ['system', 'user', 'assistant'].includes(sc.role) ? sc.role : 'user';
+        const position = ['beforeMain', 'beforeHistory', 'inChat'].includes(sc.position) ? sc.position : 'inChat';
+        const depth = position === 'inChat'
+            ? (Number.isFinite(Number(sc.depth)) ? Math.max(0, Math.trunc(Number(sc.depth))) : 12)
+            : null;
+        // Keep summarized story text literal rather than expanding prompt macros.
+        const item = contribution('summaryception', sc.content, {
+            role,
+            position,
+            ...(depth != null ? { depth, priority: 100 } : {}),
+        });
+        if (item) contributions.push(item);
+    }
+
     if (enabled) {
         const player = settings.playerCharacter;
         const bio = expandPromptMacros(text(player?.bio), source).trim();
@@ -480,7 +496,7 @@ function lastUserIndex(messages) {
     return -1;
 }
 
-function chatMessages(snapshot, resolveMedia, { includeReasoningContinuity = false } = {}) {
+function chatMessages(snapshot, resolveMedia, { includeReasoningContinuity = false, hasSummaryception = false, stripGhosted = false } = {}) {
     const out = [];
     for (const message of snapshot.chat?.messages || []) {
         const payload = asObject(message.payload || message);
@@ -532,6 +548,10 @@ function chatMessages(snapshot, resolveMedia, { includeReasoningContinuity = fal
             }
             continue;
         }
+        const isGhosted = Boolean(payload.extra?.sc_ghosted);
+        const isHidden = Boolean(payload.is_system || payload.is_hidden);
+        if (isGhosted && hasSummaryception && (isHidden || stripGhosted)) continue;
+        if (isHidden && !isGhosted) continue;
         const adjusted = (snapshot.mode === 'continue' && message.id === snapshot.targetMessageId && typeof snapshot.continuationPrefix === 'string')
             ? { ...payload, mes: snapshot.continuationPrefix }
             : {
@@ -539,13 +559,13 @@ function chatMessages(snapshot, resolveMedia, { includeReasoningContinuity = fal
                 media: resolveMedia?.(message.promptMedia || message.promptImages) || [],
                 mes: [payload.mes, message.attachmentText].filter(Boolean).join('\n\n'),
             };
-        const isAssistant = !adjusted.is_user && !adjusted.is_system;
+        const isAssistant = !adjusted.is_user;
         const plainReasoning = isAssistant && typeof payload.extra?.reasoning === 'string' ? payload.extra.reasoning : '';
         if (!text(adjusted.mes) && !adjusted.is_user && !(payload.extra?.is_tool_intermediary && plainReasoning)) continue;
         const originProvider = String(payload.extra?.api || '').trim().toLowerCase();
         const originModel = String(payload.extra?.model || '').trim();
         out.push({
-            role: adjusted.is_user ? 'user' : (adjusted.is_system ? 'system' : 'assistant'),
+            role: adjusted.is_user ? 'user' : 'assistant',
             content: adjusted.is_user ? String(adjusted.mes || '') : hideBenchTagTiming(adjusted.mes),
             ...(adjusted.media?.length ? { media: adjusted.media } : {}),
             ...(includeReasoningContinuity && isAssistant && !payload.extra?.is_tool_intermediary && originProvider && originModel && plainReasoning ? {
@@ -587,7 +607,7 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     const instructionFooter = hasInstruction
         ? contributions.find(item => item.kind === 'footer-reminder')
         : null;
-    const legacy = contributions.filter(item => LEGACY_PROMPT_IDS.has(item.kind) || item.kind === CUSTOM_PROMPT_KIND || NATIVE_WORLD_INFO_KINDS.has(item.kind));
+    const legacy = contributions.filter(item => LEGACY_PROMPT_IDS.has(item.kind) || item.kind === CUSTOM_PROMPT_KIND || NATIVE_WORLD_INFO_KINDS.has(item.kind) || item.kind === 'summaryception');
     const legacyMessage = ({ role, content, name }) => ({ role, content, ...(name ? { name } : {}) });
     const order = Array.isArray(snapshot.promptManager?.promptOrder) ? snapshot.promptManager.promptOrder : [];
     const slotOrder = item => {
@@ -621,8 +641,12 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
         historySource = { ...snapshot, chat: { ...snapshot.chat, messages: combatRows } };
         messages.push({ role: 'system', content: 'Pre-combat summary (background only, current state takes precedence):\n' + schedule.summary });
     }
+    const hasSummaryception = contributions.some(item => item.kind === 'summaryception');
+    const stripGhosted = hasSummaryception && Boolean(snapshot.summaryception?.stripGhosted);
     const rawHistory = chatMessages(historySource, options.resolveMedia, {
         includeReasoningContinuity: Boolean(options.includeReasoningContinuity),
+        hasSummaryception,
+        stripGhosted,
     });
     const regexScripts = Array.isArray(snapshot.promptRegexScripts) ? snapshot.promptRegexScripts : [];
     const expandRegexMacros = value => expandPromptMacros(value, snapshot);

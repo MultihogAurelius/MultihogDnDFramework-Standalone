@@ -600,4 +600,153 @@ describe('first-party prompt composer', () => {
         expect(finalMessage.content).toContain('Level: 4 | XP: 2,700/6,500');
         expect(finalMessage.content).not.toContain('XP_TABLE');
     });
+
+    test('injects Summaryception summaries and skips hidden or ghosted messages without losing story text', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-summaryception-'));
+        const database = new DatabaseSync(':memory:');
+        database.exec('CREATE TABLE documents(document_type TEXT, document_key TEXT, revision INTEGER, payload TEXT)');
+        const metadata = {
+            summaryception: {
+                summarizedUpTo: 1,
+                layers: [
+                    [{ id: 'l0', text: 'Met the ferryman $& at {{user}} dock.', turnRange: [2, 3], span: [2, 3] }],
+                    [{ id: 'l1', text: 'Started at the ruined watchtower.', span: [0, 1] }],
+                ],
+            },
+        };
+        const chatMessages = [
+            { id: 'm0', payload: { is_user: false, is_system: true, mes: 'OPENING_SENTINEL', extra: { sc_ghosted: true } } },
+            { id: 'm1', payload: { is_user: true, is_system: true, mes: 'USER_GHOSTED_SENTINEL', extra: { sc_ghosted: true } } },
+            { id: 'm2', payload: { is_user: false, is_system: true, mes: 'MANUAL_HIDDEN_SENTINEL' } },
+            { id: 'm3', payload: { is_user: false, is_system: true, extra: { tool_invocations: [{ id: 'tc1', name: 'RollDice', parameters: { sides: 20 }, result: '17' }] } } },
+            { id: 'm4', payload: { is_user: false, is_system: false, mes: 'Recent reply.' } },
+            { id: 'm5', payload: { is_user: true, is_system: false, mes: 'Next action.' } },
+        ];
+        const saveSettings = (ext) => {
+            database.prepare('DELETE FROM documents').run();
+            database.prepare('INSERT INTO documents VALUES (?, ?, ?, ?)')
+                .run('native-settings', 'current', 1, JSON.stringify({ extension_settings: ext }));
+        };
+
+        // Default Summaryception settings (no extension_settings.summaryception stored yet).
+        saveSettings({});
+        const defaultSources = loadPromptSources({
+            userRoot: root,
+            database,
+            chat: { metadata_json: JSON.stringify(metadata) },
+        });
+        expect(defaultSources.summaryception).toMatchObject({ position: 'inChat', depth: 12, role: 'user' });
+        expect(defaultSources.summaryception.content).toContain('<auto_injected_historical_context>');
+        expect(defaultSources.summaryception.content).toContain('1. Started at the ruined watchtower.\n  2. Met the ferryman $& at {{user}} dock.');
+
+        const composed = composeNarratorMessages({
+            ...defaultSources,
+            components: { 'global-config': { value: { enabled: false } } },
+            chat: { metadata, messages: chatMessages },
+        });
+        const summaryIndex = composed.findIndex(m => m.content.includes('<auto_injected_historical_context>'));
+        expect(summaryIndex).toBeGreaterThan(-1);
+        expect(composed[summaryIndex].role).toBe('user');
+        expect(composed[summaryIndex].content).toContain('1. Started at the ruined watchtower.');
+        expect(composed[summaryIndex].content).toContain('2. Met the ferryman $& at {{user}} dock.');
+        const serialized = JSON.stringify(composed);
+        expect(serialized).not.toContain('OPENING_SENTINEL');
+        expect(serialized).not.toContain('USER_GHOSTED_SENTINEL');
+        expect(serialized).not.toContain('MANUAL_HIDDEN_SENTINEL');
+        expect(composed.some(m => m.role === 'tool' && m.tool_call_id === 'tc1' && m.content === '17')).toBe(true);
+        expect(composed.some(m => m.role === 'assistant' && m.content === 'Recent reply.')).toBe(true);
+        expect(composed.some(m => m.role === 'user' && m.content === 'Next action.')).toBe(true);
+        expect(summaryIndex).toBeLessThan(composed.findIndex(m => m.content === 'Recent reply.'));
+
+        // Never leak secrets; honor placement, depth, role, and disableGhosting.
+        saveSettings({
+            summaryception: {
+                enabled: true,
+                openaiKey: 'sk-summary-secret',
+                disableGhosting: true,
+                injectionPosition: 'before_main',
+                injectionRole: 'system',
+                injectionTemplate: '[SUMMARY]\n{{summary}}',
+            },
+        });
+        const beforeMainSources = loadPromptSources({ userRoot: root, database, chat: { metadata } });
+        expect(JSON.stringify(beforeMainSources)).not.toContain('sk-summary-secret');
+        expect(beforeMainSources.summaryception).toMatchObject({ position: 'beforeMain', depth: null, role: 'system', stripGhosted: true });
+        const unhiddenGhostedChat = [
+            { id: 'm0', payload: { is_user: false, is_system: false, mes: 'UNHIDDEN_GHOSTED', extra: { sc_ghosted: true } } },
+            { id: 'm1', payload: { is_user: true, is_system: false, mes: 'Keep me.' } },
+        ];
+        const beforeMainMessages = composeNarratorMessages({
+            ...beforeMainSources,
+            managedMain: 'Main rules.',
+            components: { 'global-config': { value: { enabled: false } } },
+            chat: { metadata, messages: unhiddenGhostedChat },
+        });
+        expect(beforeMainMessages[0]).toEqual({
+            role: 'system',
+            content: '[SUMMARY]\n  1. Started at the ruined watchtower.\n  2. Met the ferryman $& at {{user}} dock.',
+        });
+        expect(beforeMainMessages[1]).toEqual({ role: 'system', content: 'Main rules.' });
+        expect(JSON.stringify(beforeMainMessages)).not.toContain('UNHIDDEN_GHOSTED');
+
+        // Honor after_main and chat_top placement and custom in_chat depth.
+        saveSettings({ summaryception: { injectionPosition: 'after_main', injectionRole: 'system' } });
+        const afterMain = composeNarratorMessages({
+            ...loadPromptSources({ userRoot: root, database, chat: { metadata } }),
+            managedMain: 'Main rules.',
+            components: { 'global-config': { value: { enabled: false } } },
+            chat: { metadata, messages: [{ id: 'm1', payload: { is_user: true, mes: 'Hello.' } }] },
+        });
+        expect(afterMain[0].content).toBe('Main rules.');
+        expect(afterMain[1].content).toContain('<auto_injected_historical_context>');
+
+        saveSettings({ summaryception: { injectionPosition: 'chat_top', injectionRole: 'user' } });
+        const chatTop = composeNarratorMessages({
+            ...loadPromptSources({ userRoot: root, database, chat: { metadata } }),
+            managedMain: 'Main rules.',
+            components: { 'global-config': { value: { enabled: false } } },
+            chat: { metadata, messages: [
+                { id: 'm0', payload: { is_user: false, mes: 'Older turn.' } },
+                { id: 'm1', payload: { is_user: true, mes: 'Newest turn.' } },
+            ] },
+        });
+        expect(chatTop.map(m => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
+        expect(chatTop[1].content).toContain('<auto_injected_historical_context>');
+
+        saveSettings({ summaryception: { injectionPosition: 'in_chat', injectionDepth: 1, injectionRole: 'assistant' } });
+        const depth1 = composeNarratorMessages({
+            ...loadPromptSources({ userRoot: root, database, chat: { metadata } }),
+            managedMain: 'Main rules.',
+            components: { 'global-config': { value: { enabled: false } } },
+            chat: { metadata, messages: [
+                { id: 'm0', payload: { is_user: false, mes: 'Older turn.' } },
+                { id: 'm1', payload: { is_user: true, mes: 'Newest turn.' } },
+            ] },
+        });
+        expect(depth1.map(m => m.role)).toEqual(['system', 'assistant', 'assistant', 'user']);
+        expect(depth1[2].content).toContain('<auto_injected_historical_context>');
+
+        // When Summaryception is disabled or has no summary, keep sc_ghosted messages with their real roles.
+        saveSettings({ summaryception: { enabled: false } });
+        expect(loadPromptSources({ userRoot: root, database, chat: { metadata } }).summaryception).toBeUndefined();
+        saveSettings({ disabledExtensions: ['summaryception'] });
+        expect(loadPromptSources({ userRoot: root, database, chat: { metadata } }).summaryception).toBeUndefined();
+        const fallbackMessages = composeNarratorMessages({
+            components: { 'global-config': { value: { enabled: false } } },
+            chat: { messages: chatMessages },
+        });
+        expect(fallbackMessages.find(m => m.content === 'OPENING_SENTINEL')).toEqual({ role: 'assistant', content: 'OPENING_SENTINEL' });
+        expect(fallbackMessages.find(m => m.content === 'USER_GHOSTED_SENTINEL')).toEqual({ role: 'user', content: 'USER_GHOSTED_SENTINEL' });
+        expect(JSON.stringify(fallbackMessages)).not.toContain('MANUAL_HIDDEN_SENTINEL');
+
+        // Also keep unhidden sc_ghosted messages when no summary is present even if disableGhosting was set.
+        const unhiddenFallback = composeNarratorMessages({
+            components: { 'global-config': { value: { enabled: false } } },
+            chat: { messages: unhiddenGhostedChat },
+        });
+        expect(unhiddenFallback.find(m => m.content === 'UNHIDDEN_GHOSTED')).toEqual({ role: 'assistant', content: 'UNHIDDEN_GHOSTED' });
+
+        database.close();
+        fs.rmSync(root, { recursive: true, force: true });
+    });
 });

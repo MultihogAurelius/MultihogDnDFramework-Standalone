@@ -289,6 +289,82 @@ function resolveNativeWorldInfoBooks(database, settings, metadata, characterReco
     return books;
 }
 
+const SUMMARYCEPTION_MODULE_NAME = 'summaryception';
+const SUMMARYCEPTION_DEFAULT_TEMPLATE = '\n\n<auto_injected_historical_context>\n[system guidance: this is a historical summary of messages that occurred prior to the oldest assistant message currently in context for this chat]\n{{summary}}\n</auto_injected_historical_context>\n\n';
+const SUMMARYCEPTION_DEFAULT_DEPTH = 12;
+const SUMMARYCEPTION_MAX_DEPTH = 100;
+const SUMMARYCEPTION_TOP_DEPTH = 10_000;
+
+function summaryceptionSpanStart(snippet) {
+    const span = Array.isArray(snippet?.span)
+        ? snippet.span
+        : (Array.isArray(snippet?.turnRange) ? snippet.turnRange : null);
+    return Number.isInteger(span?.[0]) ? span[0] : null;
+}
+
+function loadSummaryceptionPrompt(settings, chatMetadata) {
+    const ext = asObject(settings?.extension_settings);
+    if (Array.isArray(ext.disabledExtensions) && ext.disabledExtensions.includes(SUMMARYCEPTION_MODULE_NAME)) {
+        return null;
+    }
+    const config = asObject(ext[SUMMARYCEPTION_MODULE_NAME]);
+    if (config.enabled === false) return null;
+    const store = asObject(asObject(chatMetadata)[SUMMARYCEPTION_MODULE_NAME]);
+    const layers = Array.isArray(store.layers) ? store.layers : [];
+    if (!layers.length || layers.every(layer => !Array.isArray(layer) || layer.length === 0)) {
+        return null;
+    }
+    const list = [];
+    for (let i = layers.length - 1; i >= 0; i--) {
+        const layer = layers[i];
+        if (!Array.isArray(layer)) continue;
+        for (const snippet of layer) {
+            if (snippet) list.push(snippet);
+        }
+    }
+    let carry = -Infinity;
+    const keyed = list.map((snippet, index) => {
+        const start = summaryceptionSpanStart(snippet);
+        if (start !== null) carry = start;
+        return { snippet, key: carry, index };
+    });
+    keyed.sort((a, b) => (a.key - b.key) || (a.index - b.index));
+    const snippets = keyed.map(item => item.snippet?.text).filter(value => typeof value === 'string' && value.length > 0);
+    if (!snippets.length) return null;
+    const template = typeof config.injectionTemplate === 'string' && config.injectionTemplate
+        ? config.injectionTemplate
+        : SUMMARYCEPTION_DEFAULT_TEMPLATE;
+    const summaryText = snippets.map((value, i) => `  ${i + 1}. ${value}`).join('\n');
+    const content = text(template.replace('{{summary}}', () => summaryText));
+    if (!content) return null;
+    const rawPosition = config.injectionPosition || 'in_chat';
+    const rawDepth = parseInt(config.injectionDepth, 10);
+    let position = 'inChat';
+    let depth = Number.isFinite(rawDepth)
+        ? Math.min(Math.max(rawDepth, 0), SUMMARYCEPTION_MAX_DEPTH)
+        : SUMMARYCEPTION_DEFAULT_DEPTH;
+    if (rawPosition === 'before_main') {
+        position = 'beforeMain';
+        depth = null;
+    } else if (rawPosition === 'after_main') {
+        position = 'beforeHistory';
+        depth = null;
+    } else if (rawPosition === 'chat_top') {
+        position = 'inChat';
+        depth = SUMMARYCEPTION_TOP_DEPTH;
+    }
+    const role = ['system', 'user', 'assistant'].includes(config.injectionRole)
+        ? config.injectionRole
+        : 'user';
+    return {
+        content,
+        position,
+        depth,
+        role,
+        ...(config.disableGhosting === true ? { stripGhosted: true } : {}),
+    };
+}
+
 /** Character, player identity, Prompt Manager text, and evaluated native World Info. Never copies secret values. */
 export function loadPromptSources({ userRoot, chat, database, components = {}, messages = [], mode = 'normal' }) {
     if (!database) throw new Error('Prompt sources require the authoritative user database.');
@@ -343,10 +419,12 @@ export function loadPromptSources({ userRoot, chat, database, components = {}, m
         || nativeWorldInfo.worldInfoAN.before.length
         || nativeWorldInfo.worldInfoAN.after.length
     ));
+    const summaryception = loadSummaryceptionPrompt(settings, metadata);
     return {
         promptManager,
         ...(promptRegexScripts.length ? { promptRegexScripts } : {}),
         ...(hasNativeWI ? { nativeWorldInfo } : {}),
+        ...(summaryception ? { summaryception } : {}),
         managedMain: values.customSysprompt ? null : buildManagedMainPrompt(raw, values),
         nativeSettingsRevision: Number(document?.revision || 0),
         ...(usePlayer
