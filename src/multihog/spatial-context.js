@@ -20,7 +20,7 @@ export function spatialScene(database, scopeId, world, messages) {
     const visible = view.sites.filter(site => site.x !== undefined);
     const related = origin ? nearby({ sites: Object.fromEntries(visible.map(site => [site.id, site])) }, origin, visible)
         .map(row => [row.label, row.bearing, Number(row.distance.toFixed(2))]) : [];
-    return { current: current.map(row => row.label), nearbyMiles: related,
+    return { current: current.map(row => row.label), nearbyKm: related,
         learned: view.sites.filter(site => site.learned).slice(0, 8).map(site => [site.label, site.learned]),
         roads: view.routes.filter(route => origin && [route.from, route.to].includes(origin.id)).slice(0, 8)
             .map(route => [route.name, visible.find(site => site.id === (route.from === origin.id ? route.to : route.from))?.label, route.distance]) };
@@ -53,7 +53,7 @@ export function agentGeography(lore, world, catalog, messages) {
 }
 
 const string = { type: 'string' };
-const distance = { distance: { type: 'number', exclusiveMinimum: 0 }, unit: { type: 'string', enum: ['mi', 'km', 'm', 'ft'] } };
+const distance = { distance: { type: 'number', exclusiveMinimum: 0 }, unit: { type: 'string', enum: ['km', 'm', 'mi', 'ft'] } };
 const placement = { type: 'object', properties: { relativeTo: string, bearing: { type: ['string', 'number'] }, ...distance },
     required: ['relativeTo', 'bearing', 'distance'], additionalProperties: false };
 

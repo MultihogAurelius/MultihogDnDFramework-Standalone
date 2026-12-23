@@ -1,4 +1,6 @@
 import { applyGeography, emptyWorld, nearby, previewPosition, projectWorld, relativePosition } from '../src/lorebooks/spatial-world.js';
+import { normalizeLocationTier } from '../src/lorebooks/location-tree.js';
+import { prepareWorldChanges } from '../src/multihog/world-map.js';
 import { markerLayout } from '../public/scripts/multihog/world-chart.js';
 
 const locations = ['North', 'Ford', 'Warrens', 'Shrine', 'Secret'].map((label, index) => ({
@@ -21,7 +23,7 @@ test('directions are relative, positions survive corrections and routes constrai
     expect(b.y).toBeCloseTo(12.728);
     expect(relativePosition(a, b)).toMatchObject({ bearing: 'NW', distance: 18 });
     expect(relativePosition(b, a).bearing).toBe('SE');
-    expect(previewPosition(world, { ...northWest, unit: 'km', distance: 1.609344, bearing: 90 }).x).toBeCloseTo(1);
+    expect(previewPosition(world, { ...northWest, unit: 'm', distance: 1000, bearing: 90 }).x).toBeCloseTo(1);
     expect(() => applyGeography(world, { sites: [{ id: 'LOC:3', placement: northWest }] }, locations)).toThrow(/correction/);
     expect(() => applyGeography(world, { sites: [{ id: 'LOC:3', correct: true, placement: { ...northWest, distance: 25 } }] }, locations, [], true)).toThrow(/shorter/);
     for (const distance of [null, 0, '18', NaN, Infinity, -1]) expect(() => previewPosition(world, { ...northWest, distance })).toThrow();
@@ -61,4 +63,26 @@ test('an entire locality subtree needs explicit transfer', () => {
     expect(applyGeography(world, { transfers: [gate.id] }, after, before, true)).toEqual(world);
     expect(() => applyGeography(world, {}, [...locations, { ...gate, parentId: 'LOC:1' }])).toThrow(/T3/);
     expect(() => applyGeography(world, {}, [...locations, { ...gate, parentId: gate.id }])).toThrow(/circular/);
+});
+
+test('numeric and string 1–3 tiers normalize to canonical T1–T3', () => {
+    expect(normalizeLocationTier(1)).toBe('T1');
+    expect(normalizeLocationTier(2)).toBe('T2');
+    expect(normalizeLocationTier(3)).toBe('T3');
+    expect(normalizeLocationTier('1')).toBe('T1');
+    expect(normalizeLocationTier('T2')).toBe('T2');
+    expect(normalizeLocationTier(4)).toBe(4);
+    expect(normalizeLocationTier('T4')).toBe('T4');
+
+    const prepared = prepareWorldChanges({ rows: [], world: null }, {
+        locations: [
+            { label: 'North', tier: 1, provisional: false },
+            { label: 'Ford', tier: 2, parentId: '$record:0', provisional: false },
+            { label: 'Gate', tier: 3, parentId: '$record:1', provisional: false },
+        ],
+        sites: [{ id: '$record:1', state: 'visited' }],
+        routes: [],
+    }, 'Lorebook', true);
+    expect(prepared.operations.map(op => op.extensions.locationTier)).toEqual(['T1', 'T2', 'T3']);
+    expect(prepared.preview.sites.map(site => site.id)).toEqual(['$record:1']);
 });

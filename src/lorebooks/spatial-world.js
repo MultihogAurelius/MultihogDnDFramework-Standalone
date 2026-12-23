@@ -12,9 +12,9 @@ function check(ok, message) {
     if (!ok) throw Object.assign(new TypeError(message), { status: 400, code: 'INVALID_GEOGRAPHY' });
 }
 
-function miles({ distance, unit = 'mi' }) {
-    const factor = { mi: 1, km: 1 / 1.609344, m: 1 / 1609.344, ft: 1 / 5280 }[unit];
-    check(Number.isFinite(distance) && distance * factor > 0 && Number.isFinite(distance * factor), 'Expected a positive distance in mi, km, m or ft.');
+function kilometers({ distance, unit = 'km' }) {
+    const factor = { km: 1, m: 1 / 1000, mi: 1.609344, ft: 0.0003048 }[unit];
+    check(Number.isFinite(distance) && distance * factor > 0 && Number.isFinite(distance * factor), 'Expected a positive distance in km, m, mi or ft.');
     return distance * factor;
 }
 
@@ -26,7 +26,7 @@ export function previewPosition(world, placement) {
     const degrees = typeof bearing === 'string' ? compass.indexOf(bearing.toUpperCase()) * 22.5 : bearing;
     check(Number.isFinite(degrees) && degrees >= 0 && degrees < 360, 'Use a compass point or degrees from 0 to below 360.');
     const angle = degrees * Math.PI / 180;
-    const distance = miles(placement);
+    const distance = kilometers(placement);
     const x = anchor.x + distance * Math.sin(angle), y = anchor.y + distance * Math.cos(angle);
     check(Number.isFinite(x) && Number.isFinite(y), 'Position outside world range.');
     return { x, y };
@@ -115,7 +115,14 @@ export function applyGeography(previous, changes, locations, before = [], manual
         let site = world.sites[id];
         if (!site || placement) {
             check(!site || (manual && change.correct === true && placement.relativeTo !== id), 'Established site requires explicit manual correction: ' + id);
-            site = world.sites[id] = { state: 'hidden', learned: '', ...site, ...previewPosition(world, placement) };
+            try {
+                site = world.sites[id] = { state: 'hidden', learned: '', ...site, ...previewPosition(world, placement) };
+            } catch (error) {
+                if (error?.code === 'INVALID_GEOGRAPHY' && !error.message.startsWith(id + ':')) {
+                    error.message = id + ': ' + error.message;
+                }
+                throw error;
+            }
             world.initialized = true;
         }
         if (state !== undefined) {
@@ -134,7 +141,7 @@ export function applyGeography(previous, changes, locations, before = [], manual
         }
         const { from = old?.from, to = old?.to, name = old?.name, known = old?.known ?? false, learned = old?.learned } = change;
         check(ids.has(from) && ids.has(to) && detail(name) && typeof known === 'boolean', 'Invalid route endpoints, name or knowledge.');
-        const distance = change.distance === undefined && old ? old.distance : miles(change);
+        const distance = change.distance === undefined && old ? old.distance : kilometers(change);
         check(!old || manual || (from === old.from && to === old.to && name === old.name && distance === old.distance && (!old.known || known)), 'Preserve established routes.');
         const route = { id: old?.id || randomUUID(), from, to, name: name.trim(), distance, known, learned: detail(learned) };
         check(!world.routes.some(item => item !== old && item.name === route.name

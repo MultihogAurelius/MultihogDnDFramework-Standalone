@@ -1,3 +1,4 @@
+import { normalizeLocationTier } from '../lorebooks/location-tree.js';
 import { emptyWorld, applyGeography, locationRows, projectWorld } from '../lorebooks/spatial-world.js';
 import { SPATIAL_AGENT, SPATIAL_PROPOSAL } from '../../public/scripts/multihog/spatial-prompts.js';
 import { collectModelText } from './model-text.js';
@@ -58,7 +59,7 @@ export function prepareWorldChanges(current, draft, book, manual) {
         seen.add(id);
         const label = prior?.label || item.label?.trim();
         demand(prior || (label && label.length <= 512 && !label.includes('::')), 'Use one clean local name.');
-        const tier = item.tier ?? prior?.tier;
+        const tier = normalizeLocationTier(item.tier ?? prior?.tier);
         const parentId = Object.hasOwn(item, 'parentId') ? item.parentId : prior?.parentId ?? null;
         demand(parentId === null || typeof parentId === 'string' && parentId.length, 'Use a parent ID or null.');
         const provisional = item.provisional ?? Boolean(prior?.provisional);
@@ -112,6 +113,9 @@ async function propose(context, current, target, pending) {
         let part;
         try { part = JSON.parse(output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')); } catch {
             throw new MultihogStateError('The Lorebook Agent returned invalid geography JSON. Retry the proposal.', 'INVALID_GEOGRAPHY', 502);
+        }
+        for (const item of part.locations || []) {
+            if (item && Object.hasOwn(item, 'tier')) item.tier = normalizeLocationTier(item.tier);
         }
         for (const key of Object.keys(draft)) {
             demand(!part[key] || Array.isArray(part[key]), 'Invalid proposal section ' + key);
@@ -188,7 +192,7 @@ export async function adventureGeography(context, input) {
     for (const item of pending) {
         const row = assignments.get(item.id);
         demand(row && (!item.parentId || row.parentId === item.parentId), 'Missing or conflicting adventure ancestry for ' + item.label);
-        locations[item.id] = { parentId: ref(row.parentId), extensions: { locationTier: row.tier, provisionalName: !!row.provisional } };
+        locations[item.id] = { parentId: ref(row.parentId), extensions: { locationTier: normalizeLocationTier(row.tier), provisionalName: !!row.provisional } };
         let parent = row.parentId;
         while (/^\$record:\d+$/.test(parent) && !needed.has(parent)) {
             needed.add(parent);
@@ -199,7 +203,7 @@ export async function adventureGeography(context, input) {
     checkSource(inspect(repository, lore, input.chatId).source, current.source);
     return { locations, geography: geographyReferences(draft, ref),
         ancestors: ancestors.map(row => ({ op: 'create', category: 'LOC', label: row.label, keys: [row.label],
-            parentId: ref(row.parentId), extensions: { locationTier: row.tier, provisionalName: !!row.provisional },
+            parentId: ref(row.parentId), extensions: { locationTier: normalizeLocationTier(row.tier), provisionalName: !!row.provisional },
             ...(row.overview ? { fields: { Overview: row.overview } } : {}) })) };
 }
 

@@ -6,6 +6,15 @@
 
 import { normalizeEntryText } from './entry-snapshot.js';
 
+/** Normalize canonical "T1"–"T3" strings and numeric/string 1–3 backups. */
+export function normalizeLocationTier(tier) {
+    if (tier === 'T1' || tier === 'T2' || tier === 'T3') return tier;
+    if (tier === 1 || tier === 2 || tier === 3 || tier === '1' || tier === '2' || tier === '3') {
+        return `T${tier}`;
+    }
+    return tier;
+}
+
 /** Membership is independent of whether the location owns a local layout. */
 export function validLocationTier(tier, parentTier) {
     if (tier === 'T1') return parentTier === null || parentTier === 'T1';

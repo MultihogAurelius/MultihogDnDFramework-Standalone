@@ -337,7 +337,7 @@ export function renderDungeonMapEmbedHtml(graph, { detached = false, siteRoot = 
             <div class="rt-immersion-map-popped-body">
                 <span>${site} is open in a separate window.</span>
                 <span class="rt-dungeon-map-label-actions">
-                    <button type="button" class="mh-open-world">World</button><button type="button" class="rt-dungeon-map-details" title="Open map details" aria-label="Open map details">Map Details</button>
+                    <button type="button" class="rt-map-view-btn mh-open-world" title="Open the world map" aria-label="Open the world map"><i class="fa-solid fa-globe"></i> World</button><button type="button" class="rt-dungeon-map-details" title="Open map details" aria-label="Open map details">Map Details</button>
                     <button type="button" class="rt-dungeon-map-reattach rpg-tracker-icon-btn" title="Reattach site map">Reattach</button>
                 </span>
             </div>
@@ -345,10 +345,14 @@ export function renderDungeonMapEmbedHtml(graph, { detached = false, siteRoot = 
     }
     return `<div class="rt-immersion-map">
         <div class="rt-immersion-section-label">
-            <span>${graph.playerFacing ? 'Site map (last observed)' : 'Site map'}</span>
+            <span class="rt-dungeon-map-heading">${graph.playerFacing ? 'Site map (last observed)' : 'Site map'}</span>
             <span class="rt-dungeon-map-label-actions">
+                <span class="rt-map-view-switch" role="group" aria-label="Map view">
+                    <button type="button" class="rt-map-view-btn is-active" data-map-view="site" aria-pressed="true" title="Show site area map">Area</button>
+                    <button type="button" class="rt-map-view-btn" data-map-view="world" aria-pressed="false" title="Show world map">World</button>
+                </span>
                 <button type="button" class="rt-map-updater-direct-toggle rpg-tracker-icon-btn" title="Direct prompt for Map Updater" aria-expanded="false">💬</button>
-                <button type="button" class="mh-open-world">World</button><button type="button" class="rt-dungeon-map-details" title="Open map details" aria-label="Open map details">Map Details</button>
+                <button type="button" class="rt-dungeon-map-details" title="Open map details" aria-label="Open map details">Map Details</button>
                 <button type="button" class="rt-dungeon-map-detach rpg-tracker-icon-btn" title="Open map in a separate window" aria-label="Open map in a separate window">⧉</button>
             </span>
         </div>
@@ -366,6 +370,7 @@ export function renderDungeonMapEmbedHtml(graph, { detached = false, siteRoot = 
             <span class="rt-map-updater-direct-status" role="status" aria-live="polite"></span>
         </div>
         <div class="rt-dungeon-graph-scroll">${renderDungeonMapGraphSvg(graph, { compact: true, siteRoot: siteRoot || graph.site })}</div>
+        <div class="rt-world-map-inline" hidden></div>
     </div>`;
 }
 

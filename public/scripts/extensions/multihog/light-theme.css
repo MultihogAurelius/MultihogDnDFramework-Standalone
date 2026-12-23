@@ -870,3 +870,65 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-tag 
     background: rgba(231, 76, 60, 0.16) !important;
     border-color: rgba(231, 76, 60, 0.45) !important;
 }
+
+.rpg-tracker-panel.rt-theme-light .rt-map-view-switch {
+    border-color: rgba(180, 118, 0, 0.35);
+    background: rgba(255, 170, 0, 0.1);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-map-view-btn,
+.rpg-tracker-panel.rt-theme-light .rt-dungeon-map-label-actions .mh-open-world {
+    color: #5c420c;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-map-view-btn.is-active {
+    background: rgba(255, 170, 0, 0.28);
+    border-color: rgba(180, 118, 0, 0.6);
+    color: #3f2a00;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-map-view-btn:hover,
+.rpg-tracker-panel.rt-theme-light .rt-dungeon-map-label-actions .mh-open-world:hover {
+    background: rgba(255, 170, 0, 0.22);
+    border-color: rgba(180, 118, 0, 0.5);
+    color: #3f2a00;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline {
+    background: #eef4f3;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-status {
+    color: #3c5450;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools :is(button, select),
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools label,
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-atlas section button {
+    color: #5c420c;
+    border-color: rgba(180, 118, 0, 0.45);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools select {
+    color-scheme: light;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools select option {
+    background: #fff;
+    color: #3f2a00;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools :is(button, select):is(:hover, :focus-visible),
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-atlas section button:is(:hover, :focus-visible) {
+    color: #3f2a00;
+    border-color: rgba(180, 118, 0, 0.6);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools output,
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart :is(.places, .roads) p {
+    color: #3c5450;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-atlas section strong {
+    color: #5c420c;
+}

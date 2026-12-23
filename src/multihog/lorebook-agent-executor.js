@@ -29,7 +29,7 @@ import { executeSceneArchive } from './scene-archive.js';
 import { composeLorebookAgentContext, lorebookVisibleContent, scopedActiveLoreIds, searchLorebookVisibleBodies, visibleLorebookCatalog }
     from './lorebook-agent-context.js';
 import { normalizeFieldsInput } from '../lorebooks/entity-fields.js';
-import { leafLocationName } from '../lorebooks/location-tree.js';
+import { leafLocationName, normalizeLocationTier } from '../lorebooks/location-tree.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -344,7 +344,7 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         const label = String(record.label || '').trim();
         operations.push({
             op: 'create', book: categoryBook(category, settings, catalog, scopeBooks, lore), category,
-            ...(category === 'LOC' && scope.value.spatial ? { extensions: { locationTier: record.tier, provisionalName: record.provisional === true } } : {}),
+            ...(category === 'LOC' && scope.value.spatial ? { extensions: { locationTier: normalizeLocationTier(record.tier), provisionalName: record.provisional === true } } : {}),
             label: category === 'LOC' && resolvedParentId ? leafLocationName(label) : label,
             keys: (record.keys || []).map(String).slice(0, 6),
             ...(resolvedParentId !== undefined ? { parentId: resolvedParentId } : {}),

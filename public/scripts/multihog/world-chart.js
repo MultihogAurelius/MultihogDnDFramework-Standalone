@@ -1,3 +1,5 @@
+import { formatDistance } from './distance-units.js';
+
 const svgNS = 'http://www.w3.org/2000/svg';
 
 function draw(parent, tag, attrs, content) {
@@ -32,7 +34,7 @@ export function mountWorldChart(root, data, open) {
     let zoom, x, y, scale, points, start, drag;
     function transform() {
         layer.setAttribute('transform', 'translate(' + x + ' ' + y + ') scale(' + zoom + ')');
-        svg.querySelector('.scale').textContent = points.size ? Number((80 / scale / zoom).toPrecision(3)) + ' mi' : '';
+        svg.querySelector('.scale').textContent = points.size ? formatDistance(80 / scale / zoom, { precision: 3 }) : '';
     }
     function magnify(step) {
         const next = Math.min(32, Math.max(0.35, zoom * step));
@@ -49,7 +51,7 @@ export function mountWorldChart(root, data, open) {
             output.textContent = 'From ' + site.label + ' · choose another marker';
         } else {
             const distance = Math.hypot(site.x - start.x, site.y - start.y);
-            output.textContent = start.label + ' → ' + site.label + ' · ' + distance.toFixed(2) + ' mi direct';
+            output.textContent = start.label + ' → ' + site.label + ' · ' + formatDistance(distance, { decimals: 2 }) + ' direct';
             start = null;
         }
     }
@@ -68,7 +70,7 @@ export function mountWorldChart(root, data, open) {
             const a = points.get(route.from), b = points.get(route.to);
             if (select.value && (!a || !b)) continue;
             const note = document.createElement('p');
-            note.textContent = a && b ? [route.name, route.distance + ' mi', a.site.label + ' → ' + b.site.label, route.learned].filter(Boolean).join(' · ') : route.learned;
+            note.textContent = a && b ? [route.name, formatDistance(route.distance), a.site.label + ' → ' + b.site.label, route.learned].filter(Boolean).join(' · ') : route.learned;
             if (note.textContent) roads.append(note);
             if (!a || !b) continue;
             const key = [route.from, route.to].sort().join('/');
@@ -79,7 +81,7 @@ export function mountWorldChart(root, data, open) {
             const mx = (a.x + b.x) / 2 + offset * (a.y - b.y) / length;
             const my = (a.y + b.y) / 2 + offset * (b.x - a.x) / length;
             draw(layer, 'polyline', { points: [[a.x, a.y], [mx, my], [b.x, b.y]].join(' '), stroke: '#c4a66a', fill: 'none', 'stroke-width': 2 });
-            draw(layer, 'text', { x: mx, y: my - 6, 'text-anchor': 'middle', class: 'road' }, route.name + ' · ' + route.distance + ' mi');
+            draw(layer, 'text', { x: mx, y: my - 6, 'text-anchor': 'middle', class: 'road' }, route.name + ' · ' + formatDistance(route.distance));
         }
         const used = [];
         for (const site of data.sites) {

@@ -4,6 +4,7 @@ import { getRequestHeaders } from '../../script.js';
 import { multihogFetch } from './api-fetch.js';
 import { readCampaignLoreContext, readCampaignLoreEntry } from './lore-catalog.js';
 import { readCampaignMaps } from './campaign-lore-views.js';
+import { getDistanceUnits, setDistanceUnits } from './distance-units.js';
 import { mountWorldChart } from './world-chart.js';
 
 export function openWorldMap() {
@@ -11,15 +12,24 @@ export function openWorldMap() {
     if (!target) return;
     const dialog = document.createElement('dialog');
     dialog.className = 'mh-world';
-    dialog.innerHTML = `<header class="mh-tools"><h2>World map</h2><button>Player</button><button>GM</button>
+    dialog.innerHTML = `<header class="mh-tools"><h2>World map</h2><select aria-label="Distance units"><option value="metric">Metric (km)</option><option value="imperial">Imperial (mi)</option></select><button>Player</button><button>GM</button>
         <button class="close-world">Close</button></header><p role="status"></p><main></main><article></article>`;
     document.body.append(dialog);
     dialog.showModal();
+    const unitsSelect = dialog.querySelector('select');
+    unitsSelect.value = getDistanceUnits();
     const [player, gm, close] = dialog.querySelectorAll('button');
     const main = dialog.querySelector('main'), info = dialog.querySelector('article'), status = dialog.querySelector('p');
     const abort = () => dialog.remove();
     target.signal?.addEventListener('abort', abort, { once: true });
     let localOpen = false;
+    let currentTab = null;
+    const savedReviews = { player: null, gm: null };
+    const setTabPressed = tab => {
+        currentTab = tab;
+        player.setAttribute('aria-pressed', String(tab === 'player'));
+        gm.setAttribute('aria-pressed', String(tab === 'gm'));
+    };
     dialog.onclose = () => {
         if (localOpen) return;
         if (dialog.open) return;
@@ -27,6 +37,14 @@ export function openWorldMap() {
         dialog.remove();
     };
     close.onclick = () => dialog.close();
+    const PREVIEW_DETACHED_KEY = 'multihog.worldPreviewDetached';
+    let previewDetached = true;
+    try { previewDetached = globalThis.localStorage?.getItem(PREVIEW_DETACHED_KEY) !== 'false'; } catch { /* ignore */ }
+    function setPreviewDetached(next) {
+        previewDetached = Boolean(next);
+        try { globalThis.localStorage?.setItem(PREVIEW_DETACHED_KEY, String(previewDetached)); } catch { /* ignore */ }
+        dialog.classList.toggle('is-detached', previewDetached);
+    }
     let pending = false;
     async function request(action, body = {}) {
         if (target.signal?.aborted || !dialog.isConnected) throw new Error('Campaign changed.');
@@ -95,13 +113,48 @@ export function openWorldMap() {
             text(container, row.tier + ' · ' + path.join(' › ') + ' (' + row.id + ')' + (row.provisional ? ' · provisional' : ''));
         }
     }
-    function review(source, draft, active, catalog = draft.locations) {
+    function notes(draft) {
+        const sections = [['evidence', 'Evidence'], ['inferences', 'Inferences'], ['conflicts', 'Conflicts']].filter(([key]) => draft[key]?.length);
+        if (!sections.length) return null;
+        const box = document.createElement('details');
+        box.className = 'mh-world-notes';
+        box.open = Boolean(draft.conflicts?.length);
+        const summary = document.createElement('summary');
+        summary.textContent = 'Lorebook Agent notes · ' + sections.map(([key, label]) => draft[key].length + ' ' + label.toLowerCase()).join(' · ');
+        const body = document.createElement('div');
+        body.className = 'mh-world-notes-body';
+        for (const [key, label] of sections) {
+            const section = document.createElement('section');
+            if (key === 'conflicts') section.className = 'is-conflict';
+            const heading = document.createElement('h3');
+            heading.textContent = label;
+            const list = document.createElement('ul');
+            for (const item of draft[key]) {
+                const li = document.createElement('li');
+                li.textContent = String(item);
+                list.append(li);
+            }
+            section.append(heading, list);
+            body.append(section);
+        }
+        box.append(summary, body);
+        return box;
+    }
+    function review(source, draft, active, catalog = draft.locations, tab = currentTab || 'player') {
+        const state = { source, draft, active, catalog };
+        savedReviews[tab] = state;
+        setTabPressed(tab);
         main.replaceChildren();
         info.replaceChildren();
-        text(main, 'GM review · Private geography and undiscovered locations may appear here. Nothing changes until confirmation.');
-        for (const key of ['evidence', 'inferences', 'conflicts']) {
-            if (draft[key]?.length) text(main, key.toUpperCase() + '\n' + draft[key].join('\n'));
-        }
+        dialog.classList.add('is-review');
+        const lead = text(main, 'GM review · Private geography and undiscovered locations may appear here. Nothing changes until confirmation.');
+        lead.className = 'mh-world-lead';
+        const noteBox = notes(draft);
+        if (noteBox) main.append(noteBox);
+        const split = document.createElement('div');
+        split.className = 'mh-world-split';
+        const left = document.createElement('div');
+        left.className = 'mh-world-editor';
         const form = document.createElement('div'), advanced = document.createElement('details');
         form.className = 'mh-world-form';
         advanced.innerHTML = '<summary>Advanced JSON</summary>';
@@ -109,53 +162,110 @@ export function openWorldMap() {
         editor.setAttribute('aria-label', 'Geography proposal');
         editor.value = JSON.stringify(draft, null, 2);
         advanced.append(editor);
-        main.append(form, advanced);
-        const tools = document.createElement('div'), chart = document.createElement('div'), paths = document.createElement('details');
-        tools.className = 'mh-tools';
-        main.append(tools, chart, paths);
+        const tools = document.createElement('div');
+        tools.className = 'mh-tools mh-world-actions';
+        left.append(form, advanced);
+        const previewPane = document.createElement('aside');
+        previewPane.className = 'mh-world-preview';
+        const chart = document.createElement('div'), paths = document.createElement('details');
+        previewPane.append(chart, paths);
+        split.append(left, previewPane);
+        main.append(split, tools);
+        const applyLayout = () => {
+            dialog.classList.toggle('is-detached', previewDetached);
+            split.classList.toggle('is-detached', previewDetached);
+        };
+        applyLayout();
         let approved;
-        async function preview() {
-            const raw = editor.value;
-            const data = await request('preview', { source, draft: JSON.parse(raw) });
-            if (editor.value !== raw) return;
-            mountWorldChart(chart, data, site => { status.textContent = site.label + ' · ' + site.id; });
-            paths.innerHTML = '<summary>Location hierarchy</summary>';
-            paths.open = true;
-            tree(paths, data.locations);
-            approved = { source, draft: JSON.parse(raw), mutationId: generateUuid() };
-            save.disabled = Boolean(approved.draft.conflicts?.length);
-            if (save.disabled) status.textContent = 'Resolve the listed conflicts and clear the conflicts array before confirming.';
+        let previewTimer = null;
+        function clearPreviewTimer() {
+            if (previewTimer !== null) {
+                clearTimeout(previewTimer);
+                previewTimer = null;
+            }
         }
-        button(tools, 'Preview changes', preview);
+        async function preview() {
+            clearPreviewTimer();
+            const raw = editor.value;
+            let parsed;
+            try {
+                parsed = JSON.parse(raw);
+            } catch (error) {
+                save.disabled = true;
+                status.textContent = 'Invalid JSON: ' + error.message;
+                return;
+            }
+            try {
+                const data = await request('preview', { source, draft: parsed });
+                if (editor.value !== raw || !form.isConnected) return;
+                mountWorldChart(chart, data, site => { status.textContent = site.label + ' · ' + site.id; });
+                paths.innerHTML = '<summary>Location hierarchy</summary>';
+                paths.open = true;
+                tree(paths, data.locations);
+                approved = { source, draft: parsed, mutationId: generateUuid() };
+                state.draft = approved.draft;
+                save.disabled = Boolean(approved.draft.conflicts?.length);
+                status.textContent = save.disabled
+                    ? 'Resolve the listed conflicts and clear the conflicts array before confirming.'
+                    : '';
+            } catch (error) {
+                if (editor.value !== raw || !form.isConnected) return;
+                save.disabled = true;
+                status.textContent = error.message;
+            }
+        }
+        function schedulePreview() {
+            save.disabled = true;
+            clearPreviewTimer();
+            previewTimer = setTimeout(() => {
+                previewTimer = null;
+                if (form.isConnected) preview();
+            }, 250);
+        }
+        const detachBtn = button(tools, previewDetached ? 'Move preview below' : 'Move preview beside', () => {
+            setPreviewDetached(!previewDetached);
+            applyLayout();
+            detachBtn.textContent = previewDetached ? 'Move preview below' : 'Move preview beside';
+        });
+        button(tools, 'Refresh preview', preview);
+        button(tools, 'Cancel', () => {
+            clearPreviewTimer();
+            savedReviews[tab] = null;
+            return load(tab === 'gm');
+        }).classList.add('push-right');
         const save = button(tools, active ? 'Confirm changes' : 'Confirm and enable', async () => {
+            clearPreviewTimer();
             await request('commit', approved);
+            savedReviews.player = null;
+            savedReviews.gm = null;
             await load(false);
         });
-        button(tools, 'Cancel', () => load(false));
-        function invalidate() {
-            save.disabled = true;
-            chart.replaceChildren();
-            paths.replaceChildren();
-        }
+        save.classList.add('is-primary');
         const changed = value => {
+            state.draft = value;
             editor.value = JSON.stringify(value, null, 2);
-            invalidate();
+            schedulePreview();
         };
         mountReview(form, draft, catalog, changed);
         editor.value = JSON.stringify(draft, null, 2);
-        editor.oninput = invalidate;
-        editor.onchange = run(() => mountReview(form, JSON.parse(editor.value), catalog, changed));
+        editor.oninput = schedulePreview;
+        editor.onchange = run(() => {
+            const parsed = JSON.parse(editor.value);
+            state.draft = parsed;
+            mountReview(form, parsed, catalog, changed);
+            return preview();
+        });
         save.disabled = true;
         return preview();
     }
     async function load(privateView) {
         const data = await request(privateView ? 'gm' : 'player');
-        player.setAttribute('aria-pressed', String(!privateView));
-        gm.setAttribute('aria-pressed', String(privateView));
+        setTabPressed(privateView ? 'gm' : 'player');
+        dialog.classList.remove('is-review');
         main.replaceChildren();
         info.replaceChildren();
         if (!data.active) {
-            text(main, 'Your local maps are unchanged. Reconcile this campaign to enable the world map. Review may reveal GM knowledge.');
+            text(main, 'Your campaign was created before the World Map feature. This wizard builds a world map from your existing location data and reconciles it with the feature. Your local maps stay unchanged. Reviewing the proposal may reveal GM knowledge.');
             button(main, 'Ask Lorebook Agent', async () => {
                 const { source, draft, locations } = await request('propose');
                 await review(source, draft, false, locations);
@@ -181,7 +291,19 @@ export function openWorldMap() {
             tree(paths, data.locations);
         }
     }
-    player.onclick = run(() => load(false));
-    gm.onclick = run(() => load(true));
+    async function switchTab(tab) {
+        if (currentTab === tab) return;
+        const saved = savedReviews[tab];
+        if (saved) return review(saved.source, saved.draft, saved.active, saved.catalog, tab);
+        return load(tab === 'gm');
+    }
+    unitsSelect.onchange = run(async () => {
+        setDistanceUnits(unitsSelect.value);
+        const saved = currentTab && savedReviews[currentTab];
+        if (saved) return review(saved.source, saved.draft, saved.active, saved.catalog, currentTab);
+        return load(currentTab === 'gm');
+    });
+    player.onclick = run(() => switchTab('player'));
+    gm.onclick = run(() => switchTab('gm'));
     player.click();
 }
