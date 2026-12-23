@@ -383,8 +383,8 @@ function loadAuthorsNote(settings, chatMetadata, messages) {
     }
     const rawPosition = Number(metadata.note_position ?? defaults.defaultPosition ?? 1);
     let position = 'inChat';
-    if (rawPosition === 0) position = 'afterHistory';
-    else if (rawPosition === 2) position = 'beforeHistory';
+    if (rawPosition === 0) position = 'beforeHistory';
+    else if (rawPosition === 2) position = 'beforeMain';
     const rawDepth = metadata.note_depth ?? defaults.defaultDepth ?? 4;
     const depth = position === 'inChat'
         ? (Number.isFinite(Number(rawDepth)) ? Math.max(0, Math.trunc(Number(rawDepth))) : 4)

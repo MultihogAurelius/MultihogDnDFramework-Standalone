@@ -701,7 +701,7 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         routerDefaultRole: 0,          // 0 = System, 1 = User, 2 = AI
 
-        loreInjectionPosition: 4,
+        loreInjectionPosition: 0,
 
         loreInjectionDepth: 4,
 
@@ -770,7 +770,7 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         worldProgressionHistoryLookback: 0,       // number of historical reports to incorporate (0 = include all)
 
-        worldProgressionInjectionPosition: 4,     // Default to 4 (at Depth)
+        worldProgressionInjectionPosition: 0,     // Default to 0 (folded into user message)
 
         worldProgressionInjectionDepth: 3,
 

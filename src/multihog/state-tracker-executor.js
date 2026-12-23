@@ -63,10 +63,10 @@ function trackerSettings(repository, run) {
 function trackerCadenceDue(repository, run, settings) {
     const runEvery = Math.max(1, Math.floor(Number(settings.stateTrackerRunEvery) || 1));
     if (runEvery <= 1) return true;
-    const rows = repository.database.prepare(`SELECT r.id, r.mode, j.status, j.output_json
+    const rows = repository.database.prepare(`SELECT r.id, j.status, j.output_json
         FROM multihog_generation_runs r
         JOIN multihog_generation_jobs j ON j.run_id = r.id AND j.kind = 'state-tracker'
-        WHERE r.chat_id = ? AND r.mode IN ('append', 'reply', 'continue', 'swipe')
+        WHERE r.chat_id = ? AND json_extract(r.prompt_snapshot_json, '$.mode') IN ('append', 'reply', 'continue', 'swipe')
         ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?`).all(run.chatId, runEvery + 5);
     let turnsSince = 0;
     for (const row of rows) {
