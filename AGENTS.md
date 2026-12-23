@@ -68,6 +68,7 @@ An older, delayed, failed, or misdirected save must never overwrite a newer chat
 - For standalone framework ports, inspect each commit with `git show` and port manually. Its history is unrelated and its persistence is obsolete. Never merge or cherry-pick directly. Advance `refs/framework/synced` only after reviewing and porting or intentionally rejecting every intervening commit.
 - Never run the destructive user reset without explicit user request and the required confirmation.
 - Keep button labels on one line at every supported width. Size buttons to fit and let groups wrap or stack.
+- Match new or moved buttons to their surrounding siblings instead of using stock SillyTavern button classes/styles (e.g. `menu_button` or unstyled `<button>`) inside Multihog UI elements or inventing standalone styles. Explicitly set `font-size`, `font-weight`, `line-height`, `padding`, `border-radius`, icon usage, and hover/focus states (do not leave them inheriting SillyTavern's default button typography), keep distinct accents within the same translucent pill treatment, and update both `style.css` and `light-theme.css`.
 - Update [the player guide](public/scripts/extensions/multihog/docs/multihogDnDdoc.md) in the same change whenever adding, changing, or removing a feature.
 
 ## Validation

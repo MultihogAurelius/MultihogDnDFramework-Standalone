@@ -184,12 +184,16 @@ body.rt-theme-light-active #rpg_tracker_light_brightness_row {
     color: #53360c;
 }
 
-.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-npc-manager-btn) {
+.rpg-tracker-panel.rt-theme-light .rt-loc-folder-hdr .mh-open-world {
+    color: #144d43;
+}
+
+.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-npc-manager-btn, .rt-loc-folder-hdr .mh-open-world) {
     background: color-mix(in srgb, currentColor 7%, transparent);
     border-color: color-mix(in srgb, currentColor 50%, transparent);
 }
 
-.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-npc-manager-btn):enabled:is(:hover, :focus-visible) {
+.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-npc-manager-btn, .rt-loc-folder-hdr .mh-open-world):enabled:is(:hover, :focus-visible) {
     background: color-mix(in srgb, currentColor 13%, transparent);
     border-color: color-mix(in srgb, currentColor 70%, transparent);
 }
