@@ -62,6 +62,27 @@ describe('historical isolated campaign branches', () => {
     function request(overrides = {}) { return { sourceChatId: source.chatId, throughMessageId: first.message_id,
         targetChatId: crypto.randomUUID(), name: 'Separate timeline', expectedRevision: source.revision,
         loadToken: source.loadToken, mutationId: 'branch', ...overrides }; }
+    test('a spatial branch owns a remapped frame and independent discovery', () => {
+        const scopeId = source.chatId;
+        lore.commitEntries({ scopeId, mutationId: 'geography', activateWorld: true,
+            expectedScopeRevision: lore.getScopeState(scopeId).revision,
+            operations: ['North', 'Ford', 'Warrens'].map((label, index) => ({ op: 'create', category: 'LOC', book: 'Places',
+                label, extensions: { locationTier: index ? 'T2' : 'T1' }, parentId: index ? '$created:0' : null })),
+            geography: { sites: [{ id: '$created:1', state: 'visited' },
+                { id: '$created:2', placement: { relativeTo: '$created:1', bearing: 'NW', distance: 18 } }],
+            routes: [{ from: '$created:1', to: '$created:2', distance: 24, name: 'Trail' }] } });
+        const original = lore.getScopeState(scopeId).value.spatial;
+        const branch = chats.branchChat(request({ throughMessageId: second.message_id }));
+        const copy = lore.getScopeState(branch.chatId);
+        const world = copy.value.spatial;
+        expect(world.worldId).not.toBe(original.worldId);
+        expect(Object.keys(world.sites)).not.toEqual(Object.keys(original.sites));
+        expect(world.sites[world.routes[0].from].state).toBe('visited');
+        lore.commitEntries({ scopeId: branch.chatId, mutationId: 'learn', operations: [], expectedScopeRevision: copy.revision,
+            geography: { sites: [{ id: world.routes[0].to, state: 'located' }] } });
+        expect(lore.getScopeState(scopeId).value.spatial).toEqual(original);
+    });
+
     function sourcePicture() {
         return { chat: chats.getChat(source.chatId), scope: lore.getScopeState(source.chatId), book: lore.getBook('People'),
             bookRevision: lore.getBookRevision('People'),

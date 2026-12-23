@@ -191,7 +191,7 @@ router.post('/catalog', (request, response) => {
         if (includeBookTargets) response.set('Cache-Control', 'no-store');
         return response.json({
             books: repository.listScopeBooks(scopeId),
-            ...(includeBookTargets ? { bookTargets: repository.listEntryCreationTargets(scopeId), scopeRevision: scope.revision } : {}),
+            ...(includeBookTargets ? { bookTargets: repository.listEntryCreationTargets(scopeId), scopeRevision: scope.revision, spatial: Boolean(scope.value.spatial) } : {}),
             ...(includeScopeState ? { scopeState: { revision: scope.revision, value: Object.fromEntries(
                 ['activeRouterKeys', 'activeWorldKeys', 'pinnedRouterKeys'].map(key => [key, scope.value[key] || []]),
             ) } } : {}),
@@ -235,13 +235,19 @@ router.post('/entries/search', (request, response) => {
     }
 });
 
+// Geography is only exposed through the projected World endpoint.
+function sendScopeResult(response, result) {
+    if (result?.scopeState?.value) delete result.scopeState.value.spatial;
+    return response.json(result);
+}
+
 router.post('/entries/commit', (request, response) => {
     try {
         if (request.body?.scopeState !== undefined && !Number.isInteger(request.body?.expectedScopeRevision)) {
             return response.status(428).json({ error: 'Revisioned lore scope contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
         }
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
-        return response.json(repository.commitEntries({
+        return sendScopeResult(response, repository.commitEntries({
             scopeId: request.body?.scopeId,
             mutationId: request.body?.mutationId,
             operations: request.body?.operations,
@@ -290,7 +296,7 @@ router.post('/scope/delete', (request, response) => {
 
 router.post('/scope/save', (request, response) => {
     try {
-        return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+        return sendScopeResult(response, getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
             .saveScopeState({
                 scopeId: request.body?.scopeId,
                 mutationId: request.body?.mutationId,
@@ -308,20 +314,20 @@ router.post('/scope/get', (request, response) => {
     }
     try {
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
-        return response.json({ scopeId, scopeState: repository.getScopeState(scopeId) });
+        return sendScopeResult(response, { scopeId, scopeState: repository.getScopeState(scopeId) });
     } catch (error) { return sendLorebookError(response, error); }
 });
 
 router.post('/scope/view', (request, response) => {
     try {
-        return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+        return sendScopeResult(response, getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
             .getScopeView(request.body?.scopeId, request.body?.chatId));
     } catch (error) { return sendLorebookError(response, error); }
 });
 
 router.post('/scope/commit', (request, response) => {
     try {
-        return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+        return sendScopeResult(response, getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
             .commitScopeIntent(request.body));
     } catch (error) { return sendLorebookError(response, error); }
 });

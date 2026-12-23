@@ -776,6 +776,22 @@ It gives dangerous DUNGEON sites and significant low-risk INTERIOR sites an obje
 
 The Adventure Companion cannot flip the Components checkbox or open Visuals/Map itself. Tell the player where those controls are. If they enable **Inject current site map** in CHAT options, the Companion receives the same knowledge as Visuals/Map with **Reveal All** off: visited interiors, discovered names, and unexplored neighbors as unknown. It must not invent hidden rooms, traps, or occupants.
 
+### World map and location tiers
+
+Open **Lorebook Agent & Maps → Locations → World** or choose **World** beside Map Details. New campaigns start with an empty world. In an older campaign, choose **Ask Lorebook Agent** to propose the geography. Review may reveal GM knowledge. Check the evidence, inferred facts, hierarchy, routes and discovery. Correct the proposal, resolve conflicts and choose **Preview changes**, then **Confirm and enable**. You can also choose **GM → Classify manually**. Closing or cancelling before confirmation leaves local maps and the old map workflow in place. If the campaign changes during review, start a fresh review.
+
+- **T1 Territory** groups sites and smaller territories. The party can travel in open country. Use World for this scale.
+- **T2 Site** sits in a territory and has one world position. It can have a local layout, such as a settlement or dungeon.
+- **T3 Locality** belongs to a site or another locality. It shares the enclosing site's position. Local maps describe entrances and connections.
+
+The Lorebook Agent can create missing ancestors and privately place a new site before the Architect builds its layout. Existing places keep their tier when mapped. Reveal a provisional place's name by editing that same entry. Keep tier codes out of titles.
+
+**Player** opens by default. Hidden places are absent. Known places have a listing with learned directions. Located places have a marker. A filled marker means visited. A road has its own discovery state. Visiting both ends never reveals it. Until both markers are visible, only learned road details appear. **GM** displays all geography without changing discovery.
+
+Drag the chart or focus it and use the arrow keys to pan. Zoom with + and −. Use **Recenter** or filter by territory. Choose a marker or list entry to inspect a site. Choose **Measure** and select two markers to compare their direct separation with the traveled route. An 18-mile northwest separation might require 24 miles along the Silt River trail. Lines are schematic. Opening lore or a private local map may reveal additional details.
+
+Use **GM → Edit geography** to correct parent links, positions, routes or discovery. The first site establishes the origin. For later sites choose a placed anchor, a compass direction or degrees clockwise from north, and a positive distance. Moving an anchor leaves other sites in place. Check affected routes in the preview and correct distances that fall short of the direct span. To move a locality between sites, explicitly allow the site transfer. Save only after reviewing the preview.
+
 ### How a map is created
 
 1. After a normal turn, the **Map Agent** checks the recent narration, location footer and existing map context. It selects no action, updates an existing map, populates a settlement building or creates a map for a qualifying dungeon, interior or settlement. An unmapped qualifying parent settlement can be mapped when the party enters a minor location within it. The narrator describes the scene naturally and does not need to call a map tool.

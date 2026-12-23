@@ -45,10 +45,24 @@ import { substituteParams as substituteDisplayMacros } from '../../../../../../s
 
 /** Each mounted Campaign Records panel owns its renderer, drafts and refresh queue. */
 const views = new WeakMap();
+const showWorld = () => import('../../../../../multihog/world-map.js').then(module => module.openWorldMap());
+function bindWorldButtons(panel) {
+    panel.addEventListener?.('click', event => {
+        if (!event.target.closest?.('.mh-open-world')) return;
+        event.stopPropagation();
+        showWorld();
+    }, true);
+}
+
+function tierBadge(item) {
+    const role = { T1: 'T1 Territory', T2: 'T2 Site', T3: 'T3 Locality' }[item?.tier];
+    return typeof role === 'string' ? '<small class="mh-tier">' + role + '</small>' : '';
+}
 
 export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCreatorDialog, promptAndCreateMappedLocation, promptAndRunLorebookAgentMap, renderAgentModules }) {
     if (!agentPanel) throw new TypeError('Campaign Records requires its mounted panel.');
     if (views.has(agentPanel)) return views.get(agentPanel);
+    bindWorldButtons(agentPanel);
     let _manifestRenderGen = 0;
     const toggleManifestPin = createManifestPinAction({ refreshManifest: source => refreshManifest(source), renderRouter });
     const entryActions = createManifestEntryActions({ refreshManifest: source => refreshManifest(source), renderRouter });
@@ -606,7 +620,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                             <span style="font-size:9px; opacity:0.45; color:var(--rt-text-muted); flex-shrink:0;">${activeCount}/${items.length} (${totalTokens}t)</span>
                             ${isNpcBook ? '<button type="button" class="rt-npc-manager-btn" title="NPC/PC Manager — library, add to story, import/export"><i class="fa-solid fa-users-gear"></i> NPC/PC Manager</button>' : ''}
                             ${isNpcBook ? '<button class="rt-npc-settings-btn" title="NPC and PC Card Settings" style="background:none;border:none;cursor:pointer;font-size:11px;opacity:0.5;padding:0;margin:0;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--rt-text-muted);flex-shrink:0;line-height:1;" onclick="event.stopPropagation()">⚙️</button>' : ''}
-                            ${isLocBook ? '<button type="button" class="rt-loc-maps-guide-btn" title="Learn how Persistent Maps work"><i class="fa-solid fa-circle-info"></i> Maps Guide</button>' : ''}
+                            ${isLocBook ? '<button type="button" class="mh-open-world">World</button><button type="button" class="rt-loc-maps-guide-btn" title="Learn how Persistent Maps work"><i class="fa-solid fa-circle-info"></i> Maps Guide</button>' : ''}
                             ${isLocBook && dungeonRealityEnabled ? '<button type="button" class="rt-loc-add-mapped-btn" title="Map the current location or a location you name"><i class="fa-solid fa-plus"></i> Add Mapped Location</button>' : ''}
                             ${isLocBook ? '<button class="rt-loc-settings-btn" title="Location Settings" style="background:none;border:none;cursor:pointer;font-size:11px;opacity:0.5;padding:0;margin:0;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--rt-text-muted);flex-shrink:0;line-height:1;" onclick="event.stopPropagation()">⚙️</button>' : ''}
                         `;
@@ -1204,7 +1218,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                         if (node.item?.has_dungeon_map) {
                                             dungeonMapBadgeHtml = `<span class="rt-dungeon-map-actions"><button class="rt-dungeon-map-badge" type="button" title="View private dungeon map (alpha) attached to this Location"><i class="fa-solid fa-map-location-dot"></i> MAP</button><button class="rt-dungeon-map-delete" type="button" title="Remove the private map from this Location (keeps CORE)"><i class="fa-solid fa-xmark"></i></button></span>`;
                                         } else if (canCreateMap) {
-                                            dungeonMapBadgeHtml = `<span class="rt-dungeon-map-actions"><button class="rt-dungeon-map-create" type="button" title="Create a private map for this location"><i class="fa-solid fa-plus"></i> MAP</button></span>`;
+                                            dungeonMapBadgeHtml = `<span class="rt-dungeon-map-actions">${node.item?.tier === 'T1' ? '<button type="button" class="mh-open-world">World</button>' : '<button class="rt-dungeon-map-create" type="button" title="Create a private map for this location"><i class="fa-solid fa-plus"></i> MAP</button>'}</span>`;
                                         }
                                     }
 
@@ -1215,7 +1229,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                             ${viewNpcHtml}
                             ${viewLocHtml}
                             ${statusDotHtml}
-                            <span class="rt-agent-entry-label-span" style="${labelStyle}">${escapeHtml(node.name)}${isDirty ? ' <span style="color:#ffa500; font-size:8px;" title="Unsaved edits">●</span>' : ''}</span>
+                            <span class="rt-agent-entry-label-span" style="${labelStyle}">${tierBadge(node.item)}${escapeHtml(node.name)}${isDirty ? ' <span style="color:#ffa500; font-size:8px;" title="Unsaved edits">●</span>' : ''}</span>
                             ${refBadgeHtml}
                             ${relStatsHtml}
                             ${dungeonMapBadgeHtml}

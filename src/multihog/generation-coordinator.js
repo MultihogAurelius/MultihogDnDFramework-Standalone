@@ -1,3 +1,4 @@
+import { worldRequest } from './world-map.js';
 import { executeManualArchitectJob } from './map-architect-executor.js';
 import { chatReaderForRebuild, getJobGenerationRun } from './derived-rebuild.js';
 import { MultihogStateError } from './errors.js';
@@ -74,6 +75,10 @@ export class GenerationCoordinator {
         this.stopped = false;
         this.inFlight = new Map();
         this.imageInFlight = new Map();
+    }
+
+    worldMap(request) {
+        return worldRequest(this, request);
     }
 
     get canExecuteNarrator() {

@@ -55,6 +55,16 @@ const editorMarkup = `
                                 <option value="EVENT">Conflict</option>
                             </select>
                         </label>
+                        <div data-lore="geography" hidden>
+                            <label>Tier<select data-lore="tier"><option value="T1">T1 Territory</option><option value="T2">T2 Site</option><option value="T3">T3 Locality</option></select></label>
+                            <label>Parent<select data-lore="parent"></select></label>
+                            <label><input type="checkbox" data-lore="provisional"> Provisional name</label>
+                            <div data-lore="placement" hidden>
+                                <label>Anchor site<select data-lore="anchor"></select></label>
+                                <label>Bearing<input data-lore="bearing" placeholder="NW or 315"></label>
+                                <label>Direct miles<input data-lore="distance" type="number" step="any" min="0"></label>
+                            </div>
+                        </div>
                         <label>Title <input type="text" class="text_pole" data-lore="draft-title" maxlength="512"></label>
                         <label data-lore="draft-keyword-label">Keywords
                             <textarea class="text_pole" data-lore="draft-keywords" rows="2" placeholder="One keyword per line"></textarea>
@@ -228,6 +238,7 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
     let saving = false;
     let rows = [];
     let bookLabels = new Map();
+    let spatial = false;
     let bookTargets = new Map();
     const collapsedNodes = new Set();
     let selection = null;
@@ -278,6 +289,8 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
         ui.catalog.disabled = locked;
         ui.record.disabled = locked;
         ui.draft.disabled = locked;
+        ui.geography.hidden = !spatial || ui['draft-category'].value.trim().toUpperCase() !== 'LOC';
+        ui.placement.hidden = ui.tier.value !== 'T2' || ui.anchor.options.length === 0;
         ui.new.disabled = locked || Boolean(creation) || (!skeleton && !bookTargets.size);
         ui.new.title = !skeleton && !bookTargets.size ? 'No editable campaign lorebooks are available.' : '';
         ui.delete.hidden = !entry;
@@ -449,9 +462,15 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
         ui.source.textContent = `${bookLabels.get(entry.book) || entry.book} · ${entry.id}`;
         ui.source.title = entry.book;
         ui.title.textContent = entry.path || entry.label;
+        if (entry.tier) {
+            const badge = document.createElement('small');
+            badge.className = 'mh-tier';
+            badge.textContent = { T1: 'T1 Territory', T2: 'T2 Site', T3: 'T3 Locality' }[entry.tier];
+            ui.title.prepend(badge);
+        }
         ui.name.value = entry.label;
-        ui.name.readOnly = entry.has_dungeon_map;
-        ui.name.title = entry.has_dungeon_map ? 'Mapped locations use their fixed map site name.' : '';
+        ui.name.readOnly = entry.has_dungeon_map && !entry.tier;
+        ui.name.title = ui.name.readOnly ? 'Mapped locations use their fixed map site name.' : '';
         ui.keywords.value = entry.keys.join('\n');
         ui['reference-only'].checked = Boolean(entry.isReferenceOnly);
         ui.text.value = entry.content;
@@ -497,6 +516,7 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
         const book = ui.book.value;
         const catalog = await readCampaignLoreCatalog({ getContext, includeBookTargets: !skeleton });
         if (!getContext()) return;
+        spatial = Boolean(catalog.spatial);
         rows = catalog.entries.filter(row => Boolean(row.isSkeleton) === skeleton).sort((a, b) => a.book.localeCompare(b.book)
             || (a.path || a.label).localeCompare(b.path || b.label));
         const books = skeleton ? [...new Set(rows.map(row => row.book))] : catalog.books;
@@ -572,6 +592,12 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
         ui.category.value = 'FAC';
         ui['draft-book'].value = destination;
         defaultDraftCategory();
+        const option = row => new Option(row.tier + ' · ' + row.path + ' (' + row.id + ')', row.id);
+        ui.parent.replaceChildren(new Option('None', ''), ...rows.filter(row => row.tier).map(option));
+        ui.anchor.replaceChildren(...rows.filter(row => row.tier === 'T2').map(option));
+        ui.tier.value = 'T1';
+        ui.provisional.checked = false;
+        ui.distance.value = ui.bearing.value = '';
         ui['draft-title'].value = ui['draft-text'].value = ui['draft-keywords'].value = '';
         ui['draft-reference-only'].checked = false;
         ui.empty.hidden = true;
@@ -588,6 +614,15 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
         const fields = { label: ui['draft-title'].value.trim(), content: ui['draft-text'].value,
             keys: ui['draft-keywords'].value.split('\n').map(key => key.trim()).filter(Boolean),
             ...(ui['draft-reference-only'].checked ? { referenceOnly: true } : {}) };
+        if (spatial && category === 'LOC') {
+            fields.location = { tier: ui.tier.value, provisional: ui.provisional.checked, parentId: ui.parent.value || null };
+            if (ui.tier.value === 'T2' && ui.anchor.value) {
+                const bearing = ui.bearing.value.trim();
+                if (!bearing) throw new Error('Enter a bearing from the anchor site.');
+                fields.location.placement = { relativeTo: ui.anchor.value, bearing: Number.isFinite(Number(bearing)) ? Number(bearing) : bearing,
+                    distance: Number(ui.distance.value) };
+            }
+        }
         validateLoreChanges(fields, category);
         const result = await createManifestEntry(creation, book, category, fields);
         if (result.detached || !getContext()) return '';

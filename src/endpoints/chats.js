@@ -548,6 +548,7 @@ router.post('/create', (request, response) => {
         return response.json(sqliteChats(request).createChat({
             chatId: request.body?.chatId,
             ...owner,
+            spatial: !request.body?.parentChatId,
             name: request.body?.name,
             metadata: request.body?.metadata,
             messages: request.body?.messages,

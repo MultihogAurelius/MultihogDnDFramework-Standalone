@@ -204,6 +204,113 @@ describe('server-owned CreateAreaMap tool', () => {
         fs.rmSync(directories.root, { recursive: true, force: true });
     });
 
+    test('fresh spatial campaign commits geography before layout, then reuses IDs', async () => {
+        chat = chats.createChat({ spatial: true, kind: 'character', ownerKey: 'sera', name: 'New world', mutationId: 'fresh' });
+        const coordinator = worker();
+        const original = coordinator.provider;
+        let calls = 0;
+        const initialized = [];
+        coordinator.provider = { async *dispatch(request) {
+            if (request.purpose === 'lorebook-agent') {
+                calls++;
+                yield { type: 'delta', text: JSON.stringify({ locations: [
+                    { label: 'Northern Lands', tier: 'T1' },
+                    { label: SITE, tier: 'T2', parentId: '$record:0', overview: 'Permanent facts.' },
+                ], sites: [{ id: '$record:1' }] }) };
+                yield { type: 'done' };
+            } else {
+                initialized.push(lore.getScopeState(chat.chatId).value.spatial.initialized);
+                yield* original.dispatch(request);
+            }
+        } };
+        const request = manualRequest();
+        const queued = chats.queueArchitectTask(request);
+        await coordinator.waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.map(job => job.error).filter(Boolean)).toEqual([]);
+        expect(run.status).toBe('finalized');
+        expect(calls).toBe(1);
+        expect(initialized[0]).toBe(true);
+        const gm = await coordinator.worldMap({ action: 'gm', chatId: chat.chatId });
+        expect(gm.sites).toMatchObject([{ label: SITE, x: 0, y: 0, hasMap: true }]);
+        expect(lore.readEntries([gm.sites[0].id])[0].renderedCore).toContain('Permanent facts.');
+        expect((await coordinator.worldMap({ chatId: chat.chatId })).sites).toEqual([]);
+        close(); open();
+        expect(lore.listMaps({ scopeId: chat.chatId }).map(row => row.id)).toEqual([gm.sites[0].id]);
+    });
+
+    test('a failed layout retry uses the committed location and refreshes only the job own revisions', async () => {
+        chat = chats.createChat({ spatial: true, kind: 'character', ownerKey: 'sera', name: 'Retry world', mutationId: 'retry-world' });
+        const coordinator = worker();
+        const queued = chats.queueArchitectTask(manualRequest());
+        const job = multihog.claimNextJob({ kinds: ['map-architect'] });
+        const { executeManualArchitectJob } = await import('../src/multihog/map-architect-executor.js');
+        const context = { repository: multihog, chats, lore, job, directories, readSecret };
+        const proposal = { locations: [{ label: 'North', tier: 'T1' }, { label: SITE, tier: 'T2', parentId: '$record:0' }],
+            sites: [{ id: '$record:1' }] };
+        const provider = { async *dispatch({ purpose }) {
+            if (purpose !== 'lorebook-agent') throw new Error('failed layout');
+            yield { type: 'delta', text: JSON.stringify(proposal) };
+            yield { type: 'done' };
+        } };
+        await expect(executeManualArchitectJob({ ...context, provider })).rejects.toThrow(/failed layout/);
+        expect(lore.listMaps({ scopeId: chat.chatId })).toHaveLength(0);
+        const ids = lore.catalog({ scopeId: chat.chatId }).map(row => row.id);
+        expect(ids).toHaveLength(2);
+        await executeManualArchitectJob({ ...context, provider: coordinator.provider });
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(lore.catalog({ scopeId: chat.chatId }).map(row => row.id)).toEqual(ids);
+        expect(lore.listMaps({ scopeId: chat.chatId })).toHaveLength(1);
+    });
+
+    test('reconciliation reads the saved agent profile and leaves its model proposal uncommitted', async () => {
+        seedExistingMap();
+        const { profileId } = manualRequest();
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: multihog.getStoredComponent('global', 'current', 'global-config').revision,
+            mutationId: 'agent-profile', operations: [
+                { type: 'set', path: 'routerConnectionSource', value: 'profile' },
+                { type: 'set', path: 'routerConnectionProfileId', value: profileId },
+            ] });
+        const coordinator = worker();
+        const id = lore.listMaps({ scopeId: chat.chatId })[0].id;
+        coordinator.provider = { async *dispatch(input) {
+            expect(input.profile.id).toBe(profileId);
+            expect(input.messages[1].content).toContain(ENTRANCE);
+            yield { type: 'delta', text: JSON.stringify({ locations: [
+                { label: 'Northern Lands', tier: 'T1' }, { id, tier: 'T2', parentId: '$record:0' },
+            ], sites: [{ id, state: 'visited' }] }) };
+            yield { type: 'done' };
+        } };
+        const proposal = await coordinator.worldMap({ chatId: chat.chatId, action: 'propose' });
+        expect(proposal.draft.locations).toHaveLength(2);
+        expect(lore.getScopeState(chat.chatId).value.spatial).toBeUndefined();
+        const preview = await coordinator.worldMap({ chatId: chat.chatId, action: 'preview', ...proposal });
+        expect(preview.sites).toMatchObject([{ id, x: 0, y: 0 }]);
+    });
+
+    test('reconciliation preview is temporary, stale confirmation fails, successful retry preserves map and lore', async () => {
+        seedExistingMap();
+        const coordinator = worker();
+        const send = body => coordinator.worldMap({ chatId: chat.chatId, ...body });
+        const { source, locations } = await send({ action: 'gm' });
+        const id = locations[0].id;
+        const original = mapDocument();
+        const draft = { locations: [{ label: 'Northern Lands', tier: 'T1' }, { id, tier: 'T2', parentId: '$record:0' }],
+            sites: [{ id, state: 'visited' }] };
+        expect((await send({ action: 'preview', draft, source })).sites[0].id).toBe(id);
+        expect((await send({})).active).toBe(false);
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'edit', operations: [{ op: 'append', id, content: 'Updated.' }] });
+        await expect(send({ action: 'commit', draft, source, mutationId: 'stale' })).rejects.toMatchObject({ status: 409 });
+        expect((await send({})).active).toBe(false);
+        const request = { action: 'commit', draft, source: (await send({ action: 'gm' })).source, mutationId: 'confirm' };
+        await send(request);
+        await send(request);
+        expect((await send({})).sites).toMatchObject([{ id, state: 'visited' }]);
+        expect(lore.readEntries([id])[0].entry.content).toContain('Updated.');
+        expect(mapDocument()).toEqual(original);
+    });
+
     function queue() {
         const profile = multihog.saveGenerationProfile({
             name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },

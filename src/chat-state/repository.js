@@ -1,6 +1,7 @@
 import { MultihogRepository } from '../multihog/repository.js';
 import { MultihogStateError } from '../multihog/errors.js';
 import { commitAwards } from '../multihog/progression.js';
+import { emptyWorld } from '../lorebooks/spatial-world.js';
 import crypto from 'node:crypto';
 import { captureGroupSpeaker, loadCharacter, resolveNarratorName } from '../multihog/prompt-sources.js';
 import { validForegroundInstruction } from '../../public/scripts/multihog/foreground-instruction.js';
@@ -702,7 +703,7 @@ export class ChatStateRepository {
         this.redo.reconcileCommittedLedger(this.database);
     }
 
-    createChat({ chatId: requestedChatId, kind, ownerKey, name, metadata = {}, messages = [], mutationId,
+    createChat({ spatial = false, chatId: requestedChatId, kind, ownerKey, name, metadata = {}, messages = [], mutationId,
         parentChatId = null, branchMessageId = null, preferenceSource }) {
         const chatId = UUID_PATTERN.test(requestedChatId) ? requestedChatId : crypto.randomUUID();
         const requestMessages = Array.isArray(messages) ? messages : [];
@@ -733,6 +734,10 @@ export class ChatStateRepository {
                     throw new ChatStateError('A chat with this name already exists for this owner.', 'CHAT_NAME_CONFLICT', 409);
                 }
                 throw error;
+            }
+            if (spatial) {
+                this.database.prepare('INSERT INTO scope_state(scope_id,state_json,revision,updated_at) VALUES (?,?,1,?)')
+                    .run(chatId, json({ spatial: emptyWorld() }), now);
             }
             preferences['tracker-config'] = { trackerPatchEnabled: true };
             if (globalUpdate) this.#updateGlobalCatalogs(globalUpdate, mutationId, now);
@@ -1252,7 +1257,8 @@ export class ChatStateRepository {
             if (row.deleted_at === null) throw new ChatStateError('Delete the chat before permanently purging it.', 'CHAT_NOT_DELETED', 409);
             const firstPartyCampaign = this.database.prepare(`SELECT payload FROM multihog_components
                 WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(id);
-            const scopeId = parse(firstPartyCampaign?.payload, {})?.lorebookScopeId || null;
+            const scopeId = parse(firstPartyCampaign?.payload, {})?.lorebookScopeId
+                || this.database.prepare('SELECT scope_id FROM scope_state WHERE scope_id=? AND json_type(state_json,\'$.spatial\')=\'object\'').get(id)?.scope_id;
             this.database.prepare(`DELETE FROM multihog_mutation_receipts
                 WHERE scope_type = 'campaign' AND scope_id = ?`).run(id);
             this.database.prepare(`DELETE FROM multihog_components
@@ -1635,6 +1641,13 @@ export class ChatStateRepository {
                     WHERE (scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config')
                     OR (scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config')`).all(id)
                     .map(row => [row.component_name, { revision: Number(row.revision), value: parse(row.payload, {}) }]));
+                if (['map-updater', 'map-architect'].includes(kind) && !resolvedAgentProfiles['lorebook-agent']) {
+                    const settings = components['global-config']?.value;
+                    if (settings?.routerConnectionSource === 'profile' && settings.routerConnectionProfileId) {
+                        const agent = this.database.prepare('SELECT * FROM multihog_generation_profiles WHERE id=?').get(settings.routerConnectionProfileId);
+                        if (agent) resolvedAgentProfiles['lorebook-agent'] = snapshotProfile(agent);
+                    }
+                }
                 if (kind === 'map-updater' && !resolvedAgentProfiles['map-architect']) {
                     const globalConfig = components['global-config']?.value;
                     if (globalConfig?.mapArchitectConnectionSource === 'profile'

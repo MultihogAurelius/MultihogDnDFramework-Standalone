@@ -1,3 +1,4 @@
+import { agentGeography, geographyReferences, neighborhood, spatialTools } from './spatial-context.js';
 import { jsonSyntaxHint } from '../../public/scripts/extensions/multihog/model-json-error.js';
 import { modelCorrection } from './model-correction.js';
 import { CAMPAIGN_DATE_PATTERN, normalizeCalendarDates } from '../../public/scripts/multihog/calendar-date.js';
@@ -150,7 +151,7 @@ function toolDefinitions(categories, settings, manual) {
 }
 
 function parseTextAction(value) {
-    const match = String(value || '').match(/Action\s*:\s*(grep_lore|read_entry|commit)\s*\(([\s\S]*)\)\s*$/i);
+    const match = String(value || '').match(/Action\s*:\s*(grep_lore|read_entry|neighborhood|commit)\s*\(([\s\S]*)\)\s*$/i);
     if (!match) return null;
     try {
         return { name: match[1].toLowerCase(), arguments: match[2].trim() || '{}' };
@@ -208,8 +209,9 @@ function invalidCommit(message, rule, path, rejectedId) {
 
 function validateCommit(args, operations) {
     const shapes = {
-        record: ['label', 'keys', 'fields', 'content', 'category', 'parentId'], update: ['id', 'content'],
-        rewrite: ['id', 'content'], rename: ['id', 'label', 'keys', 'parentId'],
+        record: ['label', 'keys', 'fields', 'content', 'category', 'parentId', 'tier', 'provisional'], update: ['id', 'content'],
+        rewrite: ['id', 'content'], rename: ['id', 'label', 'keys', 'parentId', 'provisional'],
+        sites: ['id', 'placement', 'state', 'learned'], routes: ['id', 'from', 'to', 'name', 'distance', 'unit', 'known', 'learned'],
         consolidate: ['targets', 'survivor', 'content'],
         appearance: ['id', 'content'], equipment: ['id', 'content'], core: ['id', 'field', 'content'],
         rel: ['id', 'field', 'delta'],
@@ -223,6 +225,7 @@ function validateCommit(args, operations) {
         for (const [index, item] of items.entries()) {
             const path = `${key}[${index}]`;
             const shape = shapes[key];
+            if (['sites', 'routes'].includes(key) && !operations.includes(key)) invalid(path, 'Spatial operations unavailable.');
             if (!shape) {
                 if (typeof item !== 'string' || !item) invalid(path, `${path} must be a catalog ID string, for example "NPC:12".`);
                 continue;
@@ -234,7 +237,13 @@ function validateCommit(args, operations) {
             if (key === 'record' && String(item.category).trim().toUpperCase() !== 'LOC') delete item.parentId;
             for (const [field, value] of Object.entries(item)) {
                 const fieldPath = `${path}.${field}`;
-                if (field === 'keys' || field === 'targets') {
+                if (field === 'provisional' || field === 'known') {
+                    if (typeof value !== 'boolean') invalid(fieldPath, 'Expected a boolean.');
+                } else if (field === 'distance') {
+                    if (!Number.isFinite(value)) invalid(fieldPath, 'Expected a travel distance.');
+                } else if (field === 'placement') {
+                    if (!value || typeof value.relativeTo !== 'string') invalid(fieldPath, 'Placement requires an anchor.');
+                } else if (field === 'keys' || field === 'targets') {
                     if (!Array.isArray(value) || value.length > (field === 'keys' ? 6 : 1000)
                         || value.some(text => typeof text !== 'string' || !text.trim())) {
                         invalid(fieldPath, `${fieldPath} must be an array of up to ${field === 'keys' ? 6 : 1000} nonempty strings.`);
@@ -254,6 +263,7 @@ function validateCommit(args, operations) {
                     if (!Number.isSafeInteger(value)) invalid(fieldPath, `${fieldPath} must be an integer from -10000 to 10000.`);
                 } else if (typeof value !== 'string') invalid(fieldPath, `${fieldPath} must be a string.`);
             }
+            if (key === 'routes' || key === 'sites') continue;
             const required = key === 'record' ? ['label', 'category']
                 : key === 'consolidate' ? ['survivor', 'content', 'targets']
                     : key === 'rel' ? ['id', 'field', 'delta']
@@ -334,6 +344,7 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         const label = String(record.label || '').trim();
         operations.push({
             op: 'create', book: categoryBook(category, settings, catalog, scopeBooks, lore), category,
+            ...(category === 'LOC' && scope.value.spatial ? { extensions: { locationTier: record.tier, provisionalName: record.provisional === true } } : {}),
             label: category === 'LOC' && resolvedParentId ? leafLocationName(label) : label,
             keys: (record.keys || []).map(String).slice(0, 6),
             ...(resolvedParentId !== undefined ? { parentId: resolvedParentId } : {}),
@@ -354,6 +365,7 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         op: 'patch', id: assertKnown(rename.id, `rename[${index}].id`),
         ...(rename.label === undefined ? {} : { label: rename.label }),
         ...(rename.keys === undefined ? {} : { keys: rename.keys }),
+        ...(scope.value.spatial && rename.provisional !== undefined ? { extensions: { provisionalName: rename.provisional } } : {}),
         ...(rename.parentId === undefined ? {} : { parentId: rename.parentId === null ? null : assertKnown(rename.parentId, `rename[${index}].parentId`) }),
     });
     for (const [index, id] of (args.delete_ids || []).entries()) {
@@ -410,6 +422,8 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
     };
     return { core, loreWrite: {
         operations,
+        ...(scope.value.spatial ? { geography: geographyReferences(args, id =>
+            typeof id === 'string' && /^\$record:\d+$/.test(id) ? createdRefs[Number(id.slice(8))] : id) } : {}),
         scopeState: nextState, expectedScopeRevision: scope.revision,
         expectedBookRevisions,
     } };
@@ -467,6 +481,8 @@ function sanitizeWorldImportCommitArgs(args) {
         update.push({ ...item, content: cleanedContent });
     }
     return {
+        ...(args.sites ? { sites: geographyReferences(args, id => /^\$record:\d+$/.test(id)
+            ? '$record:' + indexMap.get(Number(id.slice(8))) : id).sites } : {}),
         ...(record.length ? { record } : {}),
         ...(update.length ? { update } : {}),
     };
@@ -565,7 +581,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const categories = enabledCategories(settings);
     if (worldImport && !categories.includes('WI')) categories.push('WI');
     const keyring = buildKeyringText(catalog, activeIds);
-    const { system: baseSystem, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, manual: Boolean(manual), categories,
+    const { system: baseSystem, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, spatial: scope.value.spatial && !cleanup, manual: Boolean(manual), categories,
         npcBook: categoryBook('NPC', settings, catalog, scopeBooks, lore), locationBook: categoryBook('LOC', settings, catalog, scopeBooks, lore) });
     const cleanupInstructions = settings.lorebookCleanupSystemPrompt === undefined
         ? LOREBOOK_CLEANUP_INSTRUCTIONS
@@ -580,6 +596,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         : audit ? `${baseSystem}\n\n${LOREBOOK_FULL_AUDIT_INSTRUCTION}`
             : worldImport ? [baseSystem, worldImportInstructions].filter(Boolean).join('\n\n') : baseSystem;
     const user = [
+        ...(scope.value.spatial && !cleanup ? ['Private geography\n' + JSON.stringify(agentGeography(lore, scope.value.spatial, catalog, messages))] : []),
         ...(!worldImport ? [`## BUDGET STATUS\n${unpinnedCount} unpinned active entries; maximum ${maxActivations}. Pinned entries do not consume the cap.${unpinnedCount > maxActivations ? ' BUDGET VIOLATION: deactivate weaker entries in this commit.' : ''}`] : []),
         `## ACTIVE MEMORY\n${context.activeMemory || 'None.'}`,
         ...(!worldImport ? [`## NEWLY ACTIVATED THIS TURN\n${context.newlyActivated || 'None.'}`] : []),
@@ -622,6 +639,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             .filter(([key]) => allowed.includes(key)));
         commit.parameters.additionalProperties = false;
     }
+    if (scope.value.spatial && !cleanup) spatialTools(tools, worldImport);
     const commitOperations = Object.keys(tools.find(tool => tool.function.name === 'commit').function.parameters.properties);
     const readIds = new Set();
     const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: true } };
@@ -665,7 +683,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             if (call.name === 'commit') {
                 let args = parseArguments(call);
                 validateCommit(args, commitOperations);
-                if (worldImport && Object.keys(args).some(key => !WORLD_IMPORT_OPERATIONS.includes(key))) {
+                if (worldImport && Object.keys(args).some(key => !commitOperations.includes(key))) {
                     invalidCommit('World Import commit accepts record for new entries and update for appending facts. Remove all other operation keys.', 'world_import_operation', 'commit');
                 }
                 if (worldImport) {
@@ -720,7 +738,9 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                 }
                 callIds.add(callId);
                 let observation;
-                if (call.name === 'read_entry') {
+                if (call.name === 'neighborhood' && scope.value.spatial) {
+                    try { observation = JSON.stringify(neighborhood(lore, scope.value.spatial, catalog, args)); } catch (error) { observation = error.message; }
+                } else if (call.name === 'read_entry') {
                     const id = String(args.id || '');
                     if (!knownIds.has(id) || !visibleLorebookCatalog(lore.catalog({ scopeId })).some(row => row.id === id)) {
                         throw new MultihogStateError('read_entry.id must be an exact compact ID from the campaign catalog, for example {"id":"NPC:12"} when NPC:12 is listed.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
@@ -757,7 +777,8 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             });
             conversation.push(...observations.map(({ callId, observation }) => ({ role: 'tool', tool_call_id: callId, content: observation })));
         }
-    } catch (error) {
+    } catch (cause) {
+        const error = cause.code === 'INVALID_GEOGRAPHY' ? new MultihogStateError(cause.message, 'LOREBOOK_AGENT_INVALID_ACTION', 502) : cause;
         if (error.code === 'LOREBOOK_AGENT_INVALID_ACTION' && rejectedCalls?.length) {
             const calls = rejectedCalls.map(({ name, arguments: args }) => ({ name, arguments: args }));
             error.rejectedCall = JSON.stringify(redactSecrets(calls, secrets)).slice(0, 12000);

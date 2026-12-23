@@ -200,7 +200,7 @@ async function promptAndRunLorebookAgentMap(siteRoot, locationContent, escapeHtm
     if (!task.isCurrent()) return { ok: false, cancelled: true };
     const eligibleIncludes = mappedSites.filter(item => ['DUNGEON', 'INTERIOR'].includes(item.kind) && !item.hostSite && item.siteRoot !== site);
     const includeOptions = eligibleIncludes.length
-        ? eligibleIncludes.map(item => `<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" data-map-include-site="${escapeHtml(item.siteRoot)}"> ${escapeHtml(item.siteRoot)} <span style="opacity:.6">(${item.kind})</span></label>`).join('')
+        ? eligibleIncludes.map(item => `<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" data-map-include-site="${escapeHtml(item.siteRoot)}"> ${item.tier ? '<small class="mh-tier">' + escapeHtml(item.tier) + '</small>' : ''}${escapeHtml(item.siteRoot)} <span style="opacity:.6">(${item.kind})</span></label>`).join('')
         : '<span style="opacity:.6">No eligible DUNGEON/INTERIOR peers.</span>';
     const html = `
         <div style="text-align:left;font-size:0.9em;line-height:1.4;">

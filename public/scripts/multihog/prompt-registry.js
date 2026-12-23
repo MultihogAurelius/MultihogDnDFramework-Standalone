@@ -1,3 +1,4 @@
+import * as spatialPrompts from './spatial-prompts.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
 import {
     buildCyoaModeBlock,
@@ -1038,6 +1039,17 @@ function buildStaticEntries() {
             originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
         }),
     );
+
+    for (const [name, prompt] of Object.entries(spatialPrompts)) {
+        entries.push(makeReadonlyEntry({
+            id: 'readonly.' + name, name: name.toLowerCase().replaceAll('_', ' '),
+            category: 'maps', subcategory: 'World maps',
+            purpose: 'Keeps world geography, local layout and discovery consistent.',
+            whenSent: 'Spatial campaigns or location reconciliation.',
+            readonlyReason: 'Bound to the server location and disclosure contract.',
+            getText: () => prompt,
+        }));
+    }
 
     // 8. Persistent Maps
     entries.push(

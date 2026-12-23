@@ -1000,6 +1000,9 @@ export function bindDungeonMapEmbedEvents(root, {
     bindAreaClicks(root, onAreaClick);
     bindDungeonMapPan(root);
     bindMapUpdaterDirectControls(root);
+    root.querySelectorAll('.mh-open-world').forEach(button => {
+        button.onclick = () => import('../../../../../multihog/world-map.js').then(module => module.openWorldMap());
+    });
     root.querySelectorAll('.rt-dungeon-map-details').forEach(button => {
         button.addEventListener('click', (event) => {
             event.preventDefault();

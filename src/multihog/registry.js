@@ -1,3 +1,5 @@
+import { adventureGeography } from './world-map.js';
+import { validateAdventureEntitiesCommitInput } from './adventure-generation.js';
 import { getChatStateRepository } from '../chat-state/registry.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
@@ -88,6 +90,22 @@ export function getMultihogStatus(userRoot) {
         databasePath: null,
         error: failure?.message || 'Multihog has not initialized.',
     };
+}
+
+export async function commitAdventureBatch(directories, body) {
+    const repository = getMultihogRepository(directories.root);
+    const input = validateAdventureEntitiesCommitInput(body);
+    const lore = getLorebookRepository(directories.root, directories.worlds);
+    const plan = await adventureGeography({ ...coordinators.get(directories.root), repository, lore }, input);
+    getChatStateRepository(directories).validateLoadedChat({
+        chatId: body.chatId, expectedRevision: body.expectedChatRevision, loadToken: body.loadToken,
+    });
+    return repository.commitAdventureEntities(body, lore, plan);
+}
+
+export function requestWorldMap(userRoot, request) {
+    getMultihogRepository(userRoot);
+    return coordinators.get(userRoot).worldMap(request);
 }
 
 export function abortUtilityGeneration(userRoot, runId, mutationId) {

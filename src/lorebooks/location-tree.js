@@ -6,6 +6,13 @@
 
 import { normalizeEntryText } from './entry-snapshot.js';
 
+/** Membership is independent of whether the location owns a local layout. */
+export function validLocationTier(tier, parentTier) {
+    if (tier === 'T1') return parentTier === null || parentTier === 'T1';
+    if (tier === 'T2') return parentTier === 'T1';
+    return tier === 'T3' && (parentTier === 'T2' || parentTier === 'T3');
+}
+
 export const LOCATION_PATH_SEPARATOR = ' :: ';
 
 export function splitLocationSegments(text) {

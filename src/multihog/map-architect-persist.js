@@ -165,7 +165,7 @@ export function loadArchitectSites(lore, scopeId, preferredName = 'Locations') {
         let suffix = 2;
         while (names.has(bookName.toLowerCase())) bookName = base + ' (' + suffix++ + ')';
     }
-    return { bookName, sites, books, fieldsById, parentIdsByEntryId, book: books[bookName] || null };
+    return { spatial: Boolean(lore.getScopeState(scopeId).value.spatial), catalog, bookName, sites, books, fieldsById, parentIdsByEntryId, book: books[bookName] || null };
 }
 
 /**
@@ -195,11 +195,20 @@ export function prepareArchitectMap({
     if (matchingRoots.length > 1) throw new MultihogStateError('The requested map name is ambiguous.', 'MAP_SITE_AMBIGUOUS', 409);
     const hostBook = hostContext ? Object.entries(allBooks).find(([name, book]) =>
         findEntryByReference(name, book.entries, hostContext.hostEntryId))?.[0] : null;
-    const explicitTargetMatch = !hostContext && text(targetEntryId)
+    const explicitTargetMatch = (!hostContext || snapshot.spatial) && text(targetEntryId)
         ? Object.entries(allBooks)
             .map(([name, book]) => ({ name, hit: findEntryByReference(name, book.entries, text(targetEntryId)) }))
             .find(item => item.hit)
         : null;
+    if (snapshot.spatial) {
+        const target = snapshot.catalog.find(row => row.id === targetEntryId);
+        if (!explicitTargetMatch || !['T2', 'T3'].includes(target?.tier)
+            || (hostContext && hostContext.hostEntryId !== target.parentId)
+            || matchingRoots.some(row => row.entryId !== targetEntryId)
+            || includeManifest.some(peer => snapshot.parentIdsByEntryId.get(peer.entryId) !== targetEntryId)) {
+            throw new MultihogStateError('Resolve location identity and ancestry with the Lorebook Agent before mapping.', 'LOCATION_REQUIRED', 409);
+        }
+    }
     const bookName = matchingRoots[0]?.bookName || explicitTargetMatch?.name || hostBook || snapshot.bookName;
     if (!requestedSite || !site) throw new Error('Map Architect requires an exact site root.');
     if (hostContext && Number(hostContext.peerDepth) > MAX_HOSTED_MAP_DEPTH) {
@@ -236,7 +245,7 @@ export function prepareArchitectMap({
         };
     }
 
-    if (rootEntry && text(locationCore)) {
+    if (!snapshot.spatial && rootEntry && text(locationCore)) {
         const parsed = splitEmbeddedCore(text(locationCore));
         const overview = parsed.hasCore ? parsed.fields.map(item => item.value).join('\n') : text(locationCore);
         rootEntry.nextFieldPatch = { ...(rootEntry.nextFieldPatch || {}), Overview: overview };
@@ -351,7 +360,7 @@ export function prepareArchitectMap({
         peerEntry.comment = peerLeaf;
         peerEntry.parentId = createdRootOpRef;
         peerEntry.key = locationKeysForNewRoot(peerLeaf, [hostedSite, ...(Array.isArray(peerEntry.key) ? peerEntry.key : [])]);
-        peerEntry.mapHosting = { hostEntryId: createdRootOpRef, hostAreaId: assets[0].location };
+        peerEntry.mapHosting = { hostEntryId: snapshot.spatial ? targetEntryId : createdRootOpRef, hostAreaId: assets[0].location };
         peerEntry.mapDocument = stamped;
         peerEntry.nextFieldPatch = {
             ...(peerEntry.nextFieldPatch || {}),
@@ -390,6 +399,11 @@ export function prepareArchitectMap({
     for (const item of pendingEntries) {
         const { name, original, before, entry, id, nextDocument, nextHosting, nextParentId, nextFields, nextFieldPatch, entryChanged, mapChanged } = item;
         expectedBookRevisions[name] = original?.revision || 0;
+        if (snapshot.spatial) {
+            if (!before) throw new MultihogStateError('The Lorebook Agent must create this location first.', 'LOCATION_REQUIRED', 409);
+            if (mapChanged) operations.push({ op: 'setMap', id, document: nextDocument, ...(nextHosting ? { hosting: nextHosting } : {}) });
+            continue;
+        }
         if (!before) {
             if (entry === rootEntry) createdRoot = operations.length;
             const combinedFields = { ...(nextFields || {}), ...(nextFieldPatch || {}) };

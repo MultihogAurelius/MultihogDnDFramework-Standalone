@@ -337,7 +337,7 @@ export function renderDungeonMapEmbedHtml(graph, { detached = false, siteRoot = 
             <div class="rt-immersion-map-popped-body">
                 <span>${site} is open in a separate window.</span>
                 <span class="rt-dungeon-map-label-actions">
-                    <button type="button" class="rt-dungeon-map-details" title="Open map details" aria-label="Open map details">Map Details</button>
+                    <button type="button" class="mh-open-world">World</button><button type="button" class="rt-dungeon-map-details" title="Open map details" aria-label="Open map details">Map Details</button>
                     <button type="button" class="rt-dungeon-map-reattach rpg-tracker-icon-btn" title="Reattach site map">Reattach</button>
                 </span>
             </div>
@@ -348,7 +348,7 @@ export function renderDungeonMapEmbedHtml(graph, { detached = false, siteRoot = 
             <span>${graph.playerFacing ? 'Site map (last observed)' : 'Site map'}</span>
             <span class="rt-dungeon-map-label-actions">
                 <button type="button" class="rt-map-updater-direct-toggle rpg-tracker-icon-btn" title="Direct prompt for Map Updater" aria-expanded="false">💬</button>
-                <button type="button" class="rt-dungeon-map-details" title="Open map details" aria-label="Open map details">Map Details</button>
+                <button type="button" class="mh-open-world">World</button><button type="button" class="rt-dungeon-map-details" title="Open map details" aria-label="Open map details">Map Details</button>
                 <button type="button" class="rt-dungeon-map-detach rpg-tracker-icon-btn" title="Open map in a separate window" aria-label="Open map in a separate window">⧉</button>
             </span>
         </div>

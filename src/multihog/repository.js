@@ -704,7 +704,7 @@ export class MultihogRepository {
         return { ...result, projection: lore.getStatus() };
     }
 
-    commitAdventureEntities(request, lore) {
+    commitAdventureEntities(request, lore, spatialPlan) {
         const input = validateAdventureEntitiesCommitInput(request);
         const result = commitGenerationMutation(this, {
             mutationId: input.mutationId,
@@ -714,7 +714,7 @@ export class MultihogRepository {
                     throw new MultihogStateError('The campaign is unavailable.', 'CHAT_NOT_FOUND', 404);
                 }
                 this.#assertCampaignIdle(input.chatId);
-                return applyAdventureEntitiesCommit(this, lore, input);
+                return applyAdventureEntitiesCommit(this, lore, input, spatialPlan);
             },
         });
         try { lore.reconcileProjections(); } catch { /* Authoritative SQLite commit remains durable; projections stay dirty. */ }
@@ -3024,7 +3024,7 @@ export class MultihogRepository {
                         }
                     }
                 }
-                const sources = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components, messages, mode: queuedPrompt.mode });
+                const sources = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components, messages, spatial: scopeState.spatial, scopeId, mode: queuedPrompt.mode });
                 const settings = resolvePromptSettings(mergeSnapshotSettings({ components }));
                 const triggerMode = benchTriggerMode(settings);
                 const tracker = components.tracker?.value || {};
@@ -3391,6 +3391,7 @@ export class MultihogRepository {
                         }
                         loreResult = loreRepository.withTransaction(this.database, view => view.commitEntries({
                             scopeId, mutationId: `job-lore:${job.id}`, operations: loreWrite.operations,
+                            geography: job.kind === 'lorebook-agent' ? loreWrite.geography : undefined,
                             scopeState: loreWrite.scopeState, expectedScopeRevision: loreWrite.expectedScopeRevision,
                             expectedBookRevisions: loreWrite.expectedBookRevisions,
                             variantId: effectTarget.selectedVariantId, chatId: job.chat_id,
@@ -3409,6 +3410,7 @@ export class MultihogRepository {
                         if (revision !== scopeWrite.expectedRevision) throw new MultihogRevisionConflictError(scopeWrite.expectedRevision, revision);
                         const before = parse(row?.state_json, {});
                         const after = sanitizeScopeState(scopeWrite.state);
+                        if (before.spatial) after.spatial = before.spatial;
                         const withoutKeywords = value => Object.fromEntries(Object.entries(value)
                             .filter(([key]) => key !== 'keywordActivatedKeys').sort(([a], [b]) => a.localeCompare(b)));
                         if (serialize(withoutKeywords(before)) !== serialize(withoutKeywords(after))) {

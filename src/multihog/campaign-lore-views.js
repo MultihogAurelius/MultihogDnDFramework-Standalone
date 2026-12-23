@@ -23,7 +23,7 @@ function campaignRead(repository, chatId, read) {
 /** Only attached mapped LOC bodies cross the wire, never complete book snapshots. */
 export function readCampaignMaps(repository, { chatId } = {}) {
     return campaignRead(repository, chatId, (database, scopeId) => {
-        const rows = database.prepare(`SELECT e.id AS row_id, e.public_id, e.uid, e.label, b.name, b.revision
+        const rows = database.prepare(`SELECT e.id AS row_id, e.public_id, e.uid, e.label, json_extract(e.extra_json,'$.extensions.locationTier') tier, b.name, b.revision
             FROM map_sites m JOIN entries e ON e.id = m.entry_id JOIN lorebooks b ON b.id = e.lorebook_id
             JOIN scope_books s ON s.lorebook_id = b.id
             WHERE s.scope_id = ? AND e.category = 'LOC'
@@ -37,7 +37,7 @@ export function readCampaignMaps(repository, { chatId } = {}) {
             if (seenRoots.has(key)) throw new MultihogStateError(`Ambiguous mapped site "${siteRoot}" in this campaign. Select or rename its record explicitly.`, 'AMBIGUOUS_SITE', 409);
             seenRoots.add(key);
             sites.push({
-                uid: String(row.uid),
+                ...(row.tier ? { tier: row.tier } : {}), uid: String(row.uid),
                 entryId: row.public_id,
                 siteRoot,
                 kind: normalizeMapSiteKind(stored.document.kind),

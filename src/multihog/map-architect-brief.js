@@ -73,6 +73,7 @@ USER BRIEF
 ${intent.instruction || '(none)'}
 
 LOCATION LORE
+${locationRow?.tier ? locationRow.tier + ' ' + locationRow.path : ''}
 ${locationText || '(No location lore entry.)'}
 
 RECENT STORY CONTEXT (${lookback} messages${lookback === 0 ? '; vacuum — do not invent from chat' : ''})

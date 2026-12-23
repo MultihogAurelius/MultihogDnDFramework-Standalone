@@ -1,3 +1,5 @@
+import { ensureMapLocation } from './world-map.js';
+import { SPATIAL_ARCHITECT } from '../../public/scripts/multihog/spatial-prompts.js';
 import { generationSettings } from './generation-settings.js';
 /**
  * Server-owned CreateAreaMap: topology + assets via provider-dispatch, then
@@ -363,8 +365,20 @@ export async function executeManualArchitectJob(context) {
     const { repository, lore, job } = context;
     const reportProgress = (stage, detail = null) => repository.recordGenerationActivity({ job, source: 'map-architect', stage, detail });
     const run = getJobGenerationRun(repository, job);
-    const plan = run.promptSnapshot?.manualArchitect;
+    const plan = structuredClone(run.promptSnapshot?.manualArchitect);
     if (!plan || !lore) throw new MultihogStateError('The queued Map Architect intent is unavailable.', 'MAP_ARCHITECT_PLAN_REQUIRED', 409);
+    // A previous attempt may have committed geography before the layout provider failed.
+    const receipt = repository.database.prepare('SELECT response_json FROM multihog_generation_receipts WHERE mutation_id=?')
+        .get('map-geography:' + job.id + ':map');
+    if (receipt) {
+        const { source, targetId } = JSON.parse(receipt.response_json);
+        if (source.chatId !== run.chatId || source.scopeId !== plan.scopeId) throw mapArchitectFailure('The campaign changed.');
+        plan.scopeRevision = source.revision;
+        plan.bookIds = source.books.map(row => row.id);
+        plan.bookRevisions = Object.fromEntries(source.books.map(row => [row.name, row.revision]));
+        plan.args.siteId = targetId;
+        plan.args.site = lore.readEntries([targetId])[0]?.entry.comment;
+    }
     const mapCurrentLocation = plan.args.mode === 'current';
     const loreChecks = { expectedScopeRevision: plan.scopeRevision, expectedScopeBookIds: plan.bookIds,
         expectedBookRevisions: plan.bookRevisions };
@@ -385,7 +399,7 @@ export async function executeManualArchitectJob(context) {
         context.signal?.throwIfAborted();
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, componentChecks, loreChecks,
             loreRepository: lore, loreWrite: prepared.loreWrite ? { ...prepared.loreWrite,
-                expectedScopeRevision: plan.scopeRevision } : null,
+                expectedScopeRevision: loreChecks.expectedScopeRevision } : null,
             output: { ok: true, siteRoot: prepared.document.site, createdMap: prepared.created,
                 existing: prepared.existing === true, changed: Boolean(prepared.loreWrite?.operations.length),
                 entryId: prepared.entryId.startsWith('$created:') ? null : prepared.entryId,
@@ -409,6 +423,12 @@ export async function executeManualArchitectJob(context) {
             verify();
         }
         return await runCreateAreaMap(args, { ...context, run, reportProgress, completeMap: complete,
+            expectedGeography: loreChecks,
+            geographyCommitted: source => {
+                loreChecks.expectedScopeRevision = source.revision;
+                loreChecks.expectedScopeBookIds = source.books.map(row => row.id);
+                loreChecks.expectedBookRevisions = Object.fromEntries(source.books.map(row => [row.name, row.revision]));
+            },
             targetEntryId: plan.args.siteId, referenceContext: references, manualCreation: true, mapCurrentLocation });
     } catch (error) {
         context.signal?.throwIfAborted();
@@ -452,7 +472,7 @@ async function runCreateAreaMap(rawArgs, context) {
         throw mapArchitectFailure('site, entrance, prompt, and brief_description are required. Establish those facts before a later attempt.');
     }
     if (!['SMALL', 'MEDIUM', 'LARGE'].includes(args.scale)) args.scale = 'MEDIUM';
-    const loaded = loadArchitectSites(lore, settings.lorebookScopeId || run.chatId,
+    let loaded = loadArchitectSites(lore, settings.lorebookScopeId || run.chatId,
         settings.routerCampaignPrefix ? `${settings.routerCampaignPrefix}_Locations` : 'Locations');
     const messages = chats?.getChat?.(run.chatId)?.messages || [];
     const currentLocation = findLatestDungeonLocation(messages);
@@ -474,6 +494,21 @@ async function runCreateAreaMap(rawArgs, context) {
     }
     const postTurnCreate = Boolean(context.postTurnCreate);
     let hostContext = resolveHostedCreationContext(loaded, hostLocation, args);
+    if (loaded.spatial) {
+        const scopeId = settings.lorebookScopeId || run.chatId;
+        const includeIds = resolveArchitectInclusions(include, loaded.sites, { kind: args.kind, hostContext }).map(row => row.entryId);
+        const target = await ensureMapLocation({ ...context, brief: args.prompt, includeIds }, scopeId, getLocationLeaf(args.site),
+            rawArgs.targetEntryId || context.targetEntryId, hostContext?.hostEntryId);
+        if (target.tier === 'T1') {
+            if (!context.completeMap) return 'This territory uses the World view. No local map was created.';
+            return context.completeMap({ entryId: target.id, created: false, document: { site: target.label }, regional: true });
+        }
+        loaded = loadArchitectSites(lore, scopeId, loaded.bookName);
+        context.targetEntryId = target.id;
+        args.site = target.label;
+        const children = loaded.catalog.filter(row => row.parentId === target.id).map(row => [row.id, row.label, row.hasMap]);
+        args.prompt += '\n' + SPATIAL_ARCHITECT + '\n' + JSON.stringify({ target, children, host: hostContext?.hostAreaId });
+    }
     let entranceKnowledge = hostContext?.explicit || (context.manualCreation && !context.mapCurrentLocation
         && !locationContainsSiteRoot(currentLocation, args.site))
         ? 'UNREVEALED' : 'VISITED';
@@ -497,8 +532,8 @@ async function runCreateAreaMap(rawArgs, context) {
             parentPromotion: context.parentPromotion || null,
         });
     }
-    const existing = findExistingArchitectSite(loaded.sites, args.site, hostContext)
-        || findDuplicateMappedSite(loaded.sites, args, hostContext);
+    const existing = loaded.spatial ? Object.values(loaded.sites).find(row => row.entryId === context.targetEntryId)
+        : findExistingArchitectSite(loaded.sites, args.site, hostContext) || findDuplicateMappedSite(loaded.sites, args, hostContext);
     const includeManifest = resolveArchitectInclusions(include, loaded.sites, { kind: args.kind, existing, hostContext });
     const existingDoc = existing?.document || (existing?.mapChunks?.length ? parseDungeonMapDocument(existing.mapChunks[0], existing.siteRoot).document : null);
     if (existingDoc) {
@@ -515,6 +550,7 @@ async function runCreateAreaMap(rawArgs, context) {
                 scopeId: String(settings.lorebookScopeId || run.chatId),
                 settings,
                 inspected: loaded,
+                targetEntryId: context.targetEntryId,
             });
             return commitPreparedMap(context, plan, args, hostContext);
         }

@@ -1,0 +1,262 @@
+import { emptyWorld, applyGeography, locationRows, projectWorld } from '../lorebooks/spatial-world.js';
+import { SPATIAL_AGENT, SPATIAL_PROPOSAL } from '../../public/scripts/multihog/spatial-prompts.js';
+import { collectModelText } from './model-text.js';
+import { generationProfileFor } from './generation-profile-selection.js';
+import { readNativeGenerationProfile } from './native-profile-capture.js';
+import { resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
+import { MultihogStateError } from './errors.js';
+import { commitGenerationMutation } from './generation-transaction.js';
+import { geographyReferences } from './spatial-context.js';
+
+function demand(condition, message) {
+    if (!condition) throw new MultihogStateError(message, 'INVALID_GEOGRAPHY', 400);
+}
+
+function inspect(repository, lore, chatId) {
+    const db = repository.database;
+    const chat = db.prepare('SELECT revision FROM chats WHERE id=? AND deleted_at IS NULL').get(chatId);
+    demand(chat, 'Open an existing campaign.');
+    const config = repository.getStoredComponent('campaign', chatId, 'campaign-config');
+    const scopeId = config.value.lorebookScopeId || chatId;
+    const scope = lore.getScopeState(scopeId);
+    const books = db.prepare(`SELECT b.id,b.name,b.revision FROM scope_books s JOIN lorebooks b ON b.id=s.lorebook_id
+        WHERE s.scope_id=? ORDER BY b.id`).all(scopeId);
+    const source = { chatId, scopeId, chatRevision: chat.revision, configRevision: config.revision, revision: scope.revision, books };
+    return { source, world: scope.value.spatial, rows: locationRows(db, scopeId) };
+}
+
+function checkSource(source, expected) {
+    if (JSON.stringify(source) !== JSON.stringify(expected)) {
+        throw new MultihogStateError('The campaign changed. Refresh and review the proposal again.', 'REVISION_CONFLICT', 409);
+    }
+}
+
+function destination(lore, source) {
+    const targets = lore.listEntryCreationTargets(source.scopeId);
+    const existing = targets.find(row => row.category === 'LOC');
+    if (existing) return existing.name;
+    let name = 'Locations';
+    for (let i = 2; lore.getBookRevision(name); i++) name = 'Locations (' + i + ')';
+    return name;
+}
+
+/** Preview uses temporary IDs. Only the repository can allocate permanent LOC IDs. */
+export function prepareWorldChanges(current, draft, book, manual) {
+    const { rows, world } = current;
+    const next = new Map(rows.map(row => [row.id, { ...row }]));
+    const locations = draft.locations || [];
+    demand(Array.isArray(locations) && locations.length <= 2000, 'Invalid location batch.');
+    const created = locations.filter(row => !row.id);
+    const patches = locations.filter(row => row.id);
+    const operations = [];
+    const ref = id => typeof id === 'string' && /^\$record:\d+$/.test(id) ? id.replace('$record:', '$created:') : id;
+    const seen = new Set();
+    for (const [index, item] of [...created, ...patches].entries()) {
+        const id = item.id || '$record:' + index;
+        const prior = next.get(id);
+        demand(!seen.has(id) && (!item.id || prior), 'Unknown, repeated or protected location ' + id);
+        seen.add(id);
+        const label = prior?.label || item.label?.trim();
+        demand(prior || (label && label.length <= 512 && !label.includes('::')), 'Use one clean local name.');
+        const tier = item.tier ?? prior?.tier;
+        const parentId = Object.hasOwn(item, 'parentId') ? item.parentId : prior?.parentId ?? null;
+        demand(parentId === null || typeof parentId === 'string' && parentId.length, 'Use a parent ID or null.');
+        const provisional = item.provisional ?? Boolean(prior?.provisional);
+        demand(typeof provisional === 'boolean', 'Invalid provisional flag.');
+        demand(manual || !prior || (tier === prior.tier && provisional === Boolean(prior.provisional)), 'Preserve the established tier and name.');
+        const extensions = { locationTier: tier, provisionalName: provisional };
+        next.set(id, { ...prior, id, label, parentId, tier, provisional });
+        if (prior && prior.tier === tier && prior.parentId === parentId && Boolean(prior.provisional) === provisional) continue;
+        operations.push({ ...(prior ? { op: 'patch', id } : { op: 'create', category: 'LOC', book, label, keys: [label],
+            ...(item.overview ? { fields: { Overview: item.overview } } : {}) }), extensions, parentId: ref(parentId) });
+    }
+    const result = [...next.values()];
+    const spatial = applyGeography(world || emptyWorld(), draft, result, world ? rows : [], manual);
+    return { preview: { ...projectWorld(spatial, result, true), locations: result }, operations,
+        geography: { ...geographyReferences(draft, ref), transfers: draft.transfers } };
+}
+
+async function propose(context, current, target, pending) {
+    const { repository, lore, provider, run, directories, readSecret, signal } = context;
+    const { rows, source, world } = current;
+    const db = repository.database;
+    const config = !run && repository.getStoredComponent('global', 'current', 'global-config').value;
+    const profile = run ? generationProfileFor(run, 'lorebook-agent')
+        : config.routerConnectionSource === 'profile'
+            ? repository.listGenerationProfiles().find(row => row.id === config.routerConnectionProfileId)
+            : readNativeGenerationProfile(repository, {
+                expectedRevision: db.prepare('SELECT revision FROM documents WHERE document_type=\'native-settings\' AND document_key=\'current\'').get()?.revision,
+            });
+    demand(profile, 'Select an available Lorebook Agent connection.');
+    resolveProviderEndpoint(profile);
+    const secrets = resolveGenerationSecrets(directories, profile.secretRefs, { readSecret });
+    const history = db.prepare('SELECT payload_json FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 24')
+        .all(source.chatId).reverse().map(row => String(JSON.parse(row.payload_json).mes || '').slice(-1200));
+    const draft = { locations: [], sites: [], routes: [], evidence: [], inferences: [], conflicts: [] };
+    const catalog = rows.map(row => ({ id: row.id, label: row.label, parentId: row.parentId, tier: row.tier,
+        hostId: row.hostId, position: world?.sites[row.id] }));
+    const batches = pending || target ? 1 : Math.max(1, Math.ceil(rows.length / 24));
+    demand(batches <= 84, 'Too many locations for one review.');
+    for (let n = 0; n < batches; n++) {
+        const batch = target ? rows.toSorted((a, b) => Number(b.id === target.hostId) - Number(a.id === target.hostId)).slice(0, 24) : rows.slice(n * 24, n * 24 + 24);
+        const entries = lore.readEntries(batch.map(row => row.id)).map(row => ({
+            id: row.id, permanent: row.renderedCore?.slice(0, 1800), history: row.entry.content.slice(-1000),
+            map: row.hasMap ? lore.getMap(row.id)?.document?.areas?.slice(0, 16).map(area => [area.name, area.knowledge, area.connections?.slice(0, 4)]) : undefined,
+        }));
+        const output = await collectModelText(provider, { profile, secrets, signal, purpose: 'lorebook-agent',
+            jobId: context.job?.id, runId: run?.id, messages: [
+                { role: 'system', content: SPATIAL_AGENT + '\n' + SPATIAL_PROPOSAL },
+                { role: 'user', content: JSON.stringify({ target, pending, initialized: world?.initialized, catalog, entries, history,
+                    earlier: { locations: draft.locations, sites: draft.sites } }) },
+            ] }, { errorPrefix: 'WORLD_PROPOSAL', maxContextBytes: 1024 * 1024, maxOutputBytes: 128 * 1024 });
+        let part;
+        try { part = JSON.parse(output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')); } catch {
+            throw new MultihogStateError('The Lorebook Agent returned invalid geography JSON. Retry the proposal.', 'INVALID_GEOGRAPHY', 502);
+        }
+        for (const key of Object.keys(draft)) {
+            demand(!part[key] || Array.isArray(part[key]), 'Invalid proposal section ' + key);
+            draft[key].push(...(part[key] || []));
+        }
+    }
+    return draft;
+}
+
+function commit(context, source, draft, mutationId, target) {
+    const { repository, lore, job, run } = context;
+    const { chatId, scopeId } = source;
+    demand(typeof mutationId === 'string' && mutationId && mutationId.length <= 256, 'Missing world operation ID.');
+    const response = commitGenerationMutation(repository, { mutationId: (job ? 'map-geography:' : 'world:') + mutationId,
+        request: { action: 'world.commit', source, draft }, apply: () => lore.withTransaction(repository.database, view => {
+            const current = inspect(repository, view, chatId);
+            checkSource(current.source, source);
+            demand(!draft.conflicts?.length, 'Resolve conflicts before confirming.');
+            if (job) {
+                const live = repository.database.prepare('SELECT 1 FROM multihog_generation_jobs WHERE id=? AND run_id=? AND status=\'running\' AND lease_token=? AND lease_expires_at>?')
+                    .get(job.id, run.id, job.leaseToken, Date.now());
+                demand(live, 'Map job lease expired.');
+            }
+            const prepared = prepareWorldChanges(current, draft, destination(view, source), !job);
+            let targetRef;
+            if (target) {
+                const matches = prepared.preview.locations.filter(row => target.id ? row.id === target.id
+                    : row.label === target.site && row.id.startsWith('$record:'));
+                demand(draft.locations.every(row => !row.id || target.children.includes(row.id) || row.id === target.id),
+                    'Unrelated reparenting in focused pass.');
+                demand(target.children.every(id => prepared.preview.locations.find(row => row.id === id)?.parentId === matches[0]?.id),
+                    'The proposed peer attachments conflict with existing geography.');
+                demand(matches.length === 1 && (!target.hostId || matches[0].parentId === target.hostId), 'Missing or ambiguous target or conflicting map host.');
+                targetRef = matches[0].id;
+                const needed = new Set();
+                let cursor = matches[0];
+                while (cursor) {
+                    needed.add(cursor.id);
+                    cursor = prepared.preview.locations.find(row => row.id === cursor.parentId);
+                }
+                demand(prepared.preview.locations.every(row => !row.id.startsWith('$record:') || needed.has(row.id)), 'Unrelated location in focused pass.');
+                demand(!draft.routes.length && draft.sites.every(row => needed.has(row.id) && row.id.startsWith('$record:')), 'Unrelated geography in focused pass.');
+            }
+            const result = view.commitEntries({ scopeId, chatId, mutationId: 'world-lore:' + mutationId,
+                expectedScopeRevision: source.revision, expectedBookRevisions: Object.fromEntries(source.books.map(row => [row.name, row.revision])),
+                operations: prepared.operations, geography: prepared.geography, manualWorld: !job, activateWorld: !current.world,
+                variantId: run?.selectedVariantId || null });
+            return { ok: true, revision: result.scopeState.revision,
+                ...(targetRef ? { targetId: target.id || result.created[Number(targetRef.slice(8))].id } : {}), source: inspect(repository, view, chatId).source };
+        }) });
+    try { lore.reconcileProjections(); } catch { /* Dirty projections retry after the durable commit. */ }
+    return response;
+}
+
+export async function adventureGeography(context, input) {
+    const { repository, lore } = context;
+    const pending = input.entities.flatMap((item, index) => item.category === 'LOC' ? [{ ...item, id: '$batch:' + index }] : []);
+    if (!pending.length || !lore.getScopeState(input.scopeId).value.spatial) return null;
+    const current = inspect(repository, lore, input.chatId);
+    demand(current.source.scopeId === input.scopeId, 'Campaign mismatch.');
+    if (input.expectedScopeRevision !== current.source.revision) return null; // commit checks the receipt before rejecting stale revisions
+    const draft = await propose(context, current, null, pending);
+    demand(!draft.conflicts.length, 'Resolve conflicting adventure geography before continuing.');
+    const ancestors = draft.locations.filter(row => !row.id);
+    const assignments = new Map(draft.locations.filter(row => row.id).map(row => [row.id, row]));
+    const needed = new Set();
+    const offset = ancestors.length;
+    const ref = id => {
+        if (/^\$batch:\d+$/.test(id)) return '$created:' + (Number(id.slice(7)) + offset);
+        if (/^\$record:\d+$/.test(id)) return '$created:' + id.slice(8);
+        return id;
+    };
+    const locations = {};
+    for (const item of pending) {
+        const row = assignments.get(item.id);
+        demand(row && (!item.parentId || row.parentId === item.parentId), 'Missing or conflicting adventure ancestry for ' + item.label);
+        locations[item.id] = { parentId: ref(row.parentId), extensions: { locationTier: row.tier, provisionalName: !!row.provisional } };
+        let parent = row.parentId;
+        while (/^\$record:\d+$/.test(parent) && !needed.has(parent)) {
+            needed.add(parent);
+            parent = ancestors[Number(parent.slice(8))]?.parentId;
+        }
+    }
+    demand(ancestors.every((row, i) => row.label?.trim() && needed.has('$record:' + i)), 'Unrelated adventure location.');
+    checkSource(inspect(repository, lore, input.chatId).source, current.source);
+    return { locations, geography: geographyReferences(draft, ref),
+        ancestors: ancestors.map(row => ({ op: 'create', category: 'LOC', label: row.label, keys: [row.label],
+            parentId: ref(row.parentId), extensions: { locationTier: row.tier, provisionalName: !!row.provisional },
+            ...(row.overview ? { fields: { Overview: row.overview } } : {}) })) };
+}
+
+export async function worldRequest(context, request) {
+    const { repository, lore } = context;
+    const { chatId, action, draft, source, mutationId } = request;
+    if (action === 'commit') {
+        demand(source?.chatId === chatId, 'Campaign mismatch.');
+        return commit(context, source, draft, mutationId);
+    }
+    const current = inspect(repository, lore, chatId);
+    if (action === 'propose') {
+        demand(!current.world, 'Campaign already reconciled.');
+        const proposal = await propose(context, current);
+        const classified = new Set(proposal.locations.map(row => row.id));
+        for (const row of current.rows) {
+            if (!classified.has(row.id)) {
+                proposal.locations.push(row);
+                proposal.conflicts.push('Choose a tier for ' + row.label + ' (' + row.id + ').');
+            }
+        }
+        checkSource(inspect(repository, lore, chatId).source, current.source);
+        return { source: current.source, draft: proposal, locations: current.rows };
+    }
+    if (action === 'preview') {
+        checkSource(current.source, source);
+        return prepareWorldChanges(current, draft, '', true).preview;
+    }
+    if (!current.world) return { active: false, ...(action === 'gm' ? { source: current.source, locations: current.rows } : {}) };
+    const gm = action === 'gm';
+    return { active: true, ...projectWorld(current.world, current.rows, gm),
+        ...(gm ? { source: current.source, locations: current.rows } : {}) };
+}
+
+export async function ensureMapLocation(context, scopeId, site, id, hostId) {
+    const { repository, lore, run, job } = context;
+    if (!lore.getScopeState(scopeId).value.spatial) return null;
+    const current = inspect(repository, lore, run.chatId);
+    demand(current.source.scopeId === scopeId, 'Campaign scope changed.');
+    const named = current.rows.filter(row => row.label.normalize('NFKC').toLowerCase() === site.normalize('NFKC').toLowerCase());
+    const matches = id ? current.rows.filter(row => row.id === id)
+        : named.length > 1 && hostId ? named.filter(row => row.parentId === hostId) : named;
+    demand(matches.length <= 1 && (!id || matches.length), 'Choose one location by ID.');
+    const existing = matches[0];
+    const children = (context.includeIds || []).filter(key => current.rows.find(row => row.id === key)?.parentId !== existing?.id);
+    if (existing && (!hostId || existing.parentId === hostId) && !children.length) return existing;
+    const target = { site, id: existing?.id, hostId, children, brief: context.brief };
+    if (context.expectedGeography) {
+        const { expectedScopeRevision, expectedBookRevisions } = context.expectedGeography;
+        if (current.source.revision !== expectedScopeRevision
+            || current.source.books.some(row => expectedBookRevisions[row.name] !== row.revision)) {
+            throw new MultihogStateError('Map inputs changed before placement.', 'REVISION_CONFLICT', 409);
+        }
+    }
+    const draft = await propose(context, current, target);
+    context.signal?.throwIfAborted();
+    const result = commit(context, current.source, draft, job.id + ':' + (context.toolCall?.id || 'map'), target);
+    context.geographyCommitted?.(result.source);
+    return locationRows(repository.database, scopeId).find(row => row.id === result.targetId);
+}

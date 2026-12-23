@@ -1,3 +1,4 @@
+import { SPATIAL_AGENT } from '../../public/scripts/multihog/spatial-prompts.js';
 import { expandLorebookPromptTemplate, upgradeLegacyLorebookAgentPrompt }
     from '../../public/scripts/extensions/multihog/src/state/lorebook-prompt-templates.js';
 import { adjustPromptTimestamps, extractPartyBlock } from '../../public/scripts/extensions/multihog/src/state/router-utils.js';
@@ -9,7 +10,7 @@ import { DEFAULT_MODULES, MODULE_DISPLAY_LABEL }
     from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
 
 /** Compose from the queued configuration and inspected campaign, never the visible browser chat. */
-export function composeLorebookAgentPrompt({ settings, manual, categories, npcBook, locationBook }) {
+export function composeLorebookAgentPrompt({ settings, manual, categories, npcBook, locationBook, spatial }) {
     const memo = String(settings.currentMemo || '');
     const combat = memo.match(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/i)?.[0] || '';
     const party = extractPartyBlock(memo) || '';
@@ -43,6 +44,7 @@ export function composeLorebookAgentPrompt({ settings, manual, categories, npcBo
     };
     const expand = template => adjustPromptTimestamps(upgradeLegacyLorebookAgentPrompt(expandLorebookPromptTemplate(template, values)), settings);
     const system = [
+        ...(spatial ? [SPATIAL_AGENT] : []),
         expand(settings.routerSystemPromptTemplate || 'You are the Lorebook Agent.'),
         expand(settings.routerAgentSharedContextTemplate || ''),
         `## FIRST-PARTY TOOL CONTRACT (takes precedence over template and category instructions)

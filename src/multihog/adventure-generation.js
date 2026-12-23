@@ -590,7 +590,7 @@ export function validateAdventureEntitiesCommitInput(input) {
     };
 }
 
-export function applyAdventureEntitiesCommit(repository, lore, input) {
+export function applyAdventureEntitiesCommit(repository, lore, input, spatialPlan) {
     return lore.withTransaction(repository.database, view => {
         const database = repository.database;
         const config = repository.getStoredComponent('campaign', input.chatId, 'campaign-config');
@@ -648,6 +648,13 @@ export function applyAdventureEntitiesCommit(repository, lore, input) {
             });
         }
 
+        if (scope.value.spatial && spatialPlan) {
+            const book = operations.find(row => row.category === 'LOC').book;
+            for (const [index, op] of operations.entries()) {
+                if (op.category === 'LOC') Object.assign(op, spatialPlan.locations['$batch:' + index]);
+            }
+            operations.unshift(...spatialPlan.ancestors.map(row => ({ ...row, book })));
+        }
         const nextScopeState = {
             ...scope.value,
             campaignBooks: [...createdBooks],
@@ -659,12 +666,12 @@ export function applyAdventureEntitiesCommit(repository, lore, input) {
             operations,
             expectedScopeRevision: input.expectedScopeRevision,
             expectedBookRevisions: currentBookRevisions,
-            scopeState: nextScopeState,
+            scopeState: nextScopeState, geography: spatialPlan?.geography,
         });
         const nextBookRevisions = Object.fromEntries(view.listScopeBooks(input.scopeId).map(name => [name, view.getBookRevision(name)]));
         const updatedCatalog = readVisibleScopedCatalog(database, input.scopeId);
         const byId = new Map(updatedCatalog.map(row => [row.id, row]));
-        const created = (result.created || []).map(item => {
+        const created = (result.created || []).slice(spatialPlan?.ancestors.length || 0).map(item => {
             const row = byId.get(item.id);
             return {
                 id: item.id,

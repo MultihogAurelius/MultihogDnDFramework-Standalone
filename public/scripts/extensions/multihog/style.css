@@ -14183,3 +14183,36 @@ html.rt-cyoa-active #send_textarea::placeholder {
     .mes_text .mh-xp-award.rt-reveal-in,
     .mes_text .rt-reveal-in > button { animation: none; }
 }
+
+.mh-tier, .mh-open-world, .mh-world button {
+    display:inline-flex; align-items:center; white-space:nowrap; width:max-content; flex:none;
+    padding:4px 8px; border:1px solid #64989088; border-radius:6px; background:#25423e; color:#d5fff2;
+}
+.mh-tier { font-size:10px; padding:1px 5px; margin-right:6px; }
+.mh-open-world, .mh-world button { cursor:pointer; }
+.mh-world { width:min(1130px,96vw); max-height:93dvh; overflow:auto; background:#132126; color:#e7efe8; border:1px solid #55756f; border-radius:14px; padding:18px; }
+.mh-world::backdrop { background:#040b10b8; }
+.mh-tools, .rt-dungeon-map-label-actions, .rt-agent-folder-hdr:has(.mh-open-world) { flex-wrap:wrap; }
+.mh-tools { display:flex; gap:8px; align-items:center; margin-bottom:12px; }
+.mh-world h2 { margin:0 auto 0 0; font:600 24px Georgia,serif; }
+.mh-world p { white-space:pre-wrap; overflow-wrap:anywhere; margin:7px 0 12px; }
+.mh-world textarea { width:100%; min-height:230px; font:14px monospace; }
+.mh-world button[aria-pressed=true], .mh-world button:hover { background:#86d3bc; color:#102626; }
+.mh-world button:disabled { opacity:.4; }
+.mh-world select { width:auto; max-width:100%; }
+.mh-atlas { display:grid; grid-template-columns:minmax(0,1fr) minmax(180px,23%); gap:12px; margin-bottom:12px; }
+.mh-atlas section { max-height:50vh; overflow:auto; font-size:14px; }
+.mh-atlas section button { display:block; margin:6px 0; }
+.mh-atlas svg { width:100%; background-color:#17282e; background-image:radial-gradient(#91b7b02f 1px, transparent 1px); background-size:20px 20px; border-radius:9px; touch-action:none; cursor:grab; }
+.mh-atlas text { font:18px Georgia,serif; fill:#f9f2d9; paint-order:stroke; stroke:#17282e; stroke-width:4px; }
+.mh-atlas text.road { font:14px sans-serif; fill:#e7c986; }
+.mh-atlas g[role=button] { cursor:pointer; }
+.mh-atlas g[role=button]:is(:focus,:hover) circle { stroke:#ffce61; }
+@media (max-width:720px) { .mh-atlas { grid-template-columns:100%; } .mh-atlas section { max-height:23vh; } }
+
+.mh-world-form { max-height:34vh; overflow:auto; margin:12px 0; }
+.mh-world-form fieldset { display:flex; flex-wrap:wrap; gap:9px; align-items:end; min-width:0; border:1px solid #456761; border-radius:8px; padding:10px; margin-bottom:12px; }
+.mh-world-form label { display:grid; gap:4px; max-width:100%; font-size:13px; }
+.mh-world-form :is(input,select) { max-width:min(240px,72vw); padding:4px; }
+.mh-world details { margin:12px 0; }
+.mh-world summary { cursor:pointer; }

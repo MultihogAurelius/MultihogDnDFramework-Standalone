@@ -81,7 +81,7 @@ export function commitNarratorTool(repository, { job, call, lore, loreWrite, tra
                     for (const id of affected) if (!Object.hasOwn(entriesBefore, id)) entriesBefore[id] = null;
                     const scopeAfter = view.getScopeState(scopeId).value;
                     const changedBefore = {}, changedAfter = {};
-                    for (const key of LORE_SCOPE_STATE_KEYS) {
+                    for (const key of [...LORE_SCOPE_STATE_KEYS, 'spatial']) {
                         if (Object.hasOwn(scopeBefore, key) === Object.hasOwn(scopeAfter, key)
                             && JSON.stringify(scopeBefore[key]) === JSON.stringify(scopeAfter[key])) continue;
                         if (Object.hasOwn(scopeBefore, key)) changedBefore[key] = scopeBefore[key];

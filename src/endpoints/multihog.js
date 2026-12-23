@@ -8,7 +8,7 @@ import { openEventStream, startPreviewFrames, writeEvent } from '../multihog/gen
 import { readConnectionCatalog } from '../multihog/connection-catalog.js';
 import { readNativeGenerationProfile } from '../multihog/native-profile-capture.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
-import { abortImageGeneration, abortUtilityGeneration, commitRuntimePower, getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
+import { commitAdventureBatch, requestWorldMap, abortImageGeneration, abortUtilityGeneration, commitRuntimePower, getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
 
 export const router = express.Router();
 
@@ -85,6 +85,10 @@ router.post('/world/history/purge', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/maps/world', async (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(await requestWorldMap(request.user.directories.root, request.body || {})); } catch (error) { sendError(response, error); }
+});
+
 router.post('/maps/inspect', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectManualMap(request.body || {})); }
     catch (error) { sendError(response, error); }
@@ -143,14 +147,13 @@ router.post('/lore/entries/commit', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
-router.post('/adventure/entities/commit', (request, response) => {
+router.post('/adventure/entities/commit', async (request, response) => {
     try {
         const body = request.body || {};
         getChatStateRepository(request.user.directories).validateLoadedChat({
             chatId: body.chatId, expectedRevision: body.expectedChatRevision, loadToken: body.loadToken,
         });
-        const lore = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
-        response.json(repositoryFor(request).commitAdventureEntities(body, lore));
+        response.json(await commitAdventureBatch(request.user.directories, body));
     } catch (error) { sendError(response, error); }
 });
 

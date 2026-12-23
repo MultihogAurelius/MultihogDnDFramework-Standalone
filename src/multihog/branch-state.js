@@ -181,6 +181,8 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
     const sourceBookIds = {};
     const eligibleSourceBooks = new Set(baseline.books.filter(book => book.entries.some(entry => JSON.parse(entry.extra_json).extensions?.rpgSkeleton !== true)).map(book => book.id));
     const variantMap = new Map();
+    const spatial = baseline.scopeState?.spatial;
+    if (spatial) variantMap.set(spatial.worldId, crypto.randomUUID());
     const remap = (value, sourceSelection = false) => {
         if (sourceSelection && typeof value === 'number') {
             if (!sourceBookIds[value] || !eligibleSourceBooks.has(value)) throw new ChatStateError('A selected source book is unavailable in this branch baseline.', 'BRANCH_BASELINE_UNAVAILABLE', 409);
