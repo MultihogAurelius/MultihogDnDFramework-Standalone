@@ -82,8 +82,16 @@ export let world_info_use_group_scoring = false;
 export let world_info_character_strategy = world_info_insertion_strategy.character_first;
 export let world_info_budget_cap = 0;
 export let world_info_max_recursion_steps = 0;
-const saveWorldDebounced = debounce(async (name, data) => await _save(name, data), debounce_timeout.relaxed);
-let pendingWorldSaveName = null;
+/** @type {Map<string, Function>} */
+const pendingWorldSaves = new Map();
+function cancelPendingWorldSave(name) {
+    const debounced = pendingWorldSaves.get(name);
+    if (!debounced) {
+        return;
+    }
+    cancelDebounce(debounced);
+    pendingWorldSaves.delete(name);
+}
 const saveSettingsDebounced = debounce(() => {
     Object.assign(world_info, { globalSelect: selected_world_info });
     saveSettings();
@@ -4160,8 +4168,7 @@ export function createWorldInfoEntry(_name, data) {
 
 async function _save(name, data) {
     // Prevent double saving if both immediate and debounced save are called
-    cancelDebounce(saveWorldDebounced);
-    pendingWorldSaveName = null;
+    cancelPendingWorldSave(name);
 
     const response = await fetch('/api/worldinfo/edit', {
         method: 'POST',
@@ -4215,8 +4222,12 @@ export async function saveWorldInfo(name, data, immediately = false) {
         return await _save(name, data);
     }
 
-    pendingWorldSaveName = name;
-    saveWorldDebounced(name, data);
+    let debounced = pendingWorldSaves.get(name);
+    if (!debounced) {
+        debounced = debounce(async (saveName, saveData) => await _save(saveName, saveData), debounce_timeout.relaxed);
+        pendingWorldSaves.set(name, debounced);
+    }
+    debounced(name, data);
 }
 
 async function renameWorldInfo(name, data) {
@@ -4238,7 +4249,7 @@ async function renameWorldInfo(name, data) {
     let request = pendingWorldInfoRenames.get(oldName);
     if (request && request.name !== newName) throw new Error('Retry the pending rename or reload before choosing another name.');
     if (!request) {
-        if (pendingWorldSaveName === oldName) await saveWorldInfo(oldName, data, true);
+        if (pendingWorldSaves.has(oldName)) await saveWorldInfo(oldName, data, true);
         request = { bookId: worldInfoIds.get(oldName), name: newName,
             expectedRevision: worldInfoRevisions.get(oldName), mutationId: generateUuid() };
         pendingWorldInfoRenames.set(oldName, request);
@@ -5464,7 +5475,12 @@ function filterByInclusionGroups(newEntries, allActivatedEntries, buffer, scanSt
         return;
     }
 
-    const removeEntry = (entry) => newEntries.splice(newEntries.indexOf(entry), 1);
+    const removeEntry = (entry) => {
+        const index = newEntries.indexOf(entry);
+        if (index !== -1) {
+            newEntries.splice(index, 1);
+        }
+    };
     function removeAllBut(group, chosen, logging = true) {
         for (const entry of group) {
             if (entry === chosen) {

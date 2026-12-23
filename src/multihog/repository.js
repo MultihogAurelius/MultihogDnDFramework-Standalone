@@ -3024,7 +3024,13 @@ export class MultihogRepository {
                         }
                     }
                 }
-                const sources = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components, messages, mode: queuedPrompt.mode });
+                const { nativeWorldInfoTimedEffects, ...sources } = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components, messages, mode: queuedPrompt.mode });
+                const chatMetadata = parse(chat.metadata_json, {});
+                if (nativeWorldInfoTimedEffects) {
+                    chatMetadata.timedWorldInfo = nativeWorldInfoTimedEffects;
+                    this.database.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?')
+                        .run(serialize(chatMetadata), chat.id);
+                }
                 const settings = resolvePromptSettings(mergeSnapshotSettings({ components }));
                 const triggerMode = benchTriggerMode(settings);
                 const tracker = components.tracker?.value || {};
@@ -3053,7 +3059,7 @@ export class MultihogRepository {
                         id: chat.id,
                         revision: Number(chat.revision),
                         displayName: chat.display_name,
-                        metadata: parse(chat.metadata_json, {}),
+                        metadata: chatMetadata,
                         owner: {
                             id: chat.owner_id,
                             kind: chat.owner_kind,

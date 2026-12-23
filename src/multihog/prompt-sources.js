@@ -435,7 +435,7 @@ function loadReplyFormatting(settings, macroContext) {
 }
 
 /** Character, player identity, Prompt Manager text, and evaluated native World Info. Never copies secret values. */
-export function loadPromptSources({ userRoot, chat, database, components = {}, messages = [], mode = 'normal' }) {
+export function loadPromptSources({ userRoot, chat, database, components = {}, messages = [], mode = 'normal', dryRun = false }) {
     if (!database) throw new Error('Prompt sources require the authoritative user database.');
     const document = database.prepare(`SELECT revision, payload FROM documents
         WHERE document_type = 'native-settings' AND document_key = 'current'`).get();
@@ -474,10 +474,22 @@ export function loadPromptSources({ userRoot, chat, database, components = {}, m
     const wiSettings = Object.keys(asObject(settings.world_info_settings)).length
         ? { ...settings, ...asObject(settings.world_info_settings) }
         : settings;
+    const tagMap = asObject(settings.tag_map);
+    const tagKey = characterRecord?.fileName || (String(ownerKind || '') === 'group' ? text(ownerKey) : '');
+    const characterTags = tagKey
+        ? (Array.isArray(tagMap[tagKey]) ? tagMap[tagKey].map(String) : [])
+        : undefined;
+    const rawTimedWorldInfo = asObject(metadata.timedWorldInfo);
+    const prevTimedWorldInfo = {
+        sticky: asObject(rawTimedWorldInfo.sticky),
+        cooldown: asObject(rawTimedWorldInfo.cooldown),
+    };
     const nativeWorldInfo = nativeBooks.length ? evaluateNativeWorldInfo({
         books: nativeBooks,
         messages: chatMessagesForWI,
         settings: wiSettings,
+        timedWorldInfo: prevTimedWorldInfo,
+        dryRun,
         mode,
         maxContext: maxContext || 8192,
         expandMacros,
@@ -490,8 +502,11 @@ export function loadPromptSources({ userRoot, chat, database, components = {}, m
             scenario: text(metadata.scenario || character?.scenario),
             creatorNotes: text(characterRecord?.creatorNotes),
             characterFileName: text(characterRecord?.fileStem),
+            ...(characterTags !== undefined ? { characterTags } : {}),
         },
     }) : null;
+    const nextTimedWorldInfo = nativeWorldInfo?.timedWorldInfo;
+    const timedChanged = Boolean(nextTimedWorldInfo && JSON.stringify(nextTimedWorldInfo) !== JSON.stringify(prevTimedWorldInfo));
     const hasNativeWI = Boolean(nativeWorldInfo && (
         nativeWorldInfo.worldInfoBefore
         || nativeWorldInfo.worldInfoAfter
@@ -499,7 +514,10 @@ export function loadPromptSources({ userRoot, chat, database, components = {}, m
         || nativeWorldInfo.worldInfoExamples.length
         || nativeWorldInfo.worldInfoAN.before.length
         || nativeWorldInfo.worldInfoAN.after.length
+        || Object.keys(nativeWorldInfo.worldInfoOutlets || {}).length
     ));
+    const snapshotNativeWorldInfo = hasNativeWI ? { ...nativeWorldInfo } : null;
+    if (snapshotNativeWorldInfo) delete snapshotNativeWorldInfo.timedWorldInfo;
     const summaryception = loadSummaryceptionPrompt(settings, metadata);
     const authorsNote = loadAuthorsNote(settings, metadata, chatMessagesForWI);
     const replyFormatting = loadReplyFormatting(settings, macroContext);
@@ -510,7 +528,8 @@ export function loadPromptSources({ userRoot, chat, database, components = {}, m
         ...(Object.keys(globalVariables).length ? { globalVariables } : {}),
         ...(promptRegexScripts.length ? { promptRegexScripts } : {}),
         ...(ordinaryRegexScripts.length ? { ordinaryRegexScripts } : {}),
-        ...(hasNativeWI ? { nativeWorldInfo } : {}),
+        ...(snapshotNativeWorldInfo ? { nativeWorldInfo: snapshotNativeWorldInfo } : {}),
+        ...(timedChanged ? { nativeWorldInfoTimedEffects: nextTimedWorldInfo } : {}),
         ...(summaryception ? { summaryception } : {}),
         ...(authorsNote ? { authorsNote } : {}),
         ...(replyFormatting ? { replyFormatting } : {}),

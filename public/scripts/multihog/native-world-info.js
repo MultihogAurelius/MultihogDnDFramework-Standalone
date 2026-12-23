@@ -36,7 +36,27 @@ const DEFAULT_INJECTION_DEPTH = 4;
 const DEFAULT_ORDER = 100;
 const DEFAULT_BUDGET_PERCENT = 25;
 const DEFAULT_MAX_CONTEXT = 8192;
-const DEFAULT_RECURSION_CAP = 8;
+
+const SCAN_STATE = Object.freeze({
+    NONE: 0,
+    INITIAL: 1,
+    RECURSION: 2,
+    MIN_ACTIVATIONS: 3,
+});
+
+function getStringHash(str, seed = 0) {
+    if (typeof str !== 'string') return 0;
+    let h1 = 0xdeadbeef ^ seed;
+    let h2 = 0x41c6ce57 ^ seed;
+    for (let i = 0, ch; i < str.length; i++) {
+        ch = str.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
 
 function escapeRegex(value) {
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -107,8 +127,8 @@ function matchKey(haystack, needle, entry, defaults) {
     return hay.includes(target);
 }
 
-function buildBufferText(scanLines, recurseBuffer, entry, globalScanData, defaults, isRecursion) {
-    const rawDepth = entry.scanDepth ?? defaults.scanDepth;
+function buildBufferText(scanLines, recurseBuffer, entry, globalScanData, defaults, scanState, currentScanDepth = defaults.scanDepth) {
+    const rawDepth = entry.scanDepth ?? currentScanDepth;
     const depth = Math.max(0, Math.min(MAX_SCAN_DEPTH, Number.isFinite(Number(rawDepth)) ? Math.floor(Number(rawDepth)) : DEFAULT_SCAN_DEPTH));
     const JOINER = '\n\x01';
     let result = depth > 0 ? `\x01${scanLines.slice(0, depth).join(JOINER)}` : '';
@@ -118,7 +138,7 @@ function buildBufferText(scanLines, recurseBuffer, entry, globalScanData, defaul
     if (entry.matchCharacterDepthPrompt && globalScanData.characterDepthPrompt) result += JOINER + globalScanData.characterDepthPrompt;
     if (entry.matchScenario && globalScanData.scenario) result += JOINER + globalScanData.scenario;
     if (entry.matchCreatorNotes && globalScanData.creatorNotes) result += JOINER + globalScanData.creatorNotes;
-    if (isRecursion || recurseBuffer.length > 0) {
+    if (recurseBuffer.length > 0 && scanState !== SCAN_STATE.MIN_ACTIVATIONS) {
         result += JOINER + recurseBuffer.join(JOINER);
     }
     return result;
@@ -168,7 +188,121 @@ function entryKey(entry) {
     return `${entry.world}.${entry.uid}`;
 }
 
-function filterByInclusionGroups(candidates, activatedEntries, scanLines, recurseBuffer, globalScanData, defaults, useGroupScoring, expandMacros, isRecursion, random) {
+function normalizeTimedWorldInfo(raw) {
+    const source = raw && typeof raw === 'object' ? raw : {};
+    const cleanBucket = bucket => {
+        const out = {};
+        if (!bucket || typeof bucket !== 'object') return out;
+        for (const [key, value] of Object.entries(bucket)) {
+            if (!value || typeof value !== 'object') continue;
+            out[key] = { ...value };
+        }
+        return out;
+    };
+    return {
+        sticky: cleanBucket(source.sticky),
+        cooldown: cleanBucket(source.cooldown),
+    };
+}
+
+function findTimedEntry(entries, key, value) {
+    if (value?.hash != null) {
+        const byHash = entries.find(entry => String(entry.hash) === String(value.hash));
+        if (byHash) return byHash;
+    }
+    return entries.find(entry => entryKey(entry) === key) || null;
+}
+
+function createTimedEffectsState(entries, chatLength, rawTimedWorldInfo, dryRun) {
+    const state = normalizeTimedWorldInfo(rawTimedWorldInfo);
+    const activeSticky = new Set();
+    const activeCooldown = new Set();
+    const activeDelay = new Set();
+
+    const processType = (type, activeSet, onEnded) => {
+        for (const [key, value] of Object.entries(state[type])) {
+            const entry = findTimedEntry(entries, key, value);
+            if (chatLength <= Number(value.start) && !value.protected) {
+                delete state[type][key];
+                continue;
+            }
+            if (!entry) {
+                if (chatLength >= Number(value.end)) {
+                    delete state[type][key];
+                }
+                continue;
+            }
+            const duration = Number(entry[type]);
+            if (!(duration > 0)) {
+                delete state[type][key];
+                continue;
+            }
+            if (chatLength >= Number(value.end)) {
+                delete state[type][key];
+                if (typeof onEnded === 'function') onEnded(entry, key);
+                continue;
+            }
+            activeSet.add(entryKey(entry));
+        }
+    };
+
+    if (!dryRun) {
+        processType('sticky', activeSticky, (entry, key) => {
+            const cooldownDuration = Number(entry.cooldown);
+            if (!(cooldownDuration > 0)) return;
+            state.cooldown[key] = {
+                hash: entry.hash,
+                start: chatLength,
+                end: chatLength + cooldownDuration,
+                protected: true,
+            };
+            activeCooldown.add(entryKey(entry));
+        });
+        processType('cooldown', activeCooldown, null);
+    }
+
+    for (const entry of entries) {
+        const delay = Number(entry.delay);
+        if (delay > 0 && chatLength < delay) {
+            activeDelay.add(entryKey(entry));
+        }
+    }
+
+    return { state, activeSticky, activeCooldown, activeDelay };
+}
+
+function recordTimedEffects(timedState, activatedEntries, chatLength, dryRun) {
+    if (dryRun) return;
+    for (const entry of activatedEntries) {
+        const key = entryKey(entry);
+        for (const type of ['sticky', 'cooldown']) {
+            const duration = Number(entry[type]);
+            if (duration > 0 && !timedState.state[type][key]) {
+                timedState.state[type][key] = {
+                    hash: entry.hash,
+                    start: chatLength,
+                    end: chatLength + duration,
+                    protected: false,
+                };
+            }
+        }
+    }
+}
+
+function filterByInclusionGroups(
+    candidates,
+    activatedEntries,
+    scanLines,
+    recurseBuffer,
+    globalScanData,
+    defaults,
+    useGroupScoring,
+    expandMacros,
+    scanState,
+    currentScanDepth,
+    timedState,
+    random,
+) {
     const groups = new Map();
     for (const entry of candidates) {
         const rawGroup = String(entry.group || '').trim();
@@ -181,6 +315,20 @@ function filterByInclusionGroups(candidates, activatedEntries, scanLines, recurs
     }
     const excluded = new Set();
     for (const [groupName, members] of groups.entries()) {
+        const stickyMembers = members.filter(member => timedState.activeSticky.has(entryKey(member)));
+        if (stickyMembers.length > 0) {
+            for (const member of members) {
+                if (!stickyMembers.includes(member)) excluded.add(member);
+            }
+        }
+        for (const member of members) {
+            const key = entryKey(member);
+            if (timedState.activeCooldown.has(key) || timedState.activeDelay.has(key)) {
+                excluded.add(member);
+            }
+        }
+        if (stickyMembers.length > 0) continue;
+
         if ([...activatedEntries.values()].some(active => String(active.group || '').split(',').map(s => s.trim()).includes(groupName))) {
             for (const member of members) excluded.add(member);
             continue;
@@ -195,7 +343,7 @@ function filterByInclusionGroups(candidates, activatedEntries, scanLines, recurs
             let bestScore = -1;
             let best = [];
             for (const member of activeMembers) {
-                const buffer = buildBufferText(scanLines, recurseBuffer, member, globalScanData, defaults, isRecursion);
+                const buffer = buildBufferText(scanLines, recurseBuffer, member, globalScanData, defaults, scanState, currentScanDepth);
                 const score = scoreEntry(member, buffer, defaults, expandMacros);
                 if (score > bestScore) {
                     bestScore = score;
@@ -253,6 +401,8 @@ export function evaluateNativeWorldInfo({
     messages = [],
     settings = {},
     globalScanData = {},
+    timedWorldInfo = null,
+    dryRun = false,
     mode = 'normal',
     maxContext = DEFAULT_MAX_CONTEXT,
     expandMacros = value => value,
@@ -272,12 +422,14 @@ export function evaluateNativeWorldInfo({
 
     const defaults = {
         scanDepth: settings.world_info_depth ?? DEFAULT_SCAN_DEPTH,
+        minActivations: Math.max(0, Math.trunc(Number(settings.world_info_min_activations) || 0)),
+        minActivationsDepthMax: Math.max(0, Math.trunc(Number(settings.world_info_min_activations_depth_max) || 0)),
         caseSensitive: Boolean(settings.world_info_case_sensitive),
         matchWholeWords: Boolean(settings.world_info_match_whole_words),
         includeNames: settings.world_info_include_names !== false,
         recursive: Boolean(settings.world_info_recursive),
         useGroupScoring: Boolean(settings.world_info_use_group_scoring),
-        maxRecursionSteps: Number(settings.world_info_max_recursion_steps) || 0,
+        maxRecursionSteps: Math.max(0, Math.trunc(Number(settings.world_info_max_recursion_steps) || 0)),
         characterStrategy: Number(settings.world_info_character_strategy ?? WORLD_INFO_INSERTION_STRATEGY.character_first),
     };
 
@@ -306,14 +458,20 @@ export function evaluateNativeWorldInfo({
         combined = [...charLore.sort(compareEntriesByOrder), ...globalLore.sort(compareEntriesByOrder)];
     }
 
-    const sortedEntries = [...chatLore, ...personaLore, ...combined].map(entry => {
-        const [decorators, content] = parseDecorators(entry.content || '');
-        return { ...entry, decorators, content };
-    });
+    const sortedEntries = [...chatLore, ...personaLore, ...combined]
+        .map(entry => {
+            const [decorators, content] = parseDecorators(entry.content || '');
+            return { ...entry, decorators, content };
+        })
+        .map(entry => ({
+            ...entry,
+            hash: entry.hash ?? getStringHash(JSON.stringify(entry)),
+        }));
     if (!sortedEntries.length) return empty;
 
     const trigger = normalizeTrigger(mode);
     const scanLines = buildScanLines(messages, defaults.includeNames);
+    const timedState = createTimedEffectsState(sortedEntries, scanLines.length, timedWorldInfo, Boolean(dryRun));
     const activatedEntries = new Map();
     const failedProbability = new Set();
     const recurseBuffer = [];
@@ -325,12 +483,17 @@ export function evaluateNativeWorldInfo({
     let currentDelayLevel = delayLevels.shift() ?? 0;
 
     let usedTokens = 0;
-    let isRecursion = false;
-    const maxSteps = defaults.recursive
-        ? (defaults.maxRecursionSteps > 0 ? defaults.maxRecursionSteps : DEFAULT_RECURSION_CAP)
-        : 1;
+    let skew = 0;
+    const baseScanDepth = Math.max(0, Math.min(MAX_SCAN_DEPTH, Number.isFinite(Number(defaults.scanDepth)) ? Math.floor(Number(defaults.scanDepth)) : DEFAULT_SCAN_DEPTH));
+    let scanState = SCAN_STATE.INITIAL;
+    let count = 0;
 
-    for (let step = 0; step < maxSteps; step++) {
+    while (scanState) {
+        if (defaults.recursive && defaults.maxRecursionSteps > 0 && defaults.maxRecursionSteps <= count) {
+            break;
+        }
+        count++;
+        const currentScanDepth = baseScanDepth + skew;
         const activatedNow = [];
         for (const entry of sortedEntries) {
             const key = entryKey(entry);
@@ -341,18 +504,34 @@ export function evaluateNativeWorldInfo({
                 const included = entry.characterFilter.names.includes(globalScanData.characterFileName);
                 if (entry.characterFilter.isExclude ? included : !included) continue;
             }
-            if (!isRecursion && entry.delayUntilRecursion) continue;
-            if (isRecursion && entry.delayUntilRecursion && (entry.delayUntilRecursion === true ? 1 : Number(entry.delayUntilRecursion)) > currentDelayLevel) continue;
-            if (isRecursion && defaults.recursive && entry.excludeRecursion) continue;
+            if (entry.characterFilter?.tags?.length > 0 && Array.isArray(globalScanData.characterTags)) {
+                const filterTags = new Set(entry.characterFilter.tags.map(String));
+                const includesTag = globalScanData.characterTags.some(tag => filterTags.has(String(tag)));
+                if (entry.characterFilter.isExclude ? includesTag : !includesTag) continue;
+            }
+
+            const isSticky = timedState.activeSticky.has(key);
+            const isCooldown = timedState.activeCooldown.has(key);
+            const isDelay = timedState.activeDelay.has(key);
+            if (isDelay) continue;
+            if (isCooldown && !isSticky) continue;
+            if (scanState !== SCAN_STATE.RECURSION && entry.delayUntilRecursion && !isSticky) continue;
+            if (scanState === SCAN_STATE.RECURSION && entry.delayUntilRecursion && (entry.delayUntilRecursion === true ? 1 : Number(entry.delayUntilRecursion)) > currentDelayLevel && !isSticky) continue;
+            if (scanState === SCAN_STATE.RECURSION && defaults.recursive && entry.excludeRecursion && !isSticky) continue;
+
+            if (entry.decorators.includes('@@activate')) {
+                activatedNow.push(entry);
+                continue;
+            }
             if (entry.decorators.includes('@@dont_activate')) continue;
 
-            if (entry.decorators.includes('@@activate') || entry.constant === true) {
+            if (entry.constant === true || isSticky) {
                 activatedNow.push(entry);
                 continue;
             }
             if (!Array.isArray(entry.key) || !entry.key.length) continue;
 
-            const textToScan = buildBufferText(scanLines, recurseBuffer, entry, globalScanData, defaults, isRecursion);
+            const textToScan = buildBufferText(scanLines, recurseBuffer, entry, globalScanData, defaults, scanState, currentScanDepth);
             const primaryHit = entry.key.some(item => {
                 const substituted = expandMacros ? expandMacros(String(item || '')) : String(item || '');
                 return Boolean(substituted && matchKey(textToScan, substituted, entry, defaults));
@@ -374,11 +553,13 @@ export function evaluateNativeWorldInfo({
             defaults,
             defaults.useGroupScoring,
             expandMacros,
-            isRecursion,
+            scanState,
+            currentScanDepth,
+            timedState,
             random,
         );
 
-        let addedAny = false;
+        const newlyActivatedForRecursion = [];
         for (const entry of filtered) {
             if (entry.useProbability && Number.isFinite(Number(entry.probability))) {
                 const chance = Math.max(0, Math.min(100, Number(entry.probability)));
@@ -394,23 +575,39 @@ export function evaluateNativeWorldInfo({
             }
             if (!entry.ignoreBudget) usedTokens += tokens;
             activatedEntries.set(entryKey(entry), { ...entry, content: expanded });
-            addedAny = true;
-            if (defaults.recursive && !entry.preventRecursion && expanded) {
-                recurseBuffer.push(expanded);
+            if (!entry.preventRecursion && expanded) {
+                newlyActivatedForRecursion.push(expanded);
             }
         }
 
-        if (!defaults.recursive) break;
-        if (!addedAny) {
-            if (delayLevels.length) {
-                currentDelayLevel = delayLevels.shift();
-                isRecursion = true;
-                continue;
-            }
-            break;
+        const budgetFull = budget > 0 && usedTokens >= budget;
+        let nextScanState = SCAN_STATE.NONE;
+        if (defaults.recursive && !budgetFull && newlyActivatedForRecursion.length > 0) {
+            nextScanState = SCAN_STATE.RECURSION;
         }
-        isRecursion = true;
+        if (defaults.recursive && !budgetFull && scanState === SCAN_STATE.MIN_ACTIVATIONS && recurseBuffer.length > 0) {
+            nextScanState = SCAN_STATE.RECURSION;
+        }
+        const minActivationsNotSatisfied = defaults.minActivations > 0 && activatedEntries.size < defaults.minActivations;
+        if (!nextScanState && !budgetFull && minActivationsNotSatisfied) {
+            const overMax = (defaults.minActivationsDepthMax > 0 && currentScanDepth >= defaults.minActivationsDepthMax)
+                || currentScanDepth >= scanLines.length;
+            if (!overMax) {
+                nextScanState = SCAN_STATE.MIN_ACTIVATIONS;
+                skew++;
+            }
+        }
+        if (nextScanState === SCAN_STATE.NONE && defaults.recursive && delayLevels.length) {
+            nextScanState = SCAN_STATE.RECURSION;
+            currentDelayLevel = delayLevels.shift();
+        }
+        scanState = nextScanState;
+        if (scanState && newlyActivatedForRecursion.length > 0) {
+            recurseBuffer.push(...newlyActivatedForRecursion);
+        }
     }
+
+    recordTimedEffects(timedState, activatedEntries.values(), scanLines.length, Boolean(dryRun));
 
     const before = [];
     const after = [];
@@ -495,6 +692,7 @@ export function evaluateNativeWorldInfo({
         worldInfoAN: { before: anBefore, after: anAfter },
         worldInfoOutlets: outlets,
         activated,
+        timedWorldInfo: timedState.state,
     };
-    return hasAnyOutput(result) ? result : empty;
+    return hasAnyOutput(result) ? result : { ...empty, timedWorldInfo: timedState.state };
 }

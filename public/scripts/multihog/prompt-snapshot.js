@@ -166,6 +166,14 @@ export function expandPromptMacros(value, snapshot, options = {}) {
             const key = inner.slice('getglobalvar::'.length).trim();
             return Object.hasOwn(globalVariables, key) ? String(globalVariables[key] ?? '') : '';
         }
+        if (lower.startsWith('outlet::')) {
+            const key = inner.slice('outlet::'.length).trim();
+            if (!key || source.skipWIAN) return '';
+            const outlets = asObject(asObject(source.nativeWorldInfo).worldInfoOutlets);
+            const value = Object.hasOwn(outlets, key) ? outlets[key] : undefined;
+            if (Array.isArray(value)) return value.join('\n');
+            return typeof value === 'string' ? value : '';
+        }
         if (lower === 'trim') return '{{__MH_TRIM__}}';
         return full;
     });
@@ -507,16 +515,47 @@ export function composePromptContributions(snapshot, options = {}) {
             add('worldInfoAfter', wi.worldInfoAfter, { position: positionFor('worldInfoAfter'), role: 'system', ...(idx !== undefined ? { orderIndex: idx } : {}) });
         }
         if (Array.isArray(wi.worldInfoExamples)) {
+            const examplesIndex = orderIndex('dialogueExamples');
+            const examplesPosition = examplesIndex !== undefined ? positionFor('dialogueExamples') : 'beforeHistory';
+            const beforeOrder = examplesIndex !== undefined ? examplesIndex - 0.5 : Number.MAX_SAFE_INTEGER - 12;
+            const afterOrder = examplesIndex !== undefined ? examplesIndex + 0.5 : Number.MAX_SAFE_INTEGER - 11;
             for (const example of wi.worldInfoExamples) {
-                if (text(example?.content)) {
-                    add('worldInfoExample', example.content, { position: 'beforeHistory', role: 'system' });
-                }
+                if (!text(example?.content)) continue;
+                const placement = example.position === 'after' ? 'after' : 'before';
+                add('worldInfoExample', example.content, {
+                    position: examplesPosition,
+                    role: 'system',
+                    examplePosition: placement,
+                    orderIndex: placement === 'before' ? beforeOrder : afterOrder,
+                });
             }
         }
         const anBefore = Array.isArray(wi.worldInfoAN?.before) ? wi.worldInfoAN.before.filter(Boolean).join('\n') : '';
         const anAfter = Array.isArray(wi.worldInfoAN?.after) ? wi.worldInfoAN.after.filter(Boolean).join('\n') : '';
-        if (text(anBefore)) add('worldInfoAN', anBefore, { position: 'afterHistory', role: 'system' });
-        if (text(anAfter)) add('worldInfoAN', anAfter, { position: 'afterHistory', role: 'system' });
+        const anSource = asObject(source.authorsNote);
+        const anRole = ['system', 'user', 'assistant'].includes(anSource.role) ? anSource.role : 'system';
+        const anPosition = ['beforeMain', 'beforeHistory', 'afterHistory', 'inChat'].includes(anSource.position) ? anSource.position : 'inChat';
+        const anDepth = anPosition === 'inChat'
+            ? (Number.isFinite(Number(anSource.depth)) ? Math.max(0, Math.trunc(Number(anSource.depth))) : 4)
+            : null;
+        const anSlotIndex = orderIndex('authorsNote');
+        const anBaseOrder = anSlotIndex !== undefined ? anSlotIndex : Number.MAX_SAFE_INTEGER - 10;
+        if (text(anBefore)) {
+            add('worldInfoAN', anBefore, {
+                position: anPosition,
+                role: anRole,
+                anPosition: 'before',
+                ...(anDepth != null ? { depth: anDepth, priority: 99 } : { orderIndex: anSlotIndex !== undefined ? anSlotIndex - 0.5 : anBaseOrder - 1 }),
+            });
+        }
+        if (text(anAfter)) {
+            add('worldInfoAN', anAfter, {
+                position: anPosition,
+                role: anRole,
+                anPosition: 'after',
+                ...(anDepth != null ? { depth: anDepth, priority: 101 } : { orderIndex: anSlotIndex !== undefined ? anSlotIndex + 0.5 : anBaseOrder + 1 }),
+            });
+        }
         if (Array.isArray(wi.worldInfoDepth)) {
             for (const item of wi.worldInfoDepth) {
                 if (!text(item?.content)) continue;
@@ -551,10 +590,22 @@ export function composePromptContributions(snapshot, options = {}) {
         const depth = position === 'inChat'
             ? (Number.isFinite(Number(an.depth)) ? Math.max(0, Math.trunc(Number(an.depth))) : 4)
             : null;
+        const wi = asObject(source.nativeWorldInfo);
+        const hasAnWI = Boolean(
+            (Array.isArray(wi.worldInfoAN?.before) && text(wi.worldInfoAN.before.filter(Boolean).join('\n')))
+            || (Array.isArray(wi.worldInfoAN?.after) && text(wi.worldInfoAN.after.filter(Boolean).join('\n'))),
+        );
+        const anSlotIndex = Array.isArray(source.promptManager?.promptOrder)
+            ? source.promptManager.promptOrder.indexOf('authorsNote')
+            : -1;
+        const anOrderIndex = anSlotIndex >= 0
+            ? anSlotIndex
+            : (hasAnWI && depth == null ? Number.MAX_SAFE_INTEGER - 10 : undefined);
         add('authorsNote', an.content, {
             role,
             position,
             ...(depth != null ? { depth, priority: 100 } : {}),
+            ...(depth == null && anOrderIndex !== undefined ? { orderIndex: anOrderIndex } : {}),
         });
     }
 
