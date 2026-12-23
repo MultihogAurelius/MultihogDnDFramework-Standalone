@@ -707,35 +707,51 @@ function lastUserIndex(messages) {
     return -1;
 }
 
-function chatMessages(snapshot, resolveMedia, { includeReasoningContinuity = false, hasSummaryception = false, stripGhosted = false } = {}) {
+function chatMessages(snapshot, resolveMedia, { includeReasoningContinuity = false, hasSummaryception = false } = {}) {
     const rawMessages = snapshot.chat?.messages || [];
-    let lastSkippedGhostedIndex = -1;
+    const payloads = rawMessages.map(message => asObject(message?.payload || message));
+    const isLevelUp = payload => Boolean(payload.extra?.multihogLevelUp);
+    const isToolMessage = payload => Boolean(payload.is_system && Array.isArray(payload.extra?.tool_invocations));
+    const isSkippedGhosted = payload => hasSummaryception && Boolean(payload.extra?.sc_ghosted) && !isLevelUp(payload);
     const skippedGhostedRunIds = new Set();
     if (hasSummaryception) {
-        for (let i = 0; i < rawMessages.length; i++) {
-            const payload = asObject(rawMessages[i]?.payload || rawMessages[i]);
-            if (payload.extra?.multihogLevelUp) continue;
-            const isGhosted = Boolean(payload.extra?.sc_ghosted);
-            const isHidden = Boolean(payload.is_system || payload.is_hidden);
-            if (isGhosted && (isHidden || stripGhosted)) {
-                lastSkippedGhostedIndex = i;
-                if (payload.extra?.source_run_id) skippedGhostedRunIds.add(String(payload.extra.source_run_id));
+        for (const payload of payloads) {
+            if (isSkippedGhosted(payload) && payload.extra?.source_run_id) {
+                skippedGhostedRunIds.add(String(payload.extra.source_run_id));
             }
         }
     }
+    const isToolCoveredBySummary = index => {
+        if (!hasSummaryception) return false;
+        const sourceRunId = payloads[index].extra?.source_run_id ? String(payloads[index].extra.source_run_id) : '';
+        if (sourceRunId && skippedGhostedRunIds.has(sourceRunId)) return true;
+        let prevSkipped = false;
+        for (let j = index - 1; j >= 0; j--) {
+            if (isLevelUp(payloads[j]) || isToolMessage(payloads[j])) continue;
+            prevSkipped = isSkippedGhosted(payloads[j]);
+            break;
+        }
+        let nextPayload = null;
+        let nextSkipped = false;
+        for (let j = index + 1; j < payloads.length; j++) {
+            if (isLevelUp(payloads[j]) || isToolMessage(payloads[j])) continue;
+            nextPayload = payloads[j];
+            nextSkipped = isSkippedGhosted(nextPayload);
+            break;
+        }
+        if (prevSkipped && nextSkipped) return true;
+        return Boolean(nextSkipped && nextPayload && !nextPayload.is_user);
+    };
     const out = [];
     for (let i = 0; i < rawMessages.length; i++) {
         const message = rawMessages[i];
-        const payload = asObject(message.payload || message);
-        if (payload.extra?.multihogLevelUp) continue;
+        const payload = payloads[i];
+        if (isLevelUp(payload)) continue;
         const isGhosted = Boolean(payload.extra?.sc_ghosted);
         const isHidden = Boolean(payload.is_system || payload.is_hidden);
-        if (isGhosted && hasSummaryception && (isHidden || stripGhosted)) continue;
-        if (payload.is_system && Array.isArray(payload.extra?.tool_invocations)) {
-            const sourceRunId = payload.extra?.source_run_id ? String(payload.extra.source_run_id) : '';
-            if (hasSummaryception && (i < lastSkippedGhostedIndex || (sourceRunId && skippedGhostedRunIds.has(sourceRunId)))) {
-                continue;
-            }
+        if (isGhosted && hasSummaryception) continue;
+        if (isToolMessage(payload)) {
+            if (isToolCoveredBySummary(i)) continue;
             const invocations = payload.extra.tool_invocations.filter(item => item?.name && item.name !== BENCH_TOOL_NAME);
             if (!invocations.length) continue;
             let content = '';
@@ -881,11 +897,9 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
         messages.push({ role: 'system', content: 'Pre-combat summary (background only, current state takes precedence):\n' + schedule.summary });
     }
     const hasSummaryception = contributions.some(item => item.kind === 'summaryception');
-    const stripGhosted = hasSummaryception && Boolean(snapshot.summaryception?.stripGhosted);
     const rawHistory = chatMessages(historySource, options.resolveMedia, {
         includeReasoningContinuity: Boolean(options.includeReasoningContinuity),
         hasSummaryception,
-        stripGhosted,
     });
     const regexScripts = Array.isArray(snapshot.promptRegexScripts) ? snapshot.promptRegexScripts : [];
     const expandRegexMacros = value => expandPromptMacros(value, snapshot);

@@ -423,6 +423,26 @@ function getChatStore() {
     return store;
 }
 
+let chatEpoch = 0;
+
+function captureChatContext() {
+    const ctx = SillyTavern.getContext();
+    return {
+        epoch: chatEpoch,
+        chatId: currentChatId(),
+        chat: ctx.chat,
+        store: getChatStore(),
+    };
+}
+
+function isSameChatContext(origin) {
+    if (!origin || origin.epoch !== chatEpoch) return false;
+    const ctx = SillyTavern.getContext();
+    return currentChatId() === origin.chatId
+        && ctx.chat === origin.chat
+        && ctx.chatMetadata?.[MODULE_NAME] === origin.store;
+}
+
 async function saveChatStore() {
     await SillyTavern.getContext().saveMetadata();
 }
@@ -478,13 +498,14 @@ async function repairGhostingForRange(startIdx, endIdx) {
     return repaired;
 }
 
-async function ghostMessage(messageIndex) {
+async function ghostMessage(messageIndex, origin = null) {
+    if (origin && !isSameChatContext(origin)) return false;
     const { chat } = SillyTavern.getContext();
     const msg = chat[messageIndex];
-    if (!msg) return;
+    if (!msg) return false;
     if (!msg.extra) msg.extra = {};
-    if (msg.extra.sc_ghosted) return;
-    if (isPinned(msg)) return;
+    if (msg.extra.sc_ghosted) return true;
+    if (isPinned(msg)) return false;
 
     msg.extra.sc_ghosted = true;
 
@@ -505,6 +526,7 @@ async function ghostMessage(messageIndex) {
     }
 
     log(`Ghosted message at index ${messageIndex}${s.disableGhosting ? ' (hiding disabled)' : ''}`);
+    return true;
 }
 
 /**
@@ -590,18 +612,74 @@ async function unghostAllMessages() {
 
 // ─── REPLACE ghostMessagesUpTo() ─────────────────────────────────────
 
+function isIndexCoveredByActiveSnippets(store, idx) {
+    for (const layer of store.layers || []) {
+        for (const other of layer || []) {
+            const sp = spanOf(other);
+            if (sp && idx >= sp[0] && idx <= sp[1]) return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Undo Summaryception's ghosting for messages in `range` that are no longer
+ * covered by any remaining active snippet.
+ */
+async function unghostRangeIfUncovered(store, range, origin = captureChatContext()) {
+    if (!Array.isArray(range) || range.length !== 2) return 0;
+    if (!isSameChatContext(origin)) return 0;
+    const [rawStart, rawEnd] = range;
+    if (!Number.isInteger(rawStart) || !Number.isInteger(rawEnd)) return 0;
+    const start = Math.max(0, rawStart);
+    const end = Math.min((origin.chat?.length ?? 0) - 1, rawEnd);
+    const indices = [];
+    for (let i = start; i <= end; i++) {
+        const m = origin.chat[i];
+        if (!m?.extra?.sc_ghosted) continue;
+        if (isIndexCoveredByActiveSnippets(store, i)) continue;
+        indices.push(i);
+    }
+    if (!indices.length) return 0;
+
+    const removeSet = new Set(indices);
+    store.ghostedIndices = (store.ghostedIndices || []).filter(i => !removeSet.has(i));
+    const toUnhide = indices.filter(i => origin.chat[i].is_system);
+
+    for (const i of indices) {
+        delete origin.chat[i].extra.sc_ghosted;
+    }
+
+    for (const [runStart, runEnd] of toContiguousRuns(toUnhide)) {
+        if (!isSameChatContext(origin)) break;
+        try {
+            await SillyTavern.getContext().executeSlashCommandsWithOptions(
+                runStart === runEnd ? `/unhide ${runStart}` : `/unhide ${runStart}-${runEnd}`,
+                { showOutput: false }
+            );
+        } catch (e) {
+            log(`Failed to unhide range ${runStart}-${runEnd}:`, e);
+        }
+    }
+
+    return indices.length;
+}
+
 /** /hide the given message indices, one command per contiguous run. */
-async function hideIndices(indices) {
+async function hideIndices(indices, origin = null) {
     const sorted = [...new Set(indices)].sort((a, b) => a - b);
     for (const [start, end] of toContiguousRuns(sorted)) {
+        if (origin && !isSameChatContext(origin)) return false;
         await SillyTavern.getContext().executeSlashCommandsWithOptions(
             start === end ? `/hide ${start}` : `/hide ${start}-${end}`,
             { showOutput: false }
         );
     }
+    return true;
 }
 
-async function ghostMessagesUpTo(endIndex, startIndex = 0) {
+async function ghostMessagesUpTo(endIndex, startIndex = 0, origin = null) {
+    if (origin && !isSameChatContext(origin)) return false;
     const { chat } = SillyTavern.getContext();
     const store = getChatStore();
     const s = getSettings();
@@ -642,13 +720,37 @@ async function ghostMessagesUpTo(endIndex, startIndex = 0) {
     // Runs, not the whole range, so pinned messages in between stay visible.
     if (!s.disableGhosting && newlyGhosted > 0) {
         try {
-            await hideIndices(newlyMarked);
+            const hid = await hideIndices(newlyMarked, origin);
+            if (!hid) return false;
         } catch (e) {
             console.error(LOG_PREFIX, `Failed to hide range ${rangeStart}-${rangeEnd}:`, e);
         }
     }
 
     log(`Ghosted messages ${rangeStart}–${rangeEnd} (${newlyGhosted} newly marked)${s.disableGhosting ? ' (hiding disabled — metadata only)' : ''}`);
+    return true;
+}
+
+async function hideExistingGhostedMessages() {
+    const origin = captureChatContext();
+    const toHide = [];
+    for (let i = 0; i < (origin.chat?.length ?? 0); i++) {
+        const m = origin.chat[i];
+        if (!m?.extra?.sc_ghosted) continue;
+        if (m.is_system || m.is_hidden || isPinned(m)) continue;
+        toHide.push(i);
+    }
+    if (!toHide.length) return 0;
+    try {
+        const hid = await hideIndices(toHide, origin);
+        if (!hid || !isSameChatContext(origin)) return 0;
+        const ctx = SillyTavern.getContext();
+        if (ctx.saveChat) await ctx.saveChat();
+        return toHide.length;
+    } catch (e) {
+        console.error(LOG_PREFIX, 'Failed to hide existing ghosted messages:', e);
+        return 0;
+    }
 }
 
 // ─── Branch Detection & Repair ───────────────────────────────────────
@@ -910,7 +1012,17 @@ function rangeFingerprint(chat, a, b) {
     for (let i = a; i <= b; i++) {
         const m = chat?.[i];
         if (!m) { parts.push('∅'); continue; }
-        parts.push(`${m.is_user ? 1 : 0}|${m.name ?? ''}|${m.mes ?? ''}`);
+        if (Array.isArray(m.extra?.tool_invocations) && m.extra.tool_invocations.length > 0) {
+            const tools = m.extra.tool_invocations.map(inv => ({
+                id: inv?.id ?? '',
+                name: inv?.name ?? '',
+                parameters: inv?.parameters ?? null,
+                result: inv?.result ?? null,
+            }));
+            parts.push(`T|${JSON.stringify(tools)}`);
+        } else {
+            parts.push(`${m.is_user ? 1 : 0}|${m.name ?? ''}|${m.mes ?? ''}`);
+        }
     }
     return hashText(parts.join('\u241E'));
 }
@@ -1130,10 +1242,30 @@ function getVisibleAssistantTurns(chat) {
     return turns;
 }
 
+const BENCH_TOOL_NAME = 'BenchPartyMember';
+
+function formatToolInvocationsForPassage(invocations) {
+    const lines = [];
+    for (const inv of invocations) {
+        const name = String(inv?.name || '').trim();
+        if (!name || name === BENCH_TOOL_NAME) continue;
+        const rawParams = typeof inv.parameters === 'string'
+            ? inv.parameters.trim()
+            : (inv.parameters && typeof inv.parameters === 'object' ? JSON.stringify(inv.parameters) : '');
+        const rawResult = typeof inv.result === 'string'
+            ? inv.result.trim()
+            : (inv.result != null ? JSON.stringify(inv.result) : '');
+        const callPart = rawParams && rawParams !== '{}' ? `${name}(${rawParams})` : name;
+        lines.push(rawResult ? `Tool ${callPart} -> ${rawResult}` : `Tool ${callPart}`);
+    }
+    return lines;
+}
+
 /**
  * Build passage text from a range of chat messages.
  * Skips messages that are hidden (by user or system) UNLESS they were
- * hidden by Summaryception (sc_ghosted). Also skips empty messages.
+ * hidden by Summaryception (sc_ghosted) or carry tool_invocations records.
+ * Also skips empty messages.
  */
 function buildPassageFromRange(chat, startIdx, endIdx, stats = null) {
     const lines = [];
@@ -1143,6 +1275,14 @@ function buildPassageFromRange(chat, startIdx, endIdx, stats = null) {
     for (let i = startIdx; i <= endIdx; i++) {
         const m = chat[i];
         if (!m) continue;
+        if (m.is_system && Array.isArray(m.extra?.tool_invocations) && m.extra.tool_invocations.length > 0) {
+            const toolLines = formatToolInvocationsForPassage(m.extra.tool_invocations);
+            if (toolLines.length) {
+                if (stats) stats.messages++;
+                lines.push(...toolLines);
+            }
+            continue;
+        }
         if (!m.mes || !m.mes.trim()) continue;
 
         // Skip messages hidden by the user (not by us)
@@ -1667,11 +1807,11 @@ async function onMessageEdited() {
 async function resummarizeStaleSnippets() {
     const s = getSettings();
     if (!s.enabled || s.pauseSummarization || isSummarizing) return 0;
-    const store = getChatStore();
-    const { chat } = SillyTavern.getContext();
+    const origin = captureChatContext();
     let done = 0;
-    for (const sn of activeStaleLeaves(store)) {
-        const ok = await resummarizeSnippet(sn, chat, store);
+    for (const sn of activeStaleLeaves(origin.store)) {
+        if (!isSameChatContext(origin)) break;
+        const ok = await resummarizeSnippet(sn, origin.chat, origin.store, origin);
         if (!ok) break;
         done++;
     }
@@ -1683,25 +1823,28 @@ async function resummarizeStaleSnippets() {
  * the snippets it was made from (rebuilding first any underneath that lost
  * turns). Returns true on success.
  */
-async function regenerateSnippet(store, sn, layerIdx) {
-    const { chat } = SillyTavern.getContext();
-    if (isLeaf(sn)) return resummarizeSnippet(sn, chat, store);
+async function regenerateSnippet(store, sn, layerIdx, origin = captureChatContext()) {
+    if (!isSameChatContext(origin)) return false;
+    const { chat } = origin;
+    if (isLeaf(sn)) return resummarizeSnippet(sn, chat, store, origin);
     if (!isMerged(sn)) return false;
 
     for (const id of sn.sources) {
+        if (!isSameChatContext(origin)) return false;
         const c = store.archive[id];
         if (!c || c.gone) continue;
         if ((isLeaf(c) && c.stale) || (isMerged(c) && c.sourcesChanged)) {
-            if (!await regenerateSnippet(store, c, Math.max(0, layerIdx - 1))) return false;
+            if (!await regenerateSnippet(store, c, Math.max(0, layerIdx - 1), origin)) return false;
         }
     }
 
+    if (!isSameChatContext(origin)) return false;
     const storyTxt = mergedSourceText(store, sn);
     if (!storyTxt.trim()) return false;
     isSummarizing = true;
     try {
         const text = await callSummarizer(storyTxt, regenerationContext(store, layerIdx, sn), layerPromptFor(layerIdx));
-        if (!text) return false;
+        if (!text || !isSameChatContext(origin)) return false;
         sn.text = text;
         sn.timestamp = Date.now();
         sn.regenerated = true;
@@ -1734,9 +1877,11 @@ function countEditedToRebuild(store, sn) {
 }
 
 /** Regenerate one snippet's text from its turn range. Returns true on success. */
-async function resummarizeSnippet(sn, chat, store) {
+async function resummarizeSnippet(sn, chat, store, origin = captureChatContext()) {
+    if (!isSameChatContext(origin)) return false;
     const [rangeStart, rangeEnd] = sn.turnRange;
     const storyTxt = buildPassageFromRange(chat, rangeStart, rangeEnd);
+    const sourceHash = rangeFingerprint(chat, rangeStart, rangeEnd);
     if (!storyTxt.trim()) {
         const wasActive = store.layers.some(l => (l || []).includes(sn));
         store.layers = store.layers.map(l => (l || []).filter(x => x !== sn));
@@ -1749,12 +1894,16 @@ async function resummarizeSnippet(sn, chat, store) {
     isSummarizing = true;
     try {
         const text = await callSummarizer(storyTxt, contextStr);
-        if (!text) return false;
+        if (!text || !isSameChatContext(origin)) return false;
         sn.text = text;
         sn.timestamp = Date.now();
         sn.regenerated = true;
-        sn.sourceHash = rangeFingerprint(chat, rangeStart, rangeEnd);
-        delete sn.stale;
+        sn.sourceHash = sourceHash;
+        if (rangeFingerprint(chat, rangeStart, rangeEnd) !== sourceHash) {
+            sn.stale = true;
+        } else {
+            delete sn.stale;
+        }
         delete sn.edited;
         await saveChatStore();
         return true;
@@ -1913,10 +2062,13 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
         enabled: s.enabled,
     });
 
+    const promptValues = {
+        '{{player_name}}': String(getPlayerName() ?? ''),
+        '{{context_str}}': String(contextStr || EMPTY_CONTEXT),
+        '{{story_txt}}': String(storyTxt ?? ''),
+    };
     const prompt = (promptOverride || s.summarizerUserPrompt)
-        .replace('{{player_name}}', getPlayerName())
-        .replace('{{context_str}}', contextStr || EMPTY_CONTEXT)
-        .replace('{{story_txt}}', storyTxt);
+        .replace(/\{\{(?:player_name|context_str|story_txt)\}\}/g, token => promptValues[token]);
 
     log('── Summarizer Call ──');
     log('Context str length:', contextStr.length, 'chars');
@@ -2277,20 +2429,20 @@ async function forceKeepTarget(chat, visibleTurns) {
 
 /** Summarize down to `keep` visible turns, stopping if SillyTavern starts generating. */
 async function drainTo(keep) {
-    const { chat } = SillyTavern.getContext();
-    let visible = getAssistantTurns(chat).filter(t => isLiveTurn(chat, t.index));
+    const origin = captureChatContext();
+    let visible = getAssistantTurns(origin.chat).filter(t => isLiveTurn(origin.chat, t.index));
     const total = visible.length - keep;
     if (total <= 0) { drainTarget = null; return; }
     const why = effectiveTriggerMode() === TRIGGER.TOKENS ? 'Unsummarized history passed your limit' : 'Context nearly full';
     routineToast('info', `${why} — summarizing ${total} turn${total === 1 ? '' : 's'}…`, TOAST_TITLE, { timeOut: TUNING.toastLong, progressBar: true });
     const stopAtStart = stopCount;
     while (visible.length > keep) {
-        if (stopCount !== stopAtStart) { drainTarget = null; return; }
+        if (stopCount !== stopAtStart || !isSameChatContext(origin)) { drainTarget = null; return; }
         if (isGenerationBusy()) { log('Generation started; pausing until the next reply.'); return; }
         const ok = await summarizeOneBatch(visible, { silent: true, maxTurns: visible.length - keep });
-        if (!ok) return;
+        if (!ok || !isSameChatContext(origin)) return;
         markPromptMeasureStale();
-        visible = getAssistantTurns(chat).filter(t => isLiveTurn(chat, t.index));
+        visible = getAssistantTurns(origin.chat).filter(t => isLiveTurn(origin.chat, t.index));
     }
     drainTarget = null;
     log(`Summarized down to ${visible.length} verbatim turns.`);
@@ -2340,13 +2492,14 @@ async function maybeSummarizeTurns() {
     if (s.pauseSummarization) return;
     if (isSummarizing) return;
 
-    const { chat } = SillyTavern.getContext();
-    const store = getChatStore();
+    const origin = captureChatContext();
+    const { chat, store } = origin;
 
     const allAssistantTurns = getAssistantTurns(chat);
     const visibleTurns = allAssistantTurns.filter(t => isLiveTurn(chat, t.index));
 
     const pace = await evaluatePacing(chat, visibleTurns);
+    if (!isSameChatContext(origin)) return;
     const keep = pace.keep;
     log(`Visible assistant turns: ${visibleTurns.length}, keep: ${keep} (${pace.mode}${pace.due ? ', due' : ''})`);
 
@@ -2365,6 +2518,7 @@ async function maybeSummarizeTurns() {
 
         const batchesNeeded = Math.ceil(overflow / s.turnsPerSummary);
         const choice = await showCatchupDialog(overflow, batchesNeeded);
+        if (!isSameChatContext(origin)) return;
 
         if (choice === 'skip') {
             const cutoff = visibleTurns[visibleTurns.length - keep - 1];
@@ -2378,7 +2532,7 @@ async function maybeSummarizeTurns() {
             return;
         } else if (choice === 'catchup') {
             await runCatchup(visibleTurns, overflow, keep);
-            if (pace.burst) { drainTarget = null; markPromptMeasureStale(); }
+            if (isSameChatContext(origin) && pace.burst) { drainTarget = null; markPromptMeasureStale(); }
             return;
         } else if (choice === 'partial') {
             await summarizeOneBatch(visibleTurns);
@@ -2395,7 +2549,7 @@ async function maybeSummarizeTurns() {
     // ─── Normal operation: single batch ──────────────────────────
     const success = await summarizeOneBatch(visibleTurns);
 
-    if (!success) {
+    if (!success || !isSameChatContext(origin)) {
         log('Batch failed, stopping summarization cycle to avoid retry loop.');
         return;
     }
@@ -2413,8 +2567,8 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
     trace('  visibleTurns:', visibleTurns?.length ?? 'UNDEFINED');
 
     const s = getSettings();
-    const { chat } = SillyTavern.getContext();
-    const store = getChatStore();
+    const origin = captureChatContext();
+    const { chat, store } = origin;
 
     // ─── FIX: Filter out turns that are at or before summarizedUpTo ───
     const eligibleTurns = visibleTurns.filter(t => t.index > store.summarizedUpTo);
@@ -2424,8 +2578,10 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
         log('All visible turns are already summarized — repairing ghosting...');
         const turnsToGhost = visibleTurns.filter(t => t.index <= store.summarizedUpTo);
         for (const t of turnsToGhost) {
-            await ghostMessage(t.index);
+            if (!isSameChatContext(origin)) return false;
+            await ghostMessage(t.index, origin);
         }
+        if (!isSameChatContext(origin)) return false;
         await saveChatStore();
         trace('<<< EXITING summarizeOneBatch - REPAIRED GHOSTING');
         return false;
@@ -2460,6 +2616,7 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
         }
 
         const storyTxt = buildPassageFromRange(chat, passageStart, endIdx);
+        const sourceHash = rangeFingerprint(chat, passageStart, endIdx);
         trace('  storyTxt length:', storyTxt?.length ?? 'UNDEFINED');
         if (!storyTxt.trim()) {
             trace('<<< EXITING summarizeOneBatch - EMPTY PASSAGE');
@@ -2485,21 +2642,39 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
             return false;
         }
 
-        store.layers[0].push({
+        if (!isSameChatContext(origin)) {
+            log('Chat changed during summarization; discarding stale batch result.');
+            trace('<<< EXITING summarizeOneBatch - CHAT CHANGED');
+            return false;
+        }
+
+        const snippet = {
             id: newSnippetId(),
             text: summary,
             turnRange: [passageStart, endIdx],
             span: [passageStart, endIdx],
-            sourceHash: rangeFingerprint(chat, passageStart, endIdx),
+            sourceHash,
             timestamp: Date.now(),
-        });
+        };
+        if (rangeFingerprint(chat, passageStart, endIdx) !== sourceHash) {
+            snippet.stale = true;
+        }
+        store.layers[0].push(snippet);
 
         store.summarizedUpTo = Math.max(store.summarizedUpTo, endIdx);
-        await ghostMessagesUpTo(endIdx, passageStart);
+        const ghostedOk = await ghostMessagesUpTo(endIdx, passageStart, origin);
+        if (!ghostedOk || !isSameChatContext(origin)) {
+            log('Chat changed during ghosting; stopping before promotion/save.');
+            return false;
+        }
 
         log(`Layer 0 now has ${store.layers[0].length} snippets`);
 
-        await maybePromoteLayer(0);
+        await maybePromoteLayer(0, origin);
+        if (!isSameChatContext(origin)) {
+            log('Chat changed during promotion; skipping save on new chat.');
+            return false;
+        }
         await saveChatStore();
 
         try {
@@ -2520,13 +2695,13 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
 
 // ─── Core: Inner Batch for Catchup ───────────────────────────────────
 
-async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
+async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, origin = captureChatContext()) {
     trace('>>> ENTERING summarizeOneBatchFromTurns');
     trace('  visibleTurns:', visibleTurns?.length ?? 'UNDEFINED');
 
+    if (!isSameChatContext(origin)) return false;
     const s = getSettings();
-    const { chat } = SillyTavern.getContext();
-    const store = getChatStore();
+    const { chat, store } = origin;
 
     // ─── FIX: Filter out turns that are at or before summarizedUpTo ───
     const eligibleTurns = visibleTurns.filter(t => t.index > store.summarizedUpTo);
@@ -2536,8 +2711,10 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
         log('All visible turns are already summarized — repairing ghosting...');
         const turnsToGhost = visibleTurns.filter(t => t.index <= store.summarizedUpTo);
         for (const t of turnsToGhost) {
-            await ghostMessage(t.index);
+            if (!isSameChatContext(origin)) return false;
+            await ghostMessage(t.index, origin);
         }
+        if (!isSameChatContext(origin)) return false;
         await saveChatStore();
         trace('<<< EXITING summarizeOneBatchFromTurns - REPAIRED GHOSTING');
         return false;
@@ -2579,6 +2756,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
 
     try {
         const storyTxt = buildPassageFromRange(chat, passageStart, endIdx);
+        const sourceHash = rangeFingerprint(chat, passageStart, endIdx);
         trace('  buildPassageFromRange returned, length:', storyTxt?.length ?? 'UNDEFINED');
 
         if (!storyTxt.trim()) {
@@ -2606,21 +2784,40 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
             return false;
         }
 
-        store.layers[0].push({
+        if (!isSameChatContext(origin)) {
+            log('Chat changed during catch-up batch; discarding stale result.');
+            trace('  <<< EXITING - chat changed');
+            return false;
+        }
+
+        const snippet = {
             id: newSnippetId(),
             text: summary,
             turnRange: [passageStart, endIdx],
             span: [passageStart, endIdx],
-            sourceHash: rangeFingerprint(chat, passageStart, endIdx),
+            sourceHash,
             timestamp: Date.now(),
-        });
+        };
+        if (rangeFingerprint(chat, passageStart, endIdx) !== sourceHash) {
+            snippet.stale = true;
+        }
+        store.layers[0].push(snippet);
 
         store.summarizedUpTo = Math.max(store.summarizedUpTo, endIdx);
         trace('  Updated store.summarizedUpTo to:', store.summarizedUpTo);
 
-        await saveChatStore();
-        await ghostMessagesUpTo(endIdx, passageStart);
-        await maybePromoteLayer(0);
+        const ghostedOk = await ghostMessagesUpTo(endIdx, passageStart, origin);
+        if (!ghostedOk || !isSameChatContext(origin)) {
+            log('Chat changed during catch-up ghosting; skipping save on new chat.');
+            return false;
+        }
+
+        await maybePromoteLayer(0, origin);
+        if (!isSameChatContext(origin)) {
+            log('Chat changed during catch-up promotion; skipping save on new chat.');
+            return false;
+        }
+
         await saveChatStore();
 
         try {
@@ -2653,6 +2850,7 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
     trace('  visibleTurns:', visibleTurns?.length ?? 'UNDEFINED');
     trace('  overflow:', overflow);
 
+    const origin = captureChatContext();
     const s = getSettings();
     const totalBatches = Math.ceil(overflow / s.turnsPerSummary);
     let completed = 0;
@@ -2684,9 +2882,9 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
         const stopAtStart = stopCount;
         while (!cancelled) {
             trace(`  Loop iteration - completed: ${completed}, failed: ${failed}`);
-            if (stopCount !== stopAtStart) { cancelled = true; break; }
+            if (stopCount !== stopAtStart || !isSameChatContext(origin)) { cancelled = true; break; }
 
-            const { chat } = SillyTavern.getContext();
+            const { chat } = origin;
             const allAssistantTurns = getAssistantTurns(chat);
             const currentVisible = allAssistantTurns.filter(t => isLiveTurn(chat, t.index));
 
@@ -2698,7 +2896,8 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
             }
 
             trace('  About to call summarizeOneBatchFromTurns...');
-            const result = await summarizeOneBatchFromTurns(currentVisible, currentVisible.length - keep);
+            const result = await summarizeOneBatchFromTurns(currentVisible, currentVisible.length - keep, origin);
+            if (!isSameChatContext(origin)) { cancelled = true; break; }
 
             if (result === true) {
                 trace('  >>> summarizeOneBatchFromTurns returned SUCCESS');
@@ -2828,9 +3027,10 @@ async function showCatchupDialog(overflowCount, estimatedCalls) {
 
 // ─── Core: Layer Promotion ("ception") ──────────────────────────────
 
-async function maybePromoteLayer(layerIndex) {
+async function maybePromoteLayer(layerIndex, origin = captureChatContext()) {
+    if (!isSameChatContext(origin)) return;
     const s = getSettings();
-    const store = getChatStore();
+    const { store } = origin;
 
     if (layerIndex >= s.maxLayers - 1) {
         log(`Max layer depth (${s.maxLayers}) reached.`);
@@ -2861,10 +3061,10 @@ async function maybePromoteLayer(layerIndex) {
         );
 
         if (layer.length > s.snippetsPerLayer) {
-            await maybePromoteLayer(layerIndex);
+            await maybePromoteLayer(layerIndex, origin);
         }
         if (destLayer.length > s.snippetsPerLayer) {
-            await maybePromoteLayer(layerIndex + 1);
+            await maybePromoteLayer(layerIndex + 1, origin);
         }
         return;
     }
@@ -2880,7 +3080,7 @@ async function maybePromoteLayer(layerIndex) {
     );
 
     const metaSummary = await callSummarizer(storyTxt, contextStr, layerPromptFor(layerIndex + 1));
-    if (!metaSummary) {
+    if (!metaSummary || !isSameChatContext(origin)) {
         layer.unshift(...toMerge);
         return;
     }
@@ -2911,10 +3111,10 @@ async function maybePromoteLayer(layerIndex) {
     log(`Layer ${layerIndex + 1} now has ${destLayer.length} snippets`);
 
     if (layer.length > s.snippetsPerLayer) {
-        await maybePromoteLayer(layerIndex);
+        await maybePromoteLayer(layerIndex, origin);
     }
     if (destLayer.length > s.snippetsPerLayer) {
-        await maybePromoteLayer(layerIndex + 1);
+        await maybePromoteLayer(layerIndex + 1, origin);
     }
 }
 
@@ -2932,7 +3132,8 @@ function assembleSummaryBlock() {
 
     if (snippets.length === 0) return '';
 
-    return s.injectionTemplate.replace('{{summary}}', snippets.map((text, i) => `  ${i + 1}. ${text}`).join('\n'));
+    const summaryText = snippets.map((text, i) => `  ${i + 1}. ${text}`).join('\n');
+    return s.injectionTemplate.replace('{{summary}}', () => summaryText);
 }
 
 // ─── Injection via setExtensionPrompt ────────────────────────────────
@@ -3010,7 +3211,9 @@ function updateInjection() {
  */
 globalThis.summaryceptionGenerateInterceptor = function (chat) {
     const s = getSettings();
-    if (!s.enabled || !s.disableGhosting) return;
+    if (!s.enabled) return;
+    const store = getChatStore();
+    if (!store.layers?.some(l => Array.isArray(l) && l.length > 0)) return;
 
     let removed = 0;
     for (let i = chat.length - 1; i >= 0; i--) {
@@ -3019,7 +3222,7 @@ globalThis.summaryceptionGenerateInterceptor = function (chat) {
             removed++;
         }
     }
-    if (removed > 0) log(`Interceptor: left ${removed} summarized messages out of the prompt (hiding disabled)`);
+    if (removed > 0) log(`Interceptor: left ${removed} summarized messages out of the prompt`);
 };
 
 // ─── Event Handlers ──────────────────────────────────────────────────
@@ -3091,11 +3294,24 @@ function onMessageReceived(messageIndex) {
 
 function onChatChanged() {
     log('Chat changed.');
+    chatEpoch++;
     catchupDismissed = false;
+    drainTarget = null;
+    clearTimeout(summarizeTimer);
+    summarizeTimer = null;
+    if (currentAbortController) {
+        currentAbortController.abort();
+        log('Chat changed during summarization; aborting in-flight request.');
+    }
+    const epoch = chatEpoch;
     setTimeout(async () => {
+        if (epoch !== chatEpoch) return;
         await onChatMutated();   // same chat reloaded after an edit → remap; otherwise just snapshots
+        if (epoch !== chatEpoch) return;
         await repairIfBranched();
+        if (epoch !== chatEpoch) return;
         await onMessageEdited();   // edits made while away (or before 6.4: baseline only)
+        if (epoch !== chatEpoch) return;
         refreshPinButtons();
         updateInjection();
         updateUI();
@@ -3516,6 +3732,7 @@ function updateSnippetBrowser() {
             if (!confirm('This snippet was merged before Summaryception kept track of sources, so it can\'t be taken apart or rebuilt. Its turns will drop out of memory. Delete it?')) return;
         }
         if (layer) {
+            const origin = captureChatContext();
             const [sn] = layer.splice(snippetIdx, 1);
             pruneArchive(store);
 
@@ -3526,10 +3743,29 @@ function updateSnippetBrowser() {
                 store.summarizedUpTo = Math.max(lastLayer0TurnEnd(store), sn.turnRange[0] - 1);
             }
 
+            const removedRange = isLeaf(sn) ? sn.turnRange : spanOf(sn);
+            const unghosted = await unghostRangeIfUncovered(store, removedRange, origin);
+            if (!isSameChatContext(origin)) return;
+
+            if (unghosted > 0) {
+                try {
+                    const ctx = SillyTavern.getContext();
+                    if (ctx.saveChat) await ctx.saveChat();
+                } catch (e) {
+                    log('Could not save chat:', e);
+                }
+            }
+            if (!isSameChatContext(origin)) return;
+
             await saveChatStore();
             updateInjection();
             updateUI();
-            toastr.info(`Snippet removed from Layer ${layerIdx}`, TOAST_TITLE);
+            toastr.info(
+                unghosted > 0
+                    ? `Snippet removed from Layer ${layerIdx}; restored ${unghosted} message${unghosted === 1 ? '' : 's'}.`
+                    : `Snippet removed from Layer ${layerIdx}`,
+                TOAST_TITLE
+            );
         }
     });
 }
@@ -3658,16 +3894,26 @@ function bindUIEvents() {
         refreshLayerPromptUI(true);
     });
 
-    $(document).on('change', '#sc_disable_ghosting', function () {
-        getSettings().disableGhosting = $(this).prop('checked');
+    $(document).on('change', '#sc_disable_ghosting', async function () {
+        const disabled = $(this).prop('checked');
+        getSettings().disableGhosting = disabled;
         saveSettings();
 
-        if ($(this).prop('checked')) {
+        if (disabled) {
             toastr.info(
                 'Message hiding disabled. Newly summarized messages will stay visible in the chat but are still left out of the prompt. Messages already hidden stay hidden.',
                 TOAST_TITLE,
                 { timeOut: TUNING.toastLonger }
             );
+        } else {
+            const hidden = await hideExistingGhostedMessages();
+            if (hidden > 0) {
+                toastr.info(
+                    `Message hiding enabled. Hid ${hidden} previously summarized message${hidden === 1 ? '' : 's'}.`,
+                    TOAST_TITLE,
+                    { timeOut: TUNING.toastLong }
+                );
+            }
         }
     });
 
