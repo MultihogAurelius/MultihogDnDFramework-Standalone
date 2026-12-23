@@ -724,6 +724,7 @@ export let online_status = 'no_connection';
 
 export let is_send_press = false; //Send generation
 let activeServerRunId = null;
+let pendingMetadataSave = null;
 export const isGenerating = () => (is_send_press || is_group_generating);
 
 let this_del_mes = -1;
@@ -2062,6 +2063,7 @@ const generationSession = createGenerationSession({
                     { serverOwned: true, chatId: getChatIdentity().chatId, generationId: run?.id });
             } else {
                 activeServerRunId = null;
+                flushPendingMetadataSave();
                 hideStopButton({ emitEnded: false });
                 showSwipeButtons();
                 if (run?.mode !== 'manual') void eventSource.emit(event_types.GENERATION_ENDED, run?.mode === 'swipe' ? 'swipe' : 'normal',
@@ -2083,6 +2085,7 @@ const generationSession = createGenerationSession({
                 generationDraftDisplay.reset();
             }
             activeServerRunId = run?.id && !['finalized', 'failed', 'aborted'].includes(run.status) ? run.id : null;
+            if (!activeServerRunId) flushPendingMetadataSave();
             if (activeServerRunId && is_send_press) showStopButton();
             renderGenerationStatus(document.getElementById('generation-session-status'), status, actOnGenerationSession);
         },
@@ -2318,6 +2321,24 @@ const generationSession = createGenerationSession({
         onReload() { return reloadCurrentChat(); },
     },
 });
+
+async function flushPendingMetadataSave() {
+    if (!pendingMetadataSave || activeServerRunId) return;
+    const pending = pendingMetadataSave;
+    pendingMetadataSave = null;
+    const identity = getChatIdentity();
+    if (identity.state !== 'loaded' || identity.chatId !== pending.chatId) return;
+    void saveSqliteChatMetadata({
+        identity,
+        metadata: pending.metadata,
+        headers: getRequestHeaders(),
+    }).catch(error => {
+        console.warn('Deferred chat metadata save failed:', error);
+        if (!pendingMetadataSave && getChatIdentity().chatId === pending.chatId) {
+            pendingMetadataSave = pending;
+        }
+    });
+}
 
 async function actOnGenerationSession(action) {
     if (action === 'reconnect') {
@@ -9030,7 +9051,15 @@ export async function saveMetadata() {
 
 export async function saveChatConditional({ throwOnError = false, metadataOnly = false } = {}) {
     if (activeServerRunId) {
-        console.debug('Chat save skipped while server-owned generation is unresolved.', activeServerRunId);
+        if (metadataOnly) {
+            const identity = getChatIdentity();
+            if (identity.state === 'loaded' && identity.chatId) {
+                pendingMetadataSave = { chatId: identity.chatId, metadata: structuredClone(chat_metadata) };
+            }
+            console.debug('Chat metadata save deferred until server-owned generation finishes.', activeServerRunId);
+        } else {
+            console.debug('Chat save skipped while server-owned generation is unresolved.', activeServerRunId);
+        }
         return;
     }
     const metadataSave = metadataOnly

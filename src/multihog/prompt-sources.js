@@ -259,7 +259,10 @@ function hasLorebookTables(database) {
 
 function resolveNativeWorldInfoBooks(database, settings, metadata, characterRecord) {
     if (!hasLorebookTables(database)) return [];
-    const wi = asObject(settings.world_info);
+    const wiSettings = Object.keys(asObject(settings.world_info_settings)).length
+        ? asObject(settings.world_info_settings)
+        : settings;
+    const wi = asObject(wiSettings.world_info ?? settings.world_info);
     const globalNames = Array.isArray(wi.globalSelect) ? wi.globalSelect.map(text).filter(Boolean) : [];
     const chatName = text(metadata?.world_info);
     const personaName = text(settings.power_user?.persona_description_lorebook);
@@ -469,10 +472,13 @@ export function loadPromptSources({ userRoot, chat, database, components = {}, m
     const chatMessagesForWI = Array.isArray(messages) && messages.length ? messages : (Array.isArray(row.messages) ? row.messages : []);
     const rawMaxContext = Number(settings.oai_settings?.openai_max_context);
     const maxContext = Number.isFinite(rawMaxContext) && rawMaxContext > 0 ? Math.trunc(rawMaxContext) : undefined;
+    const wiSettings = Object.keys(asObject(settings.world_info_settings)).length
+        ? { ...settings, ...asObject(settings.world_info_settings) }
+        : settings;
     const nativeWorldInfo = nativeBooks.length ? evaluateNativeWorldInfo({
         books: nativeBooks,
         messages: chatMessagesForWI,
-        settings,
+        settings: wiSettings,
         mode,
         maxContext: maxContext || 8192,
         expandMacros,
