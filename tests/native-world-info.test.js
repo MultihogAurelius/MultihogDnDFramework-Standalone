@@ -259,4 +259,43 @@ describe('native World Info end-to-end prompt pipeline', () => {
             fs.rmSync(root, { recursive: true, force: true });
         }
     });
+
+    test('loads global World Info books saved under settings.world_info_settings', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'native-wi-global-'));
+        const lore = new LorebookRepository(root);
+        const database = new DatabaseSync(path.join(root, 'user-state.sqlite3'));
+        try {
+            database.exec(`CREATE TABLE IF NOT EXISTS documents (
+                document_type TEXT NOT NULL,
+                document_key TEXT NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 1,
+                payload TEXT NOT NULL,
+                PRIMARY KEY (document_type, document_key)
+            )`);
+            lore.replaceBook('GlobalAllChats', {
+                entries: {
+                    0: { uid: 0, comment: 'Global Constant', key: [], content: 'All-chat global lore.', constant: true, position: 0, order: 10 },
+                },
+            });
+            database.prepare('INSERT INTO documents (document_type, document_key, revision, payload) VALUES (?, ?, ?, ?)')
+                .run('native-settings', 'current', 1, JSON.stringify({
+                    world_info_settings: {
+                        world_info: { globalSelect: ['GlobalAllChats'] },
+                        world_info_depth: 2,
+                    },
+                }));
+            const sources = loadPromptSources({
+                userRoot: root,
+                database,
+                chat: { metadata_json: '{}' },
+                messages: [{ payload: { is_user: true, mes: 'Hello.' } }],
+                components: { 'global-config': { value: { enabled: false } } },
+            });
+            expect(sources.nativeWorldInfo?.worldInfoBefore).toContain('All-chat global lore.');
+        } finally {
+            database.close();
+            lore.close();
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
 });
