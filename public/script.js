@@ -2026,6 +2026,7 @@ document.addEventListener('input', (event) => {
 });
 let lastResponsesApiNoticeRunId;
 let lastMessageSoundRunId;
+let lastWorldInfoActivatedRunId;
 async function resolveTurnNarrator(multihogSettings) {
     const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
         .map(([name, index]) => [name, openai_settings?.[index]])
@@ -2109,6 +2110,13 @@ const generationSession = createGenerationSession({
         },
         onSnapshot(run, { renderMessage, livePreview = false, durableRun = null }) {
             if (durableRun || !livePreview) syncFirstPartyServerRun(durableRun || run);
+            if (run?.mode !== 'manual' && run.id && run.id !== lastWorldInfoActivatedRunId) {
+                const activated = run.jobs?.find(job => job.kind === 'prompt-snapshot')?.output?.worldInfoActivated;
+                if (Array.isArray(activated) && activated.length) {
+                    lastWorldInfoActivatedRunId = run.id;
+                    void eventSource.emit(event_types.WORLD_INFO_ACTIVATED, activated);
+                }
+            }
             if (run?.mode !== 'manual' && run?.selectedVariantId && run.id && run.id !== lastMessageSoundRunId) {
                 lastMessageSoundRunId = run.id;
                 playMessageSound();
@@ -2541,6 +2549,10 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         if (composerFiles.length) await populateMessageMedia(attachmentMessage, 'file_form_input', { files: composerFiles });
         if (signal.aborted) return { detached: true };
         const player = readCampaignChatPlayer();
+        await eventSource.emit(event_types.GENERATION_AFTER_COMMANDS, mode === 'append' ? 'normal' : mode, {
+            serverOwned: true, chatId: identity.chatId, skipWIAN: Boolean(skipWIAN), signal,
+        }, false);
+        if (signal.aborted) return { detached: true };
         const injectedExtensionPrompts = [];
         if (!skipWIAN && extension_prompts && typeof extension_prompts === 'object') {
             for (const [key, prompt] of Object.entries(extension_prompts)) {
@@ -2559,10 +2571,6 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
                 });
             }
         }
-        await eventSource.emit(event_types.GENERATION_AFTER_COMMANDS, mode === 'append' ? 'normal' : mode, {
-            serverOwned: true, chatId: identity.chatId, skipWIAN: Boolean(skipWIAN), signal,
-        }, false);
-        if (signal.aborted) return { detached: true };
         return await generationSession.submit({
             identity, text, source, mode, targetMessageId, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar,
             ...(injectedExtensionPrompts.length ? { extensionPrompts: injectedExtensionPrompts } : {}),

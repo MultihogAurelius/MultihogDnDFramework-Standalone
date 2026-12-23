@@ -115,20 +115,20 @@ describe('URGENT.txt audit fixes', () => {
         expect(messages.some(m => m.role === 'assistant' && m.content.includes('Leaves turn.'))).toBe(true);
     });
 
-    test('expands comments, random, roll, time/date, and variable macros', () => {
+    test('expands comments, random, roll, persona, time/date, and variable macros', () => {
         const snapshot = {
-            player: { name: 'Ari' },
+            player: { name: 'Ari', bio: 'A nimble rogue.' },
             character: { name: 'GM' },
             variables: { gold: '42' },
             globalVariables: { season: 'Winter' },
         };
         const expanded = expandPromptMacros(
-            '{{// secret note}}{{user}}/{{char}} {{random::A::B}} {{roll:2d6+1}} {{getvar::gold}} {{getglobalvar::season}} {{isodate}} {{isotime}}',
+            '{{// secret note}}{{user}}/{{char}} {{random::A::B}} {{random:X,Y}} {{roll:2d6+1}} {{roll:d20}} {{persona}} {{getvar::gold}} {{getglobalvar::season}} {{isodate}} {{isotime}}',
             snapshot,
             { random: () => 0, now: Date.UTC(2026, 0, 15, 12, 30, 0) },
         );
         expect(expanded).not.toContain('secret note');
-        expect(expanded).toContain('Ari/GM A 3 42 Winter 2026-01-15');
+        expect(expanded).toContain('Ari/GM A X 3 1 A nimble rogue. 42 Winter 2026-01-15');
         expect(expanded).toMatch(/\d{2}:\d{2}$/);
     });
 
@@ -296,14 +296,14 @@ describe('URGENT.txt audit fixes', () => {
     test('state tracker honors stateTrackerRunEvery cadence using durable run history', async () => {
         const database = new DatabaseSync(':memory:');
         database.exec(`
-            CREATE TABLE multihog_generation_runs (id TEXT, chat_id TEXT, mode TEXT, created_at INTEGER);
+            CREATE TABLE multihog_generation_runs (id TEXT, chat_id TEXT, prompt_snapshot_json TEXT, created_at INTEGER);
             CREATE TABLE multihog_generation_jobs (run_id TEXT, kind TEXT, status TEXT, output_json TEXT);
         `);
-        database.prepare('INSERT INTO multihog_generation_runs VALUES (?, ?, ?, ?)').run('r0', 'c1', 'append', 100);
+        database.prepare('INSERT INTO multihog_generation_runs VALUES (?, ?, ?, ?)').run('r0', 'c1', JSON.stringify({ mode: 'append' }), 100);
         database.prepare('INSERT INTO multihog_generation_jobs VALUES (?, ?, ?, ?)').run('r0', 'state-tracker', 'succeeded', JSON.stringify({ changed: true }));
-        database.prepare('INSERT INTO multihog_generation_runs VALUES (?, ?, ?, ?)').run('r1', 'c1', 'append', 200);
+        database.prepare('INSERT INTO multihog_generation_runs VALUES (?, ?, ?, ?)').run('r1', 'c1', JSON.stringify({ mode: 'append' }), 200);
         database.prepare('INSERT INTO multihog_generation_jobs VALUES (?, ?, ?, ?)').run('r1', 'state-tracker', 'succeeded', JSON.stringify({ skipped: 'cadence' }));
-        database.prepare('INSERT INTO multihog_generation_runs VALUES (?, ?, ?, ?)').run('r2', 'c1', 'append', 300);
+        database.prepare('INSERT INTO multihog_generation_runs VALUES (?, ?, ?, ?)').run('r2', 'c1', JSON.stringify({ mode: 'append' }), 300);
         database.prepare('INSERT INTO multihog_generation_jobs VALUES (?, ?, ?, ?)').run('r2', 'state-tracker', 'queued', null);
         let completion = null;
         const repository = {

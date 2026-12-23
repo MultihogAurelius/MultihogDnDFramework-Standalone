@@ -3111,9 +3111,16 @@ export class MultihogRepository {
                 }
                 this.database.prepare(`UPDATE multihog_generation_runs SET prompt_snapshot_json = ?, updated_at = ?
                 WHERE id = ?`).run(serialize(promptSnapshot), now, run.id);
+                const worldInfoActivated = Array.isArray(promptSnapshot.nativeWorldInfo?.activated)
+                    ? promptSnapshot.nativeWorldInfo.activated.filter(entry => entry?.automationId)
+                    : [];
+                const snapshotJobOutput = {
+                    checksum: promptSnapshot.checksum,
+                    ...(worldInfoActivated.length ? { worldInfoActivated } : {}),
+                };
                 this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                 error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
-                WHERE id = ?`).run(serialize({ checksum: promptSnapshot.checksum }), now, now, job.id);
+                WHERE id = ?`).run(serialize(snapshotJobOutput), now, now, job.id);
                 this.database.prepare(`INSERT INTO multihog_lifecycle_events(
                 event_type, chat_id, generation_id, chat_revision, component_revisions_json,
                 mutation_id, payload_json, committed_at

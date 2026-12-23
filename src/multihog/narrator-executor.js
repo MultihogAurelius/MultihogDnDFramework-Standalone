@@ -468,6 +468,9 @@ export async function executeNarratorJob({
         const startReplyWith = run.promptSnapshot.replyFormatting?.startReplyWith;
         const useStartReplyWith = typeof startReplyWith === 'string' && startReplyWith.length > 0
             && run.mode !== 'continue' && !batch && round === 0;
+        if (useStartReplyWith && !String(payload.mes || '').startsWith(startReplyWith)) {
+            payload = { ...payload, mes: `${startReplyWith}${payload.mes || ''}` };
+        }
         const request = {
             purpose: 'narrator',
             runId: run.id,

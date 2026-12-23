@@ -435,7 +435,14 @@ export function evaluateNativeWorldInfo({
             })
             : entry.content;
         if (!content || !content.trim()) continue;
-        activated.push({ book: entry.world, uid: entry.uid, comment: String(entry.comment || ''), position });
+        const automationId = String(entry.automationId ?? entry.extensions?.automation_id ?? '').trim();
+        activated.push({
+            book: entry.world,
+            uid: entry.uid,
+            comment: String(entry.comment || ''),
+            position,
+            ...(automationId ? { automationId } : {}),
+        });
 
         switch (position) {
             case WORLD_INFO_POSITION.before:

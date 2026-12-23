@@ -94,9 +94,9 @@ export function mergeSnapshotSettings(snapshot) {
 }
 
 function expandRollMacro(expr, random = Math.random) {
-    const match = String(expr || '').trim().match(/^(\d{1,3})d(\d{1,4})(?:\s*([+-])\s*(\d{1,6}))?$/i);
+    const match = String(expr || '').trim().match(/^(\d{1,3})?d(\d{1,4})(?:\s*([+-])\s*(\d{1,6}))?$/i);
     if (!match) return null;
-    const count = Math.min(100, Math.max(1, Number(match[1])));
+    const count = Math.min(100, Math.max(1, Number(match[1] || 1)));
     const sides = Math.min(1000, Math.max(1, Number(match[2])));
     const sign = match[3] === '-' ? -1 : 1;
     const mod = match[4] ? Number(match[4]) * sign : 0;
@@ -135,6 +135,7 @@ export function expandPromptMacros(value, snapshot, options = {}) {
         const lower = inner.toLowerCase();
         if (lower === 'user') return user;
         if (lower === 'char') return char;
+        if (lower === 'persona') return text(source.player ? source.player.bio : persona.description);
         if (lower === 'newline') return '\n';
         if (lower === 'time') return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
         if (lower === 'date') return date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -143,6 +144,10 @@ export function expandPromptMacros(value, snapshot, options = {}) {
         if (lower === 'isodate') return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
         if (lower.startsWith('random::')) {
             const choices = inner.slice('random::'.length).split('::');
+            return choices.length ? choices[Math.floor(random() * choices.length)] : '';
+        }
+        if (lower.startsWith('random:')) {
+            const choices = inner.slice('random:'.length).split(',').map(item => item.trim());
             return choices.length ? choices[Math.floor(random() * choices.length)] : '';
         }
         if (lower.startsWith('pick::')) {
@@ -543,7 +548,7 @@ export function composePromptContributions(snapshot, options = {}) {
     if (!source.skipWIAN && source.authorsNote && text(source.authorsNote.content)) {
         const an = source.authorsNote;
         const role = ['system', 'user', 'assistant'].includes(an.role) ? an.role : 'system';
-        const position = ['beforeHistory', 'afterHistory', 'inChat'].includes(an.position) ? an.position : 'inChat';
+        const position = ['beforeMain', 'beforeHistory', 'afterHistory', 'inChat'].includes(an.position) ? an.position : 'inChat';
         const depth = position === 'inChat'
             ? (Number.isFinite(Number(an.depth)) ? Math.max(0, Math.trunc(Number(an.depth))) : 4)
             : null;
@@ -841,11 +846,17 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
                 : (message.role === 'assistant' ? REGEX_PLACEMENT.AI_OUTPUT : null);
             if (!placement || typeof message.content !== 'string' || !message.content) return message;
             const depth = rawHistory.length - index - (snapshot.mode === 'continue' ? 2 : 1);
-            const content = applyPromptRegexScripts(message.content, regexScripts, {
-                placement,
-                depth,
-                expandMacros: expandRegexMacros,
-            });
+            // Ordinary scripts already run on saved assistant replies at finalize time.
+            const scripts = placement === REGEX_PLACEMENT.AI_OUTPUT
+                ? regexScripts.filter(script => script?.promptOnly)
+                : regexScripts;
+            const content = scripts.length
+                ? applyPromptRegexScripts(message.content, scripts, {
+                    placement,
+                    depth,
+                    expandMacros: expandRegexMacros,
+                })
+                : message.content;
             return content === message.content ? message : { ...message, content };
         })
         : rawHistory;
