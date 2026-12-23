@@ -866,6 +866,37 @@ describe('first-party Multihog state', () => {
         expect(lorebooks.getScopeState(chat.chatId).value.pinnedRouterKeys).toEqual(['NPC:999']);
     });
 
+    test('keyword activation preserves unknown scope fields written by other branches or versions', () => {
+        const { id, job } = claimKeywordTurn();
+        const extra = { spatial: { tier: 1, nodes: [{ id: 'n1' }] }, spatialDraft: { pending: true } };
+        const before = lorebooks.getScopeState(chat.chatId);
+        lorebooks.saveScopeState({
+            scopeId: chat.chatId,
+            expectedRevision: before.revision,
+            mutationId: 'seed-unknown-scope-fields',
+            state: { ...before.value, ...extra },
+        });
+        const seeded = lorebooks.getScopeState(chat.chatId);
+        expect(seeded.value).toMatchObject(extra);
+
+        const completion = executePostTurnJob({ repository: multihog, chats, lore: lorebooks, job });
+        expect(() => multihog.completeJob({
+            jobId: job.id,
+            leaseToken: job.leaseToken,
+            ...completion,
+            scopeWrite: {
+                ...completion.scopeWrite,
+                state: { ...completion.scopeWrite.state, spatial: { mutated: true } },
+            },
+        })).toThrow(expect.objectContaining({ code: 'INVALID_JOB_SCOPE_WRITE' }));
+        const result = multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, ...completion });
+        expect(result.jobs.find(item => item.id === job.id)).toMatchObject({ status: 'succeeded' });
+        expect(lorebooks.getScopeState(chat.chatId).value).toMatchObject({
+            ...extra,
+            keywordActivatedKeys: [id],
+        });
+    });
+
     test('executes keyword activation first but holds combat and maps behind State Tracker', () => {
         const book = lorebooks.replaceBook('NPCs', {
             entries: { 0: { uid: 0, key: ['Mira'], comment: 'Mira', content: 'Ferry keeper.', extensions: { rpgCategory: 'NPC' } } },

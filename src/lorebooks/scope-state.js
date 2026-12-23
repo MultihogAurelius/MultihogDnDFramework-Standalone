@@ -1,21 +1,25 @@
 import { LORE_SCOPE_STATE_KEYS } from '../../public/scripts/multihog/schema-registry.js';
 
 const ID = /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/;
+const KNOWN_KEYS = new Set(LORE_SCOPE_STATE_KEYS);
 
 export function sanitizeScopeState(state) {
     const source = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
     const clean = {};
-    for (const key of LORE_SCOPE_STATE_KEYS) {
-        if (!Object.hasOwn(source, key)) continue;
+    for (const [key, value] of Object.entries(source)) {
+        if (!KNOWN_KEYS.has(key)) {
+            if (value !== undefined) clean[key] = structuredClone(value);
+            continue;
+        }
         if (key === 'campaignBooks') {
-            clean[key] = [...new Set((Array.isArray(source[key]) ? source[key] : [])
-                .map(value => String(value || '').trim().slice(0, 255)).filter(Boolean))].slice(0, 1024);
+            clean[key] = [...new Set((Array.isArray(value) ? value : [])
+                .map(item => String(item || '').trim().slice(0, 255)).filter(Boolean))].slice(0, 1024);
         } else if (key === 'routerLog') {
-            clean[key] = structuredClone(Array.isArray(source[key]) ? source[key].slice(0, 250) : []);
+            clean[key] = structuredClone(Array.isArray(value) ? value.slice(0, 250) : []);
             while (clean[key].length && Buffer.byteLength(JSON.stringify(clean[key])) > 1024 * 1024) clean[key].pop();
         } else {
-            clean[key] = [...new Set((Array.isArray(source[key]) ? source[key] : [])
-                .map(value => String(value || '').trim()).filter(value => ID.test(value)))];
+            clean[key] = [...new Set((Array.isArray(value) ? value : [])
+                .map(item => String(item || '').trim()).filter(item => ID.test(item)))];
         }
     }
     return clean;
