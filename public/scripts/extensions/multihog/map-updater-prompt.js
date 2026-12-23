@@ -5,7 +5,7 @@ The user message supplies the current occupancy snapshot with stable IDs, the cu
 
 OUTPUT CONTRACT
 - Output exactly one JSON object and nothing else: no markdown fence, commentary, XML, or trailing text.
-- If no durable map fact changed, output {"noop":true}.
+- If no durable map fact or player observation changed, output {"noop":true}.
 - If something durable changed, output {"operation_id":"stable-id","operations":[...],"chronicles":[...]}.
 - operation_id: 3-120 characters, letters/numbers/dot/underscore/colon/hyphen, e.g. day1-1557-odran-chapel.
 - Reuse the same operation_id on a correction retry.
@@ -46,6 +46,8 @@ REMOVE vs DESTROYED vs LEFT (choose by lasting occupancy and identity)
 - Keep established player-visible clues before [PRIVATE] and hidden checks/mechanisms after it in detail. Add newly revealed clues before the marker without moving the precommitted DCs. Preserve established DCs and mechanisms in asset and connection detail unless underlying conditions change. Omit detail for state-only changes. When rewriting it, retain unaffected facts.
 - SET_AREA / ADD_AREA / SET_CONNECTION for structural or route changes.
 - Operations apply in array order. Open a connection before moving an asset through it. Newly added areas may be referenced later in the same transaction by their exact name.
+- Set observed on each operation. Use true only for facts the party perceives or learns through a credible report. Use false for backstage changes, including unseen timer results. Split public and hidden changes into separate operations.
+- Compare LAST OBSERVED with recent story. A null record means unseen. Repeat only the actual fields the party learned, even if reality did not change. Use MOVE_ASSET to the current location for a sighting and SET_ASSET with count only if counted. If confirmed absent and already gone from the current map, REMOVE_ASSET with observed:true and its exact remembered ID. Never remove a live asset merely because it was not seen.
 - Narrator facts are CONFIRMED. Strongly entailed consequences are IMPLIED. AUTONOMOUS is allowed only for a logical reaction to an established trigger and only when the existing asset has an explicit behavior/route. Never mutate from speculation or from an unresolved player attempt.
 - If duplicate validation names candidates, retry with that asset or list every genuinely distinct candidate in distinct_from.
 - A KNOWN or SUSPECTED asset reveals its effective containing area. The runtime automatically raises an UNREVEALED containing area to DISCOVERED, including through BUILDING or carried-inventory containers.

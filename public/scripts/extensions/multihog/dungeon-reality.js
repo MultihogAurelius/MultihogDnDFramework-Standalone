@@ -558,6 +558,14 @@ export function normalizeDungeonMapDocument(raw, siteFallback = '') {
         document.hostSite = hostSite;
         document.hostBrief = hostBrief;
     }
+    if (raw.playerMemory && typeof raw.playerMemory === 'object') {
+        document.playerMemory = Object.fromEntries(['areas', 'assets'].map(key => [
+            key, (Array.isArray(raw.playerMemory[key]) ? raw.playerMemory[key] : [])
+                .filter(row => typeof row?.id === 'string' && (row.record === null || row.record?.id === row.id))
+                .map(row => ({ id: row.id, record: clone(row.record),
+                    ...(Number.isSafeInteger(row.ordinal) && row.ordinal >= 0 ? { ordinal: row.ordinal } : {}) })),
+        ]));
+    }
     reconcileAssetAreaKnowledge(document);
     return document;
 }
@@ -1135,15 +1143,140 @@ export function formatDungeonMapForNarrator(documentOrContent, siteFallback = ''
     return lines.join('\n').trim();
 }
 
+// Player memory is a sparse, same-document projection, not a second world state.
+// null means the live record has not been observed; an old record may outlive
+// a hidden removal. No memory entries are necessary for records that match reality.
+function overlayObservedRows(rows, overrides = []) {
+    const byId = new Map(overrides.map(row => [row.id, row.record]));
+    const merged = rows.map(row => byId.has(row.id) ? byId.get(row.id) : row).filter(Boolean);
+    const liveIds = new Set(rows.map(row => row.id));
+    for (const { id, record, ordinal } of overrides) {
+        if (!liveIds.has(id) && record) merged.splice(ordinal ?? merged.length, 0, record);
+    }
+    return clone(merged);
+}
+
+function observedRows(map) {
+    return {
+        areas: overlayObservedRows(map.areas, map.playerMemory?.areas),
+        assets: overlayObservedRows(map.assets, map.playerMemory?.assets),
+    };
+}
+
+export function projectDungeonMapForPlayer(document) {
+    const map = normalizeDungeonMapDocument(document, document?.site);
+    const projected = { ...map, ...observedRows(map) };
+    delete projected.playerMemory;
+    return normalizeDungeonMapDocument(projected, projected.site);
+}
+
+const sameObservedValue = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
+function storeObservedDifferences(map, observed) {
+    const memory = {};
+    for (const key of ['areas', 'assets']) {
+        const actual = new Map(map[key].map(row => [row.id, row]));
+        const known = new Map(observed[key].map(row => [row.id, row]));
+        const order = new Map(observed[key].map((row, index) => [row.id, index]));
+        memory[key] = [...new Set([...actual.keys(), ...known.keys()])]
+            .filter(id => {
+                const live = actual.get(id);
+                const remembered = known.get(id);
+                if (key === 'assets' && (!live || live.knowledge === 'UNREVEALED')
+                    && (!remembered || remembered.knowledge === 'UNREVEALED')) return false;
+                return !sameObservedValue(live, remembered);
+            })
+            .map(id => ({ id, record: clone(known.get(id) || null),
+                ...(!actual.has(id) ? { ordinal: order.get(id) } : {}) }));
+    }
+    if (memory.areas.length || memory.assets.length) map.playerMemory = memory;
+    else delete map.playerMemory;
+}
+
+/** An inspector edit changes reality. Only play can establish a new observation. */
+export function preserveMapObservations(current, edited) {
+    const updated = { ...edited };
+    storeObservedDifferences(updated, observedRows(current));
+    return updated;
+}
+
+// Apply only the fields established by a player-observed operation, including
+// explicitly re-observed values that already match the live map. Unrelated
+// live fields are deliberately not copied into a previously remembered record.
+function mergeObservedOperation(observed, before, after, operation) {
+    const assetTarget = operation.asset_id ? resolveMapAsset(before, operation.asset_id).asset?.id : '';
+    const areaTarget = operation.area_id ? resolveMapArea(before, operation.area_id).area?.id : '';
+    const from = operation.from && operation.op === 'SET_CONNECTION' ? resolveMapArea(before, operation.from).area?.id : '';
+    const to = operation.to && operation.op === 'SET_CONNECTION' ? resolveMapArea(before, operation.to).area?.id : '';
+    for (const key of ['areas', 'assets']) {
+        const previous = new Map(before[key].map(row => [row.id, row]));
+        const live = new Map(after[key].map(row => [row.id, row]));
+        const memory = new Map(observed[key].map(row => [row.id, row]));
+        for (const id of new Set([...previous.keys(), ...live.keys()])) {
+            const old = previous.get(id);
+            const next = live.get(id);
+            const explicitlyTargeted = key === 'assets' ? id === assetTarget : id === areaTarget || id === from || id === to;
+            if (!explicitlyTargeted && sameObservedValue(old, next)) continue;
+            if (!next) {
+                memory.delete(id);
+                continue;
+            }
+            if (!old) {
+                memory.set(id, clone(next));
+                continue;
+            }
+            // First sight of an off-screen addition reveals its identity, not its
+            // entire history, patrol size, route, contents or room geometry.
+            if (!memory.has(id)) {
+                const { name, knowledge, kind, location, state, origin } = next;
+                memory.set(id, key === 'areas'
+                    ? { id, name, knowledge, geometry: [], connections: [] }
+                    : { id, name, knowledge, kind, location, state, origin, detail: '' });
+            }
+            const known = memory.get(id);
+            for (const field of new Set([...Object.keys(old), ...Object.keys(next)])) {
+                if (field === 'connections' || field === 'geometry') continue;
+                const explicit = explicitlyTargeted && ((field !== 'cause' && Object.hasOwn(operation, field)) || (field === 'location' && operation.op === 'MOVE_ASSET'));
+                if (!explicit && sameObservedValue(old[field], next[field])) continue;
+                if (Object.hasOwn(next, field)) known[field] = clone(next[field]);
+                else delete known[field];
+            }
+            if (key !== 'areas') continue;
+            if (id === areaTarget && operation.geometry_replace != null) {
+                known.geometry = clone(next.geometry);
+            } else {
+                const added = next.geometry.filter(fact => !old.geometry.includes(fact) || (id === areaTarget && operation.geometry_append?.includes(fact)));
+                known.geometry = [...new Set([...known.geometry, ...added])];
+            }
+            const oldConnections = new Map(old.connections.map(row => [row.to, row]));
+            const knownConnections = new Map(known.connections.map(row => [row.to, row]));
+            for (const row of next.connections) {
+                const explicit = (id === from && row.to === to) || (operation.bidirectional !== false && id === to && row.to === from);
+                const oldRow = oldConnections.get(row.to);
+                if (!explicit && sameObservedValue(oldRow, row)) continue;
+                const knownRow = knownConnections.get(row.to);
+                if (!knownRow || !oldRow) {
+                    knownConnections.set(row.to, oldRow && operation.detail == null ? { ...row, detail: '' } : clone(row));
+                    continue;
+                }
+                if (explicit || oldRow.state !== row.state) knownRow.state = row.state;
+                if ((explicit && operation.detail != null) || oldRow.detail !== row.detail) knownRow.detail = row.detail;
+            }
+            known.connections = [...knownConnections.values()];
+        }
+        observed[key] = [...memory.values()];
+    }
+}
+
 /**
  * Player-facing map prose for Adventure Companion.
  * Matches Visuals/Map with Reveal all off: visited rooms in full, discovered
  * names only, unrevealed neighbors as Unexplored, and no hidden assets.
  */
 export function formatDungeonMapForPlayer(documentOrContent, currentLocation = '') {
-    const document = typeof documentOrContent === 'string'
+    const document = projectDungeonMapForPlayer(typeof documentOrContent === 'string'
         ? parseDungeonMapDocument(documentOrContent, '').document
-        : normalizeDungeonMapDocument(documentOrContent, documentOrContent?.site);
+        : documentOrContent);
     const areasById = new Map(document.areas.map(area => [area.id, area]));
     const revealedAreas = document.areas.filter(area =>
         area.knowledge === 'VISITED' || area.knowledge === 'DISCOVERED');
@@ -1155,7 +1288,7 @@ export function formatDungeonMapForPlayer(documentOrContent, currentLocation = '
         return knowledge === 'KNOWN' || knowledge === 'SUSPECTED';
     };
 
-    const lines = [`Site: ${document.site}`];
+    const lines = [`Site: ${document.site}`, 'Last observed knowledge; may be out of date.'];
     const mapKind = normalizeMapSiteKind(document.kind);
     lines.push(mapKind === 'SETTLEMENT'
         ? 'Kind: SETTLEMENT (district-scale)'
@@ -2045,7 +2178,7 @@ function validateOperationShape(operation, index, errors) {
         return null;
     }
     const op = validateEnumField(operation.op, MAP_OPERATIONS, `${path}.op`, errors, true);
-    const common = ['op', 'evidence', ...CAUSAL_OPERATION_FIELDS];
+    const common = ['op', 'evidence', 'observed', ...CAUSAL_OPERATION_FIELDS];
     const byOperation = {
         ADD_AREA: ['name', 'knowledge', 'geometry', 'connections'],
         SET_AREA: ['area_id', 'knowledge', 'geometry_append', 'geometry_replace'],
@@ -2062,6 +2195,9 @@ function validateOperationShape(operation, index, errors) {
         }
     }
     const evidence = validateEnumField(coerceMapEvidence(operation.evidence), MAP_EVIDENCE, `${path}.evidence`, errors, true);
+    if (operation.observed != null && typeof operation.observed !== 'boolean') {
+        errors.push(mapError('INVALID_FIELD', `${path}.observed`, operation.observed, 'Use a boolean.'));
+    }
     return op && evidence ? { op, evidence, path } : null;
 }
 
@@ -2080,7 +2216,7 @@ function addOrUpdateConnection(area, to, state, detail) {
  * No caller-owned object is changed when validation fails.
  * @param {object} document
  * @param {object} transaction
- * @param {{ frozenAreaIds?: string[] }} [options]
+ * @param {{ frozenAreaIds?: string[], currentTime?: string, observationAllowed?: boolean }} [options]
  */
 export function applyDungeonMapTransaction(document, transaction, options = {}) {
     const frozenAreaIds = Array.isArray(options?.frozenAreaIds) ? options.frozenAreaIds : [];
@@ -2108,17 +2244,36 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
     if (errors.length) return { ok: false, retryable: true, errors };
 
     const working = clone(current);
+    delete working.playerMemory;
     const createdAssets = [];
     const createdAreas = [];
     const evolvedPendingBuildingsPopulated = new Set();
-    const areaIds = new Set(working.areas.map(area => area.id));
-    const assetIds = new Set(working.assets.map(asset => asset.id));
+    const observed = observedRows(current);
+    const observationOnly = [];
+    const areaIds = new Set([...working.areas, ...observed.areas].map(area => area.id));
+    const assetIds = new Set([...working.assets, ...observed.assets].map(asset => asset.id));
+    let observation = null;
+    const finishObservation = () => {
+        if (!observation) return;
+        const after = normalizeDungeonMapDocument(working, working.site);
+        if (sameObservedValue(observation.before, after)) observationOnly.push(observation.index);
+        mergeObservedOperation(observed, observation.before, after, observation.operation);
+        observation = null;
+    };
 
     for (let index = 0; index < transaction.operations.length; index++) {
+        finishObservation();
         const operation = normalizeMapOperation(transaction.operations[index]);
         const shape = validateOperationShape(operation, index, errors);
         if (!shape) continue;
         const { op, evidence, path } = shape;
+        // Evolution/autonomous reactions never disclose themselves. Explicit
+        // false handles backstage narrator facts; old CONFIRMED ops stay compatible.
+        if (options.observationAllowed !== false && evidence !== 'EVOLVED' && evidence !== 'AUTONOMOUS'
+            && (operation.observed === true || (operation.observed !== false && (evidence === 'CONFIRMED'
+                || (evidence === 'IMPLIED' && ['KNOWN', 'SUSPECTED'].includes(operation.knowledge)))))) {
+            observation = { index, before: normalizeDungeonMapDocument(working, working.site), operation: { ...operation, op } };
+        }
 
         if (evidence === 'AUTONOMOUS' && !['MOVE_ASSET', 'SET_ASSET', 'REMOVE_ASSET'].includes(op)) {
             errors.push(mapError('AUTONOMY_NOT_ALLOWED', `${path}.evidence`, evidence, `${op} requires narrator-established CONFIRMED or IMPLIED evidence.`));
@@ -2263,6 +2418,17 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
         }
 
         if (['MOVE_ASSET', 'SET_ASSET', 'REMOVE_ASSET'].includes(op)) {
+            const rememberedOnly = op === 'REMOVE_ASSET' && observation && operation.observed === true
+                && observed.assets.some(asset => asset.id === operation.asset_id)
+                && !working.assets.some(asset => asset.id === operation.asset_id);
+            if (rememberedOnly) {
+                readCausalCause(operation, path, errors);
+                const removed = collectAssetDeletionIds({ assets: observed.assets }, operation.asset_id);
+                observed.assets = observed.assets.filter(asset => !removed.has(asset.id));
+                observationOnly.push(index);
+                observation = null;
+                continue;
+            }
             const assetResult = resolveMapAsset(working, operation.asset_id);
             if (!assetResult.asset) {
                 errors.push(mapError('ASSET_NOT_FOUND', `${path}.asset_id`, operation.asset_id, 'Use an exact asset ID from the occupancy snapshot.', { allowed: working.assets.map(asset => asset.id), candidates: assetResult.candidates.map(asset => asset.id) }));
@@ -2270,6 +2436,17 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             }
             const asset = assetResult.asset;
             const previousState = asset.state;
+            const priorAsset = observation && operation.observed === true ? clone(asset) : null;
+            const stampChange = () => {
+                if (priorAsset && sameObservedValue(priorAsset, asset)) {
+                    // Repeating a sighting must not rewrite the cause or time of the actual event.
+                    readCausalCause(operation, path, errors);
+                    return;
+                }
+                stampCausalFields(asset, operation, path, errors, currentTime, {
+                    requireActor: isKillState(operation.state) && !isKillState(previousState),
+                });
+            };
             if (HOSTED_GATEWAY_ASSET_KINDS.includes(asset.kind)) {
                 const forbiddenSetFields = ['name', 'state', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'notEntered'];
                 const mutatesStructure = op !== 'SET_ASSET' || forbiddenSetFields.some(field => operation[field] !== undefined);
@@ -2326,16 +2503,14 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                     if (knowledge) asset.knowledge = knowledge;
                 }
                 if (operation.detail != null) asset.detail = String(operation.detail || '').trim();
-                stampCausalFields(asset, operation, path, errors, currentTime, {
-                    requireActor: isKillState(operation.state) && !isKillState(previousState),
-                });
+                stampChange();
                 continue;
             }
             if (op === 'REMOVE_ASSET') {
                 readCausalCause(operation, path, errors);
                 const toRemove = collectAssetDeletionIds(working, asset.id);
                 working.assets = working.assets.filter(item => !toRemove.has(item.id));
-                for (const id of toRemove) assetIds.delete(id);
+                // Do not reuse IDs while a player may still remember a removed asset.
                 continue;
             }
 
@@ -2383,9 +2558,7 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                     asset.route = [...new Set(route)];
                 }
             }
-            stampCausalFields(asset, operation, path, errors, currentTime, {
-                requireActor: isKillState(operation.state) && !isKillState(previousState),
-            });
+            stampChange();
             continue;
         }
 
@@ -2406,6 +2579,8 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             readCausalCause(operation, path, errors);
         }
     }
+
+    finishObservation();
 
     for (const buildingId of evolvedPendingBuildingsPopulated) {
         const building = working.assets.find(asset => asset.id === buildingId);
@@ -2434,16 +2609,21 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             // been visited. Keep this invariant in the pure transaction result so
             // every caller sees the same current map, not only the persistence path.
             area.area.knowledge = 'VISITED';
+            const rememberedArea = observed.areas.find(item => item.id === area.area.id);
+            if (rememberedArea && options.observationAllowed !== false) rememberedArea.knowledge = 'VISITED';
             resolvedChronicles.push({ areaId: area.area.id, areaName: area.area.name, text });
         }
     }
 
     if (errors.length) return { ok: false, retryable: true, errors };
+    const nextDocument = normalizeDungeonMapDocument(working, working.site);
+    storeObservedDifferences(nextDocument, observed);
     return {
         ok: true,
         retryable: false,
         operationId,
-        document: normalizeDungeonMapDocument(working, working.site),
+        document: nextDocument,
+        observationOnly,
         chronicles: resolvedChronicles,
         createdAssets,
         createdAreas,
@@ -2463,43 +2643,44 @@ const ASSET_DURATION_SCHEMA = {
 /** Strict JSON Schema fragment added to commit only while a mapped site is active. */
 export function buildDungeonMapCommitSchema() {
     const evidence = { type: 'string', enum: MAP_EVIDENCE };
+    const observed = { type: 'boolean', description: 'True for facts the party actually observed or learned through a credible report; false for hidden changes. Evolution and autonomous changes never reveal themselves.' };
     const cause = { type: 'string', minLength: 1, maxLength: 240, description: 'Concise in-world reason for this change. Required. For deaths use killed-by, e.g. "Killed by the party on the landing" or "Killed by Salt-Road Delvers over spoils".' };
     const actor = { type: 'string', minLength: 1, maxLength: 120, description: 'Who caused this change: "party", an existing asset id, or a short off-map name. Required when state is DEAD or DESTROYED.' };
     const thread_status = { type: 'string', enum: MAP_THREAD_STATUSES, description: 'open (unfinished plot), resolved (plot ended, including return to baseline), or transformed (plot continues in a new shape). Omission defaults to open — set resolved/transformed explicitly when the plot ends or changes shape.' };
     const operationVariants = [
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['ADD_AREA'] }, evidence, cause, actor, thread_status, name: { type: 'string' }, knowledge: { type: 'string', enum: AREA_KNOWLEDGE }, geometry: { type: 'array', items: { type: 'string' } }, connections: { type: 'array', items: { type: 'string' } } },
+            properties: { op: { type: 'string', enum: ['ADD_AREA'] }, evidence, observed, cause, actor, thread_status, name: { type: 'string' }, knowledge: { type: 'string', enum: AREA_KNOWLEDGE }, geometry: { type: 'array', items: { type: 'string' } }, connections: { type: 'array', items: { type: 'string' } } },
             required: ['op', 'evidence', 'name', 'knowledge', 'cause'],
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['SET_AREA'] }, evidence, cause, actor, thread_status, area_id: { type: 'string' }, knowledge: { type: 'string', enum: AREA_KNOWLEDGE }, geometry_append: { type: 'array', items: { type: 'string' } }, geometry_replace: { type: 'array', items: { type: 'string' } } },
+            properties: { op: { type: 'string', enum: ['SET_AREA'] }, evidence, observed, cause, actor, thread_status, area_id: { type: 'string' }, knowledge: { type: 'string', enum: AREA_KNOWLEDGE }, geometry_append: { type: 'array', items: { type: 'string' } }, geometry_replace: { type: 'array', items: { type: 'string' } } },
             required: ['op', 'evidence', 'area_id', 'cause'],
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['ADD_ASSET'] }, evidence, cause, actor, thread_status, name: { type: 'string' }, kind: { type: 'string', enum: ASSET_KINDS }, location: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, origin: { type: 'string' }, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'Living members of this one asset. Packs, patrols, garrisons, and swarms are one GROUP with count >= 2. Named individuals are CREATURE and omit count or use 1. Never 0 — use DESTROYED/DEAD.' }, distinct_from: { type: 'array', items: { type: 'string' } } },
+            properties: { op: { type: 'string', enum: ['ADD_ASSET'] }, evidence, observed, cause, actor, thread_status, name: { type: 'string' }, kind: { type: 'string', enum: ASSET_KINDS }, location: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, origin: { type: 'string' }, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'Living members of this one asset. Packs, patrols, garrisons, and swarms are one GROUP with count >= 2. Named individuals are CREATURE and omit count or use 1. Never 0 — use DESTROYED/DEAD.' }, distinct_from: { type: 'array', items: { type: 'string' } } },
             required: ['op', 'evidence', 'name', 'kind', 'location', 'state', 'knowledge', 'cause'],
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['MOVE_ASSET'] }, evidence, cause, actor, thread_status, asset_id: { type: 'string' }, to: { type: 'string' }, from: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA },
+            properties: { op: { type: 'string', enum: ['MOVE_ASSET'] }, evidence, observed, cause, actor, thread_status, asset_id: { type: 'string' }, to: { type: 'string' }, from: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA },
             required: ['op', 'evidence', 'asset_id', 'to', 'cause'],
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['SET_ASSET'] }, evidence, cause, actor, thread_status, asset_id: { type: 'string' }, name: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'Updated living members of this one asset. Reduce count for attrition; DESTROYED/DEAD only when none remain. Do not split a pack into singleton CREATUREs.' }, notEntered: { type: 'boolean', description: 'BUILDING-only first-entry population gate. Set false explicitly after successful population or an intentionally empty resolution.' } },
+            properties: { op: { type: 'string', enum: ['SET_ASSET'] }, evidence, observed, cause, actor, thread_status, asset_id: { type: 'string' }, name: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'Updated living members of this one asset. Reduce count for attrition; DESTROYED/DEAD only when none remain. Do not split a pack into singleton CREATUREs.' }, notEntered: { type: 'boolean', description: 'BUILDING-only first-entry population gate. Set false explicitly after successful population or an intentionally empty resolution.' } },
             required: ['op', 'evidence', 'asset_id', 'cause'],
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['REMOVE_ASSET'] }, evidence, cause, actor, thread_status, asset_id: { type: 'string' }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA },
+            properties: { op: { type: 'string', enum: ['REMOVE_ASSET'] }, evidence, observed, cause, actor, thread_status, asset_id: { type: 'string' }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA },
             required: ['op', 'evidence', 'asset_id', 'cause'],
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['SET_CONNECTION'] }, evidence, cause, actor, thread_status, from: { type: 'string' }, to: { type: 'string' }, state: { type: 'string', enum: CONNECTION_STATES }, detail: { type: 'string' }, bidirectional: { type: 'boolean' } },
+            properties: { op: { type: 'string', enum: ['SET_CONNECTION'] }, evidence, observed, cause, actor, thread_status, from: { type: 'string' }, to: { type: 'string' }, state: { type: 'string', enum: CONNECTION_STATES }, detail: { type: 'string' }, bidirectional: { type: 'boolean' } },
             required: ['op', 'evidence', 'from', 'to', 'state', 'cause'],
         },
     ];
@@ -2634,6 +2815,24 @@ export function formatDungeonMapForUpdater(document, currentLocation = '', optio
         'id | kind | name | location | state | knowledge | notes',
         assetLines.join('\n') || '(none)',
     ];
+    if (occupancyHints && map.playerMemory) {
+        // Private context for reconciling observations even when the real state
+        // has already changed. Do not send this to Evolution or the player.
+        const memoryLines = [];
+        for (const key of ['areas', 'assets']) {
+            const current = new Map(map[key].map(row => [row.id, row]));
+            for (const { id, record } of map.playerMemory[key]) {
+                const actual = current.get(id);
+                const differences = record && actual
+                    ? Object.fromEntries([...new Set([...Object.keys(record), ...Object.keys(actual)])]
+                        .filter(field => !sameObservedValue(record[field], actual[field]))
+                        .map(field => [field, record[field] ?? null]))
+                    : record;
+                memoryLines.push(`${key} ${id}: ${JSON.stringify(differences)}`);
+            }
+        }
+        sections.push('', '## LAST OBSERVED (only differences from current reality)', ...memoryLines);
+    }
     if (includeCurrentGeometry) {
         const currentGeometry = currentArea
             ? `${currentArea.id} (${currentArea.name})\n${(currentArea.geometry || []).map(line => `- ${line}`).join('\n') || '- (no geometry)'}`

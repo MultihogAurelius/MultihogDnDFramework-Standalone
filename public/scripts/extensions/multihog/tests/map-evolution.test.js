@@ -669,6 +669,14 @@ describe('Map Evolution', () => {
         expect(clearEvolutionHistoryForSite({ backlogBySite: backlog }, '').backlogBySite['LOC:3']).toBeDefined();
     });
 
+    it('does not turn a repeated sighting into a second causal event', () => {
+        const threads = threadsFromMapTransaction({ operation_id: 'patrol-sighting', operations: [
+            { op: 'MOVE_ASSET', asset_id: 'guard', cause: 'Seen in the yard.' },
+            { op: 'SET_ASSET', asset_id: 'gate', cause: 'The patrol shut the gate.' },
+        ] }, { observationOnly: [0] });
+        expect(threads.map(thread => thread.id)).toEqual(['patrol-sighting:1']);
+    });
+
     it('derives a killed-by thread and keeps it open until resolved', () => {
         const threads = threadsFromMapTransaction({
             operation_id: 'day1-1602-ghoul-destroyed',

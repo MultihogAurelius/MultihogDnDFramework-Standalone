@@ -750,10 +750,12 @@ function threadSubjectFromOperation(operation, createdAssets = []) {
 export function threadsFromMapTransaction(transaction, {
     at = '',
     createdAssets = [],
+    observationOnly = [],
 } = {}) {
     const operationId = String(transaction?.operation_id || 'op').trim() || 'op';
     const ops = Array.isArray(transaction?.operations) ? transaction.operations : [];
     return ops.map((operation, index) => {
+        if (observationOnly.includes(index)) return null;
         const cause = String(operation?.cause || '').trim();
         if (!cause) return null;
         const op = String(operation?.op || '').trim();

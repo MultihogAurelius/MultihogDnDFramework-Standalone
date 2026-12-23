@@ -263,7 +263,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 committed = !transaction ? { ok: false, errors: [{ code: 'MAP_EVOLUTION_INVALID_RESPONSE', path: '$', hint: parsed.error || 'Invalid JSON.' }] }
                     : isEvolutionNoop(transaction) ? { ok: true, alreadyApplied: false }
                         : prepareDungeonMapTransaction({ lore, context: contextFor(site, currentLocation), transaction,
-                            currentTime, frozenAreaIds: prompt.bubble.frozenAreaIds });
+                            currentTime, frozenAreaIds: prompt.bubble.frozenAreaIds, observationAllowed: false });
                 if (committed.ok) break;
                 const error = committed.errors?.[0];
                 const exhausted = committed.retryable === false || attempt === 2;

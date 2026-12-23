@@ -49,6 +49,7 @@ Choose NO_OP ONLY when the current location AND any enclosing parent qualify for
 Choose UPDATE_EXISTING when inside or referencing an already-mapped site in [MAPPED_SITES — INTERNAL] (or ## ENCLOSING PARENT LOCATION shows Map Status: MAPPED) and the turn established:
 - Movement between areas/rooms/districts, or discovery of existing/new rooms within the mapped site.
 - Altered, destroyed, looted, disarmed, triggered, or newly observed assets (including streetscape observation of landmarks).
+- A new observation or credible report reconciles information in LAST OBSERVED, even when the objective map state has not changed.
 - Rumors established in narration about what exists inside a BUILDING or site (canonized as SUSPECTED).
 - Enemies or NPCs alerted, repositioning, or departing.
 

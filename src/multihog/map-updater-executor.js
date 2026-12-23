@@ -246,7 +246,7 @@ ${formatBuildingPopulationBundle(populationTarget)}${text(hydratedContext) ? `\n
 
 ## RECENT STORY
 ${recentStory || '(No additional recent context.)'}
-Output only the required JSON object. Use {"noop":true} when no durable map fact changed.`;
+Output only the required JSON object. Use {"noop":true} when no durable map fact or player observation changed.`;
 }
 
 function correctionPrompt(loaded, recentStory, priorOutput, errors, attempt, memo, currentTime, populationTarget, promptOpts) {
@@ -401,6 +401,7 @@ async function runOccupancyPass({
             context: loadedContext,
             transaction: parsed.value,
             currentTime,
+            observationAllowed: !instruction && !inspectorPass && populationTarget?.phase !== 'intent',
             scopeId: String(settings.lorebookScopeId || run.chatId),
         });
         if (!committed.ok) {
@@ -421,6 +422,7 @@ async function runOccupancyPass({
             siteId: loadedContext.entryId,
             threads: committed.alreadyApplied ? [] : threadsFromMapTransaction(parsed.value, {
                 at: currentTime, createdAssets: committed.createdAssets || [],
+                observationOnly: committed.observationOnly,
             }),
         };
     }

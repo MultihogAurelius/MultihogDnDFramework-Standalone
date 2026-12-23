@@ -75,6 +75,24 @@ describe('scoped Map Architect row persistence', () => {
         expect(lore.verifySearchIndex()).toBe(true);
     });
 
+    test('hosting a mapped peer preserves both sites’ independent observations', () => {
+        const hostId = seed('Atlas', 'Old Hall');
+        const childId = seed('Peer', 'Cellar');
+        const operations = [hostId, childId].map(id => {
+            const map = lore.getMap(id).document;
+            map.playerMemory = { areas: [{ id: 'landing', record: { ...map.areas[0], geometry: [map.site] } }], assets: [] };
+            return { op: 'setMap', id, document: map };
+        });
+        lore.commitEntries({ scopeId: 'campaign', mutationId: 'set-observations', operations });
+        persistArchitectMap({ lore, scopeId: 'campaign', siteRoot: 'Cellar', mapDocument: document('Cellar', 'INTERIOR'),
+            inspected: loadArchitectSites(lore, 'campaign'), hostContext: { hostEntryId: hostId, hostSite: 'Old Hall',
+                hostAreaId: 'landing', expectedAssetKind: 'SUBINTERIOR', peerSite: 'Old Hall :: Landing :: Cellar',
+                peerDepth: 2, explicit: true, briefDescription: 'Under the hall.' } });
+        for (const { id, document: original } of operations) {
+            expect(lore.getMap(id).document.playerMemory).toEqual(original.playerMemory);
+        }
+    });
+
     test('stale inspection rolls back child creation and preserves a hand-edited host', () => {
         const hostId = seed('Atlas', 'Old Hall');
         const inspected = loadArchitectSites(lore, 'campaign');

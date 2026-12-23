@@ -2,7 +2,7 @@ import { extractCurrentTimeStr, parseInWorldTime, replaceMemoCurrentTime }
     from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { formatCampaignTime } from './campaign-time.js';
 import { readStoredMap } from '../lorebooks/map-store.js';
-import { normalizeDungeonMapDocument, parseEditableDungeonMapJson }
+import { normalizeDungeonMapDocument, parseEditableDungeonMapJson, preserveMapObservations }
     from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { appendEvolutionBacklogEntry, appendEvolutionThreads, clearEvolutionHistoryForSite,
     summarizeEvolutionDigest, threadsFromMapTransaction }
@@ -139,7 +139,7 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         }
         return { componentWrites: [], loreWrite: { scopeId, expectedBookRevisions: { [row.name]: expectedBookRevision },
             expectedScopeRevision: lore.getScopeState(scopeId).revision, operations: [
-                { op: 'setMap', id: siteId, document: edited.document },
+                { op: 'setMap', id: siteId, document: preserveMapObservations(existingDoc, edited.document) },
                 { op: 'patch', id: siteId, disabled: true },
             ] }, result: { entryId: siteId, siteRoot, mapReplaced: true } };
     }
@@ -152,7 +152,7 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         return { componentWrites: writes, result: { siteRoot } };
     }
     const prepared = prepareDungeonMapTransaction({ lore, context: { bookName: row.name, bookRevision: expectedBookRevision,
-        uid: String(row.uid), entryId: siteId, siteRoot }, transaction: command.transaction, currentTime: timeLabel });
+        uid: String(row.uid), entryId: siteId, siteRoot }, transaction: command.transaction, currentTime: timeLabel, observationAllowed: false });
     if (!prepared.ok) invalid(prepared.errors?.[0]?.hint || 'Invalid sandbox map transaction.', 'MAP_TRANSACTION_INVALID', 400);
     if (!prepared.alreadyApplied) {
         set('map', 'mapEvolutionThreadsBySite', appendEvolutionThreads(state.mapEvolutionThreadsBySite, siteId,

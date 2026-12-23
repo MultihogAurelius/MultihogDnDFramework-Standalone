@@ -7,6 +7,7 @@
 import {
     normalizeDungeonMapDocument,
     playerVisibleMapDetail,
+    projectDungeonMapForPlayer,
     MAP_HOSTED_GATEWAY_ASSET_KINDS,
     resolveAssetEffectiveArea,
     resolveCurrentMapPlacement,
@@ -74,7 +75,7 @@ export function resolveDungeonGraphCurrentArea(document, currentLocation = '') {
  * @param {{ playerFacing?: boolean, currentLocation?: string, manageAssets?: boolean }} [options]
  */
 export function buildDungeonMapGraph(document, { playerFacing = true, currentLocation = '', manageAssets = false } = {}) {
-    const map = normalizeDungeonMapDocument(document, document?.site);
+    const map = playerFacing ? projectDungeonMapForPlayer(document) : normalizeDungeonMapDocument(document, document?.site);
     const currentPlacement = resolveCurrentMapPlacement(map, currentLocation);
     const currentAreaId = currentPlacement.area?.id || '';
     const areasById = new Map(map.areas.map(area => [area.id, area]));
@@ -122,6 +123,7 @@ export function buildDungeonMapGraph(document, { playerFacing = true, currentLoc
         visibleIds.has(edge.from) && visibleIds.has(edge.to));
     return {
         site: map.site,
+        playerFacing,
         currentAreaId,
         currentInteriorName: currentPlacement.interiorAsset?.name || currentPlacement.unmatchedInterior || '',
         nodes,
@@ -331,7 +333,7 @@ export function renderDungeonMapEmbedHtml(graph, { detached = false, siteRoot = 
     const site = escapeXml(graph.site || 'Mapped site');
     if (detached) {
         return `<div class="rt-immersion-map rt-immersion-map-popped">
-            <div class="rt-immersion-section-label"><span>Site map</span></div>
+            <div class="rt-immersion-section-label"><span>${graph.playerFacing ? 'Site map (last observed)' : 'Site map'}</span></div>
             <div class="rt-immersion-map-popped-body">
                 <span>${site} is open in a separate window.</span>
                 <span class="rt-dungeon-map-label-actions">
@@ -343,7 +345,7 @@ export function renderDungeonMapEmbedHtml(graph, { detached = false, siteRoot = 
     }
     return `<div class="rt-immersion-map">
         <div class="rt-immersion-section-label">
-            <span>Site map</span>
+            <span>${graph.playerFacing ? 'Site map (last observed)' : 'Site map'}</span>
             <span class="rt-dungeon-map-label-actions">
                 <button type="button" class="rt-map-updater-direct-toggle rpg-tracker-icon-btn" title="Direct prompt for Map Updater" aria-expanded="false">💬</button>
                 <button type="button" class="rt-dungeon-map-details" title="Open map details" aria-label="Open map details">Map Details</button>
@@ -390,7 +392,7 @@ function areaDisplayName(id, revealAll, visibleIds, areasById) {
  * @param {{ revealAll?: boolean, manageAssets?: boolean }} [options]
  */
 export function renderDungeonMapReadableHtml(mapDocument, { revealAll = true, manageAssets = false } = {}) {
-    const map = normalizeDungeonMapDocument(mapDocument, mapDocument?.site);
+    const map = revealAll ? normalizeDungeonMapDocument(mapDocument, mapDocument?.site) : projectDungeonMapForPlayer(mapDocument);
     const areas = map.areas;
     const assets = map.assets;
     const visibleAreas = revealAll ? areas : areas.filter(isPlayerVisibleArea);
@@ -480,6 +482,7 @@ export function renderDungeonMapReadableHtml(mapDocument, { revealAll = true, ma
     return `<div class="rt-dungeon-map-summary">
                     <span>${renderTag(`${visibleAreas.length} areas`)}</span>
                     <span>${renderTag(`${visibleAssets.length} assets`)}</span>
+                    ${revealAll ? '' : '<span>Last observed · may be out of date</span>'}
                 </div>
                 <div class="rt-dungeon-map-area-list">${visibleAreas.map(renderArea).join('')}</div>
                 ${unplaced.length ? `<section class="rt-dungeon-map-area rt-dungeon-map-unplaced"><div class="rt-dungeon-map-area-head"><i class="fa-solid fa-box-archive"></i><strong>Removed / unplaced assets</strong></div>${unplaced.map(asset => renderAsset(asset)).join('')}</section>` : ''}`;

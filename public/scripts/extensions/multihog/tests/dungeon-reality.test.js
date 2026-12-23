@@ -2402,7 +2402,8 @@ The last guard falls and a loose stone reveals a niche.
         expect(formatDungeonMapForNarrator(left.document)).toContain('Removed / departed / unplaced assets:');
         expect(formatDungeonMapForNarrator(left.document)).toContain('Odran');
         expect(formatDungeonMapForNarrator(left.document)).not.toContain('Area: Ossuary [VISITED]\nAssets:');
-        expect(formatDungeonMapForPlayer(left.document)).not.toContain('Odran');
+        expect(formatDungeonMapForPlayer(left.document)).toContain('Odran');
+        expect(formatDungeonMapForPlayer(left.document)).not.toContain('Returned to the Hall of the Ember-Ancestors.');
         expect(formatDungeonMapForEvolution(left.document)).toContain('odran | CREATURE | Odran');
         expect(formatDungeonMapForEvolution(left.document)).not.toMatch(/## LIVING OCCUPANTS[\s\S]*odran/);
 

@@ -25,6 +25,7 @@ import {
     MAP_SITE_KINDS,
     MAP_SITE_THREATS,
     normalizeDungeonMapDocument,
+    preserveMapObservations,
     parseDungeonMapDocument,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { buildLocationPath, joinLocationSegments, leafLocationName, splitLocationSegments } from './location-tree.js';
@@ -53,6 +54,7 @@ export function ensureMapSchema(database) {
             host_entry_id INTEGER REFERENCES map_sites(entry_id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED,
             host_area_id TEXT,
             operation_ids_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(operation_ids_json)),
+            player_memory_json TEXT CHECK (player_memory_json IS NULL OR json_valid(player_memory_json)),
             CHECK ((host_site IS NULL) = (host_brief IS NULL)),
             CHECK (host_site IS NULL OR kind <> 'SETTLEMENT'),
             CHECK (host_entry_id IS NULL OR kind <> 'SETTLEMENT')
@@ -223,6 +225,7 @@ export function readStoredMap(database, entryId) {
     }
     const document = { version: Number(site.version), site: resolvedSite, kind: site.kind, areas, assets };
     if (site.threat) document.threat = site.threat;
+    if (site.player_memory_json) document.playerMemory = JSON.parse(site.player_memory_json);
     if (resolvedHostSite !== null) {
         document.hostSite = resolvedHostSite;
         document.hostBrief = site.host_brief;
@@ -334,8 +337,8 @@ function replaceMapRows(database, entryId, document, operationIds, hosting = {})
         ? null
         : (hostEntryId != null ? leafLocationName(document.hostSite) : document.hostSite);
     database.prepare(`INSERT INTO map_sites(entry_id, version, site, kind, threat, host_site, host_brief,
-        host_entry_id, host_area_id, operation_ids_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        host_entry_id, host_area_id, operation_ids_json, player_memory_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(entry_id) DO UPDATE SET
             version = excluded.version,
             site = excluded.site,
@@ -345,7 +348,8 @@ function replaceMapRows(database, entryId, document, operationIds, hosting = {})
             host_brief = excluded.host_brief,
             host_entry_id = excluded.host_entry_id,
             host_area_id = excluded.host_area_id,
-            operation_ids_json = excluded.operation_ids_json`).run(
+            operation_ids_json = excluded.operation_ids_json,
+            player_memory_json = excluded.player_memory_json`).run(
         entryId,
         Number(document.version) || DUNGEON_MAP_FORMAT_VERSION,
         storedSite,
@@ -356,6 +360,7 @@ function replaceMapRows(database, entryId, document, operationIds, hosting = {})
         hostEntryId,
         hostAreaId,
         JSON.stringify(operationIds || []),
+        document.playerMemory ? JSON.stringify(document.playerMemory) : null,
     );
     database.prepare('DELETE FROM map_connections WHERE entry_id = ?').run(entryId);
     database.prepare('DELETE FROM map_assets WHERE entry_id = ?').run(entryId);
@@ -387,7 +392,9 @@ function insertMapAssets(database, entryId, assets) {
 export function editStoredMapAsset(database, entryId, edit) {
     const current = readStoredMap(database, entryId)?.document;
     if (!current) throw new TypeError('The selected entry no longer has a map.');
-    const updated = editMapAsset(current, edit);
+    const updated = preserveMapObservations(current, editMapAsset(current, edit));
+    database.prepare('UPDATE map_sites SET player_memory_json = ? WHERE entry_id = ?')
+        .run(updated.playerMemory ? JSON.stringify(updated.playerMemory) : null, entryId);
     database.prepare('DELETE FROM map_assets WHERE entry_id = ?').run(entryId);
     insertMapAssets(database, entryId, updated.assets);
     const discover = database.prepare(`UPDATE map_areas SET knowledge = 'DISCOVERED'

@@ -598,7 +598,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         assetControls.beforePaint();
         readable.innerHTML = renderDungeonMapReadableHtml(currentDocument, { revealAll, manageAssets: assetControls.active });
         readable.scrollTop = scroll;
-        raw.value = revealAll ? (rawDirty ? rawDraft : serializeDungeonMapDocument(currentDocument)) : '';
+        raw.value = revealAll ? (rawDirty ? rawDraft : serializeDungeonMapDocument({ ...currentDocument, playerMemory: undefined })) : '';
         if (graphHost) {
             const manageAssets = assetControls.active;
             const graph = buildDungeonMapGraph(currentDocument, {
@@ -671,7 +671,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         },
         reload: () => reloadInspectorFromLiveMap(),
         paint,
-        canEdit: () => !revealSaving,
+        canEdit: () => revealAll && !revealSaving,
         canToggle: () => {
             if (rawDirty) {
                 setMapView('raw');
@@ -679,10 +679,10 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
                     : 'Turn on Reveal All to save or discard your Raw JSON changes first.', 'Map');
                 return false;
             }
-            return !rawSaving && !revealSaving && !testingGroundOpen && !directRun.disabled && !runButton.disabled;
+            return revealAll && !rawSaving && !revealSaving && !testingGroundOpen && !directRun.disabled && !runButton.disabled;
         },
         onStateChange: () => {
-            revealControl.disabled = revealSaving || rawSaving || assetControls.busy || assetControls.hasDraft || assetControls.hasPending;
+            revealControl.disabled = revealSaving || rawSaving || assetControls.active || assetControls.busy || assetControls.hasDraft || assetControls.hasPending;
         },
     });
     paint();

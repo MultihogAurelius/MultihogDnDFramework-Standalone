@@ -8,7 +8,7 @@ import {
     resolveDungeonGraphCurrentArea,
 } from '../dungeon-map-graph.js';
 import { collectAreaAssetIcons, MAP_ICON_MAX, MAP_ICON_SIZE, mapAssetIconMood, mapAssetIconToken, renderAreaAssetIconsSvg, renderDungeonGraphAssetTipHtml, renderDungeonGraphOverflowTipHtml } from '../dungeon-map-icons.js';
-import { getLocationLeaf, resolveCurrentMapPlacement, resolveDungeonMapForLocation, formatDungeonMapForNarrator, formatDungeonMapForPlayer, parseDungeonMapDocument, serializeDungeonMapDocument } from '../dungeon-reality.js';
+import { getLocationLeaf, resolveCurrentMapPlacement, resolveDungeonMapForLocation, applyDungeonMapTransaction, projectDungeonMapForPlayer, formatDungeonMapForNarrator, formatDungeonMapForPlayer, parseDungeonMapDocument, serializeDungeonMapDocument } from '../dungeon-reality.js';
 
 const midExplorationMap = {
     version: 3,
@@ -680,5 +680,94 @@ describe('precommitted private map checks', () => {
             expect(after[i]).toContain('The tile has a fresh scratch.');
             expect(after[i]).not.toContain('Search DC');
         }
+    });
+});
+
+describe('last observed map state', () => {
+    const fixture = () => ({
+        version: 3, site: 'Gatehouse', kind: 'DUNGEON',
+        areas: [
+            { id: 'hall', name: 'Hall', knowledge: 'VISITED', geometry: ['Stone floor.'], connections: [{ to: 'yard', state: 'OPEN', detail: 'Iron door.' }] },
+            { id: 'yard', name: 'Yard', knowledge: 'VISITED', geometry: [], connections: [{ to: 'hall', state: 'OPEN', detail: 'Iron door.' }] },
+        ],
+        assets: [{
+            id: 'guard', name: 'Patrol', kind: 'GROUP', state: 'ACTIVE', knowledge: 'KNOWN', location: 'hall',
+            count: 4, detail: 'Wearing blue coats.', origin: 'INITIAL_MAP',
+        }],
+    });
+    let sequence = 0;
+    function commit(map, operations) {
+        const result = applyDungeonMapTransaction(map, { operation_id: `test-observation-${++sequence}`, operations }, { currentTime: 'Day 2, 5:00 AM' });
+        expect(result.ok).toBe(true);
+        return parseDungeonMapDocument(serializeDungeonMapDocument(result.document)).document;
+    }
+    function publicViews(map) {
+        return [
+            renderDungeonMapReadableHtml(map, { revealAll: false }),
+            renderDungeonMapGraphSvg(buildDungeonMapGraph(map, { playerFacing: true })),
+            formatDungeonMapForPlayer(map),
+        ];
+    }
+    it('keeps backstage changes private even when the operation claims an observation', () => {
+        const map = fixture();
+        const result = applyDungeonMapTransaction(map, { operation_id: 'backstage-count', operations: [
+            { op: 'SET_ASSET', evidence: 'CONFIRMED', observed: true, asset_id: 'guard', count: 2, cause: 'Two left.' },
+        ] }, { observationAllowed: false });
+        expect(result.ok).toBe(true);
+        expect(result.document.assets[0].count).toBe(2);
+        expect(publicViews(result.document)).toEqual(publicViews(map));
+    });
+
+    it('keeps the original order when a hidden removal precedes another visible asset', () => {
+        const map = fixture();
+        map.assets.push({ ...map.assets[0], id: 'scouts', name: 'Scouts' });
+        const hidden = commit(map, [{ op: 'REMOVE_ASSET', evidence: 'CONFIRMED', observed: false,
+            asset_id: 'guard', cause: 'Left without a trace.' }]);
+        expect(publicViews(hidden)).toEqual(publicViews(map));
+    });
+
+    it('keeps hidden movements, counts, and locked routes out of player views across reload', () => {
+        const initial = fixture();
+        const hidden = commit(initial, [
+            { op: 'MOVE_ASSET', evidence: 'EVOLVED', asset_id: 'guard', to: 'yard', cause: 'Changed shift.' },
+            { op: 'SET_ASSET', evidence: 'EVOLVED', asset_id: 'guard', count: 2, detail: 'Two went home.', cause: 'Two left duty.' },
+            { op: 'SET_CONNECTION', evidence: 'EVOLVED', from: 'hall', to: 'yard', state: 'LOCKED', cause: 'Night lock.' },
+        ]);
+        expect(publicViews(hidden)).toEqual(publicViews(initial));
+        const live = formatDungeonMapForNarrator(hidden);
+        expect(live).toContain('Hall <-> Yard [LOCKED]');
+        expect(live).toContain('Patrol ×2');
+        expect(live).toContain('Two went home.');
+        expect(renderDungeonMapReadableHtml(hidden, { revealAll: true })).toContain('LOCKED');
+        const learned = commit(hidden, [{ op: 'MOVE_ASSET', evidence: 'CONFIRMED', observed: true, asset_id: 'guard', to: 'yard', cause: 'Party saw patrol in yard.' }]);
+        const remembered = projectDungeonMapForPlayer(learned);
+        expect(learned.assets).toEqual(hidden.assets);
+        expect(remembered.assets[0]).toMatchObject({ location: 'yard', count: 4, detail: 'Wearing blue coats.' });
+        expect(remembered.areas[0].connections[0].state).toBe('OPEN');
+        const reconciled = commit(learned, [
+            { op: 'SET_ASSET', evidence: 'CONFIRMED', observed: true, asset_id: 'guard', count: 2, cause: 'Party counted the patrol.' },
+            { op: 'SET_CONNECTION', evidence: 'CONFIRMED', observed: true, from: 'hall', to: 'yard', state: 'LOCKED', cause: 'Party tried the door.' },
+        ]);
+        expect(projectDungeonMapForPlayer(reconciled).assets[0].count).toBe(2);
+        expect(projectDungeonMapForPlayer(reconciled).areas[0].connections[0].state).toBe('LOCKED');
+        expect(projectDungeonMapForPlayer(reconciled).assets[0].detail).toBe('Wearing blue coats.');
+    });
+
+    it('remembers a hidden removal until explicit observation and does not disclose new hidden records', () => {
+        const initial = fixture();
+        const hidden = commit(initial, [
+            { op: 'REMOVE_ASSET', evidence: 'EVOLVED', asset_id: 'guard', cause: 'The patrol disappeared.' },
+            { op: 'ADD_ASSET', evidence: 'EVOLVED', name: 'New Watch', kind: 'GROUP', location: 'yard', state: 'ACTIVE', knowledge: 'KNOWN', count: 2, cause: 'New watch arrived unseen.' },
+        ]);
+        expect(publicViews(hidden)).toEqual(publicViews(initial));
+        const noticed = commit(hidden, [{ op: 'REMOVE_ASSET', evidence: 'CONFIRMED', observed: true, asset_id: 'guard', cause: 'Party confirmed the old patrol is gone.' }]);
+        expect(formatDungeonMapForPlayer(noticed)).not.toContain('Patrol');
+        expect(formatDungeonMapForPlayer(noticed)).not.toContain('New Watch');
+        const sighted = commit(noticed, [{ op: 'MOVE_ASSET', evidence: 'CONFIRMED', observed: true,
+            asset_id: noticed.assets[0].id, to: 'yard', cause: 'Seen in yard.' }]);
+        const watch = projectDungeonMapForPlayer(sighted).assets[0];
+        expect(watch.name).toBe('New Watch');
+        expect(watch.count).toBeUndefined();
+        expect(watch.cause).toBeUndefined();
     });
 });

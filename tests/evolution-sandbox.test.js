@@ -8,6 +8,7 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
+import { projectDungeonMapForPlayer } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 
 describe('atomic deterministic Evolution Testing Ground commands', () => {
     let root, app, chats, lore, state, chat, siteId;
@@ -138,6 +139,7 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         expect(state.commitEvolutionSandbox(add, lore)).toEqual(added);
         expect(() => state.commitEvolutionSandbox({ ...add, mutationId: 'stale-add' }, lore)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
         const moved = lore.getMap(siteId);
+        expect(projectDungeonMapForPlayer(moved.document).assets.some(asset => asset.id === assetId)).toBe(false);
         expect(moved.document.assets).toEqual([...before.document.assets, expect.objectContaining({
             id: assetId, state: 'ALERT', location: 'pier', detail: 'Letter in hand.',
         })]);
@@ -167,13 +169,17 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         expect(() => state.commitEvolutionSandbox(input, lore)).toThrow('injected manual-map fault');
         delete state.testHooks.beforeCommit;
         expect(lore.getBook('Human atlas')).toEqual(before); expect(lore.listHistory(chat.chatId)).toHaveLength(0);
+        state.database.exec('ALTER TABLE map_sites DROP COLUMN player_memory_json');
         await maintainRecoveryBases(chats);
+        close();
+        open();
         const result = state.commitEvolutionSandbox(input, lore);
         close(); fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'corrupt disposable manual map');
         recoverUserStateDatabase({ root, worlds: path.join(root, 'worlds'), chats: path.join(root, 'chats'),
             groupChats: path.join(root, 'group chats'), groups: path.join(root, 'groups') }); open();
         expect(state.commitEvolutionSandbox(input, lore)).toEqual(result);
         expect(lore.getMap(siteId).document.areas[0].geometry).toContain('Recovered fountain.');
+        expect(projectDungeonMapForPlayer(lore.getMap(siteId).document).areas[0].geometry).toEqual(['Empty square.']);
         expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     });
 

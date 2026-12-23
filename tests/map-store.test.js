@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { readStoredMap, upgradeEmbeddedMaps, writeStoredMap } from '../src/lorebooks/map-store.js';
-import { normalizeDungeonMapDocument } from '../public/scripts/extensions/multihog/dungeon-reality.js';
+import { normalizeDungeonMapDocument, applyDungeonMapTransaction, projectDungeonMapForPlayer } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import { changeLoreHistory } from './lore-history-intent.js';
 
 const dungeon = (site = 'Abbey Undercroft') => ({
@@ -54,6 +55,44 @@ describe('relational map storage', () => {
         expect(stored.document.assets[0]).toMatchObject({ behavior: 'Lurks', faction: 'Dead' });
         expect(stored.document.assets[1]).toMatchObject({ count: 6, route: ['passage', 'landing'] });
         expect(stored).toMatchObject({ id, label: 'Abbey Undercroft', category: 'LOC' });
+    });
+
+    test('backs up a pre-memory database before upgrading and keeps the original player view', () => {
+        const id = createLocation();
+        const before = repository.getMap(id).document;
+        repository.database.exec('ALTER TABLE map_sites DROP COLUMN player_memory_json');
+        repository.close();
+        repository = new LorebookRepository(root);
+        const copy = new DatabaseSync(path.join(root, 'backups', 'user-state', 'pre-map-memory.sqlite3'), { readOnly: true });
+        try {
+            expect(copy.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+            expect(copy.prepare('PRAGMA table_info(map_sites)').all().map(row => row.name)).not.toContain('player_memory_json');
+            expect(copy.prepare('SELECT site FROM map_sites').get().site).toBe(before.site);
+        } finally {
+            copy.close();
+        }
+        expect(repository.database.prepare('SELECT player_memory_json FROM map_sites').get().player_memory_json).toBeNull();
+        expect(projectDungeonMapForPlayer(repository.getMap(id).document)).toEqual(normalizeDungeonMapDocument(before));
+    });
+
+    test('persists differing player observations atomically with live map state', () => {
+        const id = createLocation();
+        const before = repository.getMap(id).document;
+        const changed = applyDungeonMapTransaction(before, {
+            operation_id: 'hidden-shift',
+            operations: [{ op: 'SET_ASSET', evidence: 'EVOLVED', asset_id: 'pack', count: 3, cause: 'Some left duty.' }],
+        });
+        expect(changed.ok).toBe(true);
+        commit([{ op: 'setMap', id, document: changed.document }]);
+        repository.close();
+        repository = new LorebookRepository(root);
+        const after = repository.getMap(id).document;
+        expect(after.assets.find(asset => asset.id === 'pack').count).toBe(3);
+        expect(projectDungeonMapForPlayer(after).assets.find(asset => asset.id === 'pack').count).toBe(6);
+        changeLoreHistory(repository, 'undo', 'campaign-a');
+        expect(repository.getMap(id).document).toEqual(before);
+        changeLoreHistory(repository, 'redo', 'campaign-a');
+        expect(repository.getMap(id).document).toEqual(after);
     });
 
     test('map data never appears in entry text, catalog roles or search excerpts', () => {

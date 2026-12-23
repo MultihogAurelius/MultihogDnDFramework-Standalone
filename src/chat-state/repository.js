@@ -24,6 +24,7 @@ import { commitNarratorMessage, insertMessage, messageSearchText, replaceMessage
 import { UserStateRedoLog } from './redo-log.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
+import { migrateMapMemory } from '../lorebooks/map-memory-migration.js';
 import { MAP_TABLES } from '../lorebooks/map-store.js';
 import { ENTITY_FIELDS_TABLES } from '../lorebooks/entity-fields.js';
 import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
@@ -156,6 +157,7 @@ export class ChatStateRepository {
             const ledgerFloor = Number(this.database.prepare('SELECT coalesce(max(sequence), 0) AS sequence FROM user_commit_ledger').get().sequence);
             this.redo = new UserStateRedoLog(this.userRoot, ledgerFloor);
             registerRecoveryLog(this.userRoot, this.redo);
+            migrateMapMemory(this.database, this.userRoot);
             this.#replayCommittedRecoveryChangesets();
             this.assertHealthy();
             this.repairSearchIndexIfNeeded();

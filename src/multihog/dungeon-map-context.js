@@ -95,6 +95,7 @@ export function prepareDungeonMapTransaction({
     transaction,
     currentTime = '',
     frozenAreaIds = [],
+    observationAllowed = true,
 }) {
     if (!context?.entryId) {
         return {
@@ -133,7 +134,7 @@ export function prepareDungeonMapTransaction({
             }],
         };
     }
-    const applied = applyDungeonMapTransaction(fresh.document, transaction, { currentTime, frozenAreaIds });
+    const applied = applyDungeonMapTransaction(fresh.document, transaction, { currentTime, frozenAreaIds, observationAllowed });
     if (!applied.ok) return applied;
     const operationIds = [
         ...priorOperations,
@@ -143,6 +144,7 @@ export function prepareDungeonMapTransaction({
         ok: true,
         alreadyApplied: false,
         operationId: applied.operationId,
+        observationOnly: applied.observationOnly,
         operations: [{ op: 'setMap', id: context.entryId, document: applied.document, operationIds }],
         expectedBookRevisions: { [fresh.book]: fresh.bookRevision },
         createdAssets: applied.createdAssets || [],

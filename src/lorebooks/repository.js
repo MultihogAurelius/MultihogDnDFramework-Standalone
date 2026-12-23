@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
+import { migrateMapMemory } from './map-memory-migration.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { isSelectedVariantForChat, recordLoreEffect, renameVariantBookReferences } from '../multihog/variant-effects.js';
 import { renameBookList, renameBookMetadata, renameEntryBookReferences } from './book-references.js';
@@ -230,6 +231,7 @@ export class LorebookRepository {
         this.database.exec('PRAGMA busy_timeout = 5000');
         this.database.exec('PRAGMA wal_autocheckpoint = 128');
         this.database.exec('PRAGMA journal_size_limit = 8388608');
+        migrateMapMemory(this.database, this.userRoot);
         this.#ensureSchema();
         this.assertHealthy();
         this.#upgradeEmbeddedMapsAtomically();
@@ -410,7 +412,7 @@ export class LorebookRepository {
         `);
         ensureMapSchema(this.database);
         this.database.exec(`
-            INSERT INTO lorebook_metadata(key, value) VALUES ('schema-version', '5')
+            INSERT INTO lorebook_metadata(key, value) VALUES ('schema-version', '6')
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value;
         `);
     }
