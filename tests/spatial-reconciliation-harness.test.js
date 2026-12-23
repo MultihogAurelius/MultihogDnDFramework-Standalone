@@ -36,6 +36,7 @@ describe('spatial reconciliation prompt contract', () => {
         expect(combined).toContain('avoid placing two siblings on opposite bearings 180° apart');
         expect(combined).toContain('never include T3 localities in sites');
         expect(combined).toContain('Put new locations (no id) first in locations');
+        expect(combined).toContain('Omit id on new routes');
     });
 });
 
