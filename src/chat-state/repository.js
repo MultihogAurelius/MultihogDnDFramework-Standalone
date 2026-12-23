@@ -1711,7 +1711,7 @@ export class ChatStateRepository {
 
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
         userMessageId: requestedUserMessageId, mode = 'append', targetMessageId = null,
-        profileId = null, agentProfileIds = {}, instruction, continuationPrefix, skipWIAN, speakerAvatar }, companion = null) {
+        profileId = null, agentProfileIds = {}, instruction, continuationPrefix, skipWIAN, speakerAvatar, extensionPrompts }, companion = null) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !['append', 'swipe', 'continue', 'reply'].includes(mode)
             || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
@@ -1736,12 +1736,30 @@ export class ChatStateRepository {
             throw new ChatStateError('Invalid group speaker request.', 'INVALID_GROUP_SPEAKER', 400);
         }
         const worldInfoOption = skipWIAN ? { skipWIAN } : {};
+        const sanitizedExtensionPrompts = [];
+        if (Array.isArray(extensionPrompts)) {
+            if (extensionPrompts.length > 32) {
+                throw new ChatStateError('Too many injected extension prompts.', 'INVALID_GENERATION_OPTIONS', 400);
+            }
+            for (const item of extensionPrompts) {
+                if (!item || typeof item !== 'object' || typeof item.content !== 'string' || item.content.length > 65536) {
+                    throw new ChatStateError('Invalid injected extension prompt.', 'INVALID_GENERATION_OPTIONS', 400);
+                }
+                const role = ['system', 'user', 'assistant'].includes(item.role) ? item.role : 'system';
+                const position = ['beforeMain', 'beforeHistory', 'afterHistory', 'inChat'].includes(item.position) ? item.position : 'inChat';
+                const depth = position === 'inChat'
+                    ? (Number.isFinite(Number(item.depth)) ? Math.max(0, Math.trunc(Number(item.depth))) : 4)
+                    : null;
+                sanitizedExtensionPrompts.push({ content: item.content, role, position, ...(depth != null ? { depth } : {}) });
+            }
+        }
+        const extensionPromptsOption = sanitizedExtensionPrompts.length ? { extensionPrompts: sanitizedExtensionPrompts } : {};
         const prefixOption = continuationPrefix === undefined ? {} : { continuationPrefix };
         instruction = instruction?.trim();
         const payload = { action: 'generation.queue', chatId: id, expectedRevision, mode, targetMessageId,
             userMessage: mode === 'append' ? userMessage : null,
             userMessageId: requestedUserMessageId ?? null, profileId, agentProfileIds,
-            ...prefixOption, ...worldInfoOption,
+            ...prefixOption, ...worldInfoOption, ...extensionPromptsOption,
             ...(speakerAvatar !== undefined ? { speakerAvatar } : {}),
             ...(instruction ? { instruction } : {}),
             ...(companion ? { companionRunId: companion.runId } : {}) };
@@ -1855,7 +1873,7 @@ export class ChatStateRepository {
                 mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions, narratorName,
                 ...(groupSpeaker ? { groupSpeaker } : {}),
                 ...(groupVariantName ? { groupVariantName } : {}),
-                ...prefixOption, ...worldInfoOption, ...(instruction ? { instruction } : {}) };
+                ...prefixOption, ...worldInfoOption, ...extensionPromptsOption, ...(instruction ? { instruction } : {}) };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,
                 prompt_snapshot_json, input_revisions_json, draft_id, mutation_id, created_at, updated_at

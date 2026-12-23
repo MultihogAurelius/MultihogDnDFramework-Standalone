@@ -170,10 +170,10 @@ export async function loadCartridge(cartridge) {
             <div id="rt-gc-load-group-list" style="display:flex; flex-direction:column; gap:6px;">
                 ${rowsHtml}
             </div>
-            ${Array.isArray(cartridge.payload?.customFields) && cartridge.payload.customFields.length > 0 ? `
+            ${(Array.isArray(cartridge.payload?.customFields) && cartridge.payload.customFields.length > 0) || (Array.isArray(cartridge.payload?.routerCustomTags) && cartridge.payload.routerCustomTags.length > 0) ? `
             <label style="display:flex; align-items:center; gap:8px; margin-top:4px; font-size:11px; opacity:0.85; cursor:pointer;">
                 <input type="checkbox" class="rt-gc-update-modules-cb" style="width:14px; height:14px; flex-shrink:0; cursor:pointer; accent-color:#ffaa55;">
-                <span>Update existing tracker modules with matching tags (replaces their prompt and template everywhere they are used).</span>
+                <span>Update existing tracker modules and lore categories with matching tags (replaces their definitions everywhere they are used).</span>
             </label>` : ''}
             <p style="margin:6px 0 0; font-size:10px; opacity:0.45;">
                 ⚠️ Loading replaces the selected settings. Shared game systems, tracker modules, prompt sections, lore categories and progression documents are kept unless you choose to update matching tracker modules.
@@ -242,7 +242,11 @@ export async function loadCartridge(cartridge) {
     toastr['success'](`Cartridge "${cartridge.name}" loaded! 🎮`, 'Game Cartridges');
     if (Array.isArray(committed.keptModules) && committed.keptModules.length > 0) {
         const tags = committed.keptModules.map(m => m.tag).join(', ');
-        toastr['warning'](`Kept existing definition for tracker module(s): ${tags}. Check "Update existing tracker modules" when loading to replace their prompt and template.`, 'Game Cartridges');
+        toastr['warning'](`Kept existing definition for tracker module(s): ${tags}. Check "Update existing tracker modules and lore categories" when loading to replace their prompt and template.`, 'Game Cartridges');
+    }
+    if (Array.isArray(committed.keptCategories) && committed.keptCategories.length > 0) {
+        const tags = committed.keptCategories.map(c => c.tag).join(', ');
+        toastr['warning'](`Kept existing definition for lore category/categories: ${tags}. Check "Update existing tracker modules and lore categories" when loading to replace them.`, 'Game Cartridges');
     }
     return true;
 }

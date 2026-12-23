@@ -41,7 +41,8 @@ function transcriptRow(row) {
     const message = JSON.parse(row.payload_json);
     if (!message) return null;
     const extra = message.extra || {};
-    if (message.is_system || message.is_hidden || message.is_private || message.private
+    const isGhosted = Boolean(extra.sc_ghosted);
+    if ((message.is_system && !isGhosted) || message.is_hidden || message.is_private || message.private
         || extra.is_hidden || extra.is_private || extra.private || extra.streaming
         || extra.is_tool_intermediary || extra.tool_invocations || extra.multihogLevelUp
         || extra.summary || extra.is_summary || extra.summary_data

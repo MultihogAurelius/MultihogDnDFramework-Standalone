@@ -14,7 +14,7 @@ The Adventure Companion's CHAT view can be detached into a draggable, resizable 
 
 Companion replies stream into the chat as they are generated, with a **Cancel** control while work is running. If a run fails, the Companion offers **Retry** or **Cancel**; if the connection to a running job is lost, it offers **Reconnect**. Closing CHAT or navigating away detaches the view and does not cancel the underlying work.
 
-Adventure Companion has its own **Connection Settings** drawer and can use Main API, a Connection **Profile**, or dedicated Ollama/OpenAI endpoints independently from State Tracker. The same drawer mirrors all CHAT options: Tutorial Mode, story lookback count / All, Lorebook Agent lore injection, State Tracker memo injection, and current site map injection.
+Adventure Companion has its own **Connection Settings** drawer and can use Main API or a Connection **Profile** (and Completion Preset) independently from State Tracker. The same drawer mirrors all CHAT options: Tutorial Mode, story lookback count / All, Lorebook Agent lore injection, State Tracker memo injection, and current site map injection.
 
 The **Adventure Companion can perform exactly four actions** when ordinary conversational language shows clear intent â€” and nothing else:
 
@@ -639,9 +639,9 @@ Multihog Core includes preparation guidance for clerics, druids, wizards, paladi
 
 ### Connection settings
 
-State Tracker can use Main API, a Connection **Profile**, or dedicated Ollama/OpenAI endpoints. Its **Core Prompt** gives instructions to the tracker. Edit the narrator prompt under **System Prompt Editor** in Custom System Prompt mode.
+State Tracker can use Main API or a Connection **Profile** (and Completion Preset). Its **Core Prompt** gives instructions to the tracker. Edit the narrator prompt under **System Prompt Editor** in Custom System Prompt mode.
 
-Adventure Companion has a separate connection selector with the same Main API / Profile / Ollama / OpenAI choices, so changing the Companion model does not change State Tracker.
+Adventure Companion has a separate connection selector with the same Main API / Profile choices, so changing the Companion model does not change State Tracker.
 
 **Combat Narrator override** switches the **main narrator** connection profile (not the State Extractor) while combat is active, then restores the baseline when combat ends.
 

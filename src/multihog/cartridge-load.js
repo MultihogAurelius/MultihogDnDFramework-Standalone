@@ -263,16 +263,36 @@ function normalizeLegacyCatalogIds(settings) {
     }
 }
 
-function mergeRouterCustomTags(existingTags, incomingTags) {
+function mergeRouterCustomTags(existingTags, incomingTags, { updateExistingModules = false } = {}) {
     const result = Array.isArray(existingTags) ? structuredClone(existingTags) : [];
-    const seen = new Set(result.map(row => String(row?.tag || '').trim().toUpperCase()).filter(Boolean));
+    const indexByTag = new Map();
+    result.forEach((row, index) => {
+        const tag = String(row?.tag || '').trim().toUpperCase();
+        if (tag && !indexByTag.has(tag)) indexByTag.set(tag, index);
+    });
+    const keptCategories = [];
     for (const row of Array.isArray(incomingTags) ? incomingTags : []) {
         const tag = String(row?.tag || '').trim().toUpperCase();
-        if (tag && seen.has(tag)) continue;
+        if (tag && indexByTag.has(tag)) {
+            const existingIndex = indexByTag.get(tag);
+            const existing = result[existingIndex];
+            if (stableJson(existing) !== stableJson(row)) {
+                if (updateExistingModules) {
+                    const updated = structuredClone(row);
+                    if (Object.hasOwn(existing, 'enabled') && !Object.hasOwn(updated, 'enabled')) {
+                        updated.enabled = existing.enabled;
+                    }
+                    result[existingIndex] = updated;
+                } else {
+                    keptCategories.push({ tag, label: row.label || existing.label || tag });
+                }
+            }
+            continue;
+        }
         result.push(structuredClone(row));
-        if (tag) seen.add(tag);
+        if (tag) indexByTag.set(tag, result.length - 1);
     }
-    return result;
+    return { tags: result, keptCategories };
 }
 
 export function validateCartridgeLoad(input) {
@@ -285,7 +305,7 @@ export function validateCartridgeLoad(input) {
 }
 
 /** Resolve stored authority, never an incoming configuration snapshot. */
-function readCartridgeGroups(settings, stored, groups) {
+function readCartridgeGroups(settings, stored, groups, { updateExistingModules = false } = {}) {
     const factory = getFactoryCartridgePayload();
     const payload = stored.payload;
     if (!payload || typeof payload !== 'object' || Array.isArray(payload) || Buffer.byteLength(JSON.stringify(payload)) > 2 * 1024 * 1024
@@ -293,6 +313,7 @@ function readCartridgeGroups(settings, stored, groups) {
     const keys = [...new Set(groups.flatMap(id => CARTRIDGE_PAYLOAD_GROUPS.find(group => group.id === id).keys))];
     const existingDocs = settings.progressionLibrary;
     const existingRouterCustomTags = Array.isArray(settings.routerCustomTags) ? settings.routerCustomTags : [];
+    let keptCategories = [];
     const expanded = resolveCatalogSettings(payload);
     normalizeLegacyCatalogIds(expanded);
     for (const key of keys) {
@@ -320,7 +341,9 @@ function readCartridgeGroups(settings, stored, groups) {
             || (Array.isArray(value) && value.length > 1000)
             || (typeof value === 'number' && !Number.isFinite(value))) fail(`Invalid stored cartridge field: ${key}.`);
         if (key === 'routerCustomTags') {
-            settings.routerCustomTags = mergeRouterCustomTags(existingRouterCustomTags, expanded.routerCustomTags);
+            const merged = mergeRouterCustomTags(existingRouterCustomTags, expanded.routerCustomTags, { updateExistingModules });
+            settings.routerCustomTags = merged.tags;
+            keptCategories = merged.keptCategories;
             continue;
         }
         settings[key] = structuredClone(expanded[key]);
@@ -362,7 +385,7 @@ function readCartridgeGroups(settings, stored, groups) {
     }
     if (keys.includes('npcSectionPresets')) { delete settings._activePreset_npcSectionPresets; keys.push('_activePreset_npcSectionPresets'); }
     if (keys.includes('pcSectionPresets')) { delete settings._activePreset_pcSectionPresets; keys.push('_activePreset_pcSectionPresets'); }
-    return { keys };
+    return { keys, keptCategories };
 }
 
 function mergeCatalogs(config, settings, keys, stored, { updateExistingModules = false } = {}) {
@@ -473,7 +496,7 @@ function mergeCatalogs(config, settings, keys, stored, { updateExistingModules =
 }
 
 export function applyCartridgeLoad(settings, stored, groups, { updateExistingModules = false } = {}) {
-    const { keys } = readCartridgeGroups(settings, stored, groups);
+    const { keys, keptCategories } = readCartridgeGroups(settings, stored, groups, { updateExistingModules });
     const { setup, globalCatalogUpdates, keptModules } = mergeCatalogs(settings, settings, keys, stored, { updateExistingModules });
     Object.assign(settings, globalCatalogUpdates);
     keys.push(...Object.keys(globalCatalogUpdates));
@@ -485,7 +508,7 @@ export function applyCartridgeLoad(settings, stored, groups, { updateExistingMod
     applyChatSetup(settings, settings.setup);
     keys.push('setup');
     // Persist definitions and setup only. The live arrays include this chat's activation flags.
-    return { keys: [...new Set(keys)].filter(key => !Object.hasOwn(catalogs, key)), keptModules };
+    return { keys: [...new Set(keys)].filter(key => !Object.hasOwn(catalogs, key)), keptModules, keptCategories };
 }
 
 /**

@@ -83,6 +83,7 @@ import {
     flushEphemeralStoppingStrings,
     forceCharacterEditorTokenize,
     applyPowerUserSettings,
+    playMessageSound,
 } from './scripts/power-user.js';
 
 import {
@@ -2024,6 +2025,7 @@ document.addEventListener('input', (event) => {
     }
 });
 let lastResponsesApiNoticeRunId;
+let lastMessageSoundRunId;
 async function resolveTurnNarrator(multihogSettings) {
     const presetsByName = Object.fromEntries(Object.entries(openai_setting_names || {})
         .map(([name, index]) => [name, openai_settings?.[index]])
@@ -2100,10 +2102,17 @@ const generationSession = createGenerationSession({
                     };
                 chat.push(userMessage);
                 addOneMessage(userMessage);
+                const insertedIndex = chat.length - 1;
+                void eventSource.emit(event_types.MESSAGE_SENT, insertedIndex);
+                void eventSource.emit(event_types.USER_MESSAGE_RENDERED, insertedIndex);
             }
         },
         onSnapshot(run, { renderMessage, livePreview = false, durableRun = null }) {
             if (durableRun || !livePreview) syncFirstPartyServerRun(durableRun || run);
+            if (run?.mode !== 'manual' && run?.selectedVariantId && run.id && run.id !== lastMessageSoundRunId) {
+                lastMessageSoundRunId = run.id;
+                playMessageSound();
+            }
             if (!renderMessage) return;
             const previous = chat.find(message => message.message_id === run.assistantMessageId);
             const previousIndex = chat.findIndex(message => message.message_id === run.assistantMessageId);
@@ -2532,8 +2541,31 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         if (composerFiles.length) await populateMessageMedia(attachmentMessage, 'file_form_input', { files: composerFiles });
         if (signal.aborted) return { detached: true };
         const player = readCampaignChatPlayer();
+        const injectedExtensionPrompts = [];
+        if (!skipWIAN && extension_prompts && typeof extension_prompts === 'object') {
+            for (const [key, prompt] of Object.entries(extension_prompts)) {
+                if (!key.startsWith('script_inject_') || !prompt || typeof prompt.value !== 'string' || !prompt.value.trim()) continue;
+                const posNum = Number(prompt.position);
+                const position = posNum === extension_prompt_types.BEFORE_PROMPT ? 'beforeHistory'
+                    : (posNum === extension_prompt_types.IN_PROMPT ? 'afterHistory' : 'inChat');
+                const roleNum = Number(prompt.role);
+                const role = roleNum === extension_prompt_roles.USER ? 'user'
+                    : (roleNum === extension_prompt_roles.ASSISTANT ? 'assistant' : 'system');
+                injectedExtensionPrompts.push({
+                    content: prompt.value,
+                    position,
+                    role,
+                    ...(position === 'inChat' ? { depth: Number.isFinite(Number(prompt.depth)) ? Math.max(0, Math.trunc(Number(prompt.depth))) : 4 } : {}),
+                });
+            }
+        }
+        await eventSource.emit(event_types.GENERATION_AFTER_COMMANDS, mode === 'append' ? 'normal' : mode, {
+            serverOwned: true, chatId: identity.chatId, skipWIAN: Boolean(skipWIAN), signal,
+        }, false);
+        if (signal.aborted) return { detached: true };
         return await generationSession.submit({
             identity, text, source, mode, targetMessageId, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar,
+            ...(injectedExtensionPrompts.length ? { extensionPrompts: injectedExtensionPrompts } : {}),
             name: player ? player.name || default_user_name : name1, profileId, agentProfileIds,
             attachments: player ? { ...attachmentMessage.extra, multihogPlayer: true } : attachmentMessage.extra,
             composerFiles: composerFiles.length ? composerFiles : null,

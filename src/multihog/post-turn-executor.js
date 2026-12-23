@@ -99,27 +99,81 @@ function executeMapAndRelationships({ repository, chats, lore, run, job }) {
 
 function executeKeywordActivation({ lore, chats, run }) {
     if (!lore) return { output: { matched: [], skipped: 'lore-repository-unavailable' } };
-    const config = run.promptSnapshot?.components?.['campaign-config']?.value
-        || {};
-    const scopeId = String(config.lorebookScopeId || run.chatId);
-    const { user, assistant } = turnMessages(chats, run);
+    const components = run.promptSnapshot?.components || {};
+    const settings = hydrateRuntimeView({
+        ...asObject(components['global-config']?.value),
+        ...asObject(components['campaign-config']?.value),
+    });
+    const scopeId = String(settings.lorebookScopeId || run.chatId);
+    const { messages, user, assistant } = turnMessages(chats, run);
+    const recentMessages = messages.filter(message => message && !message.is_system);
     const haystack = scanText(user, assistant);
     const catalog = lore.catalog({ scopeId }) || [];
+    const byId = new Map();
     const matched = [];
     for (const entry of catalog) {
         if (isSkeletonEntry(entry)) continue;
+        byId.set(entry.id, entry);
         if ((entry.keys || []).some(key => keywordHits(haystack, key))) matched.push(entry.id);
     }
-    if (!matched.length) return { output: { matched: [], scopeId } };
     const current = lore.getScopeState(scopeId);
-    const keywordActivatedKeys = [...new Set([
-        ...(current.value.keywordActivatedKeys || []),
-        ...matched,
-    ])];
-    // No revision churn if every matching key is already present.
-    const scopeWrite = keywordActivatedKeys.length === (current.value.keywordActivatedKeys || []).length ? null
-        : { expectedRevision: current.revision, state: { ...current.value, keywordActivatedKeys } };
-    return { output: { matched, scopeId, keywordActivatedKeys }, scopeWrite };
+    const existingKeywords = Array.isArray(current.value.keywordActivatedKeys) ? current.value.keywordActivatedKeys : [];
+    const pinnedSet = new Set(Array.isArray(current.value.pinnedRouterKeys) ? current.value.pinnedRouterKeys : []);
+    const activeRouterKeys = Array.isArray(current.value.activeRouterKeys) ? current.value.activeRouterKeys : [];
+    const matchedSet = new Set(matched);
+    // Auto-expire previously keyword-activated entries whose keywords have left the scan window.
+    const surviving = [];
+    const expired = [];
+    for (const id of existingKeywords) {
+        if (matchedSet.has(id)) continue; // refreshed below at highest priority (end)
+        if (pinnedSet.has(id)) {
+            surviving.push(id);
+            continue;
+        }
+        const entry = byId.get(id);
+        if (!entry) {
+            expired.push(id);
+            continue;
+        }
+        const keys = Array.isArray(entry.keys) ? entry.keys : [];
+        if (!keys.length) {
+            surviving.push(id);
+            continue;
+        }
+        const depth = Number.isFinite(Number(entry.depth)) && Number(entry.depth) > 0
+            ? Math.trunc(Number(entry.depth))
+            : 4;
+        const windowText = recentMessages.slice(-depth).map(m => String(m.mes || '')).join('\n');
+        if (keys.some(key => keywordHits(windowText, key))) surviving.push(id);
+        else expired.push(id);
+    }
+    const nextKeywords = [...new Set([...surviving, ...matched])];
+    // Apply routerMaxKeywordOverflow cap: total active (agent + keyword) <= routerMaxActivations + routerMaxKeywordOverflow.
+    const overflowCap = Math.max(0, Math.floor(Number(settings.routerMaxKeywordOverflow ?? 0) || 0));
+    const evicted = [];
+    if (overflowCap > 0) {
+        const maxActive = Math.max(1, Math.floor(Number(settings.routerMaxActivations) || 12));
+        const hardCeiling = maxActive + overflowCap;
+        const activeUnion = new Set([...activeRouterKeys, ...pinnedSet, ...nextKeywords]);
+        let excess = activeUnion.size - hardCeiling;
+        if (excess > 0) {
+            for (let i = 0; i < nextKeywords.length && excess > 0;) {
+                const id = nextKeywords[i];
+                if (pinnedSet.has(id) || activeRouterKeys.includes(id)) {
+                    i++;
+                    continue;
+                }
+                nextKeywords.splice(i, 1);
+                evicted.push(id);
+                excess--;
+            }
+        }
+    }
+    const changed = nextKeywords.length !== existingKeywords.length
+        || nextKeywords.some((id, index) => id !== existingKeywords[index]);
+    const scopeWrite = !changed ? null
+        : { expectedRevision: current.revision, state: { ...current.value, keywordActivatedKeys: nextKeywords } };
+    return { output: { matched, expired, evicted, scopeId, keywordActivatedKeys: nextKeywords }, scopeWrite };
 }
 
 function executeCombatRng({ repository, run }) {

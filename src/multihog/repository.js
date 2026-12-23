@@ -1346,7 +1346,7 @@ export class MultihogRepository {
                 : (global.value.gameCartridges || []).find(row => row.id === cartridgeId);
             if (!stored) throw new MultihogStateError('The inspected cartridge no longer exists.', 'CARTRIDGE_NOT_FOUND', 404);
             const settings = resolvePromptSettings({ ...global.value, ...campaign.value, ...scheduler.value });
-            const { keys, keptModules } = applyCartridgeLoad(settings, stored, groups, { updateExistingModules: Boolean(input.updateExistingModules) });
+            const { keys, keptModules, keptCategories } = applyCartridgeLoad(settings, stored, groups, { updateExistingModules: Boolean(input.updateExistingModules) });
             const now = Date.now(), revisions = {};
             const defaults = resolvePromptSettings({});
             const write = (scope, scopeId, component, current, fields, value, options) => {
@@ -1366,7 +1366,7 @@ export class MultihogRepository {
                 if (component === MULTIHOG_COMPONENTS.SCHEDULER && !fields.length) continue;
                 revisions[component] = write(scope, scopeId, component, current, fields, settings);
             }
-            return { ok: true, chatId, cartridgeId, groups, revisions, affectedCampaigns: [], ...(keptModules?.length ? { keptModules } : {}) };
+            return { ok: true, chatId, cartridgeId, groups, revisions, affectedCampaigns: [], ...(keptModules?.length ? { keptModules } : {}), ...(keptCategories?.length ? { keptCategories } : {}) };
         } });
     }
 
@@ -3039,6 +3039,7 @@ export class MultihogRepository {
                     targetMessageId: queuedPrompt.targetMessageId || null,
                     ...(queuedPrompt.narratorName ? { narratorName: queuedPrompt.narratorName } : {}),
                     ...(queuedPrompt.skipWIAN ? { skipWIAN: true } : {}),
+                    ...(Array.isArray(queuedPrompt.extensionPrompts) && queuedPrompt.extensionPrompts.length ? { extensionPrompts: queuedPrompt.extensionPrompts } : {}),
                     ...(queuedPrompt.instruction ? { instruction: queuedPrompt.instruction } : {}),
                     ...(queuedPrompt.continuationPrefix !== undefined ? { continuationPrefix: queuedPrompt.continuationPrefix } : {}),
                     capturedAt: now,

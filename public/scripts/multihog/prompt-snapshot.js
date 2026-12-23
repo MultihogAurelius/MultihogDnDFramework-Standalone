@@ -19,7 +19,9 @@ import {
     buildMappedSitesInjection,
     findLatestDungeonLocation,
     resolveActiveDungeonSite,
+    resolveMentionedDungeonSites,
 } from '../extensions/multihog/dungeon-reality.js';
+import { formatNarratorSiteActivity } from '../extensions/multihog/map-evolution-lib.js';
 import { buildNarrativeModeTags, hasInjectableNarrativePacing } from '../extensions/multihog/src/state/narrative-pacing.js';
 import {
     isCyoaEnabled,
@@ -90,12 +92,82 @@ export function mergeSnapshotSettings(snapshot) {
     return settings;
 }
 
-export function expandPromptMacros(value, snapshot) {
-    const persona = asObject(snapshot.persona);
-    const character = asObject(snapshot.character);
-    const user = text(snapshot.player ? snapshot.player.name : persona.name) || 'User';
+function expandRollMacro(expr, random = Math.random) {
+    const match = String(expr || '').trim().match(/^(\d{1,3})d(\d{1,4})(?:\s*([+-])\s*(\d{1,6}))?$/i);
+    if (!match) return null;
+    const count = Math.min(100, Math.max(1, Number(match[1])));
+    const sides = Math.min(1000, Math.max(1, Number(match[2])));
+    const sign = match[3] === '-' ? -1 : 1;
+    const mod = match[4] ? Number(match[4]) * sign : 0;
+    let total = mod;
+    for (let i = 0; i < count; i++) total += rollDie(sides, random);
+    return String(total);
+}
+
+function stablePickIndex(seed, length) {
+    let hash = 2166136261;
+    for (let i = 0; i < seed.length; i++) {
+        hash ^= seed.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    return Math.abs(hash >>> 0) % length;
+}
+
+export function expandPromptMacros(value, snapshot, options = {}) {
+    const source = asObject(snapshot);
+    const persona = asObject(source.persona);
+    const character = asObject(source.character);
+    const user = text(source.player ? source.player.name : persona.name) || 'User';
     const char = text(character.name) || 'Narrator';
-    return String(value ?? '').split('{{user}}').join(user).split('{{char}}').join(char);
+    const nowMs = Number.isFinite(options.now) ? options.now : Date.now();
+    const date = new Date(nowMs);
+    const random = typeof options.random === 'function' ? options.random : Math.random;
+    const variables = asObject(source.variables ?? source.chat?.metadata?.variables);
+    const globalVariables = asObject(source.globalVariables);
+    const hasMacros = String(value ?? '').includes('{{');
+    if (!hasMacros) return String(value ?? '');
+    let out = String(value ?? '');
+    // Strip macro comments first.
+    out = out.replace(/\{\{\/\/[\s\S]*?\}\}/g, '');
+    out = out.replace(/\{\{([^{}]+)\}\}/g, (full, rawInner) => {
+        const inner = rawInner.trim();
+        const lower = inner.toLowerCase();
+        if (lower === 'user') return user;
+        if (lower === 'char') return char;
+        if (lower === 'newline') return '\n';
+        if (lower === 'time') return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        if (lower === 'date') return date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+        if (lower === 'weekday') return date.toLocaleDateString('en-US', { weekday: 'long' });
+        if (lower === 'isotime') return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+        if (lower === 'isodate') return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        if (lower.startsWith('random::')) {
+            const choices = inner.slice('random::'.length).split('::');
+            return choices.length ? choices[Math.floor(random() * choices.length)] : '';
+        }
+        if (lower.startsWith('pick::')) {
+            const choices = inner.slice('pick::'.length).split('::');
+            return choices.length ? choices[stablePickIndex(`${nowMs}:${inner}`, choices.length)] : '';
+        }
+        if (lower.startsWith('roll::') || lower.startsWith('roll:')) {
+            const expr = inner.slice(inner.indexOf(':') + 1).replace(/^:/, '');
+            const rolled = expandRollMacro(expr, random);
+            return rolled ?? full;
+        }
+        if (lower.startsWith('getvar::')) {
+            const key = inner.slice('getvar::'.length).trim();
+            return Object.hasOwn(variables, key) ? String(variables[key] ?? '') : '';
+        }
+        if (lower.startsWith('getglobalvar::')) {
+            const key = inner.slice('getglobalvar::'.length).trim();
+            return Object.hasOwn(globalVariables, key) ? String(globalVariables[key] ?? '') : '';
+        }
+        if (lower === 'trim') return '{{__MH_TRIM__}}';
+        return full;
+    });
+    if (out.includes('{{__MH_TRIM__}}')) {
+        out = out.replace(/\s*\{\{__MH_TRIM__\}\}\s*/g, '');
+    }
+    return out;
 }
 
 export function memoForPrompt(memo, policy) {
@@ -240,6 +312,21 @@ function formatLore(snapshot, settings) {
     return parts.join('\n\n');
 }
 
+function findLatestPlayerText(chat) {
+    for (let index = chat.length - 1; index >= 0; index--) {
+        if (chat[index]?.is_user && text(chat[index]?.mes)) return String(chat[index].mes);
+    }
+    return '';
+}
+
+function siteActivityKey(site, threadsBySite, backlogBySite) {
+    const entryId = text(site?.entryId);
+    const siteRoot = text(site?.siteRoot);
+    if (entryId && (asObject(threadsBySite)[entryId] || asObject(backlogBySite)[entryId])) return entryId;
+    if (siteRoot && (asObject(threadsBySite)[siteRoot] || asObject(backlogBySite)[siteRoot])) return siteRoot;
+    return entryId || siteRoot;
+}
+
 function formatMaps(snapshot, settings) {
     if (!isLocationMappingEnabled(settings)) return '';
     const sites = {
@@ -250,8 +337,34 @@ function formatMaps(snapshot, settings) {
     const currentLocation = findLatestDungeonLocation(chat);
     const parts = [buildMappedSitesInjection(sites)];
     const active = resolveActiveDungeonSite({ sites }, currentLocation);
-    if (active) parts.push(buildDungeonRealityInjection(active, currentLocation));
+    const mentioned = resolveMentionedDungeonSites({ sites }, findLatestPlayerText(chat));
+    const sitesToInject = [active, ...mentioned]
+        .filter((site, index, list) => site && list.findIndex(candidate =>
+            (candidate?.entryId || candidate?.siteRoot) === (site?.entryId || site?.siteRoot)) === index);
+    for (const site of sitesToInject) {
+        const key = siteActivityKey(site, settings.mapEvolutionThreadsBySite, settings.mapEvolutionBacklogBySite);
+        const activityText = key ? formatNarratorSiteActivity(
+            settings.mapEvolutionThreadsBySite,
+            settings.mapEvolutionBacklogBySite,
+            key,
+            {
+                maxTokens: settings.mapEvolutionNarratorCommitTokens,
+                siteRoot: site.siteRoot,
+            },
+        ) : '';
+        parts.push(buildDungeonRealityInjection(site, currentLocation, {
+            ...(activityText ? { activityText } : {}),
+            ...(site !== active ? { referencedByName: true } : {}),
+        }));
+    }
     return parts.filter(Boolean).join('\n\n');
+}
+
+function roleFromNumeric(value) {
+    const n = Number(value);
+    if (n === 1) return 'user';
+    if (n === 2) return 'assistant';
+    return 'system';
 }
 
 function formatQuests(memo) {
@@ -340,7 +453,7 @@ export function composePromptContributions(snapshot, options = {}) {
         && source.instruction !== restContinuation && /^Last Rest:[ \t]*\S/im.test(memo);
     const contributions = [];
     const add = (kind, content, extra) => {
-        const item = contribution(kind, expandPromptMacros(content, source), extra);
+        const item = contribution(kind, expandPromptMacros(content, source, { random, now }), extra);
         if (item) contributions.push(item);
     };
 
@@ -358,7 +471,7 @@ export function composePromptContributions(snapshot, options = {}) {
     }
     if (!legacySlots.has('personaDescription')) add('persona', asObject(source.persona).description);
     add('jailbreak', source.promptManager?.jailbreak);
-    const legacy = legacyPromptContributions(source, value => expandPromptMacros(value, source));
+    const legacy = legacyPromptContributions(source, value => expandPromptMacros(value, source, { random, now }));
     contributions.push(...legacy);
 
     if (!source.skipWIAN && source.nativeWorldInfo && typeof source.nativeWorldInfo === 'object') {
@@ -426,6 +539,36 @@ export function composePromptContributions(snapshot, options = {}) {
         if (item) contributions.push(item);
     }
 
+    if (!source.skipWIAN && source.authorsNote && text(source.authorsNote.content)) {
+        const an = source.authorsNote;
+        const role = ['system', 'user', 'assistant'].includes(an.role) ? an.role : 'system';
+        const position = ['beforeHistory', 'afterHistory', 'inChat'].includes(an.position) ? an.position : 'inChat';
+        const depth = position === 'inChat'
+            ? (Number.isFinite(Number(an.depth)) ? Math.max(0, Math.trunc(Number(an.depth))) : 4)
+            : null;
+        add('authorsNote', an.content, {
+            role,
+            position,
+            ...(depth != null ? { depth, priority: 100 } : {}),
+        });
+    }
+
+    if (!source.skipWIAN && Array.isArray(source.extensionPrompts)) {
+        for (const prompt of source.extensionPrompts) {
+            if (!text(prompt?.content)) continue;
+            const role = ['system', 'user', 'assistant'].includes(prompt.role) ? prompt.role : 'system';
+            const position = ['beforeMain', 'beforeHistory', 'afterHistory', 'inChat'].includes(prompt.position) ? prompt.position : 'inChat';
+            const depth = position === 'inChat'
+                ? (Number.isFinite(Number(prompt.depth)) ? Math.max(0, Math.trunc(Number(prompt.depth))) : 4)
+                : null;
+            add('extensionPrompt', prompt.content, {
+                role,
+                position,
+                ...(depth != null ? { depth, priority: 100 } : {}),
+            });
+        }
+    }
+
     if (enabled) {
         const player = settings.playerCharacter;
         const bio = expandPromptMacros(text(player?.bio), source).trim();
@@ -474,14 +617,26 @@ export function composePromptContributions(snapshot, options = {}) {
     add('maps', formatMaps(source, settings));
     if (!source.skipWIAN && (isLorebookAgentRuntimeActive(settings) || loreEntries(source).length)) {
         const loreText = formatLore(source, settings);
+        const loreDepthExtra = Number(settings.loreInjectionPosition) === 4 ? {
+            position: 'inChat',
+            depth: Number.isFinite(Number(settings.loreInjectionDepth)) ? Math.max(0, Math.trunc(Number(settings.loreInjectionDepth))) : 4,
+            role: roleFromNumeric(settings.loreInjectionRole),
+            priority: 100,
+        } : undefined;
+        const wpDepthExtra = Number(settings.worldProgressionInjectionPosition) === 4 ? {
+            position: 'inChat',
+            depth: Number.isFinite(Number(settings.worldProgressionInjectionDepth)) ? Math.max(0, Math.trunc(Number(settings.worldProgressionInjectionDepth))) : 3,
+            role: roleFromNumeric(settings.worldProgressionInjectionRole),
+            priority: 100,
+        } : undefined;
         const worldMatch = loreText.match(/## WORLD PROGRESSION REPORTS\n([\s\S]*)$/);
         if (worldMatch && loreText.startsWith('## WORLD PROGRESSION REPORTS')) {
-            add('world-progression', loreText);
+            add('world-progression', loreText, wpDepthExtra);
         } else if (worldMatch) {
-            add('lore', loreText.slice(0, worldMatch.index).trim());
-            add('world-progression', worldMatch[0]);
+            add('lore', loreText.slice(0, worldMatch.index).trim(), loreDepthExtra);
+            add('world-progression', worldMatch[0], wpDepthExtra);
         } else {
-            add('lore', loreText);
+            add('lore', loreText, loreDepthExtra);
         }
     }
     if (enabled && source.benchReturns?.length) add('bench-returns', source.benchReturns.map(result => result.text).join('\n\n'));
@@ -497,11 +652,34 @@ function lastUserIndex(messages) {
 }
 
 function chatMessages(snapshot, resolveMedia, { includeReasoningContinuity = false, hasSummaryception = false, stripGhosted = false } = {}) {
+    const rawMessages = snapshot.chat?.messages || [];
+    let lastSkippedGhostedIndex = -1;
+    const skippedGhostedRunIds = new Set();
+    if (hasSummaryception) {
+        for (let i = 0; i < rawMessages.length; i++) {
+            const payload = asObject(rawMessages[i]?.payload || rawMessages[i]);
+            if (payload.extra?.multihogLevelUp) continue;
+            const isGhosted = Boolean(payload.extra?.sc_ghosted);
+            const isHidden = Boolean(payload.is_system || payload.is_hidden);
+            if (isGhosted && (isHidden || stripGhosted)) {
+                lastSkippedGhostedIndex = i;
+                if (payload.extra?.source_run_id) skippedGhostedRunIds.add(String(payload.extra.source_run_id));
+            }
+        }
+    }
     const out = [];
-    for (const message of snapshot.chat?.messages || []) {
+    for (let i = 0; i < rawMessages.length; i++) {
+        const message = rawMessages[i];
         const payload = asObject(message.payload || message);
         if (payload.extra?.multihogLevelUp) continue;
+        const isGhosted = Boolean(payload.extra?.sc_ghosted);
+        const isHidden = Boolean(payload.is_system || payload.is_hidden);
+        if (isGhosted && hasSummaryception && (isHidden || stripGhosted)) continue;
         if (payload.is_system && Array.isArray(payload.extra?.tool_invocations)) {
+            const sourceRunId = payload.extra?.source_run_id ? String(payload.extra.source_run_id) : '';
+            if (hasSummaryception && (i < lastSkippedGhostedIndex || (sourceRunId && skippedGhostedRunIds.has(sourceRunId)))) {
+                continue;
+            }
             const invocations = payload.extra.tool_invocations.filter(item => item?.name && item.name !== BENCH_TOOL_NAME);
             if (!invocations.length) continue;
             let content = '';
@@ -548,9 +726,6 @@ function chatMessages(snapshot, resolveMedia, { includeReasoningContinuity = fal
             }
             continue;
         }
-        const isGhosted = Boolean(payload.extra?.sc_ghosted);
-        const isHidden = Boolean(payload.is_system || payload.is_hidden);
-        if (isGhosted && hasSummaryception && (isHidden || stripGhosted)) continue;
         if (isHidden && !isGhosted) continue;
         const adjusted = (snapshot.mode === 'continue' && message.id === snapshot.targetMessageId && typeof snapshot.continuationPrefix === 'string')
             ? { ...payload, mes: snapshot.continuationPrefix }
@@ -601,13 +776,21 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     const hasInstruction = Boolean(text(snapshot.instruction));
     const userCore = contributions
         .filter(item => USER_CORE_CONTRIBUTION_KINDS.includes(item.kind)
+            && item.depth == null
             && !(options.omitRng && item.kind === 'rng')
             && !(hasInstruction && item.kind === 'footer-reminder'))
         .sort((a, b) => USER_CORE_CONTRIBUTION_KINDS.indexOf(a.kind) - USER_CORE_CONTRIBUTION_KINDS.indexOf(b.kind));
     const instructionFooter = hasInstruction
         ? contributions.find(item => item.kind === 'footer-reminder')
         : null;
-    const legacy = contributions.filter(item => LEGACY_PROMPT_IDS.has(item.kind) || item.kind === CUSTOM_PROMPT_KIND || NATIVE_WORLD_INFO_KINDS.has(item.kind) || item.kind === 'summaryception');
+    const isPositionedContribution = item => LEGACY_PROMPT_IDS.has(item.kind)
+        || item.kind === CUSTOM_PROMPT_KIND
+        || NATIVE_WORLD_INFO_KINDS.has(item.kind)
+        || item.kind === 'summaryception'
+        || item.kind === 'authorsNote'
+        || item.kind === 'extensionPrompt'
+        || (USER_CORE_CONTRIBUTION_KINDS.includes(item.kind) && item.depth != null);
+    const legacy = contributions.filter(isPositionedContribution);
     const legacyMessage = ({ role, content, name }) => ({ role, content, ...(name ? { name } : {}) });
     const order = Array.isArray(snapshot.promptManager?.promptOrder) ? snapshot.promptManager.promptOrder : [];
     const slotOrder = item => {
@@ -680,10 +863,62 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
             content: `${joinContents(userCore)}\n\n### CURRENT USER INPUT\n[Continue the narrative]`,
         });
     }
-    const retainedHistory = history.filter(message => text(message.content) || message.media?.length || message.tool_calls?.length);
+    let retainedHistory = history.filter(message => text(message.content) || message.media?.length || message.tool_calls?.length);
+    const afterHistoryItems = legacy
+        .filter(item => item.depth == null && item.position === 'afterHistory')
+        .sort((a, b) => slotOrder(a) - slotOrder(b))
+        .map(legacyMessage);
+    const afterJailbreakItems = legacy
+        .filter(item => item.depth == null && item.position === 'afterJailbreak')
+        .sort((a, b) => slotOrder(a) - slotOrder(b))
+        .map(legacyMessage);
+    const depthItems = legacy.filter(item => item.depth != null).sort((a, b) => a.priority - b.priority);
+    const tailMessages = [];
+    if (postHistory.length) tailMessages.push({ role: 'system', content: joinContents(postHistory) });
+    tailMessages.push(...afterJailbreakItems);
+    if (snapshot.mode === 'continue') tailMessages.push({ role: 'user',
+        content: 'Continue the last assistant message exactly from where it ends. Output only the new continuation; do not repeat the existing text.' });
+    if (snapshot.mode === 'reply' && history.at(-1)?.role !== 'user' && (snapshot.targetMessageId || !snapshot.instruction)) tailMessages.push({ role: 'user',
+        content: 'Write the next assistant reply, continuing the narrative from the committed conversation.' });
+    if (snapshot.instruction) {
+        const instructionText = instructionFooter?.content
+            ? `${snapshot.instruction}\n\n${instructionFooter.content}`
+            : snapshot.instruction;
+        tailMessages.push({ role: 'user', content: instructionText });
+    }
+    const maxContext = Number(options.maxContext ?? snapshot.maxContext);
+    if (Number.isFinite(maxContext) && maxContext > 0 && retainedHistory.length > 1) {
+        const reserve = Math.max(0, Number(options.maxResponseTokens ?? snapshot.profile?.config?.max_tokens) || 0);
+        const budget = Math.max(0, maxContext - reserve);
+        const countTokens = typeof options.countTokens === 'function'
+            ? options.countTokens
+            : (list => Math.ceil(list.reduce((sum, msg) => sum + JSON.stringify(msg.content ?? '').length + JSON.stringify(msg.tool_calls ?? '').length + 16, 0) / 4));
+        const protectedIndex = Math.max(0, lastUserIndex(retainedHistory));
+        const assembleForBudget = (slice) => {
+            const fixed = [...messages, ...slice, ...afterHistoryItems, ...tailMessages];
+            return [...fixed, ...depthItems.map(legacyMessage)];
+        };
+        while (retainedHistory.length > 1 && countTokens(assembleForBudget(retainedHistory)) > budget) {
+            const currentProtected = lastUserIndex(retainedHistory);
+            const dropLimit = currentProtected >= 0 ? currentProtected : Math.max(0, protectedIndex, retainedHistory.length - 1);
+            if (dropLimit <= 0) break;
+            let dropCount = 1;
+            if (retainedHistory[0]?.tool_calls?.length) {
+                while (dropCount < dropLimit && retainedHistory[dropCount]?.role === 'tool') {
+                    dropCount++;
+                }
+            }
+            if (dropCount > dropLimit) break;
+            retainedHistory = retainedHistory.slice(dropCount);
+        }
+    }
     const inChat = new Map();
-    for (const item of legacy.filter(item => item.depth != null).sort((a, b) => a.priority - b.priority)) {
-        const index = Math.max(0, retainedHistory.length - item.depth);
+    for (const item of depthItems) {
+        let index = Math.max(0, retainedHistory.length - item.depth);
+        // Never insert an in-chat prompt between an assistant tool_calls message and its tool results.
+        while (index > 0 && retainedHistory[index]?.role === 'tool') {
+            index--;
+        }
         if (!inChat.has(index)) inChat.set(index, []);
         inChat.get(index).push(legacyMessage(item));
     }
@@ -692,18 +927,7 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
         messages.push(media?.length ? { ...message, content: [...(message.content ? [{ type: 'text', text: message.content }] : []), ...media] } : message);
     }
     messages.push(...(inChat.get(retainedHistory.length) || []));
-    appendLegacy('afterHistory');
-    if (postHistory.length) messages.push({ role: 'system', content: joinContents(postHistory) });
-    appendLegacy('afterJailbreak');
-    if (snapshot.mode === 'continue') messages.push({ role: 'user',
-        content: 'Continue the last assistant message exactly from where it ends. Output only the new continuation; do not repeat the existing text.' });
-    if (snapshot.mode === 'reply' && history.at(-1)?.role !== 'user' && (snapshot.targetMessageId || !snapshot.instruction)) messages.push({ role: 'user',
-        content: 'Write the next assistant reply, continuing the narrative from the committed conversation.' });
-    if (snapshot.instruction) {
-        const instructionText = instructionFooter?.content
-            ? `${snapshot.instruction}\n\n${instructionFooter.content}`
-            : snapshot.instruction;
-        messages.push({ role: 'user', content: instructionText });
-    }
+    messages.push(...afterHistoryItems);
+    messages.push(...tailMessages);
     return messages;
 }

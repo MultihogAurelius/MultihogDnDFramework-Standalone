@@ -55,6 +55,7 @@ const SENSITIVE_HEADER_NAMES = Object.freeze(['authorization', 'x-api-key', 'api
 const OPENAI_CHAT_REQUEST_FIELDS = new Set([
     'model', 'messages', 'stream', 'stream_options', 'max_completion_tokens',
     'temperature', 'top_p', 'presence_penalty', 'frequency_penalty', 'response_format', 'tools',
+    'stop', 'verbosity',
 ]);
 const OPENAI_RESPONSES_REQUEST_FIELDS = new Set([
     'model', 'input', 'instructions', 'store', 'stream', 'include', 'max_output_tokens',
@@ -302,10 +303,22 @@ export function buildProviderRequest({ profile, secrets = {}, messages, tools = 
     const topP = resolveOutboundTopP(config.top_p, { reasoning });
     if (topP !== undefined) body.top_p = topP;
     if (topK != null && Number.isFinite(Number(topK))) body.top_k = Number(topK);
+    if (Array.isArray(config.stop) && config.stop.length) {
+        body.stop = config.stop.filter(item => typeof item === 'string' && item.length > 0).slice(0, 16);
+    }
+    const verbosity = String(config.verbosity || '').trim().toLowerCase();
+    if (verbosity && verbosity !== 'auto' && ['openai', 'openrouter', 'custom'].includes(provider)) {
+        body.verbosity = verbosity;
+    }
     if (provider === 'openrouter') {
         body.reasoning = Object.keys(reasoning).length
             ? reasoning
             : { exclude: config.includeReasoning !== true };
+        if (config.enable_web_search === true && !/:online$/i.test(model)) {
+            body.plugins = [{ id: 'web' }];
+        }
+        if (config.middleout === 'on') body.transforms = ['middle-out'];
+        else if (config.middleout === 'off') body.transforms = [];
     } else if (provider === 'custom' && reasoning.effort) {
         body.reasoning_effort = reasoning.effort;
     }

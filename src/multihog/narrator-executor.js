@@ -1,5 +1,7 @@
 import { prepareBatch, commitBatch, visibleBeat, combatEndLine } from './combat-chain.js';
-import { completeCombatFooter } from '../../public/scripts/multihog/prompt-snapshot.js';
+import { completeCombatFooter, expandPromptMacros } from '../../public/scripts/multihog/prompt-snapshot.js';
+import { applyPromptRegexScripts, REGEX_PLACEMENT } from '../../public/scripts/multihog/prompt-regex.js';
+import { measurePromptText } from './prompt-accounting.js';
 import { modelCorrection } from './model-correction.js';
 import crypto from 'node:crypto';
 import { MultihogStateError } from './errors.js';
@@ -38,8 +40,35 @@ function currentDraft(chats, run) {
     return (chat.drafts || []).find(draft => draft.draftId === run.draftId) || null;
 }
 
+function applyReplyFormatting(text, snapshot, { isContinue = false } = {}) {
+    let out = String(text ?? '');
+    const formatting = asObject(snapshot?.replyFormatting);
+    if (formatting.collapseNewlines) {
+        out = out.replace(/\n{3,}/g, '\n\n');
+    }
+    if (formatting.trimSentences && !isContinue && out.trim()) {
+        const match = out.match(/^([\s\S]*[.!?…"'”’)\]])\s+[^.!?…"'”’)\]]*$/);
+        if (match && match[1].trim()) out = match[1];
+    }
+    const ordinaryScripts = Array.isArray(snapshot?.ordinaryRegexScripts) ? snapshot.ordinaryRegexScripts : [];
+    if (ordinaryScripts.length && out) {
+        out = applyPromptRegexScripts(out, ordinaryScripts, {
+            placement: REGEX_PLACEMENT.AI_OUTPUT,
+            depth: 0,
+            expandMacros: value => expandPromptMacros(value, snapshot),
+        });
+    }
+    return out;
+}
+
 function assistantPayload(run, draftPayload) {
     const payload = asObject(draftPayload);
+    const mes = applyReplyFormatting(payload.mes, run.promptSnapshot, { isContinue: run.mode === 'continue' });
+    const tokenCount = mes ? measurePromptText(mes).textTokens : 0;
+    const extra = {
+        ...asObject(payload.extra),
+        ...(tokenCount > 0 ? { token_count: tokenCount } : {}),
+    };
     return {
         ...payload,
         name: payload.name || resolveNarratorName(run),
@@ -47,8 +76,8 @@ function assistantPayload(run, draftPayload) {
         is_system: false,
         send_date: payload.send_date ?? run.createdAt,
         gen_finished: Date.now(),
-        mes: String(payload.mes || ''),
-        extra: asObject(payload.extra),
+        mes,
+        extra,
     };
 }
 
@@ -170,7 +199,11 @@ export async function executeNarratorJob({
     if (!run.draftId) {
         throw new MultihogStateError('Narrator jobs require a durable stream draft.', 'DRAFT_NOT_FOUND', 404);
     }
-    const narratorProfile = run.profile.combatNarrator ?? run.profile;
+    const narratorBaseProfile = run.profile.combatNarrator ?? run.profile;
+    const stoppingStrings = run.promptSnapshot.replyFormatting?.stoppingStrings;
+    const narratorProfile = Array.isArray(stoppingStrings) && stoppingStrings.length && !narratorBaseProfile?.config?.stop?.length
+        ? { ...narratorBaseProfile, config: { ...asObject(narratorBaseProfile.config), stop: stoppingStrings } }
+        : narratorBaseProfile;
     resolveProviderEndpoint(narratorProfile);
     const secrets = resolveGenerationSecrets(directories, narratorProfile?.secretRefs, { readSecret });
     const invoke = (name) => testHooks[name]?.();
@@ -196,6 +229,10 @@ export async function executeNarratorJob({
         combatSchedule: isCombatMemoActive(liveTracker.currentMemo) ? liveTracker.combatSchedule : null,
         resolveMedia: references => resolvePromptMedia(directories.root, references),
         includeReasoningContinuity: true,
+        ...(run.promptSnapshot.maxContext ? {
+            maxContext: run.promptSnapshot.maxContext,
+            countTokens: list => list.reduce((sum, item) => sum + measurePromptText(typeof item.content === 'string' ? item.content : JSON.stringify(item.content ?? '')).textTokens + 6, 0),
+        } : {}),
     };
     let messages = composeNarratorMessages(run.promptSnapshot, composeOptions);
     let initialMessageCount = messages.length;
@@ -428,6 +465,9 @@ export async function executeNarratorJob({
             streamed = Boolean(pending);
         }
         invoke('beforeDispatch');
+        const startReplyWith = run.promptSnapshot.replyFormatting?.startReplyWith;
+        const useStartReplyWith = typeof startReplyWith === 'string' && startReplyWith.length > 0
+            && run.mode !== 'continue' && !batch && round === 0;
         const request = {
             purpose: 'narrator',
             runId: run.id,
@@ -438,6 +478,7 @@ export async function executeNarratorJob({
                 ...messages,
                 ...(activeTools.join_combat && !batch?.closing ? [{ role: 'system', content: 'When reinforcements arrive, call join_combat with only new enemies or non-party allies before declaring stats or taking their turns. Use join_party for permanent recruits. They receive initiative automatically. Follow the updated order without replaying actions.' }] : []),
                 ...(batch ? [batch.instruction] : []),
+                ...(useStartReplyWith ? [{ role: 'assistant', content: startReplyWith }] : []),
             ],
             tools: batch?.closing ? [] : buildRegisteredTools(),
             signal,

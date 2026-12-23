@@ -626,8 +626,9 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const readIds = new Set();
     const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: true } };
     let rejectedCalls;
+    const maxToolRounds = Math.max(1, Math.min(50, Math.floor(Number(settings.routerMaxTurns) || MAX_TOOL_ROUNDS)));
     try {
-        for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+        for (let round = 0; round < maxToolRounds; round++) {
             if (audit && measurePromptText(JSON.stringify({ conversation: stripProviderContinuityFromMessages(conversation), tools })).textTokens > audit.contextTokens - 1000) {
                 throw new MultihogStateError('The current lore/tool context exceeds the frozen audit budget. Stop this audit and queue a new one with a larger budget.',
                     'LOREBOOK_AGENT_CONTEXT_LIMIT', 413);

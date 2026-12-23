@@ -60,6 +60,28 @@ function trackerSettings(repository, run) {
     ]));
 }
 
+function trackerCadenceDue(repository, run, settings) {
+    const runEvery = Math.max(1, Math.floor(Number(settings.stateTrackerRunEvery) || 1));
+    if (runEvery <= 1) return true;
+    const rows = repository.database.prepare(`SELECT r.id, r.mode, j.status, j.output_json
+        FROM multihog_generation_runs r
+        JOIN multihog_generation_jobs j ON j.run_id = r.id AND j.kind = 'state-tracker'
+        WHERE r.chat_id = ? AND r.mode IN ('append', 'reply', 'continue', 'swipe')
+        ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?`).all(run.chatId, runEvery + 5);
+    let turnsSince = 0;
+    for (const row of rows) {
+        if (row.id === run.id) continue;
+        turnsSince++;
+        let output = {};
+        try { output = JSON.parse(row.output_json || '{}') || {}; } catch { output = {}; }
+        const skipped = output.skipped;
+        if (row.status === 'succeeded' && skipped !== 'cadence' && skipped !== 'disabled' && skipped !== 'paused') {
+            return turnsSince >= runEvery;
+        }
+    }
+    return true;
+}
+
 // A queued turn retains its prompt policy, while a live pause also fences work
 // that was already queued or is still awaiting the provider.
 function trackerSkipReason(repository, run, settings) {
@@ -304,6 +326,9 @@ export async function executeStateTrackerJob({
     }
     if (combatSlice && skipReason) throw new MultihogStateError('Combat tracker paused.', 'COMBAT_PAUSED', 409);
     if (skipReason) return completeSkippedTracker(repository, job, skipReason);
+    if (!combatSlice && run.mode !== 'manual' && !trackerCadenceDue(repository, run, settings)) {
+        return completeSkippedTracker(repository, job, 'cadence');
+    }
     const generationProfile = generationProfileFor(run, STATE_TRACKER_JOB_KIND);
     resolveProviderEndpoint(generationProfile);
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });

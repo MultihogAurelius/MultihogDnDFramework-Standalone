@@ -4,7 +4,7 @@ import path from 'node:path';
 import { MultihogStateError } from './errors.js';
 import { read as readCharacterCard } from '../character-card-parser.js';
 import { buildManagedMainPrompt, resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
-import { mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
+import { expandPromptMacros, mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { resolveCampaignPlayer } from '../../public/scripts/extensions/multihog/src/state/player-identity.js';
 import { getSillyTavernPromptOrder, LEGACY_PROMPTS, LEGACY_PROMPT_IDS, LEGACY_PROMPT_PRESET_DEFAULTS } from '../../public/scripts/multihog/sillytavern-legacy-prompts.js';
 import { isPromptRegexScript, isWorldInfoRegexScript } from '../../public/scripts/multihog/prompt-regex.js';
@@ -365,6 +365,72 @@ function loadSummaryceptionPrompt(settings, chatMetadata) {
     };
 }
 
+function loadAuthorsNote(settings, chatMetadata, messages) {
+    const ext = asObject(settings?.extension_settings);
+    const defaults = asObject(ext.note);
+    const metadata = asObject(chatMetadata);
+    const content = text(metadata.note_prompt ?? defaults.default);
+    if (!content) return null;
+    const rawInterval = metadata.note_interval ?? defaults.defaultInterval ?? 1;
+    const interval = Number.isFinite(Number(rawInterval)) ? Math.max(0, Math.trunc(Number(rawInterval))) : 1;
+    if (interval === 0) return null;
+    if (interval > 1) {
+        const userCount = (Array.isArray(messages) ? messages : []).filter(item => {
+            const payload = asObject(item?.payload || item);
+            return payload.is_user && !payload.is_system;
+        }).length;
+        if (userCount % interval !== 0) return null;
+    }
+    const rawPosition = Number(metadata.note_position ?? defaults.defaultPosition ?? 1);
+    let position = 'inChat';
+    if (rawPosition === 0) position = 'afterHistory';
+    else if (rawPosition === 2) position = 'beforeHistory';
+    const rawDepth = metadata.note_depth ?? defaults.defaultDepth ?? 4;
+    const depth = position === 'inChat'
+        ? (Number.isFinite(Number(rawDepth)) ? Math.max(0, Math.trunc(Number(rawDepth))) : 4)
+        : null;
+    const rawRole = Number(metadata.note_role ?? defaults.defaultRole ?? 0);
+    const role = rawRole === 1 ? 'user' : (rawRole === 2 ? 'assistant' : 'system');
+    return { content, position, depth, role };
+}
+
+function parseStoppingStrings(raw, macroEnabled, macroContext) {
+    if (!raw || typeof raw !== 'string') return [];
+    let list;
+    try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) list = parsed;
+    } catch {
+        return [];
+    }
+    if (!Array.isArray(list)) return [];
+    return list
+        .filter(item => typeof item === 'string' && item.length > 0)
+        .map(item => (macroEnabled ? expandPromptMacros(item, macroContext) : item))
+        .filter(item => item.length > 0);
+}
+
+function loadReplyFormatting(settings, macroContext) {
+    const power = asObject(settings?.power_user);
+    const collapseNewlines = Boolean(power.collapse_newlines);
+    const trimSentences = Boolean(power.trim_sentences);
+    const startReplyWith = typeof power.user_prompt_bias === 'string' && power.user_prompt_bias.trim()
+        ? power.user_prompt_bias
+        : '';
+    const stoppingStrings = parseStoppingStrings(
+        power.custom_stopping_strings,
+        power.custom_stopping_strings_macro !== false,
+        macroContext,
+    );
+    if (!collapseNewlines && !trimSentences && !startReplyWith && !stoppingStrings.length) return null;
+    return {
+        collapseNewlines,
+        trimSentences,
+        ...(startReplyWith ? { startReplyWith } : {}),
+        ...(stoppingStrings.length ? { stoppingStrings } : {}),
+    };
+}
+
 /** Character, player identity, Prompt Manager text, and evaluated native World Info. Never copies secret values. */
 export function loadPromptSources({ userRoot, chat, database, components = {}, messages = [], mode = 'normal' }) {
     if (!database) throw new Error('Prompt sources require the authoritative user database.');
@@ -388,17 +454,26 @@ export function loadPromptSources({ userRoot, chat, database, components = {}, m
     const allRegexScripts = loadAllRegexScripts(userRoot, settings, ownerKind, ownerKey);
     const promptRegexScripts = allRegexScripts.filter(isPromptRegexScript);
     const worldInfoRegexScripts = allRegexScripts.filter(isWorldInfoRegexScript);
+    const ordinaryRegexScripts = allRegexScripts.filter(script => script && !script.disabled && !script.markdownOnly && !script.promptOnly);
     const nativeBooks = resolveNativeWorldInfoBooks(database, settings, metadata, characterRecord);
-    const userLabel = text(usePlayer ? player.name : persona?.name) || 'User';
-    const charLabel = text(character?.name) || 'Narrator';
-    const expandMacros = value => String(value ?? '').split('{{user}}').join(userLabel).split('{{char}}').join(charLabel);
+    const variables = asObject(metadata.variables);
+    const globalVariables = asObject(settings.extension_settings?.variables?.global);
+    const macroContext = {
+        ...(usePlayer ? { player } : { persona }),
+        character,
+        variables,
+        globalVariables,
+    };
+    const expandMacros = value => expandPromptMacros(value, macroContext);
     const chatMessagesForWI = Array.isArray(messages) && messages.length ? messages : (Array.isArray(row.messages) ? row.messages : []);
+    const rawMaxContext = Number(settings.oai_settings?.openai_max_context);
+    const maxContext = Number.isFinite(rawMaxContext) && rawMaxContext > 0 ? Math.trunc(rawMaxContext) : undefined;
     const nativeWorldInfo = nativeBooks.length ? evaluateNativeWorldInfo({
         books: nativeBooks,
         messages: chatMessagesForWI,
         settings,
         mode,
-        maxContext: Number(settings.oai_settings?.openai_max_context) || 8192,
+        maxContext: maxContext || 8192,
         expandMacros,
         regexScripts: worldInfoRegexScripts,
         globalScanData: {
@@ -420,11 +495,19 @@ export function loadPromptSources({ userRoot, chat, database, components = {}, m
         || nativeWorldInfo.worldInfoAN.after.length
     ));
     const summaryception = loadSummaryceptionPrompt(settings, metadata);
+    const authorsNote = loadAuthorsNote(settings, metadata, chatMessagesForWI);
+    const replyFormatting = loadReplyFormatting(settings, macroContext);
     return {
         promptManager,
+        ...(maxContext ? { maxContext } : {}),
+        ...(Object.keys(variables).length ? { variables } : {}),
+        ...(Object.keys(globalVariables).length ? { globalVariables } : {}),
         ...(promptRegexScripts.length ? { promptRegexScripts } : {}),
+        ...(ordinaryRegexScripts.length ? { ordinaryRegexScripts } : {}),
         ...(hasNativeWI ? { nativeWorldInfo } : {}),
         ...(summaryception ? { summaryception } : {}),
+        ...(authorsNote ? { authorsNote } : {}),
+        ...(replyFormatting ? { replyFormatting } : {}),
         managedMain: values.customSysprompt ? null : buildManagedMainPrompt(raw, values),
         nativeSettingsRevision: Number(document?.revision || 0),
         ...(usePlayer

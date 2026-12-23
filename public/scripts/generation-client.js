@@ -221,6 +221,22 @@ export function buildGenerationProfileDraft(connection = {}) {
             config[target] = Number(value);
         }
     }
+    if (mapping.provider !== 'openai' && Number(config.top_k) > 0) {
+        config.sendTopK = true;
+    }
+    if (settings.enable_web_search === true) {
+        config.enable_web_search = true;
+    }
+    const verbosity = String(settings.verbosity || '').trim().toLowerCase();
+    if (verbosity && verbosity !== 'auto') {
+        config.verbosity = verbosity;
+    }
+    if (source === 'openrouter') {
+        const middleout = String(settings.openrouter_middleout || '').trim().toLowerCase();
+        if (middleout === 'on' || middleout === 'off') {
+            config.middleout = middleout;
+        }
+    }
     const rawExtraRequestParams = connection.extraRequestParams ?? settings.extraRequestParams;
     if (typeof rawExtraRequestParams === 'string' && rawExtraRequestParams.trim()) {
         config.extraRequestParams = rawExtraRequestParams;
@@ -836,6 +852,7 @@ export async function startServerGeneration({
     callerSignal,
     continuationPrefix,
     skipWIAN,
+    extensionPrompts,
     speakerAvatar,
     name = 'Player',
     attachments,
@@ -865,6 +882,7 @@ export async function startServerGeneration({
         ...(instruction !== undefined ? { instruction } : {}),
         ...(continuationPrefix !== undefined ? { continuationPrefix } : {}),
         ...(skipWIAN !== undefined ? { skipWIAN } : {}),
+        ...(Array.isArray(extensionPrompts) && extensionPrompts.length ? { extensionPrompts } : {}),
         ...(speakerAvatar !== undefined ? { speakerAvatar } : {}),
         ...(mode !== 'append' ? { mode, targetMessageId } : {
             userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { ...attachments, source } },
