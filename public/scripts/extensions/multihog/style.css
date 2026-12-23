@@ -13865,6 +13865,32 @@ body.rt-theme-light-active .mes_text .mh-xp-award {
 .mh-roll-pass { color: #83dcb0; font-weight: bold; }
 .mh-roll-fail { color: #f48989; font-weight: bold; }
 
+.mes_text .mh-portrait-name {
+    text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent);
+    text-underline-offset: .18em;
+    cursor: help;
+}
+
+#chat .mes_text img.mh-portrait-preview {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    width: min(200px, 42vw, 36dvh);
+    height: min(200px, 42vw, 36dvh);
+    object-fit: cover;
+    object-position: center 25%;
+    border: 1px solid #ffffff50;
+    border-radius: 14px;
+    box-shadow: 0 6px 24px #0009;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .mh-portrait-preview:popover-open { animation: mh-preview-in 150ms ease-out; }
+    @keyframes mh-preview-in { from { opacity: 0; transform: scale(.96); } }
+}
+
 .mes_text .mh-combat-turn {
     display: flex;
     align-items: center;

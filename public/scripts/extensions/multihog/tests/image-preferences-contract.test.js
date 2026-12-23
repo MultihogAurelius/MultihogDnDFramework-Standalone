@@ -31,3 +31,7 @@ it('validates explicit boolean, enum and integer choices without silently coerci
     expect(invalidImagePreferences({ portraitStoryLookback: -1 }, ['portraitStoryLookback'])).toBeTruthy();
     expect(invalidImagePreferences({ portraitGeneratorSource: 'unknown' }, ['debugMode'])).toBeNull();
 });
+it('changes prose portraits independently of tracker and combat portraits', () => {
+    expect(imagePreferenceChange({ enablePortraits: true }, { key: 'prosePortraits', value: false })).toEqual({ prosePortraits: false });
+    expect(invalidImagePreferences({ prosePortraits: 'false' }, ['prosePortraits'])).toBeTruthy();
+});

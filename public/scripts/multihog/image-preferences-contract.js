@@ -2,6 +2,7 @@ import { findShippedPortraitLocationPresetId, getDefaultPortraitLocationSystemPr
 
 export const IMAGE_PREFERENCE_CONTROLS = Object.freeze([
     ['rpg_tracker_enable_portraits', 'enablePortraits', 'image-toggle'],
+    ['rpg_tracker_prose_portraits', 'prosePortraits', 'image-toggle'],
     ['rpg_tracker_npc_portraits', 'npcPortraits', 'image-toggle'],
     ['rpg_tracker_location_images', 'locationImages', 'image-toggle'],
     ['rpg_tracker_portrait_auto_apply_location_background', 'portraitAutoApplyLocationBackground', 'image-toggle'],

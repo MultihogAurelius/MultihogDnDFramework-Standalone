@@ -43,6 +43,7 @@ import { bindCalendarConfiguration } from '../../multihog/calendar-configuration
 
 import { bindPortraitPromptLibrary, refreshPortraitPromptLibrary } from '../../multihog/portrait-prompt-library.js';
 import { PORTRAIT_PROMPT_FIELDS } from '../../multihog/portrait-prompt-contract.js';
+import { refreshProsePortraits } from '../../multihog/combat-turns.js';
 import { IMAGE_PREFERENCE_FIELDS } from '../../multihog/image-preferences-contract.js';
 import { NPC_CARD_FIELDS } from '../../multihog/npc-card-preferences.js';
 import { refreshPromptConfigurationViews, registerPromptConfigurationView } from '../../multihog/prompt-configuration-views.js';
@@ -210,6 +211,7 @@ function onNativeConfigurationSaved({ keys = [] } = {}) {
     if (keys.some(key => IMAGE_PREFERENCE_FIELDS.includes(key))) {
         const displayImageKeys = ['enablePortraits', 'npcPortraits', 'locationImages', 'portraitAutoApplyLocationBackground', 'portraitAutoGenerateSceneView', 'agentImmersionMode'];
         if (keys.includes('enablePortraits')) refreshRenderedView();
+        if (keys.includes('prosePortraits') || keys.includes('enablePortraits')) refreshProsePortraits();
         if (keys.some(key => displayImageKeys.includes(key))) {
             void refreshLorebookAgentViewsNow({ forceLayoutRefresh: true }).catch(error => console.error('[Multihog] Image view refresh failed:', error));
         }

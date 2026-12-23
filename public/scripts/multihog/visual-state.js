@@ -2,7 +2,7 @@ import { getChatIdentity } from '../chat-state-client.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
 
 export const VISUAL_CONFIGURATION_FIELDS = Object.freeze([
-    'hideImageGenToasts', 'enablePortraits', 'npcPortraits', 'locationImages',
+    'hideImageGenToasts', 'enablePortraits', 'prosePortraits', 'npcPortraits', 'locationImages',
     'pollinationsModel', 'portraitGeneratorSource', 'portraitSkipPromptDialog',
     'portraitAutoGenerateEnemies', 'portraitAutoGenerateLocations', 'portraitAutoGenerateNpcs',
     'portraitAutoGenerateParty', 'portraitAutoGeneratePlayer', 'portraitAutoGenerateSceneView',

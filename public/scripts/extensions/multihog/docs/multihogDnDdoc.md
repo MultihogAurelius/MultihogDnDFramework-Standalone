@@ -292,7 +292,9 @@ Large encounters can resolve NPC turns in batches in initiative order, updating 
 
 Enemies and non-party allies can arrive during an encounter. The Narrator uses `join_combat` for the newcomers, and the server creates their individual sheets and rolls initiative into the existing order (or lets the Combat Initializer place/roll them in **System-driven** mode). Play continues from the updated order without replaying completed actions. Permanent companions use `join_party` and are scheduled automatically if recruited during combat (using the same Combat Initializer placement in **System-driven** mode rather than rolling `d20 + Ref`).
 
-Combat turns are rendered by actor, with their portrait when available. Skill checks, attacks, damage and custom RNG results can appear as graphical badges in chat. Chat stays pinned during the final render if you were already at the bottom.
+Hover over a dotted-underlined name in Narrator prose or focus it with Tab to preview the saved Lorebook Agent or State Tracker portrait. Mara, Vell and Mara Vell all work unless a short name is shared. Turn previews off under **Portrait Settings → Where Images Appear → Preview Portraits on Hover**. Combat portraits stay beside their headings.
+
+Skill checks, attacks, damage and custom RNG results can appear as graphical badges in chat. Chat stays pinned during the final render if you were already at the bottom.
 
 #### Graphical status footer
 

@@ -204,6 +204,7 @@ export function buildDefaultSettings() {
         benchTriggerMode: 'tag',
 
         enablePortraits: true,
+        prosePortraits: true,
 
 
         portraitGeneratorSource: "pollinations",

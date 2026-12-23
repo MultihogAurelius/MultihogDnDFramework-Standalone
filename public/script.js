@@ -197,7 +197,7 @@ import {
 import { applyExtensionSettings, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
 import { formatAwards, stripAwards } from './scripts/multihog/xp-awards.js';
 import { decorateChatRolls } from './scripts/multihog/skill-rolls.js';
-import { decorateCombatTurns } from './scripts/multihog/combat-turns.js';
+import { decorateMessagePortraits } from './scripts/multihog/combat-turns.js';
 import { flushFirstPartyMultihogState, readFirstPartyGenerationConfiguration, readFirstPartyAgentConnection, initFirstPartyMultihog, mountFirstPartyWandActions, notifyFirstPartyChatOpened, offerFirstPartyQueuedLevelUp, refreshFirstPartyCampaign, syncFirstPartyServerRun, maybeInterceptPendingLevelUp } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
@@ -2940,7 +2940,7 @@ export function updateMessageBlock(messageId, message, { rerenderMessage = true,
             streamingOpenQuotes = false;
         }
         const content = messageElement.find('.mes_text').html(html);
-        decorateMessageContent(content[0], message);
+        decorateMessageContent(content[0], message, streaming);
     }
 
     updateReasoningUI(messageElement, { message });
@@ -3590,7 +3590,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
 
     appendMediaToMessage(mes, messageElement, adjustMediaScroll);
     const rollContent = messageElement.find('.mes_text').html(messageHTML);
-    decorateMessageContent(rollContent[0], visibleMessage);
+    decorateMessageContent(rollContent[0], visibleMessage, streaming);
     notifyMessageRendered({
         messageElement: messageElement[0],
         messageId,
@@ -8255,9 +8255,9 @@ async function messageEditMove(sourceId, targetId) {
     return true;
 }
 
-function decorateMessageContent(root, message) {
+function decorateMessageContent(root, message, streaming = false) {
     decorateChatRolls(root, message, usesStockChecks);
-    decorateCombatTurns(root, message);
+    decorateMessagePortraits(root, message, streaming);
 }
 
 async function messageEditDone(div) {
