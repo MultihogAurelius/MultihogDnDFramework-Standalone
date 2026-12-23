@@ -281,12 +281,22 @@ export function openWorldMap() {
         mountWorldChart(chart, data, open);
         if (privateView) {
             const positions = new Map([...data.territories, ...data.sites].map(point => [point.id, point]));
-            button(main, 'Edit geography', () => review(data.source, {
+            const actions = document.createElement('div');
+            actions.className = 'mh-tools';
+            main.append(actions);
+            button(actions, 'Edit geography', () => review(data.source, {
                 locations: data.locations.map(({ id, label, parentId, tier, provisional }) => ({ id, label, parentId, tier, provisional: Boolean(provisional) })),
                 territories: data.territories.map(({ id, radius }) => ({ id, radius, unit: 'km' })),
                 sites: data.sites.map(({ id, state, learned }) => ({ id, state, learned })),
                 routes: data.routes, transfers: [],
             }, true, data.locations.map(row => ({ ...row, position: positions.get(row.id) }))));
+            button(actions, 'Delete world map', async () => {
+                if (!globalThis.confirm?.('Delete the current world map? Territory circles, site positions, and routes will be cleared. Your location lore entries and local maps will be kept so you can rebuild the world map with the Lorebook Agent.')) return;
+                await request('delete', { source: data.source, mutationId: generateUuid() });
+                savedReviews.player = null;
+                savedReviews.gm = null;
+                await load(true);
+            }).classList.add('is-danger');
             const paths = document.createElement('details');
             paths.innerHTML = '<summary>Location hierarchy</summary>';
             main.append(paths);

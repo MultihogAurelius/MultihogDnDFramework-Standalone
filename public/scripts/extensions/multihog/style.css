@@ -14527,5 +14527,12 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .mh-world-preview .mh-atlas section button { display:inline-flex; margin:0; }
 .mh-world-preview .roads p { margin:4px 0; font-size:13px; }
 .mh-world-preview details p { margin:3px 0; font-size:13px; }
+.mh-world button.is-danger {
+    font-size:13px; font-weight:500; line-height:1.4; padding:4px 8px; border-radius:6px; white-space:nowrap;
+    background:rgba(150,52,52,.28); border-color:rgba(219,112,112,.55); color:#ffd4d4;
+}
+.mh-world button.is-danger:is(:hover, :focus-visible) {
+    background:rgba(186,62,62,.42); border-color:rgba(235,130,130,.85); color:#fff0f0; outline:none;
+}
 .mh-world details { margin:12px 0; }
 .mh-world summary { cursor:pointer; }

@@ -309,6 +309,14 @@ describe('server-owned CreateAreaMap tool', () => {
         expect((await send({})).sites).toMatchObject([{ id, state: 'visited' }]);
         expect(lore.readEntries([id])[0].entry.content).toContain('Updated.');
         expect(mapDocument()).toEqual(original);
+        await expect(send({ action: 'delete', source, mutationId: 'stale-delete' })).rejects.toMatchObject({ status: 409 });
+        const deleteRequest = { action: 'delete', source: (await send({ action: 'gm' })).source, mutationId: 'delete-world' };
+        await send(deleteRequest);
+        await send(deleteRequest);
+        expect((await send({})).active).toBe(false);
+        expect((await send({ action: 'gm' })).active).toBe(false);
+        expect(lore.readEntries([id])[0].entry.content).toContain('Updated.');
+        expect(mapDocument()).toEqual(original);
     });
 
     function queue() {

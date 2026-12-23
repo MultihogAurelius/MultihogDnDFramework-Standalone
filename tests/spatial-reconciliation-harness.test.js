@@ -29,6 +29,14 @@ describe('spatial reconciliation prompt contract', () => {
         expect(combined).toContain('first omits placement');
         expect(combined).toContain('placement.relativeTo');
     });
+
+    test('discourages heavy sibling T1 overlap and single-axis alignment by default', () => {
+        expect(combined).toContain('distinct regions by default');
+        expect(combined).toContain('radius A + radius B ≤ center-to-center distance');
+        expect(combined).toContain('avoid placing two siblings on opposite bearings 180° apart');
+        expect(combined).toContain('never include T3 localities in sites');
+        expect(combined).toContain('Put new locations (no id) first in locations');
+    });
 });
 
 describe('spatial reconciliation harness (mock LLM JSON drafts)', () => {

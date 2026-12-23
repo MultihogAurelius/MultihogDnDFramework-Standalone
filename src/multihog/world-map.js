@@ -215,6 +215,20 @@ export async function worldRequest(context, request) {
         demand(source?.chatId === chatId, 'Campaign mismatch.');
         return commit(context, source, draft, mutationId);
     }
+    if (action === 'delete') {
+        demand(source?.chatId === chatId, 'Campaign mismatch.');
+        demand(typeof mutationId === 'string' && mutationId && mutationId.length <= 256, 'Missing world operation ID.');
+        const response = commitGenerationMutation(repository, { mutationId: 'world-delete:' + mutationId,
+            request: { action: 'world.delete', source }, apply: () => lore.withTransaction(repository.database, view => {
+                const current = inspect(repository, view, chatId);
+                checkSource(current.source, source);
+                const result = view.clearWorldMap({ scopeId: source.scopeId, chatId,
+                    mutationId: 'world-delete-lore:' + mutationId, expectedRevision: source.revision });
+                return { ok: true, revision: result.scopeState.revision, source: inspect(repository, view, chatId).source };
+            }) });
+        try { lore.reconcileProjections(); } catch { /* Dirty projections retry after the durable commit. */ }
+        return response;
+    }
     const current = inspect(repository, lore, chatId);
     if (action === 'propose') {
         demand(!current.world, 'Campaign already reconciled.');

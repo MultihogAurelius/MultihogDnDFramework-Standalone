@@ -1539,6 +1539,40 @@ export class LorebookRepository {
         }, mutationId);
     }
 
+    clearWorldMap({ scopeId = 'global', chatId = null, mutationId, expectedRevision }) {
+        const scope = String(scopeId || '').trim();
+        if (!scope || !mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
+            throw new TypeError('scopeId, mutationId, and a non-negative expectedRevision are required.');
+        }
+        const requestChecksum = checksum(json({ action: 'world.delete', expectedRevision, chatId }));
+        const existingReceipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
+            WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
+        if (existingReceipt) {
+            if (existingReceipt.request_checksum !== requestChecksum) throw new LorebookMutationReuseError();
+            if (!this.#transactionDatabase) this.#ensureRecoveryCommit(mutationId);
+            return { ...JSON.parse(existingReceipt.response_json), idempotent: true };
+        }
+        const now = Date.now();
+        const run = () => {
+            const beforeState = this.getScopeState(scope);
+            if (beforeState.revision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, beforeState.revision);
+            const nextState = sanitizeScopeState(beforeState.value);
+            this.#writeScopeStateWithinTransaction(scope, nextState, now);
+            const result = { ok: true, scopeState: this.getScopeState(scope) };
+            this.#recordLoreChange({ scopeId: scope, chatId, mutationId, action: 'world.delete', now });
+            this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum,
+                response_json, committed_at) VALUES (?, ?, ?, ?, ?)`)
+                .run(scope, mutationId, requestChecksum, json(result), now);
+            this.#pruneReceiptsWithinTransaction(scope, now);
+            return { ...result, idempotent: false };
+        };
+        if (this.#transactionDatabase) {
+            if (!this.database.isTransaction) throw new TypeError('The owning lore transaction has ended.');
+            return run();
+        }
+        return this.#recoveryTransaction(run, mutationId);
+    }
+
     listHistory(scopeId = 'global') {
         return this.database.prepare(`SELECT id, mutation_id AS mutationId, applied, raw_bytes AS rawBytes,
             length(compressed_payload) AS compressedBytes, created_at AS createdAt
