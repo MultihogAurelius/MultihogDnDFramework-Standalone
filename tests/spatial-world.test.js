@@ -86,3 +86,55 @@ test('numeric and string 1–3 tiers normalize to canonical T1–T3', () => {
     expect(prepared.operations.map(op => op.extensions.locationTier)).toEqual(['T1', 'T2', 'T3']);
     expect(prepared.preview.sites.map(site => site.id)).toEqual(['$record:1']);
 });
+
+test('empty circles anchor other territories and accept boundary sites without moving or expanding', () => {
+    const rows = [locations[0], { ...locations[0], id: 'LOC:6', label: 'East' }];
+    const base = applyGeography(emptyWorld(), { territories: [
+        { id: 'LOC:1', radius: 10000, unit: 'm' },
+        { id: 'LOC:6', radius: 10, placement: { relativeTo: 'LOC:1', bearing: 'E', distance: 15 } },
+    ] }, rows);
+    const gm = projectWorld(base, rows, true);
+    expect(projectWorld(base, rows).territories).toEqual([]);
+    expect(markerLayout([], '', gm.territories).circles).toHaveLength(2);
+    expect(markerLayout([], 'LOC:6', gm.territories).circles[0]).toMatchObject({ x: 420, y: expect.closeTo(230), r: 175 });
+    const withSite = [...rows, locations[1]];
+    const place = distance => applyGeography(base, { sites: [{ id: 'LOC:2', state: 'visited',
+        placement: { relativeTo: 'LOC:1', bearing: 'E', distance } }] }, withSite, rows);
+    const next = place(10);
+    expect(next.territories).toEqual(base.territories);
+    expect(projectWorld(next, withSite).territories.map(row => row.id)).toEqual(['LOC:1']);
+    expect(() => place(11)).toThrow(/outside North/);
+    const edit = { territories: [{ id: 'LOC:1', radius: 12, correct: true }] };
+    expect(() => applyGeography(next, edit, withSite)).toThrow(/correction/);
+    expect(applyGeography(next, edit, withSite, withSite, true).territories['LOC:1'].radius).toBe(12);
+    edit.territories[0].radius = 9;
+    expect(() => applyGeography(next, edit, withSite, withSite, true)).toThrow(/outside North/);
+});
+
+test('nested territory membership constrains every site, including reparenting', () => {
+    const rows = [locations[0], { ...locations[0], id: 'LOC:6', label: 'Dale', parentId: 'LOC:1' },
+        { ...locations[1], parentId: 'LOC:6' }];
+    const changes = { territories: [{ id: 'LOC:1', radius: 5 },
+        { id: 'LOC:6', radius: 10, placement: { relativeTo: 'LOC:1' } }],
+    sites: [{ id: 'LOC:2', placement: { relativeTo: 'LOC:6', bearing: 'N', distance: 7 } }] };
+    expect(() => applyGeography(emptyWorld(), changes, rows)).toThrow(/outside North/);
+    const separate = rows.map(row => row.id === 'LOC:6' ? { ...row, parentId: null } : row);
+    const initial = applyGeography(emptyWorld(), changes, separate);
+    expect(() => applyGeography(initial, {}, rows, separate)).toThrow(/outside North/);
+    changes.territories[0].placement = { relativeTo: 'LOC:2' };
+    expect(() => applyGeography(emptyWorld(), changes, rows)).toThrow(/Circular placement/);
+});
+
+test('legacy estimates freeze before edits and private sites cannot leak through the player circle', () => {
+    const legacy = structuredClone(world);
+    delete legacy.territories;
+    const estimate = projectWorld(legacy, locations, true).territories[0];
+    expect(estimate.estimated).toBe(true);
+    expect(projectWorld(legacy, locations).territories).toEqual([]);
+    const frozen = applyGeography(legacy, {}, locations, locations);
+    expect(frozen.territories['LOC:1'].radius).toBe(estimate.radius);
+    expect(legacy.territories).toBeUndefined();
+    expect(() => applyGeography(legacy, { sites: [{ id: 'LOC:6', placement: {
+        relativeTo: 'LOC:1', bearing: 'W', distance: estimate.radius + 1,
+    } }] }, [...locations, { ...locations[1], id: 'LOC:6', label: 'New' }], locations)).toThrow(/outside/);
+});

@@ -2,7 +2,7 @@ import { validLocationTier } from './location-tree.js';
 import { randomUUID } from 'node:crypto';
 
 export function emptyWorld() {
-    return { worldId: randomUUID(), initialized: false, sites: {}, routes: [] };
+    return { worldId: randomUUID(), initialized: false, territories: {}, sites: {}, routes: [] };
 }
 
 const compass = 'N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW'.split(' ');
@@ -20,8 +20,11 @@ function kilometers({ distance, unit = 'km' }) {
 
 export function previewPosition(world, placement) {
     if (!world.initialized && !placement) return { x: 0, y: 0 };
-    const anchor = world.sites[placement?.relativeTo];
-    check(anchor && Object.hasOwn(world.sites, placement.relativeTo), 'Choose a placed anchor site in this world.');
+    const id = placement?.relativeTo;
+    const anchor = Object.hasOwn(world.sites, id) ? world.sites[id]
+        : Object.hasOwn(world.territories || {}, id) && world.territories[id];
+    check(anchor, 'Choose a placed anchor site or territory in this world.');
+    if (placement.distance === undefined && placement.bearing === undefined) return { x: anchor.x, y: anchor.y };
     const { bearing } = placement;
     const degrees = typeof bearing === 'string' ? compass.indexOf(bearing.toUpperCase()) * 22.5 : bearing;
     check(Number.isFinite(degrees) && degrees >= 0 && degrees < 360, 'Use a compass point or degrees from 0 to below 360.');
@@ -69,10 +72,37 @@ export function ancestry(rows, id) {
     return chain;
 }
 
+// Older worlds have no circles. Fit them once from the pre-edit positions so
+// subsequent placements can never stretch the established boundaries.
+export function territoryGeometry(world, locations) {
+    if (world.territories) return world.territories;
+    const rows = new Map(locations.map(row => [row.id, row]));
+    const members = new Map(locations.filter(row => row.tier === 'T1').map(row => [row.id, []]));
+    for (const [id, point] of Object.entries(world.sites)) {
+        for (const row of ancestry(rows, id)) members.get(row.id)?.push(point);
+    }
+    const result = {};
+    for (const [id, points] of members) {
+        const midpoint = key => {
+            const values = points.map(point => point[key]);
+            return values.length ? (Math.min(...values) + Math.max(...values)) / 2 : 0;
+        };
+        const center = { x: midpoint('x'), y: midpoint('y') };
+        const radius = Math.max(10, ...points.map(point => Math.ceil(relativePosition(center, point).distance)));
+        result[id] = { ...center, radius, estimated: true };
+    }
+    return result;
+}
+
 export function validateWorld(world, locations, before = [], transfers = []) {
     const rows = new Map(locations.map(row => [row.id, row]));
     const previous = new Map(before.map(row => [row.id, row]));
     const siblings = new Map();
+    const territories = territoryGeometry(world, locations);
+    for (const [id, circle] of Object.entries(territories)) {
+        check(rows.get(id)?.tier === 'T1' && [circle.x, circle.y, circle.radius].every(Number.isFinite)
+            && circle.radius > 0, 'Invalid territory circle ' + id);
+    }
     for (const row of locations) {
         const chain = ancestry(rows, row.id);
         const parent = chain[1]?.tier ?? null;
@@ -82,7 +112,18 @@ export function validateWorld(world, locations, before = [], transfers = []) {
         const key = JSON.stringify([row.parentId, row.label.trim().normalize('NFKC').toLowerCase()]);
         check(!siblings.has(key) || !(siblings.get(key) || row.provisional), 'Use distinct provisional sibling names.');
         siblings.set(key, row.provisional);
-        if (row.tier === 'T2') check(world.sites[row.id], 'Missing placement for ' + row.id);
+        if (row.tier === 'T1') check(territories[row.id], 'Missing territory circle for ' + row.id);
+        if (row.tier === 'T2') {
+            const site = world.sites[row.id];
+            check(site, 'Missing placement for ' + row.id);
+            for (const ancestor of chain.slice(1)) {
+                const circle = territories[ancestor.id];
+                check(circle, 'Missing territory circle for ' + ancestor.id);
+                const distance = relativePosition(circle, site).distance;
+                check(distance <= circle.radius + 1e-9,
+                    `${row.label} (${row.id}) is outside ${ancestor.label} (${distance.toFixed(3)} km from center, radius ${circle.radius} km).`);
+            }
+        }
         if (row.tier === 'T3' && previous.get(row.id)?.tier === 'T3') {
             const oldSite = ancestry(previous, row.id).find(item => item.tier === 'T2')?.id;
             check(chain.some(item => item.id === oldSite && item.tier === 'T2')
@@ -105,26 +146,63 @@ function detail(text = '') {
 export function applyGeography(previous, changes, locations, before = [], manual = false) {
     const world = structuredClone(previous);
     const ids = new Set(locations.filter(row => row.tier === 'T2').map(row => row.id));
-    const { sites = [], routes = [], transfers = [] } = changes;
-    check([sites, routes, transfers].every(list => Array.isArray(list) && list.length <= 2000), 'Invalid geography batch.');
+    const territoryIds = new Set(locations.filter(row => row.tier === 'T1').map(row => row.id));
+    const { territories = [], sites = [], routes = [], transfers = [] } = changes;
+    check([territories, sites, routes, transfers].every(list => Array.isArray(list) && list.length <= 2000), 'Invalid geography batch.');
+    world.territories ??= territoryGeometry(world, before.length ? before : locations);
+    for (const id of Object.keys(world.territories)) if (!territoryIds.has(id)) delete world.territories[id];
     for (const id of Object.keys(world.sites)) if (!ids.has(id)) delete world.sites[id];
-    for (const change of sites) {
-        const { id, placement, state, learned } = change;
-        check(typeof id === 'string' && !Object.hasOwn(change, 'x') && !Object.hasOwn(change, 'y'), 'Use relative placement only.');
-        check(ids.has(id), 'Expected a T2 site: ' + id);
-        let site = world.sites[id];
-        if (!site || placement) {
-            check(!site || (manual && change.correct === true && placement.relativeTo !== id), 'Established site requires explicit manual correction: ' + id);
+
+    // Resolve both types together. A site may anchor a circle or vice versa.
+    const pending = new Map();
+    for (const change of [...territories, ...sites]) {
+        check(typeof change?.id === 'string' && !Object.hasOwn(change, 'x') && !Object.hasOwn(change, 'y'), 'Use relative placement only.');
+        check(!pending.has(change.id), 'Repeated placement for ' + change.id);
+        pending.set(change.id, change);
+    }
+    for (const { id } of territories) check(territoryIds.has(id), 'Expected a T1 territory: ' + id);
+    for (const { id } of sites) check(ids.has(id), 'Expected a T2 site: ' + id);
+    const visiting = new Set();
+    function place(id) {
+        if (!pending.has(id)) return;
+        check(!visiting.has(id), 'Circular placement at ' + id);
+        visiting.add(id);
+        const change = pending.get(id);
+        const { placement } = change;
+        const territory = territoryIds.has(id);
+        const table = territory ? world.territories : world.sites;
+        const old = table[id];
+        const radius = territory && change.radius !== undefined
+            ? kilometers({ distance: change.radius, unit: change.unit }) : old?.radius;
+        check(!territory || radius, 'Supply a positive radius for ' + id);
+        const resize = territory && old && (radius !== old.radius || (old.estimated && change.correct));
+        if (old && (placement || resize)) {
+            check(manual && change.correct === true, 'Established geography requires explicit manual correction: ' + id);
+        }
+        if (placement) place(placement.relativeTo);
+        if (!old || placement || resize) {
+            let position;
             try {
-                site = world.sites[id] = { state: 'hidden', learned: '', ...site, ...previewPosition(world, placement) };
+                position = old && !placement ? {} : previewPosition(world, placement);
             } catch (error) {
-                if (error?.code === 'INVALID_GEOGRAPHY' && !error.message.startsWith(id + ':')) {
-                    error.message = id + ': ' + error.message;
-                }
+                error.message = id + ': ' + error.message;
                 throw error;
             }
+            table[id] = territory ? { ...old, ...position, radius, estimated: false }
+                : { state: 'hidden', learned: '', ...old, ...position };
             world.initialized = true;
         }
+        visiting.delete(id);
+        pending.delete(id);
+    }
+    for (const id of pending.keys()) place(id);
+    // Compatibility with pre-circle proposals that only supply sites.
+    if (!territories.length && locations.some(row => row.tier === 'T1' && !world.territories[row.id])) {
+        const estimates = territoryGeometry({ sites: world.sites }, locations);
+        for (const id of territoryIds) world.territories[id] ??= estimates[id];
+    }
+    for (const { id, state, learned } of sites) {
+        const site = world.sites[id];
         if (state !== undefined) {
             check(knowledge.includes(state) && (manual || knowledge.indexOf(state) >= knowledge.indexOf(site.state)), 'Invalid discovery change for ' + id);
             site.state = state;
@@ -169,5 +247,20 @@ export function projectWorld(world, locations, gm = false) {
     }
     const routes = world.routes.filter(route => gm || route.known).map(route =>
         markers.has(route.from) && markers.has(route.to) ? { ...route } : { learned: route.learned });
-    return { sites, routes };
+    const visible = new Set(sites.flatMap(site => site.territories?.map(row => row.id) || []));
+    const privateEstimates = new Set();
+    if (!gm) {
+        for (const id of Object.keys(world.sites)) {
+            if (!markers.has(id)) for (const row of ancestry(rows, id)) privateEstimates.add(row.id);
+        }
+    }
+    const territories = [];
+    for (const [id, circle] of Object.entries(territoryGeometry(world, locations))) {
+        if (!gm && (!visible.has(id) || (circle.estimated && privateEstimates.has(id)))) continue;
+        const { x, y, radius } = circle;
+        territories.push({ id, label: rows.get(id).label, x, y, radius,
+            ancestors: ancestry(rows, id).slice(1).map(row => row.id),
+            ...(gm && circle.estimated ? { estimated: true } : {}) });
+    }
+    return { territories, sites, routes };
 }

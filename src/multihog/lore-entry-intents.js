@@ -93,6 +93,7 @@ function applyInspectedEntry(repository, lore, input) {
             if (!loc || !['T1', 'T2', 'T3'].includes(loc.tier) || (loc.parentId && typeof loc.parentId !== 'string')) invalid('Choose location tier and parent.');
             operations[0].extensions = { ...operations[0].extensions, locationTier: loc.tier, provisionalName: loc.provisional === true };
             operations[0].parentId = loc.parentId;
+            if (loc.tier === 'T1') geography = { territories: [{ id: '$created:0', radius: loc.radius, placement: loc.placement }] };
             if (loc.tier === 'T2') geography = { sites: [{ id: '$created:0', placement: loc.placement }] };
         }
     } else if (action === 'delete') {

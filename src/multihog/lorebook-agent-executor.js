@@ -106,13 +106,13 @@ function toolDefinitions(categories, settings, manual) {
                 properties: {
                     record: { type: 'array', description: 'One item per new entity. Each item must supply nonempty fields or chronicle content.',
                         items: { type: 'object', properties: {
-                        label: { type: 'string' }, keys: { type: 'array', maxItems: 6, items: { type: 'string' } },
-                        fields: { type: 'object', minProperties: 1, additionalProperties: { type: 'string' },
-                            description: 'Structured identity fields keyed by section name (e.g. Species, Body, Worn Equipment, Personality, Combat Profile, Overview).' },
-                        content: { type: 'string', minLength: 1, description: 'Chronicle narrative lines (optional when fields carries the identity).' },
-                        category: { type: 'string', enum: categories },
-                        parentId: { type: 'string', description: 'LOC records only. Use an existing LOC compact ID from context or a $record:N reference to an earlier LOC record. Label is the local child name.' },
-                    }, required: ['label', 'category'], anyOf: [{ required: ['fields'] }, { required: ['content'] }], additionalProperties: false } },
+                            label: { type: 'string' }, keys: { type: 'array', maxItems: 6, items: { type: 'string' } },
+                            fields: { type: 'object', minProperties: 1, additionalProperties: { type: 'string' },
+                                description: 'Structured identity fields keyed by section name (e.g. Species, Body, Worn Equipment, Personality, Combat Profile, Overview).' },
+                            content: { type: 'string', minLength: 1, description: 'Chronicle narrative lines (optional when fields carries the identity).' },
+                            category: { type: 'string', enum: categories },
+                            parentId: { type: 'string', description: 'LOC records only. Use an existing LOC compact ID from context or a $record:N reference to an earlier LOC record. Label is the local child name.' },
+                        }, required: ['label', 'category'], anyOf: [{ required: ['fields'] }, { required: ['content'] }], additionalProperties: false } },
                     update: { type: 'array', items: { type: 'object', properties: {
                         id: { type: 'string' }, content: { type: 'string' },
                     }, required: ['id', 'content'] } },
@@ -211,6 +211,7 @@ function validateCommit(args, operations) {
     const shapes = {
         record: ['label', 'keys', 'fields', 'content', 'category', 'parentId', 'tier', 'provisional'], update: ['id', 'content'],
         rewrite: ['id', 'content'], rename: ['id', 'label', 'keys', 'parentId', 'provisional'],
+        territories: ['id', 'placement', 'radius', 'unit'],
         sites: ['id', 'placement', 'state', 'learned'], routes: ['id', 'from', 'to', 'name', 'distance', 'unit', 'known', 'learned'],
         consolidate: ['targets', 'survivor', 'content'],
         appearance: ['id', 'content'], equipment: ['id', 'content'], core: ['id', 'field', 'content'],
@@ -225,7 +226,7 @@ function validateCommit(args, operations) {
         for (const [index, item] of items.entries()) {
             const path = `${key}[${index}]`;
             const shape = shapes[key];
-            if (['sites', 'routes'].includes(key) && !operations.includes(key)) invalid(path, 'Spatial operations unavailable.');
+            if (['territories', 'sites', 'routes'].includes(key) && !operations.includes(key)) invalid(path, 'Spatial operations unavailable.');
             if (!shape) {
                 if (typeof item !== 'string' || !item) invalid(path, `${path} must be a catalog ID string, for example "NPC:12".`);
                 continue;
@@ -239,7 +240,7 @@ function validateCommit(args, operations) {
                 const fieldPath = `${path}.${field}`;
                 if (field === 'provisional' || field === 'known') {
                     if (typeof value !== 'boolean') invalid(fieldPath, 'Expected a boolean.');
-                } else if (field === 'distance') {
+                } else if (field === 'distance' || field === 'radius') {
                     if (!Number.isFinite(value)) invalid(fieldPath, 'Expected a travel distance.');
                 } else if (field === 'placement') {
                     if (!value || typeof value.relativeTo !== 'string') invalid(fieldPath, 'Placement requires an anchor.');
@@ -263,12 +264,12 @@ function validateCommit(args, operations) {
                     if (!Number.isSafeInteger(value)) invalid(fieldPath, `${fieldPath} must be an integer from -10000 to 10000.`);
                 } else if (typeof value !== 'string') invalid(fieldPath, `${fieldPath} must be a string.`);
             }
-            if (key === 'routes' || key === 'sites') continue;
+            if (['territories', 'sites', 'routes'].includes(key)) continue;
             const required = key === 'record' ? ['label', 'category']
                 : key === 'consolidate' ? ['survivor', 'content', 'targets']
                     : key === 'rel' ? ['id', 'field', 'delta']
-                    : key === 'core' ? ['id', 'field', 'content']
-                    : key === 'rename' ? ['id'] : ['id', 'content'];
+                        : key === 'core' ? ['id', 'field', 'content']
+                            : key === 'rename' ? ['id'] : ['id', 'content'];
             if (key === 'record' && !Object.hasOwn(item, 'content') && !Object.hasOwn(item, 'fields')) {
                 invalid(path, `${path} requires nonempty fields or chronicle content.`);
             }
@@ -480,9 +481,11 @@ function sanitizeWorldImportCommitArgs(args) {
         if (!cleanedContent) continue;
         update.push({ ...item, content: cleanedContent });
     }
+    const geography = geographyReferences(args, id => /^\$record:\d+$/.test(id)
+        ? '$record:' + indexMap.get(Number(id.slice(8))) : id);
     return {
-        ...(args.sites ? { sites: geographyReferences(args, id => /^\$record:\d+$/.test(id)
-            ? '$record:' + indexMap.get(Number(id.slice(8))) : id).sites } : {}),
+        ...(args.territories ? { territories: geography.territories } : {}),
+        ...(args.sites ? { sites: geography.sites } : {}),
         ...(record.length ? { record } : {}),
         ...(update.length ? { update } : {}),
     };

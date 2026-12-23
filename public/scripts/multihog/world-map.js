@@ -280,11 +280,13 @@ export function openWorldMap() {
         main.append(chart);
         mountWorldChart(chart, data, open);
         if (privateView) {
+            const positions = new Map([...data.territories, ...data.sites].map(point => [point.id, point]));
             button(main, 'Edit geography', () => review(data.source, {
                 locations: data.locations.map(({ id, label, parentId, tier, provisional }) => ({ id, label, parentId, tier, provisional: Boolean(provisional) })),
+                territories: data.territories.map(({ id, radius }) => ({ id, radius, unit: 'km' })),
                 sites: data.sites.map(({ id, state, learned }) => ({ id, state, learned })),
                 routes: data.routes, transfers: [],
-            }, true));
+            }, true, data.locations.map(row => ({ ...row, position: positions.get(row.id) }))));
             const paths = document.createElement('details');
             paths.innerHTML = '<summary>Location hierarchy</summary>';
             main.append(paths);

@@ -1,5 +1,5 @@
 import { normalizeLocationTier } from '../lorebooks/location-tree.js';
-import { emptyWorld, applyGeography, locationRows, projectWorld } from '../lorebooks/spatial-world.js';
+import { territoryGeometry, emptyWorld, applyGeography, locationRows, projectWorld } from '../lorebooks/spatial-world.js';
 import { SPATIAL_AGENT, SPATIAL_PROPOSAL } from '../../public/scripts/multihog/spatial-prompts.js';
 import { collectModelText } from './model-text.js';
 import { generationProfileFor } from './generation-profile-selection.js';
@@ -93,9 +93,10 @@ async function propose(context, current, target, pending) {
     const secrets = resolveGenerationSecrets(directories, profile.secretRefs, { readSecret });
     const history = db.prepare('SELECT payload_json FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 24')
         .all(source.chatId).reverse().map(row => String(JSON.parse(row.payload_json).mes || '').slice(-1200));
-    const draft = { locations: [], sites: [], routes: [], evidence: [], inferences: [], conflicts: [] };
+    const draft = { locations: [], territories: [], sites: [], routes: [], evidence: [], inferences: [], conflicts: [] };
+    const circles = world && territoryGeometry(world, rows);
     const catalog = rows.map(row => ({ id: row.id, label: row.label, parentId: row.parentId, tier: row.tier,
-        hostId: row.hostId, position: world?.sites[row.id] }));
+        hostId: row.hostId, position: world?.sites[row.id] || circles?.[row.id] }));
     const batches = pending || target ? 1 : Math.max(1, Math.ceil(rows.length / 24));
     demand(batches <= 84, 'Too many locations for one review.');
     for (let n = 0; n < batches; n++) {
@@ -108,7 +109,7 @@ async function propose(context, current, target, pending) {
             jobId: context.job?.id, runId: run?.id, messages: [
                 { role: 'system', content: SPATIAL_AGENT + '\n' + SPATIAL_PROPOSAL },
                 { role: 'user', content: JSON.stringify({ target, pending, initialized: world?.initialized, catalog, entries, history,
-                    earlier: { locations: draft.locations, sites: draft.sites } }) },
+                    earlier: { locations: draft.locations, territories: draft.territories, sites: draft.sites } }) },
             ] }, { errorPrefix: 'WORLD_PROPOSAL', maxContextBytes: 1024 * 1024, maxOutputBytes: 128 * 1024 });
         let part;
         try { part = JSON.parse(output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')); } catch {
@@ -157,7 +158,7 @@ function commit(context, source, draft, mutationId, target) {
                     cursor = prepared.preview.locations.find(row => row.id === cursor.parentId);
                 }
                 demand(prepared.preview.locations.every(row => !row.id.startsWith('$record:') || needed.has(row.id)), 'Unrelated location in focused pass.');
-                demand(!draft.routes.length && draft.sites.every(row => needed.has(row.id) && row.id.startsWith('$record:')), 'Unrelated geography in focused pass.');
+                demand(!draft.routes.length && [...draft.territories, ...draft.sites].every(row => needed.has(row.id) && row.id.startsWith('$record:')), 'Unrelated geography in focused pass.');
             }
             const result = view.commitEntries({ scopeId, chatId, mutationId: 'world-lore:' + mutationId,
                 expectedScopeRevision: source.revision, expectedBookRevisions: Object.fromEntries(source.books.map(row => [row.name, row.revision])),

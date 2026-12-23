@@ -14444,6 +14444,7 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .mh-atlas section button { display:block; margin:6px 0; }
 .mh-atlas svg { width:100%; background-color:#17282e; background-image:radial-gradient(#91b7b02f 1px, transparent 1px); background-size:20px 20px; border-radius:9px; touch-action:none; cursor:grab; }
 .mh-atlas text { font:18px Georgia,serif; fill:#f9f2d9; paint-order:stroke; stroke:#17282e; stroke-width:4px; }
+.mh-atlas text.territory { font:italic 16px Georgia,serif; fill:#a6e3d6; letter-spacing:1px; }
 .mh-atlas text.road { font:14px sans-serif; fill:#e7c986; }
 .mh-atlas g[role=button] { cursor:pointer; }
 .mh-atlas g[role=button]:is(:focus,:hover) circle { stroke:#ffce61; }
@@ -14508,6 +14509,8 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .mh-world-fields > label.is-span2 { grid-column:span 2; }
 .mh-world-fields > label[title] { cursor:help; }
 .mh-world-fields > label.mh-world-check { display:flex; flex-direction:row-reverse; justify-content:flex-end; align-items:center; gap:8px; padding-bottom:8px; font-size:13px; letter-spacing:0; text-transform:none; color:#cfe4de; }
+.mh-world-fields > button { font-size:13px; font-weight:500; line-height:1.4; padding:4px 8px; border-radius:6px; white-space:nowrap; }
+.mh-world-fields > button:is(:hover, :focus-visible) { background:#86d3bc; color:#102626; }
 .mh-world-fields > button, .mh-world-fields > .mh-world-badge { align-self:end; justify-self:start; }
 .mh-world-subhead { grid-column:1 / -1; margin-top:4px; padding-top:8px; border-top:1px dashed #2f4a46; font:700 11px sans-serif; letter-spacing:.08em; text-transform:uppercase; color:#86d3bc; }
 

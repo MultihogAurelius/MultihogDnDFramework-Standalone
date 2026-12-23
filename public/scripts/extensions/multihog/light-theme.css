@@ -932,3 +932,7 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-tag 
 .rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-atlas section strong {
     color: #5c420c;
 }
+
+.rpg-tracker-panel.rt-theme-light .mh-atlas text.territory { fill:#c6eee6; }
+.rt-theme-light .mh-world-fields > button { font-size:13px; font-weight:500; line-height:1.4; padding:4px 8px; border-radius:6px; white-space:nowrap; }
+.rt-theme-light .mh-world-fields > button:is(:hover, :focus-visible) { background:#86d3bc; color:#102626; }

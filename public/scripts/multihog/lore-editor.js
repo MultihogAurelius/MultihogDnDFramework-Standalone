@@ -59,10 +59,11 @@ const editorMarkup = `
                             <label>Tier<select data-lore="tier"><option value="T1">T1 Territory</option><option value="T2">T2 Site</option><option value="T3">T3 Locality</option></select></label>
                             <label>Parent<select data-lore="parent"></select></label>
                             <label><input type="checkbox" data-lore="provisional"> Provisional name</label>
+                            <label data-lore="radius-label">Radius (km)<input data-lore="radius" type="number" step="any" min="0"></label>
                             <div data-lore="placement" hidden>
-                                <label>Anchor site<select data-lore="anchor"></select></label>
+                                <label>Anchor site or territory<select data-lore="anchor"></select></label>
                                 <label>Bearing<input data-lore="bearing" placeholder="NW or 315"></label>
-                                <label>Direct miles<input data-lore="distance" type="number" step="any" min="0"></label>
+                                <label>Distance (km, blank for center)<input data-lore="distance" type="number" step="any" min="0"></label>
                             </div>
                         </div>
                         <label>Title <input type="text" class="text_pole" data-lore="draft-title" maxlength="512"></label>
@@ -290,7 +291,8 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
         ui.record.disabled = locked;
         ui.draft.disabled = locked;
         ui.geography.hidden = !spatial || ui['draft-category'].value.trim().toUpperCase() !== 'LOC';
-        ui.placement.hidden = ui.tier.value !== 'T2' || ui.anchor.options.length === 0;
+        ui['radius-label'].hidden = ui.tier.value !== 'T1';
+        ui.placement.hidden = ui.tier.value === 'T3' || ui.anchor.options.length === 0;
         ui.new.disabled = locked || Boolean(creation) || (!skeleton && !bookTargets.size);
         ui.new.title = !skeleton && !bookTargets.size ? 'No editable campaign lorebooks are available.' : '';
         ui.delete.hidden = !entry;
@@ -594,8 +596,9 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
         defaultDraftCategory();
         const option = row => new Option(row.tier + ' · ' + row.path + ' (' + row.id + ')', row.id);
         ui.parent.replaceChildren(new Option('None', ''), ...rows.filter(row => row.tier).map(option));
-        ui.anchor.replaceChildren(...rows.filter(row => row.tier === 'T2').map(option));
+        ui.anchor.replaceChildren(...rows.filter(row => ['T1', 'T2'].includes(row.tier)).map(option));
         ui.tier.value = 'T1';
+        ui.radius.value = '10';
         ui.provisional.checked = false;
         ui.distance.value = ui.bearing.value = '';
         ui['draft-title'].value = ui['draft-text'].value = ui['draft-keywords'].value = '';
@@ -616,11 +619,13 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
             ...(ui['draft-reference-only'].checked ? { referenceOnly: true } : {}) };
         if (spatial && category === 'LOC') {
             fields.location = { tier: ui.tier.value, provisional: ui.provisional.checked, parentId: ui.parent.value || null };
-            if (ui.tier.value === 'T2' && ui.anchor.value) {
+            if (ui.tier.value === 'T1') fields.location.radius = Number(ui.radius.value);
+            if (ui.tier.value !== 'T3' && ui.anchor.value) {
                 const bearing = ui.bearing.value.trim();
-                if (!bearing) throw new Error('Enter a bearing from the anchor site.');
-                fields.location.placement = { relativeTo: ui.anchor.value, bearing: Number.isFinite(Number(bearing)) ? Number(bearing) : bearing,
-                    distance: Number(ui.distance.value) };
+                if (Boolean(bearing) !== Boolean(ui.distance.value)) throw new Error('Supply both bearing and distance or leave both blank.');
+                fields.location.placement = { relativeTo: ui.anchor.value };
+                if (bearing) Object.assign(fields.location.placement, { bearing: Number.isFinite(Number(bearing)) ? Number(bearing) : bearing,
+                    distance: Number(ui.distance.value) });
             }
         }
         validateLoreChanges(fields, category);
@@ -789,6 +794,10 @@ export async function openMultihogLoreEditor({ skeleton = false } = {}) {
     });
     ui['reveal-map'].addEventListener('click', () => { void run(readMap, 'Loading map JSON…'); });
     ui['add-field'].addEventListener('click', () => { addField().focus(); });
+    ui.tier.addEventListener('change', syncControls);
+    ui.parent.addEventListener('change', () => {
+        if ([...ui.anchor.options].some(option => option.value === ui.parent.value)) ui.anchor.value = ui.parent.value;
+    });
     ui.record.addEventListener('input', draftChanged);
     ui.save.addEventListener('click', () => {
         if (!isDirty()) return;

@@ -89,13 +89,15 @@ describe('durable manual Lorebook Agent foundation', () => {
             { category: 'LOC', label: 'Karrow Ford', tier: 'T2', parentId: '$record:0', fields: { Overview: 'River crossing.' } },
             { category: 'LOC', label: 'Unknown prison', tier: 'T2', parentId: '$record:0', provisional: true, fields: { Overview: 'Cells.' } },
             { category: 'LOC', label: 'East Gate', tier: 'T3', parentId: '$record:2', fields: { Overview: 'Iron bars.' } },
-        ], sites: [{ id: '$record:1', state: 'visited' }, { id: '$record:2', placement: { relativeTo: '$record:1', bearing: 'NW', distance: 18 } }],
+        ], territories: [{ id: '$record:0', radius: 25, placement: { relativeTo: '$record:1' } }],
+        sites: [{ id: '$record:1', state: 'visited' }, { id: '$record:2', placement: { relativeTo: '$record:1', bearing: 'NW', distance: 18 } }],
         routes: [{ from: '$record:1', to: '$record:2', name: 'Silt River trail', distance: 24 }] };
         chats.queueLorebookTask(request({ mode: 'direct', instruction: 'Record these places.' }));
         const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
         await executeLorebookAgentJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
             provider: sceneProvider('Action: commit(' + JSON.stringify(args) + ')') });
         const world = lore.getScopeState(scopeId).value.spatial;
+        expect(Object.values(world.territories)).toMatchObject([{ x: 0, y: 0, radius: 25, estimated: false }]);
         const prison = world.routes[0].to;
         expect(lore.readEntries([prison])[0]).toMatchObject({ provisional: true, tier: 'T2' });
         lore.commitEntries({ scopeId, mutationId: 'reveal', operations: [

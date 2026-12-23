@@ -3,6 +3,8 @@ import { defaultDistanceUnit, distanceUnitChoices } from './distance-units.js';
 /** Draft only. All calculations, validation and ID allocation happen on the server. */
 export function mountReview(root, draft, catalog, change) {
     const locations = draft.locations ||= [];
+    const territories = draft.territories ||= [];
+    const established = new Map(catalog.filter(row => row.position).map(row => [row.id, { ...row.position, tier: row.tier }]));
     const sites = draft.sites ||= [];
     const routes = draft.routes ||= [];
     const names = new Map(catalog.map(row => [row.id, row.label]));
@@ -11,16 +13,18 @@ export function mountReview(root, draft, catalog, change) {
     const labels = locations.map((row, i) => names.get(ids[i]) || row.label || ids[i]);
     const options = ids.map((id, i) => [id, labels[i] + ' · ' + id]);
     const anchors = options.filter((option, i) => locations[i].tier === 'T2');
-    const originId = sites.find(item => !item.placement)?.id ?? null;
+    const positions = options.filter((option, i) => ['T1', 'T2'].includes(locations[i].tier));
+    const originId = [...established].find(([, point]) => point.x === 0 && point.y === 0)?.[0]
+        || [...sites, ...territories].find(item => !item.placement && !established.has(item.id))?.id || established.keys().next().value;
     const tiers = [['T1', 'T1 Territory'], ['T2', 'T2 Site'], ['T3', 'T3 Locality']];
     root.replaceChildren();
     const hint = document.createElement('p');
     hint.className = 'mh-world-hint';
-    hint.textContent = 'Only T2 Sites have map positions. The first one without a placement is the origin; every other site is placed from an earlier site by Bearing + Distance.';
+    hint.textContent = 'T1 circles may overlap. Keep each T2 inside all its territories. Anchor to a site or territory center. Leave both bearing and distance blank to use the exact anchor position.';
     root.append(hint);
     function refresh() {
-        change(draft);
         mountReview(root, draft, catalog, change);
+        change(draft);
     }
     function group(title, parent = root, tierTag = null, subtitle = '', tierClass = '') {
         const card = document.createElement('div');
@@ -84,7 +88,7 @@ export function mountReview(root, draft, catalog, change) {
                 if (invalid) input.setAttribute('aria-invalid', 'true');
                 else input.removeAttribute('aria-invalid');
             }
-            obj[key] = input.type === 'checkbox' ? input.checked : (key === 'bearing' || key === 'distance') && value && Number.isFinite(+value)
+            obj[key] = input.type === 'checkbox' ? input.checked : (key === 'bearing' || key === 'distance' || key === 'radius') && value && Number.isFinite(+value)
                 ? Number(value) : value || null;
             if (update) update(obj[key]);
             else change(draft);
@@ -98,7 +102,10 @@ export function mountReview(root, draft, catalog, change) {
         parent.append(button);
     }
     function length(parent, obj) {
-        field(parent, 'Distance', obj, 'distance', 'number').step = 'any';
+        field(parent, 'Distance', obj, 'distance', 'number', value => {
+            if (value === null) delete obj.distance;
+            change(draft);
+        }).step = 'any';
         obj.unit ||= defaultDistanceUnit();
         field(parent, 'Units', obj, 'unit', distanceUnitChoices().map(unit => [unit, unit]));
     }
@@ -127,13 +134,10 @@ export function mountReview(root, draft, catalog, change) {
         const node = group(labels[index], wrapper, tierCode, id, `mh-tier-${tierCode === '?' ? 'unknown' : tierCode.toLowerCase()}`);
         if (!row.id) widen(field(node, 'Name', row, 'label'), 'is-span2').onchange = refresh;
         field(node, 'Tier', row, 'tier', [['', 'Choose tier'], ...tiers], value => {
+            const circleIndex = territories.findIndex(item => item.id === id);
+            if (circleIndex >= 0 && value !== 'T1') territories.splice(circleIndex, 1);
             const siteIndex = sites.findIndex(item => item.id === id);
             if (siteIndex >= 0 && value !== 'T2') sites.splice(siteIndex, 1);
-            if (siteIndex < 0 && value === 'T2') sites.push({
-                id,
-                state: 'hidden',
-                ...(originId ? { placement: { relativeTo: originId, bearing: 'N', unit: defaultDistanceUnit() }, correct: true } : {}),
-            });
             refresh();
         });
         widen(field(node, 'Parent', row, 'parentId', [['', 'None'], ...options.filter(([key]) => key !== id)], refresh), 'is-span2');
@@ -146,49 +150,52 @@ export function mountReview(root, draft, catalog, change) {
                 change(draft);
             });
         }
-        if (row.tier === 'T2') {
-            const site = sites.find(item => item.id === id);
-            if (!site) {
-                if (!originId) action(node, 'Set as origin (0, 0)', () => sites.push({ id, state: 'hidden' }));
-                else action(node, 'Anchor to site', () => sites.push({
-                    id,
-                    state: 'hidden',
-                    placement: { relativeTo: originId, bearing: 'N', unit: defaultDistanceUnit() },
-                    correct: true,
-                }));
+        if (row.tier === 'T1' || row.tier === 'T2') {
+            const territory = row.tier === 'T1';
+            const list = territory ? territories : sites;
+            const old = established.get(id)?.tier === row.tier && established.get(id);
+            const choices = positions.filter(([key]) => key !== id);
+            let item = list.find(entry => entry.id === id);
+            if (!item) {
+                item = { id, ...(territory ? { radius: old?.radius ?? 10, unit: 'km' } : { state: 'hidden' }) };
+                const anchor = row.parentId || (originId !== id && originId) || [...sites, ...territories].find(entry => !entry.placement)?.id;
+                if (!old && anchor && anchor !== id) item.placement = { relativeTo: anchor };
+                list.push(item);
+            }
+            subhead(node, territory ? 'Territory circle' : 'Map position');
+            if (territory) {
+                item.unit ||= 'km';
+                let confirmation;
+                const correct = () => {
+                    item.correct = true;
+                    if (confirmation) confirmation.checked = true;
+                    change(draft);
+                };
+                field(node, 'Radius', item, 'radius', 'number', correct).step = 'any';
+                field(node, 'Units', item, 'unit', distanceUnitChoices().map(unit => [unit, unit]), correct);
+                if (old?.estimated) confirmation = field(node, 'Confirm estimated circle', item, 'correct', 'checkbox');
             } else {
-                subhead(node, 'Map position');
-                site.state ||= 'hidden';
-                field(node, 'Discovery', site, 'state', ['hidden', 'known', 'located', 'visited'].map(state => [state, state]));
-                widen(field(node, 'Learned directions', site, 'learned', 'text', value => { site.learned = value || ''; change(draft); }), 'is-span2');
-                const siteIndex = sites.indexOf(site);
-                const anchorChoices = anchors
-                    .filter(([key]) => key !== id && sites.some((item, idx) => item.id === key && idx < siteIndex))
-                    .map(([key, name]) => [key, key === originId ? `${name} (origin)` : name]);
-                if (site.placement) {
-                    if (!anchorChoices.length) {
-                        const note = document.createElement('span');
-                        note.className = 'mh-world-badge';
-                        note.textContent = 'No earlier placed T2 Site to anchor to — clear placement to make this the origin.';
-                        node.append(note);
-                    } else {
-                        widen(field(node, 'Anchor', site.placement, 'relativeTo', [['', 'Choose placed site'], ...anchorChoices]), 'is-span2');
-                    }
-                    field(node, 'Bearing', site.placement, 'bearing');
-                    length(node, site.placement);
-                    action(node, 'Clear placement', () => { delete site.placement; delete site.correct; });
-                } else {
-                    if (id === originId) {
-                        const badge = document.createElement('span');
-                        badge.className = 'mh-world-badge';
-                        badge.textContent = 'Origin (0, 0)';
-                        node.append(badge);
-                    }
-                    if (anchorChoices.length) action(node, 'Anchor to site', () => {
-                        site.placement = { relativeTo: anchorChoices[0][0], bearing: 'N', unit: defaultDistanceUnit() };
-                        site.correct = true;
-                    });
-                }
+                item.state ||= 'hidden';
+                field(node, 'Discovery', item, 'state', ['hidden', 'known', 'located', 'visited'].map(state => [state, state]));
+                widen(field(node, 'Learned directions', item, 'learned', 'text', value => { item.learned = value || ''; change(draft); }), 'is-span2');
+            }
+            if (item.placement) {
+                widen(field(node, 'Anchor', item.placement, 'relativeTo', [['', 'Choose anchor'], ...choices]), 'is-span2');
+                field(node, 'Bearing', item.placement, 'bearing', 'text', value => {
+                    if (value === null) delete item.placement.bearing;
+                    change(draft);
+                });
+                length(node, item.placement);
+                action(node, 'Clear placement', () => { delete item.placement; });
+            } else {
+                const badge = document.createElement('span');
+                badge.className = 'mh-world-badge';
+                badge.textContent = old ? `E ${old.x.toFixed(2)} · N ${old.y.toFixed(2)} km` : 'Origin (0, 0)';
+                node.append(badge);
+                if (choices.length) action(node, 'Set anchor', () => {
+                    item.placement = { relativeTo: row.parentId || choices[0][0] };
+                    item.correct = true;
+                });
             }
         }
         const children = (childrenByIndex.get(index) || []).filter(childIndex => !rendered.has(childIndex));
