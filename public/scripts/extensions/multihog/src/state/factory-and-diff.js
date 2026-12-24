@@ -552,6 +552,7 @@ const CARTRIDGE_PAYLOAD_KEYS = [
     'gameSystemWizardSystemPrompt',
     'blockOrder',
     'modules',
+    'narratorHiddenModules',
     'stockPrompts',
     ...CREATION_KEYS,
     ...GAMEPLAY_PROMPT_KEYS,
@@ -631,9 +632,9 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
     {
         id: 'stateTracker',
         label: 'State Tracker & Narrator Rules',
-        description: 'Extractor prompt, suffix, module toggles, block order, stock prompts, Narrator rules, economy pricing, RNG & time-format flags',
+        description: 'Extractor prompt, suffix, module toggles, narrator visibility, block order, stock prompts, Narrator rules, economy pricing, RNG & time-format flags',
         keys: [
-            'systemPromptTemplate', 'userPromptSuffix', 'modules', 'blockOrder', 'stockPrompts',
+            'systemPromptTemplate', 'userPromptSuffix', 'modules', 'narratorHiddenModules', 'blockOrder', 'stockPrompts',
             'syspromptModules', 'narrativePacing', 'syspromptSectionOrder', 'customSyspromptLibrary',
             'economyAnchor', 'economyPricingRulePrompt',
             'trackerProgressionCharacterRule', 'trackerProgressionPartyRule', 'trackerDirectPromptXpRule', 'memoXpPrompt',

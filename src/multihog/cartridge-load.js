@@ -335,6 +335,13 @@ function readCartridgeGroups(settings, stored, groups, { updateExistingModules =
         if (key === 'mapEvolutionCurveballs' && !validEvolutionCurveballSettings(value)) {
             fail('Invalid Map Evolution curveball settings in stored cartridge.');
         }
+        if (key === 'narratorHiddenModules') {
+            if (!isPlainObject(value) || Object.entries(value).some(([tag, hidden]) => !/^[A-Z][A-Z0-9_]{0,63}$/.test(tag) || typeof hidden !== 'boolean')) {
+                fail('Invalid narratorHiddenModules in stored cartridge.');
+            }
+            settings.narratorHiddenModules = Object.fromEntries(Object.entries(value).filter(([, hidden]) => hidden === true));
+            continue;
+        }
         const expected = factory[key];
         if (value === null || Array.isArray(value) !== Array.isArray(expected) || typeof value !== typeof expected
             || (typeof value === 'string' && value.length > 256 * 1024)

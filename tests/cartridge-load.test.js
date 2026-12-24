@@ -441,3 +441,38 @@ test('validateCartridgeLoad accepts optional boolean updateExistingModules and r
     expect(() => validateCartridgeLoad({ ...base, updateExistingModules: false })).not.toThrow();
     expect(() => validateCartridgeLoad({ ...base, updateExistingModules: 'yes' })).toThrow();
 });
+
+test('cartridge load and new campaign setup carry narratorHiddenModules and reject invalid shapes', () => {
+    const factory = getFactoryCartridgePayload();
+    expect(factory.narratorHiddenModules).toEqual({});
+
+    const stored = {
+        id: 'hidden-modules-cart',
+        payload: { narratorHiddenModules: { COMBAT: true, TIME: false, SANITY: true } },
+    };
+    const settings = resolvePromptSettings({});
+    const loaded = applyCartridgeLoad(settings, stored, ['stateTracker']);
+    expect(loaded.keys).toContain('narratorHiddenModules');
+    expect(settings.narratorHiddenModules).toEqual({ COMBAT: true, SANITY: true });
+
+    const prepared = prepareNewCampaignCartridgePreferences({}, stored);
+    expect(prepared.campaignConfig.narratorHiddenModules).toEqual({ COMBAT: true, SANITY: true });
+
+    for (const narratorHiddenModules of [[], null, 'COMBAT', { combat: true }, { COMBAT: 'yes' }]) {
+        expect(() => applyCartridgeLoad(resolvePromptSettings({}), { payload: { narratorHiddenModules } }, ['stateTracker'])).toThrow(/narratorHiddenModules/);
+    }
+});
+
+test('cartridge load preserves mutable and updatePrompt fields on NPC and PC sections', () => {
+    const npcCoreSections = [
+        { id: 'sec_custom', name: 'Reputation', description: 'Standing in the realm.', updatePrompt: 'Update when deeds change standing.', icon: '⭐', color: '#f59e0b', mutable: true },
+        { id: 'sec_origin', name: 'Origin', description: 'Where they came from.', icon: '🏠', color: '#3b82f6', mutable: false },
+    ];
+    const pcCoreSections = [
+        { id: 'sec_scars', name: 'Scars', description: 'Visible marks.', updatePrompt: 'Add lasting injuries only.', icon: '⚡', color: '#ef4444', mutable: true },
+    ];
+    const settings = resolvePromptSettings({});
+    applyCartridgeLoad(settings, { id: 'mutable-sections-cart', payload: { npcCoreSections, pcCoreSections } }, ['characterSheets']);
+    expect(settings.npcCoreSections).toEqual(npcCoreSections);
+    expect(settings.pcCoreSections).toEqual(pcCoreSections);
+});
