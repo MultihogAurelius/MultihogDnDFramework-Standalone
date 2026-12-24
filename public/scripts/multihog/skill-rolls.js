@@ -1,4 +1,4 @@
-const checkPattern = /^\(([\p{L}][\p{L}\p{M} '’-]{0,59}):\s*DC\s+(\d{1,3})\)$/iu;
+const checkPattern = /^\(([\p{L}][\p{L}\p{M} '’-]{0,59}):\s*DC\s+(\d{1,3})(?:\s*[,;—–-][^()\r\n]{1,120})?\)$/iu;
 const rollPattern = /^\(Roll:\s*([1-9]|1\d|20)(?:\s*\[Roll\])?\s*([+−-])\s*(\d{1,3})(?:\s*\[Mod\])?\s*=\s*(-?\d{1,4})(?:\s*[—–-]\s*(?:critical\s+)?(?:success|failure|pass|fail))?\)$/i;
 const attackPattern = /^\(Attack:\s*([1-9]|1\d|20)\s*\[Roll\]\s*([+−-])\s*(\d{1,3})\s*\[Mod\]\s*=\s*(-?\d{1,4})\s+vs\s+AC\s+(\d{1,3})\)$/i;
 const damagePattern = /^\(Damage:\s*([^→()\r\n]{1,100}?)\s*→\s*(?:(\d+(?:\s*\+\s*\d+)+)\s*=\s*)?(\d{1,6})\s+([\p{L}][\p{L} -]{0,39})\)$/iu;

@@ -26,6 +26,15 @@ describe('GM skill roll presentation', () => {
         });
     });
 
+    it('accepts optional context notes after the DC on the check line', () => {
+        expect(parseSkillRoll('(Survival: DC 16, fog and trampled peat)', '(Roll: 3 + 4 = 7)')).toEqual({
+            label: 'Survival', target: 'DC 16', die: '3', formula: '3 + 4 =', total: '7', success: false, attack: false,
+        });
+        expect(parseSkillRoll('(Investigation: DC 15 — hurried search)', '(Roll: 12 + 3 = 15)')).toMatchObject({
+            label: 'Investigation', target: 'DC 15', total: '15', success: true,
+        });
+    });
+
     it.each(['(Roll: 21 + 0 = 21)', '(Roll: 3 + 2 = 6)', '(Roll: 12)', '(Roll: 5 + 9 = 14) prose'])('leaves %s untouched', roll => {
         expect(parseSkillRoll('(Perception: DC 14)', roll)).toBeNull();
     });
