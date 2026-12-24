@@ -111,31 +111,12 @@ export function mountApiConnectionsGenerationProfiles({ onChanged = null, onOpen
     section.id = 'multihog_api_profiles_section';
     section.className = 'wide100p rt-api-connections-note';
 
-    const note = doc.createElement('p');
-    note.append(doc.createTextNode('The connection configured here governs the '));
-    const narrator = doc.createElement('strong');
-    narrator.textContent = 'main narrator';
-    note.append(narrator);
-    note.append(doc.createTextNode('. Multihog agent connections are set separately in '));
+    const note1 = doc.createElement('p');
+    note1.textContent = 'The active connection configured here governs the main narrator.';
+    section.append(note1);
 
-    if (typeof onOpenConnections === 'function') {
-        const connectionsLink = doc.createElement('a');
-        connectionsLink.href = '#';
-        connectionsLink.id = 'multihog_api_open_connections';
-        connectionsLink.className = 'rt-api-connections-link';
-        connectionsLink.textContent = 'Connections & Models';
-        connectionsLink.addEventListener('click', (event) => {
-            event.preventDefault();
-            onOpenConnections();
-        });
-        note.append(connectionsLink);
-    } else {
-        const connectionsText = doc.createElement('strong');
-        connectionsText.textContent = 'Connections & Models';
-        note.append(connectionsText);
-    }
-
-    note.append(doc.createTextNode(', though you still set up providers here when saving profiles in '));
+    const note2 = doc.createElement('p');
+    note2.append(doc.createTextNode('To set up Multihog agent connections (State Tracker, Lorebook Agent, etc), select your configuration here in this API Connections menu, then open '));
 
     const profilesLink = doc.createElement('a');
     profilesLink.href = '#';
@@ -151,10 +132,30 @@ export function mountApiConnectionsGenerationProfiles({ onChanged = null, onOpen
             globalThis.toastr?.error(error.message, 'Saved generation profiles');
         }
     });
-    note.append(profilesLink);
-    note.append(doc.createTextNode('.'));
+    note2.append(profilesLink);
+    note2.append(doc.createTextNode(' and press '));
+    const saveBtnText = doc.createElement('strong');
+    saveBtnText.textContent = 'Save current connection';
+    note2.append(saveBtnText);
+    note2.append(doc.createTextNode(' to save it as a profile. Then select it for whatever Multihog agent you want (or assign to all from the bottom of the '));
 
-    section.append(note);
+    if (typeof onOpenConnections === 'function') {
+        const connectionsLink = doc.createElement('a');
+        connectionsLink.href = '#';
+        connectionsLink.id = 'multihog_api_open_connections';
+        connectionsLink.className = 'rt-api-connections-link';
+        connectionsLink.textContent = 'Connections & Models';
+        connectionsLink.addEventListener('click', (event) => {
+            event.preventDefault();
+            onOpenConnections();
+        });
+        note2.append(connectionsLink);
+        note2.append(doc.createTextNode(' menu.)'));
+    } else {
+        note2.append(doc.createTextNode('menu.)'));
+    }
+
+    section.append(note2);
     container.prepend(section);
     return section;
 }
