@@ -43,6 +43,32 @@ describe('detachable durable Companion viewer', () => {
         expect(close).toHaveBeenCalledOnce();
         expect(cancelFrame).toHaveBeenCalledWith(1);
     });
+    it('smooths large preview bursts across animation frames instead of dumping them in one chunk', async () => {
+        let receive;
+        const frames = [];
+        vi.stubGlobal('EventSource', class {
+            addEventListener(_type, listener) { receive = listener; }
+            close = vi.fn();
+        });
+        vi.stubGlobal('requestAnimationFrame', vi.fn(callback => { frames.push(callback); return frames.length; }));
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        api.view.onPreview = vi.fn();
+        api.discover.mockResolvedValue({ id: 'run', status: 'running' });
+        await session.open();
+
+        const burst = 'A smooth reply arrives in a single large provider chunk today.';
+        receive({ data: JSON.stringify({ reasoning: false, content: burst }) });
+        expect(frames).toHaveLength(1);
+        frames.shift()();
+        expect(api.view.onPreview).toHaveBeenCalledTimes(1);
+        const firstPaint = api.view.onPreview.mock.calls[0][0].content;
+        expect(firstPaint.length).toBeGreaterThan(0);
+        expect(firstPaint.length).toBeLessThan(burst.length);
+
+        while (frames.length) frames.shift()();
+        expect(api.view.onPreview.mock.calls.at(-1)[0]).toEqual({ reasoning: false, content: burst });
+        expect(api.view.onPreview.mock.calls.length).toBeGreaterThan(2);
+    });
     it('discovers an existing run after reload and polls without submitting again', async () => {
         api.discover.mockResolvedValue({ id: 'run', status: 'running' });
         await session.open(); await vi.advanceTimersByTimeAsync(500);
