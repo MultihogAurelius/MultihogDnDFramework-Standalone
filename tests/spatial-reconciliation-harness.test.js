@@ -38,6 +38,16 @@ describe('spatial reconciliation prompt contract', () => {
         expect(combined).toContain('Put new locations (no id) first in locations');
         expect(combined).toContain('Omit id on new routes');
     });
+
+    test('clarifies that target.brief must not add T3 sub-areas during a focused map pass', () => {
+        expect(combined).toContain('For a focused map request add only the exact target and its missing ancestors.');
+        expect(combined).toContain('never create T3 districts, streets, rooms, or sub-areas requested in target.brief during this pass');
+    });
+
+    test('directs the Lorebook Agent to establish concrete geography instead of hedging', () => {
+        expect(combined).toContain('both chronicler and world-builder');
+        expect(combined).toContain('never write meta placeholders like "bounds not yet established in lore"');
+    });
 });
 
 describe('spatial reconciliation harness (mock LLM JSON drafts)', () => {

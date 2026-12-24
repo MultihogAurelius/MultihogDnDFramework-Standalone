@@ -81,4 +81,10 @@ Use Node.js `>=24.19 <25` per the root `package.json`. Run these commands from t
 - Run ESLint on every changed JavaScript file. For live testing, restart the server after server changes and hard-refresh the browser after client changes.
 - On Windows, sandboxed shells may block temporary NTFS junction creation (`fs.symlinkSync(..., 'junction')` failing with `EPERM`) in `tests/generation-map-architect.test.js` (`character reference catalog rejects a junction rather than reading outside its native directory`) and `tests/reset-user-content.test.js` (`rejects a junction inside an allowlisted deletion tree`). Both pass outside the sandbox. Do not treat that `EPERM` as a code regression or rerun the entire suite; if you didn't touch junction/path-safety code, note it and move on (or rerun only that single test with `-t` outside the sandbox if you did).
 
+### Live prompt harnesses
+
+- Consolidate live LLM prompt harnesses in `scripts/test-*-prompt.js` (extend the existing file for that area, e.g. `scripts/test-spatial-prompt.js`, instead of scattering one-off scripts). Keep offline contract/mock tests in `tests/`.
+- Local OpenAI-compatible endpoint: `http://127.0.0.1:8080/v1`. Query `GET /v1/models` to get the loaded model ID (and check `slots`—run sequentially when `slots: 1`).
+- Mirror each real call path's exact system prompt, validate structured outputs with the real server validators where applicable, assert concrete failure modes (hedging, missing fields, hallucinated IDs, contract violations), and support `--dry-run`, `--cot`, and `--save` to capture and inspect full `reasoning_content` while iterating.
+
 Before committing, check that intended tests pass, run `git diff --check`, and inspect `git status --short` for accidental databases, backups, projections, user data, or framework exports. Verify that no retired persistence authority or filename-based chat identity has returned.
