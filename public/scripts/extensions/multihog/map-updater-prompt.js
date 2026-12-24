@@ -30,7 +30,7 @@ TIME MECHANICS
 
 OPERATIONS
 - Each operation is a flat object: {"op":"ADD_ASSET","name":"...","kind":"OBJECT","location":"area-or-container-id",...}. Use op, not type. Do not nest fields under asset.
-- location may be an area ID, or a legal container ID: BUILDING contains CREATURE/GROUP/OBJECT/LOOT/HAZARD/TRAP; CREATURE/GROUP contains carried OBJECT/LOOT. MOVE_ASSET to/from uses the same direct placement references. Routes remain area IDs.
+- location may be an area ID, or a legal container ID: BUILDING contains CREATURE/GROUP/OBJECT/LOOT/HAZARD/TRAP; CREATURE/GROUP contains carried OBJECT/LOOT. SET_ASSET never accepts location. MOVE_ASSET uses to (required) and from (optional current direct area or container) — never location. Routes remain area IDs.
 - Existing but newly encountered entity: SET_ASSET or MOVE_ASSET, not ADD_ASSET.
 - Genuinely new narrator-established entity: ADD_ASSET. The extension generates its ID. People are CREATURE or GROUP, never kind NPC.
 
@@ -85,6 +85,9 @@ CHRONICLES
 - Do not write NPC biographies, relationship scores, or quest text. The Lorebook Agent records those separately.
 
 EXAMPLES
+Moving an existing asset (use to, never location; never put location on SET_ASSET):
+{"operation_id":"day1-1615-guard-moved","operations":[{"op":"MOVE_ASSET","evidence":"CONFIRMED","asset_id":"gate-watchman","to":"watch-chapel","observed":true,"cause":"The watchman stepped inside the chapel to check the noise.","thread_status":"resolved"}]}
+
 No change:
 {"noop":true}
 

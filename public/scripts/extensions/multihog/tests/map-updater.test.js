@@ -328,6 +328,9 @@ describe('Map Updater', () => {
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('NEVER dump story or lore into asset.detail');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('The Lorebook Agent stores all lore and story state separately');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('replace stale occupancy state rather than appending turn-by-turn history');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('SET_ASSET never accepts location');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('MOVE_ASSET uses to (required) and from (optional current direct area or container) — never location');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('"op":"MOVE_ASSET"');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('gateways may exist on SETTLEMENT, DUNGEON, or INTERIOR maps');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('REMOVE vs DESTROYED vs LEFT (choose by lasting occupancy and identity)');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Default for kills and destroyed things');
