@@ -76,7 +76,7 @@ const COMPONENT_KEYS = Object.freeze({
         ...CREATION_KEYS,
         ...GAMEPLAY_CAMPAIGN_PROMPT_KEYS,
         'systemPromptTemplate', 'userPromptSuffix', 'modules', 'blockOrder', 'stockPrompts',
-        'modulePageSizes', 'routerCampaignPrefix', 'routerLookback',
+        'modulePageSizes', 'narratorHiddenModules', 'routerCampaignPrefix', 'routerLookback',
         'routerDirectPrompt', 'routerDirectLookback',
         'stateTrackerDirectPrompt', 'mapUpdaterDirectPrompt', 'mapUpdaterDirectLookback',
         'mapUpdaterDirectPromptOpen', 'mapEvolutionDirectPrompt', 'mapEvolutionDirectLookback', 'mapEvolutionCurveballs',

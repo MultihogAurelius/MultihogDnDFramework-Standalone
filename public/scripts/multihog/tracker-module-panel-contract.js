@@ -15,6 +15,8 @@ export function trackerModulePanelSettings(global, campaign, scheduler) {
     const settings = { trackerModuleDatabase: metadata(global.trackerModuleDatabase), gameSystemDatabase: metadata(global.gameSystemDatabase),
         setup: { customFieldStates: { ...campaign.setup?.customFieldStates }, gameSystemStates: { ...campaign.setup?.gameSystemStates } },
         modules: { ...defaultModules, ...campaign.modules },
+        narratorHiddenModules: campaign.narratorHiddenModules && typeof campaign.narratorHiddenModules === 'object' && !Array.isArray(campaign.narratorHiddenModules)
+            ? Object.fromEntries(Object.entries(campaign.narratorHiddenModules).filter(([, hidden]) => hidden === true)) : {},
         syspromptModules: { ...defaultSections, ...campaign.syspromptModules }, displayGroups: normalizeDisplayGroups(global.displayGroups),
         displayGroupsEnabled: global.displayGroupsEnabled === true, use24hTime: scheduler.use24hTime === true,
         useDdMmYyFormat: scheduler.useDdMmYyFormat === true };
@@ -22,16 +24,22 @@ export function trackerModulePanelSettings(global, campaign, scheduler) {
     const tags = [...BLOCK_ORDER, ...settings.customFields.map(field => String(field.tag).toUpperCase())];
     const valid = new Set(tags);
     const order = [...new Set([...(campaign.blockOrder || BLOCK_ORDER), ...tags])].filter(tag => valid.has(tag));
-    return { modules: settings.modules, syspromptModules: settings.syspromptModules, customFields: settings.customFields,
+    return { modules: settings.modules, narratorHiddenModules: settings.narratorHiddenModules, syspromptModules: settings.syspromptModules, customFields: settings.customFields,
         gameSystems: settings.gameSystems, displayGroups: settings.displayGroups, displayGroupsEnabled: settings.displayGroupsEnabled,
         use24hTime: settings.use24hTime, useDdMmYyFormat: settings.useDdMmYyFormat,
         blockOrder: order.filter(tag => tag !== 'QUESTS' || settings.syspromptModules.quests !== false), fullOrder: order };
 }
 export function validateTrackerModuleOperation(operation) {
-    const keys = { enabled: ['type', 'tag', 'enabled'], reset: ['type', 'tag'], move: ['type', 'target', 'direction'], 'move-group': ['type', 'groupId', 'direction'] };
+    const keys = { enabled: ['type', 'tag', 'enabled'], reset: ['type', 'tag'], 'narrator-hidden': ['type', 'target', 'hidden'], move: ['type', 'target', 'direction'], 'move-group': ['type', 'groupId', 'direction'] };
     if (!operation || !Object.hasOwn(keys, operation.type) || Object.keys(operation).some(key => !keys[operation.type].includes(key))) fail('Choose a known module action.');
     if (['enabled', 'reset'].includes(operation.type) && !stock(operation.tag)) fail('Choose a stock module.');
     if (operation.type === 'enabled' && typeof operation.enabled !== 'boolean') fail('Explicit module activation is required.');
+    if (operation.type === 'narrator-hidden') {
+        if (typeof operation.hidden !== 'boolean') fail('Explicit narrator visibility is required.');
+        const target = operation.target;
+        if (!target || (target.kind === 'stock' ? Object.keys(target).sort().join() !== 'kind,tag' || !stock(target.tag)
+            : target.kind !== 'custom' || Object.keys(target).sort().join() !== 'id,kind' || !uuid(target.id))) fail('An immutable stock tag or custom module UUID is required.');
+    }
     if (['move', 'move-group'].includes(operation.type) && !['up', 'down'].includes(operation.direction)) fail('Choose a module movement direction.');
     if (operation.type === 'move') {
         const target = operation.target;
@@ -53,6 +61,16 @@ export function trackerModuleOperations(settings, operation) {
             const [field, key] = path.split('.'), factory = field === 'modules' ? defaultModules[key] : defaultSections[key];
             return value === factory ? { type: 'delete', path } : { type: 'set', path, value };
         });
+    }
+    if (operation.type === 'narrator-hidden') {
+        const tag = operation.target.kind === 'stock' ? operation.target.tag
+            : settings.customFields.find(row => row.id === operation.target.id)?.tag?.toUpperCase();
+        if (!tag) fail('The inspected module is unavailable.');
+        const current = settings.narratorHiddenModules?.[tag] === true;
+        if (current === operation.hidden) return [];
+        return [operation.hidden
+            ? { type: 'set', path: `narratorHiddenModules.${tag}`, value: true }
+            : { type: 'delete', path: `narratorHiddenModules.${tag}` }];
     }
     if (operation.type === 'reset') {
         const key = operation.tag === 'TIME' ? resolveTimePromptKey(settings) : operation.tag.toLowerCase();

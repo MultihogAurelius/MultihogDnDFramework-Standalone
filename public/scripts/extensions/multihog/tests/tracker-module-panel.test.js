@@ -71,4 +71,5 @@ it('module panel rendering has no mutable settings facade, tag sanitation or sna
     const source = readFileSync(new URL('../ui-editors.js', import.meta.url), 'utf8');
     for (const retired of ['getSettings', 'saveSettingsFields', 'persistEditorFields', 'Sanitized tag:', 's.blockOrder =', 'settings.blockOrder =']) expect(source).not.toContain(retired);
     expect(source).toContain('createTrackerModulePanel()'); expect(source).toContain("type: 'move-group', groupId: group.id"); expect(source).toContain("kind: 'custom', id: field.id");
+    expect(source).toContain("type: 'narrator-hidden'"); expect(source).toContain('rt-order-eye-btn');
 });

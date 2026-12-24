@@ -687,6 +687,16 @@ body.rt-theme-light-active .rt-light-popup {
 .rpg-tracker-panel.rt-theme-light .rt-order-item:hover {
     background: var(--rt-light-fill-hover) !important;
 }
+.rpg-tracker-panel.rt-theme-light .rt-order-eye-btn.is-hidden {
+    background: rgba(180, 120, 20, 0.14);
+    border-color: rgba(180, 120, 20, 0.45);
+    color: #8a5a00;
+}
+.rpg-tracker-panel.rt-theme-light .rt-order-eye-btn.is-hidden:hover,
+.rpg-tracker-panel.rt-theme-light .rt-order-eye-btn.is-hidden:focus-visible {
+    background: rgba(180, 120, 20, 0.24);
+    border-color: rgba(180, 120, 20, 0.7);
+}
 
 .rpg-tracker-panel.rt-theme-light .rt-cr-input {
     background: var(--rt-bg) !important;

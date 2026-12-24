@@ -76,6 +76,10 @@ export function remapCustomModuleReferences(config, changes) {
             if (newTag) config.modulePageSizes[newTag] = config.modulePageSizes[oldTag];
             delete config.modulePageSizes[oldTag];
         }
+        if (config.narratorHiddenModules && Object.hasOwn(config.narratorHiddenModules, oldTag)) {
+            if (newTag) config.narratorHiddenModules[newTag] = config.narratorHiddenModules[oldTag];
+            delete config.narratorHiddenModules[oldTag];
+        }
     }
 }
 

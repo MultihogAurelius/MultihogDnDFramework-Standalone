@@ -1293,7 +1293,7 @@ const EXTRA_GLOBAL_READ_FIELDS = [
     'onboardingUseCombatScalingGuide', 'onboardingEconomyAnchor', 'narratorDefaults', 'cyoaVisualConfig',
 ];
 const EXTRA_CAMPAIGN_READ_FIELDS = [
-    'setup', 'stockPrompts', 'modulePageSizes', 'modules', 'blockOrder', 'syspromptSectionOrder', 'syspromptModules',
+    'setup', 'stockPrompts', 'modulePageSizes', 'narratorHiddenModules', 'modules', 'blockOrder', 'syspromptSectionOrder', 'syspromptModules',
     'cyoaConfig', 'narrativePacing', 'npcRelationshipBars', 'rngEnabled', 'customRng', 'diceFunctionTool',
     'diceD100Mode', 'benchTriggerMode', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100',
     'economyAnchor', 'progressionSettings', 'systemPromptTemplate', 'userPromptSuffix',

@@ -58,6 +58,7 @@ export const CHAT_SETUP_KEYS = Object.freeze([
     'blockOrder',
     'stockPrompts',
     'modulePageSizes',
+    'narratorHiddenModules',
 ]);
 
 function clone(value) {

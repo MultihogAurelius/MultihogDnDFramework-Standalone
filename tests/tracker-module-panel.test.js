@@ -96,3 +96,27 @@ test('rollback, lost acknowledgement, restart and corrupt-primary replay preserv
     close(); fs.writeFileSync(path.join(root, 'user-state.sqlite3'), 'corrupt disposable module intents'); recoverUserStateDatabase(dirs); open();
     expect(state.commitTrackerModuleIntent(input)).toEqual(saved); expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
 });
+test('narrator-hidden toggles stock, benched party and custom modules sparsely', () => {
+    const id = createCustom();
+    state.commitTrackerModuleIntent(request({ type: 'narrator-hidden', target: { kind: 'stock', tag: 'INVENTORY' }, hidden: true }));
+    state.commitTrackerModuleIntent(request({ type: 'narrator-hidden', target: { kind: 'stock', tag: 'BENCHED PARTY' }, hidden: true }));
+    state.commitTrackerModuleIntent(request({ type: 'narrator-hidden', target: { kind: 'custom', id }, hidden: true }));
+    let value = state.getComponent('campaign', chat.chatId, 'campaign-config').value;
+    expect(value.narratorHiddenModules).toEqual({ INVENTORY: true, 'BENCHED PARTY': true, COURAGE: true });
+    expect(state.inspectTrackerModules({ chatId: chat.chatId }).settings.narratorHiddenModules).toEqual({ INVENTORY: true, 'BENCHED PARTY': true, COURAGE: true });
+    state.commitTrackerModuleIntent(request({ type: 'narrator-hidden', target: { kind: 'stock', tag: 'INVENTORY' }, hidden: false }));
+    state.commitTrackerModuleIntent(request({ type: 'narrator-hidden', target: { kind: 'custom', id }, hidden: false }));
+    value = state.getComponent('campaign', chat.chatId, 'campaign-config').value;
+    expect(value.narratorHiddenModules).toEqual({ 'BENCHED PARTY': true });
+    const revBefore = state.getComponent('campaign', chat.chatId, 'campaign-config').revision;
+    state.commitTrackerModuleIntent(request({ type: 'narrator-hidden', target: { kind: 'stock', tag: 'INVENTORY' }, hidden: false }));
+    expect(state.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(revBefore);
+});
+test('narrator-hidden rejects invalid targets and non-boolean values', () => {
+    for (const operation of [
+        { type: 'narrator-hidden', target: { kind: 'stock', tag: 'NOT_A_MODULE' }, hidden: true },
+        { type: 'narrator-hidden', target: { kind: 'custom', id: crypto.randomUUID() }, hidden: true },
+        { type: 'narrator-hidden', target: { kind: 'stock', tag: 'COMBAT' }, hidden: 'yes' },
+    ]) expect(() => state.commitTrackerModuleIntent(request(operation))).toThrow();
+    expect(state.getComponent('campaign', chat.chatId, 'campaign-config').revision).toBe(0);
+});
