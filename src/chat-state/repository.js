@@ -1500,13 +1500,15 @@ export class ChatStateRepository {
     }
 
     commitNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId, expectedEntryRevision,
-        expectedBookRevision, expectedScopeRevision, content = '', fields, fullEntry = false, mutationId }, lore) {
+        expectedBookRevision, expectedScopeRevision, content = '', fields, label, fullEntry = false, mutationId }, lore) {
+        const trimmedLabel = label === undefined ? undefined : (typeof label === 'string' ? label.trim() : null);
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1
             || ![expectedEntryRevision, expectedBookRevision].every(value => Number.isSafeInteger(value) && value > 0)
             || !Number.isSafeInteger(expectedScopeRevision) || expectedScopeRevision < 0
             || typeof content !== 'string' || content.length > 64_000 || typeof fullEntry !== 'boolean'
+            || (label !== undefined && (!trimmedLabel || trimmedLabel.length > 200))
             || (fullEntry && fields !== undefined)) throw new ChatStateError('A loaded revisioned NPC edit is required.', 'REVISION_CONTRACT_REQUIRED', 428);
-        const payload = { action: 'npc.entry.edit', chatId, expectedRevision, entryId, expectedEntryRevision, expectedBookRevision, expectedScopeRevision, content, ...(fields === undefined ? {} : { fields }), ...(fullEntry ? { fullEntry } : {}) };
+        const payload = { action: 'npc.entry.edit', chatId, expectedRevision, entryId, expectedEntryRevision, expectedBookRevision, expectedScopeRevision, content, ...(fields === undefined ? {} : { fields }), ...(trimmedLabel === undefined ? {} : { label: trimmedLabel }), ...(fullEntry ? { fullEntry } : {}) };
         return this.#mutation({ mutationId, chatId, payload, apply: () => {
             const current = this.readNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId });
             const entry = current.entry;
@@ -1517,6 +1519,9 @@ export class ChatStateRepository {
             }
             const body = fullEntry ? splitNpcEditBody(content, entry.fields) : { content, ...(fields === undefined ? {} : { fields }) };
             const operations = [{ op: 'replace', id: entry.id, ...body }];
+            if (trimmedLabel !== undefined && trimmedLabel !== entry.label) {
+                operations.push({ op: 'patch', id: entry.id, label: trimmedLabel });
+            }
             const result = lore.withTransaction(this.database, view => view.commitEntries({ scopeId: current.scopeId, chatId,
                 mutationId: `npc-editor:${mutationId}`, expectedScopeRevision, expectedBookRevisions: { [entry.book]: expectedBookRevision },
                 operations }));

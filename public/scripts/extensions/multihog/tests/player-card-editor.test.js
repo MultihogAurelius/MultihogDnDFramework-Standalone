@@ -28,6 +28,14 @@ describe('revision-bound Player Card editor', () => {
         await editor.saveBio('Another edit');
         expect(state.commit.mock.calls[1][1].expectedRevision).toBe(8);
     });
+    it('renames the Player Card with a trimmed nonempty name', async () => {
+        const editor = createPlayerCardEditor();
+        const original = editor.card;
+        await expect(editor.saveBio('Original', { name: '   ' })).rejects.toThrow('1–200 characters');
+        expect(state.commit).not.toHaveBeenCalled();
+        expect(await editor.saveBio('Revised', { name: '  Sera Vance  ' })).toEqual({ ...original, name: 'Sera Vance', bio: 'Revised' });
+        expect(state.commit).toHaveBeenCalledWith({ playerCharacter: { ...original, name: 'Sera Vance', bio: 'Revised' } }, { chatId: 'campaign', component: 'tracker', expectedRevision: 7 });
+    });
     it('failed saves leave the committed card untouched', async () => {
         const editor = createPlayerCardEditor();
         state.commit.mockRejectedValue(new Error('Conflict'));

@@ -19,12 +19,19 @@ export function createPlayerCardEditor() {
     return {
         get card() { return view.value.playerCharacter; },
         assertCurrent,
-        async saveBio(bio) {
+        async saveBio(bio, { name } = {}) {
             assertCurrent();
             if (typeof bio !== 'string' || bio.length > 64_000) throw new TypeError('Player Card text exceeds its editing limit.');
             const card = view.value.playerCharacter;
             if (!card) throw conflict();
-            view = await commitCampaignValues({ playerCharacter: { ...card, bio } }, { chatId: view.scopeId, component: 'tracker', expectedRevision: view.revision });
+            let nextCard = { ...card, bio };
+            if (name !== undefined) {
+                if (typeof name !== 'string') throw new TypeError('Player Card name must be text.');
+                const trimmed = name.trim();
+                if (!trimmed || trimmed.length > 200) throw new TypeError('Player Card name must be 1–200 characters.');
+                nextCard = { ...nextCard, name: trimmed };
+            }
+            view = await commitCampaignValues({ playerCharacter: nextCard }, { chatId: view.scopeId, component: 'tracker', expectedRevision: view.revision });
             return view.value.playerCharacter;
         },
         async unlink() {

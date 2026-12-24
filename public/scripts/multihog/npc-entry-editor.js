@@ -31,11 +31,17 @@ export async function createNpcEntryEditor(entryId) {
     return {
         get entry() { return view.entry; },
         assertCurrent,
-        async saveContent(content, { fullEntry = false } = {}) {
+        async saveContent(content, { fullEntry = false, label } = {}) {
             assertCurrent();
+            let nextLabel;
+            if (label !== undefined) {
+                if (typeof label !== 'string') throw new TypeError('NPC name must be text.');
+                nextLabel = label.trim();
+                if (!nextLabel || nextLabel.length > 200) throw new TypeError('NPC name must be 1–200 characters.');
+            }
             const result = await post('commit', { ...contract, expectedEntryRevision: view.entry.revision,
                 expectedBookRevision: view.entry.bookRevision, expectedScopeRevision: view.scopeRevision,
-                content, ...(fullEntry ? { fullEntry } : {}), mutationId: generateUuid() });
+                content, ...(nextLabel === undefined ? {} : { label: nextLabel }), ...(fullEntry ? { fullEntry } : {}), mutationId: generateUuid() });
             assertCurrent();
             view = result;
             return view.entry;
