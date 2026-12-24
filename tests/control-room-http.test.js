@@ -108,6 +108,99 @@ test('Control Room HTTP actions acknowledge once and reject a stale review witho
         expect(invalidConnection.status).toBe(400); expect(invalidConnection.body.code).toBe('INVALID_CONNECTION_PREFERENCE');
         expect(repo.getComponent('global', 'current', 'global-config')).toEqual(globalBefore);
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        expect(repo.getComponent('global', 'current', 'global-config')).toEqual(globalBefore);
+        expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+    } finally {
+        closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);
+        if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('Control Room deletes unused unlocked_base overrides and blocks deletion when another campaign uses one', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'control-room-unused-unlocked-'));
+    const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+        groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds'), openAI_Settings: path.join(root, 'OpenAI Settings') };
+    Object.values(directories).forEach(directory => fs.mkdirSync(directory, { recursive: true }));
+    let server;
+    try {
+        initializeAppStateRoot(root);
+        const chats = initializeChatStateRoot(directories);
+        const repo = initializeMultihogRoot(root, { directories, chats });
+        const chatA = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Campaign A', mutationId: 'create-a' });
+        const chatB = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Campaign B', mutationId: 'create-b' });
+        const app = express(); app.use(express.json());
+        app.use((request, _response, next) => { request.user = { directories }; next(); });
+        app.use('/api/multihog', router);
+        server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
+        const post = async body => {
+            const response = await fetch(`http://127.0.0.1:${server.address().port}/api/multihog/control-room/commit`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+            });
+            return { status: response.status, body: await response.json() };
+        };
+        const unlockB = await post({
+            chatId: chatB.chatId, expectedChatRevision: chatB.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: 0, mutationId: 'unlock-b',
+            operations: [{ type: 'unlock', id: '33333333-3333-4333-8333-333333333333', tag: 'loot' }],
+        });
+        expect(unlockB.status).toBe(200);
+        const otherId = '33333333-3333-4333-8333-333333333333';
+        const unusedId = '44444444-4444-4444-8444-444444444444';
+        const unlockA = await post({
+            chatId: chatA.chatId, expectedChatRevision: chatA.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: 0, mutationId: 'unlock-a',
+            operations: [{ type: 'unlock', id: unusedId, tag: 'loot' }],
+        });
+        expect(unlockA.status).toBe(200);
+        // Deleting B's override from A is blocked because B still uses it.
+        const blocked = await post({
+            chatId: chatA.chatId, expectedChatRevision: chatA.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chatA.chatId, 'campaign-config').revision,
+            mutationId: 'delete-in-use',
+            operations: [{ type: 'delete', id: otherId }],
+        });
+        expect(blocked.status).toBe(409);
+        expect(blocked.body.code).toBe('SNIPPET_IN_USE');
+        expect(repo.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.map(s => s.id)).toEqual([otherId, unusedId]);
+        // Deleting an unused override from B (not a member of B) succeeds.
+        const relockA = await post({
+            chatId: chatA.chatId, expectedChatRevision: chatA.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chatA.chatId, 'campaign-config').revision,
+            mutationId: 'relock-a',
+            operations: [{ type: 'relock', tag: 'loot' }],
+        });
+        expect(relockA.status).toBe(200);
+        expect(repo.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.map(s => s.id)).toEqual([otherId]);
+        // Re-unlock on A, then drop it from A's campaign setup to leave an orphaned unlocked_base snippet in global-config.
+        const orphanId = '55555555-5555-4555-8555-555555555555';
+        const unlockOrphan = await post({
+            chatId: chatA.chatId, expectedChatRevision: chatA.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chatA.chatId, 'campaign-config').revision,
+            mutationId: 'unlock-orphan',
+            operations: [{ type: 'unlock', id: orphanId, tag: 'loot' }],
+        });
+        expect(unlockOrphan.status).toBe(200);
+        const campaignA = repo.getComponent('campaign', chatA.chatId, 'campaign-config');
+        repo.commitComponent({
+            scope: 'campaign', scopeId: chatA.chatId, component: 'campaign-config',
+            expectedRevision: campaignA.revision, mutationId: 'detach-orphan',
+            operations: [{ type: 'delete', path: `setup.syspromptSnippetStates.${orphanId}` }],
+        });
+        const deleteOrphan = await post({
+            chatId: chatA.chatId, expectedChatRevision: chatA.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chatA.chatId, 'campaign-config').revision,
+            mutationId: 'delete-orphan',
+            operations: [{ type: 'delete', id: orphanId }],
+        });
+        expect(deleteOrphan.status).toBe(200);
+        expect(repo.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.map(s => s.id)).toEqual([otherId]);
     } finally {
         closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);
         if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

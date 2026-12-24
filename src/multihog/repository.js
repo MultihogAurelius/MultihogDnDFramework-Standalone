@@ -1057,6 +1057,18 @@ export class MultihogRepository {
             else if (controlOperations) {
                 const file = settings.diceFunctionTool ? 'sysprompt.txt' : 'sysprompt_legacy.txt';
                 const raw = fs.readFileSync(new URL(`../../public/scripts/extensions/multihog/${file}`, import.meta.url), 'utf8');
+                const deletedUnlockedIds = new Set(controlOperations
+                    .filter(op => op.type === 'delete')
+                    .map(op => op.id)
+                    .filter(id => before.customSyspromptLibrary.some(entry => entry.id === id && entry.origin === 'unlocked_base')));
+                if (deletedUnlockedIds.size) {
+                    for (const row of this.#otherCampaignConfigs(chatId)) {
+                        const states = this.#componentView(componentRow(row)).value.setup?.syspromptSnippetStates;
+                        if (states && [...deletedUnlockedIds].some(id => Object.hasOwn(states, id))) {
+                            throw new MultihogStateError('This unlocked override is still used by another campaign. Re-lock it there before deleting.', 'SNIPPET_IN_USE', 409);
+                        }
+                    }
+                }
                 removed = applyControlRoomOperations(settings, controlOperations, { raw, chatId });
             } else if (operation) {
                 const target = applyGameSystemAction(settings, operation, { chatId });

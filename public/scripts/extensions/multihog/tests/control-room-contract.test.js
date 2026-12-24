@@ -22,6 +22,29 @@ describe('private Control Room draft', () => {
         expect(room).toContain('await commitControlRoomValues(operations, { context, mutationId })');
         expect(room).toContain('return false;');
     });
+
+    it('allows deleting unused unlocked_base overrides while keeping active ones protected', () => {
+        const unusedId = '11111111-1111-4111-8111-111111111111';
+        const activeId = '22222222-2222-4222-8222-222222222222';
+        const settings = {
+            customSyspromptLibrary: [
+                { id: unusedId, tag: 'narrative', origin: 'unlocked_base', baseTag: 'narrative', scope: 'chat', enabled: false, _chatSetupMember: false, content: '<narrative>Old</narrative>' },
+                { id: activeId, tag: 'narrative', origin: 'unlocked_base', baseTag: 'narrative', scope: 'chat', enabled: true, _chatSetupMember: true, content: '<narrative>Current</narrative>' },
+            ],
+            syspromptSnippetDatabase: [
+                { id: unusedId, tag: 'narrative', origin: 'unlocked_base', baseTag: 'narrative', scope: 'chat', content: '<narrative>Old</narrative>' },
+                { id: activeId, tag: 'narrative', origin: 'unlocked_base', baseTag: 'narrative', scope: 'chat', content: '<narrative>Current</narrative>' },
+            ],
+            gameSystems: [], customFields: [], syspromptModules: {},
+            setup: { version: 4, syspromptSnippetStates: { [activeId]: true } },
+        };
+        expect(() => applyControlRoomOperations(settings, [{ type: 'delete', id: activeId }],
+            { raw: '<narrative>Factory</narrative>', chatId: 'original' })).toThrow(/re-lock/i);
+        applyControlRoomOperations(settings, [{ type: 'delete', id: unusedId }],
+            { raw: '<narrative>Factory</narrative>', chatId: 'original' });
+        expect(settings.syspromptSnippetDatabase.map(item => item.id)).toEqual([activeId]);
+        expect(settings.customSyspromptLibrary.map(item => item.id)).toEqual([activeId]);
+    });
 });
 
 describe('first-party managed prompt template source', () => {
