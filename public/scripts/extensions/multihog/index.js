@@ -942,6 +942,7 @@ export const multihogReady = (async function init() {
         });
         mountApiConnectionsGenerationProfiles({
             onChanged: () => refreshConnectionControls(document, { reloadCatalog: true }),
+            onOpenConnections: openConnectionsModelsSettings,
         });
         bindEvolutionSiteControls();
 
