@@ -1961,7 +1961,11 @@ function reportServerGenerationFailure(error) {
     toastr.error(error?.code ? `${message} (${error.code})` : message, t`Generation failed`);
 }
 
-const SMOOTH_STREAMING_PLACEHOLDER = 'Space skips smooth streaming · Turn off in top bar double speech bubble submenu';
+const SMOOTH_STREAMING_PLACEHOLDER = 'Space pauses · R skips smooth streaming (replays once done) · Turn off in top bar double speech bubble submenu';
+const SMOOTH_STREAMING_PAUSED_PLACEHOLDER = 'Paused · Space resumes · R skips smooth streaming (replays once done)';
+function canReplayLastSmoothStream() {
+    return !is_send_press && Boolean(power_user.smooth_streaming) && findLastReplayableAssistantIndex() >= 0;
+}
 function syncComposerPlaceholder() {
     const rootEl = document.documentElement;
     const textarea = document.getElementById('send_textarea');
@@ -1969,22 +1973,79 @@ function syncComposerPlaceholder() {
     if (online_status === 'no_connection' && !rootEl.classList.contains('rt-smooth-streaming') && !rootEl.classList.contains('rt-combat-waiting')) {
         const fallback = textarea.getAttribute('no_connection_text');
         if (fallback != null) textarea.placeholder = fallback;
+    } else if (rootEl.classList.contains('rt-smooth-streaming-paused')) {
+        textarea.placeholder = SMOOTH_STREAMING_PAUSED_PLACEHOLDER;
     } else if (rootEl.classList.contains('rt-smooth-streaming')) {
         textarea.placeholder = SMOOTH_STREAMING_PLACEHOLDER;
     } else if (rootEl.classList.contains('rt-combat-waiting')) {
         const label = rootEl.dataset.combatNextLabel || 'Next Actor';
-        textarea.placeholder = `Press space or click on the "${label}" button above.`;
+        const replayHint = canReplayLastSmoothStream() ? ' · R outside box replays last reply' : '';
+        textarea.placeholder = `Press space or click on the "${label}" button above.${replayHint}`;
     } else if (rootEl.classList.contains('rt-cyoa-active')) {
-        textarea.placeholder = 'Click on one of the options above, use the arrow keys or W/S and space, or type your message into this box.';
+        const replayHint = canReplayLastSmoothStream() ? ' Press R outside box to replay.' : '';
+        textarea.placeholder = `Click on one of the options above, use the arrow keys or W/S and space, or type your message into this box.${replayHint}`;
     } else {
         const fallback = textarea.getAttribute('connected_text');
-        if (fallback != null) textarea.placeholder = fallback;
+        if (fallback != null) {
+            const replayHint = canReplayLastSmoothStream() ? ' · R outside box replays last reply' : '';
+            textarea.placeholder = fallback + replayHint;
+        }
     }
 }
 function syncSmoothStreamingPlaceholder(active) {
     document.documentElement.classList.toggle('rt-smooth-streaming', active);
     syncComposerPlaceholder();
     document.dispatchEvent(new CustomEvent('rt_smooth_streaming_sync', { detail: { active } }));
+}
+function syncSmoothStreamingPaused(paused) {
+    document.documentElement.classList.toggle('rt-smooth-streaming-paused', paused);
+    syncComposerPlaceholder();
+}
+let smoothReplaySeq = 0;
+function findLastReplayableAssistantIndex() {
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const msg = chat[i];
+        if (!msg || msg.is_user || msg.is_system || msg.extra?.is_tool_intermediary) continue;
+        const text = String(msg.extra?.display_text ?? msg.mes ?? '');
+        if (!text || text === '...') continue;
+        return i;
+    }
+    return -1;
+}
+function replayLastSmoothStream() {
+    if (is_send_press || !power_user.smooth_streaming || generationDraftDisplay.isSmoothStreaming()) return false;
+    const index = findLastReplayableAssistantIndex();
+    if (index < 0) return false;
+    const source = chat[index];
+    const message = { ...source, extra: { ...source.extra } };
+    const text = String(message.extra?.display_text ?? message.mes ?? '');
+    const reasoning = typeof message.extra?.reasoning === 'string' ? message.extra.reasoning : undefined;
+    const view = getChatViewSignal();
+    const replayId = `replay:${message.message_id || index}:${++smoothReplaySeq}`;
+    generationDraftDisplay.show(replayId, text, '', (visible, visibleReasoning) => {
+        if (view.aborted || chat[index]?.message_id !== message.message_id) return;
+        const extra = visibleReasoning === undefined && message.extra?.display_text == null
+            ? message.extra
+            : {
+                ...message.extra,
+                ...(message.extra?.display_text != null ? { display_text: visible } : {}),
+                ...(visibleReasoning !== undefined ? { reasoning: visibleReasoning } : {}),
+            };
+        const frame = message.extra?.display_text == null
+            ? { ...message, mes: visible, ...(extra !== message.extra ? { extra } : {}) }
+            : { ...message, extra };
+        if (chatElement.find(`.mes[mesid="${index}"]`).length) {
+            updateMessageBlock(index, frame, { generationUpdate: true, streaming: true });
+        }
+    }, { live: false, reasoning });
+    generationDraftDisplay.onDrained(() => {
+        if (view.aborted || chat[index]?.message_id !== message.message_id) return;
+        generationDraftDisplay.reset();
+        if (chatElement.find(`.mes[mesid="${index}"]`).length) {
+            updateMessageBlock(index, chat[index], { generationUpdate: false, streaming: false });
+        }
+    });
+    return true;
 }
 document.addEventListener('rt_composer_placeholder_sync', syncComposerPlaceholder);
 document.addEventListener('rt_combat_next_slice', () => generationDraftDisplay.clearSkip());
@@ -1995,24 +2056,35 @@ const generationDraftDisplay = createGenerationDraftDisplay({
         noThink: Boolean(power_user.smooth_streaming_no_think),
     }),
     onSmoothStreamingChange: syncSmoothStreamingPlaceholder,
+    onPauseChange: syncSmoothStreamingPaused,
 });
 document.addEventListener('keydown', (event) => {
     const smoothActive = generationDraftDisplay.isSmoothStreaming();
-    const combatNext = !smoothActive && document.documentElement.classList.contains('rt-combat-waiting')
-        ? document.querySelector('#rt-combat-init-banner .rt-batch-next:not([hidden]):not(:disabled)')
-        : null;
-    if (!smoothActive && !combatNext) return;
+    const isSpace = event.code === 'Space' || event.key === ' ';
+    const isR = event.code === 'KeyR' || event.key === 'r' || event.key === 'R';
+    if (!isSpace && !isR) return;
     if (event.defaultPrevented || event.repeat || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    if (event.code !== 'Space' && event.key !== ' ') return;
     if (document.querySelector('dialog[open]')) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target) {
-        const isEmptyComposer = target.id === 'send_textarea' && target instanceof HTMLTextAreaElement && target.value === '';
-        if (!isEmptyComposer && target.closest('input, textarea, select, [contenteditable]')) return;
+        const allowEmptyComposer = (isSpace || (isR && smoothActive))
+            && target.id === 'send_textarea' && target instanceof HTMLTextAreaElement && target.value === '';
+        if (!allowEmptyComposer && target.closest('input, textarea, select, [contenteditable]')) return;
         if (target.closest('button, a, summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="slider"]')) return;
     }
+    if (isR) {
+        if (smoothActive) {
+            if (generationDraftDisplay.skip()) event.preventDefault();
+        } else if (replayLastSmoothStream()) {
+            event.preventDefault();
+        }
+        return;
+    }
+    const combatNext = !smoothActive && document.documentElement.classList.contains('rt-combat-waiting')
+        ? document.querySelector('#rt-combat-init-banner .rt-batch-next:not([hidden]):not(:disabled)')
+        : null;
     if (smoothActive) {
-        if (generationDraftDisplay.skip()) event.preventDefault();
+        if (generationDraftDisplay.togglePause()) event.preventDefault();
     } else if (combatNext instanceof HTMLButtonElement) {
         event.preventDefault();
         combatNext.click();
@@ -2027,6 +2099,7 @@ document.addEventListener('input', (event) => {
     } else if (target.id === 'smooth_streaming') {
         power_user.smooth_streaming = Boolean(target.checked);
         generationDraftDisplay.refreshSettings();
+        syncComposerPlaceholder();
     }
 });
 let lastResponsesApiNoticeRunId;

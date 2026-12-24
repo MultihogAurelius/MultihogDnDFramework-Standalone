@@ -512,6 +512,72 @@ test('a tool round without a preview starts paced and navigation cancels the que
     expect(mount).not.toHaveBeenCalled();
 });
 
+test('togglePause pauses and resumes smooth streaming without losing buffered chunks or skip behavior', () => {
+    const onPauseChange = jest.fn();
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 40, noThink: false }),
+        onPauseChange,
+    });
+    const render = jest.fn();
+    const committed = jest.fn();
+
+    expect(display.togglePause()).toBe(false);
+    display.show('pause-run', 'Hello', '', render, { live: true });
+    display.onDrained(committed);
+    expect(display.isSmoothStreaming()).toBe(true);
+    expect(display.isPaused()).toBe(false);
+    expect(render).toHaveBeenLastCalledWith('H');
+
+    expect(display.togglePause()).toBe(true);
+    expect(display.isPaused()).toBe(true);
+    expect(display.isSmoothStreaming()).toBe(true);
+    expect(onPauseChange).toHaveBeenLastCalledWith(true);
+
+    // Chunks arriving while paused update the buffer without advancing visible text.
+    display.show('pause-run', 'Hello world', '', render, { live: true });
+    jest.advanceTimersByTime(500);
+    expect(render).toHaveBeenLastCalledWith('H');
+    expect(committed).not.toHaveBeenCalled();
+
+    // Resuming continues revealing from where it paused.
+    expect(display.togglePause()).toBe(true);
+    expect(display.isPaused()).toBe(false);
+    expect(onPauseChange).toHaveBeenLastCalledWith(false);
+    jest.advanceTimersByTime(50);
+    expect(render.mock.calls.at(-1)[0].length).toBeGreaterThan(1);
+
+    // Skipping while paused clears pause and reveals everything immediately.
+    expect(display.togglePause()).toBe(true);
+    expect(display.isPaused()).toBe(true);
+    expect(display.skip()).toBe(true);
+    expect(display.isPaused()).toBe(false);
+    expect(display.isSmoothStreaming()).toBe(false);
+    expect(onPauseChange).toHaveBeenLastCalledWith(false);
+    expect(render).toHaveBeenLastCalledWith('Hello world');
+    expect(committed).toHaveBeenCalledTimes(1);
+});
+
+test('disabling smooth streaming while paused flushes buffered text and clears pause', () => {
+    let enabled = true;
+    const onPauseChange = jest.fn();
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled, speed: 40, noThink: false }),
+        onPauseChange,
+    });
+    const render = jest.fn();
+
+    display.show('pause-disable', 'Hello world', '', render, { live: true });
+    expect(display.togglePause()).toBe(true);
+    expect(display.isPaused()).toBe(true);
+
+    enabled = false;
+    display.refreshSettings();
+    expect(display.isPaused()).toBe(false);
+    expect(display.isSmoothStreaming()).toBe(false);
+    expect(onPauseChange).toHaveBeenLastCalledWith(false);
+    expect(render).toHaveBeenLastCalledWith('Hello world');
+});
+
 test('Space skips the rest of the same turn across a tool drawer', () => {
     const display = createGenerationDraftDisplay({ getSmoothStreaming: () => ({ enabled: true }), hasFocus: () => true });
     const render = jest.fn();
