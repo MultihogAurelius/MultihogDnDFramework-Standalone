@@ -61,11 +61,17 @@ it('routes tool phases and updater retry history to separate terminal tabs witho
         ['progress', 'map_updater'], ['finish', 'map_updater'],
     ]);
 });
-it.each(['lore', 'updater', 'evolution'])('includes the %s manual-task owner without a callback registration', owner => {
+it.each(['lore', 'updater'])('includes the %s manual-task owner without a callback registration', owner => {
     fixture[owner] = true; updateAgentStatusIndicator();
     expect(stop.style.display).toBe('flex'); expect(play.style.opacity).toBe('0.3');
     fixture[owner] = false; updateAgentStatusIndicator();
     expect(stop.style.display).toBe('none');
+});
+it('keeps the global Stop button hidden during background Map Evolution', () => {
+    fixture.evolution = true; updateAgentStatusIndicator();
+    expect(stop.style.display).toBe('none'); expect(play.style.opacity).toBe('');
+    syncServerGenerationProgress(run('streaming', [{ id: 'evo-a', kind: 'map-evolution', status: 'running' }], { updatedAt: 1 }));
+    expect(stop.style.display).toBe('none'); expect(play.style.opacity).toBe('');
 });
 it('highlights the working Terminal/Direct Prompt tab buttons for server and manual agent work', () => {
     const makeTab = id => {

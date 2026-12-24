@@ -34,7 +34,7 @@ export function registerLevelUpTriggerHandler(handler) {
 export function updateAgentStatusIndicator(running = isLorebookTaskRunning(), root = globalThis.document) {
     const stop = root?.getElementById?.('rt-agent-stop-btn');
     const play = root?.getElementById?.('rt-agent-router-manual-run');
-    const canStop = isLorebookTaskRunning() || isUpdaterTaskRunning() || isMapEvolutionRunning() || serverAgentBusy;
+    const canStop = isLorebookTaskRunning() || isUpdaterTaskRunning() || serverAgentBusy;
     const busy = running || canStop || serverAgentBusy;
     if (stop) stop.style.display = canStop ? 'flex' : 'none';
     if (play) play.style.opacity = busy ? '0.3' : '';
