@@ -89,6 +89,44 @@ describe('relational entity fields (entry_fields) and FTS', () => {
         expect(lore.readEntries([id])[0].fields.find(item => item.key === 'Worn Equipment').value).toBe('Iron lantern');
     });
 
+    test('getBook serves authoritative entry_fields instead of stale extra_json.fields across whole-book round-trips', () => {
+        lore.replaceBook('Roundtrip_NPCs', {
+            entries: {
+                0: {
+                    uid: 0,
+                    comment: 'Sera',
+                    key: ['Sera'],
+                    content: 'Original chronicle.',
+                    fields: [{ key: 'Species', value: 'Human' }],
+                    extensions: { rpgCategory: 'NPC' },
+                },
+            },
+        }, { scopeId: 'camp-1' });
+        const id = lore.catalog({ scopeId: 'camp-1' })[0].id;
+        // Simulate a legacy row that still carries a stale copy inside extra_json.
+        const staleExtra = JSON.parse(lore.database.prepare('SELECT extra_json FROM entries WHERE public_id = ?').get(id).extra_json);
+        expect(staleExtra.fields).toBeUndefined();
+        staleExtra.fields = [{ key: 'Species', value: 'Stale Copy' }];
+        lore.database.prepare('UPDATE entries SET extra_json = ? WHERE public_id = ?').run(JSON.stringify(staleExtra), id);
+
+        commit([{ op: 'setFields', id, fields: [{ key: 'Species', value: 'Half-Elf' }] }]);
+        const fetched = lore.getBook('Roundtrip_NPCs');
+        expect(fetched.entries[0].fields).toEqual([{ key: 'Species', value: 'Half-Elf' }]);
+
+        lore.replaceBook('Roundtrip_NPCs', fetched, { expectedRevision: lore.getBookRevision('Roundtrip_NPCs'), scopeId: 'camp-1' });
+        expect(lore.readEntries([id])[0].fields).toEqual([{ key: 'Species', value: 'Half-Elf' }]);
+
+        // Copying an entry preserves entry_fields without storing a copy in extra_json.
+        const copied = lore.moveEntry({ id, targetBook: 'Copy_NPCs', copy: true, scopeId: 'camp-1' });
+        expect(lore.readEntries([copied.id])[0].fields).toEqual([{ key: 'Species', value: 'Half-Elf' }]);
+        expect(JSON.parse(lore.database.prepare('SELECT extra_json FROM entries WHERE public_id = ?').get(copied.id).extra_json).fields).toBeUndefined();
+
+        // Clearing entry_fields removes stale extra_json.fields from getBook output.
+        lore.database.prepare('UPDATE entries SET extra_json = ? WHERE public_id = ?').run(JSON.stringify(staleExtra), id);
+        commit([{ op: 'setFields', id, fields: [] }]);
+        expect(lore.getBook('Roundtrip_NPCs').entries[0].fields).toBeUndefined();
+    });
+
     test('imports and startup-upgrades legacy [CORE] blocks losslessly into entry_fields', () => {
         lore.replaceBook('Legacy_NPCs', {
             entries: {

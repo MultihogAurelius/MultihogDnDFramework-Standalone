@@ -386,6 +386,62 @@ describe('durable manual Map Evolution', () => {
         expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite).toBeUndefined();
     });
 
+    test('background Map Evolution skips frozen-area operations without blocking play', async () => {
+        field('global-config', 'mapEvolutionEnabled', true);
+        field('global-config', 'routerEnabled', true);
+        field('global-config', 'mapEvolutionIntervalHours', 1);
+        field('scheduler', 'mapEvolutionTickScope', 'all');
+        field('scheduler', 'mapEvolutionLastFiredBySite', { [siteId]: 'Day 1, 08:00' });
+        field('tracker', 'currentMemo', '[TIME]\nDay 1, 12:00\n[/TIME]');
+        // Add a second non-frozen area before queuing so sibling ops can commit cleanly.
+        const fresh = lore.getMap(siteId);
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'add-gate-area', operations: [{
+            op: 'setMap', id: siteId,
+            document: { ...fresh.document, areas: [...fresh.document.areas, { id: 'gate', name: 'Gate', knowledge: 'UNKNOWN', geometry: [], connections: [] }] },
+        }] });
+        const message = chats.getChat(chat.chatId).messages[0];
+        const updated = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'enter-square-bg', operations: [{ type: 'message.replace', messageId: message.message_id,
+                payload: { ...message, mes: '(Location: Old Ward :: Square)' } }] });
+        chat = { ...chat, ...updated };
+        const profile = state.saveGenerationProfile({ name: 'Bg Evo', provider: 'openai', config: { model: 'fixture' },
+            secretRefs: { apiKey: 'api_key_openai' }, expectedRevision: 0, mutationId: 'bg-evo-profile' });
+        const queued = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'bg-evo-turn', profileId: profile.id, userMessage: { is_user: true, mes: 'Wait in the square.' } });
+        const pre = state.claimNextJob({ kinds: ['pre-prompt-context'] });
+        state.completeJob({ jobId: pre.id, leaseToken: pre.leaseToken });
+        new GenerationCoordinator(state).runOnce();
+        const narrator = state.claimNextJob({ kinds: ['narrator'] });
+        chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'bg-evo-narrator', payload: { name: 'Narrator', is_user: false, mes: 'Quiet noon.\n(Location: Old Ward :: Square)' } });
+        let dep;
+        while ((dep = state.claimNextJob({ kinds: ['map-and-relationships', 'keyword-activation', 'state-tracker', 'combat-rng'] }))) {
+            state.completeJob({ jobId: dep.id, leaseToken: dep.leaseToken });
+        }
+        const mixedTx = {
+            operation_id: 'evo-mixed-bubble',
+            operations: [
+                { op: 'ADD_ASSET', evidence: 'EVOLVED', name: 'Frozen notice.', kind: 'OBJECT', location: 'square',
+                    state: 'ACTIVE', knowledge: 'UNREVEALED', cause: 'Should be skipped.' },
+                { op: 'ADD_ASSET', evidence: 'EVOLVED', name: 'Gate lantern.', kind: 'OBJECT', location: 'gate',
+                    state: 'ACTIVE', knowledge: 'UNREVEALED', cause: 'Lit at the gate.' },
+            ],
+        };
+        const job = state.claimNextJob({ kinds: ['map-evolution'] });
+        let calls = 0;
+        await executeMapEvolutionJob({ repository: state, chats, lore, directories, job, readSecret: () => 'fixture-secret',
+            provider: { async *dispatch() { calls++; yield { type: 'delta', text: JSON.stringify(mixedTx) }; } } });
+        expect(calls).toBe(1);
+        const doc = JSON.stringify(lore.getMap(siteId).document);
+        expect(doc).not.toContain('Frozen notice.');
+        expect(doc).toContain('Gate lantern.');
+        const storedJob = state.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id);
+        expect(storedJob.status).toBe('succeeded');
+        expect(storedJob.output.sites[0].skippedFrozen).toEqual([
+            { op: 'ADD_ASSET', frozenAreaId: 'square', field: 'location' },
+        ]);
+    });
+
     test('scoped report outcomes, causal memory and compression commit with the map', async () => {
         field('global-config', 'mapEvolutionCompressThreshold', 500);
         const openThread = { id: 'open:1', at: 'Day 1, 08:00', status: 'open', op: 'SET_ASSET',

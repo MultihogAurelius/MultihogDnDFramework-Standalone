@@ -158,6 +158,7 @@ function splitEntryData(entry, uid) {
     delete source.keysecondary;
     delete source.comment;
     delete source.content;
+    delete source.fields;
     return { label, content, primary, secondary, extra: source };
 }
 
@@ -189,16 +190,19 @@ function locationMetadata(row) {
     return tier ? { tier, provisional: Boolean(provisionalName) } : {};
 }
 
-function publicEntry(row, keywords = []) {
+function publicEntry(row, keywords = [], fields = []) {
     const primary = keywords.filter(item => Number(item.kind) === 0).sort((a, b) => a.ordinal - b.ordinal).map(item => item.value);
     const secondary = keywords.filter(item => Number(item.kind) === 1).sort((a, b) => a.ordinal - b.ordinal).map(item => item.value);
+    const extra = withStableId(parseExtra(row), row.public_id);
+    delete extra.fields;
     return {
         uid: Number(row.uid),
         key: primary,
         keysecondary: secondary,
         comment: row.label,
         content: row.content,
-        ...withStableId(parseExtra(row), row.public_id),
+        ...extra,
+        ...(fields.length ? { fields } : {}),
     };
 }
 
@@ -938,7 +942,7 @@ export class LorebookRepository {
                 hasMap: mapped.has(Number(row.id)),
                 fields,
                 renderedCore: renderEntityFields(fields),
-                entry: publicEntry(row, keywordStatement.all(row.id)),
+                entry: publicEntry(row, keywordStatement.all(row.id), fields),
             }];
         }));
         return values.map(id => byId.get(id.toLowerCase())).filter(Boolean);
@@ -1821,9 +1825,11 @@ export class LorebookRepository {
             if (scopeId) this.#attachScopeWithinTransaction(scopeId, Number(target.id), now);
             const uid = targetUid === undefined ? this.#nextUid(Number(target.id)) : Number(targetUid);
             if (copy) {
-                const entry = publicEntry(source, sourceKeywords);
+                const sourceFields = readEntryFields(this.database, source.id);
+                const entry = publicEntry(source, sourceKeywords, sourceFields);
                 delete entry.extensions?.[STABLE_ID_EXTENSION];
                 const created = this.#insertEntry(Number(target.id), uid, entry, source.category, now, true);
+                if (sourceFields.length) writeEntryFields(this.database, created.id, sourceFields);
                 this.#touchBooks(affected, now);
                 return { ok: true, id: created.public_id, sourceId: source.public_id, copied: true, targetBook, uid };
             }
@@ -2224,7 +2230,7 @@ export class LorebookRepository {
         const rows = this.database.prepare('SELECT * FROM entries WHERE lorebook_id = ? ORDER BY uid').all(bookId);
         const keywordStatement = this.database.prepare('SELECT kind, ordinal, value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal');
         const entries = {};
-        for (const row of rows) entries[row.uid] = publicEntry(row, keywordStatement.all(row.id));
+        for (const row of rows) entries[row.uid] = publicEntry(row, keywordStatement.all(row.id), readEntryFields(this.database, row.id));
         return { ...metadata, entries };
     }
 

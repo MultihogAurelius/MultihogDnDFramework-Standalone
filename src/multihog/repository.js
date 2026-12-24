@@ -881,7 +881,7 @@ export class MultihogRepository {
         if (this.database.prepare(`SELECT 1 FROM multihog_generation_runs WHERE chat_id = ?
             AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed') LIMIT 1`).get(chatId)
             || this.database.prepare(`SELECT 1 FROM multihog_generation_jobs WHERE chat_id = ?
-                AND status NOT IN ('succeeded', 'waived', 'cancelled') LIMIT 1`).get(chatId)) {
+                AND status NOT IN ('succeeded', 'waived', 'cancelled', 'failed') LIMIT 1`).get(chatId)) {
             throw new MultihogStateError('Wait for this campaign\'s jobs to finish, or stop them, before changing its state.', 'GENERATION_IN_PROGRESS', 409);
         }
     }
