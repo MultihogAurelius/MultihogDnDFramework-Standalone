@@ -3,6 +3,8 @@ import { combatRoster } from './combat-tool-contract.js';
 import { actorName } from './memo-actor-identity.js';
 import { readVisualState } from './visual-state.js';
 
+const NON_ALIAS_WORDS = new Set(['a', 'an', 'the', 'of', 'in', 'on', 'at', 'to', 'by', 'for', 'with', 'from', 'and', 'or', 'but']);
+
 // Match only within this message. Never use a short name as a stored actor identity.
 export function prosePortraitMatcher(state, player) {
     const aliases = new Map();
@@ -13,7 +15,10 @@ export function prosePortraitMatcher(state, player) {
         if (!name) continue;
         const full = actorName(name);
         const parts = full.split(' ');
-        for (const key of [full, parts[0], parts.at(-1)]) {
+        const keysForLabel = parts.length > 1
+            ? [full, parts[0], parts.at(-1)].filter(key => key === full || !NON_ALIAS_WORDS.has(key))
+            : [full].filter(key => !NON_ALIAS_WORDS.has(key));
+        for (const key of keysForLabel) {
             if (!aliases.has(key)) aliases.set(key, name);
             else if (actorName(aliases.get(key)) !== full) aliases.set(key, null);
         }
@@ -101,9 +106,11 @@ export function decorateMessagePortraits(root, message, streaming = false) {
         heading.replaceChildren(image, name);
     }
     if (!combat) decorateProse(paragraphs, state, player, draft);
+    if (activePreview && !activePreview.anchor.isConnected) scheduleHidePreview(activePreview.anchor);
 }
 
 export function refreshProsePortraits() {
+    hidePreviewNow();
     const state = readVisualState();
     const player = combatRoster(state.currentMemo).find(card => card.role === 'player')?.name || state.playerCharacter?.name;
     for (const root of document.querySelectorAll('#chat .mes[is_user="false"]:not([is_system="true"]) .mes_text')) {
@@ -139,36 +146,70 @@ function decorateProse(paragraphs, state, player, draft = {}) {
     }
 }
 
+let activePreview = null;
+
+function positionPreview(image, label) {
+    const rect = label.getBoundingClientRect();
+    const left = rect.left + (rect.width - image.offsetWidth) / 2;
+    const top = rect.top - image.offsetHeight - 8;
+    image.style.left = Math.max(8, Math.min(left, window.innerWidth - image.offsetWidth - 8)) + 'px';
+    image.style.top = Math.max(8, Math.min(top >= 8 ? top : rect.bottom + 8, window.innerHeight - image.offsetHeight - 8)) + 'px';
+}
+
+function hidePreviewNow() {
+    if (!activePreview) return;
+    clearTimeout(activePreview.hideTimer);
+    const { image } = activePreview;
+    activePreview = null;
+    image.remove();
+}
+
+function scheduleHidePreview(label) {
+    if (!activePreview || activePreview.anchor !== label) return;
+    clearTimeout(activePreview.hideTimer);
+    activePreview.hideTimer = setTimeout(() => {
+        if (!activePreview || activePreview.anchor !== label) return;
+        hidePreviewNow();
+    }, 80);
+}
+
+function showPreview(label, name, src) {
+    if (!label.isConnected) return;
+    if (activePreview && activePreview.src === src && activePreview.image.isConnected) {
+        clearTimeout(activePreview.hideTimer);
+        activePreview.hideTimer = undefined;
+        activePreview.anchor = label;
+        activePreview.image.alt = name;
+        positionPreview(activePreview.image, label);
+        return;
+    }
+    hidePreviewNow();
+    const image = document.createElement('img');
+    image.className = 'mh-portrait-preview';
+    image.popover = 'auto';
+    image.alt = name;
+    const entry = { image, src, hideTimer: undefined, anchor: label };
+    activePreview = entry;
+    image.addEventListener('error', () => {
+        if (activePreview === entry) hidePreviewNow();
+        else image.remove();
+    }, { once: true });
+    image.addEventListener('toggle', () => {
+        if (!image.matches(':popover-open') && activePreview === entry) hidePreviewNow();
+    });
+    image.src = src;
+    document.body.append(image);
+    image.showPopover();
+    positionPreview(image, label);
+}
+
 function portraitName({ name, text, src }) {
     const label = document.createElement('span');
     label.className = 'mh-portrait-name';
     label.textContent = text;
     label.tabIndex = 0;
-    let preview;
-    function hide() {
-        preview?.remove();
-        preview = null;
-    }
-    function show() {
-        if (preview || !label.isConnected) return;
-        const image = document.createElement('img');
-        preview = image;
-        image.className = 'mh-portrait-preview';
-        image.popover = 'auto';
-        image.alt = name;
-        image.addEventListener('error', () => image.remove(), { once: true });
-        image.addEventListener('toggle', () => {
-            if (!image.matches(':popover-open') && preview === image) hide();
-        });
-        image.src = src;
-        label.append(image);
-        image.showPopover();
-        const rect = label.getBoundingClientRect();
-        const left = rect.left + (rect.width - image.offsetWidth) / 2;
-        const top = rect.top - image.offsetHeight - 8;
-        image.style.left = Math.max(8, Math.min(left, window.innerWidth - image.offsetWidth - 8)) + 'px';
-        image.style.top = Math.max(8, Math.min(top >= 8 ? top : rect.bottom + 8, window.innerHeight - image.offsetHeight - 8)) + 'px';
-    }
+    const show = () => showPreview(label, name, src);
+    const hide = () => scheduleHidePreview(label);
     label.addEventListener('pointerenter', show);
     label.addEventListener('pointerleave', hide);
     label.addEventListener('focus', show);

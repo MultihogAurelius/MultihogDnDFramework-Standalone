@@ -53,10 +53,6 @@ export function getSmoothStreamingDelay(char, speed = 50) {
     return defaultDelayMs;
 }
 
-function defaultHasFocus() {
-    return typeof document === 'undefined' || typeof document.hasFocus !== 'function' || document.hasFocus();
-}
-
 function planChannel(current, target, live, durationMs) {
     if (target === undefined) {
         return { immediate: undefined, remaining: null, step: 0 };
@@ -73,7 +69,7 @@ function planChannel(current, target, live, durationMs) {
 }
 
 /** Show live frames smoothly (pacing large provider bursts or honoring Smooth Streaming) or pace checkpoint batches. */
-export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFocus = defaultHasFocus, onSmoothStreamingChange = null } = {}) {
+export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoothStreamingChange = null } = {}) {
     let runId = null;
     let skippedRunId = null;
     let visible = '';
@@ -203,7 +199,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
         if (!smoothMode) return;
         if (flushIfButtonsReached()) return;
         const smooth = getSmoothStreaming?.();
-        if (!hasFocus() || !smooth?.enabled) {
+        if (!smooth?.enabled) {
             skippedRunId = runId;
             smoothMode = false;
             visible = targetText;
@@ -251,7 +247,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, hasFoc
     function show(id, text, initialText, render, { live = false, reasoning = undefined, initialReasoning = '' } = {}) {
         const smooth = getSmoothStreaming?.();
         const skipped = id === skippedRunId;
-        const useSmooth = Boolean(smooth?.enabled) && hasFocus() && !skipped;
+        const useSmooth = Boolean(smooth?.enabled) && !skipped;
         if (runId !== id) {
             runDrainCallback();
             if (skippedRunId !== null && skippedRunId !== id) skippedRunId = null;

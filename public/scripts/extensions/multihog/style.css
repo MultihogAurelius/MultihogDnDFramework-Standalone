@@ -14027,7 +14027,8 @@ body.rt-theme-light-active .mes_text .mh-xp-award {
     cursor: help;
 }
 
-#chat .mes_text img.mh-portrait-preview {
+#chat .mes_text img.mh-portrait-preview,
+body > img.mh-portrait-preview {
     position: fixed;
     inset: auto;
     margin: 0;

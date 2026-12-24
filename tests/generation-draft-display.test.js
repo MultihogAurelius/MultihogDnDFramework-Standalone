@@ -176,17 +176,23 @@ test('smooth streaming reveals CYOA buttons immediately once the reveal reaches 
     expect(display.isPending()).toBe(false);
 });
 
-test('smooth streaming bypasses pacing when the document does not have focus', () => {
+test('smooth streaming continues pacing when the document does not have focus', () => {
     const display = createGenerationDraftDisplay({
         getSmoothStreaming: () => ({ enabled: true, speed: 0, noThink: false }),
-        hasFocus: () => false,
     });
     const render = jest.fn();
-
-    display.show('run', 'Instant text', '', render, { live: true });
-    expect(render).toHaveBeenLastCalledWith('Instant text');
-    expect(render).toHaveBeenCalledTimes(1);
-    expect(display.isSmoothStreaming()).toBe(false);
+    const origDocument = global.document;
+    global.document = { hasFocus: () => false };
+    try {
+        display.show('run', 'Smooth text', '', render, { live: true });
+        expect(render).toHaveBeenLastCalledWith('S');
+        expect(display.isSmoothStreaming()).toBe(true);
+        jest.runAllTimers();
+        expect(render).toHaveBeenLastCalledWith('Smooth text');
+        expect(display.isSmoothStreaming()).toBe(false);
+    } finally {
+        global.document = origDocument;
+    }
 });
 
 test('skip flushes smooth streaming, runs drain callback, and bypasses pacing for the rest of the run', () => {
