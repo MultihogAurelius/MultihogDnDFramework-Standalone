@@ -22,7 +22,7 @@ describe('General & UI settings', () => {
             '<b>Customization</b>',
             '<b>State Tracker & Modules</b>',
             '<b>Lorebook Agent</b>',
-            '<b>Persistent Maps</b>',
+            '<b>Persistent Local Maps</b>',
             '<b>World Progression</b>',
             '<b>Adventure Companion</b>',
         ];
@@ -75,7 +75,7 @@ describe('General & UI settings', () => {
         const generalMarkup = settingsMarkup.slice(generalStart, connectionsStart);
         expect(generalMarkup).toContain('<b>Map Appearance</b>');
         expect(generalMarkup).toContain('id="rpg_open_map_themes"');
-        expect(generalMarkup).toContain('managed under Persistent Maps');
+        expect(generalMarkup).toContain('managed under Persistent Local Maps');
     });
 
     it('places Connections & Models immediately after General & UI', () => {
@@ -205,7 +205,7 @@ describe('General & UI settings', () => {
 
     it('places Persistent Maps directly below Lorebook Agent', () => {
         const agentStart = settingsMarkup.indexOf('<b>Lorebook Agent</b>');
-        const mapStart = settingsMarkup.indexOf('<b>Persistent Maps</b>');
+        const mapStart = settingsMarkup.indexOf('<b>Persistent Local Maps</b>');
         const worldStart = settingsMarkup.indexOf('<b>World Progression</b>');
 
         expect(agentStart).toBeGreaterThanOrEqual(0);
@@ -216,7 +216,7 @@ describe('General & UI settings', () => {
     });
 
     it('places editable map themes at the bottom of Persistent Maps', () => {
-        const mapStart = settingsMarkup.indexOf('<b>Persistent Maps</b>');
+        const mapStart = settingsMarkup.indexOf('<b>Persistent Local Maps</b>');
         const evolutionStart = settingsMarkup.indexOf('<b>Map Evolution</b>', mapStart);
         const themesStart = settingsMarkup.indexOf('<b>Map Themes</b>', mapStart);
         const worldStart = settingsMarkup.indexOf('<b>World Progression</b>');

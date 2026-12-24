@@ -39,7 +39,8 @@ import {
     resolveInstantActionStartingLevel,
 } from './src/state/instant-action-instructions.js';
 import { createAdventureWizardCoordinator } from './src/state/adventure-wizard-coordinator.js';
-import { ADVENTURE_DEFAULT_COUNTS } from './adventure-wizard-prompts.js';
+import { ADVENTURE_DEFAULT_COUNTS, ADVENTURE_DEFAULT_WORLD_TIERS } from './adventure-wizard-prompts.js';
+import { readNarratorOptions } from '../../multihog/narrator-options.js';
 import {
     addPlayerCardToLorebookAgent,
     generatePersonaBio,
@@ -229,7 +230,13 @@ export function bindAdventureWizardEvents(rootEl) {
     const genreButtons = [...section.querySelectorAll('.rt-aw-genre-btn')];
     const premiseInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-aw-premise'));
     const importHost = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-import-host'));
+    const locCountWrap = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-count-loc-wrap'));
     const locCountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-loc'));
+    const t1CountWrap = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-count-t1-wrap'));
+    const t1CountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-t1'));
+    const t2PerT1Wrap = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-count-t2-wrap'));
+    const t2PerT1Input = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-t2-per-t1'));
+    const worldTierSummaryEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-world-tier-summary'));
     const facCountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-fac'));
     const npcCountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-npc'));
     const worldInstructionsInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-aw-world-instructions'));
@@ -305,10 +312,14 @@ export function bindAdventureWizardEvents(rootEl) {
                 const hasImport = importControls.hasSource();
                 if (hasImport && !prevHadImport && !countsTouchedByUser) {
                     if (locCountInput) locCountInput.value = '0';
+                    if (t1CountInput) t1CountInput.value = '0';
+                    if (t2PerT1Input) t2PerT1Input.value = '0';
                     if (facCountInput) facCountInput.value = '0';
                     if (npcCountInput) npcCountInput.value = '0';
                 } else if (!hasImport && prevHadImport && !countsTouchedByUser) {
                     if (locCountInput) locCountInput.value = String(ADVENTURE_DEFAULT_COUNTS.LOC);
+                    if (t1CountInput) t1CountInput.value = String(ADVENTURE_DEFAULT_WORLD_TIERS.T1);
+                    if (t2PerT1Input) t2PerT1Input.value = String(ADVENTURE_DEFAULT_WORLD_TIERS.T2_PER_T1);
                     if (facCountInput) facCountInput.value = String(ADVENTURE_DEFAULT_COUNTS.FAC);
                     if (npcCountInput) npcCountInput.value = String(ADVENTURE_DEFAULT_COUNTS.NPC);
                 }
@@ -340,6 +351,8 @@ export function bindAdventureWizardEvents(rootEl) {
             premise: premiseInput?.value || '',
             countsTouchedByUser,
             countLoc: clampCount(locCountInput?.value),
+            countT1: clampTierCount(t1CountInput?.value),
+            countT2PerT1: clampTierCount(t2PerT1Input?.value),
             countFac: clampCount(facCountInput?.value),
             countNpc: clampCount(npcCountInput?.value),
             worldInstructions: worldInstructionsInput?.value || '',
@@ -363,11 +376,60 @@ export function bindAdventureWizardEvents(rootEl) {
         });
     }
 
+    function clampTierCount(raw) {
+        const n = Number.parseInt(String(raw ?? '0'), 10);
+        if (!Number.isFinite(n)) return 0;
+        return Math.max(0, Math.min(10, n));
+    }
+
+    function isWorldMapsOn() {
+        try {
+            return readNarratorOptions()?.values?.world_maps === true;
+        } catch {
+            return false;
+        }
+    }
+
+    function syncWorldTierControls() {
+        const worldMaps = isWorldMapsOn();
+        if (locCountWrap) locCountWrap.style.display = worldMaps ? 'none' : '';
+        if (t1CountWrap) t1CountWrap.style.display = worldMaps ? '' : 'none';
+        if (t2PerT1Wrap) t2PerT1Wrap.style.display = worldMaps ? '' : 'none';
+        if (worldTierSummaryEl) {
+            if (worldMaps) {
+                const t1 = clampTierCount(t1CountInput?.value);
+                const t2Per = clampTierCount(t2PerT1Input?.value);
+                const t2Total = t1 * t2Per;
+                worldTierSummaryEl.textContent = `${t1} region${t1 === 1 ? '' : 's'}, ${t2Total} site${t2Total === 1 ? '' : 's'} (${t1 + t2Total} total locations)`;
+                worldTierSummaryEl.style.display = '';
+            } else {
+                worldTierSummaryEl.style.display = 'none';
+            }
+        }
+    }
+
     function readCounts() {
+        if (isWorldMapsOn()) {
+            const t1 = clampTierCount(t1CountInput?.value);
+            const t2Per = clampTierCount(t2PerT1Input?.value);
+            return {
+                LOC: Math.min(20, t1 + t1 * t2Per),
+                FAC: clampCount(facCountInput?.value),
+                NPC: clampCount(npcCountInput?.value),
+            };
+        }
         return {
             LOC: clampCount(locCountInput?.value),
             FAC: clampCount(facCountInput?.value),
             NPC: clampCount(npcCountInput?.value),
+        };
+    }
+
+    function readWorldMapTierPlan() {
+        if (!isWorldMapsOn()) return null;
+        return {
+            t1Count: clampTierCount(t1CountInput?.value),
+            t2PerT1: clampTierCount(t2PerT1Input?.value),
         };
     }
 
@@ -419,6 +481,7 @@ export function bindAdventureWizardEvents(rootEl) {
     }
 
     function refreshMeta() {
+        syncWorldTierControls();
         const counts = readCounts();
         const importInput = importControls?.hasSource() ? importControls.getValue() : null;
         const includeCharacter = createCharCb ? Boolean(createCharCb.checked) : true;
@@ -530,6 +593,7 @@ export function bindAdventureWizardEvents(rootEl) {
             worldInstructions: worldInstructionsInput?.value?.trim() || '',
             importInput,
             counts,
+            ...(readWorldMapTierPlan() ? { worldMapTierPlan: readWorldMapTierPlan() } : {}),
             economyAnchor: includeEconomy,
             createCharacter: includeCharacter,
             guideWorldWithCharacter: Boolean(guideWorldCb?.checked),
@@ -805,6 +869,19 @@ export function bindAdventureWizardEvents(rootEl) {
             saveWizardDraft();
         });
     }
+    for (const input of [t1CountInput, t2PerT1Input]) {
+        input?.addEventListener('input', () => {
+            countsTouchedByUser = true;
+            refreshMeta();
+            saveWizardDraft();
+        });
+        input?.addEventListener('change', () => {
+            countsTouchedByUser = true;
+            input.value = String(clampTierCount(input.value));
+            refreshMeta();
+            saveWizardDraft();
+        });
+    }
 
     personaWordsSelect?.addEventListener('change', () => {
         if (personaWordsCustom) {
@@ -885,6 +962,8 @@ export function bindAdventureWizardEvents(rootEl) {
         if (premiseInput && typeof savedDraft.premise === 'string') premiseInput.value = savedDraft.premise;
         if (typeof savedDraft.countsTouchedByUser === 'boolean') countsTouchedByUser = savedDraft.countsTouchedByUser;
         if (locCountInput && typeof savedDraft.countLoc === 'number') locCountInput.value = String(clampCount(savedDraft.countLoc));
+        if (t1CountInput && typeof savedDraft.countT1 === 'number') t1CountInput.value = String(clampTierCount(savedDraft.countT1));
+        if (t2PerT1Input && typeof savedDraft.countT2PerT1 === 'number') t2PerT1Input.value = String(clampTierCount(savedDraft.countT2PerT1));
         if (facCountInput && typeof savedDraft.countFac === 'number') facCountInput.value = String(clampCount(savedDraft.countFac));
         if (npcCountInput && typeof savedDraft.countNpc === 'number') npcCountInput.value = String(clampCount(savedDraft.countNpc));
         if (worldInstructionsInput && typeof savedDraft.worldInstructions === 'string') worldInstructionsInput.value = savedDraft.worldInstructions;

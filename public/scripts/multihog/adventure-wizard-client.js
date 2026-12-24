@@ -495,6 +495,7 @@ export async function generateAdventureEntityBatch({
     characterTheme = '',
     batchIndex = 0,
     batchCount = 1,
+    worldMapTierPlan,
     connectionSettings,
     signal,
 } = {}) {
@@ -512,6 +513,7 @@ export async function generateAdventureEntityBatch({
             ...(premise ? { premise } : {}),
             ...(extraInstructions ? { extraInstructions } : {}),
             ...(characterTheme ? { characterTheme } : {}),
+            ...(worldMapTierPlan ? { worldMapTierPlan } : {}),
             batchIndex,
             batchCount,
         },

@@ -1,3 +1,4 @@
+import { isWorldMapsEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { compileCustomRng } from '../../public/scripts/multihog/custom-rng.js';
 import { keywordHits } from './lore-keywords.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
@@ -3047,14 +3048,14 @@ export class MultihogRepository {
                         }
                     }
                 }
-                const { nativeWorldInfoTimedEffects, ...sources } = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components, messages, spatial: scopeState.spatial, scopeId, mode: queuedPrompt.mode });
+                const settings = resolvePromptSettings(mergeSnapshotSettings({ components }));
+                const { nativeWorldInfoTimedEffects, ...sources } = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components, messages, spatial: isWorldMapsEnabled(settings) ? scopeState.spatial : null, scopeId, mode: queuedPrompt.mode });
                 const chatMetadata = parse(chat.metadata_json, {});
                 if (nativeWorldInfoTimedEffects) {
                     chatMetadata.timedWorldInfo = nativeWorldInfoTimedEffects;
                     this.database.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?')
                         .run(serialize(chatMetadata), chat.id);
                 }
-                const settings = resolvePromptSettings(mergeSnapshotSettings({ components }));
                 const triggerMode = benchTriggerMode(settings);
                 const tracker = components.tracker?.value || {};
                 const benchReturns = triggerMode

@@ -774,15 +774,17 @@ For a one-off instruction to Lorebook Agent, open **Terminal/Direct Prompt** in 
 
 ---
 
-## Persistent Maps
+## Persistent Local Maps
 
-Enable Persistent Maps under **Components**. The post-turn Map Agent handles creation and spatial updates. Turning the component off also stops automatic map-agent and Map Evolution calls.
+Enable **Persistent Local Maps** under **Components**. The post-turn Map Agent handles creation and spatial updates. Turning the component off also stops automatic map-agent and Map Evolution calls.
 
 It gives dangerous DUNGEON sites and significant low-risk INTERIOR sites an objective room-scale layout, while towns and cities use a district-scale SETTLEMENT skeleton. Ordinary settlement structures are BUILDING assets without peer maps; they are lightweight containers populated on first entry rather than by Map Architect. Props are OBJECT assets. The map is current truth at its own scale. Child Location entries are player-observable history, not a second competing map.
 
 The Adventure Companion cannot flip the Components checkbox or open Visuals/Map itself. Tell the player where those controls are. If they enable **Inject current site map** in CHAT options, the Companion receives the same knowledge as Visuals/Map with **Reveal All** off: visited interiors, discovered names, and unexplored neighbors as unknown. It must not invent hidden rooms, traps, or occupants.
 
-### World map and location tiers
+### World Maps (Alpha) and location tiers
+
+Enable **World Maps (Alpha)** under **Components** (off by default). Disabling it pauses World Map prompt injection, spatial Lorebook Agent tools, and Create Adventure geography placement without deleting already-committed world geography. When **World Maps (Alpha)** is enabled, **Create Adventure** switches the `Locations` input to **Regions (T1)** (default `2`) and **Sites per Region (T2)** (default `2`, for `6` total locations by default) and automatically initializes the world map on creation.
 
 Open **Lorebook Agent & Maps → Locations → World** or choose **World** beside Map Details. New campaigns start with an empty world. In an older campaign, choose **Ask Lorebook Agent** to propose the geography. Review may reveal GM knowledge. Check the evidence, inferred facts, hierarchy, routes and discovery. The review screen keeps the editor on the left and a live preview (map, sites, routes and location hierarchy) on the right. The preview refreshes as you edit, and **Move preview below** stacks it under the editor on narrow screens. Agent evidence, inferences and conflicts collapse into one notes panel that opens automatically when conflicts exist. Correct the proposal, resolve conflicts and use **Refresh preview** if needed, then choose **Confirm and enable**. You can also choose **GM → Classify manually**. Closing or cancelling before confirmation leaves local maps and the old map workflow in place. If the campaign changes during review, start a fresh review.
 

@@ -423,6 +423,7 @@ export function createAdventureWizardCoordinator(deps) {
                             characterTheme: config.characterTheme,
                             batchIndex,
                             batchCount: totalBatches,
+                            ...(category === 'LOC' && config.worldMapTierPlan ? { worldMapTierPlan: config.worldMapTierPlan } : {}),
                             connectionSettings: config.connections?.world || null,
                             signal,
                         });

@@ -216,10 +216,18 @@ Use the character's thematic details to inform suitable parts of the new world. 
 
 export function validateAdventureEntitiesIntent(intent) {
     const code = 'INVALID_ADVENTURE_ENTITIES_INTENT';
-    const allowed = ['kind', 'category', 'count', 'genre', 'premise', 'extraInstructions', 'characterTheme', 'batchIndex', 'batchCount'];
+    const allowed = ['kind', 'category', 'count', 'genre', 'premise', 'extraInstructions', 'characterTheme', 'worldMapTierPlan', 'batchIndex', 'batchCount'];
     if (!intent || typeof intent !== 'object' || Array.isArray(intent) || intent.kind !== 'adventure-entities'
         || Object.keys(intent).some(key => !allowed.includes(key))) {
         fail('An explicit bounded adventure entity generation intent is required.', code);
+    }
+    if (intent.worldMapTierPlan !== undefined) {
+        const plan = intent.worldMapTierPlan;
+        if (!plan || typeof plan !== 'object' || Array.isArray(plan)
+            || !Number.isSafeInteger(plan.t1Count) || plan.t1Count < 0 || plan.t1Count > 10
+            || !Number.isSafeInteger(plan.t2PerT1) || plan.t2PerT1 < 0 || plan.t2PerT1 > 10) {
+            fail('worldMapTierPlan requires integer t1Count and t2PerT1 between 0 and 10.', code);
+        }
     }
     if (!ADVENTURE_ENTITY_CATEGORIES.includes(intent.category)) {
         fail('Entity category must be LOC, FAC, or NPC.', code);
@@ -263,9 +271,12 @@ export function buildAdventureEntitiesPayload(intent, values, _main, { database,
     const category = intent.category;
     const baseSystem = String(values.adventureWizardEntitySystemPrompt || '').trim() || DEFAULT_ADVENTURE_ENTITY_SYSTEM_PROMPT;
 
+    const tierPlanNote = category === 'LOC' && intent.worldMapTierPlan
+        ? `\nWorld map hierarchy target for this campaign: ${intent.worldMapTierPlan.t1Count} broad T1 region${intent.worldMapTierPlan.t1Count === 1 ? '' : 's'} with ${intent.worldMapTierPlan.t2PerT1} T2 site${intent.worldMapTierPlan.t2PerT1 === 1 ? '' : 's'} under each region. Create T1 regions first (root, parentId: null) and then T2 sites whose parentId points to their parent T1 via "$batch:N" (or an existing T1 LOC ID from the inventory). Do not generate T3 rooms/buildings here.`
+        : '';
     const categorySpec = category === 'LOC'
         ? `Target category: LOC (Locations).
-Generate exactly ${intent.count} distinct location ${intent.count === 1 ? 'entry' : 'entries'}.
+Generate exactly ${intent.count} distinct location ${intent.count === 1 ? 'entry' : 'entries'}.${tierPlanNote}
 For each location:
 - "category": "LOC"
 - "label": location name (if "parentId" is set, use only the local child name without " :: ")
@@ -648,7 +659,8 @@ export function applyAdventureEntitiesCommit(repository, lore, input, spatialPla
             });
         }
 
-        if (scope.value.spatial && spatialPlan) {
+        const activateWorld = Boolean(!scope.value.spatial && spatialPlan?.activateWorld);
+        if ((scope.value.spatial || activateWorld) && spatialPlan) {
             const book = operations.find(row => row.category === 'LOC').book;
             for (const [index, op] of operations.entries()) {
                 if (op.category === 'LOC') Object.assign(op, spatialPlan.locations['$batch:' + index]);
@@ -667,6 +679,7 @@ export function applyAdventureEntitiesCommit(repository, lore, input, spatialPla
             expectedScopeRevision: input.expectedScopeRevision,
             expectedBookRevisions: currentBookRevisions,
             scopeState: nextScopeState, geography: spatialPlan?.geography,
+            ...(activateWorld ? { activateWorld: true } : {}),
         });
         const nextBookRevisions = Object.fromEntries(view.listScopeBooks(input.scopeId).map(name => [name, view.getBookRevision(name)]));
         const updatedCatalog = readVisibleScopedCatalog(database, input.scopeId);

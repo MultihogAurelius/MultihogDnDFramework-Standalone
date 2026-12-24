@@ -360,7 +360,7 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass, ui = read
                                 </label>
                             </div>
                             <div id="rt-agent-map-evo-selected-hint" style="display:${settings.mapEvolutionTickScope === 'selected' ? 'block' : 'none'}; font-size:0.692em; opacity:0.55; line-height:1.35;">
-                                Selected maps use the checklist under Settings → Persistent Maps → Map Evolution.
+                                Selected maps use the checklist under Settings → Persistent Local Maps → Map Evolution.
                             </div>
                         </div>
                         ${renderEvolutionCurveballMenu()}

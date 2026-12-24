@@ -13,7 +13,7 @@ const { syspromptModules: factoryOptions } = buildDefaultSettings();
 const definitions = [
     ['#rt_onboarding_quests_enabled', 'quests'], ['#rt_onboarding_quests_deadlines', 'questsDeadlines'],
     ['#rt_onboarding_quests_frustration', 'questsFrustration'], ['#rt_onboarding_quests_show_archive', 'questsShowArchive'],
-    ...['loot', 'random_events', 'resting', 'party_bench', 'dungeon_reality_and_hidden_mapping', 'cyoa_mode'].map(tag =>
+    ...['loot', 'random_events', 'resting', 'party_bench', 'dungeon_reality_and_hidden_mapping', 'world_maps', 'cyoa_mode'].map(tag =>
         [`#rt_onboarding_mod_${tag}`, tag === 'cyoa_mode' ? 'CYOA_mode' : tag]),
 ];
 const nativeDefinitions = [

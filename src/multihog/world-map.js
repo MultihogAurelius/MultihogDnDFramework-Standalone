@@ -23,7 +23,8 @@ function inspect(repository, lore, chatId) {
     const books = db.prepare(`SELECT b.id,b.name,b.revision FROM scope_books s JOIN lorebooks b ON b.id=s.lorebook_id
         WHERE s.scope_id=? ORDER BY b.id`).all(scopeId);
     const source = { chatId, scopeId, chatRevision: chat.revision, configRevision: config.revision, revision: scope.revision, books };
-    return { source, world: scope.value.spatial, rows: locationRows(db, scopeId) };
+    const worldMapsEnabled = config.value.syspromptModules?.world_maps === true;
+    return { source, worldMapsEnabled, world: scope.value.spatial, rows: locationRows(db, scopeId) };
 }
 
 function checkSource(source, expected) {
@@ -174,10 +175,12 @@ function commit(context, source, draft, mutationId, target) {
 export async function adventureGeography(context, input) {
     const { repository, lore } = context;
     const pending = input.entities.flatMap((item, index) => item.category === 'LOC' ? [{ ...item, id: '$batch:' + index }] : []);
-    if (!pending.length || !lore.getScopeState(input.scopeId).value.spatial) return null;
+    if (!pending.length) return null;
     const current = inspect(repository, lore, input.chatId);
+    if (!current.worldMapsEnabled) return null;
     demand(current.source.scopeId === input.scopeId, 'Campaign mismatch.');
     if (input.expectedScopeRevision !== current.source.revision) return null; // commit checks the receipt before rejecting stale revisions
+    const activateWorld = !lore.getScopeState(input.scopeId).value.spatial;
     const draft = await propose(context, current, null, pending);
     demand(!draft.conflicts.length, 'Resolve conflicting adventure geography before continuing.');
     const ancestors = draft.locations.filter(row => !row.id);
@@ -202,7 +205,7 @@ export async function adventureGeography(context, input) {
     }
     demand(ancestors.every((row, i) => row.label?.trim() && needed.has('$record:' + i)), 'Unrelated adventure location.');
     checkSource(inspect(repository, lore, input.chatId).source, current.source);
-    return { locations, geography: geographyReferences(draft, ref),
+    return { locations, geography: geographyReferences(draft, ref), activateWorld,
         ancestors: ancestors.map(row => ({ op: 'create', category: 'LOC', label: row.label, keys: [row.label],
             parentId: ref(row.parentId), extensions: { locationTier: normalizeLocationTier(row.tier), provisionalName: !!row.provisional },
             ...(row.overview ? { fields: { Overview: row.overview } } : {}) })) };
@@ -213,6 +216,8 @@ export async function worldRequest(context, request) {
     const { chatId, action, draft, source, mutationId } = request;
     if (action === 'commit') {
         demand(source?.chatId === chatId, 'Campaign mismatch.');
+        const current = inspect(repository, lore, chatId);
+        demand(current.worldMapsEnabled, 'Enable World Maps (Alpha) in Components first.');
         return commit(context, source, draft, mutationId);
     }
     if (action === 'delete') {
@@ -231,6 +236,7 @@ export async function worldRequest(context, request) {
     }
     const current = inspect(repository, lore, chatId);
     if (action === 'propose') {
+        demand(current.worldMapsEnabled, 'Enable World Maps (Alpha) in Components first.');
         demand(!current.world, 'Campaign already reconciled.');
         const proposal = await propose(context, current);
         const classified = new Set(proposal.locations.map(row => row.id));
@@ -247,6 +253,7 @@ export async function worldRequest(context, request) {
         checkSource(current.source, source);
         return prepareWorldChanges(current, draft, '', true).preview;
     }
+    if (!current.worldMapsEnabled) return { active: false, disabled: true, ...(action === 'gm' ? { source: current.source, locations: current.rows } : {}) };
     if (!current.world) return { active: false, ...(action === 'gm' ? { source: current.source, locations: current.rows } : {}) };
     const gm = action === 'gm';
     return { active: true, ...projectWorld(current.world, current.rows, gm),
@@ -257,6 +264,7 @@ export async function ensureMapLocation(context, scopeId, site, id, hostId) {
     const { repository, lore, run, job } = context;
     if (!lore.getScopeState(scopeId).value.spatial) return null;
     const current = inspect(repository, lore, run.chatId);
+    if (!current.worldMapsEnabled) return null;
     demand(current.source.scopeId === scopeId, 'Campaign scope changed.');
     const named = current.rows.filter(row => row.label.normalize('NFKC').toLowerCase() === site.normalize('NFKC').toLowerCase());
     const matches = id ? current.rows.filter(row => row.id === id)

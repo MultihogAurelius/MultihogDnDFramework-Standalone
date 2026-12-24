@@ -113,8 +113,11 @@ export async function showComponentsExplanation() {
                 ${card('⛺', 'Benched Party',
         `Tracks party members who are temporarily away from you — hospitalized, scouting ahead, captured, sent on a side task, etc. — in a separate [BENCHED PARTY] roster while reunion remains plausible. The GM is told what this means so it won't narrate them back at your side until the story brings them back on-screen. Benched members become eligible for off-screen simulation updates via World Reports (🌍), allowing the simulator to advance their individual subplots in the background. Turn off if you don't want temporary separations tracked separately from your active party.`
     )}
-                ${card('🗺️', 'Persistent Maps',
+                ${card('🗺️', 'Persistent Local Maps',
         `When you enter a mapped site — dungeon, ruin, stronghold, lair, town, or city — a dedicated Map Architect builds a hidden objective map (room-scale for interiors, district-scale for settlements). The GM may invent shops and interiors against that skeleton. Function calling must be enabled.`
+    )}
+                ${card('🌐', 'World Maps (Alpha)',
+        `Opt-in Alpha feature. Adds a T1–T3 world hierarchy (regions, sites, localities), relative coordinates, routes, and spatial Lorebook Agent / Create Adventure geography placement. Off by default; disabling pauses World Maps without deleting already-stored geography.`
     )}
                 ${card('🧭', 'CYOA Mode (action choices every turn)',
         `Choose-your-own-adventure style: the narrator ends outputs with numbered courses of action and fitting emojis so you can pick what to do next.`

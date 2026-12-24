@@ -45,7 +45,7 @@ export const PROMPT_CATEGORIES = Object.freeze([
     { id: 'tracker', label: 'State Tracker', icon: 'fa-brain' },
     { id: 'lorebook', label: 'Lorebook Agent', icon: 'fa-route' },
     { id: 'world', label: 'Adventure & World', icon: 'fa-globe' },
-    { id: 'maps', label: 'Persistent Maps', icon: 'fa-map' },
+    { id: 'maps', label: 'Persistent Local Maps', icon: 'fa-map' },
     { id: 'portraits', label: 'Portraits & Visuals', icon: 'fa-image' },
     { id: 'tools', label: 'Game Systems & Contracts', icon: 'fa-toolbox' },
 ]);
@@ -1062,7 +1062,7 @@ function buildStaticEntries() {
             purpose: 'Builds the connected v3 site graph (areas, geometry, reciprocal connections, lock/secret DCs).',
             whenSent: 'Stage 1 of Map Architect site creation.',
             key: 'mapArchitectTopologySystemPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Maps → Map Architect', selector: '#rpg_map_architect_system_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Architect', selector: '#rpg_map_architect_system_prompt' },
         }),
         makeFieldEntry({
             id: 'maps.architectPlacement',
@@ -1072,7 +1072,7 @@ function buildStaticEntries() {
             purpose: 'Populates validated topology with creatures, groups, traps, hazards, objects, loot, and buildings.',
             whenSent: 'Stage 2 of Map Architect site creation.',
             key: 'mapArchitectSystemPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Maps → Map Architect', selector: '#rpg_map_architect_system_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Architect', selector: '#rpg_map_architect_system_prompt' },
         }),
         makeFieldEntry({
             id: 'maps.architectBrief',
@@ -1082,7 +1082,7 @@ function buildStaticEntries() {
             purpose: 'Fills CreateAreaMap handshake fields (entrance, kind, scale, threat, brief) on manual/auto creation.',
             whenSent: 'Before topology generation when a brief must be inferred.',
             key: 'mapArchitectBriefSystemPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Maps → Map Architect', selector: '#rpg_map_architect_system_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Architect', selector: '#rpg_map_architect_system_prompt' },
         }),
         makeFieldEntry({
             id: 'maps.architectPostTurnBrief',
@@ -1092,7 +1092,7 @@ function buildStaticEntries() {
             purpose: 'Synthesizes the private design brief for a locked site/kind after Stage A escalation.',
             whenSent: 'Stage B post-turn CREATE_MAP synthesis.',
             key: 'mapArchitectPostTurnBriefSystemPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Maps → Map Architect', selector: '#rpg_map_architect_system_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Architect', selector: '#rpg_map_architect_system_prompt' },
         }),
         makeFieldEntry({
             id: 'maps.agentClassifier',
@@ -1102,7 +1102,7 @@ function buildStaticEntries() {
             purpose: 'Decides NO_OP, UPDATE_EXISTING, FILL_BUILDING, or CREATE_MAP after each turn.',
             whenSent: 'Every post-turn Map Agent evaluation.',
             key: 'mapAgentClassifierSystemPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Maps → Map Updater', selector: '#rpg_map_updater_system_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Updater', selector: '#rpg_map_updater_system_prompt' },
         }),
         makeFieldEntry({
             id: 'maps.updater',
@@ -1112,7 +1112,7 @@ function buildStaticEntries() {
             purpose: 'Applies routine occupancy updates (movement, discovery, loot, combat state) to the active map.',
             whenSent: 'On UPDATE_EXISTING / FILL_BUILDING Map Updater passes.',
             key: 'mapUpdaterSystemPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Maps → Map Updater', selector: '#rpg_map_updater_system_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Updater', selector: '#rpg_map_updater_system_prompt' },
         }),
         makeFieldEntry({
             id: 'maps.evolution',
@@ -1122,7 +1122,7 @@ function buildStaticEntries() {
             purpose: 'Drives off-screen simulation and autonomous developments on mapped sites.',
             whenSent: 'Every Map Evolution pass (unless a direct command is issued).',
             key: 'mapEvolutionSystemPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Maps → Map Evolution', selector: '#rpg_map_evolution_system_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Evolution', selector: '#rpg_map_evolution_system_prompt' },
         }),
         makeFieldEntry({
             id: 'maps.evolutionAuthority',
@@ -1132,7 +1132,7 @@ function buildStaticEntries() {
             purpose: 'Detailed autonomous evolution rules appended after the Map Evolution System Prompt. Clear or edit if you want full control over evolution style.',
             whenSent: 'Every non-direct Map Evolution pass.',
             key: 'mapEvolutionAuthorityContractPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Maps → Map Evolution', selector: '#rpg_map_evolution_system_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Evolution', selector: '#rpg_map_evolution_system_prompt' },
         }),
         makeFieldEntry({
             id: 'maps.evolutionCompress',
@@ -1142,7 +1142,7 @@ function buildStaticEntries() {
             purpose: 'Compresses old Map Evolution threads into concise digests.',
             whenSent: 'When thread memory crosses the configured compression threshold.',
             key: 'mapEvolutionCompressSystemPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Maps → Map Evolution', selector: '#rpg_map_evolution_compress_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Evolution', selector: '#rpg_map_evolution_compress_prompt' },
         }),
     );
 

@@ -65,6 +65,7 @@ describe('durable manual Lorebook Agent foundation', () => {
         const { validateAdventureEntitiesCommitInput } = await import('../src/multihog/adventure-generation.js');
         field('global-config', 'routerConnectionSource', 'profile');
         field('global-config', 'routerConnectionProfileId', profile.id);
+        field('campaign-config', 'syspromptModules', { ...state.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptModules, world_maps: true });
         const scopeId = chat.chatId;
         lore.commitEntries({ scopeId, mutationId: 'enable', activateWorld: true, expectedScopeRevision: 0, geography: {} });
         const input = { chatId: scopeId, scopeId, expectedScopeRevision: 1, mutationId: 'adventure-sites',
@@ -83,6 +84,7 @@ describe('durable manual Lorebook Agent foundation', () => {
 
     test('spatial text commit resolves earlier records, routes, reveal and rollback together', async () => {
         const scopeId = chat.chatId;
+        field('campaign-config', 'syspromptModules', { ...state.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptModules, world_maps: true });
         lore.commitEntries({ scopeId, mutationId: 'enable', activateWorld: true, expectedScopeRevision: 0, geography: {} });
         const args = { record: [
             { category: 'LOC', label: 'Northern Lands', tier: 'T1', fields: { Overview: 'Wild country.' } },
