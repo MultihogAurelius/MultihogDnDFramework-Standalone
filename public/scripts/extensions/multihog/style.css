@@ -6599,7 +6599,8 @@ textarea.rt-cr-input {
 
 .rt-dungeon-map-badge,
 .rt-dungeon-map-create,
-.rt-dungeon-map-delete {
+.rt-dungeon-map-delete,
+.rt-dungeon-map-actions .mh-open-world {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -6621,6 +6622,18 @@ textarea.rt-cr-input {
     color: rgba(125, 211, 252, 0.72);
     background: rgba(14, 116, 144, 0.1);
     font-weight: 600;
+}
+
+.rt-dungeon-map-actions .mh-open-world {
+    color: rgba(167, 243, 208, 0.85);
+    background: rgba(100, 152, 144, 0.14);
+    font-weight: 600;
+}
+
+.rt-dungeon-map-actions .mh-open-world:is(:hover, :focus-visible) {
+    background: rgba(100, 152, 144, 0.32);
+    color: #d1fae5;
+    outline: none;
 }
 
 .rt-dungeon-map-delete {

@@ -188,6 +188,16 @@ body.rt-theme-light-active #rpg_tracker_light_brightness_row {
     color: #144d43;
 }
 
+.rpg-tracker-panel.rt-theme-light .rt-dungeon-map-actions .mh-open-world {
+    color: #144d43;
+    background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-dungeon-map-actions .mh-open-world:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, currentColor 18%, transparent);
+    color: #0d332c;
+}
+
 .rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-npc-manager-btn, .rt-loc-folder-hdr .mh-open-world) {
     background: color-mix(in srgb, currentColor 7%, transparent);
     border-color: color-mix(in srgb, currentColor 50%, transparent);
