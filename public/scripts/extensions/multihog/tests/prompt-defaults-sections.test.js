@@ -64,6 +64,8 @@ describe('prompt-defaults Character Sheets category', () => {
     it('formatCoreSectionsSnapshot is stable and includes descriptions', () => {
         const text = formatCoreSectionsSnapshot(DEFAULT_PC_SECTIONS);
         expect(text).toContain('id: sec_body');
+        expect(text).toContain('mutable: true');
+        expect(text).toContain('updatePrompt:');
         expect(text).toContain('Do NOT describe clothing, armor, or worn gear here');
         expect(text.split('---').length).toBeGreaterThan(1);
     });

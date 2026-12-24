@@ -370,6 +370,60 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(lore.readEntries([id])[0].renderedCore).toContain('Species: Human');
     });
 
+    test('automatic core updates honor custom Mutable toggles on NPC and PC sections', async () => {
+        commit(MULTIHOG_COMPONENTS.TRACKER, [
+            { type: 'set', path: 'playerCharacter', value: { name: 'Hero', bio: 'Species: Human\nBody: Old PC look\nWorn Equipment: Old cloak\nPersonality: Shy' } },
+        ], 'pc-mutable-seed');
+        commit(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, [
+            { type: 'set', path: 'npcCoreSections', value: [
+                { id: 'sec_species', name: 'Species', mutable: false },
+                { id: 'sec_body', name: 'Body', mutable: false },
+                { id: 'sec_equipment', name: 'Worn Equipment', mutable: true },
+                { id: 'sec_rep', name: 'Reputation', mutable: true },
+            ] },
+            { type: 'set', path: 'pcCoreSections', value: [
+                { id: 'sec_body', name: 'Body', mutable: true },
+                { id: 'sec_equipment', name: 'Worn Equipment', mutable: false },
+                { id: 'sec_personality', name: 'Personality', mutable: true },
+            ] },
+        ], 'custom-mutability');
+        const { args, id } = loreExecutorFixture();
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'mutable-seed', operations: [
+            { op: 'setFields', id, fields: { Species: 'Human', Body: 'Old look', 'Worn Equipment': 'Old coat', Reputation: 'Unknown' } },
+            { op: 'replace', id, content: 'Old story.' },
+        ] });
+
+        await expect(executeLorebookAgentJob({ ...args, provider: { async *dispatch() {
+            yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ appearance: [{ id, content: 'Should fail.' }] }) };
+        } } })).rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+
+        await expect(executeLorebookAgentJob({ ...args, provider: { async *dispatch() {
+            yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ equipment: [{ id: 'PC', content: 'Should fail.' }] }) };
+        } } })).rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+
+        await executeLorebookAgentJob({ ...args, provider: { async *dispatch(input) {
+            const props = input.tools.find(tool => tool.function.name === 'commit').function.parameters.properties;
+            expect(props.core.items.properties.field.enum).toEqual(['Reputation', 'Personality']);
+            yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({
+                appearance: [{ id: 'PC', content: 'Sunburned PC look.' }],
+                equipment: [{ id, content: 'Steel coat.' }],
+                core: [
+                    { id, field: 'Reputation', content: 'Trusted ally.' },
+                    { id: 'PC', field: 'Personality', content: 'Bold.' },
+                ],
+            }) };
+        } } });
+
+        const npc = lore.readEntries([id])[0].renderedCore;
+        expect(npc).toContain('Body: Old look');
+        expect(npc).toContain('Worn Equipment: Steel coat.');
+        expect(npc).toContain('Reputation: Trusted ally.');
+        const pcBio = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.playerCharacter.bio;
+        expect(pcBio).toContain('Body: Sunburned PC look.');
+        expect(pcBio).toContain('Worn Equipment: Old cloak');
+        expect(pcBio).toContain('Personality: Bold.');
+    });
+
     test.each([false, true])('a rejected commit leaves lore untouched and gives the retry field feedback (unknown ID: %s)', async unknownId => {
         const { args, id, job } = loreExecutorFixture();
         const bareRecord = { category: 'NPC', label: "Anna's Brother", parentId: 'LOC:0' };

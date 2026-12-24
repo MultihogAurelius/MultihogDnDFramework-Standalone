@@ -953,3 +953,54 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-tag 
 .rt-theme-light .mh-world button.is-danger:is(:hover, :focus-visible) {
     background:rgba(186,62,62,.28); border-color:rgba(176,52,52,.72); color:#4f1010; outline:none;
 }
+
+.rt-settings-popup[data-rt-theme="light"] .sec-mutable-toggle {
+    background: rgba(15, 23, 42, 0.04);
+    border-color: rgba(15, 23, 42, 0.18);
+    color: #475569;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    padding: 0 9px;
+    border-radius: 6px;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .sec-mutable-toggle:hover {
+    background: rgba(15, 23, 42, 0.08);
+    border-color: rgba(15, 23, 42, 0.30);
+    color: #0f172a;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .sec-mutable-toggle:focus-within {
+    outline: 2px solid var(--rt-sp-accent, #2563eb);
+    outline-offset: 1px;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .sec-mutable-toggle.is-mutable {
+    background: rgba(5, 150, 105, 0.12);
+    border-color: rgba(5, 150, 105, 0.42);
+    color: #047857;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .sec-mutable-toggle.is-mutable:hover {
+    background: rgba(5, 150, 105, 0.20);
+    border-color: rgba(5, 150, 105, 0.62);
+    color: #065f46;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .sec-update-prompt-wrap[hidden] {
+    display: none;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .sec-field-label {
+    color: #64748b;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .sec-update-prompt-label {
+    color: #047857;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .sec-field-row .sec-update-prompt {
+    border-color: rgba(5, 150, 105, 0.42) !important;
+    background: rgba(5, 150, 105, 0.06) !important;
+}

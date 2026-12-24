@@ -324,4 +324,21 @@ describe('first-party lorebook prompt state', () => {
         expect(snap.lorebook.routerRelSectionAgentTemplate).toContain('{{max}}');
         expect(snap.lorebook.routerExistingNpcNudgeTemplate).toContain('existing-NPC');
     });
+
+    it('keeps Base descriptions in CORE_FORMAT and places Update Prompts in CORE IDENTITY UPDATES', () => {
+        const settings = {
+            ...rendererSettings,
+            npcCoreSections: [
+                { id: 'sec_rep', name: 'Reputation', description: 'Standing among factions.', updatePrompt: 'Update when renown changes.', mutable: true },
+                { id: 'sec_oath', name: 'Oath', description: 'Sworn vow.', updatePrompt: 'Hidden locked rule.', mutable: false },
+            ],
+        };
+        const out = buildNpcInstruction(225, 135, false, settings, true);
+        const [formatPart, updatesPart] = out.split('## CORE IDENTITY UPDATES');
+        expect(formatPart).toContain('Reputation: Standing among factions.');
+        expect(formatPart).not.toContain('Update when renown changes.');
+        expect(formatPart).toContain('Oath: Sworn vow.');
+        expect(updatesPart).toContain('Update when renown changes.');
+        expect(updatesPart).not.toContain('Hidden locked rule.');
+    });
 });

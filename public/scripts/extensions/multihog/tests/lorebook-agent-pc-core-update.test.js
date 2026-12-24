@@ -121,7 +121,7 @@ describe('server-owned PC core-update wiring', () => {
 
     it('uses typed equipment operations without the retired tag parser', () => {
         expect(routerSource).not.toContain('function parseBasicTags(');
-        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-core-updates.js', import.meta.url), 'utf8')).toContain("...(args.equipment || []).map(item => ({ ...item, field: 'Worn Equipment', pcAllowed: true }))");
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-core-updates.js', import.meta.url), 'utf8')).toContain("...(args.equipment || []).map(item => ({ ...item, kind: 'equipment', field: 'Worn Equipment' }))");
     });
 
     it('module instructions allow PC Body/Worn Equipment updates without creating a PC lorebook entry', () => {

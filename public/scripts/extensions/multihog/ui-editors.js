@@ -3,6 +3,7 @@ import { Popup, POPUP_TYPE, POPUP_RESULT } from '../../popup.js';
 import { applySettingsThemeToPopup, showSettingsConfirmPopup } from './src/ui/settings-popup.js';
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getChatSetupItemScope } from './state-manager.js';
+import { isSectionMutable } from './src/state/router-utils.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { registerPromptConfigurationView } from '../../multihog/prompt-configuration-views.js';
 import { generateModuleRevision } from '../../multihog/module-generation-client.js';
@@ -1433,9 +1434,9 @@ async function openSectionEditor(targetType) {
     if (!s[presetsKey]) s[presetsKey] = {};
     const defaultSections = isNPC ? DEFAULT_NPC_SECTIONS : DEFAULT_PC_SECTIONS;
     const titleText = isNPC ? '🧩 Edit NPC Sections' : '👤 Edit PC Sections';
-    const descriptionText = isNPC 
-        ? 'Customize the structured identity sections for all NPCs. You can edit names, colors, emojis, and the prompt instructions that tell the AI what to track. Drag handles to reorder.'
-        : 'Customize the persona sections for Player Characters. These fields will be used when generating new characters or importing existing cards. Drag handles to reorder.';
+    const descriptionText = isNPC
+        ? 'Customize the structured identity sections for all NPCs. Edit names, colors, emojis, and Base descriptions. Toggle Mutable to enable automatic updates and configure an Update Prompt. Drag handles to reorder.'
+        : 'Customize the persona sections for Player Characters. Edit names, colors, emojis, and Base descriptions. Toggle Mutable to enable automatic updates and configure an Update Prompt. Drag handles to reorder.';
 
     if (!s[settingsKey] || !Array.isArray(s[settingsKey]) || s[settingsKey].length === 0) s[settingsKey] = JSON.parse(JSON.stringify(defaultSections));
     let workingSections = JSON.parse(JSON.stringify(s[settingsKey]));
@@ -1474,19 +1475,37 @@ async function openSectionEditor(targetType) {
         inner = document.getElementById('rt_sec_se_inner');
     }
 
+    const mutableTitle = (checked) => checked
+        ? 'Automatically updated by the Lorebook Agent during play. Click to lock (Direct Prompt only).'
+        : 'Locked on automatic passes (Direct Prompt only). Click to allow automatic updates.';
+
     const renderList = () => {
-        return workingSections.map((sec, idx) => `
+        return workingSections.map((sec, idx) => {
+            const isMutable = isSectionMutable(sec);
+            return `
             <div class="sec-section-row" data-idx="${idx}" style="display:flex; flex-direction:column; gap:4px; padding:10px; background:rgba(0,0,0,0.2); border:1px solid rgba(255,255,255,0.05); border-radius:6px; margin-bottom:8px;">
                 <div style="display:flex; gap:8px; align-items:center;">
                     <div style="cursor:move; opacity:0.5; padding:4px;" class="drag-handle" title="Drag to reorder"><i class="fa-solid fa-grip-vertical"></i></div>
                     <input type="text" class="text_pole sec-icon" value="${escapeHtml(sec.icon || '')}" style="width:36px; text-align:right;" title="Icon (emoji)">
                     <input type="color" class="sec-color" value="${escapeHtml(sec.color || '#aaaaaa')}" style="width:28px; height:28px; padding:0; border:none; border-radius:4px; cursor:pointer;" title="Color">
-                    <input type="text" class="text_pole sec-name" value="${escapeHtml(sec.name)}" style="flex:1; font-weight:bold;" placeholder="Section Name">
+                    <input type="text" class="text_pole sec-name" value="${escapeHtml(sec.name)}" style="flex:1; min-width:0; font-weight:bold;" placeholder="Section Name">
+                    <label class="sec-mutable-toggle${isMutable ? ' is-mutable' : ''}" title="${escapeHtml(mutableTitle(isMutable))}">
+                        <input type="checkbox" class="sec-mutable"${isMutable ? ' checked' : ''}>
+                        <span>Mutable</span>
+                    </label>
                     <div class="menu_button interactable sec-delete" style="padding:4px 8px; color:#ff5555;" title="Remove"><i class="fa-solid fa-trash"></i></div>
                 </div>
-                <input type="text" class="text_pole sec-desc" value="${escapeHtml(sec.description || '')}" style="width:100%; font-size:11px; margin-top:2px;" placeholder="Prompt instruction for this section...">
+                <div class="sec-field-row">
+                    <span class="sec-field-label">Base</span>
+                    <input type="text" class="text_pole sec-desc" value="${escapeHtml(sec.description || '')}" placeholder="Base description used when creating a card...">
+                </div>
+                <div class="sec-field-row sec-update-prompt-wrap"${isMutable ? '' : ' hidden'}>
+                    <span class="sec-field-label sec-update-prompt-label">Update Prompt</span>
+                    <input type="text" class="text_pole sec-update-prompt" value="${escapeHtml(sec.updatePrompt || '')}" placeholder="When and how to update this section automatically...">
+                </div>
             </div>
-        `).join('');
+        `;
+        }).join('');
     };
 
     // Helper: does the current workingSections differ from what the preset stores?
@@ -1630,8 +1649,10 @@ async function openSectionEditor(targetType) {
                 id: 'custom_' + generateUuid(),
                 name: 'New Section',
                 description: 'Description of what goes here.',
+                updatePrompt: '',
                 icon: '📌',
-                color: '#aaaaaa'
+                color: '#aaaaaa',
+                mutable: false,
             });
             render();
             const list = inner.querySelector('#rt_sec_se_list');
@@ -1645,6 +1666,16 @@ async function openSectionEditor(targetType) {
             row.querySelector('.sec-icon').addEventListener('input', e => workingSections[idx].icon = e.target.value);
             row.querySelector('.sec-color').addEventListener('input', e => workingSections[idx].color = e.target.value);
             row.querySelector('.sec-desc').addEventListener('input', e => workingSections[idx].description = e.target.value);
+            const updatePromptWrap = row.querySelector('.sec-update-prompt-wrap');
+            row.querySelector('.sec-update-prompt').addEventListener('input', e => workingSections[idx].updatePrompt = e.target.value);
+            const mutableToggle = row.querySelector('.sec-mutable-toggle');
+            row.querySelector('.sec-mutable').addEventListener('change', e => {
+                const checked = Boolean(e.target.checked);
+                workingSections[idx].mutable = checked;
+                mutableToggle.classList.toggle('is-mutable', checked);
+                mutableToggle.title = mutableTitle(checked);
+                updatePromptWrap.hidden = !checked;
+            });
             row.querySelector('.sec-delete').onclick = () => {
                 if(confirm("Remove this section?")) {
                     workingSections.splice(idx, 1);

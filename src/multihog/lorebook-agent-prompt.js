@@ -1,10 +1,16 @@
 import { SPATIAL_AGENT } from '../../public/scripts/multihog/spatial-prompts.js';
 import { expandLorebookPromptTemplate, upgradeLegacyLorebookAgentPrompt }
     from '../../public/scripts/extensions/multihog/src/state/lorebook-prompt-templates.js';
-import { adjustPromptTimestamps, extractPartyBlock } from '../../public/scripts/extensions/multihog/src/state/router-utils.js';
+import {
+    adjustPromptTimestamps,
+    extractPartyBlock,
+    isAppearanceField,
+    isEquipmentField,
+    isSectionMutable,
+} from '../../public/scripts/extensions/multihog/src/state/router-utils.js';
 import { resolveAutoPassRestriction, resolveCombatProfileGuidance, resolveExistingNpcNudge, resolveRelSection }
     from '../../public/scripts/extensions/multihog/src/state/lorebook-runtime-fragments.js';
-import { eligibleLorebookCoreFields } from './lorebook-core-updates.js';
+import { resolveLorebookCoreMutability } from './lorebook-core-updates.js';
 import { resolveLoreCategoryInstruction } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { DEFAULT_MODULES, MODULE_DISPLAY_LABEL }
     from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
@@ -14,7 +20,43 @@ export function composeLorebookAgentPrompt({ settings, manual, categories, npcBo
     const memo = String(settings.currentMemo || '');
     const combat = memo.match(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/i)?.[0] || '';
     const party = extractPartyBlock(memo) || '';
-    const fields = eligibleLorebookCoreFields(settings, manual).join(', ');
+    const mutability = resolveLorebookCoreMutability(settings, manual);
+    const fields = mutability.npcCoreFields.join(', ') || 'None';
+    const npcMutableSummary = [
+        ...(mutability.npcAppearanceAllowed ? ['Body (appearance)'] : []),
+        ...(mutability.npcEquipmentAllowed ? ['Worn Equipment (equipment)'] : []),
+        ...mutability.npcCoreFields.map(field => `${field} (core)`),
+    ];
+    const pcMutableSummary = [
+        ...(mutability.pcAppearanceAllowed ? ['Body (appearance)'] : []),
+        ...(mutability.pcEquipmentAllowed ? ['Worn Equipment (equipment)'] : []),
+        ...mutability.pcCoreFields.map(field => `${field} (core)`),
+    ];
+    const pcCoreLine = mutability.pcCoreFields.length
+        ? `\nThe linked player card ("PC") also accepts commit.core for mutable PC fields: ${mutability.pcCoreFields.join(', ')}.`
+        : '';
+    const mutabilityLine = `Mutable fields this pass — NPC: ${npcMutableSummary.join(', ') || 'None'}. PC: ${pcMutableSummary.join(', ') || 'None'}. Locked fields must NOT be edited on this pass.`;
+    const updateRuleLines = [];
+    if (!manual) {
+        const formatUpdateRule = (owner, sec) => {
+            if (!sec?.name || !isSectionMutable(sec)) return null;
+            const prompt = typeof sec.updatePrompt === 'string' ? sec.updatePrompt.trim() : '';
+            if (!prompt) return null;
+            const tool = isAppearanceField(sec.name) ? 'appearance' : isEquipmentField(sec.name) ? 'equipment' : 'core';
+            return `- ${owner} ${sec.name} (${tool}): ${prompt}`;
+        };
+        for (const sec of mutability.npcSections) {
+            const line = formatUpdateRule('NPC', sec);
+            if (line) updateRuleLines.push(line);
+        }
+        for (const sec of mutability.pcSections) {
+            const line = formatUpdateRule('PC', sec);
+            if (line) updateRuleLines.push(line);
+        }
+    }
+    const updateRulesBlock = updateRuleLines.length
+        ? `\nMutable field update rules:\n${updateRuleLines.join('\n')}`
+        : '';
     const stockInstructions = Object.entries(settings.routerModules || {})
         .filter(([id, module]) => Object.hasOwn(DEFAULT_MODULES, id) && module?.enabled !== false && categories.includes(String(module?.tag || '').toUpperCase()))
         .map(([id, module]) => {
@@ -51,7 +93,8 @@ export function composeLorebookAgentPrompt({ settings, manual, categories, npcBo
 ACTIVE MEMORY and ARCHIVE INDEX together are the complete entity catalog. Never search to establish existence.
 Use only immutable compact IDs from that catalog for existing entries; names and aliases are not tool IDs.
 New records receive IDs from the server and activate automatically. Omit new records from activate.
-The linked player card accepts exactly "PC" for appearance/equipment, never a name or macro.
+The linked player card accepts exactly "PC" for appearance/equipment, never a name or macro.${pcCoreLine}
+${mutabilityLine}${updateRulesBlock}
 Initial relationship rel items address a record in this same commit: "$record:0", "$record:1", etc. Never use an existing NPC ID here.
 Generic rewrite/consolidation cannot change CORE or MAP; use explicit eligible core-field tools instead.
 When a LOC record sets parentId, use only its local name in label. The parent supplies the rest of the path.
