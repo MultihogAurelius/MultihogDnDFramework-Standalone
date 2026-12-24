@@ -127,8 +127,10 @@ export function decorateStatusFooter(message, generationUpdate = false, layout =
         const items = (!legacy || layout) && parseFlexibleFooter(source, layout);
         if (!legacy && !items) continue;
         const strip = items ? buildFlexibleStrip(items) : buildStrip(legacy);
-        range.deleteContents();
-        root.append(strip);
+        const raw = document.createElement('div');
+        raw.className = 'rt-status-raw';
+        raw.append(range.extractContents());
+        root.append(raw, strip);
         if (generationUpdate) {
             requestAnimationFrame(() => animateChange(message, strip));
             applyRevealIn(message, 'status', [strip], { baseDelayMs: 220 });
