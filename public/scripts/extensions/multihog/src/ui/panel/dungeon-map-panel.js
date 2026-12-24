@@ -1012,6 +1012,13 @@ export function bindDungeonMapEmbedEvents(root, {
         const areaTitle = heading?.textContent || 'Site map';
         let worldLoaded = false;
         let worldLoading = false;
+        const scrollToBottom = () => {
+            const scroller = container.closest('.rpg-tracker-content');
+            if (!scroller) return;
+            const runScroll = () => { scroller.scrollTop = scroller.scrollHeight; };
+            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(runScroll);
+            else runScroll();
+        };
         const setMode = async mode => {
             const isWorld = mode === 'world';
             buttons.forEach(btn => {
@@ -1022,7 +1029,12 @@ export function bindDungeonMapEmbedEvents(root, {
             areaPane.hidden = isWorld;
             worldPane.hidden = !isWorld;
             if (heading) heading.textContent = isWorld ? 'World map' : areaTitle;
-            if (!isWorld || worldLoaded || worldLoading) return;
+            if (!isWorld) return;
+            if (worldLoaded) {
+                scrollToBottom();
+                return;
+            }
+            if (worldLoading) return;
             worldLoading = true;
             worldPane.innerHTML = '<div class="rt-world-map-inline-status">Loading world map…</div>';
             try {
@@ -1075,6 +1087,7 @@ export function bindDungeonMapEmbedEvents(root, {
                     chartHost.querySelector('.mh-tools')?.append(fullBtn);
                 }
                 worldLoaded = true;
+                scrollToBottom();
             } catch (error) {
                 if (!worldPane.isConnected) return;
                 worldPane.innerHTML = `<div class="rt-world-map-inline-status">${String(error.message || 'Could not load world map.').replace(/[<>&]/g, '')}</div>`;

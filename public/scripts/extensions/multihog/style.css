@@ -6379,6 +6379,7 @@ textarea.rt-cr-input {
     min-height: 0 !important;
     overflow-x: hidden !important;
     overflow-y: auto !important;
+    scrollbar-gutter: stable;
     padding-bottom: 8px !important;
     scrollbar-width: thin;
 }
