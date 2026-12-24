@@ -14427,6 +14427,11 @@ html.rt-cyoa-active #send_textarea::placeholder {
     animation-delay: calc(var(--rt-reveal-stagger, 0ms) - var(--rt-reveal-elapsed, 0ms));
 }
 
+#chat:not(.rt-story) .mes_text :is(.rt-cyoa-choices, choices).rt-reveal-in,
+#chat:not(.rt-story) .mes_text :is(.rt-cyoa-choices, choices).rt-reveal-in > button {
+    animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .mes_text .rt-reveal-in,
     .mes_text .mh-skill-roll.rt-reveal-in,
