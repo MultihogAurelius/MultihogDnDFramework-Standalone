@@ -673,8 +673,11 @@ export async function manageGameSystemValues(operation, { context, mutationId = 
     return writeGameSystemIntent('/api/multihog/game-systems/commit', { operation: clone(operation) }, context, mutationId);
 }
 
-export async function commitControlRoomValues(operations, { context, mutationId = generateUuid() } = {}) {
-    return writeGameSystemIntent('/api/multihog/control-room/commit', { operations: clone(operations) }, context, mutationId);
+export async function commitControlRoomValues(operations, { context, mutationId = generateUuid(), forceDeleteUnlocked = false } = {}) {
+    return writeGameSystemIntent('/api/multihog/control-room/commit', {
+        operations: clone(operations),
+        ...(forceDeleteUnlocked ? { forceDeleteUnlocked: true } : {}),
+    }, context, mutationId);
 }
 export async function commitCyoaConfigurationValue(operation, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/cyoa/commit', { operation: clone(operation) }, context, mutationId);

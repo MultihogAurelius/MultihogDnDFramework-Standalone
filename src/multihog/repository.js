@@ -61,7 +61,7 @@ import { applyCartridgeOperation, validateCartridgeOperation } from './cartridge
 import { getFactoryCartridgePayload } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
 import { applyCustomModuleOperations, remapCustomModuleReferences, removeCustomModuleMemoBlocks, renameCustomModuleMemoBlocks, validateCustomModuleOperations } from './custom-module-actions.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
-import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../public/scripts/multihog/control-room-contract.js';
+import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS, KNOWN_TOGGLE_DEFAULTS } from '../../public/scripts/multihog/control-room-contract.js';
 import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
 import { applyLoreEntryIntent, validateLoreEntryIntent } from './lore-entry-intents.js';
 import { createSkeletonOperation, inspectSkeletonCreation, validateSkeletonCreation } from './world-skeleton.js';
@@ -1017,11 +1017,11 @@ export class MultihogRepository {
         if (Object.hasOwn(input, 'draft') || Object.hasOwn(input, 'operation') || Object.hasOwn(input, 'existingSystemId')) {
             throw new MultihogStateError('Control Room accepts only typed section operations.', 'INVALID_CONTROL_ROOM_OPERATION', 400);
         }
-        const { operations, ...contract } = input;
-        return this.#mutateGameSystem({ ...contract, controlOperations: operations });
+        const { operations, forceDeleteUnlocked = false, ...contract } = input;
+        return this.#mutateGameSystem({ ...contract, controlOperations: operations, forceDeleteUnlocked: Boolean(forceDeleteUnlocked) });
     }
 
-    #mutateGameSystem({ chatId = '', expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, existingSystemId = null, draft, operation, controlOperations, customField, moduleOperations, clearMemo = false, expectedTrackerRevision, mutationId }) {
+    #mutateGameSystem({ chatId = '', expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, existingSystemId = null, draft, operation, controlOperations, forceDeleteUnlocked = false, customField, moduleOperations, clearMemo = false, expectedTrackerRevision, mutationId }) {
         if (!mutationId || typeof chatId !== 'string' || (chatId && !/^[0-9a-f-]{36}$/i.test(chatId))
             || !Number.isSafeInteger(expectedGlobalRevision) || expectedGlobalRevision < 0
             || (chatId && (!Number.isSafeInteger(expectedCampaignRevision) || expectedCampaignRevision < 0
@@ -1031,7 +1031,7 @@ export class MultihogRepository {
             throw new MultihogStateError('Reviewed revisions, immutable targets and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         return commitGenerationMutation(this, { mutationId, request: { action: moduleOperations ? 'custom-modules' : customField ? 'custom-field-approve' : controlOperations ? 'control-room' : operation ? 'game-system-manage' : 'game-system-approve', chatId, expectedChatRevision,
-            expectedGlobalRevision, expectedCampaignRevision, existingSystemId, draft, operation, controlOperations, customField, moduleOperations,
+            expectedGlobalRevision, expectedCampaignRevision, existingSystemId, draft, operation, controlOperations, ...(forceDeleteUnlocked ? { forceDeleteUnlocked: true } : {}), customField, moduleOperations,
             ...(clearMemo ? { clearMemo, expectedTrackerRevision } : {}) }, apply: () => {
             const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
             if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
@@ -1050,6 +1050,7 @@ export class MultihogRepository {
             const clearedMemo = tracker ? removeCustomModuleMemoBlocks(tracker.value.currentMemo || '',
                 moduleOperations.map(op => settings.customFields.find(row => row.id === op.moduleId)?.tag).filter(Boolean)) : null;
             let removed = [];
+            let deletedUnlocked = [];
             let createdField;
             let moduleResult;
             if (moduleOperations) moduleResult = applyCustomModuleOperations(settings, moduleOperations, chatId);
@@ -1057,15 +1058,14 @@ export class MultihogRepository {
             else if (controlOperations) {
                 const file = settings.diceFunctionTool ? 'sysprompt.txt' : 'sysprompt_legacy.txt';
                 const raw = fs.readFileSync(new URL(`../../public/scripts/extensions/multihog/${file}`, import.meta.url), 'utf8');
-                const deletedUnlockedIds = new Set(controlOperations
-                    .filter(op => op.type === 'delete')
-                    .map(op => op.id)
-                    .filter(id => before.customSyspromptLibrary.some(entry => entry.id === id && entry.origin === 'unlocked_base')));
-                if (deletedUnlockedIds.size) {
+                const deletedIds = new Set(controlOperations.filter(op => op.type === 'delete').map(op => op.id));
+                deletedUnlocked = before.customSyspromptLibrary.filter(entry => entry.origin === 'unlocked_base' && deletedIds.has(entry.id));
+                if (deletedUnlocked.length && !forceDeleteUnlocked) {
+                    const deletedUnlockedIds = new Set(deletedUnlocked.map(entry => entry.id));
                     for (const row of this.#otherCampaignConfigs(chatId)) {
                         const states = this.#componentView(componentRow(row)).value.setup?.syspromptSnippetStates;
                         if (states && [...deletedUnlockedIds].some(id => Object.hasOwn(states, id))) {
-                            throw new MultihogStateError('This unlocked override is still used by another campaign. Re-lock it there before deleting.', 'SNIPPET_IN_USE', 409);
+                            throw new MultihogStateError('This unlocked override is still used by another campaign.', 'SNIPPET_IN_USE', 409);
                         }
                     }
                 }
@@ -1121,6 +1121,17 @@ export class MultihogRepository {
                     const current = this.#componentView(componentRow(row));
                     const value = structuredClone(current.value);
                     for (const target of removed) removeGameSystemReferences(value, target);
+                    if (forceDeleteUnlocked && deletedUnlocked.length) {
+                        const priorStates = current.value.setup?.syspromptSnippetStates;
+                        for (const entry of deletedUnlocked) {
+                            if (!priorStates || !Object.hasOwn(priorStates, entry.id)) continue;
+                            const baseTag = entry.baseTag || entry.tag;
+                            if (!baseTag) continue;
+                            value.syspromptModules ||= {};
+                            if (Object.hasOwn(KNOWN_TOGGLE_DEFAULTS, baseTag)) value.syspromptModules[baseTag] = KNOWN_TOGGLE_DEFAULTS[baseTag];
+                            else delete value.syspromptModules[baseTag];
+                        }
+                    }
                     if (moduleResult) remapCustomModuleReferences(value, moduleResult.changes);
                     const operations = campaignFields.filter(field => JSON.stringify(current.value[field]) !== JSON.stringify(value[field]))
                         .map(path => ({ type: 'set', path, value: value[path] }));
