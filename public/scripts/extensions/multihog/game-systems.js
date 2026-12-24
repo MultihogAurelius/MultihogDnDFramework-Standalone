@@ -65,6 +65,10 @@ function reportGameSystemSaveError(label, error) {
         toastr.error(`${label} was not saved. Open an existing chat and reopen the editor.`, 'Multihog');
         return;
     }
+    if (error.code === 'SNIPPET_IN_USE') {
+        toastr.error(`${label} was not saved. ${error.message}`, 'Multihog');
+        return;
+    }
     toastr.error(`${label} was not saved. Reload before editing again.`, 'Multihog');
 }
 

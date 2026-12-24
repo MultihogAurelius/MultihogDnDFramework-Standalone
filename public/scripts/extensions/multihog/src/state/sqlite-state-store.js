@@ -166,6 +166,7 @@ async function postOperations(url, operations, expectedRevision, extra = {}, mut
 
 function isRejectedEditorWrite(error) {
     return (error.status === 404 && error.code === 'CHAT_NOT_FOUND')
+        || (error.status === 409 && error.code === 'SNIPPET_IN_USE')
         || (error.status === 400 && ['INVALID_CARTRIDGE_LOAD', 'INVALID_CARTRIDGE_OPERATION'].includes(error.code));
 }
 
@@ -181,7 +182,9 @@ function isRejectedPromptWrite(error) {
 async function postStateWrite(url, body, { editorOwnsDraft = false, historyAction = false, promptAction = false } = {}) {
     if (revisionConflict) throw revisionConflict;
     appStateClient.beginWrite({ mutationId: body.mutationId });
-    const expectedRejection = error => (historyAction && isRejectedHistoryWrite(error)) || (promptAction && isRejectedPromptWrite(error));
+    const expectedRejection = error => (editorOwnsDraft && isRejectedEditorWrite(error))
+        || (historyAction && isRejectedHistoryWrite(error))
+        || (promptAction && isRejectedPromptWrite(error));
     try {
         const response = await appStateClient.post(url, body);
         const result = await response.json().catch(() => ({}));

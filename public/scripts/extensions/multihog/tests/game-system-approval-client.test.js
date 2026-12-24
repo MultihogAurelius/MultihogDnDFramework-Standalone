@@ -76,6 +76,24 @@ describe('atomic acknowledged Game System approval client', () => {
         await expect(store.commitControlRoomValues(operations, { context: { ...context(), chat: { chatId: 'another', revision: 1 } },
             mutationId: 'new-review' })).resolves.toMatchObject({ ok: true, chatId: 'another' });
     });
+    it('a SNIPPET_IN_USE 409 in control-room/commit surfaces the error without poisoning state saves', async () => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation((url, body) => url === '/api/multihog/control-room/commit'
+            ? Promise.resolve(new Response(JSON.stringify({
+                error: 'This unlocked override is still used by another campaign. Re-lock it there before deleting.',
+                code: 'SNIPPET_IN_USE',
+            }), { status: 409 }))
+            : original(url, body));
+        const operations = [{ type: 'delete', id: '33333333-3333-4333-8333-333333333333' }];
+        await expect(store.commitControlRoomValues(operations, { context: context(), mutationId: 'snippet-in-use' }))
+            .rejects.toMatchObject({ status: 409, code: 'SNIPPET_IN_USE', message: expect.stringMatching(/still used by another campaign/i) });
+        expect(service.failWrite).not.toHaveBeenCalled();
+        expect(service.finishWrite).toHaveBeenCalledWith({ mutationId: 'snippet-in-use' });
+        expect(store.getStateStoreStatus().unsafe).toBe(false);
+        service.post.mockImplementation(original);
+        await expect(store.commitControlRoomValues([{ type: 'section-enabled', key: 'base:loot', enabled: false }],
+            { context: context(), mutationId: 'after-rejection' })).resolves.toMatchObject({ ok: true });
+    });
     it('the registered theme picker drain commits without recursively draining itself', async () => {
         const original = service.post.getMockImplementation(), operation = { type: 'patch', values: { accent: '#123456' } };
         service.post.mockImplementation((url, body) => {
