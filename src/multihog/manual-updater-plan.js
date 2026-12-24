@@ -16,29 +16,64 @@ export function validateManualUpdaterOptions(value = {}) {
     return { siteId, instruction: instruction.trim(), lookback };
 }
 
-/** Resolve a footer or inspector selection once, into an immutable scoped map ID. */
+function findInstructionMentionedSites(instruction, sites) {
+    const normalizedInstruction = ` ${normalizeDungeonLabel(instruction)} `;
+    if (!normalizedInstruction.trim()) return [];
+    const matched = sites.filter(({ root }) => {
+        const normalizedRoot = normalizeDungeonLabel(root);
+        return normalizedRoot.length >= 2 && normalizedInstruction.includes(` ${normalizedRoot} `);
+    });
+    if (!matched.length) return [];
+    matched.sort((a, b) => normalizeDungeonLabel(b.root).length - normalizeDungeonLabel(a.root).length);
+    const maximal = [];
+    for (const candidate of matched) {
+        const key = normalizeDungeonLabel(candidate.root);
+        const shadowed = maximal.some(item => {
+            const existingKey = normalizeDungeonLabel(item.root);
+            return existingKey !== key && ` ${existingKey} `.includes(` ${key} `);
+        });
+        if (!shadowed) maximal.push(candidate);
+    }
+    return maximal;
+}
+
+/** Resolve an explicit ID, a uniquely named map in a direct command, or the footer location into an immutable scoped map ID. */
 export function composeManualUpdaterPlan(database, chatId, intent) {
     const config = database.prepare(`SELECT payload FROM multihog_components
         WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);
     const scopeId = String((config ? JSON.parse(config.payload).lorebookScopeId : '') || chatId);
-    const location = intent.siteId ? '' : findLatestDungeonLocation(database.prepare(`SELECT payload_json FROM chat_messages
-        WHERE chat_id = ? ORDER BY ordinal`).all(chatId).map(row => JSON.parse(row.payload_json)));
-    const candidates = database.prepare(`SELECT e.id AS row_id, e.public_id, e.label FROM map_sites m
+    const allSites = database.prepare(`SELECT e.id AS row_id, e.public_id, e.label FROM map_sites m
         JOIN entries e ON e.id = m.entry_id JOIN scope_books s ON s.lorebook_id = e.lorebook_id
         WHERE s.scope_id = ? AND (? IS NULL OR e.public_id = ?)`).all(scopeId, intent.siteId, intent.siteId).flatMap(row => {
         const stored = readStoredMap(database, row.row_id);
         if (!stored?.document) return [];
         const root = stored.document.site || row.label;
-        return intent.siteId || (location && locationContainsSiteRoot(location, root)) ? [{ id: row.public_id, root }] : [];
+        return [{ id: row.public_id, root }];
     });
-    candidates.sort((a, b) => normalizeDungeonLabel(b.root).length - normalizeDungeonLabel(a.root).length);
-    if (!candidates.length) {
-        if (intent.siteId) {
+    if (intent.siteId) {
+        if (!allSites.length) {
             throw new ChatStateError('The requested map is missing or outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
         }
+        return { ...intent, siteId: allSites[0].id, scopeId };
+    }
+    const instructionMatches = intent.instruction ? findInstructionMentionedSites(intent.instruction, allSites) : [];
+    if (instructionMatches.length === 1) {
+        return { ...intent, siteId: instructionMatches[0].id, scopeId };
+    }
+    if (instructionMatches.length > 1) {
+        const distinctRoots = new Set(instructionMatches.map(item => normalizeDungeonLabel(item.root)));
+        if (distinctRoots.size === 1) {
+            throw new ChatStateError('More than one scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
+        }
+    }
+    const location = findLatestDungeonLocation(database.prepare(`SELECT payload_json FROM chat_messages
+        WHERE chat_id = ? ORDER BY ordinal`).all(chatId).map(row => JSON.parse(row.payload_json)));
+    const candidates = allSites.filter(({ root }) => Boolean(location && locationContainsSiteRoot(location, root)));
+    candidates.sort((a, b) => normalizeDungeonLabel(b.root).length - normalizeDungeonLabel(a.root).length);
+    if (!candidates.length) {
         return { ...intent, siteId: null, scopeId };
     }
-    if (!intent.siteId && candidates.some((candidate, index) => index > 0
+    if (candidates.some((candidate, index) => index > 0
         && normalizeDungeonLabel(candidate.root) === normalizeDungeonLabel(candidates[0].root))) {
         throw new ChatStateError('More than one scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
     }

@@ -1159,6 +1159,93 @@ describe('Map Agent Stage A LOC tree and Stage B lazy context hydration', () => 
         expect(lore.listMaps({ scopeId: chat.chatId })).toHaveLength(1);
     });
 
+    it('routes an untargeted direct command naming an existing map to that map instead of Stage A', async () => {
+        const karrowDoc = {
+            version: 3,
+            site: 'Karrow Ford',
+            kind: 'SETTLEMENT',
+            threat: 'LOW',
+            areas: [{ id: 'north-gate', name: 'North Gate', role: 'entrance', knowledge: 'VISITED', geometry: ['Gatehouse road.'], connections: [] }],
+            assets: [{
+                id: 'corvane-aslh',
+                name: 'Corvane Aslh',
+                kind: 'CREATURE',
+                location: 'north-gate',
+                state: 'ACTIVE',
+                knowledge: 'KNOWN',
+                detail: 'Very long bloated NPC note that should be trimmed down to a brief summary.',
+                origin: 'NARRATOR_ESTABLISHED',
+            }],
+        };
+        const created = commitLore([
+            {
+                op: 'create',
+                book: 'Campaign_Locations',
+                category: 'LOC',
+                label: 'Karrow Ford',
+                keywords: ['Karrow Ford'],
+                content: 'A small river town.',
+            },
+        ], 'seed-karrow-ford');
+        const karrowEntryId = created.created[0].id;
+        commitLore([
+            { op: 'setMap', id: karrowEntryId, document: karrowDoc },
+        ], 'seed-karrow-ford-map');
+
+        await appendPriorTurns([
+            {
+                user: 'Follow the tracks east onto the moor.',
+                assistant: 'Fog rolls over the peat.\n\n(Location: Ninefold Moor, Tithe-Road Causeway, Abandoned Sledge)',
+            },
+        ]);
+
+        const identity = chats.getLoadIdentity(chat.chatId);
+        const queued = chats.queueUpdaterTask({
+            chatId: chat.chatId,
+            expectedRevision: identity.revision,
+            loadToken: identity.loadToken,
+            profileId: profile.id,
+            expectedProfileRevision: profile.revision,
+            mutationId: 'manual-direct-named-other-map',
+            options: { siteId: null, instruction: 'Debloat the NPC entries in Karrow Ford.' },
+        });
+
+        expect(multihog.getGenerationRun(queued.runId).promptSnapshot.manualUpdater.siteId).toBe(karrowEntryId);
+        const requests = [];
+        await new GenerationCoordinator(multihog, {
+            chats,
+            lore,
+            directories,
+            readSecret,
+            provider: {
+                async *dispatch(request) {
+                    requests.push(request);
+                    yield {
+                        type: 'delta',
+                        text: JSON.stringify({
+                            operation_id: 'debloat-karrow-npc',
+                            operations: [{
+                                op: 'SET_ASSET',
+                                asset_id: 'corvane-aslh',
+                                detail: 'Court clerk at the north gate.',
+                                cause: 'User requested trimming bloated NPC notes.',
+                            }],
+                        }),
+                    };
+                },
+            },
+        }).waitForIdle();
+
+        expect(requests.some(r => r.purpose === 'map-updater:classify')).toBe(false);
+        expect(requests.some(r => r.purpose.startsWith('map-architect'))).toBe(false);
+        expect(requests.some(r => r.purpose === 'map-updater')).toBe(true);
+        const directPromptText = blob(requests.find(r => r.purpose === 'map-updater'));
+        expect(directPromptText).toContain('DIRECT MAP COMMAND');
+        expect(directPromptText).toContain('Exact site root: Karrow Ford');
+        const updatedAsset = lore.getMap(karrowEntryId).document.assets.find(a => a.id === 'corvane-aslh');
+        expect(updatedAsset.detail).toBe('Court clerk at the north gate.');
+    });
+
     it('uses the Map Architect profile for brief/topology/placement and the Map Updater profile for Stage A classification on normal turns', async () => {
         const updaterProfile = multihog.saveGenerationProfile({
             name: 'Map Updater Qwen',
