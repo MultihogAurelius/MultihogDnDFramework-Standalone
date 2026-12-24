@@ -201,6 +201,20 @@ test('Control Room deletes unused unlocked_base overrides and blocks deletion wh
         });
         expect(deleteOrphan.status).toBe(200);
         expect(repo.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase.map(s => s.id)).toEqual([otherId]);
+        // Force-deleting B's override from A removes it globally and restores B's stock section toggle.
+        expect(repo.getComponent('campaign', chatB.chatId, 'campaign-config').value.syspromptModules.loot).toBe(false);
+        const forceDelete = await post({
+            chatId: chatA.chatId, expectedChatRevision: chatA.revision,
+            expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chatA.chatId, 'campaign-config').revision,
+            mutationId: 'force-delete-other', forceDeleteUnlocked: true,
+            operations: [{ type: 'delete', id: otherId }],
+        });
+        expect(forceDelete.status).toBe(200);
+        expect(repo.getComponent('global', 'current', 'global-config').value.syspromptSnippetDatabase).toEqual([]);
+        const campaignBAfter = repo.getComponent('campaign', chatB.chatId, 'campaign-config').value;
+        expect(campaignBAfter.setup?.syspromptSnippetStates?.[otherId]).toBeUndefined();
+        expect(campaignBAfter.syspromptModules?.loot).toBe(true);
     } finally {
         closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);
         if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

@@ -262,7 +262,7 @@ This is the brain of the GM/Narrator. If it is removed (and nothing replaces it)
 
 - Source templates: `sysprompt.txt` (tool-call / Hybrid RNG) or `sysprompt_legacy.txt` (queue-oriented legacy RNG).
 - Multihog displays the assembled narrator prompt under **AI Response Configuration â†’ System Prompt Editor** when the tracker is on and Custom System Prompt mode is off.
-- **System Prompt Control Room** lets you reorder, enable/disable, unlock/edit built-in sections, and add custom library sections (manual or AI wizard). Unused unlocked overrides that are not active in any campaign appear under **Unused unlocked overrides** so you can delete old copies from the global library.
+- **System Prompt Control Room** lets you reorder, enable/disable, unlock/edit built-in sections, and add custom library sections (manual or AI wizard). Unused unlocked overrides appear under **Unused unlocked overrides** so you can delete old copies from the global library; if another campaign still uses one, saving asks whether to delete it from every campaign and restore the stock section.
 
 ### Custom Sysprompt Mode
 

@@ -2013,7 +2013,27 @@ export async function openSystemPromptControlRoom() {
                     const result = await commitControlRoomValues(operations, { context, mutationId });
                     committed = !result.detached && !signal.aborted;
                     return true;
-                } catch (error) { reportGameSystemSaveError('System prompt', error); return false; }
+                } catch (error) {
+                    if (error.code === 'SNIPPET_IN_USE') {
+                        const confirmed = await Popup.show.confirm(
+                            'Delete from every campaign?',
+                            `${error.message} Delete it from every campaign and restore the stock section?`,
+                            withSettingsPopupTheme({ okButton: 'Delete everywhere', cancelButton: 'Cancel' }),
+                        );
+                        if (confirmed !== POPUP_RESULT.AFFIRMATIVE) return false;
+                        try {
+                            assertUtilityEditorContext(context);
+                            const forced = await commitControlRoomValues(operations, { context, mutationId: generateUuid(), forceDeleteUnlocked: true });
+                            committed = !forced.detached && !signal.aborted;
+                            return true;
+                        } catch (retryError) {
+                            reportGameSystemSaveError('System prompt', retryError);
+                            return false;
+                        }
+                    }
+                    reportGameSystemSaveError('System prompt', error);
+                    return false;
+                }
             }
             if (!isDirty()) return true;
             return await Popup.show.confirm('Discard draft?', 'Discard unsaved changes to the system prompt sections?', withSettingsPopupTheme({
