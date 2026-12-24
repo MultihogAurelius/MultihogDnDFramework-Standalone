@@ -10,9 +10,20 @@ describe('Lorebook Agent display groups', () => {
         expect(groups[0].items).toEqual([rows[0]]); expect(groups[0].bookName).toBe('Old_NPCs (Branch #2)');
     });
     it('does not infer a category from an immutable prefix or a misleading book label', () => {
-        const rows = [{ id: 'NPC:1', category: 'LOC', book: 'Old_NPCs' }, { id: 'WI:2', category: 'WI', book: 'Notes_NPCs' }];
+        const rows = [{ id: 'NPC:1', category: 'LOC', book: 'Old_NPCs' }, { id: 'NOTE:2', category: 'NOTE', book: 'Notes_NPCs' }];
         const groups = groupLorebookManifest(rows);
         expect(groups.map(group => group.key)).toEqual(['stock:Locations', 'book:Notes_NPCs']);
+    });
+    it('groups WI and Lore entries under the stock Lore header even with collision suffixes', () => {
+        const rows = [
+            { id: 'WI:1', category: 'WI', book: 'Lore (8)' },
+            { id: 'WI:2', category: 'WI', book: 'Game_Master_2026_Lore (2)' },
+            { id: 'WI:3', book: 'Game_Master_2026_Lore' },
+        ];
+        const groups = groupLorebookManifest(rows, { prefix: 'Game_Master_2026' });
+        expect(groups).toHaveLength(1);
+        expect(groups[0]).toMatchObject({ key: 'stock:Lore', displayName: 'Lore' });
+        expect(groups[0].items).toEqual(rows);
     });
     it('hides tagged seeds but retains ordinary records in misleadingly named books', () => {
         const ordinary = { id: 'NPC:1', book: 'Ordinary_Skeleton' };
