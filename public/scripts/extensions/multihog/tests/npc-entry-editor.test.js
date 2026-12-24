@@ -34,6 +34,15 @@ describe('compact scoped NPC entry editor', () => {
         await editor.saveContent('Another');
         expect(JSON.parse(fetch.mock.calls[2][1].body).expectedEntryRevision).toBe(5);
     });
+    it('sends a trimmed nonempty label when renaming an NPC entry', async () => {
+        const editor = await createNpcEntryEditor('NPC:17');
+        await expect(editor.saveContent('Original', { label: '   ' })).rejects.toThrow('1–200 characters');
+        expect(fetch).toHaveBeenCalledTimes(1);
+        fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ ...snapshot, entry: { ...snapshot.entry, label: 'Captain Sera', content: 'Revised', revision: 5, bookRevision: 6 } }) });
+        const saved = await editor.saveContent('Revised', { label: '  Captain Sera  ', fullEntry: true });
+        expect(saved.label).toBe('Captain Sera');
+        expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({ label: 'Captain Sera', content: 'Revised', fullEntry: true });
+    });
     it('failed writes leave the acknowledged entry untouched', async () => {
         const editor = await createNpcEntryEditor('NPC:17');
         fetch.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: 'Lore changed', code: 'REVISION_CONFLICT' }) });

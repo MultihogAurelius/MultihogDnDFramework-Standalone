@@ -134,7 +134,7 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
     ${hidePortrait ? '' : `<div style="flex-shrink:0;width:280px;">${portraitEl}</div>`}
     <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:8px;">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
-            <div style="font-size:24px;font-weight:bold;color:#d4a940;line-height:1.2;">${escapeHtml(item.label)}</div>
+            <div class="rt-npc-popup-name" style="font-size:24px;font-weight:bold;color:#d4a940;line-height:1.2;">${escapeHtml(item.label)}</div>
             <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;">
                 <button class="rt-npc-popup-edit-btn menu_button" style="flex-shrink:0;font-size:12px;padding:4px 12px;white-space:nowrap;">✏️ Edit Text</button>
                 <button class="rt-npc-popup-ai-edit-btn menu_button" style="flex-shrink:0;font-size:12px;padding:4px 12px;white-space:nowrap;background:rgba(212,169,64,0.1);border-color:rgba(212,169,64,0.5);color:#d4a940;">✨ Edit with AI</button>
@@ -153,6 +153,10 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
     <!-- EDIT PANE -->
     <div class="rt-npc-popup-edit" style="display:none;flex-direction:column;gap:10px;">
         <div style="font-size:11px;font-weight:bold;color:rgba(255,255,255,0.4);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:4px;">✏️ Editing Raw Entry Content</div>
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:bold;color:var(--SmartThemeBodyColor, inherit);opacity:0.8;text-transform:uppercase;letter-spacing:1px;">
+            Name
+            <input type="text" class="rt-npc-popup-name-input" maxlength="200" spellcheck="false" style="width:100%;box-sizing:border-box;background:var(--SmartThemeBlurTintColor, rgba(0,0,0,0.3));color:var(--SmartThemeBodyColor, inherit);border:1px solid rgba(212,169,64,0.35);border-radius:8px;padding:8px 12px;font-family:inherit;font-size:14px;font-weight:600;text-transform:none;letter-spacing:normal;">
+        </label>
         <textarea class="rt-npc-popup-textarea" spellcheck="false" style="width:100%;min-height:420px;box-sizing:border-box;background:var(--SmartThemeBlurTintColor, rgba(0,0,0,0.3));color:var(--SmartThemeBodyColor, inherit);border:1px solid rgba(212,169,64,0.35);border-radius:8px;padding:12px;font-family:monospace;font-size:13px;line-height:1.6;resize:vertical;"></textarea>
         <div style="display:flex;gap:8px;justify-content:flex-end;">
             <button class="rt-npc-popup-cancel-btn menu_button" style="font-size:12px;padding:5px 14px;">Cancel</button>
@@ -187,6 +191,8 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
     const editPane = popupDom.querySelector('.rt-npc-popup-edit');
     const aiEditPane = popupDom.querySelector('.rt-npc-popup-ai-edit');
     const sectionsDiv = popupDom.querySelector('.rt-npc-popup-sections');
+    const nameDiv = popupDom.querySelector('.rt-npc-popup-name');
+    const nameInput = /** @type {HTMLInputElement} */ (popupDom.querySelector('.rt-npc-popup-name-input'));
     const textarea = /** @type {HTMLTextAreaElement} */ (popupDom.querySelector('.rt-npc-popup-textarea'));
     const editBtn = popupDom.querySelector('.rt-npc-popup-edit-btn');
     const aiEditBtn = popupDom.querySelector('.rt-npc-popup-ai-edit-btn');
@@ -220,7 +226,7 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
     const saveNpcContent = async (content, options) => {
         if (contentSaving) return false;
         contentSaving = true;
-        const controls = [...popupDom.querySelectorAll('button, textarea')].map(node => [node, node.disabled]);
+        const controls = [...popupDom.querySelectorAll('button, textarea, input')].map(node => [node, node.disabled]);
         controls.forEach(([node]) => { node.disabled = true; });
         try {
             const saved = await npcEditor.saveContent(content, options);
@@ -244,6 +250,7 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
     };
     let npcPaneEpoch = 0;
     let editBaseline = '';
+    let nameBaseline = '';
     const npcShowPane = (pane) => {
         npcPaneEpoch++;
         viewPane.style.display = 'none';
@@ -253,6 +260,8 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
     };
 
     editBtn.addEventListener('click', () => {
+        if (nameInput) nameInput.value = item.label || '';
+        nameBaseline = item.label || '';
         textarea.value = formatNpcEditBody(item.fields, item.content);
         editBaseline = textarea.value;
         npcShowPane(editPane);
@@ -337,10 +346,12 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
         }
         saveBtn.disabled = true;
         saveBtn.textContent = '…';
-        const ok = await saveNpcContent(textarea.value, { fullEntry: true });
+        const nameChanged = Boolean(nameInput && nameInput.value.trim() !== nameBaseline);
+        const ok = await saveNpcContent(textarea.value, { fullEntry: true, ...(nameChanged ? { label: nameInput.value } : {}) });
         if (ok && await refreshAcknowledgedViews()) {
             // @ts-ignore
             toastr.success('Entry saved.', 'Lorebook Agent');
+            if (nameDiv) nameDiv.textContent = item.label;
             const newHtml = renderEntrySections();
             sectionsDiv.innerHTML = newHtml || `<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found. Click Edit Text to add content.</div>`;
             editPane.style.display = 'none';
@@ -355,10 +366,12 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
     const popup = new Popup(popupDom, POPUP_TYPE.TEXT, '', { okButton: 'Close', cancelButton: false, wide: true, large: true });
     popup.onClosing = async () => {
         if (contentSaving) return false;
-        if (editPane.style.display === 'none' || textarea.value === editBaseline) return true;
+        const nameDirty = Boolean(nameInput && nameInput.value.trim() !== nameBaseline);
+        if (editPane.style.display === 'none' || (textarea.value === editBaseline && !nameDirty)) return true;
         if (isRouterRunning()) { toastr.warning('Agent is running — wait for it to finish before saving.', 'Lorebook Agent'); return false; }
-        const ok = await saveNpcContent(textarea.value, { fullEntry: true });
+        const ok = await saveNpcContent(textarea.value, { fullEntry: true, ...(nameDirty ? { label: nameInput.value } : {}) });
         if (!ok) return false;
+        if (nameDiv) nameDiv.textContent = item.label;
         if (await refreshAcknowledgedViews()) toastr.success('Entry saved.', 'Lorebook Agent');
         return true;
     };

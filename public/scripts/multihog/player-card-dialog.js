@@ -20,12 +20,12 @@ export async function showPlayerCardDetail(startInEditMode = false, { editor } =
     const refreshAfterSave = () => {
         void refreshAgentManifestNow().catch(error => toastr.warning(error.message || 'Reload Campaign Records.', 'Player Card saved; view refresh failed'));
     };
-    const persistPc = async bio => {
+    const persistPc = async (bio, options) => {
         if (saving) throw new Error('Wait for the pending Player Card save.');
         saving = true;
-        const controls = [...popupDom.querySelectorAll('button, textarea')].map(node => [node, node.disabled]);
+        const controls = [...popupDom.querySelectorAll('button, textarea, input')].map(node => [node, node.disabled]);
         controls.forEach(([node]) => { node.disabled = true; });
-        try { pc = await pcEditor.saveBio(bio); pcEditor.assertCurrent(); }
+        try { pc = await pcEditor.saveBio(bio, options); pcEditor.assertCurrent(); }
         finally { saving = false; controls.forEach(([node, disabled]) => { node.disabled = disabled; }); }
     };
 
@@ -45,7 +45,7 @@ export async function showPlayerCardDetail(startInEditMode = false, { editor } =
             ${hidePortrait ? '' : `<div style="flex-shrink:0;width:280px;">${popupPortraitEl}</div>`}
             <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:8px;">
                 <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
-                    <div style="font-size:24px;font-weight:bold;color:#c4b5fd;line-height:1.2;">${escapeHtml(pc.name)}</div>
+                    <div class="rt-pc-popup-name" style="font-size:24px;font-weight:bold;color:#c4b5fd;line-height:1.2;">${escapeHtml(pc.name)}</div>
                     <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;">
                         <button class="rt-npc-popup-edit-btn menu_button" style="flex-shrink:0;font-size:12px;padding:4px 12px;white-space:nowrap;">✏️ Edit Text</button>
                         <button class="rt-npc-popup-ai-edit-btn menu_button" style="flex-shrink:0;font-size:12px;padding:4px 12px;white-space:nowrap;background:rgba(120,80,220,0.15);border-color:rgba(120,80,220,0.5);color:#c4b5fd;">✨ Edit with AI</button>
@@ -61,6 +61,10 @@ export async function showPlayerCardDetail(startInEditMode = false, { editor } =
             </div>
             <div class="rt-npc-popup-edit" style="display:none;flex-direction:column;gap:10px;">
                 <div style="font-size:11px;font-weight:bold;color:rgba(255,255,255,0.4);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:4px;">✏️ Editing Player Character Content</div>
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:bold;color:var(--SmartThemeBodyColor, inherit);opacity:0.8;text-transform:uppercase;letter-spacing:1px;">
+                    Name
+                    <input type="text" class="rt-npc-popup-name-input" maxlength="200" spellcheck="false" style="width:100%;box-sizing:border-box;background:var(--SmartThemeBlurTintColor, rgba(0,0,0,0.3));color:var(--SmartThemeBodyColor, inherit);border:1px solid rgba(120,80,220,0.5);border-radius:8px;padding:8px 12px;font-family:inherit;font-size:14px;font-weight:600;text-transform:none;letter-spacing:normal;">
+                </label>
                 <textarea class="rt-npc-popup-textarea" spellcheck="false" style="width:100%;min-height:420px;box-sizing:border-box;background:var(--SmartThemeBlurTintColor, rgba(0,0,0,0.3));color:var(--SmartThemeBodyColor, inherit);border:1px solid rgba(120,80,220,0.5);border-radius:8px;padding:12px;font-family:monospace;font-size:13px;line-height:1.6;resize:vertical;"></textarea>
                 <div style="display:flex;gap:8px;justify-content:flex-end;">
                     <button class="rt-npc-popup-cancel-btn menu_button" style="font-size:12px;padding:5px 14px;">Cancel</button>
@@ -89,6 +93,8 @@ export async function showPlayerCardDetail(startInEditMode = false, { editor } =
     const viewPane = popupDom.querySelector('.rt-npc-popup-view');
     const editPane = popupDom.querySelector('.rt-npc-popup-edit');
     const aiEditPane = popupDom.querySelector('.rt-npc-popup-ai-edit');
+    const nameDiv = popupDom.querySelector('.rt-pc-popup-name');
+    const nameInput = /** @type {HTMLInputElement} */ (popupDom.querySelector('.rt-npc-popup-name-input'));
     const textarea = /** @type {HTMLTextAreaElement} */ (popupDom.querySelector('.rt-npc-popup-textarea'));
     const editBtn = popupDom.querySelector('.rt-npc-popup-edit-btn');
     const aiEditBtn = popupDom.querySelector('.rt-npc-popup-ai-edit-btn');
@@ -114,6 +120,7 @@ export async function showPlayerCardDetail(startInEditMode = false, { editor } =
     };
 
     const startEdit = () => {
+        if (nameInput) nameInput.value = pc.name || '';
         textarea.value = pc.bio || '';
         showPane(editPane);
         textarea.focus();
@@ -134,7 +141,9 @@ export async function showPlayerCardDetail(startInEditMode = false, { editor } =
 
     saveBtn.addEventListener('click', async () => {
         try {
-            await persistPc(textarea.value);
+            const nameChanged = Boolean(nameInput && nameInput.value.trim() !== (pc.name || ''));
+            await persistPc(textarea.value, nameChanged ? { name: nameInput.value } : undefined);
+            if (nameDiv) nameDiv.textContent = pc.name;
             const newHtml = renderSectionsHtml(pc.bio, true) || `<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found.</div>`;
             sectionsDiv.innerHTML = newHtml;
             showPane(viewPane);
@@ -198,9 +207,11 @@ export async function showPlayerCardDetail(startInEditMode = false, { editor } =
     const popup = new Popup(popupDom, POPUP_TYPE.TEXT, '', { okButton: 'Close', cancelButton: false, wide: true, large: true });
     popup.onClosing = async () => {
         if (saving) return false;
-        if (editPane.style.display === 'none' || textarea.value === (pc.bio || '')) return true;
+        const nameDirty = Boolean(nameInput && nameInput.value.trim() !== (pc.name || ''));
+        if (editPane.style.display === 'none' || (textarea.value === (pc.bio || '') && !nameDirty)) return true;
         try {
-            await persistPc(textarea.value);
+            await persistPc(textarea.value, nameDirty ? { name: nameInput.value } : undefined);
+            if (nameDiv) nameDiv.textContent = pc.name;
             refreshAfterSave();
             toastr.success('Player Character saved.', 'Campaign Records');
             return true;
