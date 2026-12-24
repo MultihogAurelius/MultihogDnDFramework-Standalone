@@ -1043,10 +1043,18 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
     /** Split a trailing balanced `(...)` effect description without breaking nested or earlier parens. */
     function splitTrailingParen(displayText) {
         const text = String(displayText ?? '').trim();
-        if (!text.endsWith(')')) return { name: text, desc: '' };
+        let parenEnd = text.length - 1;
+        let suffix = '';
+        if (!text.endsWith(')')) {
+            // Allow trailing notes after the closing paren (e.g. `Ability (effect; 2/3 per day) — active on Tullis`).
+            const trailingMatch = /\)\s*(?:[—–\-]+|·|\|)\s*(.+)$/.exec(text);
+            if (!trailingMatch) return { name: text, desc: '' };
+            parenEnd = trailingMatch.index;
+            suffix = trailingMatch[1].trim();
+        }
         let depth = 0;
         let openIdx = -1;
-        for (let i = text.length - 1; i >= 0; i--) {
+        for (let i = parenEnd; i >= 0; i--) {
             if (text[i] === ')') depth++;
             else if (text[i] === '(') {
                 depth--;
@@ -1058,8 +1066,8 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
         }
         if (openIdx <= 0) return { name: text, desc: '' };
         const name = text.slice(0, openIdx).trim();
-        const desc = text.slice(openIdx + 1, -1).trim();
-        return name ? { name, desc } : { name: text, desc: '' };
+        const desc = text.slice(openIdx + 1, parenEnd).trim();
+        return name ? (suffix ? { name, desc, suffix } : { name, desc }) : { name: text, desc: '' };
     }
 
     /** Parse a comma-separated pill field (such as Traits or Feats) into structured items. */
@@ -1076,10 +1084,10 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
                 polarity = 'debuff';
                 displayText = rawEntry.replace(/^\(-\)\s*/, '');
             }
-            const { name, desc } = splitTrailingParen(displayText);
+            const { name, desc, suffix } = splitTrailingParen(displayText);
             if (!name) continue;
             if (omitEmptySentinels && !desc && EMPTY_OPTIONAL_FIELD_RX.test(name)) continue;
-            items.push({ name, description: desc, polarity });
+            items.push(suffix ? { name, description: desc, polarity, suffix } : { name, description: desc, polarity });
         }
         return items;
     }
@@ -1101,20 +1109,26 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
             if (item.polarity === 'buff') pillClass += ' rt-pill-buff';
             else if (item.polarity === 'debuff') pillClass += ' rt-pill-debuff';
 
-            if (item.description) {
+            if (item.description || item.suffix) {
                 // Extract resource count if present (e.g., "2/3")
                 let iconHtml = '';
-                const counter = abilityCounters
-                    ? (item.description.match(ABILITY_COUNTER_SUFFIX_RX) ?? item.description.match(LEGACY_ABILITY_COUNTER_RX))?.[1]
-                    : item.description.match(/\d+\s*\/\s*\d+/)?.[0];
+                const counter = item.description
+                    ? (abilityCounters
+                        ? (item.description.match(ABILITY_COUNTER_SUFFIX_RX) ?? item.description.match(LEGACY_ABILITY_COUNTER_RX))?.[1]
+                        : item.description.match(/\d+\s*\/\s*\d+/)?.[0])
+                    : null;
                 if (counter) {
                     iconHtml = `<span class="rt-unit-icon">${escapeHtmlWithColor(counter)}</span>`;
                 }
 
+                const descrText = item.description
+                    ? (item.suffix ? `(${item.description}) — ${item.suffix}` : `(${item.description})`)
+                    : item.suffix;
+
                 return `<span class="${pillClass}"${colorStyle}>
                     <span class="rt-unit-name">${escapeHtmlWithColor(item.name)}</span>
                     ${iconHtml}
-                    <span class="rt-unit-descr">(${escapeHtmlWithColor(item.description)})</span>
+                    <span class="rt-unit-descr">${escapeHtmlWithColor(descrText)}</span>
                 </span>`;
             }
             return `<span class="${pillClass} no-desc"${colorStyle}><span class="rt-unit-name">${escapeHtmlWithColor(item.name)}</span></span>`;

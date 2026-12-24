@@ -102,6 +102,36 @@ describe('Feats: parser & schema support', () => {
             { name: 'None declared', description: '', polarity: 'neutral' },
         ]);
     });
+
+    it('keeps pill name, counter, and tooltip intact when a trailing note follows the closing paren', () => {
+        const line = "Hunter's Mark (swift action, mark one creature within 60 ft; +1d6 damage on every hit against it and +2 to track it for the scene; 2/3 per day) — active on Tullis";
+        expect(parsePillItems(line)).toEqual([
+            {
+                name: "Hunter's Mark",
+                description: 'swift action, mark one creature within 60 ft; +1d6 damage on every hit against it and +2 to track it for the scene; 2/3 per day',
+                polarity: 'neutral',
+                suffix: 'active on Tullis',
+            },
+        ]);
+
+        const memo = `[ABILITIES]\n- ${line}\n[/ABILITIES]`;
+        const html = renderMemoAsCards(memo, null, {});
+        expect(html).toContain(`<span class="rt-unit-name">Hunter's Mark</span>`);
+        expect(html).toContain('<span class="rt-unit-icon">2/3</span>');
+        expect(html).toContain('<span class="rt-unit-descr">(swift action, mark one creature within 60 ft; +1d6 damage on every hit against it and +2 to track it for the scene; 2/3 per day) — active on Tullis</span>');
+        expect(html).not.toContain('no-desc');
+
+        // Also handle hyphen/en-dash/pipe trailing separators without breaking normal pills
+        expect(parsePillItems('Rage (bonus action; 1/2 per day) - active')).toEqual([
+            { name: 'Rage', description: 'bonus action; 1/2 per day', polarity: 'neutral', suffix: 'active' },
+        ]);
+        expect(parsePillItems('Hex (curse target; 1/1 per short rest) – on guard')).toEqual([
+            { name: 'Hex', description: 'curse target; 1/1 per short rest', polarity: 'neutral', suffix: 'on guard' },
+        ]);
+        expect(parsePillItems('Bless (ally +1d4) | concentrating')).toEqual([
+            { name: 'Bless', description: 'ally +1d4', polarity: 'neutral', suffix: 'concentrating' },
+        ]);
+    });
 });
 
 describe('Feats: UI rendering on Extended Character & [PARTY] cards', () => {
