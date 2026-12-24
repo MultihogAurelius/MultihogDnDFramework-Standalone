@@ -2042,7 +2042,7 @@ function replayLastSmoothStream() {
         if (view.aborted || chat[index]?.message_id !== message.message_id) return;
         generationDraftDisplay.reset();
         if (chatElement.find(`.mes[mesid="${index}"]`).length) {
-            updateMessageBlock(index, chat[index], { generationUpdate: false, streaming: false });
+            updateMessageBlock(index, chat[index], { generationUpdate: true, streaming: false });
         }
     });
     return true;
