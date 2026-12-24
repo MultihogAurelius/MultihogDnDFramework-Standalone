@@ -87,7 +87,7 @@ describe('Map Updater', () => {
         expect(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT).toContain('Make only the minimum changes needed');
         expect(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT).toContain('Do not change anything the instruction did not ask to change');
         expect(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT).toContain('REMOVE_ASSET');
-        expect(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT).toContain('detail is the lasting on-map description');
+        expect(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT).toContain('detail is one brief sentence of base traits + current occupancy state');
         expect(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT).toContain('Never ADD_ASSET with only a bare name');
         expect(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT).toContain('"detail":"A palm-sized leaded-glass seal');
         expect(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT).not.toContain('TIME MECHANICS');
@@ -325,6 +325,9 @@ describe('Map Updater', () => {
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Bullion General Store');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('short footer names still match longer BUILDING assets');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('external combat tracker (not shown to you.)');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('NEVER dump story or lore into asset.detail');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('The Lorebook Agent stores all lore and story state separately');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('replace stale occupancy state rather than appending turn-by-turn history');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('gateways may exist on SETTLEMENT, DUNGEON, or INTERIOR maps');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('REMOVE vs DESTROYED vs LEFT (choose by lasting occupancy and identity)');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Default for kills and destroyed things');
