@@ -69,7 +69,7 @@ function planChannel(current, target, live, durationMs) {
 }
 
 /** Show live frames smoothly (pacing large provider bursts or honoring Smooth Streaming) or pace checkpoint batches. */
-export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoothStreamingChange = null } = {}) {
+export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoothStreamingChange = null, onPauseChange = null } = {}) {
     let runId = null;
     let skippedRunId = null;
     let visible = '';
@@ -82,6 +82,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
     let timer;
     let smoothMode = false;
     let activeSmooth = false;
+    let paused = false;
     let drainCallback = null;
 
     function setActiveSmooth(next) {
@@ -89,6 +90,13 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         if (activeSmooth === value) return;
         activeSmooth = value;
         onSmoothStreamingChange?.(value);
+    }
+
+    function setPaused(next) {
+        const value = Boolean(next);
+        if (paused === value) return;
+        paused = value;
+        onPauseChange?.(value);
     }
 
     function runDrainCallback() {
@@ -125,12 +133,31 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         targetReasoning = undefined;
         completeEnd = 0;
         activeRender = null;
+        setPaused(false);
         setActiveSmooth(false);
     }
 
     /** Clear per-run skip state so the next combat slice smooth-streams normally under the same run ID. */
     function clearSkip() {
         skippedRunId = null;
+    }
+
+    /** Pause or resume an active smooth-streaming reveal. */
+    function togglePause() {
+        if (!smoothMode || !activeSmooth) return false;
+        if (!paused) {
+            clearTimeout(timer);
+            timer = undefined;
+            setPaused(true);
+            return true;
+        }
+        setPaused(false);
+        if (isPending()) stepSmooth();
+        else {
+            setActiveSmooth(false);
+            runDrainCallback();
+        }
+        return true;
     }
 
     /** Reveal buffered text immediately and bypass smooth pacing for the remainder of the active run. */
@@ -142,6 +169,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         smoothMode = false;
         visible = targetText;
         if (targetReasoning !== undefined) visibleReasoning = targetReasoning;
+        setPaused(false);
         setActiveSmooth(false);
         emitRender(activeRender);
         runDrainCallback();
@@ -188,6 +216,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         smoothMode = false;
         visible = targetText;
         if (targetReasoning !== undefined) visibleReasoning = targetReasoning;
+        setPaused(false);
         setActiveSmooth(false);
         emitRender(activeRender);
         runDrainCallback();
@@ -196,7 +225,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
 
     function stepSmooth() {
         timer = undefined;
-        if (!smoothMode) return;
+        if (!smoothMode || paused) return;
         if (flushIfButtonsReached()) return;
         const smooth = getSmoothStreaming?.();
         if (!smooth?.enabled) {
@@ -204,6 +233,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
             smoothMode = false;
             visible = targetText;
             if (targetReasoning !== undefined) visibleReasoning = targetReasoning;
+            setPaused(false);
             setActiveSmooth(false);
             emitRender(activeRender);
             runDrainCallback();
@@ -293,6 +323,10 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
             if (flushIfButtonsReached()) return;
             if (hasMoreReasoning || hasMoreText) setActiveSmooth(true);
 
+            if (paused) {
+                if (immediateFlush) emitRender(activeRender);
+                return;
+            }
             if (timer !== undefined) {
                 const shown = hideTrailingPartialSyntax(visible, completeEnd);
                 if (shown.length < visible.length && matchInstantToken(targetText, shown.length)) {
@@ -305,6 +339,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
                 return;
             }
             if (!hasMoreReasoning && !hasMoreText) {
+                setPaused(false);
                 setActiveSmooth(false);
                 emitRender(activeRender);
                 runDrainCallback();
@@ -317,6 +352,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         clearTimeout(timer);
         timer = undefined;
         smoothMode = false;
+        setPaused(false);
         setActiveSmooth(false);
         if (runId !== id) {
             runId = id;
@@ -384,11 +420,32 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
 
     /** Apply updated smooth-streaming settings (speed or enabled toggle) immediately on an active reveal. */
     function refreshSettings() {
-        if (!smoothMode || timer === undefined) return;
+        if (!smoothMode) return;
+        const smooth = getSmoothStreaming?.();
+        if (paused) {
+            if (!smooth?.enabled) {
+                setPaused(false);
+                stepSmooth();
+            }
+            return;
+        }
+        if (timer === undefined) return;
         clearTimeout(timer);
         timer = undefined;
         stepSmooth();
     }
 
-    return { show, reset, skip, clearSkip, refreshSettings, isPending, isSmoothStreaming: () => activeSmooth, onDrained, drainInterrupts };
+    return {
+        show,
+        reset,
+        skip,
+        clearSkip,
+        togglePause,
+        refreshSettings,
+        isPending,
+        isSmoothStreaming: () => activeSmooth,
+        isPaused: () => Boolean(paused && smoothMode),
+        onDrained,
+        drainInterrupts,
+    };
 }
