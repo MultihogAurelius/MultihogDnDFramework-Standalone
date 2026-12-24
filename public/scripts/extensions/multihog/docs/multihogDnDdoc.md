@@ -206,6 +206,10 @@ Created modules and custom system-prompt snippets live in a reusable library. Sw
 
 Choose the scope from the dropdown on a standalone module or snippet. The setting is saved immediately.
 
+#### Hiding a tracker box from the Narrator
+
+Each tracker module row (including **BENCHED PARTY** and custom modules) has an eye button on the right next to its edit button. All modules are visible to the Narrator by default. Toggle the eye button to hide a module's block from the Narrator prompt (including the separate `[QUESTS]` injection when hiding **QUESTS**); the setting is stored per chat, and the State Tracker continues to maintain and display the box normally.
+
 ---
 
 ## How a Turn Works

@@ -364,6 +364,7 @@ export function buildDefaultSettings() {
         animateAllCustomBarChanges: true,
 
         modulePageSizes: {},
+        narratorHiddenModules: {},
 
         trackerTheme: 'rt-theme-native',
         lightThemeBrightness: 100,

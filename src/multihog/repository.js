@@ -1068,7 +1068,7 @@ export class MultihogRepository {
             }
             const globalFields = moduleOperations ? [...CONTROL_ROOM_GLOBAL_FIELDS.filter(field => field !== 'customSysprompt'), 'displayGroups', 'categoryRenderOptions']
                 : controlOperations ? CONTROL_ROOM_GLOBAL_FIELDS : CONTROL_ROOM_GLOBAL_FIELDS.filter(field => field !== 'customSysprompt');
-            const campaignFields = moduleOperations ? ['setup', 'blockOrder', 'modulePageSizes']
+            const campaignFields = moduleOperations ? ['setup', 'blockOrder', 'modulePageSizes', 'narratorHiddenModules']
                 : controlOperations ? CONTROL_ROOM_CAMPAIGN_FIELDS : ['setup', 'blockOrder', 'syspromptSectionOrder'];
             const writes = [{ scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID, component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG, current: global, fields: globalFields },
                 ...(campaign ? [{ scope: CAMPAIGN_SCOPE, scopeId: chatId, component: MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, current: campaign, fields: campaignFields }] : [])];

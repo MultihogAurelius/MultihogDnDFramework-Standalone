@@ -1029,10 +1029,22 @@ export function memoForTrackerContext(memo, policy = {}) {
  * @param {string} memo
  * @returns {string}
  */
+function stripHiddenNarratorBlocks(memo, narratorHiddenModules) {
+    if (!memo || !narratorHiddenModules || typeof narratorHiddenModules !== 'object') return memo;
+    let out = memo;
+    for (const [tag, hidden] of Object.entries(narratorHiddenModules)) {
+        if (hidden !== true || !tag) continue;
+        const re = new RegExp(`\\s*\\[${escapeRegex(tag)}\\][\\s\\S]*?\\[\\/${escapeRegex(tag)}\\]`, 'gi');
+        out = out.replace(re, '');
+    }
+    return out.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 export function memoForGmContext(memo, policy = {}) {
     const activeMemo = stripResolvedCombatantsFromMemo(foldLegacyPlayerXp(memo || ''));
     const stripped = activeMemo.replace(/\[QUESTS\][\s\S]*?\[\/QUESTS\]/gi, '').trim();
-    const noMarkers = stripped
+    const visible = stripHiddenNarratorBlocks(stripped, policy.narratorHiddenModules);
+    const noMarkers = visible
         .replace(/\(\([^)]*\)\)/g, '')
         .replace(/ {2,}/g, ' ');
     return compactBenchedPartyForContext(normalizeCalendarDates(noMarkers), { ...policy, gm: true });

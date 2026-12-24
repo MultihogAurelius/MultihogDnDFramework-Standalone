@@ -1180,6 +1180,11 @@ async function renderModuleOrderList(list, version) {
         const btnGroup = document.createElement('div');
         btnGroup.className = 'flex-container gap-1';
 
+        const isHiddenFromNarrator = s.narratorHiddenModules?.[tag] === true;
+        const eyeBtn = (isStock || field?.id)
+            ? buildNarratorVisibilityButton(tag, isHiddenFromNarrator, isStock ? { kind: 'stock', tag } : { kind: 'custom', id: field.id }, submit)
+            : null;
+
             const editBtn = document.createElement('button');
             editBtn.className = 'menu_button interactable rt-order-btn';
             editBtn.style.padding = '2px 6px';
@@ -1278,6 +1283,7 @@ async function renderModuleOrderList(list, version) {
             bindCalendarConfiguration(item);
         }
 
+        if (eyeBtn) btnGroup.appendChild(eyeBtn);
         btnGroup.appendChild(editBtn);
         if (resetBtn) btnGroup.appendChild(resetBtn);
         btnGroup.appendChild(upBtn);
@@ -1338,6 +1344,28 @@ function buildDisplayGroupOrderRow(settings, order, group, submit) {
     controls.append(upBtn, downBtn);
     item.append(marker, label, badge, controls);
     return item;
+}
+
+/** Builds the eye toggle button to show or hide a tracker box from the Narrator prompt. */
+function buildNarratorVisibilityButton(tag, isHidden, target, submit) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `menu_button interactable rt-order-btn rt-order-eye-btn${isHidden ? ' is-hidden' : ''}`;
+    btn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+    btn.setAttribute('aria-label', isHidden ? `Show [${tag}] to Narrator` : `Hide [${tag}] from Narrator`);
+    btn.title = isHidden
+        ? `Hidden from Narrator — click to show [${tag}] in the Narrator prompt.`
+        : `Visible to Narrator — click to hide [${tag}] from the Narrator prompt (the State Tracker still maintains it).`;
+    btn.innerHTML = `<i class="fa-solid ${isHidden ? 'fa-eye-slash' : 'fa-eye'}"></i>`;
+    btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+            await submit({ type: 'narrator-hidden', target, hidden: !isHidden }, 'Narrator visibility');
+        } finally {
+            btn.disabled = false;
+        }
+    };
+    return btn;
 }
 
 /** Builds the nested "⛺ Benched Party" sub-row shown directly under PARTY in the module list. */
@@ -1404,8 +1432,10 @@ function buildBenchedPartySubRow(s, submit, edit) {
         }
     };
 
+    const eyeBtn = buildNarratorVisibilityButton('BENCHED PARTY', s.narratorHiddenModules?.['BENCHED PARTY'] === true, { kind: 'stock', tag: 'BENCHED PARTY' }, submit);
     const btnGroup = document.createElement('div');
     btnGroup.className = 'flex-container gap-1';
+    btnGroup.appendChild(eyeBtn);
     btnGroup.appendChild(editBtn);
     btnGroup.appendChild(resetBtn);
 

@@ -4,6 +4,7 @@ vi.mock('../state-manager.js', () => ({ getSettings: () => { throw new Error('Pu
 import { mergeTrackerMemo, deduplicateMemo, memoForTrackerContext, memoForGmContext, serializeQuestsToText, writeQuestsToMemo,
     reconcileTrackerMemo, parseInWorldTime } from '../memo-processor.js';
 import { formatInWorldTime } from '../../../multihog/time-format.js';
+import { composePromptContributions } from '../../../multihog/prompt-snapshot.js';
 
 describe('explicit memo and time policies', () => {
     it('returns a detached combat archive without mutating caller state or sharing it with another campaign', () => {
@@ -64,5 +65,29 @@ describe('explicit memo and time policies', () => {
         }
         const time = readFileSync(new URL('../../../multihog/time-format.js', import.meta.url), 'utf8');
         expect(time).not.toContain('getSettings'); expect(time.match(/from '[^']+';/g)).toEqual(["from './calendar-date.js';"]);
+    });
+    it('hides selected tracker blocks from the narrator prompt without hiding them from the tracker', () => {
+        const memo = '[INVENTORY]\nSecret key\n[/INVENTORY]\n\n[BENCHED PARTY]\nBram: 10/10 HP\nStatus: Resting\n[/BENCHED PARTY]\n\n[NEW_FIELD]\nHidden score: 42\n[/NEW_FIELD]\n\n[QUESTS]\nQUEST: Find the vault\n[/QUESTS]\n\n[TIME]\nDay 2, 08:00\n[/TIME]';
+        const policy = { narratorHiddenModules: { INVENTORY: true, 'BENCHED PARTY': true, NEW_FIELD: true, QUESTS: true } };
+        const gmMemo = memoForGmContext(memo, policy);
+        expect(gmMemo).not.toContain('[INVENTORY]');
+        expect(gmMemo).not.toContain('[BENCHED PARTY]');
+        expect(gmMemo).not.toContain('[NEW_FIELD]');
+        expect(gmMemo).not.toContain('Secret key');
+        expect(gmMemo).toContain('[TIME]');
+        const trackerMemo = memoForTrackerContext(memo, policy);
+        expect(trackerMemo).toContain('[INVENTORY]');
+        expect(trackerMemo).toContain('[BENCHED PARTY]');
+        expect(trackerMemo).toContain('[NEW_FIELD]');
+        const composed = composePromptContributions({
+            components: {
+                'campaign-config': { value: { enabled: true, narratorHiddenModules: { INVENTORY: true, QUESTS: true } } },
+                tracker: { value: { currentMemo: memo } },
+            },
+        });
+        expect(composed.contributions.some(item => item.kind === 'quests')).toBe(false);
+        const memoContribution = composed.contributions.find(item => item.kind === 'memo')?.content || '';
+        expect(memoContribution).not.toContain('Secret key');
+        expect(memoContribution).toContain('[TIME]');
     });
 });

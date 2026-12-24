@@ -665,7 +665,7 @@ export function composePromptContributions(snapshot, options = {}) {
     }
     if (enabled && memo) {
         add('memo', `${STATE_MEMO_INJECT_PREAMBLE}\n\n## TRACKER STATE 0 (Current)\n${memoForPrompt(memo, { ...settings, overdueBenchNames: source.overdueBenchNames })}`);
-        if (settings.syspromptModules?.quests !== false) add('quests', formatQuests(memo));
+        if (settings.syspromptModules?.quests !== false && settings.narratorHiddenModules?.QUESTS !== true) add('quests', formatQuests(memo));
         const restPause = allowLongRest
             ? 'LONG REST EXCEPTION (overrides footer and choice requirements): When a Long Rest actually completes this turn and there are spells to prepare, call long_rest alone. Put the entire wake-up scene in its narration argument with elapsed time and wake-up time. No separate text, status footer or choices. Never call in modern scenarios or any scenario with no spells to prepare. Never call for a mention, interrupted rest, short rest or an already completed rest. In those cases follow the normal narration, footer and choice requirements.'
             : '';
