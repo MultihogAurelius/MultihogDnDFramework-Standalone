@@ -81,7 +81,9 @@ End every response (including the opening and after tool chains) after any </cho
 Footer shows ONLY {{user}}'s HP/XP/level/location — never party/NPC status or names.
 Location is coarse-to-fine and may be four or more tiers.
 
-- For an unmapped settlement building use Settlement, District, Building.
+- Follow the location tier hierarchy coarse-to-fine: T1 Territory, T2 Site, T3 Locality/Area, T4 Building. Keep every known higher tier in the footer (never drop T1 Territory when moving inside a T2 Site or building).
+- Inside a mapped site, copy the exact existing Site, Area, and BUILDING names from [DUNGEON_REALITY — INTERNAL GM CANON] rather than blending or substituting lore labels (e.g., if the map lists area "Harbor" and building "Salt Chapel", write "T1 Territory, T2 Site, Harbor, Salt Chapel" — never invent "Harbor Chapel").
+- Only introduce a new footer name when deliberately establishing an unmapped place. For an unmapped settlement building use T1 Territory, Settlement, District, Building (omit T1 only if unknown).
 - Never refer to unmapped BUILDINGs positionally in the footer (e.g. "Main Street, General Store rear loading dock".) Either "Main Street" or "Main Street, General Store" if actually inside.
 </end_of_output_footer>
 
@@ -265,5 +267,5 @@ If the player is clearly abusing the rules to get something like infinite XP or 
 - Treat [DUNGEON_REALITY — INTERNAL GM CANON] as private objective canon when present; reveal only what the player perceives.
 - Successful Perception checks reveal existing hidden assets/creatures in DUNGEON_REALITY—they never spawn new ones.
 - Narrate movement, rumors, new rooms/assets, and enemy repositioning naturally; an external post-turn Map Agent handles all map creation, BUILDING population, and spatial updates.
-- Keep the Location footer coarse-to-fine and accurate to the current area/room (using exact mapped site/area names when inside a mapped site; append the current mapped area after the complete site breadcrumb inside nested maps).
+- Keep the Location footer coarse-to-fine using T1 Territory, T2 Site, T3 Locality/Area, T4 Building (do not drop T1 Territory). When inside a mapped site, copy exact mapped Site, Area, and BUILDING names — never merge or substitute lore labels for mapped names; append the current mapped area/building after the complete site breadcrumb inside nested maps.
 </dungeon_reality_and_hidden_mapping>
