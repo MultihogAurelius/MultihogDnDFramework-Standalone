@@ -24,12 +24,31 @@ export function openWorldMap() {
     target.signal?.addEventListener('abort', abort, { once: true });
     let localOpen = false;
     let currentTab = null;
-    const savedReviews = { player: null, gm: null };
+    let pendingReview = null;
     const setTabPressed = tab => {
         currentTab = tab;
         player.setAttribute('aria-pressed', String(tab === 'player'));
         gm.setAttribute('aria-pressed', String(tab === 'gm'));
     };
+    function projectPreviewForPlayer(data) {
+        if (!data) return { territories: [], sites: [], routes: [] };
+        const sites = [];
+        const markers = new Set();
+        for (const site of data.sites || []) {
+            if (site.state === 'hidden') continue;
+            const item = { id: site.id, label: site.label, state: site.state, learned: site.learned };
+            if (site.state !== 'known') {
+                markers.add(site.id);
+                Object.assign(item, { x: site.x, y: site.y, hasMap: Boolean(site.hasMap), territories: site.territories || [] });
+            }
+            sites.push(item);
+        }
+        const routes = (data.routes || []).filter(route => route.known).map(route =>
+            markers.has(route.from) && markers.has(route.to) ? { ...route } : { learned: route.learned });
+        const visibleTerritories = new Set(sites.flatMap(site => (site.territories || []).map(row => row.id)));
+        const territories = (data.territories || []).filter(t => visibleTerritories.has(t.id));
+        return { territories, sites, routes };
+    }
     dialog.onclose = () => {
         if (localOpen) return;
         if (dialog.open) return;
@@ -140,10 +159,43 @@ export function openWorldMap() {
         box.append(summary, body);
         return box;
     }
-    function review(source, draft, active, catalog = draft.locations, tab = currentTab || 'player') {
-        const state = { source, draft, active, catalog };
-        savedReviews[tab] = state;
-        setTabPressed(tab);
+    async function renderPlayerReview(state) {
+        pendingReview = state;
+        setTabPressed('player');
+        dialog.classList.remove('is-review');
+        main.replaceChildren();
+        info.replaceChildren();
+        const lead = text(main, 'Unconfirmed preview · Player view. Only player-visible geography is shown. Switch to GM to edit or confirm.');
+        lead.className = 'mh-world-lead';
+        const actions = document.createElement('div');
+        actions.className = 'mh-tools';
+        button(actions, 'Open GM editor', () => review(state.source, state.draft, state.active, state.catalog, 'gm'));
+        button(actions, 'Cancel', () => {
+            pendingReview = null;
+            return load(false);
+        });
+        main.append(actions);
+        const chart = document.createElement('div');
+        main.append(chart);
+        if (!state.previewData) {
+            try {
+                state.previewData = await request('preview', { source: state.source, draft: state.draft });
+            } catch (error) {
+                status.textContent = error.message + ' — switch to GM to fix the draft.';
+                return;
+            }
+        }
+        if (currentTab !== 'player' || !chart.isConnected) return;
+        mountWorldChart(chart, projectPreviewForPlayer(state.previewData), open);
+    }
+    function review(source, draft, active, catalog = draft.locations, tab = 'gm') {
+        const state = pendingReview && pendingReview.source === source ? pendingReview : { source, draft, active, catalog, previewData: null };
+        state.draft = draft;
+        state.active = active;
+        state.catalog = catalog;
+        pendingReview = state;
+        if (tab === 'player') return renderPlayerReview(state);
+        setTabPressed('gm');
         main.replaceChildren();
         info.replaceChildren();
         dialog.classList.add('is-review');
@@ -204,6 +256,7 @@ export function openWorldMap() {
                 tree(paths, data.locations);
                 approved = { source, draft: parsed, mutationId: generateUuid() };
                 state.draft = approved.draft;
+                state.previewData = data;
                 save.disabled = Boolean(approved.draft.conflicts?.length);
                 status.textContent = save.disabled
                     ? 'Resolve the listed conflicts and clear the conflicts array before confirming.'
@@ -230,14 +283,13 @@ export function openWorldMap() {
         button(tools, 'Refresh preview', preview);
         button(tools, 'Cancel', () => {
             clearPreviewTimer();
-            savedReviews[tab] = null;
-            return load(tab === 'gm');
+            pendingReview = null;
+            return load(true);
         }).classList.add('push-right');
         const save = button(tools, active ? 'Confirm changes' : 'Confirm and enable', async () => {
             clearPreviewTimer();
             await request('commit', approved);
-            savedReviews.player = null;
-            savedReviews.gm = null;
+            pendingReview = null;
             await load(false);
         });
         save.classList.add('is-primary');
@@ -268,12 +320,23 @@ export function openWorldMap() {
             text(main, 'Your campaign was created before the World Map feature. This wizard builds a world map from your existing location data and reconciles it with the feature. Your local maps stay unchanged. Reviewing the proposal may reveal GM knowledge.');
             button(main, 'Ask Lorebook Agent', async () => {
                 const { source, draft, locations } = await request('propose');
-                await review(source, draft, false, locations);
+                if (!draft.conflicts?.length) {
+                    try {
+                        await request('preview', { source, draft });
+                        await request('commit', { source, draft, mutationId: generateUuid() });
+                        pendingReview = null;
+                        await load(privateView);
+                        return;
+                    } catch {
+                        // Fall through to the review editor so the user can fix validation errors.
+                    }
+                }
+                await review(source, draft, false, locations, privateView ? 'gm' : 'player');
             });
             if (privateView) button(main, 'Classify manually', () => review(data.source, {
                 locations: data.locations.map(({ id, label, parentId, tier }) => ({ id, label, parentId, tier })),
                 sites: [], routes: [], transfers: [],
-            }, false));
+            }, false, data.locations, 'gm'));
             return;
         }
         const chart = document.createElement('div');
@@ -289,12 +352,11 @@ export function openWorldMap() {
                 territories: data.territories.map(({ id, radius }) => ({ id, radius, unit: 'km' })),
                 sites: data.sites.map(({ id, state, learned }) => ({ id, state, learned })),
                 routes: data.routes, transfers: [],
-            }, true, data.locations.map(row => ({ ...row, position: positions.get(row.id) }))));
+            }, true, data.locations.map(row => ({ ...row, position: positions.get(row.id) })), 'gm'));
             button(actions, 'Delete world map', async () => {
                 if (!globalThis.confirm?.('Delete the current world map? Territory circles, site positions, and routes will be cleared. Your location lore entries and local maps will be kept so you can rebuild the world map with the Lorebook Agent.')) return;
                 await request('delete', { source: data.source, mutationId: generateUuid() });
-                savedReviews.player = null;
-                savedReviews.gm = null;
+                pendingReview = null;
                 await load(true);
             }).classList.add('is-danger');
             const paths = document.createElement('details');
@@ -305,14 +367,12 @@ export function openWorldMap() {
     }
     async function switchTab(tab) {
         if (currentTab === tab) return;
-        const saved = savedReviews[tab];
-        if (saved) return review(saved.source, saved.draft, saved.active, saved.catalog, tab);
+        if (pendingReview) return review(pendingReview.source, pendingReview.draft, pendingReview.active, pendingReview.catalog, tab);
         return load(tab === 'gm');
     }
     unitsSelect.onchange = run(async () => {
         setDistanceUnits(unitsSelect.value);
-        const saved = currentTab && savedReviews[currentTab];
-        if (saved) return review(saved.source, saved.draft, saved.active, saved.catalog, currentTab);
+        if (pendingReview) return review(pendingReview.source, pendingReview.draft, pendingReview.active, pendingReview.catalog, currentTab || 'player');
         return load(currentTab === 'gm');
     });
     player.onclick = run(() => switchTab('player'));
