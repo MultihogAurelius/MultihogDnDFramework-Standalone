@@ -1,3 +1,29 @@
+<!-- patch-id: hover-portraits-mutable-sections-hidden-tracker-2026-12-24 -->
+<!-- title: Dec 24, 2026 · Hover Portraits, Mutable Sections & Hidden Tracker Sections -->
+
+This is a smaller update while I work on the upcoming World Map feature.
+
+## Hover Portraits
+Now you can mouse hover over names in chats to see the speaker's portrait. Derived from Lorebook Agent with regex. This helps keep you mentally connected to the appearances of the characters in the story.
+
+<p align="center">
+<img width="328" height="307" alt="image" src="https://github.com/user-attachments/assets/1a637bcd-c62d-4275-94be-50cbe2f9c779" />
+</p>
+
+## Mutable PC/NPC Sections
+I've added the ability to make any section in Lorebook Agent cards mutable, optionally. The Mutable toggle opens another field where you can specify the prompt for Lorebook Agent to mutate the section. As always, these are accessible in Multihog Settings -> Lorebook Agent -> NPC and PC Card Settings.
+
+<p align="center">
+<img width="375" height="615" alt="image" src="https://github.com/user-attachments/assets/96ba2106-594a-434d-964a-d05b993d452d" />
+</p>
+
+## Hidden Tracker Sections
+You can now control whether a module's content in the State Tracker is sent to the narrator. This is done through the eye icons in Multihog Settings -> State Tracker in the module list.
+
+<p align="center">
+<img width="733" height="62" alt="image" src="https://github.com/user-attachments/assets/d478cc0b-eb14-4ea7-a7d2-3edca2a66602" />
+</p>
+
 <!-- patch-id: join-party-graphics-custom-rng-2026-12-22 -->
 <!-- title: Dec 22, 2026 · Join Party, New Graphics & Custom RNG -->
 
