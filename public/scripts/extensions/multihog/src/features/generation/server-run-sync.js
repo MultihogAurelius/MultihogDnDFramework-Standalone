@@ -5,7 +5,7 @@ const ACTIVE_JOB_STATUSES = new Set(['queued', 'running', 'waiting_retry', 'awai
 const RUNNING_JOB_STATUSES = new Set(['running', 'waiting_retry', 'awaiting_client_tool']);
 const TRACKER_JOB_KINDS = new Set(['state-tracker']);
 const AGENT_JOB_KINDS = new Set([
-    'lorebook-agent', 'lorebook-cleanup', 'map-updater', 'map-evolution', 'map-architect', 'world-progression', 'world-progression-recheck',
+    'lorebook-agent', 'lorebook-cleanup', 'map-updater', 'map-architect', 'world-progression', 'world-progression-recheck',
 ]);
 const AGENT_TERMINALS = {
     'lorebook-agent': ['lorebook_agent', 'Lorebook Agent'],
