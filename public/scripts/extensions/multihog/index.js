@@ -19,7 +19,7 @@ import { DEFAULT_MODULES, MODULE_BOOK_CATEGORY, normalizeStockPromptOverrides, g
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 
 import { runManualTracker } from '../../multihog/tracker-actions.js';
-import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
+import { mountApiConnectionsGenerationProfiles, showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
 import { triggerCurrentSceneArt } from '../../multihog/image-generation-client.js';
 
@@ -939,6 +939,9 @@ export const multihogReady = (async function init() {
         $('#multihog_generation_profiles').on('click', async () => {
             try { await showGenerationProfiles(); await refreshConnectionControls(document, { reloadCatalog: true }); }
             catch (error) { toastr.error(error.message, 'Generation profiles'); }
+        });
+        mountApiConnectionsGenerationProfiles({
+            onChanged: () => refreshConnectionControls(document, { reloadCatalog: true }),
         });
         bindEvolutionSiteControls();
 

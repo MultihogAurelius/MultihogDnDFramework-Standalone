@@ -190,3 +190,11 @@ export async function openFirstPartyRawView() {
     }
     return true;
 }
+
+/** Open the Adventure Companion bot chat inside the Multihog panel. */
+export async function openFirstPartyAdventureCompanion() {
+    await initFirstPartyMultihog();
+    const { openAdventureCompanion } = await import('../extensions/multihog/adventure-companion.js');
+    openAdventureCompanion();
+    return true;
+}
