@@ -1,6 +1,6 @@
 const checkPattern = /^\(([\p{L}][\p{L}\p{M} '’-]{0,59}):\s*DC\s+(\d{1,3})(?:\s*[,;—–-][^()\r\n]{1,120})?\)$/iu;
 const rollPattern = /^\(Roll:\s*([1-9]|1\d|20)(?:\s*\[Roll\])?\s*([+−-])\s*(\d{1,3})(?:\s*\[Mod\])?\s*=\s*(-?\d{1,4})(?:\s*[—–-]\s*(?:critical\s+)?(?:success|failure|pass|fail))?\)$/i;
-const attackPattern = /^\(Attack:\s*([1-9]|1\d|20)\s*\[Roll\]\s*([+−-])\s*(\d{1,3})\s*\[Mod\]\s*=\s*(-?\d{1,4})\s+vs\s+AC\s+(\d{1,3})\)$/i;
+const attackPattern = /^\(Attack:\s*([1-9]|1\d|20)\s*\[Roll\]\s*([+−-])\s*(\d{1,3})\s*\[Mod\]\s*=\s*(-?\d{1,4})\s+vs\s+AC\s+(\d{1,3})(?:\s*;\s*(?:advantage|disadvantage)\s+rolls:\s*(?:[1-9]|1\d|20)\s*\/\s*(?:[1-9]|1\d|20))?\)$/i;
 const damagePattern = /^\(Damage:\s*([^→()\r\n]{1,100}?)\s*→\s*(?:(\d+(?:\s*\+\s*\d+)+)\s*=\s*)?(\d{1,6})\s+([\p{L}][\p{L} -]{0,39})\)$/iu;
 const diceFormula = /^(?:[1-9]\d{0,2})?d[1-9]\d{0,2}(?:\s*[+−-]\s*(?:\d{0,3}d)?\d{1,3})*$/i;
 

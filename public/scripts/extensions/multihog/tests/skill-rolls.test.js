@@ -47,6 +47,8 @@ describe('GM combat roll presentation', () => {
         ['8 [Roll] + 3 [Mod] = 11 vs AC 12', false],
         ['1 [Roll] + 15 [Mod] = 16 vs AC 12', false],
         ['20 [Roll] + 0 [Mod] = 20 vs AC 25', true],
+        ['11 [Roll] + 9 [Mod] = 20 vs AC 15; disadvantage rolls: 11/11', true],
+        ['19 [Roll] + 4 [Mod] = 23 vs AC 15; advantage rolls: 19/10', true],
     ])('displays attack %s', (roll, success) => {
         expect(parseCombatRoll(`(Attack: ${roll})`)).toMatchObject({ label: 'Attack', success });
     });
