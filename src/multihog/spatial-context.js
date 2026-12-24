@@ -25,7 +25,13 @@ export function spatialScene(database, scopeId, world, messages) {
         return { label: circle.label, radiusKm: circle.radius, centerBearing: bearing, centerKm: +distance.toFixed(3),
             inside: distance <= circle.radius + 1e-9 };
     }).sort((a, b) => a.centerKm - b.centerKm).slice(0, 12) : [];
-    return { territories, current: current.map(row => row.label), nearbyKm: related,
+    const ordered = [...current].reverse();
+    const currentHierarchy = {
+        regions: ordered.filter(row => row.tier === 'T1').map(row => row.label),
+        site: ordered.find(row => row.tier === 'T2')?.label || null,
+        localities: ordered.filter(row => row.tier === 'T3').map(row => row.label),
+    };
+    return { territories, current: currentHierarchy, nearbyKm: related,
         learned: view.sites.filter(site => site.learned).slice(0, 8).map(site => [site.label, site.learned]),
         roads: view.routes.filter(route => origin && [route.from, route.to].includes(origin.id)).slice(0, 8)
             .map(route => [route.name, visible.find(site => site.id === (route.from === origin.id ? route.to : route.from))?.label, route.distance]) };
