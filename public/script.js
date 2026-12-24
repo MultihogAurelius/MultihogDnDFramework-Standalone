@@ -199,7 +199,8 @@ import { applyExtensionSettings, cancelDebouncedMetadataSave, doDailyExtensionUp
 import { formatAwards, stripAwards } from './scripts/multihog/xp-awards.js';
 import { decorateChatRolls } from './scripts/multihog/skill-rolls.js';
 import { decorateMessagePortraits } from './scripts/multihog/combat-turns.js';
-import { flushFirstPartyMultihogState, readFirstPartyGenerationConfiguration, readFirstPartyAgentConnection, initFirstPartyMultihog, mountFirstPartyWandActions, notifyFirstPartyChatOpened, offerFirstPartyQueuedLevelUp, refreshFirstPartyCampaign, syncFirstPartyServerRun, maybeInterceptPendingLevelUp } from './scripts/multihog/runtime.js';
+import { flushFirstPartyMultihogState, readFirstPartyGenerationConfiguration, readFirstPartyAgentConnection, initFirstPartyMultihog, mountFirstPartyWandActions, notifyFirstPartyChatOpened, offerFirstPartyQueuedLevelUp, refreshFirstPartyCampaign, syncFirstPartyServerRun, maybeInterceptPendingLevelUp, clearFirstPartyTracker, openFirstPartyRawView } from './scripts/multihog/runtime.js';
+import { isOnboardingMemo } from './scripts/extensions/multihog/renderer.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
 import {
@@ -2422,14 +2423,17 @@ function openStartingOption(selector) {
 }
 
 function renderChatStartControls(signal) {
-    if (chatElement.children('#chat-start-hint').length) return;
+    if (signal.aborted || chatElement.children('#chat-start-hint').length) return;
     const panel = $('<div>', { id: 'chat-start-hint' });
     const choose = $('<button>', { type: 'button', class: 'menu_button', id: 'choose-chat-scenario' });
     const start = $('<button>', { type: 'button', class: 'menu_button', id: 'start-chat-narrative', text: t`Start` });
+    const deleteChar = $('<button>', { type: 'button', class: 'menu_button redWarningBG', id: 'delete-chat-character', text: t`Delete Character & Empty Memo` });
     const available = () => !signal.aborted && getChatIdentity().state === 'loaded' && !chat.length && !is_send_press;
+    const controls = () => choose.add(start).add(deleteChar);
     let working = false;
     let openingCommit;
     let scenarioCommit;
+    let currentMode = '';
 
     function renderSelection() {
         const scenario = chat_metadata.multihogScenario;
@@ -2440,14 +2444,14 @@ function renderChatStartControls(signal) {
     async function run(action) {
         if (working || !available()) return;
         working = true;
-        choose.add(start).prop('disabled', true);
+        controls().prop('disabled', true);
         try {
             await action();
         } catch (error) {
             if (!signal.aborted && error.name !== 'AbortError') toastr.error(error.message);
         } finally {
             working = false;
-            choose.add(start).prop('disabled', false);
+            controls().prop('disabled', false);
         }
     }
 
@@ -2498,42 +2502,162 @@ function renderChatStartControls(signal) {
         if (!signal.aborted) await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, 0, 'first_message');
     }));
 
-    renderSelection();
-    panel.append(
-        $('<h3>', { class: 'rt-getstarted-title' }).text(t`🧭 To get started, you have various options`),
-        $('<ol>', { class: 'rt-getstarted-list' }).append(...[
-            ['🗺️', t`Create Adventure`, t`Most powerful`,
-                t`Creates an initial world and optionally also your character. Creates Multihog lore entries in Lorebook Agent, then connects these together narratively, and finally creates an initial chat message using the created lore.`,
-                t`📜 Can also connect your character card (PC Card) background to the world it creates.`, '#rt-aw-toggle'],
-            ['⚡', t`Instant Action`, t`Simplest`,
-                t`The simplest option if you don't want to also create a world.`,
-                t`🎲 Simply choose a genre, roll a name, and optionally give a starting premise.`, '#rt-onboarding-instant-toggle'],
-            ['🎭', t`Character Creator`, t`Granular control`,
-                t`Allows granular control over your character.`,
-                t`🔗 Can be combined with Create Adventure, using CA to create your world, and only afterward creating your character through the Character Creator.`, '.rt-onboarding-hero-btn'],
-            ['✦', t`Other Ways to Begin`, t`Middle ground`,
-                t`Another way to create a character.`,
-                t`⚖️ Less detailed than the Character Creator proper, but more than Instant Action.`, '#rt-onboarding-drawer-toggle'],
-        ].map(([icon, name, badge, main, extra, target], index) => $('<li>', { class: 'rt-getstarted-card' }).append(
-            $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text(icon),
-            $('<div>', { class: 'rt-getstarted-body' }).append(
-                $('<div>', { class: 'rt-getstarted-name' }).append(
-                    $('<span>', { class: 'rt-getstarted-num' }).text(index + 1),
-                    $('<a>', { href: '#', class: 'rt-getstarted-link', title: t`Open ${name}` })
-                        .text(name)
-                        .on('click', (event) => { event.preventDefault(); openStartingOption(target); }),
-                    $('<span>', { class: 'rt-getstarted-badge' }).text(badge),
+    deleteChar.on('click', () => run(async () => {
+        const identity = getChatIdentity();
+        const card = identity.chatId
+            ? readStateComponent('tracker', { chatId: identity.chatId, fields: ['playerCharacter'] })?.value?.playerCharacter
+            : null;
+        let removePcCard = false;
+        if (card) {
+            const name = String(card.name || '').trim() || t`Unnamed PC`;
+            const body = t`This clears the tracker memo, quests, and tracker undo history for this chat. A linked PC Card (“${name}”) is also attached to this chat.`;
+            const choice = await callGenericPopup(body, POPUP_TYPE.TEXT, '', {
+                okButton: false,
+                cancelButton: t`Cancel`,
+                defaultResult: POPUP_RESULT.CANCELLED,
+                customButtons: [
+                    { text: t`Delete Character & PC Card`, result: POPUP_RESULT.CUSTOM1, classes: ['redWarningBG'] },
+                    { text: t`Empty Memo Only`, result: POPUP_RESULT.CUSTOM2 },
+                ],
+            });
+            if (choice !== POPUP_RESULT.CUSTOM1 && choice !== POPUP_RESULT.CUSTOM2) return;
+            removePcCard = choice === POPUP_RESULT.CUSTOM1;
+        } else {
+            const choice = await callGenericPopup(
+                t`Delete the existing character and empty the memo? This clears the tracker memo, quests, and tracker undo history for this chat.`,
+                POPUP_TYPE.CONFIRM,
+                '',
+                { okButton: t`Delete & Empty Memo`, cancelButton: t`Cancel`, defaultResult: POPUP_RESULT.NEGATIVE },
+            );
+            if (choice !== POPUP_RESULT.AFFIRMATIVE) return;
+        }
+        if (!available()) return;
+        const result = await clearFirstPartyTracker({ removePcCard });
+        if (signal.aborted) return;
+        if (result.pcCardError) {
+            toastr.error(t`Memo cleared, but the PC Card could not be removed: ${result.pcCardError.message || result.pcCardError}`);
+        } else {
+            toastr.success(result.pcCardRemoved
+                ? t`Character, memo, and linked PC Card cleared.`
+                : t`Character and memo cleared.`);
+        }
+        syncMode();
+    }));
+
+    function buildOnboardingContent() {
+        return [
+            $('<h3>', { class: 'rt-getstarted-title' }).text(t`🧭 To get started, you have various options`),
+            $('<ol>', { class: 'rt-getstarted-list' }).append(...[
+                ['🗺️', t`Create Adventure`, t`Most powerful`,
+                    t`Creates an initial world and optionally also your character. Creates Multihog lore entries in Lorebook Agent, then connects these together narratively, and finally creates an initial chat message using the created lore.`,
+                    t`📜 Can also connect your character card (PC Card) background to the world it creates.`, '#rt-aw-toggle'],
+                ['⚡', t`Instant Action`, t`Simplest`,
+                    t`The simplest option if you don't want to also create a world.`,
+                    t`🎲 Simply choose a genre, roll a name, and optionally give a starting premise.`, '#rt-onboarding-instant-toggle'],
+                ['🎭', t`Character Creator`, t`Granular control`,
+                    t`Allows granular control over your character.`,
+                    t`🔗 Can be combined with Create Adventure, using CA to create your world, and only afterward creating your character through the Character Creator.`, '.rt-onboarding-hero-btn'],
+                ['✦', t`Other Ways to Begin`, t`Middle ground`,
+                    t`Another way to create a character.`,
+                    t`⚖️ Less detailed than the Character Creator proper, but more than Instant Action.`, '#rt-onboarding-drawer-toggle'],
+            ].map(([icon, name, badge, main, extra, target], index) => $('<li>', { class: 'rt-getstarted-card' }).append(
+                $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text(icon),
+                $('<div>', { class: 'rt-getstarted-body' }).append(
+                    $('<div>', { class: 'rt-getstarted-name' }).append(
+                        $('<span>', { class: 'rt-getstarted-num' }).text(index + 1),
+                        $('<a>', { href: '#', class: 'rt-getstarted-link', title: t`Open ${name}` })
+                            .text(name)
+                            .on('click', (event) => { event.preventDefault(); openStartingOption(target); }),
+                        $('<span>', { class: 'rt-getstarted-badge' }).text(badge),
+                    ),
+                    $('<p>').text(main),
+                    $('<p>').text(extra),
                 ),
-                $('<p>').text(main),
-                $('<p>').text(extra),
+            ))),
+            $('<p>', { class: 'rt-getstarted-scenario-note' }).text(
+                t`💡 The scenario options below are an optional alternative for Create Adventure. They don't create any lore entries, just an initial chat message.`,
             ),
-        ))),
-        $('<p>', { class: 'rt-getstarted-scenario-note' }).text(
-            t`💡 The scenario options below are an optional alternative for Create Adventure. They don't create any lore entries, just an initial chat message.`,
-        ),
-        $('<div>', { class: 'flex-container justifyCenter' }).append(choose, start),
-    );
+            $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(choose, start),
+        ];
+    }
+
+    function buildCharacterCreatedContent() {
+        const rawViewLink = $('<a>', { href: '#', class: 'rt-getstarted-link', id: 'open-chat-raw-view', title: t`Open Raw View` })
+            .text(t`Raw View`)
+            .on('click', async (event) => {
+                event.preventDefault();
+                try {
+                    const opened = await openFirstPartyRawView();
+                    if (!opened && !signal.aborted) toastr.info(t`Open the Multihog panel to switch to Raw View.`);
+                } catch (error) {
+                    if (!signal.aborted) toastr.error(error.message);
+                }
+            });
+        return [
+            $('<h3>', { class: 'rt-getstarted-title' }).text(t`✅ Character created!`),
+            $('<div>', { class: 'rt-getstarted-card rt-getstarted-ready' }).append(
+                $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text('🎲'),
+                $('<div>', { class: 'rt-getstarted-body' }).append(
+                    $('<p>').text(t`To get started, just type 'Begin' in the chat, or type a beginning scenario.`),
+                    $('<p>').text(t`If you want to save a beginning scenario for repeated use, use the scenario system by clicking Choose Scenario.`),
+                    $('<p>').append(
+                        document.createTextNode(t`To edit your character sheet manually, switch to `),
+                        rawViewLink,
+                        document.createTextNode(t` (the ≡ button in the tracker header).`),
+                    ),
+                ),
+            ),
+            $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(choose, start, deleteChar),
+        ];
+    }
+
+    function hasCreatedCharacter() {
+        const identity = getChatIdentity();
+        if (identity.state !== 'loaded' || !identity.chatId) return false;
+        const committedMemo = readStateComponent('tracker', { chatId: identity.chatId, fields: ['currentMemo'] })?.value?.currentMemo || '';
+        if (!isOnboardingMemo(committedMemo)) return true;
+        const memoEl = document.getElementById('rpg-tracker-memo');
+        if (memoEl instanceof HTMLTextAreaElement && !memoEl.readOnly) {
+            return !isOnboardingMemo(memoEl.value);
+        }
+        return false;
+    }
+
+    function syncMode() {
+        if (signal.aborted) return;
+        const nextMode = hasCreatedCharacter() ? 'character-created' : 'onboarding';
+        if (nextMode === currentMode) return;
+        currentMode = nextMode;
+        panel.attr('data-mode', nextMode);
+        choose.add(start).add(deleteChar).detach();
+        panel.empty().append(...(nextMode === 'character-created' ? buildCharacterCreatedContent() : buildOnboardingContent()));
+        renderSelection();
+    }
+
+    syncMode();
     chatElement.prepend(panel);
+    const onRawMemoInput = (event) => {
+        if (event.target instanceof HTMLTextAreaElement && event.target.id === 'rpg-tracker-memo') {
+            if (signal.aborted || !panel[0]?.isConnected) {
+                cleanup();
+                return;
+            }
+            syncMode();
+        }
+    };
+    const stopWatching = onStateViewsChanged(() => {
+        if (signal.aborted || !panel[0]?.isConnected) {
+            cleanup();
+            return;
+        }
+        syncMode();
+    });
+    const cleanup = () => {
+        stopWatching();
+        document.removeEventListener('input', onRawMemoInput);
+    };
+    document.addEventListener('input', onRawMemoInput);
+    signal.addEventListener('abort', cleanup, { once: true });
 }
 
 async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar }) {
