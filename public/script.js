@@ -199,7 +199,7 @@ import { applyExtensionSettings, cancelDebouncedMetadataSave, doDailyExtensionUp
 import { formatAwards, stripAwards } from './scripts/multihog/xp-awards.js';
 import { decorateChatRolls } from './scripts/multihog/skill-rolls.js';
 import { decorateMessagePortraits } from './scripts/multihog/combat-turns.js';
-import { flushFirstPartyMultihogState, readFirstPartyGenerationConfiguration, readFirstPartyAgentConnection, initFirstPartyMultihog, mountFirstPartyWandActions, notifyFirstPartyChatOpened, offerFirstPartyQueuedLevelUp, refreshFirstPartyCampaign, syncFirstPartyServerRun, maybeInterceptPendingLevelUp, clearFirstPartyTracker, openFirstPartyRawView } from './scripts/multihog/runtime.js';
+import { flushFirstPartyMultihogState, readFirstPartyGenerationConfiguration, readFirstPartyAgentConnection, initFirstPartyMultihog, mountFirstPartyWandActions, notifyFirstPartyChatOpened, offerFirstPartyQueuedLevelUp, refreshFirstPartyCampaign, syncFirstPartyServerRun, maybeInterceptPendingLevelUp, clearFirstPartyTracker, openFirstPartyRawView, openFirstPartyAdventureCompanion } from './scripts/multihog/runtime.js';
 import { isOnboardingMemo } from './scripts/extensions/multihog/renderer.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
@@ -2651,6 +2651,20 @@ function renderChatStartControls(signal) {
                 t`💡 The scenario options below are an optional alternative for Create Adventure. They don't create any lore entries, just an initial chat message.`,
             ),
             $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(choose, start),
+            $('<p>', { class: 'rt-getstarted-scenario-note rt-getstarted-help-note' }).append(
+                document.createTextNode(t`❓ Have questions? Ask the `),
+                $('<a>', { href: '#', class: 'rt-getstarted-link', id: 'open-adventure-companion-help', title: t`Open Adventure Companion` })
+                    .text(t`Adventure Companion`)
+                    .on('click', async (event) => {
+                        event.preventDefault();
+                        try {
+                            await openFirstPartyAdventureCompanion();
+                        } catch (error) {
+                            if (!signal.aborted) toastr.error(error.message);
+                        }
+                    }),
+                document.createTextNode(t` bot — it has detailed docs for every Multihog feature and can usually answer you right away.`),
+            ),
         ];
     }
 
