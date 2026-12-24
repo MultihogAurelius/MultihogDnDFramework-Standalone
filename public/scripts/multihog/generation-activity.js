@@ -18,7 +18,8 @@ const updaterStages = {
     'updater-exit': ['progress', 'Checking the site the party just left…'],
     'updater-correction': ['progress', 'Correcting the proposed map changes…'],
     'updater-save': ['progress', 'Saving map updates…'],
-    'updater-failed': ['error', 'Map Agent hit a transient error; skipped without blocking.'],
+    'updater-failed': ['error', detail => detail ? `Map Agent failed: ${detail}` : 'Map Agent hit a transient error; skipped without blocking.'],
+    'updater-create-paused': ['error', detail => detail ? `Map creation paused after repeated failures: ${detail}` : 'Map creation paused after repeated failures. Run manually to retry.'],
     'revision-retry': ['error', 'A map input changed during the update. The server will retry with current state.'],
     'revision-failed': ['error', 'A map input changed during the update. The attempted changes were discarded.'],
 };

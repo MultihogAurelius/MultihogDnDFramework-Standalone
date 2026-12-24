@@ -55,8 +55,67 @@ import { appendEvolutionThreads, threadsFromMapTransaction } from '../../public/
 
 export const MAP_UPDATER_JOB_KIND = 'map-updater';
 export const MAP_UPDATER_LEASE_MS = 3 * 60 * 1000;
+export const MAX_AUTO_CREATE_ATTEMPTS = 3;
 const MAX_CORRECTION_ATTEMPTS = 1;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_CREATION_FAILURE_RECORDS = 32;
+const MAX_CREATION_FAILURE_MESSAGE_CHARS = 600;
+const SAFE_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+function cleanMapAgentErrorMessage(raw) {
+    return String(raw || '')
+        .replace(/\[MAP_ARCHITECT_ERROR\s*[—-]\s*PRIVATE\]/gi, '')
+        .replace(/\[\/MAP_ARCHITECT_ERROR\]/gi, '')
+        .replace(/Do not call CreateAreaMap again in this turn\.[^\n]*/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, MAX_CREATION_FAILURE_MESSAGE_CHARS);
+}
+
+function creationFailureKey(createArgs, hostPreview = null) {
+    const entryId = text(createArgs?.targetEntryId);
+    if (entryId) return `entry:${entryId}`;
+    const label = normalizeDungeonLabel(hostPreview?.peerSite || createArgs?.site || '')
+        .replace(/^(?:the|an|a)\s+/, '')
+        .trim();
+    return label ? `site:${label}` : '';
+}
+
+function getCreationFailure(records, key) {
+    if (!key) return null;
+    const store = asObject(records);
+    const entry = store[key];
+    return entry && typeof entry === 'object' && !Array.isArray(entry) ? entry : null;
+}
+
+function withoutCreationFailure(records, key) {
+    const store = { ...asObject(records) };
+    if (key) delete store[key];
+    return store;
+}
+
+function recordCreationFailure(records, { key, site }, { code, stage, message, now = Date.now() }) {
+    const store = { ...asObject(records) };
+    const previous = getCreationFailure(store, key);
+    const attempts = (Number.isInteger(previous?.attempts) && previous.attempts > 0 ? previous.attempts : 0) + 1;
+    store[key] = {
+        site: text(site).slice(0, 160),
+        attempts,
+        paused: attempts >= MAX_AUTO_CREATE_ATTEMPTS,
+        code: SAFE_ERROR_CODE_PATTERN.test(String(code || '')) ? String(code) : 'MAP_ARCHITECT_FAILED',
+        stage: text(stage || 'create').slice(0, 32) || 'create',
+        message: cleanMapAgentErrorMessage(message) || 'Map creation failed.',
+        lastFailedAt: now,
+    };
+    const keys = Object.keys(store);
+    if (keys.length > MAX_CREATION_FAILURE_RECORDS) {
+        keys.sort((left, right) => (Number(store[left]?.lastFailedAt) || 0) - (Number(store[right]?.lastFailedAt) || 0));
+        for (const oldKey of keys.slice(0, keys.length - MAX_CREATION_FAILURE_RECORDS)) {
+            delete store[oldKey];
+        }
+    }
+    return store;
+}
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -512,7 +571,9 @@ export async function executeMapUpdaterJob({
     let expectedScopeRevision = lore.getScopeState(scopeId).revision;
     const componentChecks = [[MULTIHOG_COMPONENTS.TRACKER, tracker], [MULTIHOG_COMPONENTS.SCHEDULER, scheduler],
         [MULTIHOG_COMPONENTS.MAP, map]].map(([component, inspected]) => ({ component, expectedRevision: inspected.revision }));
-    const reportProgress = stage => repository.recordGenerationActivity({ job, source: MAP_UPDATER_JOB_KIND, stage });
+    const reportProgress = (stage, detail = null) => repository.recordGenerationActivity({ job, source: MAP_UPDATER_JOB_KIND, stage, detail });
+    let activeCreateSite = null;
+    let activeCreateStage = 'create';
 
     try {
         if (manualTargeted) {
@@ -567,20 +628,29 @@ export async function executeMapUpdaterJob({
             ...asObject(agentRun.profile),
             config: { ...asObject(agentRun.profile?.config), stream: true },
         };
-        const classifierRaw = await collectText(provider, {
-            purpose: `${MAP_UPDATER_JOB_KIND}:classify`,
-            runId: run.id,
-            jobId: job.id,
-            profile: classifierProfile,
-            secrets,
-            signal,
-            messages: [
-                { role: 'system', content: text(settings.mapAgentClassifierSystemPrompt) || DEFAULT_MAP_AGENT_CLASSIFIER_SYSTEM_PROMPT },
-                { role: 'user', content: classifierPrompt },
-                ...modelCorrection(job.error?.code === 'MAP_AGENT_INVALID_CLASSIFICATION' ? job.error : null),
-            ],
-        });
-        const classification = parseMapAgentClassification(classifierRaw);
+        let classifierRaw = '';
+        let classification = null;
+        for (let attempt = 0; attempt <= MAX_CORRECTION_ATTEMPTS; attempt++) {
+            const priorClassifierError = attempt > 0
+                ? { message: classification?.error || 'Return one valid Stage A JSON classification object.' }
+                : (job.error?.code === 'MAP_AGENT_INVALID_CLASSIFICATION' ? job.error : null);
+            classifierRaw = await collectText(provider, {
+                purpose: `${MAP_UPDATER_JOB_KIND}:classify`,
+                runId: run.id,
+                jobId: job.id,
+                profile: classifierProfile,
+                secrets,
+                signal,
+                messages: [
+                    { role: 'system', content: text(settings.mapAgentClassifierSystemPrompt) || DEFAULT_MAP_AGENT_CLASSIFIER_SYSTEM_PROMPT },
+                    { role: 'user', content: classifierPrompt },
+                    ...modelCorrection(priorClassifierError),
+                ],
+            });
+            classification = parseMapAgentClassification(classifierRaw);
+            if (classification.ok) break;
+            if (attempt < MAX_CORRECTION_ATTEMPTS) reportProgress('updater-correction');
+        }
         if (!classification.ok) {
             throw new MultihogStateError(
                 classification.error || 'Map Agent classifier returned invalid output.',
@@ -689,12 +759,20 @@ export async function executeMapUpdaterJob({
             } catch {
                 hostPreview = null;
             }
+            const failureKey = creationFailureKey(effectiveCreateArgs, hostPreview);
+            const hasFailureRecord = Boolean(failureKey && getCreationFailure(map.value.mapCreationFailuresBySite, failureKey));
+            const clearFailureWrite = () => (hasFailureRecord ? [{
+                component: MULTIHOG_COMPONENTS.MAP,
+                expectedRevision: map.revision,
+                operations: [{ type: 'set', path: 'mapCreationFailuresBySite', value: withoutCreationFailure(map.value.mapCreationFailuresBySite, failureKey) }],
+            }] : []);
             const duplicate = findDuplicateMappedSite(loadedSites.sites, effectiveCreateArgs, hostPreview);
             if (duplicate) {
                 return repository.completeJob({
                     jobId: job.id,
                     leaseToken: job.leaseToken,
                     componentChecks,
+                    componentWrites: clearFailureWrite(),
                     loreChecks: noopLoreChecks,
                     output: {
                         ok: true,
@@ -707,6 +785,36 @@ export async function executeMapUpdaterJob({
                     },
                 });
             }
+
+            const existingFailure = !manual && failureKey
+                ? getCreationFailure(map.value.mapCreationFailuresBySite, failureKey)
+                : null;
+            if (!manual && existingFailure?.paused) {
+                return repository.completeJob({
+                    jobId: job.id,
+                    leaseToken: job.leaseToken,
+                    componentChecks,
+                    loreChecks: noopLoreChecks,
+                    output: {
+                        ok: true,
+                        changed: false,
+                        noop: true,
+                        action: MAP_AGENT_ACTIONS.NO_OP,
+                        skipped: 'create_map_retry_limit',
+                        paused: true,
+                        siteRoot: effectiveCreateArgs.site,
+                        failedAttempts: existingFailure.attempts,
+                        maxAttempts: MAX_AUTO_CREATE_ATTEMPTS,
+                        error: {
+                            code: existingFailure.code,
+                            message: existingFailure.message,
+                        },
+                    },
+                });
+            }
+
+            activeCreateSite = !manual && failureKey ? { key: failureKey, site: effectiveCreateArgs.site } : null;
+            activeCreateStage = 'create';
 
             reportProgress('updater-hydrate');
             const hydrated = hydrateContext({
@@ -729,6 +837,7 @@ export async function executeMapUpdaterJob({
             reportProgress('updater-create');
             let resolvedCreateArgs = effectiveCreateArgs;
             if (effectiveCreateArgs.needsBrief) {
+                activeCreateStage = 'brief';
                 reportArchitectProgress('brief');
                 resolvedCreateArgs = await synthesizePostTurnCreateBrief({
                     createSpec: effectiveCreateArgs,
@@ -736,6 +845,7 @@ export async function executeMapUpdaterJob({
                     turnInfo,
                     parentPromotion,
                     manualInstruction: manual?.instruction || '',
+                    priorFailure: existingFailure && ['brief', 'save'].includes(existingFailure.stage) ? existingFailure : null,
                     provider,
                     directories,
                     readSecret,
@@ -745,6 +855,7 @@ export async function executeMapUpdaterJob({
                 });
             }
 
+            activeCreateStage = 'create';
             const basePrompt = manual?.instruction && !effectiveCreateArgs.needsBrief
                 ? `${resolvedCreateArgs.prompt}\n\nDirect user instruction: ${manual.instruction}`
                 : resolvedCreateArgs.prompt;
@@ -785,12 +896,15 @@ export async function executeMapUpdaterJob({
                 referenceContext: hydrated?.formattedReferenceContext || '',
                 targetEntryId: effectiveCreateArgs.targetEntryId || '',
                 parentPromotion,
+                priorFailure: existingFailure && existingFailure.stage !== 'brief' ? existingFailure : null,
             });
             if (!plan?.loreWrite) {
+                activeCreateSite = null;
                 return repository.completeJob({
                     jobId: job.id,
                     leaseToken: job.leaseToken,
                     componentChecks,
+                    componentWrites: clearFailureWrite(),
                     loreChecks: noopLoreChecks,
                     output: {
                         ok: true,
@@ -807,10 +921,14 @@ export async function executeMapUpdaterJob({
                 && resolvedCreateArgs.include.some(name => dungeonSiteRootsMatch(name, exitContext.siteRoot)));
             let exitResult = null;
             if (pendingExitRoot && !resumedPendingSite && !absorbedExit && exitContext && !exitContext.skipped) {
+                const savedCreateSite = activeCreateSite;
+                activeCreateSite = null;
+                activeCreateStage = 'exit';
                 exitResult = await runOccupancyPass({
                     lore, job, run: agentRun, provider, secrets, settings, messages,
                     loadedContext: exitContext, trigger: 'site_exit', deferWatermark: true, reportProgress, signal,
                 });
+                activeCreateSite = savedCreateSite;
             }
 
             const combinedOperations = [
@@ -823,6 +941,13 @@ export async function executeMapUpdaterJob({
             };
             mapOps.push({ type: 'set', path: 'mapUpdaterPendingExitRoot', value: '' });
             mapOps.push({ type: 'set', path: 'mapUpdaterLastSiteRoot', value: plan.document.site });
+            if (hasFailureRecord) {
+                mapOps.push({
+                    type: 'set',
+                    path: 'mapCreationFailuresBySite',
+                    value: withoutCreationFailure(map.value.mapCreationFailuresBySite, failureKey),
+                });
+            }
             if (exitResult?.threads?.length) {
                 mapOps.push({
                     type: 'set',
@@ -831,6 +956,7 @@ export async function executeMapUpdaterJob({
                 });
             }
             const componentWrites = watermarkWrites(scheduler, map, chatLength, { stamp: !manual, mapOps });
+            activeCreateStage = 'save';
             reportProgress('updater-save');
             return repository.completeJob({
                 jobId: job.id,
@@ -953,15 +1079,64 @@ export async function executeMapUpdaterJob({
         if (signal?.aborted || error?.code === 'REVISION_CONFLICT' || error?.code === 'MAP_SITE_AMBIGUOUS') {
             throw error;
         }
-        const safeMessage = redactSecrets(String(error?.message || error || 'Map Agent error'), secrets);
-        const safeCode = (error instanceof MultihogStateError && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code))
+        const safeMessage = cleanMapAgentErrorMessage(redactSecrets(String(error?.message || error || 'Map Agent error'), secrets))
+            || 'Map Agent error';
+        const failureStage = text(error?.mapStage || (activeCreateSite ? activeCreateStage : ''));
+        const safeCode = (error instanceof MultihogStateError && SAFE_ERROR_CODE_PATTERN.test(error.code))
             ? error.code
-            : 'MAP_AGENT_TRANSIENT_FAILURE';
+            : (SAFE_ERROR_CODE_PATTERN.test(String(error?.mapCode || ''))
+                ? String(error.mapCode)
+                : (activeCreateSite
+                    ? (failureStage === 'save' ? 'MAP_ARCHITECT_SAVE_FAILED' : 'MAP_ARCHITECT_FAILED')
+                    : 'MAP_AGENT_TRANSIENT_FAILURE'));
         if (!manual) {
             if (process.env.NODE_ENV !== 'test') {
-                console.warn(`[Multihog Map Agent] Transient failure on job ${job.id} (${safeCode}): ${safeMessage}`);
+                console.warn(`[Multihog Map Agent] Failure on job ${job.id} (${safeCode}${failureStage ? `, stage=${failureStage}` : ''}): ${safeMessage}`);
             }
-            reportProgress('updater-failed');
+            if (activeCreateSite) {
+                const freshMap = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.MAP);
+                const nextFailures = recordCreationFailure(freshMap.value.mapCreationFailuresBySite, activeCreateSite, {
+                    code: safeCode,
+                    stage: failureStage || 'create',
+                    message: safeMessage,
+                });
+                const failureRecord = nextFailures[activeCreateSite.key];
+                const activityDetail = failureRecord.paused
+                    ? `${activeCreateSite.site} (${failureRecord.attempts}/${MAX_AUTO_CREATE_ATTEMPTS}): ${safeMessage}`
+                    : `${activeCreateSite.site} (${failureRecord.attempts}/${MAX_AUTO_CREATE_ATTEMPTS}, will retry): ${safeMessage}`;
+                reportProgress(failureRecord.paused ? 'updater-create-paused' : 'updater-failed', activityDetail);
+                const output = {
+                    ok: false,
+                    changed: false,
+                    action: 'ERROR',
+                    stage: failureRecord.stage,
+                    siteRoot: activeCreateSite.site,
+                    failedAttempts: failureRecord.attempts,
+                    maxAttempts: MAX_AUTO_CREATE_ATTEMPTS,
+                    paused: failureRecord.paused,
+                    error: { code: safeCode, message: safeMessage },
+                };
+                try {
+                    return repository.completeJob({
+                        jobId: job.id,
+                        leaseToken: job.leaseToken,
+                        componentWrites: [{
+                            component: MULTIHOG_COMPONENTS.MAP,
+                            expectedRevision: freshMap.revision,
+                            operations: [{ type: 'set', path: 'mapCreationFailuresBySite', value: nextFailures }],
+                        }],
+                        output,
+                    });
+                } catch (writeError) {
+                    if (writeError?.code !== 'REVISION_CONFLICT') throw writeError;
+                    return repository.completeJob({
+                        jobId: job.id,
+                        leaseToken: job.leaseToken,
+                        output,
+                    });
+                }
+            }
+            reportProgress('updater-failed', safeMessage);
             return repository.completeJob({
                 jobId: job.id,
                 leaseToken: job.leaseToken,

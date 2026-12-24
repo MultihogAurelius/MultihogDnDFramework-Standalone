@@ -320,4 +320,104 @@ describe('server-owned run status', () => {
             ['finish', 'Map saved: Oakvale.', 'map_architect', 'upd-1'],
         ]);
     });
+
+    it('surfaces updater-failed detail and nested Map Architect failure instead of reporting no changes', () => {
+        const onAgentProgress = vi.fn();
+        const apply = createServerRunSync({
+            getActiveChatId: () => 'chat-1',
+            setTrackerBusy: () => {},
+            setAgentBusy: () => {},
+            onAgentProgress,
+        });
+        const activity = [
+            { sequence: 1, jobId: 'upd-fail', attempt: 1, source: 'map-architect', stage: 'topology' },
+            { sequence: 2, jobId: 'upd-fail', attempt: 1, source: 'map-updater', stage: 'updater-failed',
+                detail: 'Oakvale (1/3, will retry): Topology missing entrance.' },
+        ];
+        apply(run('finalized', [{
+            id: 'upd-fail',
+            kind: 'map-updater',
+            status: 'succeeded',
+            attempts: 1,
+            output: {
+                ok: false,
+                changed: false,
+                action: 'ERROR',
+                siteRoot: 'Oakvale',
+                failedAttempts: 1,
+                paused: false,
+                error: { code: 'MAP_ARCHITECT_TOPOLOGY_INVALID', message: 'Topology missing entrance.' },
+            },
+        }], { id: 'run-fail', updatedAt: 1, activity }));
+
+        expect(onAgentProgress.mock.calls.map(([type, content, meta]) => [type, content, meta.source, meta.jobId])).toEqual([
+            ['progress', 'Designing the map layout…', 'map_architect', 'upd-fail'],
+            ['error', 'Map Agent failed: Oakvale (1/3, will retry): Topology missing entrance.', 'map_updater', 'upd-fail'],
+            ['error', 'Map Architect failed. Topology missing entrance.', 'map_architect', 'upd-fail'],
+        ]);
+    });
+
+    it('reports full error when activity detail was truncated and reports paused state clearly', () => {
+        const onAgentProgress = vi.fn();
+        const apply = createServerRunSync({
+            getActiveChatId: () => 'chat-1',
+            setTrackerBusy: () => {},
+            setAgentBusy: () => {},
+            onAgentProgress,
+        });
+        const longMessage = 'Save rejected: ' + 'x'.repeat(260);
+        const activity = [
+            { sequence: 1, jobId: 'upd-pause', attempt: 1, source: 'map-architect', stage: 'save' },
+            { sequence: 2, jobId: 'upd-pause', attempt: 1, source: 'map-updater', stage: 'updater-create-paused',
+                detail: `Oakvale (3/3): ${longMessage}`.slice(0, 240) },
+        ];
+        apply(run('finalized', [{
+            id: 'upd-pause',
+            kind: 'map-updater',
+            status: 'succeeded',
+            attempts: 1,
+            output: {
+                ok: false,
+                changed: false,
+                action: 'ERROR',
+                siteRoot: 'Oakvale',
+                failedAttempts: 3,
+                paused: true,
+                error: { code: 'MAP_ARCHITECT_SAVE_FAILED', message: longMessage },
+            },
+        }], { id: 'run-pause', updatedAt: 1, activity }));
+
+        expect(onAgentProgress.mock.calls.map(([type, content, meta]) => [type, content, meta.source])).toEqual([
+            ['progress', 'Saving the map…', 'map_architect'],
+            ['error', expect.stringContaining('Map creation paused after repeated failures: Oakvale (3/3):'), 'map_updater'],
+            ['error', `Map Updater paused automatic map creation after repeated failures. ${longMessage}`, 'map_updater'],
+            ['error', `Map Architect paused after repeated failures. ${longMessage}`, 'map_architect'],
+        ]);
+    });
+
+    it('suppresses no-change noise when automatic map creation is paused at the retry limit', () => {
+        const onAgentProgress = vi.fn();
+        const apply = createServerRunSync({
+            getActiveChatId: () => 'chat-1',
+            setTrackerBusy: () => {},
+            setAgentBusy: () => {},
+            onAgentProgress,
+        });
+        apply(run('finalized', [{
+            id: 'upd-skip',
+            kind: 'map-updater',
+            status: 'succeeded',
+            attempts: 1,
+            output: { ok: true, changed: false, noop: true, skipped: 'create_map_retry_limit', paused: true },
+        }], {
+            id: 'run-skip',
+            mode: 'reply',
+            updatedAt: 1,
+            activity: [{ sequence: 1, jobId: 'upd-skip', attempt: 1, source: 'map-updater', stage: 'updater-classify' }],
+        }));
+
+        expect(onAgentProgress.mock.calls.map(([type, content, meta]) => [type, content, meta.source])).toEqual([
+            ['progress', 'Classifying map changes for this turn…', 'map_updater'],
+        ]);
+    });
 });

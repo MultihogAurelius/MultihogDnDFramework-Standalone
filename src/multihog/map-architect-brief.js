@@ -135,6 +135,7 @@ export async function synthesizePostTurnCreateBrief({
     turnInfo,
     parentPromotion = null,
     manualInstruction = '',
+    priorFailure = null,
     provider,
     directories,
     readSecret,
@@ -178,6 +179,14 @@ export async function synthesizePostTurnCreateBrief({
         ] : []),
         ...(briefText(manualInstruction)
             ? ['', 'DIRECT USER INSTRUCTION', briefText(manualInstruction)]
+            : []),
+        ...(priorFailure?.message
+            ? [
+                '',
+                `PREVIOUS ATTEMPT FAILED (failed attempts so far: ${Number.isInteger(priorFailure.attempts) && priorFailure.attempts > 0 ? priorFailure.attempts : 1}${priorFailure.stage ? `, stage="${priorFailure.stage}"` : ''}${priorFailure.code ? `, code="${priorFailure.code}"` : ''})`,
+                briefText(priorFailure.message).slice(0, 600),
+                'Fix the issue above in this brief. Do not repeat the same error.',
+            ]
             : []),
         '',
         hydrated?.formattedDossier || 'HYDRATED CAMPAIGN DOSSIER (STAGE B)\n(No additional campaign context.)',

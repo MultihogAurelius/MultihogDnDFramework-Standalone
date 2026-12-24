@@ -103,33 +103,58 @@ export function createServerRunSync({ getActiveChatId, setTrackerBusy, setAgentB
             let type = 'progress';
             let content = `${task} is ${job.attempts > 1 ? 'retrying' : 'running'}…`;
             if (job.status === 'succeeded') {
+                if (job.output?.skipped === 'create_map_retry_limit' && run.mode !== 'manual') continue;
                 if (job.output?.skipped && !job.output?.changed && !stages.length && run.mode !== 'manual') continue;
-                type = 'finish';
-                content = job.output?.changed ? `${task} saved changes.` : `${task} finished with no changes.`;
-            } else if (['waiting_retry', 'failed'].includes(job.status)) {
-                type = 'error';
-                const detail = job.error?.message ? ` ${job.error.message}` : '';
-                content = job.status === 'waiting_retry' ? `${task} will retry.${detail}` : `${task} failed.${detail}`;
-            } else if (['cancelled', 'waived'].includes(job.status)) {
-                type = 'finish';
-                content = `${task} work was ${job.status === 'cancelled' ? 'stopped' : 'skipped'}.`;
+                if (job.output?.ok === false) {
+                    type = 'error';
+                    const message = String(job.output?.error?.message || '').trim();
+                    const detail = message ? ` ${message}` : '';
+                    const lastStage = stages.at(-1);
+                    const alreadyReported = ['updater-failed', 'updater-create-paused'].includes(lastStage?.stage)
+                        && Boolean(lastStage?.detail)
+                        && (!message || lastStage.detail.includes(message));
+                    content = job.output?.paused
+                        ? `${task} paused automatic map creation after repeated failures.${detail}`
+                        : `${task} failed.${detail}`;
+                    if (!alreadyReported) {
+                        onAgentProgress(type, content, { ...metadata, source, jobId: job.id, timestamp: job.completedAt });
+                    }
+                } else {
+                    type = 'finish';
+                    content = job.output?.changed ? `${task} saved changes.` : `${task} finished with no changes.`;
+                    onAgentProgress(type, content, { ...metadata, source, jobId: job.id, timestamp: job.completedAt });
+                }
+            } else {
+                if (['waiting_retry', 'failed'].includes(job.status)) {
+                    type = 'error';
+                    const detail = job.error?.message ? ` ${job.error.message}` : '';
+                    content = job.status === 'waiting_retry' ? `${task} will retry.${detail}` : `${task} failed.${detail}`;
+                } else if (['cancelled', 'waived'].includes(job.status)) {
+                    type = 'finish';
+                    content = `${task} work was ${job.status === 'cancelled' ? 'stopped' : 'skipped'}.`;
+                }
+                onAgentProgress(type, content, { ...metadata, source, jobId: job.id, timestamp: job.completedAt });
             }
-            onAgentProgress(type, content, { ...metadata, source, jobId: job.id, timestamp: job.completedAt });
             const hasNestedArchitect = job.kind === 'map-updater'
                 && stages.some(item => item.source === 'map-architect')
                 && !stages.some(item => item.source === 'map-architect' && ['tool-finished', 'tool-failed'].includes(item.stage));
             if (hasNestedArchitect && job.status !== 'running') {
-                const detail = job.error?.message ? ` ${job.error.message}` : '';
-                const architectContent = job.status === 'succeeded'
+                const jobFailed = job.status === 'failed' || job.output?.ok === false;
+                const errorMessage = job.error?.message || job.output?.error?.message || '';
+                const detail = errorMessage ? ` ${errorMessage}` : '';
+                const architectType = jobFailed ? 'error' : type;
+                const architectContent = job.status === 'succeeded' && !jobFailed
                     ? (job.output?.changed
                         ? (job.output?.siteRoot ? `Map saved: ${job.output.siteRoot}.` : 'Map is ready.')
                         : 'Map Architect finished with no changes.')
                     : job.status === 'waiting_retry'
                         ? `Map Architect will retry.${detail}`
-                        : job.status === 'failed'
-                            ? `Map Architect failed.${detail}`
+                        : jobFailed
+                            ? (job.output?.paused
+                                ? `Map Architect paused after repeated failures.${detail}`
+                                : `Map Architect failed.${detail}`)
                             : `Map Architect work was ${job.status === 'cancelled' ? 'stopped' : 'skipped'}.`;
-                onAgentProgress(type, architectContent, { ...metadata, source: 'map_architect', jobId: job.id, timestamp: job.completedAt });
+                onAgentProgress(architectType, architectContent, { ...metadata, source: 'map_architect', jobId: job.id, timestamp: job.completedAt });
             }
         }
         const trackerJobs = new Map();
