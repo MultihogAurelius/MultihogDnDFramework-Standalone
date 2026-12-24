@@ -88,6 +88,14 @@ const MAPS_GUIDE_HTML = `
         <p>A settlement may absorb existing DUNGEON or INTERIOR maps when it is first created. The GM may also attach a new DUNGEON or INTERIOR from anywhere by naming an exact existing parent map and one of its AREA cells; no BUILDING or player movement is required. SETTLEMENT, DUNGEON, and INTERIOR maps may host child peers up to three mapped levels. CreateAreaMap owns these SUBDUNGEON/SUBINTERIOR gateways; Map Updater and Map Evolution never guess or edit them.</p>
         <p>The deepest complete footer path activates. Similar names remain distinct — “Cellar Crypt” does not match “Cellar Crypt Dungeon” — while leaving a peer reactivates its direct parent map.</p>
         <p>Choose “Add Mapped Location” in the Locations header to map your current location from the story or name a location yourself. You can also press “+ MAP” on a Location lore entry.</p>
+        <h3 style="margin:18px 0 6px;color:#bae6fd;">World Maps and Location Tiers</h3>
+        <p>Click <strong>World</strong> in the Locations header (or beside Map Details) to open the campaign’s macro-scale World atlas. While local persistent maps track room- and district-level physical layouts, the World map tracks where regions and places sit relative to each other and the routes between them.</p>
+        <ul style="margin:6px 0 10px 20px;padding:0;">
+            <li><strong>T1 Territory:</strong> A region with a fixed center and radius (circles can overlap and exist before any sites are placed). Managed on the World map rather than as a local dungeon/settlement map.</li>
+            <li><strong>T2 Site:</strong> A specific place inside a territory with a world position, such as a settlement or dungeon. It can have its own local persistent map.</li>
+            <li><strong>T3 Locality:</strong> A sub-location belonging to a site or another locality. It shares the enclosing site’s world position; entrances and connections live on the local map.</li>
+        </ul>
+        <p>Drag or use arrow keys to pan, zoom with +/−, filter by territory, or use <strong>Measure</strong> to compare direct separation against traveled route distance (toggle metric/imperial in the header). In older campaigns without world geography, choose <strong>Ask Lorebook Agent</strong> to propose it or <strong>GM → Classify manually</strong>. Use <strong>GM → Edit geography</strong> to adjust parents, positions, routes, or discovery, and <strong>GM → Delete world map</strong> to rebuild the geography from scratch while keeping your lore entries and local maps.</p>
         <h3 style="margin:18px 0 6px;color:#bae6fd;">Editing Maps</h3>
         <p>You can edit maps directly by editing the JSON object. Open a map, then click on “&lt;/&gt; Raw JSON”. I will later add a proper graphical map editor. For now this is the only way.</p>
         <h3 style="margin:18px 0 6px;color:#bae6fd;">World Progression and Map Evolution interaction</h3>
