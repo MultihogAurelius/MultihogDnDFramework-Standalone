@@ -14089,8 +14089,14 @@ body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
     flex: 1 1 0;
     padding: 0;
 }
+#chat:not(.rt-story) .mes_text .rt-status-strip {
+    display: none !important;
+}
+#chat:not(.rt-story) .mes_text .rt-status-raw {
+    display: contents;
+}
 #chat.rt-story > :not(.rt-story-page),
-#chat.rt-story .rt-story-page :is(.mesAvatarWrapper, .ch_name, .mes_reasoning_details, .swipe_left, .swipe_right, .swipeRightBlock, .rt-status-strip) {
+#chat.rt-story .rt-story-page :is(.mesAvatarWrapper, .ch_name, .mes_reasoning_details, .swipe_left, .swipe_right, .swipeRightBlock, .rt-status-strip, .rt-status-raw) {
     display: none !important;
 }
 #chat.rt-story > .rt-story-page {
