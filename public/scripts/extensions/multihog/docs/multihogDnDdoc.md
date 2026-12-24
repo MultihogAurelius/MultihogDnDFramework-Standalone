@@ -135,6 +135,8 @@ Under **AI Response Configuration**, **Extra Request Parameters (JSON)** lets yo
 
 ### Starting Options: Create Adventure, Instant Action, Character Creator & Other Ways to Begin
 
+Once a character exists in the tracker memo on an empty chat, the four setup option cards are replaced by a **Character created!** screen. Type `Begin` or a beginning scenario directly in chat to start, or click **Choose Scenario** to use or save a reusable scenario. Click **Raw View** (or the **≡** button in the tracker header) to edit the character sheet manually, or use **Delete Character & Empty Memo** to clear the tracker memo (and optionally remove a linked PC Card) and return to the setup options.
+
 #### Scenario Library
 
 Open a new chat, then use **Choose Scenario** to pick or write a scenario as an optional alternative to **Create Adventure**. Scenarios do not create any Lorebook Agent lore entriesâ€”they only inject **Initial Scenario / Lore** into the Game Masterâ€™s prompt to generate that initial chat message, and do not remain permanent in the context on later turns. You can still create your character after applying one. Press **Start** to have the Game Master write the opening, or send your own first action. **Narratorâ€™s First Message** is the option for playing a legacy SillyTavern greeting as written.

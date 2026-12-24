@@ -120,3 +120,73 @@ export async function maybeInterceptPendingLevelUp(options = {}) {
         onTrackerUpdated: options.onTrackerUpdated,
     });
 }
+
+/** Clear the active campaign's tracker memo, quests, and history, optionally unlinking its PC Card. */
+export async function clearFirstPartyTracker({ removePcCard = false } = {}) {
+    await initFirstPartyMultihog();
+    const [{ clearTrackerDocument }, { resetTrackerHistorySelection }, { syncMemoView }, { getChatIdentity }] = await Promise.all([
+        import('../extensions/multihog/src/state/sqlite-state-store.js'),
+        import('./tracker-history-selection.js'),
+        import('./tracker-view.js'),
+        import('../chat-state-client.js'),
+    ]);
+    const before = getChatIdentity();
+    await clearTrackerDocument();
+    let pcCardRemoved = false;
+    let pcCardError = null;
+    if (removePcCard && before.chatId && getChatIdentity().chatId === before.chatId) {
+        try {
+            const { createPlayerCardEditor } = await import('./player-card-editor.js');
+            const editor = createPlayerCardEditor();
+            if (editor.card) {
+                await editor.unlink();
+                pcCardRemoved = true;
+            }
+        } catch (error) {
+            pcCardError = error;
+        }
+    }
+    resetTrackerHistorySelection();
+    syncMemoView();
+    const dp = document.getElementById('rpg-tracker-delta-content');
+    if (dp) dp.innerHTML = '<span class="delta-empty">Log cleared.</span>';
+    return { pcCardRemoved, pcCardError };
+}
+
+/** Open the State Tracker panel in Raw View and focus the memo textarea. */
+export async function openFirstPartyRawView() {
+    await initFirstPartyMultihog();
+    const panel = document.getElementById('rpg-tracker-panel');
+    const viewBtn = document.getElementById('rpg-tracker-view-btn');
+    const memoEl = document.getElementById('rpg-tracker-memo');
+    if (!(panel instanceof HTMLElement) || !(viewBtn instanceof HTMLElement) || !(memoEl instanceof HTMLTextAreaElement)) {
+        return false;
+    }
+    if (panel.style.display === 'none') {
+        panel.style.display = 'flex';
+        try { localStorage.setItem('rpg_tracker_visible', 'true'); } catch { /* ignore storage errors */ }
+    }
+    if (panel.classList.contains('rt-panel-collapsed')) {
+        const collapseBtn = panel.querySelector('#rpg-tracker-collapse-btn');
+        if (collapseBtn instanceof HTMLElement) collapseBtn.click();
+    }
+    if (panel.classList.contains('rt-panel-mode-agent')) {
+        const trackerModeBtn = panel.querySelector('#rt-panel-mode-tracker');
+        if (trackerModeBtn instanceof HTMLElement) trackerModeBtn.click();
+    }
+    if (panel.classList.contains('rt-tutorial-active')) {
+        viewBtn.click();
+    }
+    const { readPanelUi } = await import('./panel-ui-state.js');
+    if (readPanelUi('renderedViewActive')) {
+        viewBtn.click();
+        // Wait for rawMemo.flush() inside the toggle handler before focusing the textarea.
+        for (let i = 0; i < 40 && readPanelUi('renderedViewActive'); i++) {
+            await new Promise(resolve => setTimeout(resolve, 25));
+        }
+    }
+    if (!readPanelUi('renderedViewActive') && memoEl.style.display !== 'none') {
+        memoEl.focus();
+    }
+    return true;
+}
