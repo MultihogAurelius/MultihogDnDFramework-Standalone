@@ -14,7 +14,7 @@ import { stripProviderContinuityFromMessages } from '../openai-responses-adapter
 import { generationProfileFor } from './generation-profile-selection.js';
 import { isWorldReportEntry } from '../../public/scripts/extensions/multihog/src/state/lore-entry-role.js';
 import { violatesLoreSummaryPolicy, validateLorebookEventMutation, prepareLorebookRewrite, validateLorebookAppend, validateLorebookConsolidation, validateLorebookRecord } from './lorebook-mutation-policy.js';
-import { eligibleLorebookCoreFields, prepareLorebookCoreUpdates } from './lorebook-core-updates.js';
+import { prepareLorebookCoreUpdates, resolveLorebookCoreMutability } from './lorebook-core-updates.js';
 import { prepareInitialNpcRelationships } from './lorebook-initial-relationships.js';
 import { composeLorebookAgentPrompt } from './lorebook-agent-prompt.js';
 import { LOREBOOK_CLEANUP_INSTRUCTIONS, prepareLorebookCleanup, selectLorebookCleanupCandidates } from './lorebook-cleanup.js';
@@ -77,10 +77,34 @@ function categoryBook(category, settings, catalog, scopeBooks, lore) {
 }
 
 function toolDefinitions(categories, settings, manual) {
-    const visualUpdate = description => ({ type: 'array', description, items: { type: 'object',
-        properties: { id: { type: 'string', description: 'Scoped NPC compact ID, or PC for the linked player card.' },
+    const {
+        npcCoreFields,
+        pcCoreFields,
+        coreFields,
+        npcAppearanceAllowed,
+        npcEquipmentAllowed,
+        pcAppearanceAllowed,
+        pcEquipmentAllowed,
+    } = resolveLorebookCoreMutability(settings, manual);
+    const visualTargetDesc = (npcOk, pcOk) => npcOk && pcOk
+        ? 'Scoped NPC compact ID, or PC for the linked player card.'
+        : npcOk ? 'Scoped NPC compact ID.' : 'PC for the linked player card.';
+    const visualUpdate = (description, idDesc) => ({ type: 'array', description, items: { type: 'object',
+        properties: { id: { type: 'string', description: idDesc },
             content: { type: 'string', description: 'Only the new field value. No section headers, CORE or MAP delimiters.' } },
         required: ['id', 'content'], additionalProperties: false } });
+    const coreIdDesc = npcCoreFields.length && pcCoreFields.length
+        ? 'Scoped NPC compact ID, or PC for mutable PC sections.'
+        : npcCoreFields.length ? 'Scoped NPC compact ID. Not PC.' : 'PC for mutable PC sections.';
+    const coreDesc = manual
+        ? (pcCoreFields.length
+            ? 'Explicit manual NPC identity-field update, or mutable PC section update.'
+            : 'Explicit manual NPC identity-field update.')
+        : (npcCoreFields.length && pcCoreFields.length
+            ? `Automatic NPC core updates (${npcCoreFields.join(', ')}) and mutable PC updates (${pcCoreFields.join(', ')}).`
+            : npcCoreFields.length
+                ? `Automatic NPC core updates (${npcCoreFields.join(', ')}).`
+                : `Automatic PC core updates (${pcCoreFields.join(', ')}).`);
     return [{
         type: 'function',
         function: {
@@ -131,13 +155,24 @@ function toolDefinitions(categories, settings, manual) {
                     activate: { type: 'array', items: { type: 'string' } },
                     deactivate: { type: 'array', items: { type: 'string' } },
                     delete_ids: { type: 'array', items: { type: 'string' } },
-                    appearance: visualUpdate('Update only Body: signature/default physical look, not gear. NPC compact ID or PC.'),
-                    equipment: visualUpdate('Update only Worn Equipment: visibly worn/carried gear. NPC compact ID or PC.'),
-                    core: { type: 'array', description: manual ? 'Explicit manual NPC identity-field update.'
-                        : 'Automatic NPC core updates are limited to Combat Profile.', items: { type: 'object',
-                        properties: { id: { type: 'string', description: 'Scoped NPC compact ID. Not PC.' },
-                            field: { type: 'string', enum: eligibleLorebookCoreFields(settings, manual) }, content: { type: 'string' } },
-                        required: ['id', 'field', 'content'], additionalProperties: false } },
+                    ...(npcAppearanceAllowed || pcAppearanceAllowed ? {
+                        appearance: visualUpdate(
+                            'Update only Body: signature/default physical look, not gear.',
+                            visualTargetDesc(npcAppearanceAllowed, pcAppearanceAllowed),
+                        ),
+                    } : {}),
+                    ...(npcEquipmentAllowed || pcEquipmentAllowed ? {
+                        equipment: visualUpdate(
+                            'Update only Worn Equipment: visibly worn/carried gear.',
+                            visualTargetDesc(npcEquipmentAllowed, pcEquipmentAllowed),
+                        ),
+                    } : {}),
+                    ...(coreFields.length ? {
+                        core: { type: 'array', description: coreDesc, items: { type: 'object',
+                            properties: { id: { type: 'string', description: coreIdDesc },
+                                field: { type: 'string', enum: coreFields }, content: { type: 'string' } },
+                            required: ['id', 'field', 'content'], additionalProperties: false } },
+                    } : {}),
                     ...(settings.npcRelationshipBars ? { rel: { type: 'array',
                         description: 'INITIAL values only for NPCs created by record in this same commit. id must be $record:0 for the first record, $record:1 for the second, etc. Never award ongoing changes here.',
                         items: { type: 'object', properties: { id: { type: 'string', pattern: '^\\$record:(0|[1-9][0-9]*)$' },

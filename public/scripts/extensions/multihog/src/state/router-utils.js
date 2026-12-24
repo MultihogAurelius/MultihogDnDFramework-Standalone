@@ -287,25 +287,67 @@ export function isCombatProfileField(field) {
 }
 
 /**
+ * Whether a configured NPC/PC identity section may be updated automatically.
+ * Explicit boolean `mutable` always wins; legacy/sparse sections without the
+ * flag fall back to the historical default (Body, Worn Equipment, Combat Profile).
+ * @param {{name?: string, mutable?: boolean}} section
+ * @returns {boolean}
+ */
+export function isSectionMutable(section) {
+    if (!section || typeof section !== 'object') return false;
+    if (typeof section.mutable === 'boolean') return section.mutable;
+    const name = typeof section.name === 'string' ? section.name : '';
+    return isAppearanceField(name) || isEquipmentField(name) || isCombatProfileField(name);
+}
+
+/**
+ * Whether a section list permits automatic updates through a visual tool
+ * (`appearance` or `equipment`). Empty lists fall back to the historical default.
+ * @param {Array<{name?: string, mutable?: boolean}>} sections
+ * @param {(name: string) => boolean} matcher
+ * @returns {boolean}
+ */
+export function hasMutableVisualSection(sections, matcher) {
+    const list = Array.isArray(sections) ? sections : [];
+    if (!list.length) return true;
+    return list.some(s => s && typeof s.name === 'string' && matcher(s.name) && isSectionMutable(s));
+}
+
+/**
  * Fields eligible for commit.core / [[UPDATE_CORE:...]] this pass.
  * Body and Worn Equipment are never in this list — they belong exclusively to the
- * dedicated appearance/equipment tools. Automatic passes are limited to Combat
- * Profile; Direct Prompt / manual passes unlock the remaining identity fields
- * (including Species, which — unlike Body/Worn Equipment — is never auto-updated).
- * @param {Array<{name?: string}>} coreSections
+ * dedicated appearance/equipment tools. Automatic passes expose only non-visual
+ * sections marked mutable (defaulting to Combat Profile for legacy/empty configs);
+ * Direct Prompt / manual passes unlock all non-visual identity fields.
+ * @param {Array<{name?: string, mutable?: boolean}>} coreSections
  * @param {boolean} isManual
  * @returns {string[]}
  */
 export function getEligibleCoreFieldNames(coreSections, isManual) {
-    const names = (Array.isArray(coreSections) ? coreSections : [])
-        .map(s => (s && typeof s.name === 'string' ? s.name : ''))
-        .filter(Boolean);
-    const withoutVisualFields = names.filter(n => !isAppearanceField(n) && !isEquipmentField(n));
+    const list = Array.isArray(coreSections)
+        ? coreSections.filter(s => s && typeof s.name === 'string' && s.name)
+        : [];
+    if (!list.length) return isManual ? [] : ['Combat Profile'];
+    const withoutVisualFields = list.filter(s => !isAppearanceField(s.name) && !isEquipmentField(s.name));
     if (!isManual) {
-        const combat = withoutVisualFields.filter(n => isCombatProfileField(n));
-        return combat.length ? combat : ['Combat Profile'];
+        return withoutVisualFields.filter(isSectionMutable).map(s => s.name);
     }
-    return withoutVisualFields.length ? withoutVisualFields : names.filter(n => !isAppearanceField(n) && !isEquipmentField(n));
+    return withoutVisualFields.map(s => s.name);
+}
+
+/**
+ * Non-visual PC identity fields marked mutable for `commit.core` with id "PC".
+ * Body and Worn Equipment remain routed through appearance/equipment.
+ * @param {Array<{name?: string, mutable?: boolean}>} pcSections
+ * @returns {string[]}
+ */
+export function getEligiblePcCoreFieldNames(pcSections) {
+    const list = Array.isArray(pcSections)
+        ? pcSections.filter(s => s && typeof s.name === 'string' && s.name)
+        : [];
+    return list
+        .filter(s => !isAppearanceField(s.name) && !isEquipmentField(s.name) && isSectionMutable(s))
+        .map(s => s.name);
 }
 
 /**

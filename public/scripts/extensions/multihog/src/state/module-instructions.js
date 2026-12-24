@@ -2,7 +2,14 @@
  * NPC / LOC / FAC module instruction builders + rebuild helper.
  */
 
-import { DEFAULT_NPC_SECTIONS } from './schema-sections.js';
+import { DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS } from './schema-sections.js';
+
+const isAppearanceSectionName = name => ['body', 'appearance', 'appearance/species'].includes(String(name || '').trim().toLowerCase());
+const isEquipmentSectionName = name => /equipment|gear|worn/i.test(String(name || ''));
+const isCombatSectionName = name => /combat/i.test(String(name || ''));
+const isConfiguredSectionMutable = sec => typeof sec?.mutable === 'boolean'
+    ? sec.mutable
+    : (isAppearanceSectionName(sec?.name) || isEquipmentSectionName(sec?.name) || isCombatSectionName(sec?.name));
 import { getNpcRelationshipMax } from './relationship-math.js';
 import { buildNpcRelationshipInstruction } from './relationship-prompts.js';
 
@@ -30,6 +37,66 @@ export function buildNpcInstruction(majorWords = 225, minorWords = 135, ignoreLi
     if (!coreSections || !Array.isArray(coreSections) || coreSections.length === 0) {
         coreSections = DEFAULT_NPC_SECTIONS;
     }
+    let pcSections = settings.pcCoreSections;
+    if (!pcSections || !Array.isArray(pcSections) || pcSections.length === 0) {
+        pcSections = DEFAULT_PC_SECTIONS;
+    }
+    const npcAppearanceSec = coreSections.find(s => isAppearanceSectionName(s?.name));
+    const npcEquipmentSec = coreSections.find(s => isEquipmentSectionName(s?.name));
+    const npcCombatSec = coreSections.find(s => isCombatSectionName(s?.name));
+    const npcOtherMutable = coreSections.filter(s => s?.name && !isAppearanceSectionName(s.name) && !isEquipmentSectionName(s.name) && !isCombatSectionName(s.name) && isConfiguredSectionMutable(s));
+    const npcLocked = coreSections.filter(s => s?.name && !isConfiguredSectionMutable(s) && !isAppearanceSectionName(s.name) && !isEquipmentSectionName(s.name));
+    const coreUpdateLines = [];
+    if (npcAppearanceSec) {
+        const bodyUpdateText = npcAppearanceSec.updatePrompt?.trim()
+            || 'Body is the character\'s signature/default physical look — not a transient outfit-of-the-scene.';
+        coreUpdateLines.push(isConfiguredSectionMutable(npcAppearanceSec)
+            ? `- ${npcAppearanceSec.name}: use [[UPDATE_APPEARANCE: NPC:104 or Name | new body text]] (or commit.appearance). ${bodyUpdateText}`
+            : `- ${npcAppearanceSec.name}: locked on automatic passes (Direct Prompt only).`);
+    }
+    if (npcEquipmentSec) {
+        const equipUpdateText = npcEquipmentSec.updatePrompt?.trim()
+            || 'whenever the narrative explicitly shows a change to what they\'re wearing/wielding. Worn Equipment is visibly worn/carried gear only — not coins, loot piles, or inventory lists.';
+        coreUpdateLines.push(isConfiguredSectionMutable(npcEquipmentSec)
+            ? `- ${npcEquipmentSec.name}: use [[UPDATE_EQUIPMENT: NPC:104 or Name | new worn gear text]] (or commit.equipment) — ${equipUpdateText}`
+            : `- ${npcEquipmentSec.name}: locked on automatic passes (Direct Prompt only).`);
+    }
+    if (npcCombatSec) {
+        const combatUpdateText = npcCombatSec.updatePrompt?.trim()
+            || 'when ## ACTIVE COMBAT STATE provides updated combatant stats, or when ## PARTY MECHANICAL STATE shows lasting progression (level-up) for a party NPC who already has a Combat Profile.';
+        coreUpdateLines.push(isConfiguredSectionMutable(npcCombatSec)
+            ? `- ${npcCombatSec.name}: use [[UPDATE_CORE: NPC:104 or Name | ${npcCombatSec.name} | new text]] — ${combatUpdateText}`
+            : `- ${npcCombatSec.name}: locked on automatic passes (Direct Prompt only).`);
+    }
+    for (const sec of npcOtherMutable) {
+        const customUpdateText = sec.updatePrompt?.trim()
+            || 'when the narrative warrants a lasting change.';
+        coreUpdateLines.push(`- ${sec.name}: mutable on automatic passes — use [[UPDATE_CORE: NPC:104 or Name | ${sec.name} | new text]] (or commit.core): ${customUpdateText}`);
+    }
+    if (npcLocked.length) {
+        const hasSpecies = npcLocked.some(s => /^species\b/i.test(s.name));
+        coreUpdateLines.push(`- ${npcLocked.map(s => s.name).join(', ')}: do NOT spontaneously rewrite these on an automatic pass. Only update them when the user gave an explicit Direct Prompt / instruction this turn (they require broader context than a two-message window provides).${hasSpecies ? ' Species in particular should almost never change after an NPC is first recorded.' : ''}`);
+    }
+    const pcAppearanceSec = pcSections.find(s => isAppearanceSectionName(s?.name));
+    const pcEquipmentSec = pcSections.find(s => isEquipmentSectionName(s?.name));
+    const pcOtherMutable = pcSections.filter(s => s?.name && !isAppearanceSectionName(s.name) && !isEquipmentSectionName(s.name) && isConfiguredSectionMutable(s));
+    const pcLocked = pcSections.filter(s => s?.name && !isConfiguredSectionMutable(s));
+    const pcAllowedClauses = [];
+    if (pcAppearanceSec && isConfiguredSectionMutable(pcAppearanceSec)) {
+        pcAllowedClauses.push('the Player Character\'s own Body via [[UPDATE_APPEARANCE: {{user}} | new body text]] (or commit.appearance with id "{{user}}") when their signature look permanently changes');
+    }
+    if (pcEquipmentSec && isConfiguredSectionMutable(pcEquipmentSec)) {
+        pcAllowedClauses.push('their Worn Equipment via [[UPDATE_EQUIPMENT: {{user}} | new worn gear text]] (or commit.equipment) whenever their visibly worn/carried gear changes');
+    }
+    if (pcOtherMutable.length) {
+        pcAllowedClauses.push(`their mutable section(s) (${pcOtherMutable.map(s => s.name).join(', ')}) via commit.core with id "PC"`);
+    }
+    const pcLockedClause = pcLocked.length
+        ? `, and never edit the PC's ${pcLocked.map(s => s.name).join('/')}`
+        : '';
+    const pcUpdateSentence = pcAllowedClauses.length
+        ? `You MAY update ${pcAllowedClauses.join(', and ')} — never create a PC lorebook entry${pcLockedClause}.`
+        : 'Never create a PC lorebook entry or auto-edit locked PC fields.';
     const sectionsList = coreSections.map(s => s.name).join(', ');
     const sectionsTemplate = coreSections.map(s => `${s.name}: ${s.description || ''}`).join('\n');
     const creationGuidance = NPC_CREATION_GUIDANCE.split('\n')[0];
@@ -52,16 +119,13 @@ Do NOT create an NPC entry for the player character (controlled by the user) und
 In the chat history, the player character is the speaker labeled "Player" (and prompt replacement "{{user}}"). Analyze the dialogue to identify what in-character roleplay name(s) or alias(es) other characters use when addressing or referring to the "Player" (for example, if they call the Player "Dave Davidson" or "Dave", then "Dave Davidson" is the player character).
 Under no circumstances should you create an NPC entry for the player character, regardless of whether they are referred to as "Player", "{{user}}", or by their actual in-character name/alias (like "Dave Davidson").
 Always use the exact macro string \`{{user}}\` when referring to the player character in EVENT, QUEST, or NPC relationship descriptions; do NOT write the plain word "user" or "player" or their actual character name in entry contents.
-You MAY update the Player Character's own Body via [[UPDATE_APPEARANCE: {{user}} | new body text]] (or commit.appearance with id "{{user}}") when their signature look permanently changes, and their Worn Equipment via [[UPDATE_EQUIPMENT: {{user}} | new worn gear text]] (or commit.equipment) whenever their visibly worn/carried gear changes — never create a PC lorebook entry, and never edit the PC's Species/Personality/Background/Habits/Strengths/Flaws.
+${pcUpdateSentence}
 
 <CORE_FORMAT — NPC only>
 ${npcFormat}
 </CORE_FORMAT>
 ## CORE IDENTITY UPDATES
-- Body: use [[UPDATE_APPEARANCE: NPC:104 or Name | new body text]] (or commit.appearance). Body is the character's signature/default physical look — not a transient outfit-of-the-scene.
-- Worn Equipment: use [[UPDATE_EQUIPMENT: NPC:104 or Name | new worn gear text]] (or commit.equipment) whenever the narrative explicitly shows a change to what they're wearing/wielding. Worn Equipment is visibly worn/carried gear only — not coins, loot piles, or inventory lists.
-- Combat Profile: use [[UPDATE_CORE: NPC:104 or Name | Combat Profile | new text]] when ## ACTIVE COMBAT STATE provides updated combatant stats, or when ## PARTY MECHANICAL STATE shows lasting progression (level-up) for a party NPC who already has a Combat Profile.
-- Species, Personality, Brief Background, Habits/Behaviors, Strengths, Flaws: do NOT spontaneously rewrite these on an automatic pass. Only update them when the user gave an explicit Direct Prompt / instruction this turn (they require broader context than a two-message window provides). Species in particular should almost never change after an NPC is first recorded.
+${coreUpdateLines.join('\n')}
 Do NOT log core updates as normal event/update entries.
 For notable existing-NPC moments that do not change any [CORE] field, still append a timestamped chronicle/EVENT line so the beat is not lost.
 COLOR MARKUP: If a [CORE] field uses <font color=#RRGGBB>text</font> or a dedicated hex/color section, preserve those tags exactly. Write unquoted hex attributes only (<font color=#RRGGBB>, never color="#RRGGBB"). Never strip color markup down to plain text.`;

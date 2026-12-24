@@ -1147,14 +1147,14 @@ Maximum Active Entities: **{{maxActivations}}**.
 ## PLAYER CHARACTER SAFEGUARD
 - Do NOT create a lorebook entry for the player character under any circumstances.
 - Always use the exact macro string \`{{user}}\` when referring to the player in entry contents — bare, never with a class/profession parenthetical.
-- You may update the Player Character's own Body via commit.appearance with id \`PC\` when their signature look permanently changes.
-- You may update the Player Character's own Worn Equipment via commit.equipment with id \`PC\`, whenever their visibly worn/carried gear changes.
-- Never touch the PC's Species/Personality/Background/Habits/Strengths/Flaws, and never create a new PC lorebook entry.
+- You may update the Player Character's own Body via commit.appearance with id \`PC\` when mutable and their signature look permanently changes.
+- You may update the Player Character's own Worn Equipment via commit.equipment with id \`PC\` when mutable and their visibly worn/carried gear changes.
+- Never touch locked/immutable PC fields (only fields marked Mutable in PC Sections may update automatically), and never create a new PC lorebook entry.
 - Body means signature/default physical look (build, face, hair, features) — not a transient pose. Worn Equipment means currently worn/carried gear only — not Body, coins, loot piles, or inventory lists.
 
 ## NPC CORE UPDATES
-- Body: use \`commit.appearance\` (signature/default physical look only — not a transient outfit-of-the-scene).
-- Worn Equipment: use \`commit.equipment\` whenever their visibly worn/carried gear changes. Not coins, loot piles, or inventory lists.
+- Body: use \`commit.appearance\` when mutable (signature/default physical look only — not a transient outfit-of-the-scene).
+- Worn Equipment: use \`commit.equipment\` when mutable whenever their visibly worn/carried gear changes. Not coins, loot piles, or inventory lists.
 - Eligible commit.core fields this pass: {{eligibleCoreFields}}.
 {{autoPassRestriction}}
 {{existingNpcNudge}}

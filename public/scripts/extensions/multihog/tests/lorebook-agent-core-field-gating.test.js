@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
     getEligibleCoreFieldNames,
+    getEligiblePcCoreFieldNames,
+    hasMutableVisualSection,
+    isSectionMutable,
     isCombatProfileField,
     isAppearanceField,
     isEquipmentField,
 } from '../src/state/router-utils.js';
-import { DEFAULT_NPC_SECTIONS } from '../src/state/schema-sections.js';
+import { DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS } from '../src/state/schema-sections.js';
 
 const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
 const fragmentSource = readFileSync(new URL('../src/state/lorebook-runtime-fragments.js', import.meta.url), 'utf8');
@@ -44,6 +47,32 @@ describe('getEligibleCoreFieldNames', () => {
     it('falls back to Combat Profile when sections are empty on automatic passes', () => {
         expect(getEligibleCoreFieldNames([], false)).toEqual(['Combat Profile']);
     });
+
+    it('honors explicit mutable flags on default and custom NPC/PC sections', () => {
+        expect(isSectionMutable(DEFAULT_NPC_SECTIONS.find(s => s.id === 'sec_body'))).toBe(true);
+        expect(isSectionMutable(DEFAULT_NPC_SECTIONS.find(s => s.id === 'sec_equipment'))).toBe(true);
+        expect(isSectionMutable(DEFAULT_NPC_SECTIONS.find(s => s.id === 'sec_combat_profile'))).toBe(true);
+        expect(isSectionMutable(DEFAULT_NPC_SECTIONS.find(s => s.id === 'sec_species'))).toBe(false);
+        expect(isSectionMutable({ id: 'legacy_body', name: 'Body' })).toBe(true);
+        expect(isSectionMutable({ id: 'legacy_species', name: 'Species' })).toBe(false);
+
+        const customNpc = [
+            ...DEFAULT_NPC_SECTIONS.map(s => s.id === 'sec_combat_profile' ? { ...s, mutable: false } : s),
+            { id: 'sec_rep', name: 'Reputation', mutable: true },
+        ];
+        expect(getEligibleCoreFieldNames(customNpc, false)).toEqual(['Reputation']);
+
+        const lockedVisualNpc = DEFAULT_NPC_SECTIONS.map(s => s.id === 'sec_body' ? { ...s, mutable: false } : s);
+        expect(hasMutableVisualSection(lockedVisualNpc, isAppearanceField)).toBe(false);
+        expect(hasMutableVisualSection(lockedVisualNpc, isEquipmentField)).toBe(true);
+
+        expect(getEligiblePcCoreFieldNames(DEFAULT_PC_SECTIONS)).toEqual([]);
+        const customPc = [
+            ...DEFAULT_PC_SECTIONS.map(s => s.id === 'sec_personality' ? { ...s, mutable: true } : s),
+            { id: 'sec_title', name: 'Title', mutable: true },
+        ];
+        expect(getEligiblePcCoreFieldNames(customPc)).toEqual(['Personality', 'Title']);
+    });
 });
 
 describe('server-owned core-field gating wiring', () => {
@@ -52,22 +81,22 @@ describe('server-owned core-field gating wiring', () => {
         expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('prepareLorebookCoreUpdates({ lore, catalog, args, settings, operations, tracker, manual })');
     });
 
-    it('hard-rejects non-Combat-Profile core updates on automatic passes', () => {
+    it('hard-rejects non-mutable core updates on automatic passes', () => {
         const core = readFileSync(new URL('../../../../../src/multihog/lorebook-core-updates.js', import.meta.url), 'utf8');
-        expect(core).toContain('const fields = eligibleLorebookCoreFields(settings, manual)');
-        expect(core).toContain('if (!canonical) invalid');
+        expect(core).toContain('resolveLorebookCoreMutability(settings, manual)');
+        expect(core).toContain('if (!canonical)');
     });
 
-    it('commit.core enum uses eligibleCoreFields (not the full section list)', () => {
-        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('enum: eligibleLorebookCoreFields(settings, manual)');
-        expect(fragmentSource).toContain('AUTOMATIC PASS RESTRICTION: Combat Profile is the only [CORE] field');
+    it('commit.core enum uses server-resolved mutability (not the full section list)', () => {
+        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('enum: coreFields');
+        expect(fragmentSource).toContain('AUTOMATIC PASS RESTRICTION: Only the configured mutable fields may be updated automatically');
         expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-prompt.js', import.meta.url), 'utf8')).toContain('resolveAutoPassRestriction(settings, manual, fields)');
     });
 
     it('Body/Species/Worn Equipment sections exist with clear, non-overlapping descriptions', () => {
         const names = DEFAULT_NPC_SECTIONS.map(s => s.name);
         expect(names).toEqual(expect.arrayContaining(['Species', 'Body', 'Worn Equipment']));
-        expect(schemaSource).toContain('Not a transient outfit-of-the-scene');
+        expect(schemaSource).toMatch(/not a transient outfit-of-the-scene/i);
         expect(schemaSource).toContain('Do NOT describe worn gear here — see Worn Equipment.');
         const species = DEFAULT_NPC_SECTIONS.find(s => s.id === 'sec_species');
         expect(species?.description).toMatch(/gender/i);
@@ -83,5 +112,14 @@ describe('server-owned core-field gating wiring', () => {
         expect(moduleInstrSource).toContain('## PARTY MECHANICAL STATE');
         expect(moduleInstrSource).toContain('Do NOT create a Combat Profile from [PARTY] if none exists');
         expect(schemaSource).toContain('also patch lasting stats from [PARTY] after level-up');
+    });
+
+    it('splits default Worn Equipment Base description from its Update Prompt', () => {
+        const npcEquip = DEFAULT_NPC_SECTIONS.find(s => s.id === 'sec_equipment');
+        expect(npcEquip?.description).toBe('Currently worn/carried gear only — weapons, armor, clothing, accessories visible on the character. NOT coins, bags of loot, inventory lists, or pocket items.');
+        expect(npcEquip?.updatePrompt).toBe('Update whenever what a character visibly has equipped changes; copy from what the narrative explicitly shows them wearing/wielding.');
+        const pcEquip = DEFAULT_PC_SECTIONS.find(s => s.id === 'sec_equipment');
+        expect(pcEquip?.description).not.toContain('Updates as worn gear changes');
+        expect(pcEquip?.updatePrompt).toContain('visibly has equipped changes');
     });
 });

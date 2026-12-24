@@ -94,4 +94,28 @@ describe('committed Lorebook Agent prompt composer', () => {
         expect(result.system).not.toContain('## NPC RELATIONSHIPS');
         expect(result.system).not.toContain('AUTOMATIC PASS RESTRICTION');
     });
+
+    test('reflects per-section Mutable toggles in auto-pass restriction and tool contract', () => {
+        const result = compose({
+            npcCoreSections: [
+                { id: 'sec_body', name: 'Body', description: 'Base body.', updatePrompt: 'Locked body update rule.', mutable: false },
+                { id: 'sec_equipment', name: 'Worn Equipment', description: 'Base gear.', updatePrompt: 'Copy worn gear changes.', mutable: true },
+                { id: 'sec_rep', name: 'Reputation', description: 'Base rep.', updatePrompt: 'Update when renown shifts.', mutable: true },
+            ],
+            pcCoreSections: [
+                { id: 'sec_body', name: 'Body', description: 'Base PC body.', updatePrompt: 'Only lasting PC changes.', mutable: true },
+                { id: 'sec_equipment', name: 'Worn Equipment', description: 'Base PC gear.', updatePrompt: 'Locked PC gear rule.', mutable: false },
+                { id: 'sec_title', name: 'Title', description: 'Base title.', updatePrompt: 'Update when granted a new title.', mutable: true },
+            ],
+        }, false);
+        expect(result.system).toContain('Eligible UPDATE_CORE / commit.core fields: Reputation.');
+        expect(result.system).toContain('Mutable fields this pass — NPC: Worn Equipment (equipment), Reputation (core). PC: Body (appearance), Title (core).');
+        expect(result.system).toContain('also accepts commit.core for mutable PC fields: Title.');
+        expect(result.system).toContain('- NPC Worn Equipment (equipment): Copy worn gear changes.');
+        expect(result.system).toContain('- NPC Reputation (core): Update when renown shifts.');
+        expect(result.system).toContain('- PC Body (appearance): Only lasting PC changes.');
+        expect(result.system).toContain('- PC Title (core): Update when granted a new title.');
+        expect(result.system).not.toContain('Locked body update rule.');
+        expect(result.system).not.toContain('Locked PC gear rule.');
+    });
 });

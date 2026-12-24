@@ -56,6 +56,11 @@ it('sparse named sections preserve optional presentation fields instead of requi
     expect(validSectionPreference('npcCoreSections', [{ id: 'oath', name: 'Oath' }])).toBe(true);
     expect(validSectionPreference('npcSectionPresets', { Sparse: [{ id: 'oath', name: 'Oath' }] })).toBe(true);
     expect(validSectionPreference('npcCoreSections', [{ id: 'oath', name: 'Oath', hiddenUntilSet: 'yes' }])).toBe(false);
+    expect(validSectionPreference('npcCoreSections', [{ id: 'oath', name: 'Oath', mutable: true }])).toBe(true);
+    expect(validSectionPreference('npcCoreSections', [{ id: 'oath', name: 'Oath', mutable: true, updatePrompt: 'Update when an oath is sworn or broken.' }])).toBe(true);
+    expect(validSectionPreference('npcCoreSections', [{ id: 'oath', name: 'Oath', updatePrompt: 42 }])).toBe(false);
+    expect(validSectionPreference('pcCoreSections', [{ id: 'oath', name: 'Oath', mutable: false }])).toBe(true);
+    expect(validSectionPreference('npcCoreSections', [{ id: 'oath', name: 'Oath', mutable: 'yes' }])).toBe(false);
     expect(resolveLoreCategoryInstruction('NPC', { npcCoreSections: [{ id: 'oath', name: 'Oath' }] }, '')).not.toContain('undefined');
 });
 it('NPC, location and faction factory prose derives from committed sections while custom text stays literal', () => {

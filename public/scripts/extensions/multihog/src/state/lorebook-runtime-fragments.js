@@ -69,7 +69,7 @@ export const DEFAULT_ROUTER_COMBAT_PROFILE_GUIDANCE_AGENT = `
 ${COMBAT_SCOPE_RULE}
 - Example (updating only "Schwarzenegev", ignoring every other combatant listed alongside it): \`commit({"core": [{"id": "Schwarzenegev", "field": "Combat Profile", "content": "Schwarzenegev: 40/45 HP\\nAtt/def: Argument Ender (1 attack, +8 / 2d10+4 Piercing) | Armor (AC: 16)\\nSaves: Fort unknown, Ref unknown, Will unknown\\nAbilities: None declared\\nOther: Temporary allied combatant\\nStatus: (-) Wounded (until healed), Active (this combat)"}]})\``;
 
-export const DEFAULT_ROUTER_AUTO_PASS_RESTRICTION = `- AUTOMATIC PASS RESTRICTION: Combat Profile is the only [CORE] field you may update this pass via UPDATE_CORE / commit.core. Do not modify Species, Personality, Background, Habits, Strengths, or Flaws unless the user gave an explicit instruction this turn (Direct Prompt). Body/Worn Equipment changes use UPDATE_APPEARANCE / UPDATE_EQUIPMENT instead.`;
+export const DEFAULT_ROUTER_AUTO_PASS_RESTRICTION = `- AUTOMATIC PASS RESTRICTION: Only the configured mutable fields may be updated automatically this pass. Eligible UPDATE_CORE / commit.core fields: {{eligibleCoreFields}}. Do not modify locked/immutable identity fields unless the user gave an explicit instruction this turn (Direct Prompt).`;
 
 export const DEFAULT_ROUTER_MANUAL_PASS_RESTRICTION = `- DIRECT PROMPT PASS: you may update any eligible [CORE] identity field ({{eligibleCoreFields}}) when the user's instruction warrants it. Body/Worn Equipment still use UPDATE_APPEARANCE / UPDATE_EQUIPMENT. Preserve <font color=#RRGGBB>text</font> and hex color codes; write unquoted hex attributes (never color="#RRGGBB") so JSON tool calls stay valid.`;
 
@@ -145,13 +145,12 @@ export function resolveCombatProfileGuidance(settings, hasMechanicalStats, mode 
  * @returns {string}
  */
 export function resolveAutoPassRestriction(settings, isManual, eligibleCoreFieldsList) {
-    if (!isManual) {
-        return String(settings?.routerAutoPassRestrictionTemplate || DEFAULT_ROUTER_AUTO_PASS_RESTRICTION);
-    }
-    return expandFragmentTemplate(
-        String(settings?.routerManualPassRestrictionTemplate || DEFAULT_ROUTER_MANUAL_PASS_RESTRICTION),
-        { eligibleCoreFields: eligibleCoreFieldsList },
-    );
+    const template = isManual
+        ? String(settings?.routerManualPassRestrictionTemplate || DEFAULT_ROUTER_MANUAL_PASS_RESTRICTION)
+        : String(settings?.routerAutoPassRestrictionTemplate || DEFAULT_ROUTER_AUTO_PASS_RESTRICTION);
+    return expandFragmentTemplate(template, {
+        eligibleCoreFields: eligibleCoreFieldsList || (isManual ? '' : 'None'),
+    });
 }
 
 /**

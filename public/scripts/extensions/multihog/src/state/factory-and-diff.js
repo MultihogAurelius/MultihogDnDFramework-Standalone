@@ -61,7 +61,7 @@ function factoryModuleSnapshot(id, def, defaults) {
 
 /**
  * Stable text form of NPC/PC CORE section schemas for fingerprint + upgrade diffs.
- * @param {Array<{id?: string, name?: string, description?: string, icon?: string, color?: string, hiddenUntilSet?: boolean}>} sections
+ * @param {Array<{id?: string, name?: string, description?: string, updatePrompt?: string, icon?: string, color?: string, hiddenUntilSet?: boolean, mutable?: boolean}>} sections
  * @returns {string}
  */
 export function formatCoreSectionsSnapshot(sections) {
@@ -73,7 +73,9 @@ export function formatCoreSectionsSnapshot(sections) {
             `color: ${sec?.color || ''}`,
         ];
         if (sec?.hiddenUntilSet) lines.push('hiddenUntilSet: true');
+        if (sec?.mutable) lines.push('mutable: true');
         lines.push(`description: ${sec?.description || ''}`);
+        if (sec?.updatePrompt) lines.push(`updatePrompt: ${sec.updatePrompt}`);
         return lines.join('\n');
     }).join('\n\n---\n\n');
 }

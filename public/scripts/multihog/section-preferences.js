@@ -10,9 +10,11 @@ export function validSections(value) {
         if (!row || typeof row !== 'object' || Array.isArray(row) || !safeName(row.id) || ids.has(row.id)
             || !safeName(row.name)
             || (row.description !== undefined && (typeof row.description !== 'string' || row.description.length > 16000))
+            || (row.updatePrompt !== undefined && (typeof row.updatePrompt !== 'string' || row.updatePrompt.length > 16000))
             || (row.icon !== undefined && (typeof row.icon !== 'string' || row.icon.length > 64))
             || (row.color !== undefined && (typeof row.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(row.color)))
-            || (row.hiddenUntilSet !== undefined && typeof row.hiddenUntilSet !== 'boolean')) return false;
+            || (row.hiddenUntilSet !== undefined && typeof row.hiddenUntilSet !== 'boolean')
+            || (row.mutable !== undefined && typeof row.mutable !== 'boolean')) return false;
         ids.add(row.id); return true;
     });
 }

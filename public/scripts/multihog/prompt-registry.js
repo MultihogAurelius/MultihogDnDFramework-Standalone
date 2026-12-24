@@ -814,6 +814,7 @@ function buildStaticEntries() {
             purpose: 'Restricts which fields automated passes may edit.',
             whenSent: 'Automatic Lorebook Agent passes.',
             key: 'routerAutoPassRestrictionTemplate',
+            placeholders: [{ token: '{{eligibleCoreFields}}', description: 'Eligible mutable identity fields.' }],
             originalLocation: { tabId: 'agent', label: 'Lorebook Agent → Auto-Pass Restriction', selector: '#rpg_tracker_router_auto_pass_restriction' },
         }),
         makeFieldEntry({
