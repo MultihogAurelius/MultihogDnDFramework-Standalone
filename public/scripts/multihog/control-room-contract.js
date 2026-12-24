@@ -117,7 +117,8 @@ export function applyControlRoomOperations(settings, operations, { raw, chatId =
             target.tag = operation.tag; target.content = normalizeGmContent(operation.tag, operation.content); target.description = operation.description;
         } else if (type === 'delete') {
             const target = item(operation.id);
-            if (owner(target.id) || target.origin === 'unlocked_base') fail('Use the bundle delete or built-in re-lock operation.');
+            if (owner(target.id)) fail('Use the bundle delete operation.');
+            if (target.origin === 'unlocked_base' && target._chatSetupMember !== false) fail('Use the built-in re-lock operation for an active override.');
             removed.push(remove(settings, target));
         } else if (type === 'unlock') {
             requireBase(operation.tag);

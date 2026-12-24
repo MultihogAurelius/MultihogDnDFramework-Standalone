@@ -1824,10 +1824,33 @@ export async function openSystemPromptControlRoom() {
         const order = normalizeSectionOrder(settings, baseSections);
         return order.map(key => getSectionRowDescriptor(key, settings, baseSectionMap)).filter(Boolean);
     };
+    const getUnusedUnlockedOverrides = () => (settings.customSyspromptLibrary || [])
+        .filter(item => item?.origin === 'unlocked_base' && item._chatSetupMember === false);
+    const renderUnusedUnlockedRow = item => {
+        const tag = item.baseTag || item.tag || 'unknown';
+        const preview = String(item.content || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        const description = item.description || preview || `Unlocked override of <${tag}>`;
+        return `
+        <div class="rt-cr-row" data-libid="${escapeHtml(item.id)}" style="opacity:0.55;">
+            <div class="rt-cr-row-main">
+                <span class="rt-cr-row-icon"><i class="fa-solid fa-lock-open" style="width:20px; text-align:center; color:#ffb43c;"></i></span>
+                <div class="rt-cr-row-body">
+                    <div class="rt-cr-row-label">&lt;${escapeHtml(tag)}&gt;<span style="font-size:9px; padding:1px 5px; border-radius:3px; margin-left:6px; background:rgba(255,180,60,0.2); color:#ffb43c;" title="Unused unlocked override — not active in this campaign">UNUSED</span></div>
+                    <div class="rt-cr-row-desc" title="${escapeHtml(preview || description)}">${escapeHtml(description)}</div>
+                </div>
+            </div>
+            <div class="rt-cr-row-controls">
+                <div class="rt-cr-row-actions">
+                    <button class="rt-cr-delete-unused-unlocked" data-libid="${escapeHtml(item.id)}" style="background:none; border:none; color:#ff5555; cursor:pointer; padding:4px;" title="Delete unused override from the global library"><i class="fa-solid fa-trash-can"></i></button>
+                </div>
+            </div>
+        </div>`;
+    };
 
     const generateListHtml = () => {
         const rows = getRows();
-        if (rows.length === 0) {
+        const unusedUnlocked = getUnusedUnlockedOverrides();
+        if (rows.length === 0 && unusedUnlocked.length === 0) {
             return `<div style="text-align:center; padding:30px; opacity:0.5; font-style:italic;">No sections found.</div>`;
         }
         const activeRows = rows.filter(row => row.enabled);
@@ -1836,10 +1859,16 @@ export async function openSystemPromptControlRoom() {
             <div class="rt-cr-pool-heading" style="font-size:10px;font-weight:bold;text-transform:uppercase;letter-spacing:.55px;margin:${active ? '2px' : '10px'} 2px 0;opacity:${active ? '.8' : '.55'};">${label}</div>
             ${groupedRows.map(renderControlRoomRow).join('')}
         ` : '';
+        const unusedHtml = unusedUnlocked.length ? `
+            <div id="rt-cr-unused-unlocked" style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">
+                <div class="rt-cr-pool-heading" style="font-size:10px;font-weight:bold;text-transform:uppercase;letter-spacing:.55px;margin:2px 2px 0;opacity:.55;">Unused unlocked overrides (${unusedUnlocked.length})</div>
+                ${unusedUnlocked.map(renderUnusedUnlockedRow).join('')}
+            </div>` : '';
         return '<div id="rt-cr-list" style="display:flex; flex-direction:column; gap:8px;">'
             + renderGroup('Active snippets', activeRows, true)
             + renderGroup('Inactive snippet pool', inactiveRows, false)
-            + '</div>';
+            + '</div>'
+            + unusedHtml;
     };
 
     const html = `
@@ -1947,6 +1976,9 @@ export async function openSystemPromptControlRoom() {
         });
         on('.rt-cr-delete-custom', 'click', target => {
             if (confirm('Delete this custom section when you save?')) applyDraft({ type: 'delete', id: target.dataset.libid });
+        });
+        on('.rt-cr-delete-unused-unlocked', 'click', target => {
+            if (confirm('Delete this unused unlocked override from the global library when you save?')) applyDraft({ type: 'delete', id: target.dataset.libid });
         });
     };
     bindEvents();
