@@ -56,6 +56,31 @@ function complete(repository, job, output, componentWrites = [], loreWrite = nul
     return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output, componentWrites, loreWrite, loreRepository });
 }
 
+function skipFrozenOperations(transaction, errors) {
+    if (!transaction || !Array.isArray(transaction.operations) || !Array.isArray(errors)) return null;
+    const frozen = new Map();
+    for (const error of errors) {
+        if (error?.code !== 'PLAYER_BUBBLE_FROZEN') continue;
+        const match = String(error.path || '').match(/^map\.operations\[(\d+)\]$/);
+        if (match) frozen.set(Number(match[1]), error);
+    }
+    if (!frozen.size) return null;
+    const skipped = [...frozen.entries()]
+        .sort((left, right) => left[0] - right[0])
+        .map(([index, error]) => ({
+            op: transaction.operations[index]?.op || null,
+            frozenAreaId: error.frozenAreaId || null,
+            field: error.field || null,
+        }));
+    return {
+        skipped,
+        transaction: {
+            ...transaction,
+            operations: transaction.operations.filter((_op, index) => !frozen.has(index)),
+        },
+    };
+}
+
 function memoTime(settings) {
     const block = String(settings.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i)?.[1] || '';
     return extractCurrentTimeStr(block);
@@ -245,7 +270,9 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             const request = { purpose: MAP_EVOLUTION_JOB_KIND, runId: run.id, jobId: job.id, profile, secrets };
             let userPrompt = `EVOLVE THIS MAP\n${initialUserPrompt(prompt.options)}`;
             let transaction, committed, rawOutcomes;
+            let skippedFrozen = [];
             for (let attempt = 0; attempt < 3; attempt++) {
+                skippedFrozen = [];
                 const raw = await collectText(provider, { ...request, messages: [
                     { role: 'system', content: selectMapEvolutionSystemPrompt(manual?.instruction,
                         [
@@ -264,6 +291,20 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     : isEvolutionNoop(transaction) ? { ok: true, alreadyApplied: false }
                         : prepareDungeonMapTransaction({ lore, context: contextFor(site, currentLocation), transaction,
                             currentTime, frozenAreaIds: prompt.bubble.frozenAreaIds, observationAllowed: false });
+                if (!manual && !committed.ok) {
+                    const filtered = skipFrozenOperations(transaction, committed.errors);
+                    if (filtered) {
+                        transaction = filtered.transaction;
+                        skippedFrozen = filtered.skipped;
+                        console.warn('[Multihog] Map Evolution skipped frozen-area operation(s)', {
+                            jobId: job.id, siteRoot: site.siteRoot, skipped: skippedFrozen,
+                        });
+                        committed = isEvolutionNoop(transaction)
+                            ? { ok: true, alreadyApplied: false }
+                            : prepareDungeonMapTransaction({ lore, context: contextFor(site, currentLocation), transaction,
+                                currentTime, frozenAreaIds: prompt.bubble.frozenAreaIds, observationAllowed: false });
+                    }
+                }
                 if (committed.ok) break;
                 const error = committed.errors?.[0];
                 const exhausted = committed.retryable === false || attempt === 2;
@@ -311,7 +352,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });
             results.push({ siteRoot: site.siteRoot, entryId: site.entryId, trigger: manual ? 'manual' : trigger,
                 changed: !isEvolutionNoop(transaction) && !committed.alreadyApplied,
-                operationId: committed.operationId || null });
+                operationId: committed.operationId || null,
+                ...(skippedFrozen.length ? { skippedFrozen } : {}) });
         }
     } catch (error) {
         if (error.code && error.code !== 'PROVIDER_DISPATCH_FAILED') throw error;

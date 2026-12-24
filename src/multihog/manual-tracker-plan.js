@@ -80,7 +80,7 @@ export function composeManualTrackerPlan(database, chatId, options) {
     }
     hydrateRuntimeView(settings);
     const creation = options.mode === 'character-setup' ? creationProfile(settings) : null;
-    if (creation) applyChatSetup(settings, settings.setup);
+    applyChatSetup(settings, settings.setup);
     const direct = options.mode === 'direct' || options.mode === 'character-setup';
     let system;
     if (creation) {

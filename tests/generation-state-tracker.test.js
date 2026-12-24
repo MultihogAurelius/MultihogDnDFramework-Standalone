@@ -1349,4 +1349,36 @@ describe('server-owned State Tracker execution', () => {
         expect(updatedMemo).not.toContain('Bardic Inspiration');
         expect(updatedMemo).toContain('Level 1 (1/3): Shield, Magic Missile');
     });
+
+    test('State Tracker applies each campaign setup instead of global customFields', () => {
+        const fieldId = '8f65d037-a8de-40e0-b8d0-062be41f7b5d';
+        const definition = {
+            id: fieldId, tag: 'SANITY', label: 'Sanity', icon: 'S', scope: 'chat',
+            format: 'SANITY: 100/100', prompt: 'Track sanity loss.',
+        };
+        const run = multihog.getGenerationRun(finalizeTurn().runId);
+        run.promptSnapshot.components['global-config'] = {
+            value: {
+                trackerModuleDatabase: [definition],
+                customFields: [{ ...definition, enabled: true }],
+            },
+        };
+        run.promptSnapshot.components['campaign-config'] = {
+            value: {
+                setup: { version: 4, customFieldStates: { SANITY: false }, gameSystemStates: {}, syspromptSnippetStates: {} },
+            },
+        };
+        const composedOff = composeStateTrackerMessages(multihog, chats, run);
+        expect(composedOff.settings.customFields.find(item => item.tag === 'SANITY')?.enabled).toBe(false);
+        expect(composedOff.messages[0].content).not.toContain('Track sanity loss.');
+
+        run.promptSnapshot.components['campaign-config'] = {
+            value: {
+                setup: { version: 4, customFieldStates: { SANITY: true }, gameSystemStates: {}, syspromptSnippetStates: {} },
+            },
+        };
+        const composedOn = composeStateTrackerMessages(multihog, chats, run);
+        expect(composedOn.settings.customFields.find(item => item.tag === 'SANITY')?.enabled).toBe(true);
+        expect(composedOn.messages[0].content).toContain('Track sanity loss.');
+    });
 });

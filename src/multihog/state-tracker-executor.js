@@ -8,6 +8,7 @@ import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src/state/state-hydration.js';
+import { applyChatSetup } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
 import { extractStateTrackerRelationshipCommands } from '../../public/scripts/extensions/multihog/src/state/relationship-commands.js';
 import {
     buildModulesInstructionText,
@@ -54,10 +55,12 @@ function text(value) {
 }
 
 function trackerSettings(repository, run) {
-    return hydrateRuntimeView(generationSettings(repository, run, [
+    const settings = hydrateRuntimeView(generationSettings(repository, run, [
         MULTIHOG_COMPONENTS.TRACKER,
         MULTIHOG_COMPONENTS.SCHEDULER,
     ]));
+    applyChatSetup(settings, settings.setup);
+    return settings;
 }
 
 function trackerCadenceDue(repository, run, settings) {

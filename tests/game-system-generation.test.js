@@ -299,6 +299,21 @@ describe('server-owned Game Systems Wizard', () => {
         expect(repository.getComponent('global', 'current', 'global-config')).toEqual(before);
         expect(repository.getComponent('campaign', other.chatId, 'campaign-config').value.setup.gameSystemStates[systemId]).toBe(true);
     });
+    test('old failed jobs in a finalized run do not block deleting a game system', () => {
+        const { systemId } = repository.approveGameSystem(approval());
+        const other = chats.createChat({ kind: 'character', ownerKey: 'failed', name: 'Failed Job', mutationId: 'failed-chat' });
+        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+            mutationId: 'failed-setup', operations: [{ type: 'set', path: 'setup', value: { version: 4, gameSystemStates: { [systemId]: true } } }] });
+        const queued = chats.queueGeneration({ chatId: other.chatId, expectedRevision: other.revision, loadToken: other.loadToken,
+            mutationId: 'failed-turn', profileId: profile.id, userMessage: { is_user: true, mes: 'Old turn.' } });
+        const now = Date.now();
+        repository.database.prepare('UPDATE multihog_generation_runs SET status = \'finalized\', updated_at = ?, finalized_at = ? WHERE id = ?')
+            .run(now, now, queued.runId);
+        repository.database.prepare('UPDATE multihog_generation_jobs SET status = \'failed\', updated_at = ?, completed_at = ? WHERE run_id = ?')
+            .run(now, now, queued.runId);
+        expect(() => repository.manageGameSystem(manage(systemId, { type: 'delete' }))).not.toThrow();
+        expect(repository.getComponent('global', 'current', 'global-config').value.gameSystemDatabase).toEqual([]);
+    });
     test('editing a global disabled bundle updates shared activation when explicitly applied', () => {
         const created = repository.approveGameSystem(approval(approvedDraft({ saveMode: 'disabled' }), { chatId: '', mutationId: 'global-create' }));
         repository.approveGameSystem(approval(approvedDraft({ saveMode: 'apply' }), {
