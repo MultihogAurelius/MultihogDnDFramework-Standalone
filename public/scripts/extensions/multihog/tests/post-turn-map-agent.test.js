@@ -891,6 +891,208 @@ describe('post-turn Map Agent architecture', () => {
         expect(multihog.getGenerationRun(turn2.queued.runId).status).toBe('finalized');
     });
 
+    it('retries invalid Stage A classification once with modelCorrection feedback', async () => {
+        const classifyMessages = [];
+        let classifyCalls = 0;
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'narrator') {
+                    yield { type: 'delta', text: 'You ride along the moor.\n\n*(Location: Misty Moor)*' };
+                } else if (request.purpose === 'map-updater:classify') {
+                    classifyCalls++;
+                    classifyMessages.push(request.messages);
+                    yield {
+                        type: 'delta',
+                        text: classifyCalls === 1
+                            ? 'not valid json at all'
+                            : JSON.stringify({ action: 'NO_OP', reason: 'Open moor.' }),
+                    };
+                } else {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                }
+                yield { type: 'done', finishReason: 'stop' };
+            },
+        };
+
+        const turn = runTurnWithProvider('Keep riding north.', provider);
+        await turn.done;
+        const run = multihog.getGenerationRun(turn.queued.runId);
+        expect(classifyCalls).toBe(2);
+        expect(classifyMessages[1].some(msg => String(msg.content).includes('PREVIOUS ATTEMPT'))).toBe(true);
+        expect(run.jobs.find(j => j.kind === 'map-updater')).toMatchObject({
+            status: 'succeeded',
+            output: expect.objectContaining({ ok: true, noop: true, action: 'NO_OP' }),
+        });
+    });
+
+    it('surfaces CREATE_MAP failures, feeds previous error on retry, and pauses after 3 failed turns', async () => {
+        const topologyPrompts = [];
+        let commitCalls = 0;
+        const makeCreateProvider = () => ({
+            async *dispatch(request) {
+                if (request.purpose === 'narrator') {
+                    yield { type: 'delta', text: 'You stand inside the cistern.\n\n*(Location: Ashen Cistern, Gate Landing)*' };
+                } else if (request.purpose === 'map-updater:classify') {
+                    yield {
+                        type: 'delta',
+                        text: JSON.stringify({
+                            action: 'CREATE_MAP',
+                            site: 'Ashen Cistern',
+                            entrance: 'Gate Landing',
+                            kind: 'DUNGEON',
+                            scale: 'SMALL',
+                            threat: 'HIGH',
+                            prompt: 'Map the flooded cistern.',
+                            brief_description: 'A flooded underground cistern.',
+                            attachTo: null,
+                            include: [],
+                            reason: 'Inside unmapped dungeon.',
+                        }),
+                    };
+                } else if (request.purpose === 'map-architect:topology') {
+                    topologyPrompts.push(String(request.messages[1].content));
+                    yield { type: 'delta', text: JSON.stringify(makeDungeonTopology()) };
+                } else if (request.purpose === 'map-architect:placement') {
+                    yield { type: 'delta', text: JSON.stringify({ assets: [] }) };
+                } else if (request.purpose === 'lorebook-agent') {
+                    yield { type: 'delta', text: 'Action: commit({})' };
+                } else {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                }
+                yield { type: 'done', finishReason: 'stop' };
+            },
+        });
+
+        const origCompleteJob = multihog.completeJob.bind(multihog);
+        multihog.completeJob = (args) => {
+            if (args?.loreWrite?.operations?.length) {
+                commitCalls++;
+                throw new Error(`Disk write rejected (${SECRET})`);
+            }
+            return origCompleteJob(args);
+        };
+
+        try {
+            const turn1 = runTurnWithProvider('Look around the landing.', makeCreateProvider());
+            await turn1.done;
+            const run1 = multihog.getGenerationRun(turn1.queued.runId);
+            const job1 = run1.jobs.find(j => j.kind === 'map-updater');
+            expect(run1.status).toBe('finalized');
+            expect(job1.output).toMatchObject({
+                ok: false,
+                changed: false,
+                action: 'ERROR',
+                stage: 'save',
+                siteRoot: 'Ashen Cistern',
+                failedAttempts: 1,
+                maxAttempts: 3,
+                paused: false,
+                error: { code: 'MAP_ARCHITECT_SAVE_FAILED' },
+            });
+            expect(job1.output.error.message).toContain('Disk write rejected');
+            expect(job1.output.error.message).not.toContain(SECRET);
+            expect(run1.activity.find(item => item.stage === 'updater-failed')?.detail).toContain('Disk write rejected');
+            expect(run1.activity.find(item => item.stage === 'updater-failed')?.detail).not.toContain(SECRET);
+            expect(topologyPrompts[0]).not.toContain('PREVIOUS ATTEMPT FAILED');
+
+            const turn2 = runTurnWithProvider('Check the archway.', makeCreateProvider());
+            await turn2.done;
+            const job2 = multihog.getGenerationRun(turn2.queued.runId).jobs.find(j => j.kind === 'map-updater');
+            expect(job2.output).toMatchObject({ ok: false, failedAttempts: 2, paused: false });
+            expect(topologyPrompts[1]).toContain('PREVIOUS ATTEMPT FAILED');
+            expect(topologyPrompts[1]).toContain('Disk write rejected');
+            expect(topologyPrompts[1]).not.toContain(SECRET);
+
+            const turn3 = runTurnWithProvider('Listen at the sluice.', makeCreateProvider());
+            await turn3.done;
+            const run3 = multihog.getGenerationRun(turn3.queued.runId);
+            const job3 = run3.jobs.find(j => j.kind === 'map-updater');
+            expect(job3.output).toMatchObject({ ok: false, failedAttempts: 3, paused: true });
+            expect(run3.activity.some(item => item.stage === 'updater-create-paused')).toBe(true);
+            expect(topologyPrompts[2]).toContain('PREVIOUS ATTEMPT FAILED');
+
+            // Turn 4: paused — does not redraw topology or attempt another save.
+            const turn4 = runTurnWithProvider('Light a fresh torch.', makeCreateProvider());
+            await turn4.done;
+            const job4 = multihog.getGenerationRun(turn4.queued.runId).jobs.find(j => j.kind === 'map-updater');
+            expect(job4.output).toMatchObject({
+                ok: true,
+                changed: false,
+                noop: true,
+                skipped: 'create_map_retry_limit',
+                paused: true,
+                failedAttempts: 3,
+            });
+            expect(topologyPrompts).toHaveLength(3);
+            expect(commitCalls).toBe(3);
+        } finally {
+            multihog.completeJob = origCompleteJob;
+        }
+    });
+
+    it('clears recorded creation failure state once CREATE_MAP succeeds on retry', async () => {
+        const topologyPrompts = [];
+        let shouldFail = true;
+        const makeProvider = () => ({
+            async *dispatch(request) {
+                if (request.purpose === 'narrator') {
+                    yield { type: 'delta', text: 'You enter the cistern.\n\n*(Location: Ashen Cistern, Gate Landing)*' };
+                } else if (request.purpose === 'map-updater:classify') {
+                    yield {
+                        type: 'delta',
+                        text: JSON.stringify({
+                            action: 'CREATE_MAP',
+                            site: 'Ashen Cistern',
+                            entrance: 'Gate Landing',
+                            kind: 'DUNGEON',
+                            scale: 'SMALL',
+                            threat: 'HIGH',
+                            prompt: 'Map the cistern.',
+                            brief_description: 'A flooded cistern.',
+                            attachTo: null,
+                            include: [],
+                            reason: 'Unmapped site.',
+                        }),
+                    };
+                } else if (request.purpose === 'map-architect:topology') {
+                    topologyPrompts.push(String(request.messages[1].content));
+                    if (shouldFail) {
+                        yield { type: 'delta', text: '{"site":"Ashen Cistern"}' };
+                    } else {
+                        yield { type: 'delta', text: JSON.stringify(makeDungeonTopology()) };
+                    }
+                } else if (request.purpose === 'map-architect:placement') {
+                    yield { type: 'delta', text: JSON.stringify({ assets: [] }) };
+                } else if (request.purpose === 'lorebook-agent') {
+                    yield { type: 'delta', text: 'Action: commit({})' };
+                } else {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                }
+                yield { type: 'done', finishReason: 'stop' };
+            },
+        });
+
+        const turn1 = runTurnWithProvider('Enter the cistern.', makeProvider());
+        await turn1.done;
+        const mapAfterFail = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP).value;
+        expect(mapAfterFail.mapCreationFailuresBySite['site:ashen cistern']).toMatchObject({
+            attempts: 1,
+            paused: false,
+            stage: 'topology',
+            code: 'MAP_ARCHITECT_TOPOLOGY_INVALID',
+        });
+
+        shouldFail = false;
+        const turn2 = runTurnWithProvider('Probe the gate.', makeProvider());
+        await turn2.done;
+        const job2 = multihog.getGenerationRun(turn2.queued.runId).jobs.find(j => j.kind === 'map-updater');
+        expect(job2.output).toMatchObject({ ok: true, changed: true, createdMap: true });
+        expect(topologyPrompts.at(-1)).toContain('PREVIOUS ATTEMPT FAILED');
+        expect(topologyPrompts.at(-1)).toContain('stage="topology"');
+        const mapAfterSuccess = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP).value;
+        expect(mapAfterSuccess.mapCreationFailuresBySite).toEqual({});
+    });
+
     it('extracts previous and current footers while stripping private map blocks', () => {
         const extracted = extractTurnFootersAndMessages([
             { is_user: true, message_id: 'u1', mes: 'Approach gate.' },

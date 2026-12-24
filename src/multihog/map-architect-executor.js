@@ -90,8 +90,22 @@ function architectSettings(repository, run) {
     ]);
 }
 
-function mapArchitectFailure(message) {
-    return new Error(`[MAP_ARCHITECT_ERROR — PRIVATE]\n${message}\nDo not call CreateAreaMap again in this turn. Preserve the established fiction and retry only after a later player turn.\n[/MAP_ARCHITECT_ERROR]`);
+function mapArchitectFailure(message, { code = 'MAP_ARCHITECT_FAILED', stage = 'create' } = {}) {
+    const error = new Error(`[MAP_ARCHITECT_ERROR — PRIVATE]\n${message}\nDo not call CreateAreaMap again in this turn. Preserve the established fiction and retry only after a later player turn.\n[/MAP_ARCHITECT_ERROR]`);
+    error.mapCode = code;
+    error.mapStage = stage;
+    return error;
+}
+
+function formatPriorFailureSection(priorFailure, allowedStages = []) {
+    if (!priorFailure?.message) return '';
+    if (allowedStages.length && priorFailure.stage && !allowedStages.includes(priorFailure.stage)) return '';
+    const attempts = Number.isInteger(priorFailure.attempts) && priorFailure.attempts > 0
+        ? ` (failed attempts so far: ${priorFailure.attempts})`
+        : '';
+    const stage = priorFailure.stage ? ` stage="${priorFailure.stage}"` : '';
+    const code = priorFailure.code ? ` code="${priorFailure.code}"` : '';
+    return `\n\nPREVIOUS ATTEMPT FAILED${attempts}${stage}${code}\n${String(priorFailure.message).slice(0, 600)}\nFix the issue above in this complete output. Do not repeat the same error.`;
 }
 
 function wrapFailure(error) {
@@ -145,7 +159,7 @@ function findExistingArchitectSite(sites, requestedSite, hostContext = null) {
     });
 }
 
-function topologyUserPrompt(args, context, currentLocation = '', hostContext = null, entranceKnowledge = 'VISITED', { lockedTurn1Canon = false } = {}) {
+function topologyUserPrompt(args, context, currentLocation = '', hostContext = null, entranceKnowledge = 'VISITED', { lockedTurn1Canon = false, priorFailure = null } = {}) {
     return `CREATE ONE PRIVATE TOPOLOGY
 Exact site root: ${args.site}
 Entrance area: ${args.entrance}
@@ -168,6 +182,8 @@ Write each connection detail once as a direction-neutral description of the pass
 
 RECENT STORY CONTEXT
 ${context || '(No additional recent context.)'}
+
+${formatPriorFailureSection(priorFailure, ['topology', 'placement', 'save', 'create'])}
 
 USER-SELECTED REFERENCE CONTEXT
 (none selected)
@@ -214,7 +230,7 @@ function lockedTopologyForPrompt(document) {
     };
 }
 
-function assetsUserPrompt(args, topology, context, currentTime = '', hostContext = null, includeManifest = []) {
+function assetsUserPrompt(args, topology, context, currentTime = '', hostContext = null, includeManifest = [], { priorFailure = null } = {}) {
     return `POPULATE ONE LOCKED PRIVATE MAP
 Exact site root: ${args.site}
 Kind: ${args.kind} (${kindBrief(args.kind)})
@@ -231,6 +247,8 @@ ${JSON.stringify(lockedTopologyForPrompt(topology), null, 2)}
 
 RECENT STORY CONTEXT
 ${context || '(No additional recent context.)'}
+
+${formatPriorFailureSection(priorFailure, ['placement', 'save', 'create'])}
 
 USER-SELECTED REFERENCE CONTEXT
 (none selected)
@@ -449,7 +467,9 @@ async function runCreateAreaMap(rawArgs, context) {
         attachTo: normalizeMapAttachment(rawArgs?.attachTo),
     };
     if (!args.site || !args.entrance || !args.prompt || !args.briefDescription) {
-        throw mapArchitectFailure('site, entrance, prompt, and brief_description are required. Establish those facts before a later attempt.');
+        throw mapArchitectFailure('site, entrance, prompt, and brief_description are required. Establish those facts before a later attempt.', {
+            code: 'MAP_ARCHITECT_INVALID_ARGS', stage: 'create',
+        });
     }
     if (!['SMALL', 'MEDIUM', 'LARGE'].includes(args.scale)) args.scale = 'MEDIUM';
     const loaded = loadArchitectSites(lore, settings.lorebookScopeId || run.chatId,
@@ -543,7 +563,10 @@ async function runCreateAreaMap(rawArgs, context) {
         threat: args.threat,
     };
 
-    let topologyPrompt = topologyUserPrompt(args, story, currentLocation, hostContext, entranceKnowledge, { lockedTurn1Canon: postTurnCreate });
+    let topologyPrompt = topologyUserPrompt(args, story, currentLocation, hostContext, entranceKnowledge, {
+        lockedTurn1Canon: postTurnCreate,
+        priorFailure: context.priorFailure || null,
+    });
     let topology = null;
     let topologyIssues = [];
     for (let attempt = 0; attempt <= MAX_CORRECTION_ATTEMPTS; attempt++) {
@@ -559,7 +582,9 @@ async function runCreateAreaMap(rawArgs, context) {
                 ],
             }, { errorPrefix: 'MAP_ARCHITECT' });
         } catch (error) {
-            throw mapArchitectFailure(redactSecrets(error.message, secrets));
+            throw mapArchitectFailure(redactSecrets(error.message, secrets), {
+                code: error?.code || 'MAP_ARCHITECT_TOPOLOGY_FAILED', stage: 'topology',
+            });
         }
         const parsed = parseMapArchitectResponse(output);
         if (parsed.value?.areas) canonicalizeReciprocalConnectionDetails(parsed.value.areas);
@@ -589,7 +614,9 @@ async function runCreateAreaMap(rawArgs, context) {
         }
     }
     if (!topology) {
-        throw mapArchitectFailure(`The architect could not produce a valid connected topology after ${MAX_CORRECTION_ATTEMPTS + 1} attempts. Nothing was saved. Problems: ${conciseIssues(topologyIssues)}`);
+        throw mapArchitectFailure(`The architect could not produce a valid connected topology after ${MAX_CORRECTION_ATTEMPTS + 1} attempts. Nothing was saved. Problems: ${conciseIssues(topologyIssues)}`, {
+            code: 'MAP_ARCHITECT_TOPOLOGY_INVALID', stage: 'topology',
+        });
     }
 
     const placementSystem = text(settings.mapArchitectSystemPrompt) || DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT;
@@ -620,7 +647,9 @@ PLACEMENT BATCH ${batch + 1} OF ${total}
 Earlier contents (read only): ${JSON.stringify(completedMap.assets)}
 Populate only these locations: ${JSON.stringify(areaIds)}
 Return {"assets":[...]} for these locations only.`;
-        let placementPrompt = assetsUserPrompt(args, topology, story, currentTime, hostContext, includeManifest);
+        let placementPrompt = assetsUserPrompt(args, topology, story, currentTime, hostContext, includeManifest, {
+            priorFailure: context.priorFailure || null,
+        });
         let accepted = null;
         let placementIssues = [];
         for (let attempt = 0; attempt <= MAX_CORRECTION_ATTEMPTS; attempt++) {
@@ -637,7 +666,9 @@ Return {"assets":[...]} for these locations only.`;
                     ],
                 }, { errorPrefix: 'MAP_ARCHITECT' });
             } catch (error) {
-                throw mapArchitectFailure(redactSecrets(error.message, secrets));
+                throw mapArchitectFailure(redactSecrets(error.message, secrets), {
+                    code: error?.code || 'MAP_ARCHITECT_PLACEMENT_FAILED', stage: 'placement',
+                });
             }
             const parsed = parseMapArchitectResponse(output);
             const envelope = envelopeErrors(parsed.value, ['assets'], 'assets', 'Content placement');
@@ -673,25 +704,36 @@ Return {"assets":[...]} for these locations only.`;
             }
         }
         if (!accepted) {
-            throw mapArchitectFailure(`The architect produced valid topology but could not place valid contents for ${areaIds.join(', ')} after ${MAX_CORRECTION_ATTEMPTS + 1} attempts. Nothing was saved. Problems: ${conciseIssues(placementIssues)}`);
+            throw mapArchitectFailure(`The architect produced valid topology but could not place valid contents for ${areaIds.join(', ')} after ${MAX_CORRECTION_ATTEMPTS + 1} attempts. Nothing was saved. Problems: ${conciseIssues(placementIssues)}`, {
+                code: 'MAP_ARCHITECT_PLACEMENT_INVALID', stage: 'placement',
+            });
         }
         completedMap = accepted;
     }
     context.reportProgress?.('save');
-    const plan = prepareArchitectMap({
-        lore,
-        prefix: settings.routerCampaignPrefix,
-        siteRoot: args.site,
-        mapDocument: completedMap,
-        locationCore: args.briefDescription,
-        locationKeys: rawArgs.locationKeys,
-        hostContext,
-        scopeId: String(settings.lorebookScopeId || run.chatId),
-        settings,
-        inspected: loaded,
-        includeManifest,
-        targetEntryId: text(rawArgs?.targetEntryId || context.targetEntryId),
-    });
+    let plan;
+    try {
+        plan = prepareArchitectMap({
+            lore,
+            prefix: settings.routerCampaignPrefix,
+            siteRoot: args.site,
+            mapDocument: completedMap,
+            locationCore: args.briefDescription,
+            locationKeys: rawArgs.locationKeys,
+            hostContext,
+            scopeId: String(settings.lorebookScopeId || run.chatId),
+            settings,
+            inspected: loaded,
+            includeManifest,
+            targetEntryId: text(rawArgs?.targetEntryId || context.targetEntryId),
+        });
+    } catch (error) {
+        if (error && typeof error === 'object' && error.code !== 'REVISION_CONFLICT' && error.code !== 'MAP_SITE_AMBIGUOUS') {
+            error.mapStage = error.mapStage || 'save';
+            error.mapCode = error.mapCode || 'MAP_ARCHITECT_SAVE_FAILED';
+        }
+        throw error;
+    }
     return commitPreparedMap(context, plan, args, hostContext);
 }
 

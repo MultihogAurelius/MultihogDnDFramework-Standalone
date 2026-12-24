@@ -1041,7 +1041,7 @@ The frameworkâ€™s backbone is still **time + memo + optional lore/world lay
 | Wrong campaign data or setup in a new chat | Check that Chat-Linked Mode and **Lock Control Room & Modules to each chat** are enabled. GLOBAL items intentionally share activation; CHAT-BOUND items restore that chat's saved setup. Lock-off mode is a temporary carry-over bypass. |
 | Tracker formatting broken after paste | Use the State Tracker ðŸ’¬ Direct Prompt: â€œReformat this sheet to stock module layout.â€ |
 | Visuals/Map tab missing | Location images **or** being inside a mapped site should show it â€” Real-Time Visualization is not required. Confirm **Persistent Maps** is on under Components and the footer location identifies the site (not a nearby mention). |
-| No map is stored | Confirm Persistent Maps is enabled and the location is a qualifying site. Check the post-turn Map Agent connection and its logs for generation or validation errors. The narrator does not need to call CreateAreaMap. |
+| No map is stored | Confirm Persistent Maps is enabled and the location is a qualifying site. Check the **Map Updater** / **Map Architect** terminal tabs for the failure reason. Automatic post-turn map creation retries up to 3 turns (passing the previous error back to Map Architect) and then pauses automatic retries for that site until you run Map Architect or Map Updater manually. |
 
 ---
 

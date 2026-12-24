@@ -1288,6 +1288,8 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         mapUpdaterPendingExitRoot: '',
 
+        mapCreationFailuresBySite: {},
+
         mapUpdaterDirectPrompt: '',
 
         mapUpdaterDirectLookback: 10,
