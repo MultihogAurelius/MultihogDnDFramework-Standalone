@@ -22,10 +22,10 @@ export async function collectUtilityOutput(provider, request) {
         }
         if (event.type === 'delta' && event.text) {
             account(event.text); content += event.text;
-            request.onTextDelta?.(event.text, content);
+            await request.onTextDelta?.(event.text, content);
         } else if (event.type === 'reasoning' && event.text) {
             account(event.text); reasoning += event.text;
-            if (!content && reasoning === event.text) request.onReasoningStart?.();
+            if (!content && reasoning === event.text) await request.onReasoningStart?.();
         } else if (event.type === 'tool_call') {
             if (toolCall || !declaredTools.has(event.name)) {
                 throw fail(toolCall ? 'Call at most one tool per response.' : `Use a declared tool${declaredTools.size ? ` (${[...declaredTools].join(', ')})` : ' only when tools are supplied; otherwise return the requested text'}.`, 'INVALID_TOOL');

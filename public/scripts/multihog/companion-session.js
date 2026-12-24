@@ -2,26 +2,82 @@ import { getChatIdentity } from '../chat-state-client.js';
 import { getActiveCompanionGeneration, getUtilityGeneration, startUtilityGeneration,
     retryUtilityGeneration, abortUtilityGeneration } from './utility-generation-client.js';
 
+const FRAME_MS = 1000 / 60;
+const LIVE_REVEAL_MS = 180;
+const LIVE_BURST_THRESHOLD = 24;
+
+function previewText(value) {
+    return typeof value === 'string' ? value : String(value?.content || '');
+}
+
+function withPreviewText(base, text) {
+    return typeof base === 'string' ? text : { ...base, content: text };
+}
+
 function followPreview(runId, onPreview, onDisconnect) {
     if (typeof EventSource !== 'function') return;
     const source = new EventSource(`/api/multihog/utility/${encodeURIComponent(runId)}/preview`);
     let frame = null;
-    let content;
+    let target;
+    let visible = '';
+    let remaining = null;
+    let offset = 0;
+    let step = 0;
+
+    const schedule = () => {
+        if (frame !== null) return;
+        frame = requestAnimationFrame(paint);
+    };
+
+    const paint = () => {
+        frame = null;
+        if (remaining) {
+            visible += remaining.slice(offset, offset + step).join('');
+            offset += step;
+            onPreview(withPreviewText(target, visible));
+            if (offset < remaining.length) schedule();
+            else remaining = null;
+            return;
+        }
+        visible = previewText(target);
+        onPreview(target);
+    };
+
     source.addEventListener('companion:preview', event => {
-        content = JSON.parse(event.data);
-        frame ??= requestAnimationFrame(() => {
-            frame = null;
-            onPreview(content);
-        });
+        const next = JSON.parse(event.data);
+        target = next;
+        const nextText = previewText(next);
+        if (!nextText.startsWith(visible)) {
+            remaining = null;
+            schedule();
+            return;
+        }
+        const delta = Array.from(nextText.slice(visible.length));
+        if (!delta.length) {
+            if (!remaining) schedule();
+            return;
+        }
+        if (delta.length <= LIVE_BURST_THRESHOLD) {
+            remaining = null;
+            schedule();
+            return;
+        }
+        remaining = delta;
+        offset = 0;
+        step = Math.max(1, Math.ceil(delta.length / (LIVE_REVEAL_MS / FRAME_MS)));
+        schedule();
     });
     source.onerror = () => {
         if (frame !== null) cancelAnimationFrame(frame);
         frame = null;
+        remaining = null;
         onDisconnect();
     };
     return () => {
         source.close();
         if (frame !== null) cancelAnimationFrame(frame);
+        frame = null;
+        remaining = null;
     };
 }
 

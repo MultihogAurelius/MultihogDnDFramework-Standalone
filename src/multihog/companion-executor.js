@@ -64,16 +64,30 @@ export async function executeCompanionStep({ repository, chats, run, provider, r
     if (progress.phase !== 'model') throw invalid('The durable Companion phase is invalid.');
     if (progress.turn >= 6) return finish(progress.results.length ? formatCompanionActionReceipt(progress.results) : 'I could not complete that request.');
     let output;
+    let lastEventLoopYieldAt = 0;
+    const yieldToEventLoop = async (force = false) => {
+        const now = Date.now();
+        if (!force && now - lastEventLoopYieldAt < 16) return;
+        lastEventLoopYieldAt = now;
+        // Let the 60 Hz SSE preview timer flush while the provider streams back-to-back deltas.
+        await new Promise(resolve => setImmediate(resolve));
+    };
     try {
         output = redactSecrets(await collectUtilityOutput(provider, {
             ...request,
             messages: [...run.messages, ...conversation, ...correction],
-            onReasoningStart: () => repository.publishCompanionStream({
-                runId: run.id, leaseToken: run.leaseToken, reasoning: true,
-            }),
-            onTextDelta: (_delta, content) => repository.publishCompanionStream({
-                runId: run.id, leaseToken: run.leaseToken, content: redactSecrets(content, secrets),
-            }),
+            onReasoningStart: async () => {
+                repository.publishCompanionStream({
+                    runId: run.id, leaseToken: run.leaseToken, reasoning: true,
+                });
+                await yieldToEventLoop(true);
+            },
+            onTextDelta: async (_delta, content) => {
+                repository.publishCompanionStream({
+                    runId: run.id, leaseToken: run.leaseToken, content: redactSecrets(content, secrets),
+                });
+                await yieldToEventLoop(false);
+            },
         }), secrets);
     } catch (error) {
         if (progress.results.length && !request.signal?.aborted && error.name !== 'AbortError') {
