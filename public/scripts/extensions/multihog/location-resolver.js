@@ -11,6 +11,7 @@ export function tokenizeLocationText(raw) {
     if (!text) return [];
 
     text = text
+        .replace(/\[open\]/gi, ' ')
         .replace(/\s*::\s*/g, ' ')
         .replace(/[,/]/g, ' ')
         .replace(/\s*[—–]\s*/g, ' ')
@@ -154,13 +155,18 @@ export function resolveLocationEntry(rawLocationText, locationEntries, opts = {}
 
 /**
  * @param {string} path
+ * @param {{ openCountry?: boolean }} [opts]
  * @returns {string}
  */
-export function formatLocationBreadcrumb(path) {
-    if (!path) return '';
-    return normalizeLocationPath(path)
+export function formatLocationBreadcrumb(path, { openCountry = false } = {}) {
+    if (!path) return openCountry ? 'Open Country' : '';
+    const segments = normalizeLocationPath(path)
         .split(' :: ')
         .map(seg => seg.trim())
         .filter(Boolean)
-        .join(' › ');
+        .map(seg => (/^\[open\]$/i.test(seg) ? 'Open Country' : seg));
+    if (openCountry && segments.at(-1) !== 'Open Country') {
+        segments.push('Open Country');
+    }
+    return segments.join(' › ');
 }

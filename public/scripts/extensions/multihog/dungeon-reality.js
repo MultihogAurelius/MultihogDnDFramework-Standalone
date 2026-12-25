@@ -1515,11 +1515,36 @@ export function extractFooterLocation(text) {
     return location;
 }
 
+export const OPEN_COUNTRY_MARKER = '[OPEN]';
+const OPEN_COUNTRY_SEGMENT_RE = /^\[open\]$/i;
+
+/** True when a single location segment or label is the reserved open-country marker. */
+export function isReservedLocationMarker(label) {
+    return OPEN_COUNTRY_SEGMENT_RE.test(String(label || '').trim());
+}
+
+/** True when a raw Location footer string explicitly marks T1 open-country occupation (`[OPEN]`). */
+export function isOpenCountryLocation(location) {
+    return String(location || '')
+        .split(/\s*(?:::|,|\/|>|›|»|→)\s*/)
+        .some(part => OPEN_COUNTRY_SEGMENT_RE.test(part.trim()));
+}
+
+/** Format a Location footer or path for UI display, rendering `[OPEN]` as `Open Country`. */
+export function formatLocationFooterForDisplay(location, { separator = ' › ' } = {}) {
+    return String(location || '')
+        .split(/\s*(?:::|,|\/|>|›|»|→)\s*/)
+        .map(part => part.trim())
+        .filter(Boolean)
+        .map(part => (OPEN_COUNTRY_SEGMENT_RE.test(part) ? 'Open Country' : part))
+        .join(separator);
+}
+
 export function splitLocationSegments(location) {
     return String(location || '')
         .split(/\s*(?:::|,|\/|>|›|»|→)\s*/)
         .map(part => part.trim())
-        .filter(Boolean);
+        .filter(part => Boolean(part) && !OPEN_COUNTRY_SEGMENT_RE.test(part));
 }
 
 /**

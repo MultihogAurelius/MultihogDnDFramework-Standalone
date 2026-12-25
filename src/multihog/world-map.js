@@ -7,7 +7,7 @@ import { readNativeGenerationProfile } from './native-profile-capture.js';
 import { resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { MultihogStateError } from './errors.js';
 import { commitGenerationMutation } from './generation-transaction.js';
-import { geographyReferences } from './spatial-context.js';
+import { geographyReferences, occupiedLocationChain } from './spatial-context.js';
 
 function demand(condition, message) {
     if (!condition) throw new MultihogStateError(message, 'INVALID_GEOGRAPHY', 400);
@@ -384,7 +384,13 @@ export async function worldRequest(context, request) {
     if (!current.worldMapsEnabled) return { active: false, disabled: true, ...(action === 'gm' ? { source: current.source, locations: current.rows } : {}) };
     if (!current.world) return { active: false, ...(action === 'gm' ? { source: current.source, locations: current.rows } : {}) };
     const gm = action === 'gm';
-    return { active: true, ...projectWorld(current.world, current.rows, gm),
+    const recentMessages = repository.database.prepare(
+        'SELECT payload_json FROM chat_messages WHERE chat_id=? ORDER BY ordinal DESC LIMIT 24',
+    ).all(chatId).reverse().map(row => {
+        try { return JSON.parse(row.payload_json); } catch { return null; }
+    }).filter(Boolean);
+    const occupiedIds = occupiedLocationChain(current.rows, recentMessages).map(row => row.id);
+    return { active: true, ...projectWorld(current.world, current.rows, gm, occupiedIds),
         ...(gm ? { source: current.source, locations: current.rows } : {}) };
 }
 
@@ -719,6 +725,15 @@ export async function revealInitialWorld(context, chatId, { scenario = '', refer
             overview: siteOverviews.get(id) || '',
         };
     });
+    const territoriesPayload = Object.entries(current.world.territories || {}).map(([id, circle]) => {
+        const row = current.rows.find(r => r.id === id);
+        return {
+            id,
+            label: row?.label || id,
+            radiusKm: circle.radius,
+            currentState: circle.state || 'auto',
+        };
+    });
     const routesPayload = (current.world.routes || []).map(route => ({
         id: route.id,
         from: route.from,
@@ -729,21 +744,25 @@ export async function revealInitialWorld(context, chatId, { scenario = '', refer
     }));
 
     const system = `You are a tabletop RPG world state initializer deciding what the player character knows on Turn 1 of a new adventure.
-Given the opening scenario, referenced lore IDs, character summary, and the world map's sites and routes, return ONLY the sites and routes that should logically be revealed at campaign start. Keep everything else hidden.
-Site states:
-- "visited": ONLY the exact starting site(s) where the opening scene begins (typically 1 site).
+Given the opening scenario, referenced lore IDs, character summary, and the world map's territories, sites, and routes, return ONLY the territories, sites, and routes that should logically be revealed at campaign start. Keep everything else hidden.
+Territory states (T1):
+- "visited": the starting territory where the opening scene begins (especially when starting in open country without a starting site).
+- "known" or "located": neighboring or explicitly referenced territories the character logically knows.
+Site states (T2):
+- "visited": ONLY the exact starting site(s) where the opening scene begins (typically 0 when starting in open country, or 1 when starting inside a site).
 - "located": places whose location the character would logically know on their map (nearby towns, well-known regional landmarks, or destinations explicitly located in the opening/background).
 - "known": places the character has heard of by name or rumor without knowing the exact coordinates.
-Leave undiscovered, remote, or secret sites omitted (they stay "hidden").
+Leave undiscovered, remote, or secret territories and sites omitted.
 Routes:
 - Return only routes that should be set to known: true (common overland roads/paths connecting visited/located sites, or routes explicitly known in the opening/background). Leave secret tracks, smuggler trails, and routes into hidden areas omitted.
 Keep "learned" to one short sentence explaining how the character knows it.
-Return JSON only: {"sites":[{"id":"LOC:...","state":"visited","learned":"..."}],"routes":[{"id":"...","known":true,"learned":"..."}]}`;
+Return JSON only: {"territories":[{"id":"LOC:...","state":"visited"}],"sites":[{"id":"LOC:...","state":"visited","learned":"..."}],"routes":[{"id":"...","known":true,"learned":"..."}]}`;
 
     const userPayload = {
         openingScenario: String(scenario || '').slice(0, 3000),
         referencedLoreIds: Array.isArray(referenceIds) ? referenceIds.slice(0, 40) : [],
         characterSummary: String(characterSummary || '').slice(0, 1000),
+        territories: territoriesPayload,
         sites: sitesPayload,
         routes: routesPayload,
     };
@@ -757,6 +776,20 @@ Return JSON only: {"sites":[{"id":"LOC:...","state":"visited","learned":"..."}],
     let parsed;
     try { parsed = JSON.parse(output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')); } catch {
         throw new MultihogStateError('The Lorebook Agent returned invalid initial discovery JSON.', 'INVALID_GEOGRAPHY', 502);
+    }
+
+    const territoryUpdates = [];
+    const seenTerritories = new Set();
+    for (const item of Array.isArray(parsed.territories) ? parsed.territories : []) {
+        const id = String(item?.id || '');
+        const existing = current.world.territories?.[id];
+        const nextState = String(item?.state || '');
+        if (!existing || seenTerritories.has(id) || !(nextState in KNOWLEDGE_RANK)) continue;
+        const oldRank = existing.state ? (KNOWLEDGE_RANK[existing.state] ?? 0) : 0;
+        const newRank = KNOWLEDGE_RANK[nextState];
+        if (newRank <= oldRank) continue;
+        seenTerritories.add(id);
+        territoryUpdates.push({ id, state: nextState });
     }
 
     const siteUpdates = [];
@@ -799,13 +832,13 @@ Return JSON only: {"sites":[{"id":"LOC:...","state":"visited","learned":"..."}],
         });
     }
 
-    if (!siteUpdates.length && !routeUpdates.length) {
-        return { ok: true, sitesRevealed: 0, routesRevealed: 0 };
+    if (!territoryUpdates.length && !siteUpdates.length && !routeUpdates.length) {
+        return { ok: true, territoriesRevealed: 0, sitesRevealed: 0, routesRevealed: 0 };
     }
 
     const response = commitGenerationMutation(repository, {
         mutationId: 'world-reveal:' + mutationId,
-        request: { action: 'world.reveal', source: current.source, sites: siteUpdates, routes: routeUpdates },
+        request: { action: 'world.reveal', source: current.source, territories: territoryUpdates, sites: siteUpdates, routes: routeUpdates },
         apply: () => lore.withTransaction(repository.database, view => {
             const live = inspect(repository, view, chatId);
             checkSource(live.source, current.source);
@@ -816,10 +849,10 @@ Return JSON only: {"sites":[{"id":"LOC:...","state":"visited","learned":"..."}],
                 expectedScopeRevision: live.source.revision,
                 expectedBookRevisions: Object.fromEntries(live.source.books.map(b => [b.name, b.revision])),
                 operations: [],
-                geography: { territories: [], sites: siteUpdates, routes: routeUpdates },
+                geography: { territories: territoryUpdates, sites: siteUpdates, routes: routeUpdates },
                 manualWorld: true,
             });
-            return { ok: true, sitesRevealed: siteUpdates.length, routesRevealed: routeUpdates.length, revision: res.scopeState.revision };
+            return { ok: true, territoriesRevealed: territoryUpdates.length, sitesRevealed: siteUpdates.length, routesRevealed: routeUpdates.length, revision: res.scopeState.revision };
         }),
     });
     try { lore.reconcileProjections(); } catch { /* Dirty projections retry after the durable commit. */ }

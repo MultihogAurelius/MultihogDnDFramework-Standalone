@@ -11,6 +11,7 @@ import {
     extractFooterLocation,
     formatDungeonMapForUpdater,
     getDungeonMessageText,
+    isOpenCountryLocation,
     locationContainsSiteRoot,
     normalizeDungeonLabel,
     normalizeMapSiteKind,
@@ -597,11 +598,15 @@ export async function executeMapUpdaterJob({
         }
 
         // Step 1: Stage A — Classify the finished turn with targeted LOC lore tree (no Stage B hydration).
-        reportProgress('updater-classify');
         const turnInfo = extractTurnFootersAndMessages(messages, {
             userMessageId: run.userMessageId,
             assistantMessageId: run.assistantMessageId,
         });
+        const openCountryFooter = isOpenCountryLocation(turnInfo.currentFooter);
+        if (!manual && openCountryFooter && !pendingExitRoot) {
+            return completeSkip(repository, job, 'open_country_no_map');
+        }
+        reportProgress('updater-classify');
         const catalog = typeof lore.catalog === 'function' ? lore.catalog({ scopeId }) : [];
         const stageALocTree = resolveStageALocationLoreTree({
             lore,
@@ -722,6 +727,22 @@ export async function executeMapUpdaterJob({
         }
 
         if (classification.action === MAP_AGENT_ACTIONS.CREATE_MAP) {
+            if (!manual && openCountryFooter) {
+                return repository.completeJob({
+                    jobId: job.id,
+                    leaseToken: job.leaseToken,
+                    componentChecks,
+                    loreChecks: noopLoreChecks,
+                    output: {
+                        ok: true,
+                        changed: false,
+                        noop: true,
+                        action: MAP_AGENT_ACTIONS.NO_OP,
+                        skipped: 'open_country_create_disabled',
+                        reason: 'Map creation is disabled while the Location footer is in [OPEN] open country.',
+                    },
+                });
+            }
             if (!manual && combatActive) {
                 return repository.completeJob({
                     jobId: job.id,

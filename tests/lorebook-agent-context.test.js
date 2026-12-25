@@ -180,4 +180,25 @@ describe('committed Lorebook Agent context', () => {
         expect(result.activeMemory).not.toContain('LOC:10');
         expect(result.context).not.toContain('## CURRENT LOCATION ANCHORS');
     });
+
+    test('[OPEN] footer activates the occupied T1 territory and injects open-country write-routing guidance', () => {
+        const treeCatalog = [
+            { id: 'LOC:10', category: 'LOC', label: 'Northern Lands', parentId: null, keys: ['Northern Lands'], book: 'Places' },
+            { id: 'LOC:11', category: 'LOC', label: 'Karrow Ford', parentId: 'LOC:10', keys: ['Karrow Ford'], book: 'Places' },
+        ];
+        const lore = {
+            readEntries: jest.fn(ids => ids.map(id => {
+                const metadata = treeCatalog.find(row => row.id === id);
+                return { ...metadata, entry: { uid: Number(id.split(':')[1]), comment: metadata.label, content: `Body of ${id}` } };
+            })),
+        };
+        const scope = { activeRouterKeys: [], keywordActivatedKeys: [] };
+        const settings = { enabled: true, syspromptModules: { world_maps: true } };
+        const messages = [{ is_user: false, mes: 'You camp beside the road.\n\n*(Location: Northern Lands, [OPEN])*' }];
+        const result = composeLorebookAgentContext({ lore, catalog: treeCatalog, scope, settings, messages });
+        expect(result.occupiedIds).toEqual(['LOC:10']);
+        expect(result.context).toContain('## CURRENT LOCATION ANCHORS');
+        expect(result.context).toContain('open country ([OPEN])');
+        expect(result.context).toContain('Never create a LOC record named "[OPEN]"');
+    });
 });

@@ -4,7 +4,7 @@ import { normalizeLocationPath, resolveLocationImageWithMeta, getLinkedPlayerCha
 import { resolvePortraitDisplaySrc, lookupCustomPortraitSrc } from './portrait-storage.js';
 import { formatLocationBreadcrumb } from './location-resolver.js';
 import { readCampaignMaps, readPresentSceneNpcs } from '../../multihog/campaign-lore-views.js';
-import { pickActiveSiteForLocation, resolveDungeonMapForLocation, resolveDungeonMapFromHistorySnapshot, stripDungeonMapSection } from './dungeon-reality.js';
+import { formatLocationFooterForDisplay, isOpenCountryLocation, pickActiveSiteForLocation, resolveDungeonMapForLocation, resolveDungeonMapFromHistorySnapshot, stripDungeonMapSection } from './dungeon-reality.js';
 import { buildDungeonMapGraph, renderDungeonMapEmbedHtml } from './dungeon-map-graph.js';
 import { isDungeonMapDetached, isDungeonMapRevealAll } from './src/ui/panel/dungeon-map-panel.js';
 import { isLocationMappingEnabled, isWorldMapsEnabled } from './src/state/section-enabled.js';
@@ -104,11 +104,13 @@ export async function buildImmersionSceneState() {
 
     const storagePath = resolvedPath || (rawLocationText ? normalizeLocationPath(rawLocationText) : '');
 
+    const openCountry = isOpenCountryLocation(rawLocationText);
+    const displayRawLocation = formatLocationFooterForDisplay(rawLocationText);
     const locationImage = locationId
         ? resolveLocationImageWithMeta(storagePath, locationId).src
         : (storagePath ? resolveLocationImageWithMeta(storagePath, null).src : '');
-    const locationBreadcrumb = resolvedPath ? formatLocationBreadcrumb(resolvedPath) : '';
-    const locationLeaf = resolvedPath ? resolvedPath.split(' :: ').pop() : rawLocationText;
+    const locationBreadcrumb = resolvedPath ? formatLocationBreadcrumb(resolvedPath, { openCountry }) : '';
+    const locationLeaf = resolvedPath ? resolvedPath.split(' :: ').pop() : displayRawLocation;
 
     let npcs = await loadActiveSceneNpcs(s);
     assertCurrent();
@@ -141,6 +143,8 @@ export async function buildImmersionSceneState() {
     return {
         assertCurrent,
         rawLocationText,
+        displayRawLocation,
+        openCountry,
         resolvedPath,
         locationId,
         storagePath,
@@ -163,6 +167,7 @@ export async function buildImmersionSceneState() {
 export function renderImmersionViewHtml(scene) {
     const {
         rawLocationText,
+        displayRawLocation,
         resolvedPath,
         locationImage,
         locationBreadcrumb,
@@ -184,14 +189,15 @@ export function renderImmersionViewHtml(scene) {
         </div>`
         : '';
 
+    const fallbackRaw = displayRawLocation || formatLocationFooterForDisplay(rawLocationText);
     const locTitle = resolvedPath
         ? escapeHtml(locationLeaf || resolvedPath)
-        : escapeHtml(rawLocationText || 'Unknown Location');
+        : escapeHtml(fallbackRaw || 'Unknown Location');
 
     const breadcrumbHtml = resolvedPath && locationBreadcrumb
         ? `<div class="rt-immersion-breadcrumb">${escapeHtml(locationBreadcrumb)}</div>`
-        : (rawLocationText
-            ? `<div class="rt-immersion-breadcrumb rt-immersion-breadcrumb-unresolved" title="Scene location (not yet in Locations lorebook)">${escapeHtml(rawLocationText)}</div>`
+        : (fallbackRaw
+            ? `<div class="rt-immersion-breadcrumb rt-immersion-breadcrumb-unresolved" title="Scene location (not yet in Locations lorebook)">${escapeHtml(fallbackRaw)}</div>`
             : '');
 
     const locDataAttrs = scene.locationId && scene.resolvedPath

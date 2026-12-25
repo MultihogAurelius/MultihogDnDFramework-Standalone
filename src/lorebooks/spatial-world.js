@@ -121,6 +121,7 @@ export function validateWorld(world, locations, before = [], transfers = []) {
             && circle.radius > 0, 'Invalid territory circle ' + id);
     }
     for (const row of locations) {
+        check(!/^\[open\]$/i.test(String(row.label || '').trim()), '"[OPEN]" is an occupancy marker, not a location record.');
         const chain = ancestry(rows, row.id);
         const parent = chain[1]?.tier ?? null;
         check(validLocationTier(row.tier, parent),
@@ -560,7 +561,7 @@ export function hiddenLocationIds(world, locations = []) {
     return [...hidden];
 }
 
-export function projectWorld(world, locations, gm = false) {
+export function projectWorld(world, locations, gm = false, occupiedIds = []) {
     const rows = new Map(locations.map(row => [row.id, row]));
     const sites = [], markers = new Set();
     for (const [id, site] of Object.entries(world.sites)) {
@@ -577,6 +578,12 @@ export function projectWorld(world, locations, gm = false) {
     const routes = world.routes.filter(route => gm || route.known).map(route =>
         markers.has(route.from) && markers.has(route.to) ? { ...route } : { learned: route.learned });
     const visible = new Set(sites.flatMap(site => site.territories?.map(row => row.id) || []));
+    for (const id of occupiedIds || []) {
+        if (!rows.has(id)) continue;
+        for (const row of ancestry(rows, id)) {
+            if (row.tier === 'T1') visible.add(row.id);
+        }
+    }
     const privateEstimates = new Set();
     if (!gm) {
         for (const id of Object.keys(world.sites)) {

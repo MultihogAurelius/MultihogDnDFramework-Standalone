@@ -169,7 +169,7 @@ export function mountWorldChart(root, data, open) {
         layer.replaceChildren();
         roads.replaceChildren();
         places.replaceChildren();
-        output.textContent = points.size ? '' : 'No sites located yet';
+        output.textContent = points.size ? '' : (circles.length ? 'Open country — no sites located yet' : 'No sites located yet');
         transform();
         const placed = [];
         for (const point of points.values()) {

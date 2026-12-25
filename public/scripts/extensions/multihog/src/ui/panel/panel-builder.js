@@ -61,7 +61,7 @@ import { bindRawMemoEditor } from '../../../../../multihog/raw-memo-editor.js';
 import { bindTrackerDeltaClear } from '../../../../../multihog/tracker-delta-control.js';
 import { readPanelLayout } from '../../../../../multihog/panel-layout-state.js';
 import { bindMapUpdaterCadence, refreshNativeAgentConfiguration, commitNativeConfigurationValues } from '../../../../../multihog/native-agent-configuration.js';
-import { stripDungeonMapSection, defaultMapSiteThreat, findLatestDungeonLocation } from '../../../dungeon-reality.js';
+import { stripDungeonMapSection, defaultMapSiteThreat, findLatestDungeonLocation, formatLocationFooterForDisplay } from '../../../dungeon-reality.js';
 import { escapeHtml as escapeMapHtml } from '../../../memo-processor.js';
 
 import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTrackerHistoryView, readStateComponent } from '../../state/sqlite-state-store.js';
@@ -347,7 +347,7 @@ async function promptAndCreateMappedLocation({ listMappedEvolutionSites, escapeH
                 <label style="display:flex;gap:6px;align-items:center;"><input type="radio" name="rt-map-loc-mode" value="manual"> Named location (Manual)</label>
             </div>
             <p id="rt-map-loc-current" style="margin:8px 0;">
-                ${currentLocation ? `Latest location footer <strong>${escapeHtml(currentLocation)}</strong>` : 'Map Architect will look for the current location in recent narration.'}
+                ${currentLocation ? `Latest location footer <strong>${escapeHtml(formatLocationFooterForDisplay(currentLocation))}</strong>` : 'Map Architect will look for the current location in recent narration.'}
             </p>
             <div id="rt-map-loc-named" hidden>
                 <label style="display:block;margin-top:8px;">Location name

@@ -41,6 +41,7 @@ ACTIONS
 {"action":"NO_OP","reason":"..."}
 Choose NO_OP ONLY when the current location AND any enclosing parent qualify for NO map:
 - Ordinary transit, incidental scenery, a passing encounter or an isolated check without lasting spatial consequences, with no qualifying enclosing site.
+- A Location footer ending in [OPEN] (e.g., "Northern Lands, [OPEN]") explicitly marks open-country travel, observation, or camp inside a T1 territory without occupying a T2 site. Return NO_OP whenever the footer ends in [OPEN]—including when a destination, ruin, town, or dungeon is merely visible ahead, described in the distance, or offered as a choice that the party has not yet entered or committed to exploring. Never map [OPEN] or a T1 territory; wait until the party actually enters or commits to exploring the site (replacing [OPEN] with the site name in the footer).
 - The party visited a non-qualifying single-room stop (e.g., an isolated roadside shack, outhouse, or quick counter stop) AND there is NO unmapped qualifying enclosing parent settlement/site above them.
 - Pure static dialogue or action with no map-relevant spatial, asset, or rumor changes — ONLY when the current location is already mapped OR is non-mappable with no unmapped qualifying enclosing parent. Never return NO_OP solely because the party did not move this turn if they are inside an unmapped qualifying site.
 
@@ -71,7 +72,7 @@ ALWAYS evaluate ## ENCLOSING PARENT LOCATION (when present) BEFORE returning NO_
 1. Mapped parent exists (Map Status: MAPPED): Evaluate UPDATE_EXISTING or FILL_BUILDING against that existing mapped site as normal.
 2. Standalone mappable leaf: If the current leaf site itself is an outdoor exploration site, multi-room interior, dungeon, or complex warranting its own map, return CREATE_MAP for that leaf site (nesting via attachTo if inside a mapped parent).
 3. Parent promotion (Map Status: UNMAPPED): If the leaf location is a single-room interior, street, loft, shed, or minor sub-location that does NOT warrant its own standalone map, AND ## ENCLOSING PARENT LOCATION provides an UNMAPPED qualifying parent settlement/site -> do NOT return NO_OP. Emit CREATE_MAP targeting the parent Lorebook entry (copying its exact Parent Entry title as "site", setting "targetEntryId" to its LOC ID, and setting "parentPromoted": true). Once created, future turns in other single-room buildings in that town will resolve cleanly to UPDATE_EXISTING / FILL_BUILDING.
-4. True NO_OP: Only return NO_OP when the leaf location is non-mappable AND there is no unmapped qualifying enclosing parent settlement/site (for example, an isolated roadside shack, open wilderness highway, or a vast country/region with no town/site).
+4. True NO_OP: Only return NO_OP when the leaf location is non-mappable AND there is no unmapped qualifying enclosing parent settlement/site (for example, an isolated roadside shack, open wilderness highway, a Location footer ending in [OPEN], or a vast country/region with no town/site). Never treat [OPEN] as a site name, never map a destination that is only visible ahead or offered in choices while the footer stays [OPEN], and never promote [OPEN] to a T1 regional map.
 </enclosing_parent_rubric>
 
 <location_lore_scale_rules>

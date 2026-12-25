@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { applyGeography, emptyWorld, hiddenLocationIds, nearby, planSiteRoutes, previewPosition, projectWorld, relativePosition, rollRouteCount } from '../src/lorebooks/spatial-world.js';
+import { spatialScene } from '../src/multihog/spatial-context.js';
 import { normalizeLocationTier } from '../src/lorebooks/location-tree.js';
 import { prepareWorldChanges, worldRequest } from '../src/multihog/world-map.js';
 import { markerLayout, routeCurvePoints } from '../public/scripts/multihog/world-chart.js';
@@ -366,4 +367,96 @@ test('parallel routes between the same T2 sites bend symmetrically to opposite s
     expect(Math.abs(t1.mx - midX)).toBeLessThan(5);
     expect(Math.abs(t2.mx - midX)).toBeGreaterThan(25);
     expect(Math.sign(t0.mx - midX)).toBe(-Math.sign(t2.mx - midX));
+});
+
+test('validateWorld rejects [OPEN] as a location label and spatialScene surfaces T1 open-country context and roads', () => {
+    expect(() => applyGeography(emptyWorld(), {
+        territories: [{ id: 'LOC:1', radius: 20 }],
+        sites: [{ id: 'LOC:2', placement: { relativeTo: 'LOC:1' }, state: 'visited' }],
+    }, [
+        { id: 'LOC:1', tier: 'T1', parentId: null, label: 'Northern Lands' },
+        { id: 'LOC:2', tier: 'T2', parentId: 'LOC:1', label: '[OPEN]' },
+    ])).toThrow(/\[OPEN\]/);
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-open-scene-'));
+    const app = new AppStateRepository(dir);
+    const lore = new LorebookRepository(dir);
+    try {
+        const scopeId = 'chat-open';
+        lore.replaceBook('Camp_Locations', { entries: {} });
+        lore.saveScopeState({
+            scopeId,
+            chatId: scopeId,
+            mutationId: 'seed-scope',
+            expectedRevision: lore.getScopeState(scopeId).revision,
+            state: { ...lore.getScopeState(scopeId).value, campaignBooks: ['Camp_Locations'] },
+        });
+        lore.commitEntries({
+            scopeId,
+            chatId: scopeId,
+            mutationId: 'seed-open-world',
+            expectedScopeRevision: lore.getScopeState(scopeId).revision,
+            expectedBookRevisions: { Camp_Locations: lore.getBookRevision('Camp_Locations') },
+            activateWorld: true,
+            operations: [
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Northern Lands', content: 'Broad hills.', extensions: { locationTier: 'T1' } },
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Eastern Reach', content: 'Coastal flats.', extensions: { locationTier: 'T1' } },
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Karrow Ford', parentId: '$created:0', content: 'River crossing.', extensions: { locationTier: 'T2' } },
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Saltwatch', parentId: '$created:1', content: 'Border fort.', extensions: { locationTier: 'T2' } },
+            ],
+            geography: {
+                territories: [
+                    { id: '$created:0', radius: 20, unit: 'km', state: 'visited' },
+                    { id: '$created:1', radius: 20, unit: 'km', placement: { relativeTo: '$created:0', bearing: 'E', distance: 35, unit: 'km' }, state: 'known' },
+                ],
+                sites: [
+                    { id: '$created:2', placement: { relativeTo: '$created:0', bearing: 'W', distance: 5, unit: 'km' }, state: 'visited' },
+                    { id: '$created:3', placement: { relativeTo: '$created:1', bearing: 'W', distance: 5, unit: 'km' }, state: 'located' },
+                ],
+                routes: [
+                    { from: '$created:2', to: '$created:3', name: 'Old Mill Road', distance: 38, unit: 'km', known: true },
+                ],
+            },
+        });
+        const openWorld = lore.getScopeState(scopeId).value.spatial;
+        const scene = spatialScene(app.database, scopeId, openWorld, [
+            { payload: { is_user: false, mes: 'The road winds east.\n\n*(Status: 20/20 HP) | (XP: 0/300) | (Location: Northern Lands, [OPEN])*' } },
+        ]);
+        expect(scene.current).toEqual({ regions: ['Northern Lands'], site: null, localities: [], openCountry: true });
+        expect(scene.territoryAnchor).toMatchObject({ label: 'Northern Lands', radiusKm: 20 });
+        expect(scene.sitesInTerritoryKm).toEqual([['Karrow Ford', 'W', 5]]);
+        expect(scene.roads).toEqual([['Old Mill Road', 'Karrow Ford', 'Saltwatch', 38]]);
+        expect(scene.territories.map(t => t.label)).toContain('Northern Lands');
+
+        // Auto-discovery territory (unset state) with only hidden sites still appears on Player view when occupied.
+        const hiddenSitesWorld = applyGeography(emptyWorld(), {
+            territories: [{ id: 'LOC:1', radius: 25 }],
+            sites: [{ id: 'LOC:2', placement: { relativeTo: 'LOC:1', bearing: 'E', distance: 5 }, state: 'hidden' }],
+        }, [
+            { id: 'LOC:1', tier: 'T1', parentId: null, label: 'Saltmir Coast' },
+            { id: 'LOC:2', tier: 'T2', parentId: 'LOC:1', label: 'Gullharrow' },
+        ]);
+        expect(projectWorld(hiddenSitesWorld, [
+            { id: 'LOC:1', tier: 'T1', parentId: null, label: 'Saltmir Coast' },
+            { id: 'LOC:2', tier: 'T2', parentId: 'LOC:1', label: 'Gullharrow' },
+        ], false).territories).toEqual([]);
+        expect(projectWorld(hiddenSitesWorld, [
+            { id: 'LOC:1', tier: 'T1', parentId: null, label: 'Saltmir Coast' },
+            { id: 'LOC:2', tier: 'T2', parentId: 'LOC:1', label: 'Gullharrow' },
+        ], false, ['LOC:1']).territories.map(t => t.label)).toEqual(['Saltmir Coast']);
+
+        // Updating an existing territory's discovery state without re-supplying radius succeeds.
+        const visitedCoast = applyGeography(hiddenSitesWorld, {
+            territories: [{ id: 'LOC:1', state: 'visited' }],
+        }, [
+            { id: 'LOC:1', tier: 'T1', parentId: null, label: 'Saltmir Coast' },
+            { id: 'LOC:2', tier: 'T2', parentId: 'LOC:1', label: 'Gullharrow' },
+        ]);
+        expect(visitedCoast.territories['LOC:1'].state).toBe('visited');
+        expect(visitedCoast.territories['LOC:1'].radius).toBe(25);
+    } finally {
+        lore.close();
+        app.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });

@@ -3,7 +3,7 @@ import { extractCharacterBlock } from '../../public/scripts/extensions/multihog/
 import { getNpcRelationshipMax } from '../../public/scripts/extensions/multihog/src/state/relationship-math.js';
 import { isLocationMappingEnabled, isWorldMapsEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { occupiedLocationChain } from './spatial-context.js';
-import { findLatestDungeonLocation, listMappedSiteDocuments, normalizeDungeonLabel, normalizeMapSiteKind, pickActiveSiteForLocation }
+import { findLatestDungeonLocation, isOpenCountryLocation, listMappedSiteDocuments, normalizeDungeonLabel, normalizeMapSiteKind, pickActiveSiteForLocation }
     from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { formatEntityBody } from '../lorebooks/entity-fields.js';
 import { MultihogStateError } from './errors.js';
@@ -68,9 +68,15 @@ export function composeLorebookAgentContext({ lore, catalog, scope, settings, me
     const mappedNote = currentSite ? `## MAPPED SITE\nThe party is inside mapped site "${currentSite.siteRoot}" (${currentSite.entryId}). Map occupancy is maintained by the Map Updater. Never emit MAP blocks, map commands or private occupancy in lore. This active root does not consume an activation slot.` : '';
     const occupiedLabels = rows.filter(row => occupiedSet.has(row.id))
         .map(row => `${row.path || row.entry.comment || row.id} (${row.id})`);
-    const occupiedNote = occupiedLabels.length
-        ? `## CURRENT LOCATION ANCHORS\nAuto-active for the party's current location chain: ${occupiedLabels.join(', ')}. These do NOT consume an activation slot and are already active for the Narrator. Do not include them in activate or deactivate.`
+    const openCountryNote = isOpenCountryLocation(currentLocation)
+        ? 'The party is currently in open country ([OPEN]) inside the occupied T1 territory without a T2 site. Never create a LOC record named "[OPEN]". Route incidental travel, roadside, and camp chronicles to the deepest occupied T1 territory unless a distinct persistent T2 site was genuinely established.'
         : '';
+    const occupiedNote = [
+        occupiedLabels.length
+            ? `## CURRENT LOCATION ANCHORS\nAuto-active for the party's current location chain: ${occupiedLabels.join(', ')}. These do NOT consume an activation slot and are already active for the Narrator. Do not include them in activate or deactivate.`
+            : '',
+        openCountryNote ? (occupiedLabels.length ? openCountryNote : `## CURRENT LOCATION ANCHORS\n${openCountryNote}`) : '',
+    ].filter(Boolean).join('\n');
     const character = extractCharacterBlock(settings.currentMemo);
     const quests = String(settings.currentMemo || '').match(/\[QUESTS\][\s\S]*?\[\/QUESTS\]/i)?.[0] || 'None.';
     const time = String(settings.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i)?.[1]?.trim() || 'Unknown';

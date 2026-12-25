@@ -1,5 +1,5 @@
 import { territoryGeometry, relativePosition, ancestry, nearby, previewPosition, projectWorld, locationRows } from '../lorebooks/spatial-world.js';
-import { findLatestDungeonLocation, splitLocationSegments } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { findLatestDungeonLocation, isOpenCountryLocation, splitLocationSegments } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 
 export function occupiedLocationChain(rows, messages) {
     const path = splitLocationSegments(findLatestDungeonLocation(messages));
@@ -35,27 +35,84 @@ export function occupiedLocationIds(database, scopeId, messages) {
 export function spatialScene(database, scopeId, world, messages) {
     if (!world) return null;
     const rows = locationRows(database, scopeId);
-    const view = projectWorld(world, rows);
-    const current = occupiedLocationChain(rows, messages.map(row => row.payload || row));
+    const payloads = messages.map(row => row.payload || row);
+    const latestFooter = findLatestDungeonLocation(payloads);
+    const current = occupiedLocationChain(rows, payloads);
+    const view = projectWorld(world, rows, false, current.map(item => item.id));
     const origin = view.sites.find(row => current.some(item => item.id === row.id) && row.x !== undefined);
     const visible = view.sites.filter(site => site.x !== undefined);
-    const related = origin ? nearby({ sites: Object.fromEntries(visible.map(site => [site.id, site])) }, origin, visible)
-        .map(row => [row.label, row.bearing, Number(row.distance.toFixed(2))]) : [];
-    const territories = origin ? view.territories.map(circle => {
-        const { bearing, distance } = relativePosition(origin, circle);
-        return { label: circle.label, radiusKm: circle.radius, centerBearing: bearing, centerKm: +distance.toFixed(3),
-            inside: distance <= circle.radius + 1e-9 };
-    }).sort((a, b) => a.centerKm - b.centerKm).slice(0, 12) : [];
     const ordered = [...current].reverse();
+    const occupiedRegions = ordered.filter(row => row.tier === 'T1');
+    const openCountry = !origin && (isOpenCountryLocation(latestFooter) || occupiedRegions.length > 0);
     const currentHierarchy = {
-        regions: ordered.filter(row => row.tier === 'T1').map(row => row.label),
+        regions: occupiedRegions.map(row => row.label),
         site: ordered.find(row => row.tier === 'T2')?.label || null,
         localities: ordered.filter(row => row.tier === 'T3').map(row => row.label),
+        ...(openCountry ? { openCountry: true } : {}),
     };
-    return { territories, current: currentHierarchy, nearbyKm: related,
+    if (origin) {
+        const related = nearby({ sites: Object.fromEntries(visible.map(site => [site.id, site])) }, origin, visible)
+            .map(row => [row.label, row.bearing, Number(row.distance.toFixed(2))]);
+        const territories = view.territories.map(circle => {
+            const { bearing, distance } = relativePosition(origin, circle);
+            return { label: circle.label, radiusKm: circle.radius, centerBearing: bearing, centerKm: +distance.toFixed(3),
+                inside: distance <= circle.radius + 1e-9 };
+        }).sort((a, b) => a.centerKm - b.centerKm).slice(0, 12);
+        return { territories, current: currentHierarchy, nearbyKm: related,
+            learned: view.sites.filter(site => site.learned).slice(0, 8).map(site => [site.label, site.learned]),
+            roads: view.routes.filter(route => [route.from, route.to].includes(origin.id)).slice(0, 8)
+                .map(route => [route.name, visible.find(site => site.id === (route.from === origin.id ? route.to : route.from))?.label, route.distance]) };
+    }
+    const deepestTerritoryId = current.find(item => item.tier === 'T1')?.id || null;
+    const territoryOrigin = deepestTerritoryId
+        ? view.territories.find(circle => circle.id === deepestTerritoryId && circle.x !== undefined)
+        : null;
+    const occupiedTerritoryIds = new Set(occupiedRegions.map(row => row.id));
+    const rowById = new Map(rows.map(row => [row.id, row]));
+    const visibleById = new Map(visible.map(site => [site.id, site]));
+    const siteInOccupiedTerritory = (site) => {
+        if (!occupiedTerritoryIds.size) return false;
+        let id = site.id;
+        const seen = new Set();
+        while (id && !seen.has(id)) {
+            if (occupiedTerritoryIds.has(id)) return true;
+            seen.add(id);
+            id = rowById.get(id)?.parentId || null;
+        }
+        return Boolean(territoryOrigin && relativePosition(territoryOrigin, site).distance <= territoryOrigin.radius + 1e-9);
+    };
+    const territorySites = visible.filter(siteInOccupiedTerritory);
+    const territorySiteIds = new Set(territorySites.map(site => site.id));
+    const territories = territoryOrigin ? view.territories.map(circle => {
+        const { bearing, distance } = relativePosition(territoryOrigin, circle);
+        return { label: circle.label, radiusKm: circle.radius, centerBearing: bearing, centerKm: +distance.toFixed(3),
+            inside: occupiedTerritoryIds.has(circle.id) || distance <= territoryOrigin.radius + circle.radius + 1e-9 };
+    }).sort((a, b) => a.centerKm - b.centerKm).slice(0, 12) : [];
+    const sitesInTerritory = territoryOrigin
+        ? territorySites.map(site => {
+            const { bearing, distance } = relativePosition(territoryOrigin, site);
+            return [site.label, bearing, Number(distance.toFixed(2))];
+        }).sort((a, b) => a[2] - b[2]).slice(0, 12)
+        : territorySites.map(site => [site.label]).slice(0, 12);
+    const roads = view.routes
+        .filter(route => territorySiteIds.has(route.from) || territorySiteIds.has(route.to))
+        .slice(0, 8)
+        .map(route => [route.name, visibleById.get(route.from)?.label, visibleById.get(route.to)?.label, route.distance]);
+    return {
+        territories,
+        current: currentHierarchy,
+        ...(territoryOrigin ? {
+            territoryAnchor: {
+                label: territoryOrigin.label,
+                radiusKm: territoryOrigin.radius,
+                note: 'Approximate territory center; party position in open country is not pinned.',
+            },
+        } : {}),
+        ...(sitesInTerritory.length ? { sitesInTerritoryKm: sitesInTerritory } : {}),
+        nearbyKm: [],
         learned: view.sites.filter(site => site.learned).slice(0, 8).map(site => [site.label, site.learned]),
-        roads: view.routes.filter(route => origin && [route.from, route.to].includes(origin.id)).slice(0, 8)
-            .map(route => [route.name, visible.find(site => site.id === (route.from === origin.id ? route.to : route.from))?.label, route.distance]) };
+        roads,
+    };
 }
 
 export function neighborhood(lore, world, catalog, { id, placement }) {
@@ -79,7 +136,9 @@ export function neighborhood(lore, world, catalog, { id, placement }) {
 export function agentGeography(lore, world, catalog, messages) {
     const rows = catalog.filter(row => row.category === 'LOC' && !row.isSkeleton);
     const chain = occupiedLocationChain(rows, messages);
-    const id = chain.find(row => row.tier === 'T2')?.id || Object.keys(world.sites)[0];
+    const id = chain.find(row => row.tier === 'T2')?.id
+        || chain.find(row => row.tier === 'T1')?.id
+        || Object.keys(world.sites)[0];
     const active = chain.find(row => row.hasMap);
     return { initialized: world.initialized, territoriesKm: territoryGeometry(world, rows), occupied: chain.map(row => row.id),
         activeMap: active && lore.getMap(active.id)?.document?.areas?.slice(0, 30).map(area => [area.name, area.knowledge]),
@@ -97,7 +156,7 @@ export function spatialTools(tools, importing) {
     props.record.items.properties.tier = { type: 'string', enum: ['T1', 'T2', 'T3'] };
     props.record.items.properties.provisional = { type: 'boolean' };
     if (props.rename) props.rename.items.properties.provisional = { type: 'boolean' };
-    props.territories = { type: 'array', items: { type: 'object', required: ['id', 'radius'], additionalProperties: false,
+    props.territories = { type: 'array', items: { type: 'object', required: ['id'], additionalProperties: false,
         properties: { id: string, placement, radius: distance.distance, unit: distance.unit,
             state: { type: 'string', enum: ['hidden', 'known', 'located', 'visited'] } } } };
     props.sites = { type: 'array', items: { type: 'object', required: ['id'], additionalProperties: false,

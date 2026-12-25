@@ -31,6 +31,7 @@ import { composeLorebookAgentContext, lorebookVisibleContent, scopedActiveLoreId
     from './lorebook-agent-context.js';
 import { normalizeFieldsInput } from '../lorebooks/entity-fields.js';
 import { leafLocationName, normalizeLocationTier, validLocationTier } from '../lorebooks/location-tree.js';
+import { isReservedLocationMarker } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { emptyWorld } from '../lorebooks/spatial-world.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
@@ -391,10 +392,15 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
             throw new MultihogStateError(`record[${index}] requires at least one nonempty identity field or a nonempty content string.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
         }
         const label = String(record.label || '').trim();
+        const effectiveLabel = category === 'LOC' && resolvedParentId ? leafLocationName(label) : label;
+        if (category === 'LOC' && (isReservedLocationMarker(label) || isReservedLocationMarker(effectiveLabel))) {
+            invalidCommit('"[OPEN]" is a reserved open-country occupancy marker, never a Location record. Log open-country events to the occupied T1 territory instead.',
+                'reserved_location_marker', `record[${index}].label`);
+        }
         operations.push({
             op: 'create', book: categoryBook(category, settings, catalog, scopeBooks, lore), category,
             ...(category === 'LOC' && spatial ? { extensions: { locationTier: normalizeLocationTier(record.tier), provisionalName: record.provisional === true } } : {}),
-            label: category === 'LOC' && resolvedParentId ? leafLocationName(label) : label,
+            label: effectiveLabel,
             keys: (record.keys || []).map(String).slice(0, 6),
             ...(resolvedParentId !== undefined ? { parentId: resolvedParentId } : {}),
             ...(fields ? { fields } : {}),
@@ -410,13 +416,21 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
     for (const [index, rewrite] of (args.rewrite || []).entries()) operations.push({
         op: 'replace', id: assertKnown(rewrite.id, `rewrite[${index}].id`), content: protectedRewrite(rewrite.id, rewrite.content),
     });
-    for (const [index, rename] of (args.rename || []).entries()) operations.push({
-        op: 'patch', id: assertKnown(rename.id, `rename[${index}].id`),
-        ...(rename.label === undefined ? {} : { label: rename.label }),
-        ...(rename.keys === undefined ? {} : { keys: rename.keys }),
-        ...(spatial && rename.provisional !== undefined ? { extensions: { provisionalName: rename.provisional } } : {}),
-        ...(rename.parentId === undefined ? {} : { parentId: rename.parentId === null ? null : assertKnown(rename.parentId, `rename[${index}].parentId`) }),
-    });
+    for (const [index, rename] of (args.rename || []).entries()) {
+        const targetId = assertKnown(rename.id, `rename[${index}].id`);
+        if (byId.get(targetId) === 'LOC' && rename.label !== undefined
+            && (isReservedLocationMarker(rename.label) || isReservedLocationMarker(leafLocationName(rename.label)))) {
+            invalidCommit('"[OPEN]" is a reserved open-country occupancy marker, never a Location record.',
+                'reserved_location_marker', `rename[${index}].label`);
+        }
+        operations.push({
+            op: 'patch', id: targetId,
+            ...(rename.label === undefined ? {} : { label: rename.label }),
+            ...(rename.keys === undefined ? {} : { keys: rename.keys }),
+            ...(spatial && rename.provisional !== undefined ? { extensions: { provisionalName: rename.provisional } } : {}),
+            ...(rename.parentId === undefined ? {} : { parentId: rename.parentId === null ? null : assertKnown(rename.parentId, `rename[${index}].parentId`) }),
+        });
+    }
     for (const [index, id] of (args.delete_ids || []).entries()) {
         operations.push({ op: 'delete', id: assertKnown(id, `delete_ids[${index}]`) });
     }

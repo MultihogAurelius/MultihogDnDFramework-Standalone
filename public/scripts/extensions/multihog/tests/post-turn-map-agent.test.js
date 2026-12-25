@@ -1105,4 +1105,31 @@ describe('post-turn Map Agent architecture', () => {
         expect(extracted.currentFooter).toBe('Riverton, Market Square');
         expect(extracted.narratorMessage).not.toContain('data-dungeon-map');
     });
+
+    it('blocks automatic post-turn map creation whenever the Narrator footer ends in [OPEN]', async () => {
+        const requests = [];
+        const provider = {
+            async *dispatch(request) {
+                requests.push(request);
+                if (request.purpose === 'narrator') {
+                    yield {
+                        type: 'delta',
+                        text: 'Ahead on the salt flats, the drowned Tidegate arch rises from the sea.\n\n*(Status: 9/9 HP) | (XP: 0/300) | (Location: Saltmir Coast, [OPEN])*\n*Level 1 | 02:00 AM, Day 1*',
+                    };
+                } else {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                }
+                yield { type: 'done', finishReason: 'stop' };
+            },
+        };
+
+        const { queued, done } = runTurnWithProvider('Look out over the flats.', provider);
+        await done;
+        expect(requests.some(r => r.purpose.startsWith('map-updater'))).toBe(false);
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(j => j.kind === 'map-updater')).toMatchObject({
+            status: 'succeeded',
+            output: expect.objectContaining({ changed: false, skipped: 'open_country_no_map' }),
+        });
+        expect(lore.listMaps({ scopeId: chat.chatId })).toEqual([]);
+    });
 });
