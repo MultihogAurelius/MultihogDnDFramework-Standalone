@@ -1,8 +1,10 @@
+[![Join the Multihog Discord](https://img.shields.io/badge/Join%20the%20Multihog%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/df66uFQYU6)
+
+Check out the most recent developments in the devblogs in [Discussions](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions).
+
 # Multihog D&D Framework
 
 *A Systemic Multi-Agent RPG Engine*
-
-[Join the Multihog Discord](https://discord.gg/df66uFQYU6)
 
 Multihog D&D Framework is back better than ever and this time on its own fork, with a large refactor to use SQLite as the storage layer.
 
