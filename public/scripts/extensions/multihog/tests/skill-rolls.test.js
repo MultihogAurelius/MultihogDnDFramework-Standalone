@@ -132,6 +132,36 @@ describe('GM combat roll presentation', () => {
         });
     });
 
+    it('parses single-line combat save rolls vs DC', () => {
+        expect(parseCombatRoll('(Fortitude Save: 11 [Roll] + 4 [Mod] = 15 vs DC 14)')).toEqual({
+            label: 'Fortitude Save',
+            die: '11',
+            total: '15',
+            success: true,
+            attack: false,
+            target: 'DC 14',
+            formula: '11 + 4 =',
+        });
+        expect(parseCombatRoll('(Dexterity Save: 1 [Roll] + 15 [Mod] = 16 vs DC 14)')).toMatchObject({
+            label: 'Dexterity Save',
+            die: '1',
+            total: '16',
+            success: true,
+            attack: false,
+            target: 'DC 14',
+        });
+        expect(parseCombatRoll('(Will Save: 20 [Roll] - 2 [Mod] = 18 vs DC 20 — fail)')).toMatchObject({
+            label: 'Will Save',
+            die: '20',
+            total: '18',
+            success: false,
+            attack: false,
+            target: 'DC 20',
+        });
+        expect(matchRollEnd('*(Fortitude Save: 11 [Roll] + 4 [Mod] = 15 vs DC 14)*', 0))
+            .toBe('*(Fortitude Save: 11 [Roll] + 4 [Mod] = 15 vs DC 14)*'.length);
+    });
+
     it('matches wrapped roll ends for all new combat formats', () => {
         const cases = [
             '*(Damage: d6 + 4 + 2d6 Sneak Attack → 3 + 4 + 2 + 4 = 13 piercing)*',

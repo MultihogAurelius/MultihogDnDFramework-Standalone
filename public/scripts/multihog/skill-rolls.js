@@ -9,7 +9,7 @@ const rollPattern = new RegExp(
 const attackTermMatch = String.raw`[+−-]\s*\d{1,3}(?:\s*\[[^\]\r\n]{1,40}\]|\s+${plainLabel})?`;
 const attackTermCapture = String.raw`([+−-])\s*(\d{1,3})(?:\s*\[([^\]\r\n]{1,40})\]|\s+(${plainLabel}))?`;
 const attackPattern = new RegExp(
-    String.raw`^\(Attack:\s*([1-9]|1\d|20)(?:\s*\/\s*([1-9]|1\d|20))?\s*\[Roll${bracketNote}\]\s*([+−-])\s*(\d{1,3})\s*\[Mod${bracketNote}\]((?:\s*${attackTermMatch})*)\s*=\s*(-?\d{1,4})\s+vs\s+AC\s+(\d{1,3})(?:\s*;\s*(?:advantage|disadvantage)\s+rolls:\s*(?:[1-9]|1\d|20)\s*\/\s*(?:[1-9]|1\d|20))?(?:\s*[—–-]\s*(?:critical\s+)?(?:hit|miss|success|failure|pass|fail))?\)$`,
+    String.raw`^\((Attack|(?:[\p{L}][\p{L}\p{M} '’-]{0,39}\s+)?Save):\s*([1-9]|1\d|20)(?:\s*\/\s*([1-9]|1\d|20))?\s*\[Roll${bracketNote}\]\s*([+−-])\s*(\d{1,3})\s*\[Mod${bracketNote}\]((?:\s*${attackTermMatch})*)\s*=\s*(-?\d{1,4})\s+vs\s+(AC|DC)\s+(\d{1,3})(?:\s*;\s*(?:advantage|disadvantage)\s+rolls:\s*(?:[1-9]|1\d|20)\s*\/\s*(?:[1-9]|1\d|20))?(?:\s*[—–-]\s*(?:critical\s+)?(?:hit|miss|success|failure|pass|fail))?\)$`,
     'iu',
 );
 const extraAttackTermPattern = new RegExp(attackTermCapture, 'gu');
@@ -33,7 +33,10 @@ function d20Roll(label, target, [, die, sign, modifier, total], attack = false) 
 }
 
 function parseAttackRoll(match) {
-    const [, firstDie, secondDie, rollNote, sign, modifier, modNote, extraText, total, target] = match;
+    const [, rawLabel, firstDie, secondDie, rollNote, sign, modifier, modNote, extraText, total, rawTargetKind, target] = match;
+    const label = rawLabel.trim();
+    const attack = /^attack$/i.test(label);
+    const targetKind = rawTargetKind.toUpperCase();
     let die = firstDie;
     if (secondDie) {
         const a = Number(firstDie);
@@ -65,14 +68,14 @@ function parseAttackRoll(match) {
     }
     if (sum !== Number(total)) return null;
     let success = Number(total) >= Number(target);
-    if (die === '1' || die === '20') success = die === '20';
+    if (attack && (die === '1' || die === '20')) success = die === '20';
     return {
-        label: 'Attack',
+        label,
         die,
         total,
         success,
-        attack: true,
-        target: 'AC ' + target,
+        attack,
+        target: `${targetKind} ${target}`,
         formula: `${formulaParts.join(' ')} =`,
     };
 }
@@ -180,13 +183,13 @@ function rollBadge({ label, target, die, formula, total, success, attack, type, 
 }
 
 export function decorateChatRolls(root, message, usesStockChecks) {
-    if (!root || message?.is_user || message?.is_system || !/(?:Roll|Attack):|→/i.test(root.textContent)) return;
+    if (!root || message?.is_user || message?.is_system || !/(?:Roll|Attack|Save):|→/i.test(root.textContent)) return;
     let stock;
     for (const check of root.querySelectorAll('em, strong')) {
         if (check.childElementCount || check.closest('pre, code, button, a, choices, blockquote, q')) continue;
         const single = parseCombatRoll(check.textContent) ?? parseCustomRoll(check.textContent);
         if (single) {
-            if (single.attack && !(stock ??= usesStockChecks())) continue;
+            if ((single.attack || single.target) && !(stock ??= usesStockChecks())) continue;
             // Markdown can nest strong and em in either order for triple asterisks.
             const parent = check.parentElement;
             const wrapped = parent.matches('strong, em') && parent.childNodes.length === 1;
