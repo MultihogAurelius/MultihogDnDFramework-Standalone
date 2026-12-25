@@ -122,7 +122,15 @@ export function createServerRunSync({ getActiveChatId, setTrackerBusy, setAgentB
                 } else {
                     type = 'finish';
                     content = job.output?.changed ? `${task} saved changes.` : `${task} finished with no changes.`;
-                    onAgentProgress(type, content, { ...metadata, source, jobId: job.id, timestamp: job.completedAt });
+                    const commitSummary = job.output?.changed && job.output?.commitSummary?.items?.length
+                        ? job.output.commitSummary : null;
+                    onAgentProgress(type, content, {
+                        ...metadata,
+                        source,
+                        jobId: job.id,
+                        timestamp: job.completedAt,
+                        ...(commitSummary ? { commitSummary } : {}),
+                    });
                 }
             } else {
                 if (['waiting_retry', 'failed'].includes(job.status)) {
@@ -154,7 +162,15 @@ export function createServerRunSync({ getActiveChatId, setTrackerBusy, setAgentB
                                 ? `Map Architect paused after repeated failures.${detail}`
                                 : `Map Architect failed.${detail}`)
                             : `Map Architect work was ${job.status === 'cancelled' ? 'stopped' : 'skipped'}.`;
-                onAgentProgress(architectType, architectContent, { ...metadata, source: 'map_architect', jobId: job.id, timestamp: job.completedAt });
+                const nestedCommitSummary = job.status === 'succeeded' && !jobFailed && job.output?.changed
+                    && job.output?.commitSummary?.items?.length ? job.output.commitSummary : null;
+                onAgentProgress(architectType, architectContent, {
+                    ...metadata,
+                    source: 'map_architect',
+                    jobId: job.id,
+                    timestamp: job.completedAt,
+                    ...(nestedCommitSummary ? { commitSummary: nestedCommitSummary } : {}),
+                });
             }
         }
         const trackerJobs = new Map();
@@ -169,7 +185,13 @@ export function createServerRunSync({ getActiveChatId, setTrackerBusy, setAgentB
                 : job.status === 'waiting_retry' ? `Tracker attempt failed; server retry is scheduled. ${job.error?.message || ''}`
                     : job.status === 'failed' ? job.error?.message || 'State Tracker failed; use Retry or Stop.'
                         : job.status === 'cancelled' ? 'Remaining Tracker work was stopped.' : `State Tracker: ${job.status}.`;
-            onTrackerProgress(type, content, { ...metadata, jobId: job.id });
+            const trackerCommitSummary = job.status === 'succeeded' && job.output?.changed
+                && job.output?.commitSummary?.items?.length ? job.output.commitSummary : null;
+            onTrackerProgress(type, content, {
+                ...metadata,
+                jobId: job.id,
+                ...(trackerCommitSummary ? { commitSummary: trackerCommitSummary } : {}),
+            });
             if (job.status === 'succeeded') {
                 for (const notice of job.output?.statDiffNotices || []) onTrackerProgress('result', notice, { ...metadata, jobId: job.id });
             }

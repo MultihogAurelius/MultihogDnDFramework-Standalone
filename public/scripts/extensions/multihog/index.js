@@ -61,6 +61,7 @@ import { installStoryMode } from './src/ui/story-mode.js';
 import { installCyoaKeyboardNav } from './src/ui/cyoa-keyboard-nav.js';
 import { power_user } from '../../power-user.js';
 import { applyMultihogUpdate, showMoreMessages, chat, deleteChatFrom, isGenerating, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock, reloadCurrentChat } from '../../../script.js';
+import { eventSource, event_types } from '../../events.js';
 import { readDeferredLevelUps } from '../../multihog/level-up-deferral.js';
 import { registerLevelUpChatBridge, runLevelUpAgent } from '../../multihog/level-up-agent.js';
 import { findActiveLevelUpPrompt } from '../../multihog/level-up-contract.js';
@@ -781,7 +782,7 @@ export const multihogReady = (async function init() {
     createPanel();
     applyTrackerThemeToDom();
 
-    installStoryMode({
+    const storyMode = installStoryMode({
         getChat: () => chat,
         showMoreMessages,
         autoScroll: () => power_user.auto_scroll_chat_to_bottom,
@@ -857,6 +858,7 @@ export const multihogReady = (async function init() {
             setCyoaGenerating(false);
             await reloadCurrentChat();
             finalizeCyoaNarratorRender(true);
+            storyMode?.render?.();
         });
         registerLongRestHandler((chatId, targetMessageId, mode, restRunId) => startPreparation({
             restRunId,
@@ -1774,12 +1776,14 @@ export const multihogReady = (async function init() {
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
             decorateChatXpAwards(messageElement?.querySelector?.('.mes_text'), message);
             if (generationUpdate && messageElement?.querySelectorAll) {
-                if (power_user.smooth_streaming) {
+                if (power_user.smooth_streaming && !document.documentElement.classList.contains('rt-smooth-streaming-skipped')) {
                     applyRevealIn(messageElement, 'choices',
                         Array.from(messageElement.querySelectorAll('.mes_text .rt-cyoa-choices, .mes_text choices')),
                         { staggerSelector: 'button', staggerMs: 140 });
-                } else if (messageElement.dataset) {
-                    delete messageElement.dataset.rtRevealchoices;
+                } else {
+                    if (messageElement.dataset) delete messageElement.dataset.rtRevealchoices;
+                    messageElement.querySelectorAll('.mes_text .rt-cyoa-choices.rt-reveal-in, .mes_text choices.rt-reveal-in')
+                        .forEach(el => el.classList.remove('rt-reveal-in'));
                 }
                 messageElement.querySelectorAll('.mes_text .mh-skill-roll').forEach((roll, idx) => {
                     applyRevealIn(messageElement, 'roll' + idx, [roll]);
@@ -1801,6 +1805,11 @@ export const multihogReady = (async function init() {
                 if (event.type === 'generation:finalized' || event.type === 'generation:failed') finalizeCyoaNarratorRender(event.type === 'generation:failed');
             }
         };
+        eventSource.on(event_types.MESSAGE_DELETED, () => {
+            if (!isGenerating()) finalizeCyoaNarratorRender(true);
+            syncLevelUpChoicesRef?.();
+            storyMode?.render?.();
+        });
         updateCyoaStyle();
         bindLevelUpChoicesIn(document);
         cyoaBindChoiceButtons();

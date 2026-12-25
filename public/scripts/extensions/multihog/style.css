@@ -1836,6 +1836,7 @@
     display: flex;
     flex-direction: column;
     gap: .25em;
+    width: 90%;
     margin: 3px 0 4px;
 }
 .rt-unit-frame-hp, .rt-unit-frame-xp { position: relative; min-width: 0; }
@@ -1878,8 +1879,6 @@
     font-size: .9em;
 }
 .rt-unit-frame-xp .rt-unit-frame-bar-label > :last-child { font-size: .85em; }
-.rt-unit-frame-bars .rt-unit-frame-xp.rt-xp-gain-active { padding-top: 30px; }
-.rt-unit-frame-xp.rt-xp-gain-active .rt-unit-frame-bar-label { top: 30px; }
 
 .rt-party-compact .rt-unit-frame {
     display: grid;
@@ -1895,7 +1894,7 @@
     margin: 1px 0 3px;
 }
 .rt-party-compact .rt-unit-frame-bars { grid-column: 1 / -1; }
-.rt-party-compact .rt-unit-frame-bars { --rt-frame-bar-height: 8px; gap: 1px; }
+.rt-party-compact .rt-unit-frame-bars { --rt-frame-bar-height: 8px; gap: 1px; width: 100%; }
 .rt-party-compact .rt-unit-frame-hp .rt-hp-bar-wrap { border-radius: 3px; }
 .rt-party-compact .rt-unit-frame .rt-unit-frame-xp { display: block !important; padding: 0; }
 .rt-party-compact .rt-unit-frame-xp .rt-xp-bar-wrap { border-radius: 2px; }
@@ -3255,6 +3254,17 @@ a.rt-discord-btn:hover {
     cursor: not-allowed;
 }
 
+.rt-aw-btn.is-busy:disabled {
+    opacity: 0.85;
+    cursor: wait;
+    animation: rt-aw-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes rt-aw-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(196, 160, 255, 0.25); }
+    50% { box-shadow: 0 0 10px 2px rgba(196, 160, 255, 0.55); }
+}
+
 .rt-aw-btn-group {
     display: flex;
     flex-wrap: wrap;
@@ -3292,6 +3302,22 @@ a.rt-discord-btn:hover {
 
 .rt-aw-char-fields.is-disabled {
     opacity: 0.5;
+}
+
+.rt-aw-worldmap-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+.rt-aw-worldmap-fields.is-disabled {
+    opacity: 0.45;
+    filter: grayscale(0.5);
+    pointer-events: none;
 }
 
 .rt-aw-field-label,
@@ -3559,6 +3585,150 @@ a.rt-discord-btn:hover {
 
 .rt-aw-primary-actions {
     justify-content: flex-start;
+}
+
+.rt-aw-worldmap-preview {
+    margin-top: 8px;
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(180, 155, 255, 0.28);
+    background: rgba(16, 26, 32, 0.72);
+    max-height: 520px;
+    overflow: auto;
+}
+
+.rt-aw-worldmap-preview .mh-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.rt-aw-worldmap-preview .mh-tools :is(button, select),
+.rt-aw-worldmap-preview .mh-atlas section button {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.76em;
+    font-weight: 600;
+    line-height: 1.2;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(186, 150, 255, 0.45);
+    background: rgba(120, 80, 220, 0.24);
+    color: var(--rt-text, #f0ecff);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.rt-aw-worldmap-preview .mh-tools select {
+    padding-right: 22px;
+    color-scheme: dark;
+}
+
+.rt-aw-worldmap-preview .mh-tools select option {
+    background: #1a242c;
+    color: #f0ecff;
+}
+
+.rt-aw-worldmap-preview .mh-tools :is(button, select):hover,
+.rt-aw-worldmap-preview .mh-tools :is(button, select):focus-visible,
+.rt-aw-worldmap-preview .mh-atlas section button:hover,
+.rt-aw-worldmap-preview .mh-atlas section button:focus-visible {
+    border-color: rgba(210, 185, 255, 0.85);
+    background: rgba(120, 80, 220, 0.38);
+    outline: none;
+}
+
+.rt-aw-worldmap-preview .mh-tools label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.78em;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: var(--rt-text, #f0ecff);
+    cursor: pointer;
+}
+
+.rt-aw-worldmap-preview .mh-tools label input[type="checkbox"] {
+    width: auto;
+    margin: 0;
+}
+
+.rt-aw-worldmap-preview .mh-tools output {
+    font-size: 0.76em;
+    opacity: 0.82;
+}
+
+.rt-aw-worldmap-preview .mh-atlas {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.rt-aw-worldmap-preview .mh-atlas svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: 6px;
+}
+
+.rt-aw-worldmap-preview .mh-atlas svg text.road {
+    font-size: 9.5px;
+    opacity: 0.78;
+}
+
+.rt-aw-worldmap-preview .mh-atlas svg text.mh-site-label {
+    font-size: 13px;
+}
+
+.rt-aw-worldmap-preview .mh-atlas svg text.territory {
+    font-size: 14px;
+    opacity: 0.9;
+}
+
+.rt-aw-worldmap-preview .mh-atlas svg path.mh-route-path:hover {
+    stroke-width: 3.2;
+    stroke-opacity: 1;
+}
+
+.rt-aw-worldmap-preview .mh-atlas section {
+    font-size: 0.78em;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.rt-aw-worldmap-preview .mh-atlas section strong {
+    font-size: 0.92em;
+    opacity: 0.9;
+    margin-top: 2px;
+}
+
+.rt-aw-worldmap-preview .mh-atlas section .places {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.rt-aw-worldmap-preview .mh-atlas section .roads {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 8px 12px;
+}
+
+.rt-aw-worldmap-preview .mh-atlas section p {
+    margin: 0;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(180, 155, 255, 0.16);
+    background: rgba(255, 255, 255, 0.03);
+    font-size: 0.88em;
+    opacity: 0.88;
+    line-height: 1.35;
 }
 
 .rt-onboarding-secondary {
@@ -4696,10 +4866,6 @@ a.rt-discord-btn:hover {
     white-space: nowrap;
 }
 
-.rt-xp-row.rt-xp-gain-active {
-    padding-top: 30px;
-}
-
 .rt-xp-label {
     font-size: 0.88em;
     color: inherit;
@@ -4723,31 +4889,6 @@ a.rt-discord-btn:hover {
     border-radius: 4px;
     transition: width 0.6s cubic-bezier(0.25, 0.8, 0.25, 1);
     box-shadow: 0 0 10px rgba(0, 112, 221, 0.45);
-}
-
-.rt-xp-gain-floater {
-    position: absolute;
-    top: 4px;
-    left: 50%;
-    z-index: 2;
-    color: #3399ff;
-    font-size: 1.08em;
-    font-weight: 900;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    transform: translateX(-50%);
-    text-shadow:
-        0 0 7px rgba(0, 112, 221, 0.65),
-        0 2px 4px rgba(0, 0, 0, 0.72);
-    pointer-events: none;
-}
-
-.rt-xp-gain-floater.rt-xp-gain-trickling {
-    animation: rt-xp-gain-dump var(--rt-xp-trickle-duration, 2640ms) linear forwards;
-}
-
-.rt-xp-gain-floater.rt-xp-gain-complete {
-    opacity: 0;
 }
 
 .rpg-tracker-panel.rt-tutorial-active .rt-economy-anchor-bar {
@@ -4874,29 +5015,10 @@ a.rt-discord-btn:hover {
     cursor: not-allowed;
 }
 
-@keyframes rt-xp-gain-dump {
-    0%, 72% {
-        opacity: 1;
-    }
-    100% {
-        opacity: 0;
-        transform: translate(-50%, 25px) scale(0.72);
-    }
-}
-
 @media (prefers-reduced-motion: reduce) {
     .rt-xp-row,
     .rt-xp-bar {
         transition: none;
-    }
-
-    .rt-xp-gain-floater.rt-xp-gain-trickling {
-        animation-name: rt-xp-gain-fade;
-    }
-
-    @keyframes rt-xp-gain-fade {
-        0%, 72% { opacity: 1; }
-        100% { opacity: 0; }
     }
 }
 
@@ -6401,6 +6523,7 @@ textarea.rt-cr-input {
     min-height: 0 !important;
     overflow-x: hidden !important;
     overflow-y: auto !important;
+    scrollbar-gutter: stable;
     padding-bottom: 8px !important;
     scrollbar-width: thin;
 }
@@ -6620,7 +6743,8 @@ textarea.rt-cr-input {
 
 .rt-dungeon-map-badge,
 .rt-dungeon-map-create,
-.rt-dungeon-map-delete {
+.rt-dungeon-map-delete,
+.rt-dungeon-map-actions .mh-open-world {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -6642,6 +6766,18 @@ textarea.rt-cr-input {
     color: rgba(125, 211, 252, 0.72);
     background: rgba(14, 116, 144, 0.1);
     font-weight: 600;
+}
+
+.rt-dungeon-map-actions .mh-open-world {
+    color: rgba(167, 243, 208, 0.85);
+    background: rgba(100, 152, 144, 0.14);
+    font-weight: 600;
+}
+
+.rt-dungeon-map-actions .mh-open-world:is(:hover, :focus-visible) {
+    background: rgba(100, 152, 144, 0.32);
+    color: #d1fae5;
+    outline: none;
 }
 
 .rt-dungeon-map-delete {
@@ -7733,6 +7869,71 @@ textarea.rt-cr-input {
 .rt-agent-terminal-feed-stream {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+
+.rt-terminal-commit-toggle {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: inherit;
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(46, 204, 113, 0.35);
+    background: rgba(46, 204, 113, 0.12);
+    color: rgba(235, 250, 240, 0.92);
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.rt-terminal-commit-toggle i {
+    font-size: 8px;
+}
+
+.rt-terminal-commit-toggle:hover,
+.rt-terminal-commit-toggle:focus-visible {
+    background: rgba(46, 204, 113, 0.24);
+    border-color: rgba(46, 204, 113, 0.65);
+    color: #fff;
+    outline: none;
+}
+
+.rt-terminal-commit-details {
+    margin: 5px 0 2px 22px;
+    padding: 6px 8px;
+    border-left: 2px solid rgba(46, 204, 113, 0.45);
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 0 4px 4px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 10.5px;
+    line-height: 1.35;
+}
+
+.rt-terminal-commit-item-label {
+    color: var(--rt-custom-text);
+    font-weight: 600;
+    word-break: break-word;
+}
+
+.rt-terminal-commit-item-detail {
+    color: var(--rt-custom-text-muted);
+    padding-left: 8px;
+    word-break: break-word;
+    white-space: pre-wrap;
+}
+
+.rt-terminal-commit-truncated {
+    color: var(--rt-custom-text-muted);
+    font-style: italic;
+    font-size: 9.5px;
+    opacity: 0.85;
 }
 
 .rt-agent-terminal-direct-bar {
@@ -9521,6 +9722,29 @@ textarea.rt-cr-input {
     border-color: rgba(125, 211, 252, 0.5);
     color: #e0f2fe;
 }
+.rt-loc-folder-hdr .mh-open-world {
+    background: rgba(100, 152, 144, 0.12);
+    border: 1px solid rgba(110, 231, 183, 0.32);
+    color: #a7f3d0;
+    cursor: pointer;
+    font-size: 9px;
+    font-weight: bold;
+    padding: 2px 7px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    line-height: 1.3;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.rt-loc-folder-hdr .mh-open-world:hover {
+    background: rgba(100, 152, 144, 0.28);
+    border-color: rgba(110, 231, 183, 0.58);
+    color: #d1fae5;
+}
 .rt-loc-add-mapped-btn:hover {
     background: rgba(14, 116, 144, 0.28);
     border-color: rgba(125, 211, 252, 0.62);
@@ -9963,6 +10187,216 @@ textarea.rt-cr-input {
 .rt-dungeon-map-details:hover {
     background: #ffb833;
     border-color: #ffb833;
+}
+.rt-map-view-switch {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px;
+    border: 1px solid rgba(255, 170, 0, 0.35);
+    border-radius: 5px;
+    background: rgba(255, 170, 0, 0.08);
+    gap: 1px;
+}
+.rt-map-view-btn,
+.rt-dungeon-map-label-actions .mh-open-world {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    margin: 0;
+    padding: 3px 8px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: rgba(245, 226, 184, 0.85);
+    font: inherit;
+    font-size: 0.78em;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.rt-dungeon-map-label-actions .mh-open-world {
+    border-color: rgba(255, 170, 0, 0.45);
+    background: rgba(255, 170, 0, 0.14);
+}
+.rt-map-view-btn:hover,
+.rt-dungeon-map-label-actions .mh-open-world:hover,
+.rt-map-view-btn:focus-visible,
+.rt-dungeon-map-label-actions .mh-open-world:focus-visible {
+    background: rgba(255, 170, 0, 0.24);
+    border-color: rgba(255, 170, 0, 0.55);
+    color: #ffe8b0;
+    outline: none;
+}
+.rt-map-view-btn.is-active {
+    background: rgba(255, 170, 0, 0.26);
+    border-color: rgba(255, 170, 0, 0.65);
+    color: #ffcf66;
+}
+.rt-world-map-inline {
+    border: 1px solid var(--rt-map-frame-soft, rgba(255, 170, 0, 0.35));
+    border-radius: 6px;
+    background: #0f1d22;
+    padding: 8px;
+    min-height: 120px;
+}
+.rt-world-map-inline-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+.rt-world-map-inline-status {
+    font-size: 12px;
+    color: #b7cbc7;
+    margin-right: auto;
+    padding: 4px 2px;
+}
+.rt-world-map-inline-chart .mh-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin: 0 0 8px;
+}
+.rt-world-map-inline-chart .mh-tools-toggles {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+}
+.rt-world-map-inline-chart .mh-tools :is(button, select) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: auto;
+    height: auto;
+    min-width: 0;
+    margin: 0;
+    padding: 3px 8px;
+    border: 1px solid rgba(255, 170, 0, 0.45);
+    border-radius: 4px;
+    background: rgba(255, 170, 0, 0.14);
+    box-shadow: none;
+    color: rgba(245, 226, 184, 0.92);
+    color-scheme: dark;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.2;
+    text-transform: uppercase;
+    text-shadow: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.rt-world-map-inline-chart .mh-tools select {
+    max-width: 55%;
+    text-overflow: ellipsis;
+}
+.rt-world-map-inline-chart .mh-tools select option {
+    background: #14181a;
+    color: #f5e2b8;
+    text-transform: none;
+}
+.rt-world-map-inline-chart .mh-tools :is(button, select):is(:hover, :focus-visible) {
+    background: rgba(255, 170, 0, 0.26);
+    border-color: rgba(255, 170, 0, 0.6);
+    color: #ffe8b0;
+    outline: none;
+}
+.rt-world-map-inline-chart .mh-tools button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+.rt-world-map-inline-chart .mh-tools label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.2;
+    text-transform: uppercase;
+    color: rgba(245, 226, 184, 0.85);
+    cursor: pointer;
+}
+.rt-world-map-inline-chart .mh-tools input[type=checkbox] {
+    width: 13px;
+    height: 13px;
+    margin: 0;
+    accent-color: #ffaa00;
+}
+.rt-world-map-inline-chart .mh-tools output {
+    font-size: 11px;
+    color: #b7cbc7;
+}
+.rt-world-map-inline-chart .mh-tools .push-right {
+    margin-left: auto;
+}
+.rt-world-map-inline-chart .mh-atlas {
+    display: block;
+    margin: 0;
+}
+.rt-world-map-inline-chart .mh-atlas svg {
+    display: block;
+    max-height: 300px;
+}
+.rt-world-map-inline-chart .mh-atlas section {
+    max-height: none;
+    overflow: visible;
+    margin-top: 8px;
+    font-size: 12px;
+}
+.rt-world-map-inline-chart .mh-atlas section strong {
+    display: block;
+    margin: 8px 0 4px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(245, 226, 184, 0.7);
+}
+.rt-world-map-inline-chart .places {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+}
+.rt-world-map-inline-chart :is(.places, .roads) p {
+    flex: 1 0 100%;
+    margin: 0 0 4px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: #c3d3cf;
+}
+.rt-world-map-inline-chart .mh-atlas section button {
+    display: inline-flex;
+    align-items: center;
+    margin: 0;
+    padding: 3px 8px;
+    border: 1px solid rgba(255, 170, 0, 0.35);
+    border-radius: 4px;
+    background: rgba(255, 170, 0, 0.1);
+    box-shadow: none;
+    color: rgba(245, 226, 184, 0.92);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+}
+.rt-world-map-inline-chart .mh-atlas section button:is(:hover, :focus-visible) {
+    background: rgba(255, 170, 0, 0.24);
+    border-color: rgba(255, 170, 0, 0.6);
+    outline: none;
 }
 .rt-immersion-map-popped-body {
     display: flex;
@@ -14357,3 +14791,133 @@ html.rt-cyoa-active #send_textarea::placeholder {
     .mes_text .mh-xp-award.rt-reveal-in,
     .mes_text .rt-reveal-in > button { animation: none; }
 }
+
+.mh-tier, .mh-open-world, .mh-world button {
+    display:inline-flex; align-items:center; white-space:nowrap; width:max-content; flex:none;
+    padding:4px 8px; border:1px solid #64989088; border-radius:6px; background:#25423e; color:#d5fff2;
+}
+.mh-tier { font-size:10px; padding:1px 5px; margin-right:6px; }
+.mh-open-world, .mh-world button { cursor:pointer; }
+.mh-world { width:min(1130px,96vw); max-height:93dvh; overflow:auto; background:#132126; color:#e7efe8; color-scheme:dark; border:1px solid #55756f; border-radius:14px; padding:18px; }
+.mh-world::backdrop { background:#040b10b8; }
+.mh-tools, .rt-dungeon-map-label-actions, .rt-agent-folder-hdr:has(.mh-open-world) { flex-wrap:wrap; }
+.mh-tools { display:flex; gap:8px; align-items:center; margin-bottom:12px; }
+.mh-tools-toggles { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+.mh-tools label { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; margin:0; cursor:pointer; }
+.mh-tools label input[type="checkbox"] { width:auto; margin:0; flex:none; }
+.mh-world h2 { margin:0 auto 0 0; font:600 24px Georgia,serif; }
+.mh-world p { white-space:pre-wrap; overflow-wrap:anywhere; margin:7px 0 12px; }
+.mh-world :is(input:not([type=checkbox]):not([type=radio]), select, textarea) {
+    background:#0e191d;
+    color:#e7efe8;
+    border:1px solid #456761;
+    border-radius:6px;
+}
+.mh-world :is(input:not([type=checkbox]):not([type=radio]), select, textarea)::placeholder {
+    color:#8aa39f;
+}
+.mh-world :is(input:not([type=checkbox]):not([type=radio]), select, textarea):focus-visible {
+    outline:none;
+    border-color:#86d3bc;
+}
+.mh-world textarea { width:100%; min-height:230px; font:14px monospace; padding:8px; }
+.mh-world button[aria-pressed=true], .mh-world button:hover { background:#86d3bc; color:#102626; }
+.mh-world button:disabled { opacity:.4; }
+.mh-world select { width:auto; max-width:100%; }
+.mh-atlas { display:grid; grid-template-columns:minmax(0,1fr) minmax(180px,23%); gap:12px; margin-bottom:12px; }
+.mh-atlas section { max-height:50vh; overflow:auto; font-size:14px; }
+.mh-atlas section button { display:block; margin:6px 0; }
+.mh-atlas svg { width:100%; background-color:#17282e; background-image:radial-gradient(#91b7b02f 1px, transparent 1px); background-size:20px 20px; border-radius:9px; touch-action:none; cursor:grab; }
+.mh-atlas text { font:18px Georgia,serif; fill:#f9f2d9; paint-order:stroke; stroke:#17282e; stroke-width:4px; }
+.mh-atlas text.territory { font:italic 16px Georgia,serif; fill:#a6e3d6; letter-spacing:1px; }
+.mh-atlas text.road { font:14px sans-serif; fill:#e7c986; }
+.mh-atlas g[role=button] { cursor:pointer; }
+.mh-atlas g[role=button]:is(:focus,:hover) circle { stroke:#ffce61; }
+@media (max-width:720px) { .mh-atlas { grid-template-columns:100%; } .mh-atlas section { max-height:23vh; } }
+
+
+/* World map review workspace */
+.mh-world > header.mh-tools { padding-bottom:10px; border-bottom:1px solid #2f4a46; margin-bottom:10px; }
+.mh-world select[aria-label="Distance units"] { padding:5px 8px; font-size:13px; }
+.mh-world p[role=status] { margin:0 0 10px; padding:6px 10px; border:1px solid #456761; border-radius:6px; background:#1b2e2c; font-size:13px; }
+.mh-world p[role=status]:empty { display:none; }
+.mh-world.is-review { width:min(1500px,97vw); height:94dvh; max-height:94dvh; overflow:hidden; }
+.mh-world.is-review[open] { display:flex; flex-direction:column; }
+.mh-world.is-review > main { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:10px; }
+.mh-world.is-review > article:empty { display:none; }
+.mh-world p.mh-world-lead { margin:0; font-size:12px; color:#a9c2be; }
+
+.mh-world details.mh-world-notes { margin:0; border:1px solid #2f4a46; border-radius:8px; background:#0f1d20; }
+.mh-world-notes > summary { padding:7px 12px; font-size:13px; color:#cfe4de; }
+.mh-world-notes[open] > summary { border-bottom:1px solid #2f4a46; }
+.mh-world-notes-body { max-height:20vh; overflow:auto; padding:8px 12px; display:grid; gap:8px; font-size:13px; }
+.mh-world-notes h3 { margin:0 0 3px; font:700 11px sans-serif; letter-spacing:.08em; text-transform:uppercase; color:#86d3bc; }
+.mh-world-notes .is-conflict h3 { color:#e5a95d; }
+.mh-world-notes ul { margin:0; padding-left:18px; }
+.mh-world-notes li { margin:2px 0; overflow-wrap:anywhere; }
+
+.mh-world-split { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:12px; overflow:auto; }
+.mh-world-split.is-detached { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(340px,1fr); overflow:hidden; }
+.mh-world-split.is-detached > * { min-height:0; overflow:auto; }
+.mh-world-editor, .mh-world-preview { min-width:0; }
+.mh-world-preview { border:1px solid #2f4a46; border-radius:10px; padding:10px; background:#0f1d20; }
+@media (max-width:959px) {
+    .mh-world-split.is-detached { display:flex; flex-direction:column; overflow:auto; }
+    .mh-world-split.is-detached > * { overflow:visible; }
+}
+
+.mh-world .mh-world-actions { flex:none; margin:0; padding-top:10px; border-top:1px solid #2f4a46; }
+.mh-world-actions .push-right { margin-left:auto; }
+.mh-world-actions .is-primary { background:#86d3bc; color:#102626; font-weight:600; }
+.mh-world-actions .is-primary:disabled { background:#25423e; color:#d5fff2; font-weight:400; }
+
+.mh-world-form { margin:0; }
+.mh-world p.mh-world-hint { margin:0 0 10px; font-size:12px; color:#a9c2be; }
+.mh-world-badge { display:inline-flex; align-items:center; font-size:11px; color:#d5fff2; background:#1b3634; border:1px solid #456761; border-radius:4px; padding:3px 7px; }
+.mh-world-form .mh-field-invalid { border-color:#e5a95d; background:#2b2218; color:#ffe6c2; }
+.mh-world-node { min-width:0; margin:0 0 10px; }
+.mh-world-children { margin:8px 0 0 12px; padding-left:12px; border-left:2px solid #2f4a46; display:grid; gap:8px; }
+.mh-world-children > .mh-world-node { margin:0; }
+
+.mh-world-card { --mh-accent:#456761; border:1px solid #2f4a46; border-left:4px solid var(--mh-accent); border-radius:8px; background:#10201f; overflow:hidden; }
+.mh-world-card.mh-tier-t1 { --mh-accent:#5c9188; }
+.mh-world-card.mh-tier-t2 { --mh-accent:#5f85ad; }
+.mh-world-card.mh-tier-t3 { --mh-accent:#a58c5d; }
+.mh-world-card.mh-tier-unknown { --mh-accent:#e5a95d; }
+.mh-world-card-head { display:flex; align-items:center; gap:8px; padding:7px 12px; background:rgba(255,255,255,.03); border-bottom:1px solid #243c39; font-size:14px; }
+.mh-world-card-head strong { font-weight:600; }
+.mh-world-card-head code { margin-left:auto; padding:0; background:none; font-size:11px; color:#8aa39f; }
+.mh-world-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px 12px; align-items:end; padding:10px 12px 12px; }
+.mh-world-fields > label { display:grid; gap:3px; min-width:0; font-size:11px; letter-spacing:.04em; text-transform:uppercase; color:#9fbab5; }
+.mh-world-fields :is(input:not([type=checkbox]), select) { box-sizing:border-box; width:100%; max-width:none; padding:6px 8px; font-size:13px; letter-spacing:0; text-transform:none; }
+.mh-world-fields > label.is-wide { grid-column:1 / -1; }
+.mh-world-fields > label.is-span2 { grid-column:span 2; }
+.mh-world-fields > label[title] { cursor:help; }
+.mh-world-fields > label.mh-world-check { display:flex; flex-direction:row-reverse; justify-content:flex-end; align-items:center; gap:8px; padding-bottom:8px; font-size:13px; letter-spacing:0; text-transform:none; color:#cfe4de; }
+.mh-world-fields > button { font-size:13px; font-weight:500; line-height:1.4; padding:4px 8px; border-radius:6px; white-space:nowrap; }
+.mh-world-fields > button:is(:hover, :focus-visible) { background:#86d3bc; color:#102626; }
+.mh-world-fields > button, .mh-world-fields > .mh-world-badge { align-self:end; justify-self:start; }
+.mh-world-subhead { grid-column:1 / -1; margin-top:4px; padding-top:8px; border-top:1px dashed #2f4a46; font:700 11px sans-serif; letter-spacing:.08em; text-transform:uppercase; color:#86d3bc; }
+
+.mh-world-tier-tag { display:inline-flex; align-items:center; font-size:11px; font-weight:700; line-height:1.2; padding:2px 6px; border-radius:999px; vertical-align:middle; }
+.mh-world-tier-tag.mh-tier-t1 { color:#d5fff2; background:rgba(92,145,136,.28); border:1px solid #5c9188; }
+.mh-world-tier-tag.mh-tier-t2 { color:#d8ecff; background:rgba(95,133,173,.28); border:1px solid #5f85ad; }
+.mh-world-tier-tag.mh-tier-t3 { color:#ffecc7; background:rgba(165,140,93,.28); border:1px solid #a58c5d; }
+.mh-world-tier-tag.mh-tier-unknown { color:#ffe6c2; background:rgba(229,169,93,.24); border:1px solid #e5a95d; }
+
+.mh-world-preview .mh-atlas { grid-template-columns:100%; margin-bottom:8px; }
+.mh-world-preview .mh-atlas section { max-height:none; overflow:visible; }
+.mh-world-preview .places { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; }
+.mh-world-preview .places p { flex:1 0 100%; margin:0 0 6px; font-size:13px; color:#cfe4de; }
+.mh-world-preview .mh-atlas section button { display:inline-flex; margin:0; }
+.mh-world-preview .roads p { margin:4px 0; font-size:13px; }
+.mh-world-preview details p { margin:3px 0; font-size:13px; }
+.mh-world button.is-danger {
+    font-size:13px; font-weight:500; line-height:1.4; padding:4px 8px; border-radius:6px; white-space:nowrap;
+    background:rgba(150,52,52,.28); border-color:rgba(219,112,112,.55); color:#ffd4d4;
+}
+.mh-world button.is-danger:is(:hover, :focus-visible) {
+    background:rgba(186,62,62,.42); border-color:rgba(235,130,130,.85); color:#fff0f0; outline:none;
+}
+.mh-world details { margin:12px 0; }
+.mh-world summary { cursor:pointer; }

@@ -1,3 +1,4 @@
+import { SPATIAL_AGENT } from '../../public/scripts/multihog/spatial-prompts.js';
 import { expandLorebookPromptTemplate, upgradeLegacyLorebookAgentPrompt }
     from '../../public/scripts/extensions/multihog/src/state/lorebook-prompt-templates.js';
 import {
@@ -15,7 +16,7 @@ import { DEFAULT_MODULES, MODULE_DISPLAY_LABEL }
     from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
 
 /** Compose from the queued configuration and inspected campaign, never the visible browser chat. */
-export function composeLorebookAgentPrompt({ settings, manual, categories, npcBook, locationBook }) {
+export function composeLorebookAgentPrompt({ settings, manual, categories, npcBook, locationBook, spatial }) {
     const memo = String(settings.currentMemo || '');
     const combat = memo.match(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/i)?.[0] || '';
     const party = extractPartyBlock(memo) || '';
@@ -85,6 +86,7 @@ export function composeLorebookAgentPrompt({ settings, manual, categories, npcBo
     };
     const expand = template => adjustPromptTimestamps(upgradeLegacyLorebookAgentPrompt(expandLorebookPromptTemplate(template, values)), settings);
     const system = [
+        ...(spatial ? [SPATIAL_AGENT] : []),
         expand(settings.routerSystemPromptTemplate || 'You are the Lorebook Agent.'),
         expand(settings.routerAgentSharedContextTemplate || ''),
         `## FIRST-PARTY TOOL CONTRACT (takes precedence over template and category instructions)
@@ -96,7 +98,9 @@ ${mutabilityLine}${updateRulesBlock}
 Initial relationship rel items address a record in this same commit: "$record:0", "$record:1", etc. Never use an existing NPC ID here.
 Generic rewrite/consolidation cannot change CORE or MAP; use explicit eligible core-field tools instead.
 When a LOC record sets parentId, use only its local name in label. The parent supplies the rest of the path.
-Only LOC records can set parentId. Omit it for root locations and all other categories. Reference a parent from the catalog or an earlier LOC in the same commit using $record:N.
+Only LOC records can set parentId. ${spatial
+        ? 'Every LOC record requires tier ("T1", "T2", or "T3"). Omit parentId only for root T1 territories (regions, valleys, rivers, hills, moors, provinces). Never leave a T2 site (town, village, dungeon, fortress, ruin, camp) or T3 locality without a parent: if no T1 territory exists yet, create the missing T1 territory first (provisional: true if unnamed in lore) and point the T2 site\'s parentId to it via $record:N. Reference an existing parent from the catalog or an earlier LOC in the same commit using $record:N.'
+        : 'Omit it for root locations and all other categories. Reference a parent from the catalog or an earlier LOC in the same commit using $record:N.'}
 Submit each new entity once. Every record must include nonempty fields or chronicle content in the actual tool arguments.
 For new records, put lasting identity in record.fields and chronicle text in record.content. NPCs use their configured field names, and locations and factions use fields.Overview. Never use legacy CORE or MAP block delimiters in tool arguments. Append accepts narrative only. Consolidation requires distinct targets, cannot remove a mapped entry, and cannot discard a different CORE identity.
 Call commit exactly once when finished, as the sole action of its round. Empty commit {} is a valid no-change result.

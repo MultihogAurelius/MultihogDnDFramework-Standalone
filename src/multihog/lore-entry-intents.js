@@ -1,5 +1,6 @@
 import { MultihogStateError } from './errors.js';
 import { hasStoredMap } from '../lorebooks/map-store.js';
+import { isWorldMapsEnabledForScope } from '../lorebooks/spatial-world.js';
 
 const invalid = (message, code = 'INVALID_LORE_ENTRY_INTENT', status = 400) => {
     throw new MultihogStateError(message, code, status);
@@ -29,7 +30,7 @@ export function validateLoreEntryIntent(input) {
     }
     const fields = input.fields;
     if (!fields || typeof fields !== 'object' || Array.isArray(fields) || !Object.keys(fields).length || !Object.values(fields).some(value => value !== undefined)
-        || Object.keys(fields).some(key => !['label', 'keys', 'content', 'entityFields', 'referenceOnly'].includes(key))) invalid('Supply only editable entry fields.');
+        || Object.keys(fields).some(key => !['label', 'keys', 'content', 'entityFields', 'referenceOnly'].includes(key) && !(creating && input.category === 'LOC' && key === 'location'))) invalid('Supply only editable entry fields.');
     if ((creating || fields.label !== undefined) && (typeof fields.label !== 'string' || !fields.label.trim() || fields.label.length > 512)) invalid('A nonempty label of at most 512 characters is required.');
     if (creating && (typeof input.category !== 'string' || !/^[A-Z][A-Z0-9_]{0,31}$/.test(input.category))) {
         invalid('A valid lore category is required.');
@@ -71,7 +72,7 @@ function applyInspectedEntry(repository, lore, input) {
     if (action !== 'create') {
         if (!row) invalid('The inspected entry is no longer in this scoped book.', 'ENTRY_SCOPE_CONFLICT', 409);
         if (row.revision !== expectedEntryRevision) invalid('Lore changed after inspection. Reload the editor.', 'REVISION_CONFLICT', 409);
-        if ((action === 'delete' || (fields.label !== undefined && fields.label !== row.label)) && hasStoredMap(database, row.id)) {
+        if ((action === 'delete' || (!scope.value.spatial && fields.label !== undefined && fields.label !== row.label)) && hasStoredMap(database, row.id)) {
             invalid('Remove the private map before deleting or renaming its location.', 'MAP_DETACH_REQUIRED', 409);
         }
         if (action === 'delete' && database.prepare('SELECT 1 FROM entries WHERE parent_id = ? LIMIT 1').get(row.id)) {
@@ -83,11 +84,19 @@ function applyInspectedEntry(repository, lore, input) {
         invalid('Edit private map data through the Map Inspector.', 'MAP_EDITOR_REQUIRED', 409);
     }
     const operations = [];
-    let scopeState;
+    let scopeState, geography;
     if (action === 'create') {
         operations.push({ op: 'create', book: book.name, category, label: fields.label, content: fields.content,
             keys: fields.keys, fields: fields.entityFields,
             ...(fields.referenceOnly === true ? { extensions: { rpgReferenceOnly: true } } : {}) });
+        if (scope.value.spatial && isWorldMapsEnabledForScope(database, scopeId) && category === 'LOC') {
+            const loc = fields.location;
+            if (!loc || !['T1', 'T2', 'T3'].includes(loc.tier) || (loc.parentId && typeof loc.parentId !== 'string')) invalid('Choose location tier and parent.');
+            operations[0].extensions = { ...operations[0].extensions, locationTier: loc.tier, provisionalName: loc.provisional === true };
+            operations[0].parentId = loc.parentId;
+            if (loc.tier === 'T1') geography = { territories: [{ id: '$created:0', radius: loc.radius, placement: loc.placement }] };
+            if (loc.tier === 'T2') geography = { sites: [{ id: '$created:0', placement: loc.placement }] };
+        }
     } else if (action === 'delete') {
         operations.push({ op: 'delete', id: entryId });
         const next = structuredClone(scope.value);
@@ -115,7 +124,7 @@ function applyInspectedEntry(repository, lore, input) {
     }
     let result;
     try {
-        result = lore.commitEntries({ scopeId, chatId,
+        result = lore.commitEntries({ scopeId, chatId, geography,
             mutationId: `entry-intent:${mutationId}`, operations, expectedScopeRevision,
             expectedBookRevisions: { [book.name]: expectedBookRevision }, ...(scopeState ? { scopeState } : {}),
         });

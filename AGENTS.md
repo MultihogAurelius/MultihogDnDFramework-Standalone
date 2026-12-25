@@ -68,6 +68,7 @@ An older, delayed, failed, or misdirected save must never overwrite a newer chat
 - For standalone framework ports, inspect each commit with `git show` and port manually. Its history is unrelated and its persistence is obsolete. Never merge or cherry-pick directly. Advance `refs/framework/synced` only after reviewing and porting or intentionally rejecting every intervening commit.
 - Never run the destructive user reset without explicit user request and the required confirmation.
 - Keep button labels on one line at every supported width. Size buttons to fit and let groups wrap or stack.
+- Match new or moved buttons to their surrounding siblings instead of using stock SillyTavern button classes/styles (e.g. `menu_button` or unstyled `<button>`) inside Multihog UI elements or inventing standalone styles. Explicitly set `font-size`, `font-weight`, `line-height`, `padding`, `border-radius`, icon usage, and hover/focus states (do not leave them inheriting SillyTavern's default button typography), keep distinct accents within the same translucent pill treatment, and update both `style.css` and `light-theme.css`.
 - Update [the player guide](public/scripts/extensions/multihog/docs/multihogDnDdoc.md) in the same change whenever adding, changing, or removing a feature.
 
 ## Validation
@@ -78,5 +79,12 @@ Use Node.js `>=24.19 <25` per the root `package.json`. Run these commands from t
 - For server or shared code, run relevant Jest suites with `npm --prefix tests run test:unit`. To target specific files, append e.g. `-- --runTestsByPath generation-prompt-composer.test.js native-world-info.test.js`.
 - For storage changes, cover relevant app-state, lorebook, chat repository, projection, migration, and recovery tests.
 - Run ESLint on every changed JavaScript file. For live testing, restart the server after server changes and hard-refresh the browser after client changes.
+- On Windows, sandboxed shells may block temporary NTFS junction creation (`fs.symlinkSync(..., 'junction')` failing with `EPERM`) in `tests/generation-map-architect.test.js` (`character reference catalog rejects a junction rather than reading outside its native directory`) and `tests/reset-user-content.test.js` (`rejects a junction inside an allowlisted deletion tree`). Both pass outside the sandbox. Do not treat that `EPERM` as a code regression or rerun the entire suite; if you didn't touch junction/path-safety code, note it and move on (or rerun only that single test with `-t` outside the sandbox if you did).
+
+### Live prompt harnesses
+
+- Consolidate live LLM prompt harnesses in `scripts/test-*-prompt.js` (extend the existing file for that area, e.g. `scripts/test-spatial-prompt.js`, instead of scattering one-off scripts). Keep offline contract/mock tests in `tests/`.
+- Local OpenAI-compatible endpoint: `http://127.0.0.1:8080/v1`. Query `GET /v1/models` to get the loaded model ID (and check `slots`—run sequentially when `slots: 1`).
+- Mirror each real call path's exact system prompt, validate structured outputs with the real server validators where applicable, assert concrete failure modes (hedging, missing fields, hallucinated IDs, contract violations), and support `--dry-run`, `--cot`, and `--save` to capture and inspect full `reasoning_content` while iterating.
 
 Before committing, check that intended tests pass, run `git diff --check`, and inspect `git status --short` for accidental databases, backups, projections, user data, or framework exports. Verify that no retired persistence authority or filename-based chat identity has returned.

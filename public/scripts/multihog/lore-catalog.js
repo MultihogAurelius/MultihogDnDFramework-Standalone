@@ -130,7 +130,7 @@ async function readScopedLoreEntry(id, category, options, inspectEdit) {
         target = Object.freeze({ ...reader.context, id, revision: catalog.scopeState.revision,
             entryRevision: inspected.revision, bookId: inspected.bookId, bookRevision: inspected.bookRevision });
     }
-    return { id, book: row.book, label: row.entry.comment || selected.label || id,
+    return { id, book: row.book, tier: row.tier, label: row.entry.comment || selected.label || id,
         path: row.path || row.entry.comment || selected.label || id,
         fields: row.fields || [], renderedCore: row.renderedCore || '',
         content: row.entry.content || '', keys: row.entry.key || [],
@@ -168,7 +168,7 @@ export async function readCampaignLoreManifest(options = {}) {
     const active = new Set([...(state.activeRouterKeys || []), ...(state.activeWorldKeys || []), ...pinned]);
     return ids.map(id => {
         const row = rows.get(id);
-        return { id, book: row.book, uid: String(row.entry.uid), category: row.category,
+        return { id, book: row.book, uid: String(row.entry.uid), category: row.category, tier: row.tier,
             isSkeleton: isSkeletonEntry(row.entry),
             isReferenceOnly: isReferenceOnlyEntry(row.entry),
             label: row.entry.comment || row.entry.key?.[0] || id,

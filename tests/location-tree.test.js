@@ -44,6 +44,23 @@ describe('relational location tree and hosting FKs', () => {
         fs.rmSync(root, { recursive: true, force: true });
     });
 
+    test('spatial commits reject stale origins, bad descendants and duplicate provisional siblings atomically', () => {
+        const scopeId = 'camp-1';
+        const location = (label, tier, parentId) => ({ op: 'create', category: 'LOC', book: 'Places', label,
+            extensions: { locationTier: tier, provisionalName: true }, parentId });
+        const result = lore.commitEntries({ scopeId, mutationId: 'origin', expectedScopeRevision: 0, activateWorld: true,
+            operations: [location('North', 'T1'), location('Ford', 'T2', '$created:0'), location('Gate', 'T3', '$created:1')],
+            geography: { sites: [{ id: '$created:1' }] } });
+        const [, site, gate] = result.created;
+        expect(() => lore.commitEntries({ scopeId, mutationId: 'stale', expectedScopeRevision: 0, geography: {} }))
+            .toThrow(expect.objectContaining({ status: 409 }));
+        expect(() => commit([{ op: 'patch', id: site.id, extensions: { locationTier: 'T1' } }])).toThrow(/T3/);
+        expect(() => commit([location('Gate', 'T3', site.id)])).toThrow();
+        expect(() => commit([{ op: 'patch', id: gate.id, parentId: null }])).toThrow(/T3/);
+        expect(lore.readEntries([gate.id])[0].path).toBe('North :: Ford :: Gate');
+        expect(lore.getScopeState(scopeId)).toEqual(result.scopeState);
+    });
+
     test('parent_id reparenting and rename derive paths across books without modifying children', () => {
         const res = commit([
             { op: 'create', book: 'Places', category: 'LOC', label: 'Riverton', content: 'A town.',

@@ -88,6 +88,14 @@ const MAPS_GUIDE_HTML = `
         <p>A settlement may absorb existing DUNGEON or INTERIOR maps when it is first created. The GM may also attach a new DUNGEON or INTERIOR from anywhere by naming an exact existing parent map and one of its AREA cells; no BUILDING or player movement is required. SETTLEMENT, DUNGEON, and INTERIOR maps may host child peers up to three mapped levels. CreateAreaMap owns these SUBDUNGEON/SUBINTERIOR gateways; Map Updater and Map Evolution never guess or edit them.</p>
         <p>The deepest complete footer path activates. Similar names remain distinct — “Cellar Crypt” does not match “Cellar Crypt Dungeon” — while leaving a peer reactivates its direct parent map.</p>
         <p>Choose “Add Mapped Location” in the Locations header to map your current location from the story or name a location yourself. You can also press “+ MAP” on a Location lore entry.</p>
+        <h3 style="margin:18px 0 6px;color:#bae6fd;">World Maps and Location Tiers</h3>
+        <p>Click <strong>World</strong> in the Locations header (or beside Map Details) to open the campaign’s macro-scale World atlas. While local persistent maps track room- and district-level physical layouts, the World map tracks where regions and places sit relative to each other and the routes between them.</p>
+        <ul style="margin:6px 0 10px 20px;padding:0;">
+            <li><strong>T1 Territory:</strong> A region with a fixed center and radius (circles can overlap and exist before any sites are placed). Managed on the World map rather than as a local dungeon/settlement map.</li>
+            <li><strong>T2 Site:</strong> A specific place inside a territory with a world position, such as a settlement or dungeon. It can have its own local persistent map.</li>
+            <li><strong>T3 Locality:</strong> A sub-location belonging to a site or another locality. It shares the enclosing site’s world position; entrances and connections live on the local map.</li>
+        </ul>
+        <p>Drag or use arrow keys to pan, zoom with +/−, filter by territory, or use <strong>Measure</strong> to compare direct separation against traveled route distance (toggle metric/imperial in the header). In older campaigns without world geography, choose <strong>Ask Lorebook Agent</strong> to propose it or <strong>GM → Classify manually</strong>. Use <strong>GM → Edit geography</strong> to adjust parents, positions, routes, or discovery, and <strong>GM → Delete world map</strong> to rebuild the geography from scratch while keeping your lore entries and local maps.</p>
         <h3 style="margin:18px 0 6px;color:#bae6fd;">Editing Maps</h3>
         <p>You can edit maps directly by editing the JSON object. Open a map, then click on “&lt;/&gt; Raw JSON”. I will later add a proper graphical map editor. For now this is the only way.</p>
         <h3 style="margin:18px 0 6px;color:#bae6fd;">World Progression and Map Evolution interaction</h3>
@@ -200,7 +208,7 @@ async function promptAndRunLorebookAgentMap(siteRoot, locationContent, escapeHtm
     if (!task.isCurrent()) return { ok: false, cancelled: true };
     const eligibleIncludes = mappedSites.filter(item => ['DUNGEON', 'INTERIOR'].includes(item.kind) && !item.hostSite && item.siteRoot !== site);
     const includeOptions = eligibleIncludes.length
-        ? eligibleIncludes.map(item => `<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" data-map-include-site="${escapeHtml(item.siteRoot)}"> ${escapeHtml(item.siteRoot)} <span style="opacity:.6">(${item.kind})</span></label>`).join('')
+        ? eligibleIncludes.map(item => `<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" data-map-include-site="${escapeHtml(item.siteRoot)}"> ${item.tier ? '<small class="mh-tier">' + escapeHtml(item.tier) + '</small>' : ''}${escapeHtml(item.siteRoot)} <span style="opacity:.6">(${item.kind})</span></label>`).join('')
         : '<span style="opacity:.6">No eligible DUNGEON/INTERIOR peers.</span>';
     const html = `
         <div style="text-align:left;font-size:0.9em;line-height:1.4;">
@@ -2375,6 +2383,7 @@ export function createPanel(dependencies) {
     const { syncAgentNav, syncLastRunDisplay, updateUndoLabel } = agentActivity;
 
     let _terminalSteps = createEmptyTerminalBuffers();
+    const expandedCommitKeys = new Set();
     const terminalStreams = new Map();
     const clearedStreamFrames = new Map();
     const terminalPanes = Object.fromEntries(
@@ -2390,10 +2399,12 @@ export function createPanel(dependencies) {
     const logHistorySection = agentPanel.querySelector('#rt-agent-terminal-log-history');
     const terminalTabButtons = agentPanel.querySelectorAll('.rt-agent-terminal-tab-btn');
 
-    const renderTerminalPaneForSource = (source) => {
+    const renderTerminalPaneForSource = (source, { scroll = true, forceScroll = false } = {}) => {
         const feed = terminalPanes[source];
         if (!feed) return;
         const showStream = Boolean(streamToggle?.checked);
+        const prevScrollTop = feed.scrollTop;
+        const wasAtBottom = feed.scrollHeight - feed.clientHeight - prevScrollTop <= 8;
         feed.classList.toggle('rt-agent-terminal-feed-stream', showStream);
         if (showStream) {
             const frame = terminalStreams.get(source);
@@ -2403,19 +2414,42 @@ export function createPanel(dependencies) {
                 : frame?.text.length || 0;
             feed.textContent = visibleLength ? frame.text.slice(-visibleLength) : '';
         } else {
-            feed.innerHTML = renderTerminalPane(_terminalSteps[source], renderLorebookTerminal);
+            feed.innerHTML = renderTerminalPane(_terminalSteps[source], steps => renderLorebookTerminal(steps, { expandedCommitKeys }));
         }
         const pane = agentPanel.querySelector(`#rt-agent-terminal-${source}`);
-        if (pane?.classList.contains('rt-agent-terminal-pane-active')) {
-            feed.scrollTop = feed.scrollHeight;
+        if (scroll && pane?.classList.contains('rt-agent-terminal-pane-active')) {
+            if (forceScroll || !showStream || wasAtBottom) {
+                feed.scrollTop = feed.scrollHeight;
+            } else {
+                feed.scrollTop = prevScrollTop;
+            }
         }
     };
+
+    AGENT_TERMINAL_TAB_IDS.forEach(source => {
+        const feed = terminalPanes[source];
+        if (!feed) return;
+        feed.addEventListener('click', (event) => {
+            const toggle = event.target?.closest?.('.rt-terminal-commit-toggle');
+            if (!toggle) return;
+            const key = toggle.getAttribute('data-commit-key');
+            if (!key) return;
+            if (expandedCommitKeys.has(key)) {
+                expandedCommitKeys.delete(key);
+            } else {
+                expandedCommitKeys.add(key);
+            }
+            const scrollTop = feed.scrollTop;
+            renderTerminalPaneForSource(source, { scroll: false });
+            feed.scrollTop = scrollTop;
+        });
+    });
 
     const getActiveTerminalTab = () => readPanelUi('agentTerminalTab');
 
     streamToggle?.addEventListener('change', () => {
         setPanelUi('agentTerminalStream', streamToggle.checked);
-        renderTerminalPaneForSource(getActiveTerminalTab());
+        renderTerminalPaneForSource(getActiveTerminalTab(), { forceScroll: true });
     });
 
     const applyTerminalTab = (tabId, { persist = true } = {}) => {
@@ -2433,7 +2467,7 @@ export function createPanel(dependencies) {
         if (logHistorySection) {
             logHistorySection.style.display = nextTab === 'lorebook_agent' ? 'block' : 'none';
         }
-        renderTerminalPaneForSource(nextTab);
+        renderTerminalPaneForSource(nextTab, { forceScroll: true });
     };
 
     applyTerminalTab(getActiveTerminalTab(), { persist: false });
@@ -2503,6 +2537,7 @@ export function createPanel(dependencies) {
     document.addEventListener('rt_agent_terminal_reset', () => {
         terminalStreams.clear();
         clearedStreamFrames.clear();
+        expandedCommitKeys.clear();
         for (const source of AGENT_TERMINAL_TAB_IDS) {
             _terminalSteps[source] = _terminalSteps[source].filter(step => !step.metadata?.serverOwned);
             renderTerminalPaneForSource(source);

@@ -1,3 +1,4 @@
+import { applyGeography, emptyWorld, isWorldMapsEnabledForScope, locationRows, validateWorld } from './spatial-world.js';
 import crypto from 'node:crypto';
 import { loreEntryHighWater, reserveLoreEntryIds } from './entry-ids.js';
 import fs from 'node:fs';
@@ -182,6 +183,11 @@ function parseExtra(row) {
     } catch {
         return {};
     }
+}
+
+function locationMetadata(row) {
+    const { locationTier: tier, provisionalName } = parseExtra(row).extensions || {};
+    return tier ? { tier, provisional: Boolean(provisionalName) } : {};
 }
 
 function publicEntry(row, keywords = [], fields = []) {
@@ -803,6 +809,10 @@ export class LorebookRepository {
             if (!book) throw new LorebookNotFoundError(bookName);
             const now = Date.now();
             const attached = this.#attachScopeWithinTransaction(scope, Number(book.id), now);
+            const { spatial } = this.getScopeState(scope).value;
+            if (spatial && isWorldMapsEnabledForScope(this.database, scope)) {
+                validateWorld(spatial, locationRows(this.database, scope));
+            }
             if (Number(attached.changes)) this.#recordLoreChange({
                 scopeId: scope, mutationId, bookIds: [Number(book.id)], action: 'scope.attach', now,
             });
@@ -863,7 +873,7 @@ export class LorebookRepository {
         const bookIds = this.#resolveBookIds(scopeId, names);
         if (!bookIds.length) return [];
         const placeholders = bookIds.map(() => '?').join(',');
-        const rows = this.database.prepare(`SELECT e.id, e.public_id, e.category, e.role, e.label, e.parent_id, e.lorebook_id, b.name AS book,
+        const rows = this.database.prepare(`SELECT e.id, e.public_id, e.category, e.role, e.label, e.parent_id, e.lorebook_id, e.extra_json, b.name AS book,
             json_type(e.extra_json, '$.extensions.rpgSkeleton') = 'true' AS is_skeleton,
             json_type(e.extra_json, '$.extensions.rpgReferenceOnly') = 'true' AS is_reference_only,
             json_type(e.extra_json, '$.extensions.rpgWorldProgression') = 'object' AS is_world_report,
@@ -877,6 +887,7 @@ export class LorebookRepository {
             category: row.category,
             role: row.role || (row.is_skeleton ? 'skeleton' : row.is_world_report ? 'world_report' : 'lore'),
             label: row.label,
+            ...(row.category === 'LOC' ? locationMetadata(row) : {}),
             path: buildLocationPath(this.database, row),
             parentId: parentPublicIdForRow(this.database, row),
             book: row.book,
@@ -928,6 +939,7 @@ export class LorebookRepository {
                 role: row.role || 'lore',
                 revision: Number(row.revision),
                 parentId: parentPublicIdForRow(this.database, row),
+                ...(row.category === 'LOC' ? locationMetadata(row) : {}),
                 path: buildLocationPath(this.database, row),
                 hasMap: mapped.has(Number(row.id)),
                 fields,
@@ -1071,14 +1083,15 @@ export class LorebookRepository {
         )`).run(RECEIPT_GLOBAL_RETENTION);
     }
 
-    commitEntries({ scopeId = 'global', mutationId, operations = [], scopeState, expectedScopeRevision,
+    commitEntries({ geography, activateWorld = false, manualWorld = false, scopeId = 'global', mutationId, operations = [], scopeState, expectedScopeRevision,
         expectedBookRevisions = {}, variantId = null, chatId = null }) {
         this.#assertWritable();
         if (!mutationId || !Array.isArray(operations)) throw new TypeError('mutationId and operations are required.');
         const scope = String(scopeId || 'global');
-        const requestChecksum = checksum(json(variantId
-            ? { operations, scopeState, expectedScopeRevision, expectedBookRevisions, variantId, chatId }
-            : { operations, scopeState, expectedBookRevisions }));
+        const requestChecksum = checksum(json({
+            operations, scopeState, ...(variantId || geography || activateWorld ? { expectedScopeRevision, expectedBookRevisions,
+                ...(variantId ? { variantId, chatId } : {}), geography, ...(activateWorld ? { activateWorld } : {}) } : { expectedBookRevisions }),
+        }));
         const receipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
         if (receipt) {
@@ -1122,6 +1135,24 @@ export class LorebookRepository {
             };
             const scopeBefore = this.getScopeState(scope).value;
             const actualScopeRevision = this.getScopeState(scope).revision;
+            if (activateWorld && scopeBefore.spatial) throw new LorebookRevisionConflictError(expectedScopeRevision, actualScopeRevision);
+            const world = activateWorld
+                ? emptyWorld()
+                : (scopeBefore.spatial && isWorldMapsEnabledForScope(this.database, scope) ? scopeBefore.spatial : undefined);
+            const oldLocations = world ? locationRows(this.database, scope) : [];
+            const sharedLocations = new Map();
+            for (const operation of operations) {
+                if (!['patch', 'delete', 'consolidate'].includes(operation?.op)) continue;
+                for (const id of [operation.id, ...(operation.targetIds || [])].filter(Boolean)) {
+                    const scopes = this.database.prepare(`SELECT s.scope_id FROM entries e JOIN scope_books s ON s.lorebook_id=e.lorebook_id
+                        JOIN scope_state st ON st.scope_id=s.scope_id WHERE e.public_id=? COLLATE NOCASE AND e.category='LOC'
+                        AND s.scope_id<>? AND json_type(st.state_json,'$.spatial')='object'`).all(id, scope);
+                    for (const row of scopes) {
+                        if (!sharedLocations.has(row.scope_id)) sharedLocations.set(row.scope_id, locationRows(this.database, row.scope_id));
+                    }
+                }
+            }
+            if (geography && (!world || !Number.isInteger(expectedScopeRevision))) throw new TypeError('Expected an active world and scope revision.');
             if (Number.isInteger(expectedScopeRevision) && expectedScopeRevision !== actualScopeRevision) {
                 throw new LorebookRevisionConflictError(expectedScopeRevision, actualScopeRevision);
             }
@@ -1242,6 +1273,9 @@ export class LorebookRepository {
                         this.database.prepare(`UPDATE entries SET label = ?, normalized_label = ?, category = ?, role = ?, parent_id = ?,
                             revision = revision + 1, updated_at = ? WHERE id = ?`)
                             .run(label, normalize(label), category, nextRole, parentId, now, row.id);
+                        if (world && category === 'LOC' && label !== row.label) {
+                            this.database.prepare('UPDATE map_sites SET site = ? WHERE entry_id = ?').run(label, row.id);
+                        }
                         if (operation.fields !== undefined) writeEntryFields(this.database, row.id, operation.fields);
                         if (operation.patchFields !== undefined) patchEntryFields(this.database, row.id, operation.patchFields);
                         if (operation.keys !== undefined || operation.secondaryKeys !== undefined) {
@@ -1325,7 +1359,22 @@ export class LorebookRepository {
                 }
                 return value;
             };
-            const resolvedScopeState = scopeState === undefined ? undefined : resolveCreatedReferences(scopeState);
+            let resolvedScopeState = scopeState === undefined ? undefined : resolveCreatedReferences(scopeState);
+            if (resolvedScopeState) delete resolvedScopeState.spatial;
+            for (const [other, previous] of sharedLocations) {
+                if (isWorldMapsEnabledForScope(this.database, other)) {
+                    validateWorld(this.getScopeState(other).value.spatial, locationRows(this.database, other), previous);
+                }
+            }
+            if (world) {
+                const locations = locationRows(this.database, scope);
+                const spatial = applyGeography(world, resolveCreatedReferences(geography || {}), locations, oldLocations, manualWorld);
+                if (activateWorld || json(spatial) !== json(world)) {
+                    if (!Number.isInteger(expectedScopeRevision)) throw new LorebookError('World revision required.', 'REVISION_CONTRACT_REQUIRED', 428);
+                    resolvedScopeState ??= { ...scopeBefore };
+                }
+                if (resolvedScopeState) resolvedScopeState.spatial = spatial;
+            }
             if (resolvedScopeState !== undefined) this.#writeScopeStateWithinTransaction(scope, resolvedScopeState, now);
             const afterEntries = {};
             for (const originalId of Object.keys(beforeEntries)) {
@@ -1481,6 +1530,7 @@ export class LorebookRepository {
             this.#assertVariantTarget(variantId, chatId || scope);
             const beforeState = this.getScopeState(scope);
             if (beforeState.revision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, beforeState.revision);
+            if (beforeState.value.spatial) cleanState.spatial = beforeState.value.spatial;
             this.#writeScopeStateWithinTransaction(scope, cleanState, now);
             if (variantId) {
                 recordLoreEffect(this.database, {
@@ -1497,6 +1547,40 @@ export class LorebookRepository {
             this.#pruneReceiptsWithinTransaction(scope, now);
             return { ...result, idempotent: false };
         }, mutationId);
+    }
+
+    clearWorldMap({ scopeId = 'global', chatId = null, mutationId, expectedRevision }) {
+        const scope = String(scopeId || '').trim();
+        if (!scope || !mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
+            throw new TypeError('scopeId, mutationId, and a non-negative expectedRevision are required.');
+        }
+        const requestChecksum = checksum(json({ action: 'world.delete', expectedRevision, chatId }));
+        const existingReceipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
+            WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
+        if (existingReceipt) {
+            if (existingReceipt.request_checksum !== requestChecksum) throw new LorebookMutationReuseError();
+            if (!this.#transactionDatabase) this.#ensureRecoveryCommit(mutationId);
+            return { ...JSON.parse(existingReceipt.response_json), idempotent: true };
+        }
+        const now = Date.now();
+        const run = () => {
+            const beforeState = this.getScopeState(scope);
+            if (beforeState.revision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, beforeState.revision);
+            const nextState = sanitizeScopeState(beforeState.value);
+            this.#writeScopeStateWithinTransaction(scope, nextState, now);
+            const result = { ok: true, scopeState: this.getScopeState(scope) };
+            this.#recordLoreChange({ scopeId: scope, chatId, mutationId, action: 'world.delete', now });
+            this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum,
+                response_json, committed_at) VALUES (?, ?, ?, ?, ?)`)
+                .run(scope, mutationId, requestChecksum, json(result), now);
+            this.#pruneReceiptsWithinTransaction(scope, now);
+            return { ...result, idempotent: false };
+        };
+        if (this.#transactionDatabase) {
+            if (!this.database.isTransaction) throw new TypeError('The owning lore transaction has ended.');
+            return run();
+        }
+        return this.#recoveryTransaction(run, mutationId);
     }
 
     listHistory(scopeId = 'global') {
@@ -1890,10 +1974,24 @@ export class LorebookRepository {
         }
     }
 
+    #validateSpatialScopes(bookIds, details) {
+        const scopes = new Set(details?.scopeIds);
+        for (const id of bookIds) {
+            for (const row of this.database.prepare('SELECT scope_id FROM scope_books WHERE lorebook_id = ?').all(id)) scopes.add(row.scope_id);
+        }
+        for (const id of scopes) {
+            const { spatial } = this.getScopeState(id).value;
+            if (spatial && isWorldMapsEnabledForScope(this.database, id)) {
+                validateWorld(spatial, locationRows(this.database, id));
+            }
+        }
+    }
+
     #projectedTransaction(callback, affectedBookIds, requestedMutationId = '', eventDetails = {}) {
         if (this.#transactionDatabase) {
             if (!this.database.isTransaction) throw new TypeError('The owning lore transaction has ended.');
             const result = callback();
+            this.#validateSpatialScopes(affectedBookIds, eventDetails);
             const revisions = [...affectedBookIds].map(id => this.database.prepare(
                 'SELECT name, revision FROM lorebooks WHERE id = ?').get(id)).filter(Boolean);
             return { ...result, revisions, projection: 'dirty', projectionWarnings: [] };
@@ -1910,6 +2008,7 @@ export class LorebookRepository {
             session: this.database.createSession({ table }) })) : [];
         try {
             result = callback();
+            this.#validateSpatialScopes(affectedBookIds, eventDetails);
             const eventTable = this.database.prepare(`SELECT 1 FROM sqlite_master
                 WHERE type = 'table' AND name = 'multihog_lifecycle_events'`).get();
             if (eventTable && !this.database.prepare(`SELECT 1 FROM multihog_lifecycle_events

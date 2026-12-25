@@ -1,11 +1,14 @@
-/** Stable sysprompt tag. UI copy says Persistent Maps; do not rename this key. */
+/** Stable sysprompt tag. UI copy says Persistent Local Maps; do not rename this key. */
 export const LOCATION_MAPPING_SECTION_TAG = 'dungeon_reality_and_hidden_mapping';
+/** Opt-in Alpha gate for T1–T3 World Maps. Defaults to false. */
+export const WORLD_MAPS_SECTION_TAG = 'world_maps';
 
 /** Whether a built-in (non-unlocked) base section is currently enabled. */
 export function isBaseSectionEnabled(tag, settings) {
     if (tag === 'relationship_tracking') return !!settings.npcRelationshipBars;
     const mods = settings.syspromptModules || {};
     if (tag === 'CYOA_mode') return mods.CYOA_mode === true;
+    if (tag === WORLD_MAPS_SECTION_TAG) return mods.world_maps === true;
     return mods[tag] !== false;
 }
 
@@ -29,6 +32,16 @@ export function isEffectiveSectionEnabled(tag, settings) {
 export function isLocationMappingEnabled(settings) {
     if (!settings?.enabled) return false;
     return isEffectiveSectionEnabled(LOCATION_MAPPING_SECTION_TAG, settings);
+}
+
+/**
+ * Runtime opt-in gate for World Maps (Alpha): T1–T3 world hierarchy, coordinates,
+ * routes, and spatial Lorebook Agent / Create Adventure geography passes.
+ * Defaults to false; turning it off pauses World Maps without deleting stored spatial data.
+ */
+export function isWorldMapsEnabled(settings) {
+    if (!settings?.enabled) return false;
+    return isEffectiveSectionEnabled(WORLD_MAPS_SECTION_TAG, settings);
 }
 
 /**

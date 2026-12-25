@@ -613,7 +613,10 @@ export function buildResponsesRequestBody({
             body.top_k = Number(topK);
         }
         const reasoningField = {};
-        if (rawEffort && rawEffort !== 'auto') {
+        const rawBudget = Number(reasoningObj.budget ?? reasoningObj.max_tokens);
+        if (Number.isSafeInteger(rawBudget) && rawBudget > 0) {
+            reasoningField.max_tokens = Math.min(rawBudget, 1_000_000);
+        } else if (rawEffort && rawEffort !== 'auto') {
             reasoningField.effort = rawEffort === 'min' ? 'minimal' : rawEffort;
         }
         if (reasoningObj.exclude !== undefined) {
@@ -622,7 +625,7 @@ export function buildResponsesRequestBody({
             reasoningField.exclude = false;
         }
         if (reasoningField.exclude !== true && reasoningField.effort !== 'none'
-            && (reasoningField.effort || reasoningField.exclude === false)) {
+            && (reasoningField.max_tokens || reasoningField.effort || reasoningField.exclude === false)) {
             reasoningField.summary = 'auto';
         }
         if (Object.keys(reasoningField).length) {

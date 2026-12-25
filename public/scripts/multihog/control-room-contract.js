@@ -8,7 +8,7 @@ import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.
 
 const factoryOptions = buildDefaultSettings().syspromptModules;
 export const KNOWN_TOGGLE_DEFAULTS = Object.freeze(Object.fromEntries(['loot', 'random_events', 'resting', 'party_bench', 'quests',
-    'CYOA_mode', 'dungeon_reality_and_hidden_mapping'].map(key => [key, factoryOptions[key]])));
+    'CYOA_mode', 'dungeon_reality_and_hidden_mapping', 'world_maps'].map(key => [key, factoryOptions[key]])));
 export const QUEST_POLICY_DEFAULTS = Object.freeze(Object.fromEntries(['questsDeadlines', 'questsFrustration', 'questsShowArchive']
     .map(key => [key, factoryOptions[key]])));
 export const CONTROL_ROOM_GLOBAL_FIELDS = Object.freeze(['customSyspromptLibrary', 'customFields', 'gameSystems',
@@ -80,7 +80,7 @@ export function applyControlRoomOperations(settings, operations, { raw, chatId =
         } else if (type === 'section-enabled') {
             if (operation.key.startsWith('lib:')) setChatSetupItemEnabled(settings, 'syspromptSnippet', item(operation.key.slice(4)), operation.enabled);
             else {
-                const tag = operation.key.slice(5); if (tag !== 'party_bench') requireBase(tag);
+                const tag = operation.key.slice(5); if (!['party_bench', 'world_maps'].includes(tag)) requireBase(tag);
                 if (tag === LOCATION_MAPPING_SECTION_TAG) setLocationMappingEnabled(operation.enabled, settings);
                 else if (tag === 'relationship_tracking') settings.npcRelationshipBars = operation.enabled;
                 else { settings.syspromptModules ||= {}; settings.syspromptModules[tag] = operation.enabled; }

@@ -10,6 +10,10 @@ export const ADVENTURE_DEFAULT_COUNTS = Object.freeze({
     FAC: 2,
     NPC: 6,
 });
+export const ADVENTURE_DEFAULT_WORLD_TIERS = Object.freeze({
+    T1: 2,
+    T2_PER_T1: 2,
+});
 
 export const DEFAULT_ADVENTURE_ENTITY_SYSTEM_PROMPT = `You are a campaign worldbuilder creating structured lore entries for a tabletop RPG campaign.
 

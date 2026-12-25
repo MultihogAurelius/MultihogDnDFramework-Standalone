@@ -184,12 +184,26 @@ body.rt-theme-light-active #rpg_tracker_light_brightness_row {
     color: #53360c;
 }
 
-.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-npc-manager-btn) {
+.rpg-tracker-panel.rt-theme-light .rt-loc-folder-hdr .mh-open-world {
+    color: #144d43;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-dungeon-map-actions .mh-open-world {
+    color: #144d43;
+    background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-dungeon-map-actions .mh-open-world:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, currentColor 18%, transparent);
+    color: #0d332c;
+}
+
+.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-npc-manager-btn, .rt-loc-folder-hdr .mh-open-world) {
     background: color-mix(in srgb, currentColor 7%, transparent);
     border-color: color-mix(in srgb, currentColor 50%, transparent);
 }
 
-.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-npc-manager-btn):enabled:is(:hover, :focus-visible) {
+.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-npc-manager-btn, .rt-loc-folder-hdr .mh-open-world):enabled:is(:hover, :focus-visible) {
     background: color-mix(in srgb, currentColor 13%, transparent);
     border-color: color-mix(in srgb, currentColor 70%, transparent);
 }
@@ -635,6 +649,24 @@ body.rt-theme-light-active #rpg_tracker_light_brightness_row {
     border: var(--rt-border);
 }
 
+.rpg-tracker-panel.rt-theme-light .rt-terminal-commit-toggle {
+    border: 1px solid rgba(22, 130, 68, 0.35);
+    background: rgba(22, 130, 68, 0.09);
+    color: #145a32;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-terminal-commit-toggle:hover,
+.rpg-tracker-panel.rt-theme-light .rt-terminal-commit-toggle:focus-visible {
+    background: rgba(22, 130, 68, 0.18);
+    border-color: rgba(22, 130, 68, 0.6);
+    color: #0e3d22;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-terminal-commit-details {
+    border-left-color: rgba(22, 130, 68, 0.5);
+    background: rgba(15, 17, 21, 0.04);
+}
+
 /* 行内 style="background:#333" 的「+ Add Custom Tag」按钮 */
 .rpg-tracker-panel.rt-theme-light #rt-agent-add-custom-tag {
     background: var(--rt-light-subtle) !important;
@@ -875,6 +907,118 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-tag 
     color: #b3261e !important;
     background: rgba(231, 76, 60, 0.16) !important;
     border-color: rgba(231, 76, 60, 0.45) !important;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-map-view-switch {
+    border-color: rgba(180, 118, 0, 0.35);
+    background: rgba(255, 170, 0, 0.1);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-map-view-btn,
+.rpg-tracker-panel.rt-theme-light .rt-dungeon-map-label-actions .mh-open-world {
+    color: #5c420c;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-map-view-btn.is-active {
+    background: rgba(255, 170, 0, 0.28);
+    border-color: rgba(180, 118, 0, 0.6);
+    color: #3f2a00;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-map-view-btn:hover,
+.rpg-tracker-panel.rt-theme-light .rt-dungeon-map-label-actions .mh-open-world:hover {
+    background: rgba(255, 170, 0, 0.22);
+    border-color: rgba(180, 118, 0, 0.5);
+    color: #3f2a00;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline {
+    background: #eef4f3;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview {
+    background: #eef4f3;
+    border-color: rgba(110, 90, 160, 0.3);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools :is(button, select),
+.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section button {
+    background: rgba(120, 80, 220, 0.12);
+    color: #2f2050;
+    border-color: rgba(110, 80, 180, 0.42);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools :is(button, select):hover,
+.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools :is(button, select):focus-visible,
+.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section button:hover,
+.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section button:focus-visible {
+    background: rgba(120, 80, 220, 0.22);
+    border-color: rgba(110, 80, 180, 0.72);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools select {
+    color-scheme: light;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools select option {
+    background: #ffffff;
+    color: #2f2050;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools label {
+    color: #2f2050;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section p {
+    background: rgba(255, 255, 255, 0.65);
+    border-color: rgba(110, 90, 160, 0.22);
+    color: #222e30;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-status {
+    color: #3c5450;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools :is(button, select),
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools label,
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-atlas section button {
+    color: #5c420c;
+    border-color: rgba(180, 118, 0, 0.45);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools select {
+    color-scheme: light;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools select option {
+    background: #fff;
+    color: #3f2a00;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools :is(button, select):is(:hover, :focus-visible),
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-atlas section button:is(:hover, :focus-visible) {
+    color: #3f2a00;
+    border-color: rgba(180, 118, 0, 0.6);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-tools output,
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart :is(.places, .roads) p {
+    color: #3c5450;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-world-map-inline-chart .mh-atlas section strong {
+    color: #5c420c;
+}
+
+.rpg-tracker-panel.rt-theme-light .mh-atlas text.territory { fill:#c6eee6; }
+.rt-theme-light .mh-world-fields > button { font-size:13px; font-weight:500; line-height:1.4; padding:4px 8px; border-radius:6px; white-space:nowrap; }
+.rt-theme-light .mh-world-fields > button:is(:hover, :focus-visible) { background:#86d3bc; color:#102626; }
+.rt-theme-light .mh-world button.is-danger {
+    font-size:13px; font-weight:500; line-height:1.4; padding:4px 8px; border-radius:6px; white-space:nowrap;
+    background:rgba(186,62,62,.16); border-color:rgba(176,52,52,.45); color:#7a1f1f;
+}
+.rt-theme-light .mh-world button.is-danger:is(:hover, :focus-visible) {
+    background:rgba(186,62,62,.28); border-color:rgba(176,52,52,.72); color:#4f1010; outline:none;
 }
 
 .rt-settings-popup[data-rt-theme="light"] .sec-mutable-toggle {

@@ -69,9 +69,10 @@ function planChannel(current, target, live, durationMs) {
 }
 
 /** Show live frames smoothly (pacing large provider bursts or honoring Smooth Streaming) or pace checkpoint batches. */
-export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoothStreamingChange = null, onPauseChange = null } = {}) {
+export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoothStreamingChange = null, onPauseChange = null, onSkipChange = null } = {}) {
     let runId = null;
     let skippedRunId = null;
+    let skipped = false;
     let visible = '';
     let visibleReasoning = '';
     let targetText = '';
@@ -97,6 +98,13 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         if (paused === value) return;
         paused = value;
         onPauseChange?.(value);
+    }
+
+    function setSkipped(next) {
+        const value = Boolean(next);
+        if (skipped === value) return;
+        skipped = value;
+        onSkipChange?.(value);
     }
 
     function runDrainCallback() {
@@ -126,7 +134,10 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         drainCallback = null;
         smoothMode = false;
         runId = null;
-        if (!keepSkip) skippedRunId = null;
+        if (!keepSkip) {
+            skippedRunId = null;
+            setSkipped(false);
+        }
         visible = '';
         visibleReasoning = '';
         targetText = '';
@@ -140,6 +151,25 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
     /** Clear per-run skip state so the next combat slice smooth-streams normally under the same run ID. */
     function clearSkip() {
         skippedRunId = null;
+        setSkipped(false);
+    }
+
+    /** Pause or resume an active smooth-streaming reveal. */
+    function togglePause() {
+        if (!smoothMode || !activeSmooth) return false;
+        if (!paused) {
+            clearTimeout(timer);
+            timer = undefined;
+            setPaused(true);
+            return true;
+        }
+        setPaused(false);
+        if (isPending()) stepSmooth();
+        else {
+            setActiveSmooth(false);
+            runDrainCallback();
+        }
+        return true;
     }
 
     /** Pause or resume an active smooth-streaming reveal. */
@@ -170,6 +200,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         visible = targetText;
         if (targetReasoning !== undefined) visibleReasoning = targetReasoning;
         setPaused(false);
+        setSkipped(true);
         setActiveSmooth(false);
         emitRender(activeRender);
         runDrainCallback();
@@ -294,6 +325,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
                     completeEnd = 0;
                 }
                 smoothMode = true;
+                if (runId !== skippedRunId) setSkipped(false);
             }
             activeRender = render;
             activeSpeed = Number.isFinite(Number(smooth.speed)) ? Number(smooth.speed) : 40;
@@ -359,7 +391,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
             visible = initialText;
             visibleReasoning = initialReasoning;
         }
-        if (skipped) {
+        if (skipped && (!live || BUTTON_TAG.test(text))) {
             visible = text;
             if (reasoning !== undefined) visibleReasoning = reasoning;
             if (reasoning !== undefined) render(visible, visibleReasoning);

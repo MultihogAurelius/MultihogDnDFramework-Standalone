@@ -60,6 +60,60 @@ describe('durable manual Lorebook Agent foundation', () => {
         yield { type: 'done', finishReason: 'stop' };
     } }; }
 
+    test('the adventure wizard uses the Lorebook Agent to place pending LOC records in its transaction', async () => {
+        const { adventureGeography } = await import('../src/multihog/world-map.js');
+        const { validateAdventureEntitiesCommitInput } = await import('../src/multihog/adventure-generation.js');
+        field('global-config', 'routerConnectionSource', 'profile');
+        field('global-config', 'routerConnectionProfileId', profile.id);
+        field('campaign-config', 'syspromptModules', { ...state.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptModules, world_maps: true });
+        const scopeId = chat.chatId;
+        lore.commitEntries({ scopeId, mutationId: 'enable', activateWorld: true, expectedScopeRevision: 0, geography: {} });
+        const input = { chatId: scopeId, scopeId, expectedScopeRevision: 1, mutationId: 'adventure-sites',
+            entities: [{ category: 'LOC', label: 'Ford', fields: { Overview: 'River.' } },
+                { category: 'LOC', label: 'Gate', parentId: '$batch:0', fields: { Overview: 'Stone.' } }] };
+        const proposal = { locations: [{ label: 'North', tier: 'T1' },
+            { id: '$batch:0', tier: 'T2', parentId: '$record:0' }, { id: '$batch:1', tier: 'T3', parentId: '$batch:0' }],
+        sites: [{ id: '$batch:0' }] };
+        const plan = await adventureGeography({ repository: state, lore, directories, readSecret: () => 'fixture-secret',
+            provider: sceneProvider(JSON.stringify(proposal)) }, validateAdventureEntitiesCommitInput(input));
+        expect(lore.getScopeState(scopeId).value.spatial.initialized).toBe(false);
+        const result = state.commitAdventureEntities(input, lore, plan);
+        expect(result.created.map(row => row.path)).toEqual(['North :: Ford', 'North :: Ford :: Gate']);
+        expect(Object.keys(lore.getScopeState(scopeId).value.spatial.sites)).toEqual([result.created[0].id]);
+    });
+
+    test('spatial text commit resolves earlier records, routes, reveal and rollback together', async () => {
+        const scopeId = chat.chatId;
+        field('campaign-config', 'syspromptModules', { ...state.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptModules, world_maps: true });
+        lore.commitEntries({ scopeId, mutationId: 'enable', activateWorld: true, expectedScopeRevision: 0, geography: {} });
+        const args = { record: [
+            { category: 'LOC', label: 'Northern Lands', tier: 'T1', fields: { Overview: 'Wild country.' } },
+            { category: 'LOC', label: 'Karrow Ford', tier: 'T2', parentId: '$record:0', fields: { Overview: 'River crossing.' } },
+            { category: 'LOC', label: 'Unknown prison', tier: 'T2', parentId: '$record:0', provisional: true, fields: { Overview: 'Cells.' } },
+            { category: 'LOC', label: 'East Gate', tier: 'T3', parentId: '$record:2', fields: { Overview: 'Iron bars.' } },
+        ], territories: [{ id: '$record:0', radius: 25, placement: { relativeTo: '$record:1' } }],
+        sites: [{ id: '$record:1', state: 'visited' }, { id: '$record:2', placement: { relativeTo: '$record:1', bearing: 'NW', distance: 18 } }],
+        routes: [{ from: '$record:1', to: '$record:2', name: 'Silt River trail', distance: 24 }] };
+        chats.queueLorebookTask(request({ mode: 'direct', instruction: 'Record these places.' }));
+        const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        await executeLorebookAgentJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: sceneProvider('Action: commit(' + JSON.stringify(args) + ')') });
+        const world = lore.getScopeState(scopeId).value.spatial;
+        expect(Object.values(world.territories)).toMatchObject([{ x: 0, y: 0, radius: 25, estimated: false }]);
+        const prison = world.routes[0].to;
+        expect(lore.readEntries([prison])[0]).toMatchObject({ provisional: true, tier: 'T2' });
+        lore.commitEntries({ scopeId, mutationId: 'reveal', operations: [
+            { op: 'patch', id: prison, label: 'Grimlash Warrens', extensions: { provisionalName: false } },
+        ] });
+        expect(lore.catalog({ scopeId }).find(row => row.tier === 'T3').path).toBe('Northern Lands :: Grimlash Warrens :: East Gate');
+        expect(lore.getScopeState(scopeId).value.spatial).toEqual(world);
+        changeLoreHistory(lore, 'undo', scopeId);
+        changeLoreHistory(lore, 'undo', scopeId);
+        expect(lore.getScopeState(scopeId).value.spatial.sites).toEqual({});
+        changeLoreHistory(lore, 'redo', scopeId);
+        expect(lore.getScopeState(scopeId).value.spatial).toEqual(world);
+    });
+
     test('world imports file card lore in scoped books while preserving story cadence and active memory', async () => {
         field('scheduler', 'routerLastRunChatLength', 2);
         const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');

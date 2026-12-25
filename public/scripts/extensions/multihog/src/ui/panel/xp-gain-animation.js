@@ -117,41 +117,23 @@ export function playXpGainAnimation(container, captured, contextKey) {
     currentLabel.textContent = formatAnimatedXpValue(oldCurrent, next.max, next.showAsPercentage, next.level, next.floor);
     row.dataset.xpVisibleCurrent = String(oldCurrent);
 
-    const floater = document.createElement('span');
-    floater.className = 'rt-xp-gain-floater';
-    floater.setAttribute('role', 'status');
-    floater.setAttribute('aria-label', `Gained ${gained} experience points`);
-    floater.style.setProperty('--rt-xp-trickle-duration', `${trickleMs}ms`);
-    floater.textContent = `+${gained.toLocaleString('en-US')} XP`;
-    row.classList.add('rt-xp-gain-active');
-    row.appendChild(floater);
-
     const finish = () => {
         bar.style.width = `${transition.toPct.toFixed(1)}%`;
         bar.style.transition = '';
         currentLabel.textContent = formatAnimatedXpValue(next.current, next.max, next.showAsPercentage, next.level, next.floor);
         row.dataset.xpVisibleCurrent = String(next.current);
-        floater.textContent = '+0 XP';
-        floater.classList.add('rt-xp-gain-complete');
-        globalThis.setTimeout(() => {
-            floater.remove();
-            row.classList.remove('rt-xp-gain-active');
-        }, 180);
     };
 
     globalThis.setTimeout(() => {
-        floater.classList.add('rt-xp-gain-trickling');
         const startedAt = globalThis.performance?.now?.() ?? Date.now();
 
         const tick = (now) => {
             if (!row.isConnected) return;
             const progress = Math.max(0, Math.min(1, (now - startedAt) / trickleMs));
             const transferred = Math.min(gained, Math.floor(gained * progress));
-            const remaining = gained - transferred;
             const visibleCurrent = oldCurrent + transferred;
             const visiblePct = transition.fromPct + ((transition.toPct - transition.fromPct) * progress);
 
-            floater.textContent = `+${remaining.toLocaleString('en-US')} XP`;
             bar.style.width = `${visiblePct.toFixed(2)}%`;
             currentLabel.textContent = formatAnimatedXpValue(visibleCurrent, next.max, next.showAsPercentage, next.level, next.floor);
             row.dataset.xpVisibleCurrent = String(visibleCurrent);

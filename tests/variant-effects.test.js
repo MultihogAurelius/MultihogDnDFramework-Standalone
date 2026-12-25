@@ -9,13 +9,15 @@ import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { readEntrySnapshot } from '../src/lorebooks/entry-snapshot.js';
+import { writeStoredMap } from '../src/lorebooks/map-store.js';
+import { normalizeDungeonMapDocument } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { chatReaderForRebuild, queueDerivedRebuild, rebuildProfile } from '../src/multihog/derived-rebuild.js';
 import { pruneVariantEffectData } from '../src/multihog/effect-retention.js';
-import { recordLoreEffect } from '../src/multihog/variant-effects.js';
+import { readVariantEffect, recordLoreEffect } from '../src/multihog/variant-effects.js';
 
 function makeDirectories() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-variant-effects-'));
@@ -1145,5 +1147,91 @@ describe('variant-owned derived state', () => {
             expect(multihog.getActiveGenerationRun(chat.chatId)).toBeNull();
         } finally { release(); }
         await coordinator.waitForIdle();
+    });
+
+    test('map creation on a turn is undone on rewind, restored identically on redo, and can rewind again', () => {
+        const timeline = historicalTimeline();
+        const messages = chats.getChat(chat.chatId).messages;
+        const retained = messages.slice(0, 2);
+        const turn2Msg = messages[2];
+        const turn2Variant = chats.listMessageVariants({ chatId: chat.chatId, messageId: turn2Msg.message_id }).selectedVariantId;
+        const priorMemo = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo;
+
+        const mapDocument = normalizeDungeonMapDocument({
+            site: 'Sunken Crypt',
+            kind: 'DUNGEON',
+            areas: [
+                { id: 'area-1', label: 'Entry Hall', tier: 'T1', visited: true, connections: [] },
+            ],
+            assets: [],
+        }, 'Sunken Crypt');
+        const scope = lorebooks.getScopeState(chat.chatId);
+        const committed = lorebooks.commitEntries({
+            scopeId: chat.chatId,
+            chatId: chat.chatId,
+            variantId: turn2Variant,
+            mutationId: 'map-redo-t2-create-map',
+            expectedScopeRevision: scope.revision,
+            expectedBookRevisions: {},
+            operations: [{
+                op: 'create',
+                book: 'Campaign_Locations',
+                category: 'LOC',
+                label: 'Sunken Crypt',
+                keys: ['Sunken Crypt'],
+                content: 'Cold stone steps descending beneath the chapel.',
+            }],
+        });
+        const createdId = committed.created[0].id;
+        const entryRow = chats.database.prepare('SELECT id FROM entries WHERE public_id = ?').get(createdId);
+        writeStoredMap(chats.database, entryRow.id, mapDocument, ['op-crypt-1']);
+        const afterEntry = readEntrySnapshot(chats.database, createdId);
+        recordLoreEffect(chats.database, {
+            variantId: turn2Variant,
+            chatId: chat.chatId,
+            scopeId: chat.chatId,
+            scopeBefore: scope.value,
+            scopeAfter: lorebooks.getScopeState(chat.chatId).value,
+            entriesBefore: { [createdId]: null },
+            entriesAfter: { [createdId]: afterEntry },
+            now: Date.now(),
+        });
+        expect(readEntrySnapshot(chats.database, createdId)?.map?.document?.site).toBe('Sunken Crypt');
+        expect(readVariantEffect(chats.database, turn2Variant)?.lore?.entries?.[createdId]).toBeDefined();
+
+        const loadedBefore = chats.getChat(chat.chatId);
+        const rewound = chats.commitChat({
+            chatId: chat.chatId,
+            expectedRevision: timeline.last.revision,
+            loadToken: loadedBefore.loadToken,
+            mutationId: 'map-redo-rewind-1',
+            operations: [{ type: 'snapshot.replace', messages: retained }],
+        });
+        expect(readEntrySnapshot(chats.database, createdId)).toBeNull();
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).not.toBe(priorMemo);
+
+        const redone = chats.redoLastRewind({
+            chatId: chat.chatId,
+            expectedRevision: rewound.revision,
+            loadToken: rewound.loadToken,
+            mutationId: 'map-redo-redo-1',
+        });
+        expect(redone.messages).toHaveLength(1);
+        expect(redone.loreChanged).toBe(true);
+        const restored = readEntrySnapshot(chats.database, createdId);
+        expect(restored).not.toBeNull();
+        expect(restored.map?.document?.site).toBe('Sunken Crypt');
+        expect(restored.map?.operationIds).toEqual(['op-crypt-1']);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).toBe(priorMemo);
+
+        const rewoundAgain = chats.commitChat({
+            chatId: chat.chatId,
+            expectedRevision: redone.revision,
+            loadToken: redone.loadToken,
+            mutationId: 'map-redo-rewind-2',
+            operations: [{ type: 'snapshot.replace', messages: retained }],
+        });
+        expect(readEntrySnapshot(chats.database, createdId)).toBeNull();
+        expect(rewoundAgain.loreChanged).toBe(true);
     });
 });

@@ -216,10 +216,19 @@ Use the character's thematic details to inform suitable parts of the new world. 
 
 export function validateAdventureEntitiesIntent(intent) {
     const code = 'INVALID_ADVENTURE_ENTITIES_INTENT';
-    const allowed = ['kind', 'category', 'count', 'genre', 'premise', 'extraInstructions', 'characterTheme', 'batchIndex', 'batchCount'];
+    const allowed = ['kind', 'category', 'count', 'genre', 'premise', 'extraInstructions', 'characterTheme', 'worldMapTierPlan', 'batchIndex', 'batchCount'];
     if (!intent || typeof intent !== 'object' || Array.isArray(intent) || intent.kind !== 'adventure-entities'
         || Object.keys(intent).some(key => !allowed.includes(key))) {
         fail('An explicit bounded adventure entity generation intent is required.', code);
+    }
+    if (intent.worldMapTierPlan !== undefined) {
+        const plan = intent.worldMapTierPlan;
+        if (!plan || typeof plan !== 'object' || Array.isArray(plan)
+            || !Number.isSafeInteger(plan.t1Count) || plan.t1Count < 0 || plan.t1Count > 10
+            || !Number.isSafeInteger(plan.t2PerT1) || plan.t2PerT1 < 0 || plan.t2PerT1 > 10
+            || (plan.phase !== undefined && !['T1', 'T2'].includes(plan.phase))) {
+            fail('worldMapTierPlan requires integer t1Count and t2PerT1 between 0 and 10.', code);
+        }
     }
     if (!ADVENTURE_ENTITY_CATEGORIES.includes(intent.category)) {
         fail('Entity category must be LOC, FAC, or NPC.', code);
@@ -263,9 +272,27 @@ export function buildAdventureEntitiesPayload(intent, values, _main, { database,
     const category = intent.category;
     const baseSystem = String(values.adventureWizardEntitySystemPrompt || '').trim() || DEFAULT_ADVENTURE_ENTITY_SYSTEM_PROMPT;
 
+    const tierPlanNote = (() => {
+        if (category !== 'LOC' || !intent.worldMapTierPlan) return '';
+        const { t1Count, t2PerT1, phase } = intent.worldMapTierPlan;
+        if (phase === 'T1') {
+            return `\nWorld map phase: T1 REGIONS ONLY. Generate exactly ${intent.count} broad root T1 region${intent.count === 1 ? '' : 's'} (valleys, provinces, wastes, forests, coasts, hills). Every entry MUST set "parentId": null. Do NOT generate settlements, dungeons, fortresses, or T3 rooms/buildings in this batch.`;
+        }
+        if (phase === 'T2') {
+            const t1Catalog = catalog.filter(e => e.category === 'LOC' && !e.parentId);
+            const t1List = t1Catalog.length
+                ? t1Catalog.map(e => {
+                    const existing = catalog.filter(c => c.parentId === e.id).length;
+                    return `"${e.id}" (${e.label}, ${existing}/${t2PerT1} sites so far)`;
+                }).join(', ')
+                : '(use existing T1 LOC IDs from inventory)';
+            return `\nWorld map phase: T2 SITES ONLY. Generate exactly ${intent.count} distinct T2 world-map destination${intent.count === 1 ? '' : 's'} (towns, villages, forts, dungeons, ruins, camps). Every entry MUST set "parentId" to the EXACT compact ID of its enclosing T1 region from the established inventory (${t1List}) — fill regions that have fewer than ${t2PerT1} sites first, never use "$batch:N", and make sure fields.Overview names that exact same parent region. Do NOT generate T1 regions or T3 rooms/buildings in this batch.`;
+        }
+        return `\nWorld map hierarchy target for this campaign: ${t1Count} broad T1 region${t1Count === 1 ? '' : 's'} with ${t2PerT1} T2 site${t2PerT1 === 1 ? '' : 's'} under each region. Put all ${t1Count} T1 regions at array indices 0..${Math.max(0, t1Count - 1)} with "parentId": null. Put all T2 sites at indices ${t1Count}..${intent.count - 1}, setting each "parentId" to the exact 0-based "$batch:N" index of the T1 region named in its Overview (or an existing T1 LOC ID from inventory). Do not generate T3 rooms/buildings here.`;
+    })();
     const categorySpec = category === 'LOC'
         ? `Target category: LOC (Locations).
-Generate exactly ${intent.count} distinct location ${intent.count === 1 ? 'entry' : 'entries'}.
+Generate exactly ${intent.count} distinct location ${intent.count === 1 ? 'entry' : 'entries'}.${tierPlanNote}
 For each location:
 - "category": "LOC"
 - "label": location name (if "parentId" is set, use only the local child name without " :: ")
@@ -590,7 +617,7 @@ export function validateAdventureEntitiesCommitInput(input) {
     };
 }
 
-export function applyAdventureEntitiesCommit(repository, lore, input) {
+export function applyAdventureEntitiesCommit(repository, lore, input, spatialPlan) {
     return lore.withTransaction(repository.database, view => {
         const database = repository.database;
         const config = repository.getStoredComponent('campaign', input.chatId, 'campaign-config');
@@ -648,6 +675,15 @@ export function applyAdventureEntitiesCommit(repository, lore, input) {
             });
         }
 
+        const activateWorld = Boolean(!scope.value.spatial && spatialPlan?.activateWorld);
+        if ((scope.value.spatial || activateWorld) && spatialPlan) {
+            const book = operations.find(row => row.category === 'LOC').book;
+            for (const [index, op] of operations.entries()) {
+                if (op.category === 'LOC') Object.assign(op, spatialPlan.locations['$batch:' + index]);
+            }
+            operations.unshift(...spatialPlan.ancestors.map(row => ({ ...row, book })));
+            if (spatialPlan.existingPatches?.length) operations.push(...spatialPlan.existingPatches);
+        }
         const nextScopeState = {
             ...scope.value,
             campaignBooks: [...createdBooks],
@@ -659,12 +695,13 @@ export function applyAdventureEntitiesCommit(repository, lore, input) {
             operations,
             expectedScopeRevision: input.expectedScopeRevision,
             expectedBookRevisions: currentBookRevisions,
-            scopeState: nextScopeState,
+            scopeState: nextScopeState, geography: spatialPlan?.geography,
+            ...(activateWorld ? { activateWorld: true } : {}),
         });
         const nextBookRevisions = Object.fromEntries(view.listScopeBooks(input.scopeId).map(name => [name, view.getBookRevision(name)]));
         const updatedCatalog = readVisibleScopedCatalog(database, input.scopeId);
         const byId = new Map(updatedCatalog.map(row => [row.id, row]));
-        const created = (result.created || []).map(item => {
+        const created = (result.created || []).slice(spatialPlan?.ancestors.length || 0).map(item => {
             const row = byId.get(item.id);
             return {
                 id: item.id,

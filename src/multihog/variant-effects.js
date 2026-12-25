@@ -10,6 +10,7 @@
 
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { isWorldMapsEnabledForScope, locationRows, validateWorld } from '../lorebooks/spatial-world.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { renameBookList, renameEntryBookReferences } from '../lorebooks/book-references.js';
 import { readEntrySnapshot, restoreEntrySnapshot } from '../lorebooks/entry-snapshot.js';
@@ -345,7 +346,7 @@ export function recordLoreEffect(database, {
     const freshScope = [];
     const freshEntries = [];
     let dirty = false;
-    for (const key of LORE_SCOPE_STATE_KEYS) {
+    for (const key of [...LORE_SCOPE_STATE_KEYS, 'spatial']) {
         const beforeLeaf = Object.hasOwn(scopeBefore || {}, key)
             ? { present: true, value: clone(scopeBefore[key]) }
             : { present: false };
@@ -633,7 +634,7 @@ export function buildPendingToolEffect(parsed) {
     }
     if (parsed.scopeId) {
         const lore = rememberLore(effect, parsed.scopeId);
-        for (const key of LORE_SCOPE_STATE_KEYS) {
+        for (const key of [...LORE_SCOPE_STATE_KEYS, 'spatial']) {
             const beforeLeaf = Object.hasOwn(parsed.scopeBefore || {}, key)
                 ? { present: true, value: clone(parsed.scopeBefore[key]) }
                 : { present: false };
@@ -805,6 +806,9 @@ export function applyDerivedEffectState(database, { chatId, outgoing, incoming, 
         }
         for (const target of writes) {
             if (applyEntry(database, scopeId, target.publicId, target, now)) loreChanged = true;
+        }
+        if (nextScope.spatial && isWorldMapsEnabledForScope(database, scopeId)) {
+            validateWorld(nextScope.spatial, locationRows(database, scopeId));
         }
     }
     for (const [component, value] of componentTargets) {

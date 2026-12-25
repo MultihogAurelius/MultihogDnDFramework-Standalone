@@ -190,6 +190,7 @@ import {
     reconcileChatOutbox,
     renameSqliteChat,
     saveSqliteChatSnapshot,
+    redoSqliteChatRewind,
     saveSqliteChatMetadata,
     selectSqliteChat,
     setLoadedChatIdentity,
@@ -1728,6 +1729,11 @@ async function deleteChatRange(firstDeletedIndex, signal, lastDeletedIndex = cha
     const firstDeletedMessage = chat[firstDeletedIndex];
     if (!firstDeletedMessage) return;
 
+    if (firstDeletedIndex === 0 && chat_metadata?.multihogScenario) {
+        toastr.info(t`The initial adventure or character creation cannot be undone.`);
+        return;
+    }
+
     try {
         await waitUntilCondition(() => !isChatSaving, DEFAULT_SAVE_EDIT_TIMEOUT, 100);
         if (signal.aborted) return;
@@ -2057,6 +2063,9 @@ const generationDraftDisplay = createGenerationDraftDisplay({
     }),
     onSmoothStreamingChange: syncSmoothStreamingPlaceholder,
     onPauseChange: syncSmoothStreamingPaused,
+    onSkipChange: (skipped) => {
+        document.documentElement.classList.toggle('rt-smooth-streaming-skipped', Boolean(skipped));
+    },
 });
 document.addEventListener('keydown', (event) => {
     const smoothActive = generationDraftDisplay.isSmoothStreaming();
@@ -2125,6 +2134,32 @@ async function resolveTurnNarrator(multihogSettings) {
     return { profileId, presetsByName };
 }
 
+const deletedMessageRedoStacks = new Map();
+const MAX_REDO_STACK_PER_CHAT = 20;
+
+function getRedoStack(chatId) {
+    if (!chatId) return [];
+    let stack = deletedMessageRedoStacks.get(chatId);
+    if (!stack) {
+        stack = [];
+        deletedMessageRedoStacks.set(chatId, stack);
+    }
+    return stack;
+}
+
+function clearRedoStackForChat(chatId) {
+    if (chatId) deletedMessageRedoStacks.delete(chatId);
+    syncRedoLastMessageButton();
+}
+
+function syncRedoLastMessageButton() {
+    const btn = document.getElementById('redo_last_message_btn');
+    if (!btn) return;
+    const chatId = getChatIdentity().chatId;
+    const stack = chatId ? deletedMessageRedoStacks.get(chatId) : null;
+    btn.disabled = !stack?.length || isGenerating();
+}
+
 let pendingInterruptFlush = null;
 const generationSession = createGenerationSession({
     resolveCombatProfile: async () => (await resolveTurnNarrator(await readFirstPartyGenerationConfiguration())).profileId,
@@ -2146,6 +2181,7 @@ const generationSession = createGenerationSession({
                 if (run?.mode !== 'manual') void eventSource.emit(event_types.GENERATION_ENDED, run?.mode === 'swipe' ? 'swipe' : 'normal',
                     { serverOwned: true, chatId: run?.chatId || getChatIdentity().chatId, generationId: run?.id });
             }
+            syncRedoLastMessageButton();
         },
         onStatus(status, run) {
             if (run?.id && run.id !== lastResponsesApiNoticeRunId && run.jobs?.some(({ error }) =>
@@ -2168,6 +2204,7 @@ const generationSession = createGenerationSession({
         },
         onQueued(queued, options) {
             if (options.mode && options.mode !== 'append') return;
+            clearRedoStackForChat(getChatIdentity().chatId);
             if (options.source === 'send') clearSendTextarea();
             const selectedFiles = document.getElementById('file_form_input')?.files;
             if (options.composerFiles && selectedFiles?.length === options.composerFiles.length
@@ -10936,10 +10973,15 @@ jQuery(async function () {
         }
     });
 
+    eventSource.on(event_types.CHAT_CHANGED, () => {
+        syncRedoLastMessageButton();
+    });
+
     $('#delete_last_message_btn').on('click', async function () {
         if (!chat.length || isGenerating() || this.disabled) return;
         this.disabled = true;
         try {
+            const chatId = getChatIdentity().chatId;
             const lastIndex = chat.length - 1;
             let startIndex = getMessageDeletionStartId(lastIndex, true);
             const inStoryMode = chatElement[0]?.classList.contains('rt-story');
@@ -10949,9 +10991,92 @@ jQuery(async function () {
                 while (cursor > 0 && (chat[cursor]?.is_system || chat[cursor]?.extra?.is_tool_intermediary)) cursor--;
                 if (chat[cursor]?.is_user) startIndex = cursor;
             }
+            if (startIndex === 0 && chat_metadata?.multihogScenario) {
+                toastr.info(t`The initial adventure or character creation cannot be undone.`);
+                return;
+            }
+            const deletedSlice = chat.slice(startIndex, lastIndex + 1).map(msg => structuredClone(msg));
             await deleteChatFrom(startIndex);
+            if (chatId && deletedSlice.length && chat.length === startIndex && getChatIdentity().chatId === chatId) {
+                const stack = getRedoStack(chatId);
+                stack.push(deletedSlice);
+                if (stack.length > MAX_REDO_STACK_PER_CHAT) stack.shift();
+                syncRedoLastMessageButton();
+            }
         } finally {
             this.disabled = false;
+        }
+    });
+
+    $('#redo_last_message_btn').on('click', async function () {
+        const chatId = getChatIdentity().chatId;
+        const stack = chatId ? deletedMessageRedoStacks.get(chatId) : null;
+        if (!chatId || !stack?.length || isGenerating() || this.disabled) return;
+        const slice = stack.pop();
+        this.disabled = true;
+        const signal = getChatViewSignal();
+        const isTemporary = getChatIdentity().state === 'unloaded' && this_chid === undefined && !selected_group && name2 === neutralCharacterName;
+        try {
+            await waitUntilCondition(() => !isChatSaving, DEFAULT_SAVE_EDIT_TIMEOUT, 100);
+            if (signal.aborted || getChatIdentity().chatId !== chatId) {
+                stack.push(slice);
+                return;
+            }
+            if (activeServerRunId) {
+                throw new Error(t`Wait for the active generation to finish before restoring messages.`);
+            }
+            const nextMessages = [...chat, ...slice.map(msg => structuredClone(msg))];
+            let restoredMessages = slice;
+            if (!isTemporary) {
+                isChatSaving = true;
+                try {
+                    try {
+                        const redone = await redoSqliteChatRewind({
+                            headers: getRequestHeaders(),
+                            signal,
+                        });
+                        if (Array.isArray(redone?.messages) && redone.messages.length) {
+                            restoredMessages = redone.messages;
+                        }
+                    } catch (error) {
+                        if (error?.code !== 'CHAT_REDO_EMPTY') throw error;
+                        await saveSqliteChatSnapshot({
+                            messages: nextMessages,
+                            metadata: { ...chat_metadata },
+                            headers: getRequestHeaders(),
+                            signal,
+                        });
+                    }
+                } finally {
+                    isChatSaving = false;
+                }
+            }
+            if (signal.aborted || getChatIdentity().chatId !== chatId) {
+                stack.push(slice);
+                return;
+            }
+            for (const msg of restoredMessages) {
+                const restored = structuredClone(msg);
+                chat.push(restored);
+                addOneMessage(restored);
+            }
+            syncLevelUpTranscript(document, chat);
+            try {
+                if (!isTemporary) await refreshFirstPartyCampaign(chatId);
+            } catch (error) {
+                console.warn('The messages were restored, but Multihog could not refresh its panels.', error);
+                if (!signal.aborted) toastr.warning(t`The messages were restored, but the campaign panel could not refresh. Reload the chat.`, t`Campaign refresh`);
+            }
+            await eventSource.emit(event_types.MESSAGE_RECEIVED, chat.length - 1);
+            scrollChatToBottom();
+        } catch (error) {
+            stack.push(slice);
+            if (!signal.aborted) {
+                console.error('Could not restore deleted chat messages.', error);
+                toastr.error(error.message || t`Could not restore deleted messages.`, t`Messages not restored`);
+            }
+        } finally {
+            syncRedoLastMessageButton();
         }
     });
 

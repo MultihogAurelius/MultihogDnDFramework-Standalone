@@ -539,6 +539,19 @@ describe('server-owned Map Updater execution', () => {
             .toMatchObject({ mapUpdaterLastRunChatLength: 2 });
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP).value)
             .toMatchObject({ mapUpdaterLastSiteRoot: SITE });
+        expect(updater.output.commitSummary.items).toEqual(expect.arrayContaining([
+            { label: `Site: ${SITE} · UPDATE_EXISTING` },
+            expect.objectContaining({ label: expect.stringMatching(new RegExp(`^Map updated \\[LOC:\\d+\\] ${SITE}$`)) }),
+            {
+                label: 'Updated area: Ossuary',
+                detail: 'knowledge: UNREVEALED → VISITED · +geometry: "The party tracks mud onto the ossuary floor." · cause: The party entered the ossuary.',
+            },
+        ]));
+        const renderedSummary = JSON.stringify(updater.output.commitSummary);
+        expect(renderedSummary).not.toContain('Component: scheduler');
+        expect(renderedSummary).not.toContain('mapUpdaterLastRunChatLength');
+        expect(renderedSummary).not.toContain('mapUpdaterLastSiteRoot');
+        expect(renderedSummary).not.toContain('mapEvolutionThreadsBySite');
     });
 
     test('does not redirect map mutations when the campaign scope changes during the provider call', async () => {

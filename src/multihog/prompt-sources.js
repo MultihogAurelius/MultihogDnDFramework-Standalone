@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { spatialScene } from './spatial-context.js';
 import { MultihogStateError } from './errors.js';
 import { read as readCharacterCard } from '../character-card-parser.js';
 import { buildManagedMainPrompt, resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
@@ -435,7 +436,7 @@ function loadReplyFormatting(settings, macroContext) {
 }
 
 /** Character, player identity, Prompt Manager text, and evaluated native World Info. Never copies secret values. */
-export function loadPromptSources({ userRoot, chat, database, components = {}, messages = [], mode = 'normal', dryRun = false }) {
+export function loadPromptSources({ userRoot, chat, database, components = {}, messages = [], spatial, scopeId, mode = 'normal', dryRun = false }) {
     if (!database) throw new Error('Prompt sources require the authoritative user database.');
     const document = database.prepare(`SELECT revision, payload FROM documents
         WHERE document_type = 'native-settings' AND document_key = 'current'`).get();
@@ -523,6 +524,7 @@ export function loadPromptSources({ userRoot, chat, database, components = {}, m
     const replyFormatting = loadReplyFormatting(settings, macroContext);
     return {
         promptManager,
+        ...(spatial ? { spatialScene: spatialScene(database, scopeId, spatial, messages) } : {}),
         ...(maxContext ? { maxContext } : {}),
         ...(Object.keys(variables).length ? { variables } : {}),
         ...(Object.keys(globalVariables).length ? { globalVariables } : {}),

@@ -420,4 +420,53 @@ describe('server-owned run status', () => {
             ['progress', 'Classifying map changes for this turn…', 'map_updater'],
         ]);
     });
+
+    it('forwards commitSummary on changed finish, nested Map Architect, and State Tracker commits', () => {
+        const onAgentProgress = vi.fn();
+        const onTrackerProgress = vi.fn();
+        const apply = createServerRunSync({
+            getActiveChatId: () => 'chat-1',
+            setTrackerBusy: () => {},
+            setAgentBusy: () => {},
+            onAgentProgress,
+            onTrackerProgress,
+        });
+        const mapSummary = { items: [{ label: 'Site: Oakvale · CREATE_MAP' }] };
+        const trackerSummary = { items: [{ label: 'Memo updated (900 chars)' }] };
+        apply(run('finalized', [
+            {
+                id: 'upd-1',
+                kind: 'map-updater',
+                status: 'succeeded',
+                attempts: 1,
+                output: { changed: true, createdMap: true, siteRoot: 'Oakvale', commitSummary: mapSummary },
+            },
+            {
+                id: 'upd-noop',
+                kind: 'map-updater',
+                status: 'succeeded',
+                attempts: 1,
+                output: { changed: false, noop: true, commitSummary: mapSummary },
+            },
+            {
+                id: 'trk-1',
+                kind: 'state-tracker',
+                status: 'succeeded',
+                attempts: 1,
+                output: { changed: true, commitSummary: trackerSummary },
+            },
+        ], {
+            id: 'run-summary',
+            updatedAt: 1,
+            activity: [{ sequence: 1, jobId: 'upd-1', attempt: 1, source: 'map-architect', stage: 'save' }],
+        }));
+
+        const updaterFinish = onAgentProgress.mock.calls.find(([type, , meta]) => type === 'finish' && meta.source === 'map_updater' && meta.jobId === 'upd-1');
+        const architectFinish = onAgentProgress.mock.calls.find(([type, , meta]) => type === 'finish' && meta.source === 'map_architect' && meta.jobId === 'upd-1');
+        const noopFinish = onAgentProgress.mock.calls.find(([type, , meta]) => type === 'finish' && meta.jobId === 'upd-noop');
+        expect(updaterFinish[2].commitSummary).toEqual(mapSummary);
+        expect(architectFinish[2].commitSummary).toEqual(mapSummary);
+        expect(noopFinish[2].commitSummary).toBeUndefined();
+        expect(onTrackerProgress.mock.calls[0][2].commitSummary).toEqual(trackerSummary);
+    });
 });

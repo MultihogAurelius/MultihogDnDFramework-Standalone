@@ -63,7 +63,7 @@ describe('settings overlay', () => {
         const tabDefinitions = overlaySource.split('const TAB_DEFS = [')[1].split('];')[0];
         expect([...tabDefinitions.matchAll(/label: '([^']+)'/g)].map(match => match[1])).toEqual([
             'General & UI', 'Connections', 'Game Settings', 'State Tracker', 'Customization', 'Portraits',
-            'Lorebook Agent', 'Persistent Maps', 'World Progression', 'Adventure Companion',
+            'Lorebook Agent', 'Persistent Local Maps', 'World Progression', 'Adventure Companion',
         ]);
         expect(tabDefinitions).toContain('match: /Customization/i');
 
@@ -75,8 +75,8 @@ describe('settings overlay', () => {
         expect(overlaySource).not.toContain("id: 'help'");
 
         expect(overlaySource).toContain("label: 'General & UI'");
-        expect(overlaySource).toContain("label: 'Persistent Maps'");
-        expect(overlaySource).toContain('match: /Persistent Maps/i');
+        expect(overlaySource).toContain("label: 'Persistent Local Maps'");
+        expect(overlaySource).toContain('match: /Persistent Local Maps/i');
         expect(indexSource).toContain('initSettingsOverlay(settingsHtml');
         expect(overlaySource).toContain("openSettingsOverlay('connections')");
         expect(indexSource).toContain("openSettingsOverlay('maparchitect')");

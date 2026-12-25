@@ -1,31 +1,73 @@
 const labels = Object.freeze({ retry: 'Retry failed jobs', 'continue-stale': 'Continue with stale state',
     reconnect: 'Reconnect', stop: 'Stop this turn' });
 const rendered = new WeakMap();
+const deferred = new WeakMap();
+
+function shouldDeferMapBanner(container, status) {
+    if (status?.kind !== 'working' || status?.theme !== 'map-architect') return false;
+    const doc = container?.ownerDocument;
+    return Boolean(doc?.getElementById?.('chat')?.classList?.contains?.('rt-story'))
+        && Boolean(doc?.documentElement?.classList?.contains?.('rt-smooth-streaming'));
+}
+
+function detachDeferredListener(container) {
+    const state = deferred.get(container);
+    if (!state) return;
+    state.doc?.removeEventListener?.('rt_smooth_streaming_sync', state.listener);
+    deferred.delete(container);
+}
+
+function attachDeferredListener(container, status, onAction) {
+    const existing = deferred.get(container);
+    if (existing) {
+        existing.status = status;
+        existing.onAction = onAction;
+        return;
+    }
+    const doc = container?.ownerDocument;
+    const state = {
+        doc,
+        status,
+        onAction,
+        listener() {
+            renderGenerationStatus(container, state.status, state.onAction);
+        },
+    };
+    doc?.addEventListener?.('rt_smooth_streaming_sync', state.listener);
+    deferred.set(container, state);
+}
 
 /** Only text nodes enter this region; provider errors are not trusted markup. */
 export function renderGenerationStatus(container, status, onAction) {
     if (!container) return;
-    const key = JSON.stringify(status);
+    let effective = status;
+    if (shouldDeferMapBanner(container, status)) {
+        attachDeferredListener(container, status, onAction);
+        effective = { kind: 'idle', actions: [] };
+    } else {
+        detachDeferredListener(container);
+    }
+    const key = JSON.stringify(effective);
     if (rendered.get(container) === key) return;
     rendered.set(container, key);
-    container.hidden = status.kind === 'idle';
-    container.dataset.status = status.kind;
-    container.dataset.theme = status.theme || '';
+    container.hidden = effective.kind === 'idle';
+    container.dataset.status = effective.kind;
+    container.dataset.theme = effective.theme || '';
     container.replaceChildren();
     if (container.hidden) return;
     const document = container.ownerDocument;
-    if (status.icon) {
+    if (effective.icon) {
         const icon = document.createElement('i');
-        icon.className = `fa-solid ${status.icon} fa-fw`;
+        icon.className = `fa-solid ${effective.icon} fa-fw`;
         icon.setAttribute('aria-hidden', 'true');
         container.append(icon, document.createTextNode(' '));
     }
     const text = document.createElement('span');
-    text.textContent = status.text;
+    text.textContent = effective.text;
     container.append(text);
-    if (status.failures?.length) {
+    if (effective.failures?.length) {
         const list = document.createElement('ul');
-        for (const failure of status.failures) {
+        for (const failure of effective.failures) {
             const item = document.createElement('li');
             item.textContent = `${failure.kind}: ${String(failure.message).slice(0, 600)}`;
             list.append(item);
@@ -34,12 +76,22 @@ export function renderGenerationStatus(container, status, onAction) {
     }
     const actions = document.createElement('div');
     actions.className = 'generation-session-actions';
-    for (const action of status.actions || []) {
+    for (const action of effective.actions || []) {
         const button = document.createElement('button');
         button.type = 'button'; button.className = 'menu_button';
-        button.textContent = (action === 'stop' && status.stopLabel) || (action === 'retry' && status.retryLabel) || labels[action]; button.disabled = Boolean(status.disabled);
+        button.textContent = (action === 'stop' && effective.stopLabel) || (action === 'retry' && effective.retryLabel) || labels[action]; button.disabled = Boolean(effective.disabled);
         button.addEventListener('click', () => { void onAction(action); });
         actions.append(button);
+        if (effective.theme === 'map-architect' && action === 'stop') {
+            const hint = 'If this often takes too long, use a faster model, use a profile with a lower thinking effort, or set a thinking budget.\n\nTurning off maps just because you don\'t want to wait is highly NOT recommended — they add incredible depth to the simulation, especially with map evolution, which makes things move and generate emergent stories.';
+            const help = document.createElement('button');
+            help.type = 'button';
+            help.className = 'menu_button generation-session-help';
+            help.textContent = '?';
+            help.dataset.tooltip = hint;
+            help.setAttribute('aria-label', hint);
+            actions.append(help);
+        }
     }
     container.append(actions);
 }

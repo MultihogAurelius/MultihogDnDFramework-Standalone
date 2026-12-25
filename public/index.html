@@ -1633,6 +1633,23 @@
                                             </div>
                                         </div>
                                     </div>
+                                    <div class="openai-setting-item flex-container flexFlowColumn wide100p" data-source="openrouter,custom,claude,makersuite,vertexai">
+                                        <label class="checkbox_label" for="openai_use_reasoning_budget" title="Enable a token cap on thinking for supported providers. When disabled, Reasoning Effort is used.">
+                                            <input id="openai_use_reasoning_budget" type="checkbox" />
+                                            <span data-i18n="Use Thinking Budget">Use Thinking Budget</span>
+                                        </label>
+                                        <div id="openai_reasoning_budget_block" class="flex-container flexFlowColumn" style="display: none; width: calc(100% - 1em); box-sizing: border-box; margin-left: 1em; padding-left: 0.75em; border-left: 2px solid var(--SmartThemeBorderColor);">
+                                            <div class="flex-container oneline-dropdown" title="Caps thinking tokens on supported providers. Leave blank or 0 to use Reasoning Effort.">
+                                                <label for="openai_reasoning_budget">
+                                                    <span data-i18n="Thinking Budget">Thinking Budget</span>
+                                                </label>
+                                                <input id="openai_reasoning_budget" type="number" class="text_pole widthUnset" min="0" max="1000000" step="128" placeholder="0 (Off)" style="width: 8em;">
+                                            </div>
+                                            <div class="toggle-description justifyLeft">
+                                                Caps thinking tokens on supported providers (OpenRouter <code>reasoning.max_tokens</code>, local llama.cpp <code>reasoning_budget</code>, Anthropic <code>budget_tokens</code>, Gemini <code>thinkingBudget</code>). It can kill the thinking stream early, reducing waiting time but possibly reducing output quality.
+                                            </div>
+                                        </div>
+                                    </div>
                                     <div class="openai-setting-item flex-container flexFlowColumn wide100p" data-source="openrouter,custom">
                                         <div class="flex-container oneline-dropdown">
                                             <label for="tool_reasoning_mode" data-i18n="Interleaved Thinking">
@@ -6324,6 +6341,7 @@
                             <i class="fa-solid fa-circle-stop"></i>
                         </div>
                         <button id="delete_last_message_btn" type="button" class="fa-solid fa-rotate-left" title="Delete last message" aria-label="Delete last message" data-i18n="[title]Delete last message;[aria-label]Delete last message"></button>
+                        <button id="redo_last_message_btn" type="button" class="fa-solid fa-rotate-right" title="Restore last deleted message" aria-label="Restore last deleted message" data-i18n="[title]Restore last deleted message;[aria-label]Restore last deleted message" disabled></button>
                         <div id="send_but" class="fa-solid fa-paper-plane interactable displayNone" title="Send a message" data-i18n="[title]Send a message"></div>
                     </div>
                 </div>

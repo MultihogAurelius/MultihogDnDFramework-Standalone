@@ -85,7 +85,7 @@ export async function listMappedEvolutionSites() {
     if (signal.aborted || getChatIdentity().chatId !== identity.chatId) return [];
     const annotated = annotateEvolutionSitePresence(loaded?.sites || [], loaded?.currentLocation || '');
     return annotated.sites.map(site => ({
-        siteRoot: site.siteRoot, entryId: site.entryId, kind: normalizeMapSiteKind(site.document?.kind),
+        siteRoot: site.siteRoot, entryId: site.entryId, tier: site.tier, kind: normalizeMapSiteKind(site.document?.kind),
         hostSite: String(site.document?.hostSite || '').trim(), current: !!site.current,
     }));
 }

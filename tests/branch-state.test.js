@@ -62,10 +62,33 @@ describe('historical isolated campaign branches', () => {
     function request(overrides = {}) { return { sourceChatId: source.chatId, throughMessageId: first.message_id,
         targetChatId: crypto.randomUUID(), name: 'Separate timeline', expectedRevision: source.revision,
         loadToken: source.loadToken, mutationId: 'branch', ...overrides }; }
+    test('a spatial branch owns a remapped frame and independent discovery', () => {
+        const scopeId = source.chatId;
+        lore.commitEntries({ scopeId, mutationId: 'geography', activateWorld: true,
+            expectedScopeRevision: lore.getScopeState(scopeId).revision,
+            operations: ['North', 'Ford', 'Warrens'].map((label, index) => ({ op: 'create', category: 'LOC', book: 'Places',
+                label, extensions: { locationTier: index ? 'T2' : 'T1' }, parentId: index ? '$created:0' : null })),
+            geography: { sites: [{ id: '$created:1', state: 'visited' },
+                { id: '$created:2', placement: { relativeTo: '$created:1', bearing: 'NW', distance: 18 } }],
+            routes: [{ from: '$created:1', to: '$created:2', distance: 24, name: 'Trail' }] } });
+        const original = lore.getScopeState(scopeId).value.spatial;
+        const branch = chats.branchChat(request({ throughMessageId: second.message_id }));
+        const copy = lore.getScopeState(branch.chatId);
+        const world = copy.value.spatial;
+        expect(world.worldId).not.toBe(original.worldId);
+        expect(Object.keys(world.sites)).not.toEqual(Object.keys(original.sites));
+        expect(Object.keys(world.territories)).not.toEqual(Object.keys(original.territories));
+        expect(Object.values(world.territories)).toEqual(Object.values(original.territories));
+        expect(world.sites[world.routes[0].from].state).toBe('visited');
+        lore.commitEntries({ scopeId: branch.chatId, mutationId: 'learn', operations: [], expectedScopeRevision: copy.revision,
+            geography: { sites: [{ id: world.routes[0].to, state: 'located' }] } });
+        expect(lore.getScopeState(scopeId).value.spatial).toEqual(original);
+    });
+
     function sourcePicture() {
         return { chat: chats.getChat(source.chatId), scope: lore.getScopeState(source.chatId), book: lore.getBook('People'),
             bookRevision: lore.getBookRevision('People'),
-            components: multihog.database.prepare("SELECT * FROM multihog_components WHERE scope_type = 'campaign' AND scope_id = ? ORDER BY component_name").all(source.chatId),
+            components: multihog.database.prepare('SELECT * FROM multihog_components WHERE scope_type = \'campaign\' AND scope_id = ? ORDER BY component_name').all(source.chatId),
             effects: [readVariantEffect(multihog.database, firstVariant), readVariantEffect(multihog.database, secondVariant)] };
     }
 
@@ -133,7 +156,7 @@ describe('historical isolated campaign branches', () => {
         const tracker = multihog.getStoredComponent('campaign', result.chatId, 'tracker');
         const actorId = Object.keys(tracker.value.memoActorBindings)[0];
         expect(actorId).not.toBe(subject.actorId);
-        const row = multihog.database.prepare("SELECT id,source_key FROM multihog_visual_subjects WHERE chat_id = ? AND source_kind = 'memo'").get(result.chatId);
+        const row = multihog.database.prepare('SELECT id,source_key FROM multihog_visual_subjects WHERE chat_id = ? AND source_kind = \'memo\'').get(result.chatId);
         expect(row.source_key).toBe(actorId); expect(row.id).not.toBe(subject.id);
         expect(readVisualSubject(multihog.database, result.chatId, row.id)).toMatchObject({ actorId, label: 'Ash' });
         expect(multihog.getComponent('campaign', result.chatId, 'visual').value.customPortraits.ash).toBe('https://example.invalid/ash.png');
@@ -191,12 +214,12 @@ describe('historical isolated campaign branches', () => {
     test('injected failure leaves no partial branch, lore, component or identity reservation', () => {
         const before = sourcePicture();
         const input = request();
-        const high = lore.database.prepare("SELECT value FROM lorebook_metadata WHERE key = 'entry-id-high-water'").get();
+        const high = lore.database.prepare('SELECT value FROM lorebook_metadata WHERE key = \'entry-id-high-water\'').get();
         chats.testHooks.beforeCommit = () => { throw new Error('branch commit failure'); };
         expect(() => chats.branchChat(input)).toThrow('branch commit failure');
         delete chats.testHooks.beforeCommit;
         expect(sourcePicture()).toEqual(before);
-        expect(lore.database.prepare("SELECT value FROM lorebook_metadata WHERE key = 'entry-id-high-water'").get()).toEqual(high);
+        expect(lore.database.prepare('SELECT value FROM lorebook_metadata WHERE key = \'entry-id-high-water\'').get()).toEqual(high);
         expect(lore.listBooks()).toHaveLength(1);
         expect(chats.listChats()).toHaveLength(1);
         const result = chats.branchChat(input);
@@ -313,7 +336,7 @@ describe('historical isolated campaign branches', () => {
         const now = Date.now();
         multihog.database.prepare(`INSERT INTO multihog_message_variants(id, chat_id, message_id, payload_json, checksum, created_at)
             VALUES (?, ?, ?, ?, ?, ?)`).run(secondVariant, source.chatId, first.message_id, payload,
-                crypto.createHash('sha256').update(payload).digest('hex'), now);
+            crypto.createHash('sha256').update(payload).digest('hex'), now);
         multihog.database.prepare('INSERT INTO multihog_variant_slots(message_id, swipe_id, variant_id) VALUES (?, 1, ?)').run(first.message_id, secondVariant);
         multihog.database.prepare('UPDATE multihog_variant_selection SET variant_id = ? WHERE message_id = ?').run(secondVariant, first.message_id);
         inheritVariantEffect(multihog.database, { fromVariantId: firstVariant, toVariantId: secondVariant, chatId: source.chatId, now });

@@ -2,5 +2,5 @@
 - Treat [DUNGEON_REALITY — INTERNAL GM CANON] as private objective canon when present; reveal only what the player perceives.
 - Successful Perception checks reveal existing hidden assets/creatures in DUNGEON_REALITY—they never spawn new ones.
 - Narrate movement, rumors, new rooms/assets, and enemy repositioning naturally; an external post-turn Map Agent handles all map creation, BUILDING population, and spatial updates.
-- Keep the Location footer coarse-to-fine and accurate to the current area/room (using exact mapped site/area names when inside a mapped site; append the current mapped area after the complete site breadcrumb inside nested maps).
+- Keep the Location footer coarse-to-fine using T1 Territory, T2 Site, T3 Locality/Area, T4 Building (do not drop T1 Territory). When inside a mapped site, copy exact mapped Site, Area, and BUILDING names — never merge or substitute lore labels for mapped names; append the current mapped area/building after the complete site breadcrumb inside nested maps.
 </dungeon_reality_and_hidden_mapping>

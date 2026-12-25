@@ -302,6 +302,7 @@ export const settingsToUpdate = {
     vertexai_express_project_id: ['#vertexai_express_project_id', 'vertexai_express_project_id', false, true],
     reasoning_effort: ['#openai_reasoning_effort', 'reasoning_effort', false, false],
     max_reasoning_effort: ['#openai_max_reasoning_effort', 'max_reasoning_effort', false, false],
+    reasoning_budget: ['#openai_reasoning_budget', 'reasoning_budget', false, false],
     verbosity: ['#openai_verbosity', 'verbosity', false, false],
     enable_web_search: ['#openai_enable_web_search', 'enable_web_search', true, false],
     bypass_status_check: ['#openai_bypass_status_check', 'bypass_status_check', true, true],
@@ -391,6 +392,7 @@ const default_settings = {
     show_thoughts: true,
     reasoning_effort: reasoning_effort_types.auto,
     max_reasoning_effort: 'max',
+    reasoning_budget: 0,
     verbosity: verbosity_levels.auto,
     enable_web_search: false,
     bind_preset_to_connection: true,
@@ -2392,6 +2394,9 @@ export async function createGenerationParameters(settings, model, type, messages
         'group_names': getGroupNames(),
         'include_reasoning': true,
         'reasoning_effort': getReasoningEffort(settings, model),
+        ...(Number.isSafeInteger(Number(settings.reasoning_budget)) && Number(settings.reasoning_budget) > 0
+            ? { 'reasoning_budget': Number(settings.reasoning_budget) }
+            : {}),
         'enable_web_search': Boolean(settings.enable_web_search),
         'custom_prompt_post_processing': settings.custom_prompt_post_processing,
         'verbosity': getVerbosity(settings),
@@ -3688,6 +3693,12 @@ function migrateChatCompletionSettings(settings) {
  * @param {any} data Settings data from backend
  * @param {ChatCompletionSettings} settings Saved settings from backend
  */
+/** Show the Thinking Budget input only while "Use Thinking Budget" is enabled. */
+function updateReasoningBudgetVisibility() {
+    const enabled = Boolean($('#openai_use_reasoning_budget').prop('checked'));
+    $('#openai_reasoning_budget_block').css('display', enabled ? 'flex' : 'none');
+}
+
 /** Show the "Send Maximum as" sub-setting only while Reasoning Effort is Maximum. */
 function updateMaxReasoningEffortVisibility() {
     const sources = $('#openai_max_reasoning_effort_block').data('max-sources').split(',');
@@ -3754,6 +3765,8 @@ function loadOpenAISettings(data, settings) {
         }
     }
 
+    $('#openai_use_reasoning_budget').prop('checked', Number(oai_settings.reasoning_budget) > 0);
+    updateReasoningBudgetVisibility();
     updateMaxReasoningEffortVisibility();
     validateExtraRequestParamsControl(
         document.getElementById('extra_request_params_openai'),
@@ -4805,6 +4818,8 @@ function toggleChatCompletionForms() {
         $(this).toggle(mode !== 'except' ? matchesSource : !matchesSource);
     });
 
+    $('#openai_use_reasoning_budget').prop('checked', Number(oai_settings.reasoning_budget) > 0);
+    updateReasoningBudgetVisibility();
     updateMaxReasoningEffortVisibility();
     validateExtraRequestParamsControl(
         document.getElementById('extra_request_params_openai'),
@@ -5357,6 +5372,25 @@ export function initOpenAI() {
 
     $('#openai_max_reasoning_effort').on('input', function () {
         oai_settings.max_reasoning_effort = String($(this).val()) === 'xhigh' ? 'xhigh' : 'max';
+        saveSettingsDebounced();
+    });
+
+    $('#openai_use_reasoning_budget').on('input', function () {
+        const enabled = Boolean($(this).prop('checked'));
+        if (!enabled) {
+            oai_settings.reasoning_budget = 0;
+            $('#openai_reasoning_budget').val('0');
+            saveSettingsDebounced();
+        }
+        updateReasoningBudgetVisibility();
+        if (enabled) {
+            $('#openai_reasoning_budget').trigger('focus');
+        }
+    });
+
+    $('#openai_reasoning_budget').on('input', function () {
+        const parsed = Number.parseInt(String($(this).val() ?? ''), 10);
+        oai_settings.reasoning_budget = Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, 1_000_000) : 0;
         saveSettingsDebounced();
     });
 

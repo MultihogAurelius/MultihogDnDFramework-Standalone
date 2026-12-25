@@ -55,4 +55,36 @@ describe('agent terminal helpers', () => {
         AGENT_TERMINAL_TAB_IDS.forEach(id => expect(isValidTerminalTab(id)).toBe(true));
         expect(isValidTerminalTab('not_a_tab')).toBe(false);
     });
+
+    it('renders expandable commit details on terminal steps with commitSummary', async () => {
+        const { renderLorebookTerminal, terminalCommitKey } = await import('../renderer.js');
+        const step = {
+            type: 'finish',
+            content: 'Map Updater saved changes.',
+            timestamp: 1700000000000,
+            metadata: {
+                generationId: 'run-1',
+                jobId: 'job-1',
+                source: 'map_updater',
+                commitSummary: {
+                    items: [{ label: 'Site: Oakvale · UPDATE_EXISTING', detail: 'Updated <script>safe</script>' }],
+                },
+            },
+        };
+
+        const collapsed = renderLorebookTerminal([step]);
+        expect(collapsed).toContain('rt-terminal-commit-toggle');
+        expect(collapsed).toContain('aria-expanded="false"');
+        expect(collapsed).toContain('Details');
+        expect(collapsed).not.toContain('rt-terminal-commit-details');
+
+        const expandedKeys = new Set([terminalCommitKey(step)]);
+        const expanded = renderLorebookTerminal([step], { expandedCommitKeys: expandedKeys });
+        expect(expanded).toContain('aria-expanded="true"');
+        expect(expanded).toContain('Hide details');
+        expect(expanded).toContain('rt-terminal-commit-details');
+        expect(expanded).toContain('Site: Oakvale · UPDATE_EXISTING');
+        expect(expanded).not.toContain('<script>');
+        expect(expanded).toContain('&lt;script&gt;safe&lt;/script&gt;');
+    });
 });

@@ -144,7 +144,7 @@ describe('Map Architect component', () => {
         expect(controls).toContain("'mapArchitectMaxTokens', 'number', 1000, 32000, 25000");
         expect(controls).not.toContain('getSettings');
         expect(settingsMarkup).toMatch(/id="rpg_map_architect_max_tokens"[^>]*max="32000"/);
-        expect(settingsMarkup).toContain('<b>Persistent Maps</b>');
+        expect(settingsMarkup).toContain('<b>Persistent Local Maps</b>');
         expect(settingsMarkup).toContain('<b>Map Architect</b>');
         expect(settingsMarkup).not.toContain('<b>Architect Prompt</b>');
         expect(defaults).not.toContain('mapArchitectMaxTokens: 6000');

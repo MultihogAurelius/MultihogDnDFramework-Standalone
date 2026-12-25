@@ -1000,6 +1000,120 @@ export function bindDungeonMapEmbedEvents(root, {
     bindAreaClicks(root, onAreaClick);
     bindDungeonMapPan(root);
     bindMapUpdaterDirectControls(root);
+    root.querySelectorAll('.mh-open-world').forEach(button => {
+        button.onclick = () => import('../../../../../multihog/world-map.js').then(module => module.openWorldMap());
+    });
+    root.querySelectorAll('.rt-immersion-map').forEach(container => {
+        const buttons = container.querySelectorAll('.rt-map-view-btn[data-map-view]');
+        const areaPane = container.querySelector('.rt-dungeon-graph-scroll');
+        const worldPane = container.querySelector('.rt-world-map-inline');
+        const heading = container.querySelector('.rt-dungeon-map-heading');
+        if (!worldPane) return;
+        const areaTitle = heading?.textContent || 'Site map';
+        let worldLoaded = false;
+        let worldLoading = false;
+        const scrollToBottom = () => {
+            const scroller = container.closest('.rpg-tracker-content');
+            if (!scroller) return;
+            const runScroll = () => { scroller.scrollTop = scroller.scrollHeight; };
+            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(runScroll);
+            else runScroll();
+        };
+        const loadWorldPane = async ({ autoScroll = true } = {}) => {
+            if (worldLoaded) {
+                if (autoScroll) scrollToBottom();
+                return;
+            }
+            if (worldLoading) return;
+            worldLoading = true;
+            worldPane.innerHTML = '<div class="rt-world-map-inline-status">Loading world map…</div>';
+            try {
+                const [{ getRequestHeaders }, { multihogFetch }, { readCampaignLoreContext }, { mountWorldChart }, { openWorldMap }] = await Promise.all([
+                    import('../../../../../../script.js'),
+                    import('../../../../../multihog/api-fetch.js'),
+                    import('../../../../../multihog/lore-catalog.js'),
+                    import('../../../../../multihog/world-chart.js'),
+                    import('../../../../../multihog/world-map.js'),
+                ]);
+                const target = readCampaignLoreContext();
+                if (!target) {
+                    worldPane.innerHTML = '<div class="rt-world-map-inline-status">Open a campaign to view the world map.</div>';
+                    return;
+                }
+                const response = await multihogFetch('/api/multihog/maps/world', {
+                    method: 'POST',
+                    headers: getRequestHeaders(),
+                    signal: target.signal,
+                    body: JSON.stringify({ chatId: target.chatId, action: 'player' }),
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Could not load world map.');
+                if (!worldPane.isConnected) return;
+                worldPane.replaceChildren();
+                const bar = document.createElement('div');
+                bar.className = 'rt-world-map-inline-bar';
+                const isWorldOnly = container.classList.contains('rt-immersion-map-world-only');
+                if (!data.active) {
+                    const msg = document.createElement('span');
+                    msg.className = 'rt-world-map-inline-status';
+                    msg.textContent = 'World map is not enabled yet for this campaign.';
+                    const setupBtn = document.createElement('button');
+                    setupBtn.type = 'button';
+                    setupBtn.className = 'rt-dungeon-map-details';
+                    setupBtn.textContent = 'Set up World Map';
+                    setupBtn.onclick = () => openWorldMap();
+                    bar.append(msg, setupBtn);
+                    worldPane.append(bar);
+                } else {
+                    const chartHost = document.createElement('div');
+                    chartHost.className = 'rt-world-map-inline-chart';
+                    worldPane.append(chartHost);
+                    mountWorldChart(chartHost, data, () => openWorldMap());
+                    if (!isWorldOnly) {
+                        const fullBtn = document.createElement('button');
+                        fullBtn.type = 'button';
+                        fullBtn.className = 'rt-map-view-btn push-right';
+                        fullBtn.title = 'Open the full world map';
+                        fullBtn.innerHTML = '<i class="fa-solid fa-up-right-from-square"></i> Open full';
+                        fullBtn.onclick = () => openWorldMap();
+                        chartHost.querySelector('.mh-tools')?.append(fullBtn);
+                    }
+                }
+                worldLoaded = true;
+                if (autoScroll) scrollToBottom();
+            } catch (error) {
+                if (!worldPane.isConnected) return;
+                worldPane.innerHTML = `<div class="rt-world-map-inline-status">${String(error.message || 'Could not load world map.').replace(/[<>&]/g, '')}</div>`;
+            } finally {
+                worldLoading = false;
+            }
+        };
+        if (container.classList.contains('rt-immersion-map-world-only')) {
+            void loadWorldPane({ autoScroll: false });
+            return;
+        }
+        if (!buttons.length || !areaPane) return;
+        const setMode = async mode => {
+            const isWorld = mode === 'world';
+            buttons.forEach(btn => {
+                const active = btn.dataset.mapView === mode;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-pressed', String(active));
+            });
+            areaPane.hidden = isWorld;
+            worldPane.hidden = !isWorld;
+            if (heading) heading.textContent = isWorld ? 'World Map' : areaTitle;
+            if (!isWorld) return;
+            await loadWorldPane({ autoScroll: true });
+        };
+        buttons.forEach(btn => {
+            btn.addEventListener('click', event => {
+                event.preventDefault();
+                event.stopPropagation();
+                setMode(btn.dataset.mapView);
+            });
+        });
+    });
     root.querySelectorAll('.rt-dungeon-map-details').forEach(button => {
         button.addEventListener('click', (event) => {
             event.preventDefault();

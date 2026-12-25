@@ -1,3 +1,4 @@
+import { isWorldMapsEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { compileCustomRng } from '../../public/scripts/multihog/custom-rng.js';
 import { keywordHits } from './lore-keywords.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
@@ -42,6 +43,7 @@ import { capturePromptAttachments, capturePromptMedia } from './prompt-attachmen
 import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
+import { buildJobCommitSummary } from './job-commit-summary.js';
 import { ImageJobRepository } from './image-jobs.js';
 import { externalizeVisualImports, externalizeLibraryImports, externalizeMapThemeImports } from './managed-media.js';
 import { prepareNpcLibraryOperations } from './npc-library.js';
@@ -704,7 +706,7 @@ export class MultihogRepository {
         return { ...result, projection: lore.getStatus() };
     }
 
-    commitAdventureEntities(request, lore) {
+    commitAdventureEntities(request, lore, spatialPlan) {
         const input = validateAdventureEntitiesCommitInput(request);
         const result = commitGenerationMutation(this, {
             mutationId: input.mutationId,
@@ -714,7 +716,7 @@ export class MultihogRepository {
                     throw new MultihogStateError('The campaign is unavailable.', 'CHAT_NOT_FOUND', 404);
                 }
                 this.#assertCampaignIdle(input.chatId);
-                return applyAdventureEntitiesCommit(this, lore, input);
+                return applyAdventureEntitiesCommit(this, lore, input, spatialPlan);
             },
         });
         try { lore.reconcileProjections(); } catch { /* Authoritative SQLite commit remains durable; projections stay dirty. */ }
@@ -3047,14 +3049,14 @@ export class MultihogRepository {
                         }
                     }
                 }
-                const { nativeWorldInfoTimedEffects, ...sources } = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components, messages, mode: queuedPrompt.mode });
+                const settings = resolvePromptSettings(mergeSnapshotSettings({ components }));
+                const { nativeWorldInfoTimedEffects, ...sources } = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components, messages, spatial: isWorldMapsEnabled(settings) ? scopeState.spatial : null, scopeId, mode: queuedPrompt.mode });
                 const chatMetadata = parse(chat.metadata_json, {});
                 if (nativeWorldInfoTimedEffects) {
                     chatMetadata.timedWorldInfo = nativeWorldInfoTimedEffects;
                     this.database.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?')
                         .run(serialize(chatMetadata), chat.id);
                 }
-                const settings = resolvePromptSettings(mergeSnapshotSettings({ components }));
                 const triggerMode = benchTriggerMode(settings);
                 const tracker = components.tracker?.value || {};
                 const benchReturns = triggerMode
@@ -3389,6 +3391,8 @@ export class MultihogRepository {
                     const evolutionBefore = job.kind === 'map-evolution' && run.mode === 'manual'
                         ? captureEvolutionLeaves(this, job.chat_id, componentWrites, loreWrite?.operations) : null;
                     let loreResult;
+                    const beforeMaps = new Map();
+                    const afterMaps = new Map();
                     if (loreWrite) {
                         const requiresExclusiveLore = ['world-progression', 'world-progression-recheck', 'map-architect'].includes(job.kind)
                             || run.promptSnapshot?.manualLorebook?.mode === 'scene';
@@ -3425,12 +3429,35 @@ export class MultihogRepository {
                                     'This agent cannot change a shared destination book.', 'JOB_LORE_SCOPE_CONFLICT', 409);
                             }
                         }
-                        loreResult = loreRepository.withTransaction(this.database, view => view.commitEntries({
-                            scopeId, mutationId: `job-lore:${job.id}`, operations: loreWrite.operations,
-                            scopeState: loreWrite.scopeState, expectedScopeRevision: loreWrite.expectedScopeRevision,
-                            expectedBookRevisions: loreWrite.expectedBookRevisions,
-                            variantId: effectTarget.selectedVariantId, chatId: job.chat_id,
-                        }));
+                        const mapOpIds = [];
+                        const seenMapOpIds = new Set();
+                        for (const operation of loreWrite.operations) {
+                            const opName = String(operation?.op || '').toLowerCase();
+                            if (!['setmap', 'removemap', 'editmapasset'].includes(opName) || !operation?.id) continue;
+                            const id = String(operation.id);
+                            const key = id.toLowerCase();
+                            if (seenMapOpIds.has(key)) continue;
+                            seenMapOpIds.add(key);
+                            mapOpIds.push(id);
+                        }
+                        loreResult = loreRepository.withTransaction(this.database, view => {
+                            for (const id of mapOpIds) {
+                                const before = view.getMap(id);
+                                if (before) beforeMaps.set(id.toLowerCase(), before);
+                            }
+                            const committed = view.commitEntries({
+                                scopeId, mutationId: `job-lore:${job.id}`, operations: loreWrite.operations,
+                                geography: job.kind === 'lorebook-agent' ? loreWrite.geography : undefined,
+                                scopeState: loreWrite.scopeState, expectedScopeRevision: loreWrite.expectedScopeRevision,
+                                expectedBookRevisions: loreWrite.expectedBookRevisions,
+                                variantId: effectTarget.selectedVariantId, chatId: job.chat_id,
+                            });
+                            for (const id of mapOpIds) {
+                                const after = view.getMap(id);
+                                if (after) afterMaps.set(id.toLowerCase(), after);
+                            }
+                            return committed;
+                        });
                     }
                     let scopeRevision;
                     if (scopeWrite) {
@@ -3445,6 +3472,7 @@ export class MultihogRepository {
                         if (revision !== scopeWrite.expectedRevision) throw new MultihogRevisionConflictError(scopeWrite.expectedRevision, revision);
                         const before = parse(row?.state_json, {});
                         const after = sanitizeScopeState(scopeWrite.state);
+                        if (before.spatial) after.spatial = before.spatial;
                         const withoutKeywords = value => Object.fromEntries(Object.entries(value)
                             .filter(([key]) => key !== 'keywordActivatedKeys').sort(([a], [b]) => a.localeCompare(b)));
                         if (serialize(withoutKeywords(before)) !== serialize(withoutKeywords(after))) {
@@ -3458,6 +3486,12 @@ export class MultihogRepository {
                         this.#recordRunLifecycle(job.run_id, 'lore:changed', `job-scope:${job.id}`,
                             { action: 'scope.keyword-activation', scopeId, scopeRevision }, now, effectTarget);
                     }
+                    const hasMapThreadWrite = componentWrites.some(write =>
+                        write?.component === MULTIHOG_COMPONENTS.MAP
+                        && (write?.operations || []).some(op => op?.path === 'mapEvolutionThreadsBySite'));
+                    const beforeThreadsBySite = hasMapThreadWrite
+                        ? this.getComponent(CAMPAIGN_SCOPE, job.chat_id, MULTIHOG_COMPONENTS.MAP).value?.mapEvolutionThreadsBySite
+                        : null;
                     const componentRevisions = {};
                     for (const write of resolveCreatedRelationshipWrites(componentWrites, loreResult, job.kind)) {
                         // Neither chat targets nor variant ownership come from the caller's write envelope.
@@ -3471,6 +3505,9 @@ export class MultihogRepository {
                         }, now);
                         componentRevisions[result.component] = result.revision;
                     }
+                    const afterThreadsBySite = hasMapThreadWrite && componentRevisions[MULTIHOG_COMPONENTS.MAP]
+                        ? this.getComponent(CAMPAIGN_SCOPE, job.chat_id, MULTIHOG_COMPONENTS.MAP).value?.mapEvolutionThreadsBySite
+                        : null;
                     if (trackerXp) {
                         const notices = [];
                         const revision = commitAwards(this.database, { chatId: job.chat_id, messageId: run.assistantMessageId,
@@ -3492,13 +3529,36 @@ export class MultihogRepository {
                     const trigger = job.kind === 'state-tracker' && run.mode !== 'rebuild'
                         && this.getComponent(CAMPAIGN_SCOPE, job.chat_id, MULTIHOG_COMPONENTS.TRACKER).value?.progressionQueue?.find(item =>
                             !item.reverse && (item.trackerRunId === run.id || (run.selectedVariantId && item.variantId === run.selectedVariantId)));
-                    const committedOutput = componentWrites.length || trackerXp || scopeWrite || loreWrite || trigger ? { ...output,
+                    const commitScopeId = loreWrite
+                        ? String(effectTarget.promptSnapshot?.components?.['campaign-config']?.value?.lorebookScopeId || job.chat_id)
+                        : '';
+                    const baseCommittedOutput = componentWrites.length || trackerXp || scopeWrite || loreWrite || trigger ? { ...output,
                         ...(trigger ? { levelUp: true, levelUpTrigger: trigger } : {}),
                         ...(evolutionBefore ? { evolutionUndoAvailable, evolutionHistoryId: evolutionUndoAvailable ? evolutionHistoryId : null } : {}),
                         ...(loreResult ? { changed: loreResult.affectedIds.length > 0, affectedIds: loreResult.affectedIds,
                             created: loreResult.created, revisions: loreResult.revisions,
                             undoAvailable: loreResult.undoAvailable, projection: loreResult.projection } : {}),
                         ...(Object.keys(componentRevisions).length ? { componentRevisions } : {}), ...(scopeWrite ? { scopeRevision } : {}) } : output;
+                    const commitSummary = buildJobCommitSummary({
+                        jobKind: job.kind,
+                        output: baseCommittedOutput,
+                        loreWrite,
+                        loreResult,
+                        componentWrites,
+                        componentRevisions,
+                        trackerXp,
+                        scopeWrite,
+                        scopeRevision,
+                        database: this.database,
+                        scopeId: commitScopeId,
+                        beforeMaps,
+                        afterMaps,
+                        beforeThreadsBySite,
+                        afterThreadsBySite,
+                    });
+                    const committedOutput = commitSummary
+                        ? { ...(baseCommittedOutput && typeof baseCommittedOutput === 'object' ? baseCommittedOutput : {}), commitSummary }
+                        : baseCommittedOutput;
                     this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                     error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
                     WHERE id = ?`).run(serialize(committedOutput), now, now, job.id);

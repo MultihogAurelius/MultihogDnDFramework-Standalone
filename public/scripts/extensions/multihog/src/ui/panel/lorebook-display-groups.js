@@ -6,6 +6,7 @@ const STOCK_CATEGORIES = new Map([
     ['quest', 'Quests'], ['quests', 'Quests'],
     ['fac', 'Factions'], ['faction', 'Factions'], ['factions', 'Factions'],
     ['event', 'Events'], ['events', 'Events'],
+    ['wi', 'Lore'], ['lore', 'Lore'],
     ['world', 'World'],
 ]);
 

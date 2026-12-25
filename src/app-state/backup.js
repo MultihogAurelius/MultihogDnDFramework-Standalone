@@ -61,9 +61,20 @@ function readVerifiedCoverage(databasePath) {
 }
 
 export async function verifyDatabaseFile(filePath) {
-    const database = new DatabaseSync(filePath, { readOnly: true, allowExtension: false });
+    let database = new DatabaseSync(filePath, { readOnly: true, allowExtension: false });
     try {
-        const rows = database.prepare('PRAGMA quick_check').all();
+        let rows;
+        try {
+            rows = database.prepare('PRAGMA quick_check').all();
+        } catch (error) {
+            // WAL-mode backups copied from a live database can require WAL/SHM
+            // initialization that fails under readOnly: true (SQLITE_READONLY_RECOVERY = 776).
+            if (error?.errcode !== 776) throw error;
+            database.close();
+            database = new DatabaseSync(filePath, { readOnly: false, allowExtension: false });
+            database.exec('PRAGMA busy_timeout = 5000');
+            rows = database.prepare('PRAGMA quick_check').all();
+        }
         const healthy = rows.every(row => Object.values(row)[0] === 'ok');
         return { healthy, results: rows.map(row => Object.values(row)[0]) };
     } finally {
@@ -77,6 +88,18 @@ export async function verifyDatabaseFile(filePath) {
     }
 }
 
+function finalizeBackupFile(filePath) {
+    const handle = new DatabaseSync(filePath, { readOnly: false, allowExtension: false });
+    try {
+        handle.exec('PRAGMA busy_timeout = 5000');
+        handle.exec('PRAGMA journal_mode = DELETE');
+    } finally {
+        handle.close();
+    }
+    fs.rmSync(`${filePath}-wal`, { force: true });
+    fs.rmSync(`${filePath}-shm`, { force: true });
+}
+
 export async function createDatabaseBackup(repository, kind = 'manual', now = new Date()) {
     const directory = backupDirectory(repository);
     fs.mkdirSync(directory, { recursive: true });
@@ -87,7 +110,20 @@ export async function createDatabaseBackup(repository, kind = 'manual', now = ne
     const destination = path.join(directory, name);
     repository.database.exec('PRAGMA wal_checkpoint(FULL)');
     const created = !fs.existsSync(destination);
-    if (created) await backup(repository.database, destination);
+    if (created) {
+        const temporary = `${destination}.tmp`;
+        fs.rmSync(temporary, { force: true });
+        fs.rmSync(`${temporary}-wal`, { force: true });
+        fs.rmSync(`${temporary}-shm`, { force: true });
+        await backup(repository.database, temporary);
+        finalizeBackupFile(temporary);
+        const verification = await verifyDatabaseFile(temporary);
+        if (!verification.healthy) {
+            fs.rmSync(temporary, { force: true });
+            throw new Error('The database backup failed verification.');
+        }
+        fs.renameSync(temporary, destination);
+    }
     const verification = await verifyDatabaseFile(destination);
     if (!verification.healthy) {
         fs.rmSync(destination, { force: true });
@@ -238,6 +274,7 @@ export async function maintainRecoveryBases(repository) {
         const temporary = `${destination}.tmp`;
         fs.rmSync(temporary, { force: true });
         await backup(repository.database, temporary);
+        finalizeBackupFile(temporary);
         const verification = await verifyDatabaseFile(temporary);
         if (!verification.healthy) throw new Error('A recovery base failed verification.');
         const snapshot = new DatabaseSync(temporary, { readOnly: true });

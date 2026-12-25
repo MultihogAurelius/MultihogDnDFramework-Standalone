@@ -7,7 +7,7 @@ import { readCampaignMaps, readPresentSceneNpcs } from '../../multihog/campaign-
 import { pickActiveSiteForLocation, resolveDungeonMapForLocation, resolveDungeonMapFromHistorySnapshot, stripDungeonMapSection } from './dungeon-reality.js';
 import { buildDungeonMapGraph, renderDungeonMapEmbedHtml } from './dungeon-map-graph.js';
 import { isDungeonMapDetached, isDungeonMapRevealAll } from './src/ui/panel/dungeon-map-panel.js';
-import { isLocationMappingEnabled } from './src/state/section-enabled.js';
+import { isLocationMappingEnabled, isWorldMapsEnabled } from './src/state/section-enabled.js';
 import { getTrackerHistoryMapOverlay } from '../../multihog/tracker-history-selection.js';
 import { readCampaignLoreEntry } from '../../multihog/lore-catalog.js';
 import { readSceneLocation, readSceneLocationByPath } from '../../multihog/scene-lore.js';
@@ -226,6 +226,16 @@ export function renderImmersionViewHtml(scene) {
             detached: isDungeonMapDetached(),
             siteRoot: scene.dungeonMap.siteRoot || graph.site,
         });
+    } else if (isWorldMapsEnabled(readSceneViewState())) {
+        mapHtml = `<div class="rt-immersion-map rt-immersion-map-world-only">
+            <div class="rt-immersion-section-label">
+                <span class="rt-dungeon-map-heading">World Map</span>
+                <span class="rt-dungeon-map-label-actions">
+                    <button type="button" class="rt-map-view-btn mh-open-world" title="Open the World Map" aria-label="Open the World Map"><i class="fa-solid fa-globe"></i> Full World Map</button>
+                </span>
+            </div>
+            <div class="rt-world-map-inline"></div>
+        </div>`;
     }
 
     return `<div class="rt-immersion-root">

@@ -326,6 +326,32 @@ export async function saveSqliteChatSnapshot({ messages, metadata, headers, allo
     });
 }
 
+export async function redoSqliteChatRewind({ headers, signal = getChatViewSignal() }) {
+    const identity = getChatIdentity();
+    if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {
+        throw new Error('A loaded chat is required to redo a rewind.');
+    }
+    return enqueue(identity.chatId, async () => {
+        signal?.throwIfAborted();
+        const live = getChatIdentity();
+        if (live.chatId !== identity.chatId || live.state !== 'loaded') {
+            throw new Error('The active chat changed before redo began.');
+        }
+        const mutationId = generateUuid();
+        const body = {
+            chatId: live.chatId,
+            expectedRevision: live.revision,
+            loadToken: live.loadToken,
+            mutationId,
+        };
+        const result = await post('/api/chats/redo-rewind', body, headers);
+        if (current.chatId === live.chatId && current.state === 'loaded') {
+            setLoadedChatIdentity({ ...live, ...result });
+        }
+        return result;
+    });
+}
+
 export async function selectSqliteChat({ headers, identity = getChatIdentity() }) {
     const mutationId = generateUuid();
     const body = { chatId: identity.chatId, expectedRevision: identity.revision,

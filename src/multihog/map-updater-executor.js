@@ -568,7 +568,7 @@ export async function executeMapUpdaterJob({
         ? Object.fromEntries([exitContext, currentContext]
             .filter(context => context && !context.skipped).map(context => [context.bookName, context.bookRevision]))
         : Object.fromEntries(Object.entries(loadedSites?.books || {}).map(([name, book]) => [name, book.revision]));
-    const expectedScopeRevision = lore.getScopeState(scopeId).revision;
+    let expectedScopeRevision = lore.getScopeState(scopeId).revision;
     const componentChecks = [[MULTIHOG_COMPONENTS.TRACKER, tracker], [MULTIHOG_COMPONENTS.SCHEDULER, scheduler],
         [MULTIHOG_COMPONENTS.MAP, map]].map(([component, inspected]) => ({ component, expectedRevision: inspected.revision }));
     const reportProgress = (stage, detail = null) => repository.recordGenerationActivity({ job, source: MAP_UPDATER_JOB_KIND, stage, detail });
@@ -873,6 +873,12 @@ export async function executeMapUpdaterJob({
                 }),
             };
             const plan = await preparePostTurnAreaMap(groundedArgs, {
+                expectedGeography: { expectedScopeRevision, expectedBookRevisions },
+                geographyCommitted: source => {
+                    expectedScopeRevision = source.revision;
+                    if (noopLoreChecks) noopLoreChecks.expectedScopeRevision = source.revision;
+                    for (const book of source.books) expectedBookRevisions[book.name] = book.revision;
+                },
                 repository,
                 chats,
                 lore,

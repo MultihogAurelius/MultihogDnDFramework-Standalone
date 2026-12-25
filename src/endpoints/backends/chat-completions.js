@@ -373,8 +373,10 @@ async function sendClaudeRequest(request, response) {
             // Fable/Claude 5 auto thinking is already enabled, but readable summaries require an explicit display request.
             fixThinkingPrefill = true;
             requestBody.thinking = { type: 'adaptive', display: 'summarized' };
-        } else if (useThinking && Number.isInteger(budgetTokens)) {
+        } else if (useThinking && (Number.isInteger(budgetTokens) || (Number.isSafeInteger(Number(request.body.reasoning_budget)) && Number(request.body.reasoning_budget) > 0))) {
             // Traditional thinking: returns a numeric budget
+            const explicitBudget = Number(request.body.reasoning_budget);
+            const effectiveBudgetTokens = Number.isSafeInteger(explicitBudget) && explicitBudget > 0 ? explicitBudget : budgetTokens;
             fixThinkingPrefill = true;
             const minThinkTokens = 1024;
             if (requestBody.max_tokens <= minThinkTokens) {
@@ -385,7 +387,7 @@ async function sendClaudeRequest(request, response) {
             }
             requestBody.thinking = {
                 type: 'enabled',
-                budget_tokens: budgetTokens,
+                budget_tokens: effectiveBudgetTokens,
             };
 
             // NO I CAN'T SILENTLY IGNORE THE TEMPERATURE.
@@ -608,7 +610,10 @@ async function sendMakerSuiteRequest(request, response) {
         if (isThinkingConfigModel(model)) {
             const thinkingConfig = { includeThoughts: includeReasoning };
 
-            const thinkingBudget = calculateGoogleBudgetTokens(generationConfig.maxOutputTokens, reasoningEffort, model);
+            const explicitBudget = Number(request.body.reasoning_budget);
+            const thinkingBudget = Number.isSafeInteger(explicitBudget) && explicitBudget > 0
+                ? explicitBudget
+                : calculateGoogleBudgetTokens(generationConfig.maxOutputTokens, reasoningEffort, model);
             if (typeof thinkingBudget === 'number' && Number.isInteger(thinkingBudget)) {
                 thinkingConfig.thinkingBudget = thinkingBudget;
             }
@@ -2461,7 +2466,11 @@ export async function handleChatCompletionsGenerate(request, response, { fetchIm
                 bodyParams['route'] = 'fallback';
             }
 
-            if (request.body.reasoning_effort) {
+            const explicitBudget = Number(request.body.reasoning_budget);
+            if (Number.isSafeInteger(explicitBudget) && explicitBudget > 0) {
+                bodyParams['reasoning']['max_tokens'] = explicitBudget;
+                delete bodyParams['reasoning']['effort'];
+            } else if (request.body.reasoning_effort) {
                 bodyParams['reasoning']['effort'] = request.body.reasoning_effort;
             }
 
@@ -2731,8 +2740,11 @@ export async function handleChatCompletionsGenerate(request, response, { fetchIm
             return response.status(400).send({ error: true });
         }
 
-        // A few of OpenAIs reasoning models support reasoning effort
-        if (request.body.reasoning_effort && [CHAT_COMPLETION_SOURCES.CUSTOM, CHAT_COMPLETION_SOURCES.OPENAI].includes(request.body.chat_completion_source)) {
+        const explicitCustomBudget = Number(request.body.reasoning_budget);
+        if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.CUSTOM
+            && Number.isSafeInteger(explicitCustomBudget) && explicitCustomBudget > 0) {
+            bodyParams['reasoning_budget'] = explicitCustomBudget;
+        } else if (request.body.reasoning_effort && [CHAT_COMPLETION_SOURCES.CUSTOM, CHAT_COMPLETION_SOURCES.OPENAI].includes(request.body.chat_completion_source)) {
             if (OPENAI_REASONING_EFFORT_MODELS.includes(request.body.model)) {
                 bodyParams['reasoning_effort'] = OPENAI_FIXED_REASONING_EFFORT[request.body.model] ?? OPENAI_REASONING_EFFORT_MAP[request.body.reasoning_effort] ?? request.body.reasoning_effort;
             }

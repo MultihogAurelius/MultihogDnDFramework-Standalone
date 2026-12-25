@@ -731,7 +731,9 @@ export function validateDungeonMapArchitecture(raw, { site = '', entrance = '', 
         else if (areas.length > 1 && area.connections.length === 0) errors.push(architectureError('AREA_WITHOUT_CONNECTION', `${path}.connections`, area.connections, 'Every area must have at least one route. Represent inaccessibility with LOCKED or BLOCKED, never by omitting passages.'));
     });
 
-    const graph = new Map([...areaIds].map(id => [id, new Set()]));
+    const validAreaIds = [...areaIds];
+    const validIdsText = validAreaIds.join(', ');
+    const graph = new Map(validAreaIds.map(id => [id, new Set()]));
     areas.forEach((area, areaIndex) => {
         if (!area || typeof area !== 'object' || !Array.isArray(area.connections)) return;
         const from = String(area.id || '').trim();
@@ -746,15 +748,15 @@ export function validateDungeonMapArchitecture(raw, { site = '', entrance = '', 
                 if (!['to', 'state', 'detail'].includes(key)) errors.push(architectureError('UNKNOWN_FIELD', `${path}.${key}`, connection[key], `Remove unsupported connection field "${key}".`));
             }
             const to = typeof connection.to === 'string' ? connection.to.trim() : '';
-            if (!areaIds.has(to)) errors.push(architectureError('UNKNOWN_CONNECTION_TARGET', `${path}.to`, connection.to, 'Reference an existing area ID.'));
-            else if (to === from) errors.push(architectureError('SELF_CONNECTION', `${path}.to`, to, 'Connect to a different area.'));
+            if (!areaIds.has(to)) errors.push(architectureError('UNKNOWN_CONNECTION_TARGET', `${path}.to`, connection.to, `Area "${from}" connects to unknown area "${to}". Valid area IDs: [${validIdsText}]. Change "to" to match one of those IDs, remove this connection, or add the missing area to "areas".`));
+            else if (to === from) errors.push(architectureError('SELF_CONNECTION', `${path}.to`, to, `Area "${from}" connects to itself ("${to}"). Connect to a different area ID from: [${validAreaIds.filter(id => id !== from).join(', ')}].`));
             else {
-                if (seenTargets.has(to)) errors.push(architectureError('DUPLICATE_CONNECTION', `${path}.to`, to, 'List each outgoing route only once.'));
+                if (seenTargets.has(to)) errors.push(architectureError('DUPLICATE_CONNECTION', `${path}.to`, to, `Area "${from}" lists an outgoing connection to "${to}" more than once. Keep only one connection from "${from}" to "${to}".`));
                 seenTargets.add(to);
                 graph.get(from)?.add(to);
             }
-            if (!CONNECTION_STATES.includes(connection.state)) errors.push(architectureError('INVALID_CONNECTION_STATE', `${path}.state`, connection.state, `Use one of: ${CONNECTION_STATES.join(', ')}.`));
-            if (typeof connection.detail !== 'string') errors.push(architectureError('INVALID_CONNECTION_DETAIL', `${path}.detail`, connection.detail, 'Supply a concise string; use "" when no detail is needed.'));
+            if (!CONNECTION_STATES.includes(connection.state)) errors.push(architectureError('INVALID_CONNECTION_STATE', `${path}.state`, connection.state, `Invalid state "${connection.state}" on connection "${from}" -> "${to}". Use one of: ${CONNECTION_STATES.join(', ')}.`));
+            if (typeof connection.detail !== 'string') errors.push(architectureError('INVALID_CONNECTION_DETAIL', `${path}.detail`, connection.detail, `Connection "${from}" -> "${to}" must supply a concise string detail; use "" when no detail is needed.`));
         });
     });
 
@@ -766,9 +768,9 @@ export function validateDungeonMapArchitecture(raw, { site = '', entrance = '', 
             if (targetIndex < 0) continue;
             const reverse = (areas[targetIndex].connections || []).find(candidate => candidate?.to === area.id);
             if (!reverse) {
-                errors.push(architectureError('MISSING_RECIPROCAL_CONNECTION', `$.areas[${areaIndex}].connections`, connection.to, `Add the reverse connection from "${connection.to}" to "${area.id}" with the same state.`));
+                errors.push(architectureError('MISSING_RECIPROCAL_CONNECTION', `$.areas[${areaIndex}].connections`, connection.to, `Add the reverse connection from "${connection.to}" to "${area.id}" with state "${connection.state}" and matching detail.`));
             } else if (reverse.state !== connection.state) {
-                errors.push(architectureError('CONNECTION_STATE_MISMATCH', `$.areas[${targetIndex}].connections`, reverse.state, `Use ${connection.state} in both directions.`));
+                errors.push(architectureError('CONNECTION_STATE_MISMATCH', `$.areas[${targetIndex}].connections`, reverse.state, `Connection state mismatch: "${area.id}" -> "${connection.to}" is "${connection.state}", while "${connection.to}" -> "${area.id}" is "${reverse.state}". Use the same state in both directions.`));
             } else if (String(reverse.detail || '') !== String(connection.detail || '')) {
                 errors.push(architectureError(
                     'CONNECTION_DETAIL_MISMATCH',

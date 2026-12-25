@@ -2147,9 +2147,10 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     </button>
                     <div class="rt-aw-body" id="rt-aw-body" style="display:none;">
                         <div class="rt-aw-tabs" role="tablist" aria-label="Create Adventure sections">
-                            <button type="button" class="rt-aw-tab-btn is-active" data-aw-tab="world" role="tab" aria-selected="true">World</button>
+                            <button type="button" class="rt-aw-tab-btn is-active" data-aw-tab="world" role="tab" aria-selected="true">World Themes</button>
+                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="worldmap" role="tab" aria-selected="false">World Map (Alpha)</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="character" role="tab" aria-selected="false">Character</button>
-                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="adventure" role="tab" aria-selected="false">Adventure</button>
+                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="adventure" role="tab" aria-selected="false">Opener</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="review" role="tab" aria-selected="false">Review</button>
                         </div>
 
@@ -2192,7 +2193,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 <small class="rt-aw-muted">Defaults to 0 when importing. Set all to 0 to skip world generation.</small>
                             </div>
                             <div class="rt-aw-counts-grid">
-                                <label class="rt-aw-count-field" for="rt-aw-count-loc">
+                                <label class="rt-aw-count-field" id="rt-aw-count-loc-wrap" for="rt-aw-count-loc">
                                     <span>Locations</span>
                                     <input type="number" id="rt-aw-count-loc" class="text_pole" min="0" max="20" step="1" value="4" />
                                 </label>
@@ -2205,6 +2206,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                     <input type="number" id="rt-aw-count-npc" class="text_pole" min="0" max="20" step="1" value="6" />
                                 </label>
                             </div>
+                            <small class="rt-aw-muted" id="rt-aw-world-loc-delegated" style="display:none;">Locations are managed in the <b>World Map (Alpha)</b> tab.</small>
 
                             <label class="rt-aw-label" for="rt-aw-world-instructions">
                                 <span>World Instructions (optional)</span>
@@ -2217,6 +2219,47 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 <i class="fa-solid fa-circle-question rt-aw-help-icon" tabindex="0" role="img" aria-label="Note about Economy Anchor" title="Generates a compact 3-line currency and price scale for the setting so starting gear, wealth, bounties, and merchant prices stay consistent."></i>
                                 <small class="rt-aw-muted">Calibrates currency, gear values, and payouts to the world.</small>
                             </label>
+                        </div>
+
+                        <div class="rt-aw-pane" data-aw-pane="worldmap" style="display:none;">
+                            <label class="rt-aw-check-row" for="rt-aw-worldmap-toggle">
+                                <input type="checkbox" id="rt-aw-worldmap-toggle" />
+                                <span>Enable World Maps (Alpha)</span>
+                                <small class="rt-aw-muted">Opt-in tiered regions (T1) and sites (T2) with routes and spatial tools. Off by default.</small>
+                            </label>
+                            <fieldset id="rt-aw-worldmap-fields" class="rt-aw-worldmap-fields is-disabled" disabled>
+                                <div class="rt-aw-counts-header">
+                                    <span class="rt-aw-field-label">Tiered Locations to Generate</span>
+                                    <small class="rt-aw-muted">Defaults to 0 when importing. Set both to 0 to skip location generation.</small>
+                                </div>
+                                <div class="rt-aw-counts-grid">
+                                    <label class="rt-aw-count-field" id="rt-aw-count-t1-wrap" for="rt-aw-count-t1">
+                                        <span>Regions (T1)</span>
+                                        <input type="number" id="rt-aw-count-t1" class="text_pole" min="0" max="10" step="1" value="2" />
+                                    </label>
+                                    <label class="rt-aw-count-field" id="rt-aw-count-t2-wrap" for="rt-aw-count-t2-per-t1">
+                                        <span>Sites per Region (T2)</span>
+                                        <input type="number" id="rt-aw-count-t2-per-t1" class="text_pole" min="0" max="10" step="1" value="2" />
+                                    </label>
+                                </div>
+                                <small class="rt-aw-muted" id="rt-aw-world-tier-summary"></small>
+                                <label class="rt-aw-label" for="rt-aw-worldmap-flavor" style="margin-top:8px;">
+                                    <span>World Map Flavor &amp; Lore (optional)</span>
+                                    <small>Guides the biomes, mood, geography, and naming of generated T1 regions, T2 sites, and routes.</small>
+                                </label>
+                                <textarea id="rt-aw-worldmap-flavor" class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="e.g. Fog-drenched fjords, sunken salt-marshes, and iron-poor hill shires fighting over a few dry river crossings."></textarea>
+                                <div class="rt-aw-btn-group" style="margin-top:8px;">
+                                    <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-generate-worldmap-only">🗺️ Generate World Map Only</button>
+                                    <button type="button" class="rt-aw-btn" id="rt-aw-refresh-worldmap-preview">🔄 Refresh Preview</button>
+                                    <button type="button" class="rt-aw-btn" id="rt-aw-open-worldmap-viewer" disabled>⛶ Open Full Viewer</button>
+                                    <button type="button" class="rt-aw-btn rt-aw-btn-danger" id="rt-aw-delete-worldmap">🗑️ Delete World Map</button>
+                                </div>
+                                <small class="rt-aw-muted" id="rt-aw-worldmap-status" style="display:block; margin-top:6px;"></small>
+                                <div id="rt-aw-worldmap-preview" class="rt-aw-worldmap-preview" style="display:none;"></div>
+                                <small class="rt-aw-muted" style="display:block; margin-top:6px;">
+                                    Creates broad T1 regions and T2 sites placed on the world map automatically. T3 localities (districts, buildings, rooms) are created during play or by the Map Architect.
+                                </small>
+                            </fieldset>
                         </div>
 
                         <div class="rt-aw-pane" data-aw-pane="character" style="display:none;">
@@ -2373,6 +2416,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                             <div id="rt-aw-status" class="rt-aw-status" role="status">Configure your adventure and click Generate &amp; Play.</div>
                             <div class="rt-aw-btn-group rt-aw-primary-actions">
                                 <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-generate-play">🗺️ Generate &amp; Play</button>
+                                <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-finish-existing-map" style="display:none;" title="Reuse the active world map and generate the remaining factions, NPCs, economy anchor, scenario, character, and opening.">✨ Finish Using Existing Map</button>
                                 <button type="button" class="rt-aw-btn rt-aw-btn-danger" id="rt-aw-cancel" style="display:none;">Cancel</button>
                             </div>
                         </div>
@@ -2742,7 +2786,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
                                 <div><b style="color: var(--rt-accent);">World Progression 🌍:</b> Enabled by default on new installations. It simulates off-screen location developments and regional currents at in-world intervals, feeding directional prose to the Narrator and Map Evolution. Configure or turn it off under <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-worldprog">Boar Icon → World Progression</button>.</div>
 
-                                <div><b style="color: var(--rt-accent);">Map Evolution 🗺️:</b> Advances mapped dungeons and settlements off-screen. Survivors may regroup, relocate, or set ambushes while the party is away. Configure it under <b>Persistent Maps</b>.</div>
+                                <div><b style="color: var(--rt-accent);">Map Evolution 🗺️:</b> Advances mapped dungeons and settlements off-screen. Survivors may regroup, relocate, or set ambushes while the party is away. Configure it under <b>Persistent Local Maps</b>.</div>
                             </div>
                         </div>
                     </details>
@@ -2754,7 +2798,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 <ol class="rt-onboarding-setup-list">
                                     <li><b>Connect Your Narrator:</b> Open <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-api-connections">API Connections</button> (plug icon) and hook up a Chat Completion model. Set context and maximum response limits to values your provider and model support; reserve enough output for a complete State Tracker memo.</li>
                                     <li><b>Connect Background Agents:</b> Open <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-connections">Multihog&apos;s connection settings</button> (boar icon) and assign models to the State Tracker, Lorebook Agent, and map agents. Configure Summaryception under <button type="button" class="rt-onboarding-open-chat rt-onboarding-open-summaryception">Extensions → Summaryception</button>.</li>
-                                    <li><b>Choose Your Preferences in Narrator Configuration Above (Optional):</b> Hybrid RNG tool rolls use function calling by default, while Persistent Maps (<code>CreateAreaMap</code>) are handled post-turn by the Map Agent. Prefer skipping tool calls? Use <b>Pre-Seeded Only</b> RNG—or disable Persistent Maps under <b>Game Systems / Components</b>.</li>
+                                    <li><b>Choose Your Preferences in Narrator Configuration Above (Optional):</b> Hybrid RNG tool rolls use function calling by default, while Persistent Local Maps (<code>CreateAreaMap</code>) are handled post-turn by the Map Agent. Prefer skipping tool calls? Use <b>Pre-Seeded Only</b> RNG—or disable Persistent Local Maps under <b>Game Systems / Components</b>.</li>
                                     <li><b>Roll Your Character:</b> Pick one of the starting options above—<b>Character Creator</b> for a full build, <b>Create Adventure</b> to automatically generate a world, scenario, and character, <b>Instant Action</b> to drop straight in, or <b>Other Ways to Begin</b> for a loose sketch.</li>
                                     <li><b>Set Up Image Generation (Optional):</b> Configure image generation under <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-image-settings">Portraits</button> in Multihog Settings.</li>
                                 </ol>
@@ -2883,7 +2927,13 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         <div>
                         <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;" title="Builds a hidden location map for dungeons, ruins, towns, or cities. New maps are handled post-turn by the Map Agent via the server-owned CreateAreaMap tool.">
                             <input type="checkbox" id="rt_onboarding_mod_dungeon_reality_and_hidden_mapping" />
-                            <span>🗺️ Persistent Maps</span>
+                            <span>🗺️ Persistent Local Maps</span>
+                        </label>
+                        </div>
+                        <div>
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;" title="Opt-in Alpha feature. Enables the T1–T3 world map hierarchy (regions, sites, localities), relative coordinates, routes, and spatial tools. Turning this off pauses World Maps without deleting stored geography.">
+                            <input type="checkbox" id="rt_onboarding_mod_world_maps" />
+                            <span>🌐 World Maps (Alpha)</span>
                         </label>
                         </div>
                         <div style="display:flex;align-items:center;gap:6px;">
@@ -3673,11 +3723,28 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
     </div>`;
 }
     /**
-     * Renders the Lorebook Agent's thought process into a terminal-like view.
-     * @param {object[]} steps
+     * Builds a stable key for a terminal step's expandable commit details.
+     * @param {object} step
      * @returns {string}
      */
-    export function renderLorebookTerminal(steps) {
+    export function terminalCommitKey(step) {
+        const meta = step?.metadata || {};
+        return [
+            meta.generationId || '',
+            meta.jobId || '',
+            meta.source || '',
+            step?.type || '',
+            step?.timestamp || '',
+        ].join(':');
+    }
+
+    /**
+     * Renders the Lorebook Agent's thought process into a terminal-like view.
+     * @param {object[]} steps
+     * @param {{ expandedCommitKeys?: Set<string> }} [options]
+     * @returns {string}
+     */
+    export function renderLorebookTerminal(steps, { expandedCommitKeys } = {}) {
         if (!steps || steps.length === 0) return '';
 
         return steps.map(step => {
@@ -3697,6 +3764,20 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
 
             const content = escapeHtml(step.content);
             const metadata = step.metadata || {};
+            const commitItems = Array.isArray(metadata.commitSummary?.items) ? metadata.commitSummary.items : [];
+            const hasCommitDetails = commitItems.length > 0;
+            const commitKey = hasCommitDetails ? terminalCommitKey(step) : '';
+            const isExpanded = hasCommitDetails && Boolean(expandedCommitKeys?.has(commitKey));
+            const toggleHtml = hasCommitDetails
+                ? `<button type="button" class="rt-terminal-commit-toggle" data-commit-key="${escapeHtml(commitKey)}" aria-expanded="${isExpanded ? 'true' : 'false'}"><i class="fa-solid ${isExpanded ? 'fa-chevron-down' : 'fa-chevron-right'}"></i><span>${isExpanded ? 'Hide details' : 'Details'}</span></button>`
+                : '';
+            const detailsHtml = hasCommitDetails && isExpanded
+                ? `<div class="rt-terminal-commit-details">${commitItems.map(item => `
+                    <div class="rt-terminal-commit-item">
+                        <div class="rt-terminal-commit-item-label">${escapeHtml(item?.label || '')}</div>
+                        ${item?.detail ? `<div class="rt-terminal-commit-item-detail">${escapeHtml(item.detail)}</div>` : ''}
+                    </div>`).join('')}${metadata.commitSummary?.truncated ? `<div class="rt-terminal-commit-truncated">Showing ${commitItems.length} of ${Number(metadata.commitSummary.totalCount || commitItems.length)} changes.</div>` : ''}</div>`
+                : '';
 
             return `
             <div class="rt-terminal-step" style="margin-bottom: 8px; font-family: var(--rt-custom-font-mono, monospace); font-size: 11px;">
@@ -3705,10 +3786,12 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
                     <i class="fa-solid ${icon}" style="color: ${color}; width: 14px; text-align: center;"></i>
                     <b style="color: ${color}; text-transform: uppercase; letter-spacing: 0.5px;">${title}</b>
                     ${metadata.time ? `<span style="margin-left: auto; font-size: 10px; opacity: 0.6;">Worked for ${metadata.time}s</span>` : ''}
+                    ${toggleHtml}
                 </div>
                 <div class="rt-terminal-content" style="margin-top: 4px; padding-left: 22px; line-height: 1.4; white-space: pre-wrap; word-break: break-all; color: var(--rt-custom-text);">
                     ${content}
                 </div>
+                ${detailsHtml}
             </div>`;
         }).join('');
     }

@@ -602,6 +602,8 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
             dungeon_reality_and_hidden_mapping: true,
 
+            world_maps: false,
+
         },
 
         cyoaConfig: {
