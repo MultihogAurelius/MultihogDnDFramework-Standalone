@@ -217,6 +217,7 @@ it.each([
     ['**(Party XP: 50 | Found the vault)**', 50, 'Found the vault'],
     ['*(+50 Party XP - Cleared the camp)*', 50, 'Cleared the camp'],
     ['*(XP +50: Saved the merchant)*', 50, 'Saved the merchant'],
+    ['(XP: 150 — Found the coal-road under the north wall and its blocked bend toward the vault stair)', 150, 'Found the coal-road under the north wall and its blocked bend toward the vault stair'],
     ['*(+1,500 XP — Resolved the contract)*', 1500, 'Resolved the contract'],
     ['[XP:PARTY:1,000,000|Found the vault]', 1000000, 'Found the vault'],
     ['*(+50 XP: Saved the merchant)*', 50, 'Saved the merchant'],

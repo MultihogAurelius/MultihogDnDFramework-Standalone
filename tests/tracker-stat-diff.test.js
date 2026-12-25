@@ -98,8 +98,11 @@ test('XP accepts positive awards only on eligible turns and coexists with sheet 
     const award = '[PATCH]\nAction: XP\nEntity: PARTY\nCategory: XP\nItem: Discovery\nChange: +50\n[/PATCH]';
     expect(extractTrackerPatches(award, true).error).toBeTruthy();
     expect(extractTrackerPatches(award, false, true).requests).toMatchObject([{ category: 'XP', change: 50 }]);
+    expect(extractTrackerPatches(award.replace('+50', '50'), false, true).requests).toMatchObject([{ category: 'XP', change: 50 }]);
+    expect(extractTrackerPatches(award.replace('+50', '+1,500'), false, true).requests).toMatchObject([{ category: 'XP', change: 1500 }]);
+    expect(extractTrackerPatches(award.replace('+50', '1,500'), false, true).requests).toMatchObject([{ category: 'XP', change: 1500 }]);
     expect(extractTrackerPatches(command() + '\n' + award, true, true).requests).toHaveLength(2);
-    for (const change of ['-50', '+0', '+9007199254740992']) {
+    for (const change of ['-50', '+0', '0', '+1,50', '+9007199254740992']) {
         expect(extractTrackerPatches(award.replace('+50', change), true, true).error).toBeTruthy();
     }
 });

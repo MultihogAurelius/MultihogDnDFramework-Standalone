@@ -200,7 +200,7 @@ export function extractTrackerPatches(response, enabled, xpEnabled = false) {
             end = after;
             continue;
         }
-        if (category === 'XP' && (legacy || action !== 'DIFF' || scope || groupId || !amount.startsWith('+'))) {
+        if (category === 'XP' && (legacy || action !== 'DIFF' || scope || groupId || !/^\+?(?:\d{1,3}(?:,\d{3})+|\d+)$/.test(amount))) {
             addError(`${patchLabel(patchNumber, data)}: Use a standalone positive XP award without Scope or Group ID.`);
             continue;
         }
@@ -212,8 +212,12 @@ export function extractTrackerPatches(response, enabled, xpEnabled = false) {
         }
         const request = { action, groupId, scope, entity, category, group, item: data.Item };
         if (action === 'DIFF') {
-            request.change = Number(amount);
-            if (!/^[+-]\d+$/.test(amount) || !Number.isSafeInteger(request.change) || !request.change) {
+            const isXp = category === 'XP';
+            request.change = Number(isXp ? amount.replaceAll(',', '') : amount);
+            const validChange = isXp
+                ? /^\+?(?:\d{1,3}(?:,\d{3})+|\d+)$/.test(amount)
+                : /^[+-]\d+$/.test(amount);
+            if (!validChange || !Number.isSafeInteger(request.change) || !request.change) {
                 addError(`${patchLabel(patchNumber, data)}: Invalid PATCH change ${JSON.stringify(preview(amount, 40))}. Expected a nonzero signed integer such as -1 or +3.`);
                 continue;
             }
