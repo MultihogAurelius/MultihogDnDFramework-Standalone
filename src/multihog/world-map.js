@@ -106,8 +106,9 @@ async function propose(context, current, target, pending) {
             id: row.id, permanent: row.renderedCore?.slice(0, 1800), history: row.entry.content.slice(-1000),
             map: row.hasMap ? lore.getMap(row.id)?.document?.areas?.slice(0, 16).map(area => [area.name, area.knowledge, area.connections?.slice(0, 4)]) : undefined,
         }));
+        const hasUntiered = rows.some(row => !row.tier);
         const pendingNote = pending?.length
-            ? '\nPENDING BATCH CONTRACT: Return every supplied pending item in locations WITH its exact "id" ("$batch:0", "$batch:1", ...). Omit "id" ONLY for extra missing ancestors not in pending. Reference only those "$batch:N" IDs in territories/sites. Do NOT re-emit already-placed catalog IDs in territories or sites. Use a valid 16-point compass bearing (e.g. "N", "ENE", "SW") or numeric degrees 0..359 on placement. Keep sibling T1 territory radii smaller than half the distance between centers (radius A + radius B ≤ center distance). Leave routes empty ([]) during initial adventure placement.'
+            ? `\nPENDING BATCH CONTRACT: Return every supplied pending item in locations WITH its exact "id" ("$batch:0", "$batch:1", ...). Omit "id" ONLY for extra missing ancestors not in pending. Reference only those "$batch:N" IDs in territories/sites. Do NOT re-emit already-placed catalog IDs in territories or sites.${hasUntiered ? ' For every untiered existing location in catalog (tier is null), also include its exact catalog "id", "tier", "parentId", and "provisional" in locations and add its territories/sites entry so the world can activate cleanly.' : ''} Use a valid 16-point compass bearing (e.g. "N", "ENE", "SW") or numeric degrees 0..359 on placement. Keep sibling T1 territory radii smaller than half the distance between centers (radius A + radius B ≤ center distance). Leave routes empty ([]) during initial adventure placement.`
             : '';
         const output = await collectModelText(provider, { profile, secrets, signal, purpose: 'lorebook-agent',
             jobId: context.job?.id, runId: run?.id, messages: [
@@ -197,8 +198,22 @@ export async function adventureGeography(context, input) {
         console.warn('[World Map] Adventure geography conflicts:', detail);
         throw new MultihogStateError(`Resolve conflicting adventure geography before continuing: ${detail}`, 'INVALID_GEOGRAPHY', 400, { conflicts: draft.conflicts });
     }
+    const pendingIds = new Set(pending.map(item => item.id));
+    const existingById = new Map(current.rows.map(row => [row.id, row]));
     const ancestors = draft.locations.filter(row => !row.id);
-    const assignments = new Map(draft.locations.filter(row => row.id).map(row => [row.id, row]));
+    const assignments = new Map(draft.locations.filter(row => row.id && pendingIds.has(row.id)).map(row => [row.id, row]));
+    const existingPatches = [];
+    if (!current.world) {
+        for (const row of draft.locations) {
+            if (!row.id || pendingIds.has(row.id)) continue;
+            const prior = existingById.get(row.id);
+            if (!prior || prior.tier) continue;
+            const tier = normalizeLocationTier(row.tier);
+            const parent = Object.hasOwn(row, 'parentId') ? row.parentId : prior.parentId ?? null;
+            existingPatches.push({ op: 'patch', id: row.id, parentId: parent,
+                extensions: { locationTier: tier, provisionalName: Boolean(row.provisional ?? prior.provisional) } });
+        }
+    }
     const needed = new Set();
     const offset = ancestors.length;
     const ref = id => {
@@ -220,9 +235,17 @@ export async function adventureGeography(context, input) {
             parent = ancestors[Number(parent.slice(8))]?.parentId;
         }
     }
+    for (const patch of existingPatches) {
+        let parent = patch.parentId;
+        patch.parentId = ref(parent);
+        while (/^\$record:\d+$/.test(parent) && !needed.has(parent)) {
+            needed.add(parent);
+            parent = ancestors[Number(parent.slice(8))]?.parentId;
+        }
+    }
     demand(ancestors.every((row, i) => row.label?.trim() && needed.has('$record:' + i)), 'Unrelated adventure location.');
     checkSource(inspect(repository, lore, input.chatId).source, current.source);
-    return { locations, geography: geographyReferences(draft, ref), activateWorld,
+    return { locations, geography: geographyReferences(draft, ref), activateWorld, existingPatches,
         ancestors: ancestors.map(row => ({ op: 'create', category: 'LOC', label: row.label, keys: [row.label],
             parentId: ref(row.parentId), extensions: { locationTier: normalizeLocationTier(row.tier), provisionalName: !!row.provisional },
             ...(row.overview ? { fields: { Overview: row.overview } } : {}) })) };

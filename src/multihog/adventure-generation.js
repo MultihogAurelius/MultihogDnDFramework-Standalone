@@ -682,6 +682,7 @@ export function applyAdventureEntitiesCommit(repository, lore, input, spatialPla
                 if (op.category === 'LOC') Object.assign(op, spatialPlan.locations['$batch:' + index]);
             }
             operations.unshift(...spatialPlan.ancestors.map(row => ({ ...row, book })));
+            if (spatialPlan.existingPatches?.length) operations.push(...spatialPlan.existingPatches);
         }
         const nextScopeState = {
             ...scope.value,

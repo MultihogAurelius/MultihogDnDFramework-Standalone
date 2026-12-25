@@ -335,6 +335,19 @@ Update the missing geography for the party's current location.`,
         t1Count: 8,
         t2PerT1: 2,
     },
+    adventure_import_plus_tiers: {
+        suite: 'adventure',
+        description: 'Import + World Maps (Alpha): 3 pre-imported untiered LOC entries + 2 new T1 regions × 2 new T2 sites',
+        genre: 'fantasy',
+        premise: 'A borderland frontier anchored by the imported river town of Karrow Ford and its rival goblin warrens.',
+        t1Count: 2,
+        t2PerT1: 2,
+        importedLocations: [
+            { label: 'Karrow Ford', overview: 'A palisaded river town built around the Silt’s only dry crossing for forty leagues, with mills and tanneries.' },
+            { label: 'East Gate', parentLabel: 'Karrow Ford', overview: 'The east gatehouse and barbican of Karrow Ford where the tithe-road meets the Silt crossing.' },
+            { label: 'Grimlash Warrens', overview: 'A goblin burrow-city hollowed through the porous tuff of the Cindermouth Hills.' },
+        ],
+    },
 };
 
 if (args.help) {
@@ -655,6 +668,30 @@ async function runAdventureCase(testCase, { baseUrl, apiKey, model, temperature,
         { phase: 'T2', count: t2Total },
     ];
     try {
+        if (testCase.importedLocations?.length) {
+            const ops = [];
+            const idByLabel = new Map();
+            for (const [idx, loc] of testCase.importedLocations.entries()) {
+                const parentIdx = loc.parentLabel ? testCase.importedLocations.findIndex(x => x.label === loc.parentLabel) : -1;
+                ops.push({
+                    op: 'create',
+                    book: 'Imported_Locations',
+                    category: 'LOC',
+                    label: loc.label,
+                    keys: [loc.label],
+                    ...(parentIdx >= 0 ? { parentId: `$created:${parentIdx}` } : {}),
+                    fields: { Overview: loc.overview },
+                });
+                idByLabel.set(loc.label, idx);
+            }
+            lore.commitEntries({
+                scopeId: chat.chatId,
+                chatId: chat.chatId,
+                mutationId: `seed-import-${crypto.randomUUID()}`,
+                expectedScopeRevision: lore.getScopeState(chat.chatId).revision,
+                operations: ops,
+            });
+        }
         for (const { phase, count } of phases) {
             let createdInPhase = 0;
             let batchIndex = 0;
