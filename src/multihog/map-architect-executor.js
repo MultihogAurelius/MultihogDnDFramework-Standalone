@@ -7,7 +7,7 @@ import { generationSettings } from './generation-settings.js';
  */
 
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
-import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
+import { isLocationMappingEnabled, isWorldMapsEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
     canonicalizeReciprocalConnectionDetails,
     dungeonSiteRootsMatch,
@@ -514,20 +514,22 @@ async function runCreateAreaMap(rawArgs, context) {
     }
     const postTurnCreate = Boolean(context.postTurnCreate);
     let hostContext = resolveHostedCreationContext(loaded, hostLocation, args);
-    if (loaded.spatial) {
+    if (loaded.spatial || isWorldMapsEnabled(settings)) {
         const scopeId = settings.lorebookScopeId || run.chatId;
         const includeIds = resolveArchitectInclusions(include, loaded.sites, { kind: args.kind, hostContext }).map(row => row.entryId);
         const target = await ensureMapLocation({ ...context, brief: args.prompt, includeIds }, scopeId, getLocationLeaf(args.site),
             rawArgs.targetEntryId || context.targetEntryId, hostContext?.hostEntryId);
-        if (target.tier === 'T1') {
-            if (!context.completeMap) return 'This territory uses the World view. No local map was created.';
-            return context.completeMap({ entryId: target.id, created: false, document: { site: target.label }, regional: true });
+        if (target) {
+            if (target.tier === 'T1') {
+                if (!context.completeMap) return 'This territory uses the World view. No local map was created.';
+                return context.completeMap({ entryId: target.id, created: false, document: { site: target.label }, regional: true });
+            }
+            loaded = loadArchitectSites(lore, scopeId, loaded.bookName);
+            context.targetEntryId = target.id;
+            args.site = target.label;
+            const children = loaded.catalog.filter(row => row.parentId === target.id).map(row => [row.id, row.label, row.hasMap]);
+            args.prompt += '\n' + SPATIAL_ARCHITECT + '\n' + JSON.stringify({ target, children, host: hostContext?.hostAreaId });
         }
-        loaded = loadArchitectSites(lore, scopeId, loaded.bookName);
-        context.targetEntryId = target.id;
-        args.site = target.label;
-        const children = loaded.catalog.filter(row => row.parentId === target.id).map(row => [row.id, row.label, row.hasMap]);
-        args.prompt += '\n' + SPATIAL_ARCHITECT + '\n' + JSON.stringify({ target, children, host: hostContext?.hostAreaId });
     }
     let entranceKnowledge = hostContext?.explicit || (context.manualCreation && !context.mapCurrentLocation
         && !locationContainsSiteRoot(currentLocation, args.site))

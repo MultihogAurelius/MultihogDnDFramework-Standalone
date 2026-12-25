@@ -52,6 +52,7 @@ describe('GM combat roll presentation', () => {
         ['18 [Roll] + 4 [Mod] + 1 [Death-Tithe] = 23 vs AC 13 — hit', true],
         ['10 [Roll] + 4 [Mod] - 2 [Cover] = 12 vs AC 13 — miss', false],
         ['5 [Roll] + 4 [Mod] + 2 [Bless] = 11 vs AC 15 — hit', false],
+        ['12 / 20 [Roll — disadvantage, take 12] + 7 [Mod] = 19 vs AC 14', true],
     ])('displays attack %s', (roll, success) => {
         expect(parseCombatRoll(`(Attack: ${roll})`)).toMatchObject({ label: 'Attack', success });
     });
@@ -65,6 +66,32 @@ describe('GM combat roll presentation', () => {
             attack: true,
             target: 'AC 13',
             formula: '18 + 4 + 1 [Death-Tithe] =',
+        });
+        expect(parseCombatRoll('(Attack: 12 / 20 [Roll — disadvantage, take 12] + 7 [Mod] = 19 vs AC 14)')).toEqual({
+            label: 'Attack',
+            die: '12',
+            total: '19',
+            success: true,
+            attack: true,
+            target: 'AC 14',
+            formula: '12 / 20 [disadvantage, take 12] + 7 =',
+        });
+    });
+
+    it('preserves trailing notes on damage rolls', () => {
+        expect(parseCombatRoll('(Damage: 2d6 → 5 + 3 = 8 precision — Mara threatens the cutpurse)')).toEqual({
+            label: 'Damage',
+            formula: '2d6 → 5 + 3 =',
+            total: '8',
+            type: 'precision',
+            note: '— Mara threatens the cutpurse',
+        });
+        expect(parseCombatRoll('(Damage: 2d6 + 4 → 4 + 1 + 4 = 9 piercing; critical)')).toEqual({
+            label: 'Damage',
+            formula: '2d6 + 4 → 4 + 1 + 4 =',
+            total: '9',
+            type: 'piercing',
+            note: '; critical',
         });
     });
 

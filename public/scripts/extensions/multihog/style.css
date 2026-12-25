@@ -14632,6 +14632,94 @@ body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
 #rt-story-hud:empty, #rt-story-bar [hidden], #rt-story-bar[hidden], #rt-story-hud[hidden] {
     display: none;
 }
+#chat.rt-story > .rt-story-levelup-page {
+    position: relative;
+}
+#chat.rt-story > .rt-story-levelup-page .mes_block {
+    max-width: 72ch;
+    padding: 0 8px;
+}
+#chat.rt-story > .rt-story-levelup-page .mes_text {
+    text-align: center;
+    font-size: 1.04em;
+    line-height: 1.7;
+    text-shadow: 0 1px 12px rgba(0, 0, 0, 0.55);
+}
+.rt-story-levelup-header {
+    display: flex;
+    justify-content: center;
+    margin: 0 auto 1.25em;
+}
+.rt-story-levelup-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    padding: 5px 14px;
+    border-radius: 999px;
+    font-size: 0.82em;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #fde68a;
+    border: 1px solid rgba(250, 204, 21, 0.65);
+    background: linear-gradient(135deg, rgba(250, 204, 21, 0.2), rgba(52, 211, 153, 0.14));
+    box-shadow: 0 0 16px rgba(250, 204, 21, 0.28);
+    text-shadow: 0 0 10px rgba(250, 204, 21, 0.5);
+}
+.rt-story-levelup-actions {
+    display: flex;
+    justify-content: center;
+    margin: 1.75em auto 0;
+}
+.rt-story-levelup-ok {
+    flex: none;
+    width: max-content;
+    min-width: 96px;
+    white-space: nowrap;
+    font-size: 1.05em;
+    font-weight: 600;
+    line-height: 1.2;
+    padding: 8px 26px;
+    border-radius: 999px;
+    border: 1px solid rgba(254, 240, 138, 0.75);
+    background: rgba(250, 204, 21, 0.18);
+    color: #fef08a;
+    cursor: pointer;
+    box-shadow: 0 0 10px rgba(250, 204, 21, 0.32), 0 0 22px rgba(250, 204, 21, 0.14);
+    transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+.rt-story-levelup-ok:hover,
+.rt-story-levelup-ok:focus-visible {
+    background: rgba(250, 204, 21, 0.3);
+    border-color: rgba(254, 249, 195, 0.95);
+    box-shadow: 0 0 14px rgba(250, 204, 21, 0.55), 0 0 28px rgba(250, 204, 21, 0.24);
+    transform: translateY(-1px);
+    outline: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+    #chat.rt-story > .rt-story-levelup-page .mes_block {
+        animation: rt-levelup-page-in 360ms ease-out;
+    }
+    .rt-story-levelup-ok {
+        animation: rt-levelup-ok-pulse 2s ease-in-out infinite;
+    }
+}
+@keyframes rt-levelup-page-in {
+    from { opacity: 0; transform: translateY(8px) scale(0.99); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes rt-levelup-ok-pulse {
+    0%, 100% {
+        border-color: rgba(254, 240, 138, 0.5);
+        box-shadow: 0 0 8px rgba(250, 204, 21, 0.24), 0 0 16px rgba(250, 204, 21, 0.1);
+    }
+    50% {
+        border-color: rgba(254, 249, 195, 0.95);
+        box-shadow: 0 0 14px rgba(250, 204, 21, 0.62), 0 0 28px rgba(250, 204, 21, 0.28);
+    }
+}
 #rt-story-hud .rt-status-strip {
     /* Inline-size containment makes an auto-margin grid item shrink to its padding. */
     box-sizing: border-box;

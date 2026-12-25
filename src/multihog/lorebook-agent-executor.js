@@ -30,7 +30,8 @@ import { executeSceneArchive } from './scene-archive.js';
 import { composeLorebookAgentContext, lorebookVisibleContent, scopedActiveLoreIds, searchLorebookVisibleBodies, visibleLorebookCatalog }
     from './lorebook-agent-context.js';
 import { normalizeFieldsInput } from '../lorebooks/entity-fields.js';
-import { leafLocationName, normalizeLocationTier } from '../lorebooks/location-tree.js';
+import { leafLocationName, normalizeLocationTier, validLocationTier } from '../lorebooks/location-tree.js';
+import { emptyWorld } from '../lorebooks/spatial-world.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -318,7 +319,18 @@ function validateCommit(args, operations) {
     }
 }
 
-function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, manual, categories, worldImport) {
+function canAutoActivateSpatialWorld(catalog) {
+    const locs = catalog.filter(row => String(row.category || '').toUpperCase() === 'LOC' && !row.isSkeleton);
+    const byId = new Map(locs.map(row => [row.id, row]));
+    for (const row of locs) {
+        if (!row.tier) return false;
+        const parentTier = row.parentId ? byId.get(row.parentId)?.tier ?? null : null;
+        if (!validLocationTier(row.tier, parentTier)) return false;
+    }
+    return true;
+}
+
+function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, manual, categories, worldImport, spatial = Boolean(isWorldMapsEnabled(settings) && scope.value.spatial)) {
     const known = new Set(catalog.map(row => row.id));
     const assertKnown = (id, path) => {
         if (known.has(id)) return id;
@@ -378,7 +390,6 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         if (!chronicle && (!fields || !fields.length)) {
             throw new MultihogStateError(`record[${index}] requires at least one nonempty identity field or a nonempty content string.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
         }
-            const spatial = Boolean(isWorldMapsEnabled(settings) && scope.value.spatial);
         const label = String(record.label || '').trim();
         operations.push({
             op: 'create', book: categoryBook(category, settings, catalog, scopeBooks, lore), category,
@@ -403,7 +414,7 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         op: 'patch', id: assertKnown(rename.id, `rename[${index}].id`),
         ...(rename.label === undefined ? {} : { label: rename.label }),
         ...(rename.keys === undefined ? {} : { keys: rename.keys }),
-        ...(isWorldMapsEnabled(settings) && scope.value.spatial && rename.provisional !== undefined ? { extensions: { provisionalName: rename.provisional } } : {}),
+        ...(spatial && rename.provisional !== undefined ? { extensions: { provisionalName: rename.provisional } } : {}),
         ...(rename.parentId === undefined ? {} : { parentId: rename.parentId === null ? null : assertKnown(rename.parentId, `rename[${index}].parentId`) }),
     });
     for (const [index, id] of (args.delete_ids || []).entries()) {
@@ -458,10 +469,15 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
             record: createdRefs, delete: args.delete_ids || [], reason: worldImport ? 'World import.' : 'Server-owned Lorebook Agent pass.',
         }].slice(-100),
     };
+    const geography = spatial ? geographyReferences(args, id =>
+        typeof id === 'string' && /^\$record:\d+$/.test(id) ? createdRefs[Number(id.slice(8))] : id) : null;
+    const hasGeography = Boolean(geography && (geography.territories.length || geography.sites.length || geography.routes.length));
+    const hasNewLoc = operations.some(op => op.op === 'create' && op.category === 'LOC');
+    const activateWorld = Boolean(spatial && !scope.value.spatial && (hasNewLoc || hasGeography));
     return { core, loreWrite: {
         operations,
-        ...(isWorldMapsEnabled(settings) && scope.value.spatial ? { geography: geographyReferences(args, id =>
-            typeof id === 'string' && /^\$record:\d+$/.test(id) ? createdRefs[Number(id.slice(8))] : id) } : {}),
+        ...(spatial ? { geography } : {}),
+        ...(activateWorld ? { activateWorld: true } : {}),
         scopeState: nextState, expectedScopeRevision: scope.revision,
         expectedBookRevisions,
     } };
@@ -621,7 +637,10 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const categories = enabledCategories(settings);
     if (worldImport && !categories.includes('WI')) categories.push('WI');
     const keyring = buildKeyringText(catalog, activeIds);
-    const spatial = Boolean(isWorldMapsEnabled(settings) && scope.value.spatial);
+    const worldMapsEnabled = isWorldMapsEnabled(settings);
+    const autoActivateSpatial = Boolean(worldMapsEnabled && !scope.value.spatial && !cleanup && canAutoActivateSpatialWorld(catalog));
+    const spatial = Boolean(worldMapsEnabled && (scope.value.spatial || autoActivateSpatial));
+    const activeWorld = scope.value.spatial || (autoActivateSpatial ? emptyWorld() : null);
     const { system: baseSystem, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, spatial: spatial && !cleanup, manual: Boolean(manual), categories,
         npcBook: categoryBook('NPC', settings, catalog, scopeBooks, lore), locationBook: categoryBook('LOC', settings, catalog, scopeBooks, lore) });
     const cleanupInstructions = settings.lorebookCleanupSystemPrompt === undefined
@@ -637,7 +656,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         : audit ? `${baseSystem}\n\n${LOREBOOK_FULL_AUDIT_INSTRUCTION}`
             : worldImport ? [baseSystem, worldImportInstructions].filter(Boolean).join('\n\n') : baseSystem;
     const user = [
-        ...(spatial && !cleanup ? ['Private geography\n' + JSON.stringify(agentGeography(lore, scope.value.spatial, catalog, messages))] : []),
+        ...(spatial && !cleanup ? ['Private geography\n' + JSON.stringify(agentGeography(lore, activeWorld, catalog, messages))] : []),
         ...(!worldImport ? [`## BUDGET STATUS\n${unpinnedCount} unpinned active entries; maximum ${maxActivations}. Pinned entries do not consume the cap.${unpinnedCount > maxActivations ? ' BUDGET VIOLATION: deactivate weaker entries in this commit.' : ''}`] : []),
         `## ACTIVE MEMORY\n${context.activeMemory || 'None.'}`,
         ...(!worldImport ? [`## NEWLY ACTIVATED THIS TURN\n${context.newlyActivated || 'None.'}`] : []),
@@ -747,7 +766,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                         core: { trackerOperations: [], affectedCoreIds: [], initializedRelationshipCount: 0 } };
                 } else {
                     prepared = prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker,
-                        Boolean(manual), categories, worldImport);
+                        Boolean(manual), categories, worldImport, spatial);
                 }
                 const commitSummary = Object.entries(args)
                     .filter(([, value]) => Array.isArray(value) && value.length)
@@ -780,7 +799,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                 callIds.add(callId);
                 let observation;
                 if (call.name === 'neighborhood' && spatial) {
-                    try { observation = JSON.stringify(neighborhood(lore, scope.value.spatial, catalog, args)); } catch (error) { observation = error.message; }
+                    try { observation = JSON.stringify(neighborhood(lore, activeWorld, catalog, args)); } catch (error) { observation = error.message; }
                 } else if (call.name === 'read_entry') {
                     const id = String(args.id || '');
                     if (!knownIds.has(id) || !visibleLorebookCatalog(lore.catalog({ scopeId })).some(row => row.id === id)) {

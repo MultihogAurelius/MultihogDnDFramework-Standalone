@@ -2350,6 +2350,7 @@ export class ChatStateRepository {
                     runId, chat, messageId: run.assistant_message_id, mode: draft.mode,
                     payload: cleanAssistantPayload, interrupts, now,
                 });
+                promoteNarratorToolEffects(this.database, { runId, chatId: chat.id, variantId, now });
                 const snapshot = parse(run.prompt_snapshot_json, {});
                 commitBenchReturns(this.database, chat.id, variantId, snapshot.benchReturns, { finalize: true, now });
                 const longRest = Boolean(snapshot.longRestTool && this.database.prepare(`SELECT 1 FROM multihog_narrator_tools
@@ -2364,7 +2365,6 @@ export class ChatStateRepository {
                 const trackerRevision = commitPartyDepartures(this.database, { chatId: chat.id, variantId,
                     requests: benchRequests, departures: permanentDepartures, mutationId, runId,
                     messageId: run.assistant_message_id, chatRevision: nextRevision, now }) ?? awardRevision;
-                promoteNarratorToolEffects(this.database, { runId, chatId: chat.id, variantId, now });
                 this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
                 this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                     .run(nextRevision, now, chat.id);

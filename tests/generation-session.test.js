@@ -223,12 +223,13 @@ describe('foreground generation session', () => {
         });
     }
 
-    test('an automatic retry remains visible with optional saved-reply progress turned off', () => {
+    test('an automatic retry remains visible with optional saved-reply progress turned off and offers Retry now', () => {
         const run = { ...committed(), jobs: [{ kind: 'lorebook-agent', required: true, status: 'waiting_retry',
             error: { message: 'Provider sent invalid completion data.' } }] };
 
         expect(describeGenerationSession({ run })).toMatchObject({ kind: 'working',
-            text: 'The previous reply is saved. Waiting to retry Lorebook Agent.', actions: ['stop'], stopLabel: 'Stop remaining work' });
+            text: 'The previous reply is saved. Waiting to retry Lorebook Agent.',
+            actions: ['retry', 'stop'], retryLabel: 'Retry now', stopLabel: 'Stop remaining work' });
     });
 
     test('late HTTP drafts cannot rewind a newer SSE checkpoint or unselect a committed reply', async () => {
@@ -513,7 +514,7 @@ describe('foreground generation session', () => {
         expect(describeGenerationSession({ run: retrying })).toMatchObject({
             kind: 'working', theme: 'map-architect', icon: 'fa-compass', text: 'Map Architect · Waiting to retry map generation…',
             failures: [{ kind: 'Map Architect', message: 'Gateway timeout' }],
-            actions: ['stop'], stopLabel: 'Stop map generation',
+            actions: ['retry', 'stop'], retryLabel: 'Retry now', stopLabel: 'Stop map generation',
         });
 
         const updates = stream();

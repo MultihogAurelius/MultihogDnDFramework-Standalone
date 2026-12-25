@@ -3,11 +3,11 @@ const rollPattern = /^\(Roll:\s*([1-9]|1\d|20)(?:\s*\[Roll\])?\s*([+−-])\s*(\d
 const attackTermMatch = String.raw`[+−-]\s*\d{1,3}(?:\s*\[[^\]\r\n]{1,40}\])?`;
 const attackTermCapture = String.raw`([+−-])\s*(\d{1,3})(?:\s*\[([^\]\r\n]{1,40})\])?`;
 const attackPattern = new RegExp(
-    String.raw`^\(Attack:\s*([1-9]|1\d|20)\s*\[Roll\]\s*([+−-])\s*(\d{1,3})\s*\[Mod\]((?:\s*${attackTermMatch})*)\s*=\s*(-?\d{1,4})\s+vs\s+AC\s+(\d{1,3})(?:\s*;\s*(?:advantage|disadvantage)\s+rolls:\s*(?:[1-9]|1\d|20)\s*\/\s*(?:[1-9]|1\d|20))?(?:\s*[—–-]\s*(?:critical\s+)?(?:hit|miss|success|failure|pass|fail))?\)$`,
+    String.raw`^\(Attack:\s*([1-9]|1\d|20)(?:\s*\/\s*([1-9]|1\d|20))?\s*\[Roll(?:\s*[—–,;:-]\s*([^\]\r\n]{1,60}))?\]\s*([+−-])\s*(\d{1,3})\s*\[Mod\]((?:\s*${attackTermMatch})*)\s*=\s*(-?\d{1,4})\s+vs\s+AC\s+(\d{1,3})(?:\s*;\s*(?:advantage|disadvantage)\s+rolls:\s*(?:[1-9]|1\d|20)\s*\/\s*(?:[1-9]|1\d|20))?(?:\s*[—–-]\s*(?:critical\s+)?(?:hit|miss|success|failure|pass|fail))?\)$`,
     'iu',
 );
 const extraAttackTermPattern = new RegExp(attackTermCapture, 'gu');
-const damagePattern = /^\(Damage:\s*([^→()\r\n]{1,100}?)\s*→\s*(?:(\d+(?:\s*\+\s*\d+)+)\s*=\s*)?(\d{1,6})\s+([\p{L}][\p{L} -]{0,39})\)$/iu;
+const damagePattern = /^\(Damage:\s*([^→()\r\n]{1,100}?)\s*→\s*(?:(\d+(?:\s*\+\s*\d+)+)\s*=\s*)?(\d{1,6})\s+([\p{L}][\p{L} -]{0,39}?)(?:\s*([—–;,]\s*[^()\r\n]{1,120}))?\)$/iu;
 const diceFormula = /^(?:[1-9]\d{0,2})?d[1-9]\d{0,2}(?:\s*[+−-]\s*(?:\d{0,3}d)?\d{1,3})*$/i;
 
 function d20Roll(label, target, [, die, sign, modifier, total], attack = false) {
@@ -23,9 +23,25 @@ function d20Roll(label, target, [, die, sign, modifier, total], attack = false) 
 }
 
 function parseAttackRoll(match) {
-    const [, die, sign, modifier, extraText, total, target] = match;
+    const [, firstDie, secondDie, rollNote, sign, modifier, extraText, total, target] = match;
+    let die = firstDie;
+    if (secondDie) {
+        const a = Number(firstDie);
+        const b = Number(secondDie);
+        const taken = rollNote?.match(/\btake\s+([1-9]|1\d|20)\b/i)?.[1];
+        if (taken && (Number(taken) === a || Number(taken) === b)) {
+            die = taken;
+        } else if (/\bdisadvantage\b/i.test(rollNote || '')) {
+            die = String(Math.min(a, b));
+        } else if (/\badvantage\b/i.test(rollNote || '')) {
+            die = String(Math.max(a, b));
+        }
+    }
     let sum = Number(die) + (sign === '+' ? Number(modifier) : -Number(modifier));
-    const formulaParts = [`${die} ${sign} ${modifier}`];
+    const head = secondDie
+        ? `${firstDie} / ${secondDie}${rollNote ? ` [${rollNote.trim()}]` : ''}`
+        : (rollNote ? `${die} [${rollNote.trim()}]` : die);
+    const formulaParts = [`${head} ${sign} ${modifier}`];
     if (extraText) {
         extraAttackTermPattern.lastIndex = 0;
         let term;
@@ -61,7 +77,7 @@ export function parseCombatRoll(text) {
 
     const damage = damagePattern.exec(text);
     if (!damage) return null;
-    const [, source, breakdown, total, type] = damage;
+    const [, source, breakdown, total, type, rawNote] = damage;
     const group = /^([1-9]\d{0,2})\s+[\p{L}-]+$/u.exec(source);
     const named = /^[\p{L}][\p{L}\p{M}\p{N} '’.:-]*$/u.exec(source);
     // Validate the arithmetic without its source labels, preserving them for display.
@@ -73,7 +89,8 @@ export function parseCombatRoll(text) {
         if (parts.reduce((sum, part) => sum + part, 0) !== Number(total)) return null;
     }
     const formula = source + ' →' + (breakdown ? ` ${breakdown} =` : '');
-    return { label: 'Damage', formula, total, type };
+    const note = rawNote?.trim();
+    return note ? { label: 'Damage', formula, total, type, note } : { label: 'Damage', formula, total, type };
 }
 
 export function parseCustomRoll(text) {
@@ -102,7 +119,7 @@ export function matchRollEnd(text, start) {
     return -1;
 }
 
-function rollBadge({ label, target, die, formula, total, success, attack, type, custom, verdict }) {
+function rollBadge({ label, target, die, formula, total, success, attack, type, note, custom, verdict }) {
     const badge = document.createElement('span');
     badge.className = 'mh-skill-roll';
     if (die) badge.dataset.die = die;
@@ -137,7 +154,7 @@ function rollBadge({ label, target, die, formula, total, success, attack, type, 
         return badge;
     }
     if (type) {
-        equation.append(' ' + type);
+        equation.append(' ' + type + (note ? (/^[;,]/.test(note) ? note : ' ' + note) : ''));
         return badge;
     }
     const outcome = document.createElement('span');

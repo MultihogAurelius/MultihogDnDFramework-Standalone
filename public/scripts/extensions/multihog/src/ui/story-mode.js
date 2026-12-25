@@ -37,6 +37,17 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     const hud = document.createElement('div');
     hud.id = 'rt-story-hud';
     hud.className = 'rt-footer-designer';
+    const levelUpBadge = document.createElement('div');
+    levelUpBadge.className = 'rt-story-levelup-header';
+    levelUpBadge.innerHTML = '<span class="rt-story-levelup-badge"><i class="fa-solid fa-angles-up" aria-hidden="true"></i> Level Up</span>';
+    const levelUpActions = document.createElement('div');
+    levelUpActions.className = 'rt-story-levelup-actions';
+    const levelUpOk = document.createElement('button');
+    levelUpOk.type = 'button';
+    levelUpOk.className = 'rt-story-levelup-ok';
+    levelUpOk.textContent = 'OK';
+    levelUpOk.setAttribute('aria-label', 'Acknowledge level up and return to turn');
+    levelUpActions.append(levelUpOk);
     chat.before(bar);
     chat.after(hud);
 
@@ -44,6 +55,8 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     let selected = null;
     let current = null;
     let footer = null;
+    let currentLevelUpKey = null;
+    const dismissedNotices = new Set();
     let transcriptTop = 0;
     let storyTop = 0;
     let savedPage = null;
@@ -66,9 +79,34 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         follow = current.scrollHeight - current.clientHeight - lastTop <= 10;
     }, true);
     const streaming = () => document.documentElement.classList.contains('rt-cyoa-streaming');
-    const rows = () => Array.from(chat.querySelectorAll(':scope > .mes[is_user="false"]:not([is_system="true"], .multihog-hidden-tool), :scope > .mes[is_user="false"][type="level_up"]:not(.rt-levelup-intermediate, .multihog-hidden-tool)'));
     const indexOf = node => Number(node.getAttribute('mesid'));
+    const allTurnsSelector = ':scope > .mes[is_user="false"]:not([is_system="true"], .multihog-hidden-tool), :scope > .mes[is_user="false"][type="level_up"]:not(.rt-levelup-intermediate, .multihog-hidden-tool)';
+    const isResolvedLevelUp = (node, messages) => {
+        if (node.getAttribute('type') !== 'level_up') return false;
+        const msg = messages[indexOf(node)];
+        if (msg?.extra?.levelUpPhase === 'resolved') return true;
+        return !msg?.extra?.levelUpPhase
+            && !node.querySelector('.rt-levelup-choices button:not(:disabled), button[data-levelup-choice]:not(:disabled)');
+    };
+    const levelUpKeyOf = (node, messages) => {
+        const idx = indexOf(node);
+        return messages[idx]?.message_id || String(idx);
+    };
+    const rows = () => {
+        const messages = getChat();
+        return Array.from(chat.querySelectorAll(allTurnsSelector))
+            .filter(node => !(isResolvedLevelUp(node, messages) && dismissedNotices.has(levelUpKeyOf(node, messages))));
+    };
     const choiceSelector = 'button[data-cyoa-bound], .rt-cyoa-choices button, .rt-levelup-choices button, button[data-levelup-choice]';
+
+    function dismissCurrentLevelUp() {
+        if (!currentLevelUpKey) return false;
+        dismissedNotices.add(currentLevelUpKey);
+        currentLevelUpKey = null;
+        render();
+        return true;
+    }
+    levelUpOk.addEventListener('click', dismissCurrentLevelUp);
 
     function render() {
         const turns = enabled ? rows() : [];
@@ -88,11 +126,14 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             scrollFrame = null;
             writing = false;
             lastIndex = -1;
-            current?.classList.remove('rt-story-page', 'rt-story-locked');
+            current?.classList.remove('rt-story-page', 'rt-story-locked', 'rt-story-levelup-page');
             current?.querySelectorAll('.rt-story-picked').forEach(el => el.classList.remove('rt-story-picked'));
             current = page;
             action.remove();
             action.setAttribute('aria-expanded', 'false');
+            levelUpBadge.remove();
+            levelUpActions.remove();
+            currentLevelUpKey = null;
             if (page) {
                 page.prepend(action);
                 page.classList.add('rt-story-page');
@@ -109,6 +150,17 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         }
 
         const messages = getChat();
+        const isLevelUpSummary = isResolvedLevelUp(page, messages);
+        page.classList.toggle('rt-story-levelup-page', isLevelUpSummary);
+        if (isLevelUpSummary) {
+            currentLevelUpKey = levelUpKeyOf(page, messages);
+            if (!levelUpBadge.isConnected || levelUpBadge.parentElement !== page) page.prepend(levelUpBadge);
+            if (!levelUpActions.isConnected || levelUpActions.parentElement !== page) page.append(levelUpActions);
+        } else {
+            currentLevelUpKey = null;
+            levelUpBadge.remove();
+            levelUpActions.remove();
+        }
         const index = indexOf(page);
         const at = turns.indexOf(page);
         const before = messages[index - 1];
@@ -137,7 +189,9 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             button.classList.toggle('rt-story-picked', Boolean(after?.is_user && raw && raw === after.mes?.trim()));
         }
 
-        const strip = page.querySelector('.rt-status-strip') || (!selected && streaming() && turns.at(-2)?.querySelector('.rt-status-strip'));
+        const strip = page.querySelector('.rt-status-strip')
+            || (isLevelUpSummary && turns[at - 1]?.querySelector('.rt-status-strip'))
+            || (!selected && streaming() && turns.at(-2)?.querySelector('.rt-status-strip'));
         if (footer !== strip) {
             footer = strip;
             hud.replaceChildren(...(strip ? [strip.cloneNode(true)] : []));
@@ -248,6 +302,11 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         if (event.altKey && event.shiftKey && event.code === 'KeyS') {
             event.preventDefault();
             switchMode();
+        } else if (enabled && current && currentLevelUpKey && !event.altKey && !event.shiftKey
+            && (event.code === 'Space' || event.key === ' ' || event.key === 'Enter')
+            && !event.target.closest('input, textarea, select, [contenteditable], button, a, .drawer-content, .rpg-tracker-panel')) {
+            event.preventDefault();
+            dismissCurrentLevelUp();
         } else if (enabled && current && !locked && !event.altKey && !event.shiftKey && /^[1-9]$/.test(event.key)
             && !event.target.closest('input, textarea, select, [contenteditable], .drawer-content, .rpg-tracker-panel')) {
             const button = Array.from(current.querySelectorAll(choiceSelector))

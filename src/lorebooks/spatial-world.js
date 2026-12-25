@@ -156,7 +156,7 @@ export function validateWorld(world, locations, before = [], transfers = []) {
 }
 
 function detail(text = '') {
-    check(typeof text === 'string' && text.length <= 512, 'Use at most 512 characters of learned details.');
+    check(typeof text === 'string' && text.length <= 1000, 'Use at most 1000 characters of learned details.');
     return text.trim();
 }
 

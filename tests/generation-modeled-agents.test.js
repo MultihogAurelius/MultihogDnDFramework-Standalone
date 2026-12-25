@@ -621,6 +621,100 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(trackerRequest.profile.config.model).toBe('tracker/model');
     });
 
+    test('Lorebook Agent auto-activates spatial world maps when world_maps is enabled and no untiered LOCs exist', async () => {
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'syspromptModules', value: { combat: true, world_maps: true } },
+            { type: 'set', path: 'routerEnabled', value: true },
+            { type: 'set', path: 'routerRunEvery', value: 1 },
+        ], 'enable-world-maps');
+        commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo',
+            value: '[TIME]\nCurrent Time: 06:00 AM, Day 1\n[/TIME]' }], 'memo-spatial');
+        const trackerProfile = multihog.saveGenerationProfile({
+            name: 'Tracker', provider: 'openrouter', config: { model: 'tracker/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'tracker-profile-spatial',
+        });
+        const loreProfile = multihog.saveGenerationProfile({
+            name: 'Lore', provider: 'openrouter', config: { model: 'lore/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'lore-profile-spatial',
+        });
+        expect(lore.getScopeState(chat.chatId).value.spatial).toBeUndefined();
+        const requests = [];
+        const provider = { async *dispatch(request) {
+            requests.push(request);
+            if (request.tools?.some(tool => tool.function?.name === 'commit')) {
+                yield { type: 'tool_call', id: 'commit-spatial', name: 'commit', arguments: JSON.stringify({
+                    record: [
+                        { category: 'LOC', label: 'Ford Flats', tier: 'T1', keys: ['Ford Flats'], fields: { Overview: 'Low muddy flats.' } },
+                        { category: 'LOC', label: 'Collapsed Culvert', tier: 'T2', parentId: '$record:0', keys: ['culvert'], fields: { Overview: 'A broken drainage culvert.' } },
+                    ],
+                    territories: [{ id: '$record:0', radius: 15 }],
+                    sites: [{ id: '$record:1', placement: { relativeTo: '$record:0', bearing: 'N', distance: 2 }, state: 'visited' }],
+                }) };
+            } else {
+                yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                yield { type: 'done', finishReason: 'stop' };
+            }
+        } };
+        const queued = finalizedTurn({ 'state-tracker': trackerProfile.id, 'lorebook-agent': loreProfile.id });
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, provider,
+            readSecret: (_directories, key) => key === 'api_key_openrouter' ? SECRET : '' });
+        await worker.waitForIdle();
+
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.find(job => job.kind === 'lorebook-agent')).toMatchObject({ status: 'succeeded' });
+        const loreRequest = requests.find(request => request.tools?.some(tool => tool.function?.name === 'commit'));
+        expect(loreRequest.messages.map(m => m.content).join('\n')).toContain('Every LOC record requires tier');
+        const state = lore.getScopeState(chat.chatId).value;
+        expect(state.spatial).toMatchObject({ initialized: true });
+        const locs = lore.catalog({ scopeId: chat.chatId }).filter(row => row.category === 'LOC');
+        expect(locs).toEqual(expect.arrayContaining([
+            expect.objectContaining({ label: 'Ford Flats', tier: 'T1' }),
+            expect.objectContaining({ label: 'Collapsed Culvert', tier: 'T2' }),
+        ]));
+    });
+
+    test('Lorebook Agent skips auto-activation when untiered LOC entries already exist', async () => {
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'syspromptModules', value: { combat: true, world_maps: true } },
+            { type: 'set', path: 'routerEnabled', value: true },
+            { type: 'set', path: 'routerRunEvery', value: 1 },
+        ], 'enable-world-maps-legacy');
+        commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo',
+            value: '[TIME]\nCurrent Time: 06:00 AM, Day 1\n[/TIME]' }], 'memo-legacy');
+        const trackerProfile = multihog.saveGenerationProfile({
+            name: 'Tracker', provider: 'openrouter', config: { model: 'tracker/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'tracker-profile-legacy',
+        });
+        const loreProfile = multihog.saveGenerationProfile({
+            name: 'Lore', provider: 'openrouter', config: { model: 'lore/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'lore-profile-legacy',
+        });
+        lore.replaceBook('Legacy locations', { entries: { 0: { uid: 0, comment: 'Old Road', key: ['Old Road'],
+            extensions: { rpgCategory: 'LOC' }, content: 'An old road.' } } }, { scopeId: chat.chatId });
+        const requests = [];
+        const provider = { async *dispatch(request) {
+            requests.push(request);
+            if (request.tools?.some(tool => tool.function?.name === 'commit')) {
+                yield { type: 'tool_call', id: 'commit-legacy', name: 'commit', arguments: JSON.stringify({
+                    record: [{ category: 'LOC', label: 'New Camp', keys: ['New Camp'], fields: { Overview: 'A roadside camp.' } }],
+                }) };
+            } else {
+                yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                yield { type: 'done', finishReason: 'stop' };
+            }
+        } };
+        const queued = finalizedTurn({ 'state-tracker': trackerProfile.id, 'lorebook-agent': loreProfile.id });
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, provider,
+            readSecret: (_directories, key) => key === 'api_key_openrouter' ? SECRET : '' });
+        await worker.waitForIdle();
+
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.find(job => job.kind === 'lorebook-agent')).toMatchObject({ status: 'succeeded' });
+        const loreRequest = requests.find(request => request.tools?.some(tool => tool.function?.name === 'commit'));
+        expect(loreRequest.messages.map(m => m.content).join('\n')).not.toContain('Every LOC record requires tier');
+        expect(lore.getScopeState(chat.chatId).value.spatial).toBeUndefined();
+    });
+
     test.each([false, true])('departure Evolution uses immutable map identity and atomically consumes it (already fired: %s)', async alreadyFired => {
         lore.replaceBook('Renamed atlas', { entries: { 0: { uid: 0, comment: 'Renamed Ward', key: ['Renamed Ward'],
             extensions: { rpgCategory: 'LOC' }, content: '[MAP]\n' + JSON.stringify({ version: 3,

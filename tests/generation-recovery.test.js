@@ -470,6 +470,31 @@ describe('durable generation bookkeeping', () => {
         expect(chats.getChat(chat.chatId).drafts).toHaveLength(0);
     });
 
+    test('retryGeneration wakes a waiting_retry job immediately without resetting attempts or rejectedCall', () => {
+        const queued = queue();
+        new GenerationCoordinator(multihog).runOnce();
+        const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+        chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'retry-now-finalize', payload: { mes: 'The gate opens.' } });
+        const job = multihog.claimNextJob();
+        expect(job.attempts).toBe(1);
+        multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
+            error: { code: 'LOREBOOK_AGENT_INVALID_ACTION', message: 'Unsupported field.' },
+            rejectedCall: '{"record":[{}]}' });
+        expect(multihog.claimNextJob()).toBeNull();
+        const retried = multihog.retryGeneration(queued.runId);
+        expect(retried.retried).toBe(1);
+        const updated = retried.run.jobs.find(item => item.id === job.id);
+        expect(updated.status).toBe('waiting_retry');
+        expect(updated.attempts).toBe(1);
+        expect(updated.nextAttemptAt).toBeNull();
+        expect(updated.error).toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION', message: 'Unsupported field.' });
+        const reclaimed = multihog.claimNextJob();
+        expect(reclaimed.id).toBe(job.id);
+        expect(reclaimed.attempts).toBe(2);
+        expect(reclaimed.rejectedCall).toBe('{"record":[{}]}');
+    });
+
     test('post-turn retries use exactly 1s/5s/30s delays and stale waivers name only the failed jobs', () => {
         const queued = queue();
         new GenerationCoordinator(multihog).runOnce();

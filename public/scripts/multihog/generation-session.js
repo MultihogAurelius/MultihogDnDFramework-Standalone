@@ -90,12 +90,15 @@ export function describeGenerationSession({ run = null, error = null, preparing 
         if (isMapArchitectRun(run)) {
             const retrying = jobs.find(job => job.status === 'waiting_retry' || (job.status === 'running' && job.error));
             const failures = retrying?.error?.message ? [{ kind: 'Map Architect', message: retrying.error.message }] : [];
-            const detail = retrying?.status === 'waiting_retry' ? 'Waiting to retry map generation…'
+            const waitingRetry = retrying?.status === 'waiting_retry';
+            const detail = waitingRetry ? 'Waiting to retry map generation…'
                 : retrying ? 'Retrying map generation…' : 'Generating a map…';
             return { kind: 'working', theme: 'map-architect', icon: 'fa-compass',
                 text: `${blockedPrefix}Map Architect · ${detail}`,
                 ...(failures.length ? { failures } : {}),
-                actions: ['stop'], stopLabel: 'Stop map generation', disabled: acting };
+                actions: waitingRetry ? ['retry', 'stop'] : ['stop'],
+                ...(waitingRetry ? { retryLabel: 'Retry now' } : {}),
+                stopLabel: 'Stop map generation', disabled: acting };
         }
         if (!showReplySaved && !blockedTask) return { kind: 'idle', actions: [] };
         return { kind: 'working',
@@ -116,8 +119,11 @@ export function describeGenerationSession({ run = null, error = null, preparing 
                     : job?.status === 'running' ? `${jobLabel(job.kind)} is still running.`
                         : job ? `Waiting for ${jobLabel(job.kind)}.` : 'Required work is finishing.';
             const failures = retrying?.error?.message ? [{ kind: jobLabel(retrying.kind), message: retrying.error.message }] : [];
+            const waitingRetry = job?.status === 'waiting_retry';
             return { kind: 'working', text: `${blockedPrefix}The previous reply is saved. ${progress}`, failures,
-                actions: ['stop'], stopLabel: 'Stop remaining work', disabled: acting };
+                actions: waitingRetry ? ['retry', 'stop'] : ['stop'],
+                ...(waitingRetry ? { retryLabel: 'Retry now' } : {}),
+                stopLabel: 'Stop remaining work', disabled: acting };
         }
         if (!showReplySaved) return { kind: 'idle', actions: [] };
         return { kind: 'working', text: `Reply saved. Processing turn${names.length ? ': ' + names.join(', ') : '…'}`,

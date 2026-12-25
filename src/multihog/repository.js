@@ -3453,6 +3453,7 @@ export class MultihogRepository {
                             const committed = view.commitEntries({
                                 scopeId, mutationId: `job-lore:${job.id}`, operations: loreWrite.operations,
                                 geography: job.kind === 'lorebook-agent' ? loreWrite.geography : undefined,
+                                activateWorld: job.kind === 'lorebook-agent' ? loreWrite.activateWorld : undefined,
                                 scopeState: loreWrite.scopeState, expectedScopeRevision: loreWrite.expectedScopeRevision,
                                 expectedBookRevisions: loreWrite.expectedBookRevisions,
                                 variantId: effectTarget.selectedVariantId, chatId: job.chat_id,
@@ -3852,6 +3853,13 @@ export class MultihogRepository {
                 const run = this.getGenerationRun(runId);
                 this.#assertGenerationActionRevision(run, expectedRevision);
                 if (run.status !== 'barrier_failed') {
+                    if (combatProfileId === undefined && ['queued', 'streaming'].includes(run.status)
+                        && run.jobs.some(job => job.status === 'waiting_retry')) {
+                        const result = this.database.prepare(`UPDATE multihog_generation_jobs
+                            SET next_attempt_at = NULL, updated_at = ?
+                            WHERE run_id = ? AND status = 'waiting_retry'`).run(now, runId);
+                        return { retried: Number(result.changes) };
+                    }
                     throw new MultihogStateError('Only a failed turn barrier can be retried.', 'GENERATION_RETRY_NOT_FAILED', 409);
                 }
                 if (combatProfileId !== undefined) {

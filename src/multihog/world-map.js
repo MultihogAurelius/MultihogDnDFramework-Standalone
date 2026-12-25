@@ -341,9 +341,9 @@ export async function worldRequest(context, request) {
 
 export async function ensureMapLocation(context, scopeId, site, id, hostId) {
     const { repository, lore, run, job } = context;
-    if (!lore.getScopeState(scopeId).value.spatial) return null;
     const current = inspect(repository, lore, run.chatId);
     if (!current.worldMapsEnabled) return null;
+    if (!current.world && current.rows.some(row => !row.tier)) return null;
     demand(current.source.scopeId === scopeId, 'Campaign scope changed.');
     const named = current.rows.filter(row => row.label.normalize('NFKC').toLowerCase() === site.normalize('NFKC').toLowerCase());
     const matches = id ? current.rows.filter(row => row.id === id)
@@ -587,7 +587,7 @@ Return JSON only: {"routes":[{"from":"LOC:...","to":"LOC:...","name":"...","dist
             distance,
             unit: 'km',
             known: Boolean(r.known),
-            ...(typeof r.learned === 'string' && r.learned.trim() ? { learned: r.learned.trim().slice(0, 512) } : {}),
+            ...(typeof r.learned === 'string' && r.learned.trim() ? { learned: r.learned.trim().slice(0, 1000) } : {}),
         });
     }
     if (!accepted.length) return { ok: true, routesAdded: 0, slots };
@@ -722,7 +722,7 @@ Return JSON only: {"sites":[{"id":"LOC:...","state":"visited","learned":"..."}],
         if (newRank <= oldRank) continue;
         seenSites.add(id);
         const learned = typeof item.learned === 'string' && item.learned.trim()
-            ? item.learned.trim().slice(0, 512)
+            ? item.learned.trim().slice(0, 1000)
             : (existing.learned || '');
         siteUpdates.push({ id, state: nextState, ...(learned ? { learned } : {}) });
     }
@@ -736,7 +736,7 @@ Return JSON only: {"sites":[{"id":"LOC:...","state":"visited","learned":"..."}],
         if (!existing || seenRoutes.has(id) || existing.known === true || item?.known !== true) continue;
         seenRoutes.add(id);
         const learned = typeof item.learned === 'string' && item.learned.trim()
-            ? item.learned.trim().slice(0, 512)
+            ? item.learned.trim().slice(0, 1000)
             : (existing.learned || '');
         routeUpdates.push({
             id: existing.id,

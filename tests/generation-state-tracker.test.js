@@ -18,6 +18,8 @@ import { composeStateTrackerMessages, executeStateTrackerJob } from '../src/mult
 import { migrateCombatDefaults, MultihogRepository } from '../src/multihog/repository.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
+import { readVariantEffect } from '../src/multihog/variant-effects.js';
+import { rewindDerivedTimeline } from '../src/multihog/derived-rebuild.js';
 import { composeNarratorMessages } from '../public/scripts/multihog/prompt-snapshot.js';
 import { formatXpTablePromptBlock } from '../public/scripts/multihog/xp-progression.js';
 
@@ -354,6 +356,72 @@ describe('server-owned State Tracker execution', () => {
         const collapsedOut = reconcileFinalCombatSlices(collapsedSlices, collapsedRaw, collapsedFinal, { replyFormatting: { collapseNewlines: true } });
         expect(collapsedOut[0].end).toBe(10);
         expect(collapsedOut[1].end).toBe(collapsedFinal.length);
+    });
+
+    test('combat end slice plus XP award chains variant effects chronologically and rewinds cleanly', async () => {
+        const preTurnMemo = [
+            '[CHARACTER]', 'Hero: 10/10 HP', 'Level: 1 | XP: 0/300', '[/CHARACTER]',
+            '[TIME]', '06:10 AM, Day 0', '[/TIME]',
+            '[COMBAT]', 'COMBAT ROUND 1',
+            'Initiative/Turn Order: Hero (20) -> Goblin (10)',
+            'ENEMIES:', 'Goblin: 3/10 HP',
+            '[/COMBAT]',
+        ].join('\n');
+        multihog.commitComponent({
+            scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: 1, mutationId: 'combat-end-xp-memo',
+            operations: [{ type: 'set', path: 'currentMemo', value: preTurnMemo }],
+        });
+        const profile = multihog.saveGenerationProfile({
+            name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'create-profile-end-xp',
+        });
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'queue-combat-end-xp', combatPrefetch: true,
+            userMessage: { name: 'Player', is_user: true, mes: 'Finish the goblin.' },
+            profileId: profile.id,
+        });
+        new GenerationCoordinator(multihog).runOnce();
+        const job = multihog.claimNextJob({ kinds: ['narrator'] });
+
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'state-tracker') {
+                    yield {
+                        type: 'delta',
+                        text: [
+                            '[TIME]', '06:12 AM, Day 0', '[/TIME]',
+                            '[COMBAT]', 'NONE', '[/COMBAT]',
+                            '[PATCH]', 'Action: DIFF', 'Entity: PARTY', 'Category: XP', 'Item: Victory', 'Change: +150', '[/PATCH]',
+                        ].join('\n'),
+                    };
+                } else {
+                    yield { type: 'delta', text: 'You fell the goblin. [XP:PARTY:150|Victory]\n<end_combat/>\n<choices>Search</choices>' };
+                }
+            },
+        };
+        const outcome = await executeNarratorJob({ repository: multihog, chats, lore, job, directories, provider, readSecret });
+        const finishedRun = multihog.getGenerationRun(queued.runId);
+        const variantId = outcome.variantId || finishedRun.selectedVariantId;
+        expect(variantId).toBeTruthy();
+
+        const liveAfter = multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo;
+        expect(liveAfter).toContain('06:12 AM');
+        expect(liveAfter).toContain('XP: 150/300');
+        expect(liveAfter).not.toContain('COMBAT ROUND');
+
+        const effect = readVariantEffect(multihog.database, variantId);
+        const memoEffect = effect?.components?.tracker?.fields?.currentMemo;
+        expect(memoEffect?.before?.value).toBe(preTurnMemo);
+        expect(memoEffect?.after?.value).toBe(liveAfter);
+
+        // Rewinding the turn must succeed with no conflict and restore preTurnMemo exactly.
+        const rewound = rewindDerivedTimeline(multihog.database, {
+            chatId: chat.chatId, ordinal: 0, now: Date.now(),
+        });
+        expect(rewound.componentRevisions.tracker).toBeDefined();
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBe(preTurnMemo);
     });
 
     function finalizeTurn(mes = 'Cormac follows the gravel lip downstream.', suffix = '') {

@@ -1,7 +1,7 @@
 import { customQueue } from '../../public/scripts/multihog/custom-rng.js';
 import { stripAwards } from '../../public/scripts/multihog/xp-awards.js';
 import { randomInt } from 'node:crypto';
-import { buildRngBlock, combatFooterReminder, makeRngQueue, mergeSnapshotSettings, RNG_QUEUE_LEN } from '../../public/scripts/multihog/prompt-snapshot.js';
+import { buildRngBlock, combatFooterReminder, expandPromptMacros, makeRngQueue, mergeSnapshotSettings, RNG_QUEUE_LEN } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { planCombat, combatDirective, MAX_COMBAT_SLICES } from '../../public/scripts/multihog/combat-batches.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { executeStateTrackerJob } from './state-tracker-executor.js';
@@ -55,9 +55,10 @@ export function prepareBatch(repository, run, job, draft, used) {
     const directive = combatDirective(plan, count, campaignConfig.combatDeathRulePrompt);
     const rolls = closing ? '' : progress?.rolls ?? batchRolls(run.promptSnapshot, run.id + '-' + (count + 1), undefined, plan.slice.length);
     const actor = plan?.slice[0];
+    const actorName = actor ? (expandPromptMacros(actor.name, run.promptSnapshot) || actor.name) : '';
     const detail = playerFirst ? 'Round ' + plan.playerRound + ' — Player’s turn'
         : closing ? 'Concluding combat…'
-            : plan.batchSize === 1 ? 'Round ' + actor.round + ' — ' + actor.name + '’s turn'
+            : plan.batchSize === 1 ? 'Round ' + actor.round + ' — ' + actorName + '’s turn'
                 : 'Round ' + actor.round + ' — Resolving combat batch ' + (count + 1) + '/' + (count + plan.totalRemaining) + '…';
     repository.recordGenerationActivity({ job, source: 'combat-initializer', stage: 'combat-batch', detail });
     return { plan, closing, prefix, count, revision: tracker.revision, progress, rolls, label: detail, instruction: {
