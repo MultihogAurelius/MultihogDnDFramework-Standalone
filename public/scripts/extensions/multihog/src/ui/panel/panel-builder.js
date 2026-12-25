@@ -2383,6 +2383,7 @@ export function createPanel(dependencies) {
     const { syncAgentNav, syncLastRunDisplay, updateUndoLabel } = agentActivity;
 
     let _terminalSteps = createEmptyTerminalBuffers();
+    const expandedCommitKeys = new Set();
     const terminalStreams = new Map();
     const clearedStreamFrames = new Map();
     const terminalPanes = Object.fromEntries(
@@ -2398,10 +2399,12 @@ export function createPanel(dependencies) {
     const logHistorySection = agentPanel.querySelector('#rt-agent-terminal-log-history');
     const terminalTabButtons = agentPanel.querySelectorAll('.rt-agent-terminal-tab-btn');
 
-    const renderTerminalPaneForSource = (source) => {
+    const renderTerminalPaneForSource = (source, { scroll = true, forceScroll = false } = {}) => {
         const feed = terminalPanes[source];
         if (!feed) return;
         const showStream = Boolean(streamToggle?.checked);
+        const prevScrollTop = feed.scrollTop;
+        const wasAtBottom = feed.scrollHeight - feed.clientHeight - prevScrollTop <= 8;
         feed.classList.toggle('rt-agent-terminal-feed-stream', showStream);
         if (showStream) {
             const frame = terminalStreams.get(source);
@@ -2411,19 +2414,42 @@ export function createPanel(dependencies) {
                 : frame?.text.length || 0;
             feed.textContent = visibleLength ? frame.text.slice(-visibleLength) : '';
         } else {
-            feed.innerHTML = renderTerminalPane(_terminalSteps[source], renderLorebookTerminal);
+            feed.innerHTML = renderTerminalPane(_terminalSteps[source], steps => renderLorebookTerminal(steps, { expandedCommitKeys }));
         }
         const pane = agentPanel.querySelector(`#rt-agent-terminal-${source}`);
-        if (pane?.classList.contains('rt-agent-terminal-pane-active')) {
-            feed.scrollTop = feed.scrollHeight;
+        if (scroll && pane?.classList.contains('rt-agent-terminal-pane-active')) {
+            if (forceScroll || !showStream || wasAtBottom) {
+                feed.scrollTop = feed.scrollHeight;
+            } else {
+                feed.scrollTop = prevScrollTop;
+            }
         }
     };
+
+    AGENT_TERMINAL_TAB_IDS.forEach(source => {
+        const feed = terminalPanes[source];
+        if (!feed) return;
+        feed.addEventListener('click', (event) => {
+            const toggle = event.target?.closest?.('.rt-terminal-commit-toggle');
+            if (!toggle) return;
+            const key = toggle.getAttribute('data-commit-key');
+            if (!key) return;
+            if (expandedCommitKeys.has(key)) {
+                expandedCommitKeys.delete(key);
+            } else {
+                expandedCommitKeys.add(key);
+            }
+            const scrollTop = feed.scrollTop;
+            renderTerminalPaneForSource(source, { scroll: false });
+            feed.scrollTop = scrollTop;
+        });
+    });
 
     const getActiveTerminalTab = () => readPanelUi('agentTerminalTab');
 
     streamToggle?.addEventListener('change', () => {
         setPanelUi('agentTerminalStream', streamToggle.checked);
-        renderTerminalPaneForSource(getActiveTerminalTab());
+        renderTerminalPaneForSource(getActiveTerminalTab(), { forceScroll: true });
     });
 
     const applyTerminalTab = (tabId, { persist = true } = {}) => {
@@ -2441,7 +2467,7 @@ export function createPanel(dependencies) {
         if (logHistorySection) {
             logHistorySection.style.display = nextTab === 'lorebook_agent' ? 'block' : 'none';
         }
-        renderTerminalPaneForSource(nextTab);
+        renderTerminalPaneForSource(nextTab, { forceScroll: true });
     };
 
     applyTerminalTab(getActiveTerminalTab(), { persist: false });
@@ -2511,6 +2537,7 @@ export function createPanel(dependencies) {
     document.addEventListener('rt_agent_terminal_reset', () => {
         terminalStreams.clear();
         clearedStreamFrames.clear();
+        expandedCommitKeys.clear();
         for (const source of AGENT_TERMINAL_TAB_IDS) {
             _terminalSteps[source] = _terminalSteps[source].filter(step => !step.metadata?.serverOwned);
             renderTerminalPaneForSource(source);

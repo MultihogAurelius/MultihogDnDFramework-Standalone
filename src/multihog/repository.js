@@ -43,6 +43,7 @@ import { capturePromptAttachments, capturePromptMedia } from './prompt-attachmen
 import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
+import { buildJobCommitSummary } from './job-commit-summary.js';
 import { ImageJobRepository } from './image-jobs.js';
 import { externalizeVisualImports, externalizeLibraryImports, externalizeMapThemeImports } from './managed-media.js';
 import { prepareNpcLibraryOperations } from './npc-library.js';
@@ -3495,13 +3496,32 @@ export class MultihogRepository {
                     const trigger = job.kind === 'state-tracker' && run.mode !== 'rebuild'
                         && this.getComponent(CAMPAIGN_SCOPE, job.chat_id, MULTIHOG_COMPONENTS.TRACKER).value?.progressionQueue?.find(item =>
                             !item.reverse && (item.trackerRunId === run.id || (run.selectedVariantId && item.variantId === run.selectedVariantId)));
-                    const committedOutput = componentWrites.length || trackerXp || scopeWrite || loreWrite || trigger ? { ...output,
+                    const commitScopeId = loreWrite
+                        ? String(effectTarget.promptSnapshot?.components?.['campaign-config']?.value?.lorebookScopeId || job.chat_id)
+                        : '';
+                    const baseCommittedOutput = componentWrites.length || trackerXp || scopeWrite || loreWrite || trigger ? { ...output,
                         ...(trigger ? { levelUp: true, levelUpTrigger: trigger } : {}),
                         ...(evolutionBefore ? { evolutionUndoAvailable, evolutionHistoryId: evolutionUndoAvailable ? evolutionHistoryId : null } : {}),
                         ...(loreResult ? { changed: loreResult.affectedIds.length > 0, affectedIds: loreResult.affectedIds,
                             created: loreResult.created, revisions: loreResult.revisions,
                             undoAvailable: loreResult.undoAvailable, projection: loreResult.projection } : {}),
                         ...(Object.keys(componentRevisions).length ? { componentRevisions } : {}), ...(scopeWrite ? { scopeRevision } : {}) } : output;
+                    const commitSummary = buildJobCommitSummary({
+                        jobKind: job.kind,
+                        output: baseCommittedOutput,
+                        loreWrite,
+                        loreResult,
+                        componentWrites,
+                        componentRevisions,
+                        trackerXp,
+                        scopeWrite,
+                        scopeRevision,
+                        database: this.database,
+                        scopeId: commitScopeId,
+                    });
+                    const committedOutput = commitSummary
+                        ? { ...(baseCommittedOutput && typeof baseCommittedOutput === 'object' ? baseCommittedOutput : {}), commitSummary }
+                        : baseCommittedOutput;
                     this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                     error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
                     WHERE id = ?`).run(serialize(committedOutput), now, now, job.id);

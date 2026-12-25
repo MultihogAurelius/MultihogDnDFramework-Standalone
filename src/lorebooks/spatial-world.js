@@ -5,6 +5,23 @@ export function emptyWorld() {
     return { worldId: randomUUID(), initialized: false, territories: {}, sites: {}, routes: [] };
 }
 
+/** Return false only when the scope's campaign-config explicitly disables World Maps (Alpha). */
+export function isWorldMapsEnabledForScope(database, scopeId) {
+    if (!database || !scopeId) return true;
+    const hasComponents = database.prepare(
+        'SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=\'multihog_components\'').get();
+    if (!hasComponents) return true;
+    const row = database.prepare(`SELECT payload FROM multihog_components
+        WHERE scope_type = 'campaign' AND component_name = 'campaign-config'
+        AND (scope_id = ? OR json_extract(payload, '$.lorebookScopeId') = ?) LIMIT 1`).get(scopeId, scopeId);
+    if (!row) return true;
+    try {
+        return JSON.parse(row.payload)?.syspromptModules?.world_maps === true;
+    } catch {
+        return false;
+    }
+}
+
 const compass = 'N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW'.split(' ');
 const knowledge = ['hidden', 'known', 'located', 'visited'];
 

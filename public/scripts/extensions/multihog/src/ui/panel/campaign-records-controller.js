@@ -25,7 +25,7 @@ import { refreshNativeAgentConfiguration } from '../../../../../multihog/native-
 import { extractDungeonMapSection, parseDungeonMapDocument, stripDungeonMapSection } from '../../../dungeon-reality.js';
 import { groupLorebookManifest } from './lorebook-display-groups.js';
 import { readStateComponent } from '../../state/sqlite-state-store.js';
-import { isLocationMappingEnabled } from '../../state/section-enabled.js';
+import { isLocationMappingEnabled, isWorldMapsEnabled } from '../../state/section-enabled.js';
 import { openDungeonMapReadablePopup } from './dungeon-map-panel.js';
 import { refreshRenderedView } from '../../../../../multihog/tracker-view.js';
 import { refreshAgentManifestNow, refreshLorebookAgentViewsNow } from '../../../../../multihog/agent-view-refresh.js';
@@ -418,6 +418,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
             if (source === 'auto' && agentPanel.style.display === 'none') return;
             const s = readSceneViewState();
             const dungeonRealityEnabled = isLocationMappingEnabled(s);
+            const worldMapsEnabled = isWorldMapsEnabled(s);
             if (dungeonRealityEnabled || !s.locationImages || s.agentImmersionMode) {
                 void refreshImmersionView().catch(() => {});
             }
@@ -620,7 +621,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                             <span style="font-size:9px; opacity:0.45; color:var(--rt-text-muted); flex-shrink:0;">${activeCount}/${items.length} (${totalTokens}t)</span>
                             ${isNpcBook ? '<button type="button" class="rt-npc-manager-btn" title="NPC/PC Manager — library, add to story, import/export"><i class="fa-solid fa-users-gear"></i> NPC/PC Manager</button>' : ''}
                             ${isNpcBook ? '<button class="rt-npc-settings-btn" title="NPC and PC Card Settings" style="background:none;border:none;cursor:pointer;font-size:11px;opacity:0.5;padding:0;margin:0;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--rt-text-muted);flex-shrink:0;line-height:1;" onclick="event.stopPropagation()">⚙️</button>' : ''}
-                            ${isLocBook ? '<button type="button" class="mh-open-world" title="Open the World atlas"><i class="fa-solid fa-globe"></i> World</button>' : ''}
+                            ${isLocBook && worldMapsEnabled ? '<button type="button" class="mh-open-world" title="Open the World atlas"><i class="fa-solid fa-globe"></i> World</button>' : ''}
                             ${isLocBook && dungeonRealityEnabled ? '<button type="button" class="rt-loc-add-mapped-btn" title="Map the current location or a location you name"><i class="fa-solid fa-plus"></i> Add Mapped Location</button>' : ''}
                             ${isLocBook ? '<button type="button" class="rt-loc-maps-guide-btn" title="Learn how Persistent Maps work"><i class="fa-solid fa-circle-info"></i> Maps Guide</button>' : ''}
                             ${isLocBook ? '<button class="rt-loc-settings-btn" title="Location Settings" style="background:none;border:none;cursor:pointer;font-size:11px;opacity:0.5;padding:0;margin:0;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--rt-text-muted);flex-shrink:0;line-height:1;" onclick="event.stopPropagation()">⚙️</button>' : ''}

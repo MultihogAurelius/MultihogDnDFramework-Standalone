@@ -11,7 +11,7 @@ describe('State Tracker Agent Console wiring', () => {
         const sync = readFileSync(new URL('../src/features/generation/server-run-sync.js', import.meta.url), 'utf8');
         expect(sync).toContain('onTrackerProgress(type, content');
         expect(sync).toContain('generationId: run.id');
-        expect(sync).toContain('onTrackerProgress(type, content, { ...metadata, jobId: job.id })');
+        expect(sync).toMatch(/onTrackerProgress\(type, content, \{\s*\.\.\.metadata,\s*jobId: job\.id/);
     });
 
     it('keeps State Tracker terminal side effects separate from Lorebook Agent Stop button', () => {

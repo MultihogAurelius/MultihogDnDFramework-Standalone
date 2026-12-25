@@ -10,7 +10,7 @@
 
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { locationRows, validateWorld } from '../lorebooks/spatial-world.js';
+import { isWorldMapsEnabledForScope, locationRows, validateWorld } from '../lorebooks/spatial-world.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { renameBookList, renameEntryBookReferences } from '../lorebooks/book-references.js';
 import { readEntrySnapshot, restoreEntrySnapshot } from '../lorebooks/entry-snapshot.js';
@@ -807,7 +807,9 @@ export function applyDerivedEffectState(database, { chatId, outgoing, incoming, 
         for (const target of writes) {
             if (applyEntry(database, scopeId, target.publicId, target, now)) loreChanged = true;
         }
-        if (nextScope.spatial) validateWorld(nextScope.spatial, locationRows(database, scopeId));
+        if (nextScope.spatial && isWorldMapsEnabledForScope(database, scopeId)) {
+            validateWorld(nextScope.spatial, locationRows(database, scopeId));
+        }
     }
     for (const [component, value] of componentTargets) {
         componentRevisions[component] = writeComponent(database, chatId, component, value, now);

@@ -2222,10 +2222,12 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         </div>
 
                         <div class="rt-aw-pane" data-aw-pane="worldmap" style="display:none;">
-                            <div class="rt-aw-notice" id="rt-aw-worldmap-disabled">
-                                <b>World Maps (Alpha)</b> is currently off. Enable <b>🌐 World Maps (Alpha)</b> under <b>Components</b> to generate tiered T1 regions and T2 sites here instead of tierless Locations in the World Themes tab.
-                            </div>
-                            <div id="rt-aw-worldmap-enabled" style="display:none;">
+                            <label class="rt-aw-check-row" for="rt-aw-worldmap-toggle">
+                                <input type="checkbox" id="rt-aw-worldmap-toggle" />
+                                <span>Enable World Maps (Alpha)</span>
+                                <small class="rt-aw-muted">Opt-in tiered regions (T1) and sites (T2) with routes and spatial tools. Off by default.</small>
+                            </label>
+                            <fieldset id="rt-aw-worldmap-fields" class="rt-aw-worldmap-fields is-disabled" disabled>
                                 <div class="rt-aw-counts-header">
                                     <span class="rt-aw-field-label">Tiered Locations to Generate</span>
                                     <small class="rt-aw-muted">Defaults to 0 when importing. Set both to 0 to skip location generation.</small>
@@ -2257,7 +2259,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 <small class="rt-aw-muted" style="display:block; margin-top:6px;">
                                     Creates broad T1 regions and T2 sites placed on the world map automatically. T3 localities (districts, buildings, rooms) are created during play or by the Map Architect.
                                 </small>
-                            </div>
+                            </fieldset>
                         </div>
 
                         <div class="rt-aw-pane" data-aw-pane="character" style="display:none;">
@@ -3721,11 +3723,28 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
     </div>`;
 }
     /**
-     * Renders the Lorebook Agent's thought process into a terminal-like view.
-     * @param {object[]} steps
+     * Builds a stable key for a terminal step's expandable commit details.
+     * @param {object} step
      * @returns {string}
      */
-    export function renderLorebookTerminal(steps) {
+    export function terminalCommitKey(step) {
+        const meta = step?.metadata || {};
+        return [
+            meta.generationId || '',
+            meta.jobId || '',
+            meta.source || '',
+            step?.type || '',
+            step?.timestamp || '',
+        ].join(':');
+    }
+
+    /**
+     * Renders the Lorebook Agent's thought process into a terminal-like view.
+     * @param {object[]} steps
+     * @param {{ expandedCommitKeys?: Set<string> }} [options]
+     * @returns {string}
+     */
+    export function renderLorebookTerminal(steps, { expandedCommitKeys } = {}) {
         if (!steps || steps.length === 0) return '';
 
         return steps.map(step => {
@@ -3745,6 +3764,20 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
 
             const content = escapeHtml(step.content);
             const metadata = step.metadata || {};
+            const commitItems = Array.isArray(metadata.commitSummary?.items) ? metadata.commitSummary.items : [];
+            const hasCommitDetails = commitItems.length > 0;
+            const commitKey = hasCommitDetails ? terminalCommitKey(step) : '';
+            const isExpanded = hasCommitDetails && Boolean(expandedCommitKeys?.has(commitKey));
+            const toggleHtml = hasCommitDetails
+                ? `<button type="button" class="rt-terminal-commit-toggle" data-commit-key="${escapeHtml(commitKey)}" aria-expanded="${isExpanded ? 'true' : 'false'}"><i class="fa-solid ${isExpanded ? 'fa-chevron-down' : 'fa-chevron-right'}"></i><span>${isExpanded ? 'Hide details' : 'Details'}</span></button>`
+                : '';
+            const detailsHtml = hasCommitDetails && isExpanded
+                ? `<div class="rt-terminal-commit-details">${commitItems.map(item => `
+                    <div class="rt-terminal-commit-item">
+                        <div class="rt-terminal-commit-item-label">${escapeHtml(item?.label || '')}</div>
+                        ${item?.detail ? `<div class="rt-terminal-commit-item-detail">${escapeHtml(item.detail)}</div>` : ''}
+                    </div>`).join('')}${metadata.commitSummary?.truncated ? `<div class="rt-terminal-commit-truncated">Showing ${commitItems.length} of ${Number(metadata.commitSummary.totalCount || commitItems.length)} changes.</div>` : ''}</div>`
+                : '';
 
             return `
             <div class="rt-terminal-step" style="margin-bottom: 8px; font-family: var(--rt-custom-font-mono, monospace); font-size: 11px;">
@@ -3753,10 +3786,12 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
                     <i class="fa-solid ${icon}" style="color: ${color}; width: 14px; text-align: center;"></i>
                     <b style="color: ${color}; text-transform: uppercase; letter-spacing: 0.5px;">${title}</b>
                     ${metadata.time ? `<span style="margin-left: auto; font-size: 10px; opacity: 0.6;">Worked for ${metadata.time}s</span>` : ''}
+                    ${toggleHtml}
                 </div>
                 <div class="rt-terminal-content" style="margin-top: 4px; padding-left: 22px; line-height: 1.4; white-space: pre-wrap; word-break: break-all; color: var(--rt-custom-text);">
                     ${content}
                 </div>
+                ${detailsHtml}
             </div>`;
         }).join('');
     }

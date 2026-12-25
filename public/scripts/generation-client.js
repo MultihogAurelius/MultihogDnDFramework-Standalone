@@ -241,8 +241,12 @@ export function buildGenerationProfileDraft(connection = {}) {
     if (typeof rawExtraRequestParams === 'string' && rawExtraRequestParams.trim()) {
         config.extraRequestParams = rawExtraRequestParams;
     }
+    const budget = normalizeServerReasoningBudget(settings.reasoning_budget);
     const effort = normalizeServerReasoningEffort(settings.reasoning_effort, settings.max_reasoning_effort);
-    if (effort) {
+    if (budget) {
+        config.reasoning = { budget, exclude: false };
+        delete config.top_p;
+    } else if (effort) {
         config.reasoning = { effort, exclude: false };
         if (effort !== 'none') delete config.top_p;
     } else {
@@ -551,7 +555,7 @@ const COMPLETION_SAMPLER_KEYS = Object.freeze([
     'temp_openai', 'openai_max_tokens', 'pres_pen_openai', 'freq_pen_openai', 'top_p_openai',
     'top_k_openai', 'min_p_openai', 'top_a_openai', 'repetition_penalty_openai',
     'extraRequestParams',
-    'reasoning_effort', 'max_reasoning_effort', 'tool_reasoning_mode', 'openrouter_providers', 'openrouter_allow_fallbacks',
+    'reasoning_effort', 'max_reasoning_effort', 'reasoning_budget', 'tool_reasoning_mode', 'openrouter_providers', 'openrouter_allow_fallbacks',
 ]);
 const PRESET_SAMPLER_NAMES = Object.freeze({
     temp_openai: 'temperature',
@@ -577,6 +581,11 @@ export function captureCompletionSampler(preset) {
 }
 
 /** Translate SillyTavern's reasoning selector into the provider-normalized server contract. */
+export function normalizeServerReasoningBudget(value) {
+    const parsed = Number.parseInt(String(value ?? ''), 10);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, 1_000_000) : undefined;
+}
+
 export function normalizeServerReasoningEffort(value, maxAlias = 'max') {
     const effort = String(value || '').trim().toLowerCase();
     if (!effort || effort === 'auto') return '';
@@ -622,15 +631,17 @@ export function applyCompletionPreset(baseConfig = {}, preset = {}) {
             delete config.extraRequestParams;
         }
     }
-    if (Object.hasOwn(preset, 'reasoning_effort')) {
+    if (Object.hasOwn(preset, 'reasoning_effort') || Object.hasOwn(preset, 'reasoning_budget')) {
+        const budget = normalizeServerReasoningBudget(preset.reasoning_budget);
         const effort = normalizeServerReasoningEffort(preset.reasoning_effort, preset.max_reasoning_effort);
-        if (effort) config.reasoning = { effort, exclude: false };
+        if (budget) config.reasoning = { budget, exclude: false };
+        else if (effort) config.reasoning = { effort, exclude: false };
         else delete config.reasoning;
     }
     if (config.reasoning) {
         config.reasoning.exclude = false;
         delete config.includeReasoning;
-        if (config.reasoning.effort && config.reasoning.effort !== 'none') {
+        if (config.reasoning.budget > 0 || (config.reasoning.effort && config.reasoning.effort !== 'none')) {
             delete config.top_p;
         }
     } else {

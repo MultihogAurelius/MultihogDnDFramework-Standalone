@@ -84,9 +84,14 @@ const PROVIDER_REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 
 export function normalizeProviderReasoning(value) {
     const source = asObject(value);
     const reasoning = {};
-    const effort = String(source.effort || '').trim().toLowerCase();
-    if (effort === 'min') reasoning.effort = 'minimal';
-    else if (PROVIDER_REASONING_EFFORTS.has(effort)) reasoning.effort = effort;
+    const rawBudget = Number(source.budget ?? source.max_tokens);
+    if (Number.isSafeInteger(rawBudget) && rawBudget > 0) {
+        reasoning.budget = Math.min(rawBudget, 1_000_000);
+    } else {
+        const effort = String(source.effort || '').trim().toLowerCase();
+        if (effort === 'min') reasoning.effort = 'minimal';
+        else if (PROVIDER_REASONING_EFFORTS.has(effort)) reasoning.effort = effort;
+    }
     if (source.exclude != null) reasoning.exclude = Boolean(source.exclude);
     return reasoning;
 }
@@ -311,16 +316,24 @@ export function buildProviderRequest({ profile, secrets = {}, messages, tools = 
         body.verbosity = verbosity;
     }
     if (provider === 'openrouter') {
-        body.reasoning = Object.keys(reasoning).length
-            ? reasoning
-            : { exclude: config.includeReasoning !== true };
+        if (reasoning.budget > 0) {
+            body.reasoning = {
+                max_tokens: reasoning.budget,
+                ...(reasoning.exclude !== undefined ? { exclude: reasoning.exclude } : {}),
+            };
+        } else {
+            body.reasoning = Object.keys(reasoning).length
+                ? reasoning
+                : { exclude: config.includeReasoning !== true };
+        }
         if (config.enable_web_search === true && !/:online$/i.test(model)) {
             body.plugins = [{ id: 'web' }];
         }
         if (config.middleout === 'on') body.transforms = ['middle-out'];
         else if (config.middleout === 'off') body.transforms = [];
-    } else if (provider === 'custom' && reasoning.effort) {
-        body.reasoning_effort = reasoning.effort;
+    } else if (provider === 'custom') {
+        if (reasoning.budget > 0) body.reasoning_budget = reasoning.budget;
+        else if (reasoning.effort) body.reasoning_effort = reasoning.effort;
     }
     if (requestTools.length) body.tools = requestTools;
     if (body.stream && provider === 'openai') body.stream_options = { include_usage: true };

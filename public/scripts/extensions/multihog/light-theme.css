@@ -649,6 +649,24 @@ body.rt-theme-light-active #rpg_tracker_light_brightness_row {
     border: var(--rt-border);
 }
 
+.rpg-tracker-panel.rt-theme-light .rt-terminal-commit-toggle {
+    border: 1px solid rgba(22, 130, 68, 0.35);
+    background: rgba(22, 130, 68, 0.09);
+    color: #145a32;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-terminal-commit-toggle:hover,
+.rpg-tracker-panel.rt-theme-light .rt-terminal-commit-toggle:focus-visible {
+    background: rgba(22, 130, 68, 0.18);
+    border-color: rgba(22, 130, 68, 0.6);
+    color: #0e3d22;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-terminal-commit-details {
+    border-left-color: rgba(22, 130, 68, 0.5);
+    background: rgba(15, 17, 21, 0.04);
+}
+
 /* 行内 style="background:#333" 的「+ Add Custom Tag」按钮 */
 .rpg-tracker-panel.rt-theme-light #rt-agent-add-custom-tag {
     background: var(--rt-light-subtle) !important;

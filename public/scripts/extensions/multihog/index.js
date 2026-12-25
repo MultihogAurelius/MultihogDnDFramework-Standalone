@@ -61,6 +61,7 @@ import { installStoryMode } from './src/ui/story-mode.js';
 import { installCyoaKeyboardNav } from './src/ui/cyoa-keyboard-nav.js';
 import { power_user } from '../../power-user.js';
 import { applyMultihogUpdate, showMoreMessages, chat, deleteChatFrom, isGenerating, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock, reloadCurrentChat } from '../../../script.js';
+import { eventSource, event_types } from '../../events.js';
 import { readDeferredLevelUps } from '../../multihog/level-up-deferral.js';
 import { registerLevelUpChatBridge, runLevelUpAgent } from '../../multihog/level-up-agent.js';
 import { findActiveLevelUpPrompt } from '../../multihog/level-up-contract.js';
@@ -781,7 +782,7 @@ export const multihogReady = (async function init() {
     createPanel();
     applyTrackerThemeToDom();
 
-    installStoryMode({
+    const storyMode = installStoryMode({
         getChat: () => chat,
         showMoreMessages,
         autoScroll: () => power_user.auto_scroll_chat_to_bottom,
@@ -857,6 +858,7 @@ export const multihogReady = (async function init() {
             setCyoaGenerating(false);
             await reloadCurrentChat();
             finalizeCyoaNarratorRender(true);
+            storyMode?.render?.();
         });
         registerLongRestHandler((chatId, targetMessageId, mode, restRunId) => startPreparation({
             restRunId,
@@ -1801,6 +1803,11 @@ export const multihogReady = (async function init() {
                 if (event.type === 'generation:finalized' || event.type === 'generation:failed') finalizeCyoaNarratorRender(event.type === 'generation:failed');
             }
         };
+        eventSource.on(event_types.MESSAGE_DELETED, () => {
+            if (!isGenerating()) finalizeCyoaNarratorRender(true);
+            syncLevelUpChoicesRef?.();
+            storyMode?.render?.();
+        });
         updateCyoaStyle();
         bindLevelUpChoicesIn(document);
         cyoaBindChoiceButtons();

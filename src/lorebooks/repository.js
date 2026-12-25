@@ -1,4 +1,4 @@
-import { applyGeography, emptyWorld, locationRows, validateWorld } from './spatial-world.js';
+import { applyGeography, emptyWorld, isWorldMapsEnabledForScope, locationRows, validateWorld } from './spatial-world.js';
 import crypto from 'node:crypto';
 import { loreEntryHighWater, reserveLoreEntryIds } from './entry-ids.js';
 import fs from 'node:fs';
@@ -810,7 +810,9 @@ export class LorebookRepository {
             const now = Date.now();
             const attached = this.#attachScopeWithinTransaction(scope, Number(book.id), now);
             const { spatial } = this.getScopeState(scope).value;
-            if (spatial) validateWorld(spatial, locationRows(this.database, scope));
+            if (spatial && isWorldMapsEnabledForScope(this.database, scope)) {
+                validateWorld(spatial, locationRows(this.database, scope));
+            }
             if (Number(attached.changes)) this.#recordLoreChange({
                 scopeId: scope, mutationId, bookIds: [Number(book.id)], action: 'scope.attach', now,
             });
@@ -1134,7 +1136,9 @@ export class LorebookRepository {
             const scopeBefore = this.getScopeState(scope).value;
             const actualScopeRevision = this.getScopeState(scope).revision;
             if (activateWorld && scopeBefore.spatial) throw new LorebookRevisionConflictError(expectedScopeRevision, actualScopeRevision);
-            const world = activateWorld ? emptyWorld() : scopeBefore.spatial;
+            const world = activateWorld
+                ? emptyWorld()
+                : (scopeBefore.spatial && isWorldMapsEnabledForScope(this.database, scope) ? scopeBefore.spatial : undefined);
             const oldLocations = world ? locationRows(this.database, scope) : [];
             const sharedLocations = new Map();
             for (const operation of operations) {
@@ -1358,7 +1362,9 @@ export class LorebookRepository {
             let resolvedScopeState = scopeState === undefined ? undefined : resolveCreatedReferences(scopeState);
             if (resolvedScopeState) delete resolvedScopeState.spatial;
             for (const [other, previous] of sharedLocations) {
-                validateWorld(this.getScopeState(other).value.spatial, locationRows(this.database, other), previous);
+                if (isWorldMapsEnabledForScope(this.database, other)) {
+                    validateWorld(this.getScopeState(other).value.spatial, locationRows(this.database, other), previous);
+                }
             }
             if (world) {
                 const locations = locationRows(this.database, scope);
@@ -1975,7 +1981,9 @@ export class LorebookRepository {
         }
         for (const id of scopes) {
             const { spatial } = this.getScopeState(id).value;
-            if (spatial) validateWorld(spatial, locationRows(this.database, id));
+            if (spatial && isWorldMapsEnabledForScope(this.database, id)) {
+                validateWorld(spatial, locationRows(this.database, id));
+            }
         }
     }
 

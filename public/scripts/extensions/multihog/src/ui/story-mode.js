@@ -176,7 +176,7 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         if (enabled) {
             transcriptTop = chat.scrollTop;
             tail = chat.lastElementChild;
-            observer.observe(chat, { childList: true, subtree: true, characterData: true });
+            observer.observe(chat, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['mesid'] });
             observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
             render();
             if (remember) streamingMenu.hintOnce();
@@ -258,4 +258,5 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             }
         }
     });
+    return { render };
 }

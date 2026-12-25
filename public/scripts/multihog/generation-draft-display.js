@@ -359,7 +359,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
             visible = initialText;
             visibleReasoning = initialReasoning;
         }
-        if (skipped) {
+        if (skipped && (!live || BUTTON_TAG.test(text))) {
             visible = text;
             if (reasoning !== undefined) visibleReasoning = reasoning;
             if (reasoning !== undefined) render(visible, visibleReasoning);

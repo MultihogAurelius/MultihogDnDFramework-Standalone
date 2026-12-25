@@ -30,6 +30,7 @@ const MAX_TOOL_ROUNDS = 8;
 const NARRATOR_LEASE_MS = 5 * 60 * 1000;
 const STREAM_CHECKPOINT_INTERVAL_MS = 500;
 const STREAM_CHECKPOINT_MAX_PENDING_BYTES = 2 * 1024;
+const ABORT_CHECK_INTERVAL_MS = 100;
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -189,9 +190,16 @@ export async function executeNarratorJob({
 }) {
     signal?.throwIfAborted();
     const run = repository.getGenerationRun(job.runId);
-    const isRunAborted = () => (typeof repository.getGenerationRunStatus === 'function'
-        ? repository.getGenerationRunStatus(run.id)
-        : repository.getGenerationRun(run.id).status) === 'aborted';
+    let lastAbortCheckAt = 0;
+    const isRunAborted = (force = false) => {
+        if (signal?.aborted) return true;
+        const now = Date.now();
+        if (!force && now - lastAbortCheckAt < ABORT_CHECK_INTERVAL_MS) return false;
+        lastAbortCheckAt = now;
+        return (typeof repository.getGenerationRunStatus === 'function'
+            ? repository.getGenerationRunStatus(run.id)
+            : repository.getGenerationRun(run.id).status) === 'aborted';
+    };
     if (run.status === 'aborted') return { status: 'aborted' };
     if (!run.promptSnapshot || run.promptSnapshot.status === 'pending' || !run.promptSnapshot.checksum) {
         throw new MultihogStateError('Narrator jobs require a committed prompt snapshot.', 'PROMPT_SNAPSHOT_REQUIRED', 409);
@@ -210,7 +218,7 @@ export async function executeNarratorJob({
 
     let draft = currentDraft(chats, run);
     if (!draft) {
-        if (isRunAborted()) return { status: 'aborted' };
+        if (isRunAborted(true)) return { status: 'aborted' };
         throw new MultihogStateError('Narrator jobs require a durable stream draft.', 'DRAFT_NOT_FOUND', 404);
     }
     const api = String(narratorProfile?.provider || '');
@@ -401,7 +409,7 @@ export async function executeNarratorJob({
         lastEventLoopYieldAt = lastCheckpointAt;
         // SQLite writes and a provider body can both complete on the same microtask
         // turn. Yield after each durable batch so SSE/polling timers can publish it.
-        await new Promise(resolve => setImmediate(resolve));
+        await new Promise(resolve => setTimeout(resolve, 0));
         return result;
     };
 
@@ -412,7 +420,8 @@ export async function executeNarratorJob({
             && now - lastCheckpointAt < STREAM_CHECKPOINT_INTERVAL_MS) {
             if (now - lastEventLoopYieldAt >= 16) {
                 lastEventLoopYieldAt = now;
-                await new Promise(resolve => setImmediate(resolve));
+                // Yield through the timers phase so the 60 Hz SSE preview interval runs during fast bursts.
+                await new Promise(resolve => setTimeout(resolve, 0));
             }
             return null;
         }

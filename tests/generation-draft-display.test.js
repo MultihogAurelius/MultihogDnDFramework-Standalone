@@ -225,6 +225,16 @@ test('skip flushes smooth streaming, runs drain callback, and bypasses pacing fo
     expect(render).toHaveBeenLastCalledWith('Hello world, more text.');
     expect(display.isSmoothStreaming()).toBe(false);
 
+    // Large live bursts after skipping Smooth Streaming still use normal burst smoothing.
+    const burst = 'Hello world, more text.' + ' arriving in a burst'.repeat(6);
+    display.show('run-1', burst, '', render, { live: true });
+    expect(display.isSmoothStreaming()).toBe(false);
+    expect(render.mock.calls.at(-1)[0].length).toBeGreaterThan('Hello world, more text.'.length);
+    expect(render.mock.calls.at(-1)[0].length).toBeLessThan(burst.length);
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith(burst);
+    expect(display.isSmoothStreaming()).toBe(false);
+
     // A new run resumes smooth streaming.
     display.show('run-2', 'Next turn', '', render, { live: true });
     expect(display.isSmoothStreaming()).toBe(true);

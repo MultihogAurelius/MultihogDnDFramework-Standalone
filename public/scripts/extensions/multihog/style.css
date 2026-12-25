@@ -3305,6 +3305,22 @@ a.rt-discord-btn:hover {
     opacity: 0.5;
 }
 
+.rt-aw-worldmap-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+}
+
+.rt-aw-worldmap-fields.is-disabled {
+    opacity: 0.45;
+    filter: grayscale(0.5);
+    pointer-events: none;
+}
+
 .rt-aw-field-label,
 .rt-aw-label {
     display: flex;
@@ -7902,6 +7918,71 @@ textarea.rt-cr-input {
 .rt-agent-terminal-feed-stream {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+}
+
+.rt-terminal-commit-toggle {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: inherit;
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(46, 204, 113, 0.35);
+    background: rgba(46, 204, 113, 0.12);
+    color: rgba(235, 250, 240, 0.92);
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.rt-terminal-commit-toggle i {
+    font-size: 8px;
+}
+
+.rt-terminal-commit-toggle:hover,
+.rt-terminal-commit-toggle:focus-visible {
+    background: rgba(46, 204, 113, 0.24);
+    border-color: rgba(46, 204, 113, 0.65);
+    color: #fff;
+    outline: none;
+}
+
+.rt-terminal-commit-details {
+    margin: 5px 0 2px 22px;
+    padding: 6px 8px;
+    border-left: 2px solid rgba(46, 204, 113, 0.45);
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 0 4px 4px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 10.5px;
+    line-height: 1.35;
+}
+
+.rt-terminal-commit-item-label {
+    color: var(--rt-custom-text);
+    font-weight: 600;
+    word-break: break-word;
+}
+
+.rt-terminal-commit-item-detail {
+    color: var(--rt-custom-text-muted);
+    padding-left: 8px;
+    word-break: break-word;
+    white-space: pre-wrap;
+}
+
+.rt-terminal-commit-truncated {
+    color: var(--rt-custom-text-muted);
+    font-style: italic;
+    font-size: 9.5px;
+    opacity: 0.85;
 }
 
 .rt-agent-terminal-direct-bar {

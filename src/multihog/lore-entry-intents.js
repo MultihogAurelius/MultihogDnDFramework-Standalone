@@ -1,5 +1,6 @@
 import { MultihogStateError } from './errors.js';
 import { hasStoredMap } from '../lorebooks/map-store.js';
+import { isWorldMapsEnabledForScope } from '../lorebooks/spatial-world.js';
 
 const invalid = (message, code = 'INVALID_LORE_ENTRY_INTENT', status = 400) => {
     throw new MultihogStateError(message, code, status);
@@ -88,7 +89,7 @@ function applyInspectedEntry(repository, lore, input) {
         operations.push({ op: 'create', book: book.name, category, label: fields.label, content: fields.content,
             keys: fields.keys, fields: fields.entityFields,
             ...(fields.referenceOnly === true ? { extensions: { rpgReferenceOnly: true } } : {}) });
-        if (scope.value.spatial && category === 'LOC') {
+        if (scope.value.spatial && isWorldMapsEnabledForScope(database, scopeId) && category === 'LOC') {
             const loc = fields.location;
             if (!loc || !['T1', 'T2', 'T3'].includes(loc.tier) || (loc.parentId && typeof loc.parentId !== 'string')) invalid('Choose location tier and parent.');
             operations[0].extensions = { ...operations[0].extensions, locationTier: loc.tier, provisionalName: loc.provisional === true };

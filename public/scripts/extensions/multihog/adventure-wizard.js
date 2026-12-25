@@ -47,7 +47,7 @@ import {
 } from './src/state/instant-action-instructions.js';
 import { createAdventureWizardCoordinator } from './src/state/adventure-wizard-coordinator.js';
 import { ADVENTURE_DEFAULT_COUNTS, ADVENTURE_DEFAULT_WORLD_TIERS } from './adventure-wizard-prompts.js';
-import { readNarratorOptions } from '../../multihog/narrator-options.js';
+import { createNarratorOptionControl, readNarratorOptions, refreshNarratorOptionViews } from '../../multihog/narrator-options.js';
 import {
     addPlayerCardToLorebookAgent,
     generatePersonaBio,
@@ -248,8 +248,8 @@ export function bindAdventureWizardEvents(rootEl) {
     const t1CountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-t1'));
     const t2PerT1Input = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-t2-per-t1'));
     const locDelegatedNote = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-world-loc-delegated'));
-    const worldmapDisabledEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-worldmap-disabled'));
-    const worldmapEnabledEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-worldmap-enabled'));
+    const worldMapToggleCb = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-worldmap-toggle'));
+    const worldmapFieldsEl = /** @type {HTMLFieldSetElement|null} */ (section.querySelector('#rt-aw-worldmap-fields'));
     const worldTierSummaryEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-world-tier-summary'));
     const worldMapFlavorInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-aw-worldmap-flavor'));
     const genWorldMapOnlyBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-generate-worldmap-only'));
@@ -415,22 +415,39 @@ export function bindAdventureWizardEvents(rootEl) {
         }
     }
 
+    let worldMapOptionControl = null;
+    function getWorldMapOptionControl() {
+        if (!worldMapOptionControl?.isCurrent()) {
+            worldMapOptionControl = createNarratorOptionControl();
+        }
+        return worldMapOptionControl;
+    }
+
+    function hasExistingWorldMap() {
+        return Boolean(activeWorldMapStats && (activeWorldMapStats.t1 > 0 || activeWorldMapStats.t2 > 0));
+    }
+
+    function syncFinishExistingMapButton() {
+        if (!finishExistingMapBtn) return;
+        finishExistingMapBtn.style.display = isWorldMapsOn() && hasExistingWorldMap() ? '' : 'none';
+    }
+
     function syncWorldTierControls() {
         const worldMaps = isWorldMapsOn();
+        if (worldMapToggleCb) worldMapToggleCb.checked = worldMaps;
         if (locCountWrap) locCountWrap.style.display = worldMaps ? 'none' : '';
         if (locDelegatedNote) locDelegatedNote.style.display = worldMaps ? '' : 'none';
-        if (worldmapDisabledEl) worldmapDisabledEl.style.display = worldMaps ? 'none' : '';
-        if (worldmapEnabledEl) worldmapEnabledEl.style.display = worldMaps ? '' : 'none';
+        if (worldmapFieldsEl) {
+            worldmapFieldsEl.disabled = !worldMaps;
+            worldmapFieldsEl.classList.toggle('is-disabled', !worldMaps);
+        }
+        syncFinishExistingMapButton();
         if (worldTierSummaryEl) {
-            if (worldMaps) {
-                const t1 = clampTierCount(t1CountInput?.value);
-                const t2Per = clampTierCount(t2PerT1Input?.value);
-                const t2Total = t1 * t2Per;
-                worldTierSummaryEl.textContent = `${t1} region${t1 === 1 ? '' : 's'}, ${t2Total} site${t2Total === 1 ? '' : 's'} (${t1 + t2Total} total locations)`;
-                worldTierSummaryEl.style.display = '';
-            } else {
-                worldTierSummaryEl.style.display = 'none';
-            }
+            const t1 = clampTierCount(t1CountInput?.value);
+            const t2Per = clampTierCount(t2PerT1Input?.value);
+            const t2Total = t1 * t2Per;
+            worldTierSummaryEl.textContent = `${t1} region${t1 === 1 ? '' : 's'}, ${t2Total} site${t2Total === 1 ? '' : 's'} (${t1 + t2Total} total locations)`;
+            worldTierSummaryEl.style.display = '';
         }
     }
 
@@ -885,7 +902,7 @@ export function bindAdventureWizardEvents(rootEl) {
             worldMapPreviewEl.replaceChildren();
             if (deleteWorldMapBtn) deleteWorldMapBtn.disabled = true;
             if (openWorldMapViewerBtn) openWorldMapViewerBtn.disabled = true;
-            if (finishExistingMapBtn) finishExistingMapBtn.style.display = 'none';
+            syncFinishExistingMapButton();
             renderState(latestState || coordinator.getState());
             worldMapStatusEl.textContent = 'Click "Generate World Map Only" to create a new world map and preview it here.';
             return;
@@ -899,7 +916,7 @@ export function bindAdventureWizardEvents(rootEl) {
                 worldMapPreviewEl.style.display = 'none';
                 worldMapPreviewEl.replaceChildren();
                 if (deleteWorldMapBtn) deleteWorldMapBtn.disabled = true;
-                if (finishExistingMapBtn) finishExistingMapBtn.style.display = 'none';
+                syncFinishExistingMapButton();
                 renderState(latestState || coordinator.getState());
                 worldMapStatusEl.textContent = data.disabled
                     ? 'World Maps (Alpha) is currently turned off in Components.'
@@ -910,11 +927,11 @@ export function bindAdventureWizardEvents(rootEl) {
             mountWorldChart(worldMapPreviewEl, data, () => {});
             if (deleteWorldMapBtn) deleteWorldMapBtn.disabled = false;
             if (openWorldMapViewerBtn) openWorldMapViewerBtn.disabled = false;
-            if (finishExistingMapBtn) finishExistingMapBtn.style.display = '';
             const t1 = data.territories?.length || 0;
             const t2 = data.sites?.length || 0;
             const r = data.routes?.length || 0;
             activeWorldMapStats = { t1, t2, routes: r };
+            syncFinishExistingMapButton();
             renderState(latestState || coordinator.getState());
             worldMapStatusEl.textContent = `Active world map: ${t1} region${t1 === 1 ? '' : 's'} · ${t2} site${t2 === 1 ? '' : 's'} · ${r} route${r === 1 ? '' : 's'}.`;
         } catch (error) {
@@ -1003,13 +1020,39 @@ export function bindAdventureWizardEvents(rootEl) {
             }
             if (deleteWorldMapBtn) deleteWorldMapBtn.disabled = true;
             if (openWorldMapViewerBtn) openWorldMapViewerBtn.disabled = true;
-            if (finishExistingMapBtn) finishExistingMapBtn.style.display = 'none';
+            syncFinishExistingMapButton();
             renderState(latestState || coordinator.getState());
             if (worldMapStatusEl) worldMapStatusEl.textContent = 'World map deleted. Adjust flavor/counts and click Generate World Map Only to redo.';
             toastr.success('World map deleted.', 'World Map');
         } catch (error) {
             if (worldMapStatusEl) worldMapStatusEl.textContent = error.message || 'Could not delete world map.';
             toastr.error(error.message || 'Could not delete world map.', 'World Map');
+        }
+    });
+
+    worldMapToggleCb?.addEventListener('change', async () => {
+        const enabled = Boolean(worldMapToggleCb.checked);
+        const control = getWorldMapOptionControl();
+        if (!control.isCurrent()) {
+            worldMapToggleCb.checked = isWorldMapsOn();
+            return;
+        }
+        worldMapToggleCb.disabled = true;
+        try {
+            const result = await control.set('world_maps', enabled);
+            if (result?.detached) return;
+            refreshNarratorOptionViews();
+            document.dispatchEvent(new CustomEvent('multihog:narrator-options-changed', {
+                detail: { key: 'world_maps', enabled },
+            }));
+            if (enabled && activeTab === 'worldmap') {
+                void refreshWorldMapPreview();
+            }
+        } catch (error) {
+            toastr.error(error?.message || 'Could not update World Maps (Alpha).', 'World Maps (Alpha)');
+        } finally {
+            worldMapToggleCb.disabled = false;
+            syncWorldTierControls();
         }
     });
 

@@ -979,7 +979,8 @@ body .panelControlBar {
 
 #rightSendForm>div:not(.mes_stop),
 #leftSendForm>div,
-#delete_last_message_btn {
+#delete_last_message_btn,
+#redo_last_message_btn {
     width: var(--bottomFormBlockSize);
     height: var(--bottomFormBlockSize);
     margin: 0;
@@ -994,7 +995,8 @@ body .panelControlBar {
 
 #rightSendForm>div:hover,
 #leftSendForm>div:hover,
-#delete_last_message_btn:hover:enabled {
+#delete_last_message_btn:hover:enabled,
+#redo_last_message_btn:hover:enabled {
     opacity: 1;
     filter: brightness(1.2);
 }
@@ -1217,7 +1219,8 @@ body .panelControlBar {
     display: none;
 }
 
-#delete_last_message_btn {
+#delete_last_message_btn,
+#redo_last_message_btn {
     font-size: var(--bottomFormIconSize);
     color: inherit;
     cursor: pointer;
@@ -1226,7 +1229,8 @@ body .panelControlBar {
     padding: 0;
 }
 
-#delete_last_message_btn:disabled {
+#delete_last_message_btn:disabled,
+#redo_last_message_btn:disabled {
     opacity: 0.35;
     cursor: default;
 }
