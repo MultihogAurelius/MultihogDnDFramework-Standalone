@@ -133,3 +133,22 @@ it('rejects catalog results after the original panel disconnects', async () => {
     expect(f.groups).not.toHaveBeenCalled();
     expect(current.list.innerHTML).toBe('original');
 });
+
+it('still refreshes immersion view on auto refresh when hidden or when auto-applying location backgrounds in Records mode', async () => {
+    current = panel();
+    current.style.display = 'none';
+    const view = mountCampaignRecordsView({ agentPanel: current });
+    await view.refresh('auto');
+    expect(f.scene).toHaveBeenCalledOnce();
+    expect(f.catalog).not.toHaveBeenCalled();
+
+    f.scene.mockClear();
+    current.style.display = '';
+    f.readScene.mockReturnValue({
+        locationImages: true,
+        agentImmersionMode: false,
+        portraitAutoApplyLocationBackground: true,
+    });
+    await view.refresh('auto');
+    expect(f.scene).toHaveBeenCalledOnce();
+});

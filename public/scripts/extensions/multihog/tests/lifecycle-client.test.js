@@ -91,6 +91,23 @@ describe('committed lifecycle subscriber', () => {
             event(4, 'global:changed', null), event(5, 'lore:changed', null), event(6, 'generation:queued')];
         const summary = summarizeLifecycleBatch(events, 'chat-1');
         expect(summary.events.map(item => item.sequence)).toEqual([1, 4, 5, 6]);
-        expect(summary).toMatchObject({ refresh: true, loreChanged: true });
+        expect(summary).toMatchObject({ refresh: true, loreChanged: true, visualChanged: false });
+    });
+
+    it('marks image:finalized and visual campaign:changed events as visualChanged', () => {
+        const finalized = { ...event(1, 'image:finalized', 'chat-1'), componentRevisions: { visual: 35 } };
+        expect(summarizeLifecycleBatch([finalized], 'chat-1')).toMatchObject({ refresh: true, loreChanged: false, visualChanged: true });
+
+        const appliedByRevision = { ...event(2, 'campaign:changed', 'chat-1'), componentRevisions: { visual: 35 }, payload: {} };
+        expect(summarizeLifecycleBatch([appliedByRevision], 'chat-1')).toMatchObject({ refresh: true, loreChanged: false, visualChanged: true });
+
+        const cadenceByPayload = { ...event(3, 'campaign:changed', 'chat-1'), componentRevisions: {}, payload: { component: 'visual' } };
+        expect(summarizeLifecycleBatch([cadenceByPayload], 'chat-1')).toMatchObject({ refresh: true, loreChanged: false, visualChanged: true });
+
+        const trackerOnly = { ...event(4, 'campaign:changed', 'chat-1'), componentRevisions: { tracker: 12 }, payload: { component: 'tracker' } };
+        expect(summarizeLifecycleBatch([trackerOnly], 'chat-1')).toMatchObject({ refresh: true, loreChanged: false, visualChanged: false });
+
+        const otherChatFinalized = { ...event(5, 'image:finalized', 'chat-2'), componentRevisions: { visual: 1 } };
+        expect(summarizeLifecycleBatch([otherChatFinalized], 'chat-1')).toMatchObject({ refresh: false, loreChanged: false, visualChanged: false });
     });
 });

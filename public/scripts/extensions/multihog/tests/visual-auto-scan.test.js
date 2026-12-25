@@ -314,4 +314,47 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         expect(refresh).toHaveBeenCalledTimes(3);
         expect(globalThis.toastr.error).not.toHaveBeenCalled();
     });
+    it('serializes overlapping scans across isFirstCheck and runs a follow-up pass for newly committed lorebook NPCs', async () => {
+        let releaseFirstNpcRead;
+        services.read
+            .mockImplementationOnce(async category => {
+                const snapshot = [...services.entries[category]];
+                if (category === 'NPC') {
+                    await new Promise(resolve => { releaseFirstNpcRead = resolve; });
+                }
+                return snapshot;
+            })
+            .mockImplementation(async category => [...services.entries[category]]);
+
+        const first = checkAndTriggerAutoGenerations(vi.fn());
+        await vi.waitFor(() => expect(releaseFirstNpcRead).toBeTypeOf('function'));
+
+        // A second scan arrives while the initial scan is still loading NPCs (e.g. lorebook agent commit).
+        services.entries.NPC.push(npc('NPC:88', 'Dell'));
+        const second = checkAndTriggerAutoGenerations(vi.fn());
+
+        // Add the newly committed NPC only after the first snapshot would have read the old list.
+        releaseFirstNpcRead();
+        await Promise.all([first, second]);
+
+        await vi.waitFor(() => expect(services.resolve).toHaveBeenCalledWith({ kind: 'npc', entryId: 'NPC:88' }));
+        // Initial Sera (NPC:1) was seeded during isFirstCheck and must not trigger.
+        expect(services.resolve).not.toHaveBeenCalledWith({ kind: 'npc', entryId: 'NPC:1' });
+    });
+    it('logs already known (not already has portrait) when skipping an already-known NPC without a portrait', async () => {
+        const logSpy = console.log;
+        await checkAndTriggerAutoGenerations(vi.fn());
+        logSpy.mockClear();
+
+        await checkAndTriggerAutoGenerations(vi.fn());
+
+        expect(logSpy).toHaveBeenCalledWith(
+            '[RPG Tracker] checkAndTriggerAutoGenerations: NPC already known, skipping:',
+            'Sera',
+        );
+        expect(logSpy).not.toHaveBeenCalledWith(
+            '[RPG Tracker] checkAndTriggerAutoGenerations: NPC already has portrait, skipping:',
+            'Sera',
+        );
+    });
 });

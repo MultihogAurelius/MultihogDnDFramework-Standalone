@@ -63,7 +63,7 @@ import { power_user } from '../../power-user.js';
 import { applyMultihogUpdate, showMoreMessages, chat, deleteChatFrom, isGenerating, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock, reloadCurrentChat } from '../../../script.js';
 import { eventSource, event_types } from '../../events.js';
 import { readDeferredLevelUps } from '../../multihog/level-up-deferral.js';
-import { registerLevelUpChatBridge, runLevelUpAgent } from '../../multihog/level-up-agent.js';
+import { isLevelUpAgentActive, registerLevelUpChatBridge, runLevelUpAgent } from '../../multihog/level-up-agent.js';
 import { findActiveLevelUpPrompt } from '../../multihog/level-up-contract.js';
 import { bindLevelUpDocsControls, refreshLevelUpDocsControls } from '../../multihog/level-up-docs-ui.js';
 import {
@@ -449,6 +449,12 @@ function applyServerCampaignRefresh({ components = [], loreScopeChanged = false 
     if (components.includes('campaign-config')) {
         refreshLevelUpDocsControls(document);
     }
+    if (components.includes('visual')) {
+        if (!components.includes('tracker') && !components.includes('map')) {
+            refreshRenderedView();
+        }
+        refreshProsePortraits();
+    }
     if (loreScopeChanged || components.some(component => component !== 'tracker')) {
         void trackerPanel?.renderRouter();
         if (isAgentPanelVisible()) void refreshLorebookAgentViewsNow();
@@ -457,6 +463,14 @@ function applyServerCampaignRefresh({ components = [], loreScopeChanged = false 
     }
     if (loreScopeChanged) {
         document.dispatchEvent(new CustomEvent('rt_lore_history_changed', { detail: { source: 'server-pass' } }));
+        setTimeout(() => {
+            const chatId = getActiveDatabaseCampaignId();
+            if (chatId && !isLevelUpAgentActive(chatId)) {
+                void checkAndTriggerAutoGenerations(refreshAll).catch(error => {
+                    console.warn('[Multihog] Post-lore automatic art check failed:', error);
+                });
+            }
+        }, 0);
     }
     document.dispatchEvent(new CustomEvent('rt_generation_tick'));
 }
@@ -482,13 +496,16 @@ export async function offerCommittedLevelUps({ chatId, runId }) {
 let handleCommittedGenerationEvents = () => {};
 
 function startCommittedLifecycleFeed() {
-    const refresh = async (force = false, loreChanged = false) => {
+    const refresh = async (force = false, loreChanged = false, visualChanged = false) => {
         const chatId = getActiveDatabaseCampaignId();
         const result = await refreshDatabaseCampaign(chatId, { includeGlobal: true, force });
         if (chatId !== getActiveDatabaseCampaignId() || result.eventCursor == null) {
             throw new Error('The active chat changed during committed refresh; retrying for the new identity.');
         }
-        applyServerCampaignRefresh({ ...result, loreScopeChanged: result.loreScopeChanged || loreChanged });
+        const components = visualChanged && !result.components.includes('visual')
+            ? [...result.components, 'visual']
+            : result.components;
+        applyServerCampaignRefresh({ ...result, components, loreScopeChanged: result.loreScopeChanged || loreChanged });
         if (result.globalChanged) refreshSettingsView();
         return result.eventCursor;
     };
@@ -523,7 +540,7 @@ function startCommittedLifecycleFeed() {
         deferredLevelUpEvents = [];
         deferredChatId = null;
         if (pendingRefresh) {
-            void refresh(false, pendingRefresh.loreChanged)
+            void refresh(false, pendingRefresh.loreChanged, pendingRefresh.visualChanged)
                 .then(() => {
                     for (const ev of pendingLevelUps) {
                         void offerCommittedLevelUps({ chatId: ev.chatId, runId: ev.generationId, variantId: ev.variantId })
@@ -570,9 +587,10 @@ function startCommittedLifecycleFeed() {
                     deferredChatId = activeChatId;
                     deferredRefresh = {
                         loreChanged: Boolean(deferredRefresh?.loreChanged || summary.loreChanged),
+                        visualChanged: Boolean(deferredRefresh?.visualChanged || summary.visualChanged),
                     };
                 } else {
-                    await refresh(false, summary.loreChanged);
+                    await refresh(false, summary.loreChanged, summary.visualChanged);
                 }
             }
             handleCommittedGenerationEvents(summary.events);

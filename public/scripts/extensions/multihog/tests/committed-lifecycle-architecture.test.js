@@ -51,4 +51,13 @@ describe('first-party committed lifecycle boundary', () => {
         const feed = read('../../../multihog/lifecycle-client.js');
         expect(/localStorage|indexedDB|sessionStorage/.test(feed)).toBe(false);
     });
+
+    it('forwards visualChanged through deferred lifecycle refreshes and checks auto-generation after lore changes', () => {
+        const entry = read('../index.js');
+        expect(entry).toContain('visualChanged: Boolean(deferredRefresh?.visualChanged || summary.visualChanged)');
+        expect(entry).toContain('await refresh(false, summary.loreChanged, summary.visualChanged);');
+        expect(entry).toContain('void refresh(false, pendingRefresh.loreChanged, pendingRefresh.visualChanged)');
+        expect(entry).toContain('checkAndTriggerAutoGenerations(refreshAll)');
+        expect(entry).toContain("if (components.includes('visual'))");
+    });
 });

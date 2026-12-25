@@ -417,11 +417,14 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
             if (agentPanel.isConnected === false) return;
             const chatId = getChatIdentity().chatId, signal = getChatViewSignal();
             const isCurrent = () => !signal.aborted && agentPanel.isConnected !== false && getChatIdentity().chatId === chatId;
-            if (source === 'auto' && agentPanel.style.display === 'none') return;
+            if (source === 'auto' && agentPanel.style.display === 'none') {
+                void refreshImmersionView().catch(() => {});
+                return;
+            }
             const s = readSceneViewState();
             const dungeonRealityEnabled = isLocationMappingEnabled(s);
             const worldMapsEnabled = isWorldMapsEnabled(s);
-            if (dungeonRealityEnabled || !s.locationImages || s.agentImmersionMode) {
+            if (dungeonRealityEnabled || !s.locationImages || s.agentImmersionMode || s.portraitAutoApplyLocationBackground) {
                 void refreshImmersionView().catch(() => {});
             }
             if (!isCurrent()) return;

@@ -807,6 +807,10 @@ let isFirstCheck = true;
 let autoGenHoldDepth = 0;
 let deferredAutoGenRefresh = null;
 let playerSetupView = null;
+let activeAutoGenScan = null;
+let hasQueuedAutoGenScan = false;
+let queuedAutoGenRefresh = null;
+let autoGenResetEpoch = 0;
 
 /**
  * Resets the session-known tracking state.
@@ -814,10 +818,13 @@ let playerSetupView = null;
  */
 export function resetAutoGenerationTracking() {
     console.log('[RPG Tracker] resetAutoGenerationTracking called. Clearing knownEntities and resetting isFirstCheck to true.');
+    autoGenResetEpoch++;
     knownEntities.clear();
     isFirstCheck = true;
     deferredAutoGenRefresh = null;
     playerSetupView = null;
+    hasQueuedAutoGenScan = false;
+    queuedAutoGenRefresh = null;
 }
 
 /**
@@ -921,9 +928,43 @@ export async function forceCheckAutoGenerations(refresh) {
 
 /**
  * Checks if auto-generation is enabled and triggers it ONLY for newly added entities (not in knownEntities).
+ * Serializes concurrent calls so overlapping scans drain one follow-up pass instead of racing on `isFirstCheck`.
  * @param {function} refresh - callback to refresh the UI when done
  */
-export async function checkAndTriggerAutoGenerations(refresh) {
+export function checkAndTriggerAutoGenerations(refresh) {
+    if (autoGenHoldDepth > 0) {
+        deferredAutoGenRefresh = refresh || deferredAutoGenRefresh;
+        return Promise.resolve();
+    }
+    if (activeAutoGenScan) {
+        hasQueuedAutoGenScan = true;
+        queuedAutoGenRefresh = refresh || queuedAutoGenRefresh;
+        return activeAutoGenScan;
+    }
+    const runEpoch = autoGenResetEpoch;
+    let nextRefresh = refresh;
+    const scanPromise = (async () => {
+        while (true) {
+            hasQueuedAutoGenScan = false;
+            queuedAutoGenRefresh = null;
+            try {
+                await runAutoGenerationCheck(nextRefresh);
+            } catch (error) {
+                hasQueuedAutoGenScan = false;
+                queuedAutoGenRefresh = null;
+                throw error;
+            }
+            if (autoGenResetEpoch !== runEpoch || autoGenHoldDepth > 0 || !hasQueuedAutoGenScan) break;
+            nextRefresh = queuedAutoGenRefresh || nextRefresh;
+        }
+    })().finally(() => {
+        if (activeAutoGenScan === scanPromise) activeAutoGenScan = null;
+    });
+    activeAutoGenScan = scanPromise;
+    return scanPromise;
+}
+
+async function runAutoGenerationCheck(refresh) {
     if (autoGenHoldDepth > 0) {
         deferredAutoGenRefresh = refresh || deferredAutoGenRefresh;
         return;
@@ -1011,12 +1052,17 @@ export async function checkAndTriggerAutoGenerations(refresh) {
     if (s.portraitAutoGenerateNpcs && s.npcPortraits !== false) {
         for (const entry of npcEntries) {
             const name = entry.label;
-            if (!knownEntities.has(entry.id) && !hasPortrait(name, entry.selector, s)) {
+            const alreadyKnown = knownEntities.has(entry.id);
+            const alreadyPictured = hasPortrait(name, entry.selector, s);
+            if (!alreadyKnown && !alreadyPictured) {
                 knownEntities.add(entry.id);
                 console.log('[RPG Tracker] checkAndTriggerAutoGenerations: NPC has no portrait, triggering generation:', name);
                 triggerBackgroundPortraitGeneration(name, refresh, entry.selector);
-            } else {
+            } else if (alreadyPictured) {
+                knownEntities.add(entry.id);
                 console.log('[RPG Tracker] checkAndTriggerAutoGenerations: NPC already has portrait, skipping:', name);
+            } else {
+                console.log('[RPG Tracker] checkAndTriggerAutoGenerations: NPC already known, skipping:', name);
             }
         }
     } else {
@@ -1239,9 +1285,13 @@ export async function checkAndTriggerLocationAutoGenerations(refresh, opts = {})
 
     for (const entry of locEntries) {
         const path = normalizeLocationPath(entry.label);
-        if (!knownEntities.has(entry.id) && !hasLocationImage(path)) {
+        const alreadyKnown = knownEntities.has(entry.id);
+        const alreadyPictured = hasLocationImage(path);
+        if (!alreadyKnown && !alreadyPictured) {
             knownEntities.add(entry.id);
             triggerBackgroundLocationGeneration(path, refresh, { selector: entry.selector });
+        } else if (alreadyPictured) {
+            knownEntities.add(entry.id);
         }
     }
 }

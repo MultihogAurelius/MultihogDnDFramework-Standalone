@@ -71,10 +71,16 @@ export function summarizeLifecycleBatch(events, chatId) {
     const relevant = events.filter(event => event.chatId === chatId
         || event.type === 'global:changed'
         || (event.type === 'lore:changed' && !event.chatId && !event.payload?.scopeId));
+    const isVisualEvent = event => event.type === 'image:finalized'
+        || (event.type === 'campaign:changed' && (
+            event.payload?.component === 'visual'
+            || (!event.payload?.component && Object.keys(event.componentRevisions || {}).includes('visual'))
+        ));
     return {
         events: relevant,
         refresh: relevant.some(event => ['campaign:changed', 'global:changed', 'lore:changed',
-            'message:variant-selected', 'chat:committed'].includes(event.type)),
+            'message:variant-selected', 'chat:committed', 'image:finalized'].includes(event.type)),
         loreChanged: relevant.some(event => event.type === 'lore:changed' || event.type === 'message:variant-selected'),
+        visualChanged: relevant.some(isVisualEvent),
     };
 }
