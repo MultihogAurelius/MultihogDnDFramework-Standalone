@@ -24,7 +24,8 @@ vi.mock('../../../multihog/visual-preferences.js', () => ({ createVisualPreferen
 vi.mock('../../../secrets.js', () => ({ SECRET_KEYS: { POLLINATIONS: 'pollinations' }, secret_state: { pollinations: true }, writeSecret: vi.fn() }));
 import { checkAndTriggerAutoGenerations, forceCheckAutoGenerations, resetAutoGenerationTracking,
     beginAutoGenerationHold, endAutoGenerationHold, triggerBackgroundPortraitGeneration,
-    triggerBackgroundLocationGeneration, isLocationImageGenerating, generatePortraitDirect, generateWithPollinations, showPortraitPromptPopup } from '../portraits.js';
+    triggerBackgroundLocationGeneration, isLocationImageGenerating, generatePortraitDirect, generateWithPollinations, showPortraitPromptPopup,
+    autoGeneratePartyPortraits, autoGenerateEnemyPortraits } from '../portraits.js';
 import { generateVisualPrompt } from '../../../multihog/portrait-generation-client.js';
 
 describe('automatic art scheduling from scoped catalog identities', () => {
@@ -269,5 +270,48 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+    it('serializes autoGeneratePartyPortraits and autoGenerateEnemyPortraits with background portraits and retries REVISION_CONFLICT after refresh', async () => {
+        let revision = 0;
+        let finishBackgroundRefresh;
+        const partyId = '33333333-3333-4333-8333-333333333333';
+        const enemyId = '44444444-4444-4444-8444-444444444444';
+        services.settings.currentMemo = 'roster';
+        services.settings.memoActorBindings = {
+            [partyId]: { label: 'Bram' },
+            [enemyId]: { label: 'Goblin' },
+        };
+        services.blocks = { PARTY: 'Bram: 10/10 HP', COMBAT: 'Goblin: 5/5 HP' };
+        services.refresh.mockImplementationOnce(() => new Promise(resolve => {
+            finishBackgroundRefresh = () => { revision++; resolve(); };
+        })).mockImplementation(async () => { revision++; });
+        services.resolve.mockImplementation(async selector => ({
+            chatId: services.chatId,
+            expectedChatRevision: 1,
+            expectedVisualRevision: revision,
+            target: { subjectId: selector.entryId || selector.actorId, subjectChecksum: 'a'.repeat(64) },
+            source: 'native',
+            imageType: 'portrait',
+        }));
+        generateVisualPrompt
+            .mockResolvedValueOnce('bg prompt')
+            .mockRejectedValueOnce(Object.assign(new Error('conflict'), { code: 'REVISION_CONFLICT' }))
+            .mockResolvedValue('retry/ok prompt');
+        services.image.mockResolvedValue({ output: { reference: 'managed-artwork' } });
+        const refresh = vi.fn();
+
+        triggerBackgroundPortraitGeneration('Sera', refresh, npc('NPC:1', 'Sera').selector);
+        const partyPromise = autoGeneratePartyPortraits(refresh);
+        const enemyPromise = autoGenerateEnemyPortraits(refresh);
+
+        await vi.waitFor(() => expect(services.refresh).toHaveBeenCalledOnce());
+        expect(services.resolve).toHaveBeenCalledOnce();
+        finishBackgroundRefresh();
+
+        await Promise.all([partyPromise, enemyPromise]);
+        expect(services.refresh).toHaveBeenCalledTimes(4);
+        expect(services.image.mock.calls.map(([context]) => context.expectedVisualRevision)).toEqual([0, 2, 3]);
+        expect(refresh).toHaveBeenCalledTimes(3);
+        expect(globalThis.toastr.error).not.toHaveBeenCalled();
     });
 });
