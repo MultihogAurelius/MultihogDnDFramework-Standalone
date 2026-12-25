@@ -117,19 +117,13 @@ The primary components are:
 
 ### API support
 
-Multihog supports only OpenAI-compatible endpoints. If you want support for a non-OpenAI-compatible endpoint, such as Anthropic's native API, please open a pull request with the necessary changes. Support for other APIs depends on me having the time and inclination to keep up with them, and even then isn't guaranteed.
+Multihog is committed only to OpenAI-compatible endpoints. Support for other APIs depends on me having the time and inclination to keep up with them (though with all likelihood I'll end up keeping up with them anyway because I'm obsessed.)
 
 ### Updates
 
 The app automatically prompts you about updates when it launches.
 
 Use the in-app update prompt, or stop Multihog and run `git pull --ff-only origin` before restarting. On Windows, `UpdateAndStart.bat` also pulls and starts the app.
-
-Pushes to `main` get a `multihog-vYEAR.MONTH.COUNT` tag on GitHub by default. The year and month come from the push date in UTC, and the count is the workflow run number. Include `[skip version]` in the head commit message to skip tagging that push. The app displays the version tag for its running commit. Untagged checkouts and source archives display the package baseline, `2026.12.18`.
-
-### Memo and map history storage
-
-The extension stores memo and dungeon-map histories as compressed files in SillyTavern's `data/<user>/user/files/` directory. When older histories remain in `settings.json`, a startup popup offers to migrate them; you can defer and use **General & Visuals → Core & Branching → Check and migrate memo/map histories** later. The process keeps a small file reference and checksum in `settings.json`. It uses SillyTavern's built-in file API and needs no server plugin or download step. The internal files appear as disabled attachments and are managed by the extension.
 
 ## Usage Guide
 
