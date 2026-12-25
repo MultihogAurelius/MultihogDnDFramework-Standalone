@@ -128,12 +128,30 @@ export function mountWorldChart(root, data, open) {
             const key = [route.from, route.to].sort().join('/');
             const count = pairs.get(key) || 0;
             pairs.set(key, count + 1);
-            const offset = Math.ceil(count / 2) * (count % 2 ? 35 : -35) * (route.from < route.to ? 1 : -1);
             const length = Math.hypot(a.x - b.x, a.y - b.y) || 1;
             const nx = (a.y - b.y) / length, ny = (b.x - a.x) / length;
-            const mx = (a.x + b.x) / 2 + offset * nx;
-            const my = (a.y + b.y) / 2 + offset * ny;
-            draw(layer, 'polyline', { points: [[a.x, a.y], [mx, my], [b.x, b.y]].join(' '), stroke: '#c4a66a', fill: 'none', 'stroke-width': 2 });
+            const tx = (b.x - a.x) / length, ty = (b.y - a.y) / length;
+            // Deterministic per-route hash so curves stay identical across pans, zooms, and refreshes.
+            const seedStr = String(route.id || route.name || key) + ':' + count;
+            let h = 2166136261;
+            for (let i = 0; i < seedStr.length; i++) h = Math.imul(h ^ seedStr.charCodeAt(i), 16777619);
+            const rand1 = ((h >>> 0) % 1000) / 1000;
+            const rand2 = (((h >>> 10) ^ h) >>> 0) % 1000 / 1000;
+            const side = route.from < route.to ? 1 : -1;
+            const spanScale = Math.min(1, length / 140);
+            const baseBow = (rand1 - 0.5) * 2 * (14 + 18 * spanScale);
+            const fanOffset = count === 0 ? baseBow : Math.ceil(count / 2) * (count % 2 ? 48 : -48) * side * Math.max(0.55, spanScale);
+            const skew = (rand2 - 0.5) * 0.22 * length;
+            const c1x = a.x + (b.x - a.x) * 0.30 + tx * skew * 0.5 + nx * fanOffset * (0.85 + rand1 * 0.45);
+            const c1y = a.y + (b.y - a.y) * 0.30 + ty * skew * 0.5 + ny * fanOffset * (0.85 + rand1 * 0.45);
+            const c2x = a.x + (b.x - a.x) * 0.70 - tx * skew * 0.5 + nx * fanOffset * (0.85 + rand2 * 0.45);
+            const c2y = a.y + (b.y - a.y) * 0.70 - ty * skew * 0.5 + ny * fanOffset * (0.85 + rand2 * 0.45);
+            const d = `M ${a.x} ${a.y} C ${c1x} ${c1y} ${c2x} ${c2y} ${b.x} ${b.y}`;
+            draw(layer, 'path', { d, stroke: '#c4a66a', fill: 'none', 'stroke-width': count === 0 ? 2.2 : 1.7,
+                'stroke-linecap': 'round', 'stroke-opacity': count === 0 ? 0.95 : 0.82 });
+            // Exact cubic Bézier midpoint at t = 0.5 for label placement.
+            const mx = 0.125 * a.x + 0.375 * c1x + 0.375 * c2x + 0.125 * b.x;
+            const my = 0.125 * a.y + 0.375 * c1y + 0.375 * c2y + 0.125 * b.y;
             roadLabels.push({ text: route.name + ' · ' + formatDistance(route.distance), mx, my, nx, ny, a, b, length });
         }
         for (const site of data.sites) {

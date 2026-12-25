@@ -355,20 +355,31 @@ export function rollRouteCount(rng = Math.random) {
 }
 
 /**
- * Deterministically plan sparse T2-to-T2 route slots using exact placed coordinates.
- * Builds a minimum spanning tree so all sites connect without spaghetti, skips pairs
- * that already have routes, and rolls 1/2/3 parallel routes per new edge.
+ * Deterministically plan a connected, cyclic T2-to-T2 road network using exact placed
+ * coordinates: builds a Minimum Spanning Tree for full connectivity, then adds shortest
+ * planar Gabriel-graph cross-links so the map forms real loops, flanks, and shortcuts
+ * instead of a 1D hallway. Skips pairs that already have routes and rolls 1/2/3 parallel
+ * routes per new edge (45%/40%/15%).
  */
-export function planSiteRoutes(world, locations, { rng = Math.random, maxPairs = 24 } = {}) {
+export function planSiteRoutes(world, locations, { rng = Math.random, maxPairs = 32, targetEdgeFactor = 1.5, minDetourRatio = 1.22 } = {}) {
     const siteIds = Object.keys(world?.sites || {});
     if (siteIds.length < 2) return [];
     const labels = new Map(locations.map(row => [row.id, row.label]));
     const existingPairs = new Set((world.routes || []).map(r => [r.from, r.to].sort().join('/')));
+    const selectedKeys = new Set();
+    const edges = [];
 
-    // Prim's MST for a clean, connected, non-spaghetti road network.
+    const addEdge = (from, to, distance) => {
+        const key = [from, to].sort().join('/');
+        if (selectedKeys.has(key)) return false;
+        selectedKeys.add(key);
+        edges.push({ from, to, key, distance });
+        return true;
+    };
+
+    // 1. Prim's MST so every site is reachable.
     const inTree = new Set([siteIds[0]]);
-    const slots = [];
-    while (inTree.size < siteIds.length && slots.length < maxPairs) {
+    while (inTree.size < siteIds.length && edges.length < maxPairs) {
         let best = null;
         for (const from of inTree) {
             for (const to of siteIds) {
@@ -379,16 +390,108 @@ export function planSiteRoutes(world, locations, { rng = Math.random, maxPairs =
         }
         if (!best) break;
         inTree.add(best.to);
-        const key = [best.from, best.to].sort().join('/');
-        if (existingPairs.has(key)) continue;
-        existingPairs.add(key);
+        addEdge(best.from, best.to, best.distance);
+    }
+
+    // Seed adjacency with any pre-existing routes so detour ratios reflect the real graph.
+    const allEdgesForGraph = () => [
+        ...edges,
+        ...(world.routes || []).map(r => ({
+            from: r.from,
+            to: r.to,
+            distance: relativePosition(world.sites[r.from], world.sites[r.to]).distance,
+        })).filter(r => Number.isFinite(r.distance)),
+    ];
+    const shortestPath = (start, goal) => {
+        const adj = new Map(siteIds.map(id => [id, []]));
+        for (const e of allEdgesForGraph()) {
+            if (!adj.has(e.from) || !adj.has(e.to)) continue;
+            adj.get(e.from).push([e.to, e.distance]);
+            adj.get(e.to).push([e.from, e.distance]);
+        }
+        const dist = new Map([[start, 0]]);
+        const visited = new Set();
+        while (visited.size < siteIds.length) {
+            let cur = null, curD = Infinity;
+            for (const [id, d] of dist.entries()) {
+                if (!visited.has(id) && d < curD) { cur = id; curD = d; }
+            }
+            if (cur === null || cur === goal) break;
+            visited.add(cur);
+            for (const [nxt, w] of adj.get(cur) || []) {
+                if (curD + w < (dist.get(nxt) ?? Infinity)) dist.set(nxt, curD + w);
+            }
+        }
+        return dist.get(goal) ?? Infinity;
+    };
+
+    // 2. Gabriel-graph local cross-links (keeps nearby neighborhoods naturally triangulated).
+    const mstCount = edges.length;
+    const targetEdges = Math.min(
+        maxPairs,
+        siteIds.length >= 4 ? Math.max(mstCount + 2, Math.round(siteIds.length * targetEdgeFactor))
+            : siteIds.length === 3 ? 3 : mstCount,
+    );
+    const gabrielCandidates = [];
+    for (let i = 0; i < siteIds.length; i++) {
+        for (let j = i + 1; j < siteIds.length; j++) {
+            const a = siteIds[i], b = siteIds[j];
+            const key = [a, b].sort().join('/');
+            if (selectedKeys.has(key) || existingPairs.has(key)) continue;
+            const pa = world.sites[a], pb = world.sites[b];
+            const d2 = (pb.x - pa.x) ** 2 + (pb.y - pa.y) ** 2;
+            let blocked = false;
+            for (let k = 0; k < siteIds.length; k++) {
+                if (k === i || k === j) continue;
+                const pc = world.sites[siteIds[k]];
+                if ((pc.x - pa.x) ** 2 + (pc.y - pa.y) ** 2 + (pc.x - pb.x) ** 2 + (pc.y - pb.y) ** 2 < d2) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (!blocked) gabrielCandidates.push({ from: a, to: b, distance: Math.sqrt(d2) });
+        }
+    }
+    gabrielCandidates.sort((a, b) => a.distance - b.distance);
+    const gabrielCap = Math.max(mstCount + 1, Math.min(targetEdges - 1, mstCount + Math.ceil(siteIds.length * 0.35)));
+    for (const c of gabrielCandidates) {
+        if (edges.length >= gabrielCap) break;
+        addEdge(c.from, c.to, c.distance);
+    }
+
+    // 3. Greedy high-detour chord pass: punches diagonals straight across hollow loops/hoops
+    // by adding whichever unconnected pair currently suffers the worst graph-distance detour.
+    while (edges.length < targetEdges) {
+        let bestChord = null;
+        for (let i = 0; i < siteIds.length; i++) {
+            for (let j = i + 1; j < siteIds.length; j++) {
+                const a = siteIds[i], b = siteIds[j];
+                const key = [a, b].sort().join('/');
+                if (selectedKeys.has(key) || existingPairs.has(key)) continue;
+                const direct = relativePosition(world.sites[a], world.sites[b]).distance;
+                if (!(direct > 0)) continue;
+                const detour = shortestPath(a, b) / direct;
+                if (detour < minDetourRatio && edges.length >= mstCount + Math.min(2, Math.floor(siteIds.length / 2))) continue;
+                if (!bestChord || detour > bestChord.detour + 0.05 || (Math.abs(detour - bestChord.detour) <= 0.05 && direct < bestChord.distance)) {
+                    bestChord = { from: a, to: b, distance: direct, detour };
+                }
+            }
+        }
+        if (!bestChord) break;
+        addEdge(bestChord.from, bestChord.to, bestChord.distance);
+    }
+
+    const slots = [];
+    for (const edge of edges) {
+        if (existingPairs.has(edge.key)) continue;
+        existingPairs.add(edge.key);
         slots.push({
-            from: best.from,
-            to: best.to,
-            fromLabel: labels.get(best.from) || best.from,
-            toLabel: labels.get(best.to) || best.to,
+            from: edge.from,
+            to: edge.to,
+            fromLabel: labels.get(edge.from) || edge.from,
+            toLabel: labels.get(edge.to) || edge.to,
             routeCount: rollRouteCount(rng),
-            minDistanceKm: Math.ceil(best.distance * 10) / 10,
+            minDistanceKm: Math.ceil(edge.distance * 10) / 10,
         });
     }
     return slots;

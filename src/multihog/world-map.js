@@ -519,6 +519,12 @@ export async function populatePlannedRoutes(context, chatId, { rng = Math.random
     const secrets = resolveGenerationSecrets(directories, profile.secretRefs, { readSecret });
     const siteOverviews = new Map(lore.readEntries(current.rows.filter(r => r.tier === 'T2').map(r => r.id))
         .map(row => [row.id, String(row.renderedCore || '').slice(0, 300)]));
+    const targetBands = (count, minKm) => {
+        const fmt = (lo, hi) => `${Math.ceil(minKm * lo * 10) / 10}–${Math.ceil(minKm * hi * 10) / 10} km`;
+        if (count === 1) return [fmt(1.05, 1.35)];
+        if (count === 2) return [fmt(1.05, 1.20), fmt(1.38, 1.75)];
+        return [fmt(1.05, 1.20), fmt(1.32, 1.60), fmt(1.70, 2.25)];
+    };
     const promptSlots = slots.map(s => ({
         from: s.from,
         to: s.to,
@@ -528,11 +534,12 @@ export async function populatePlannedRoutes(context, chatId, { rng = Math.random
         toOverview: siteOverviews.get(s.to) || '',
         routeCount: s.routeCount,
         minDistanceKm: s.minDistanceKm,
+        targetDistanceBands: targetBands(s.routeCount, s.minDistanceKm),
     }));
     const system = `You are a tabletop RPG worldbuilder naming overland routes between already-placed T2 sites.
 For each slot in slots, return EXACTLY slot.routeCount distinct named routes connecting slot.from and slot.to.
-- When routeCount is 2 or 3, give each alternative route a clearly distinct name, travel character, and trade-off (e.g. longer safe road vs. shorter rugged pass, river ferry, or smuggler trail).
-- distance must be a positive number >= slot.minDistanceKm (in km; winding roads are typically 1.05x–1.35x minDistanceKm).
+- When routeCount is 2 or 3, give each alternative route a clearly distinct name, travel character, trade-off, AND meaningfully different distance matching slot.targetDistanceBands (one shorter/riskier/rougher direct cut, one longer/safer/winding road or wide circuit around obstacles).
+- distance must be a positive number >= slot.minDistanceKm (in km). Never cluster parallel routes within a few percent of each other.
 - Set known: false unless lore requires otherwise.
 Return JSON only: {"routes":[{"from":"LOC:...","to":"LOC:...","name":"...","distance":12.5,"unit":"km","known":false,"learned":"..."}]}`;
     const output = await collectModelText(provider, { profile, secrets, signal, purpose: 'lorebook-agent',
@@ -574,6 +581,25 @@ Return JSON only: {"routes":[{"from":"LOC:...","to":"LOC:...","name":"...","dist
         });
     }
     if (!accepted.length) return { ok: true, routesAdded: 0, slots };
+    // Enforce meaningful length spread between parallel alternatives if the LLM clustered them tightly.
+    const acceptedByKey = new Map();
+    for (const r of accepted) {
+        const key = [r.from, r.to].sort().join('/');
+        if (!acceptedByKey.has(key)) acceptedByKey.set(key, []);
+        acceptedByKey.get(key).push(r);
+    }
+    for (const [key, list] of acceptedByKey.entries()) {
+        if (list.length < 2) continue;
+        const slot = slotByKey.get(key);
+        const minKm = slot.minDistanceKm;
+        list.sort((a, b) => a.distance - b.distance);
+        for (let idx = 1; idx < list.length; idx++) {
+            const minGap = Math.max(minKm * 0.22, list[idx - 1].distance * 0.20);
+            if (list[idx].distance < list[idx - 1].distance + minGap) {
+                list[idx].distance = Math.round((list[idx - 1].distance + minGap) * 10) / 10;
+            }
+        }
+    }
     const response = commitGenerationMutation(repository, {
         mutationId: 'world-routes:' + mutationId,
         request: { action: 'world.routes', source: current.source, routes: accepted },

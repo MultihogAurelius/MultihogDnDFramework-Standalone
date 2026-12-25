@@ -166,6 +166,31 @@ test('rollRouteCount and planSiteRoutes deterministically enforce 45/40/15 distr
     const rolls = [0.6]; // 2 routes for the new unconnected edge (LOC:3 <-> LOC:4)
     let i = 0;
     const slots = planSiteRoutes(sampleWorld, rows, { rng: () => rolls[i++] ?? 0 });
-    expect(slots).toHaveLength(1);
+    expect(slots).toHaveLength(2);
     expect(slots[0]).toMatchObject({ from: 'LOC:3', to: 'LOC:4', routeCount: 2, minDistanceKm: 20 });
+    expect(slots[1]).toMatchObject({ from: 'LOC:2', to: 'LOC:4', routeCount: 1, minDistanceKm: 30 });
+
+    // A 4-site square/diamond must include cycle edges (not just a 3-edge 1D MST path).
+    const diamondRows = ['R1', 'A', 'B', 'C', 'D'].map((label, idx) => ({
+        id: 'LOC:' + (idx + 1), label, tier: idx ? 'T2' : 'T1', parentId: idx ? 'LOC:1' : null,
+    }));
+    const diamondWorld = {
+        initialized: true,
+        territories: { 'LOC:1': { x: 0, y: 0, radius: 50 } },
+        sites: {
+            'LOC:2': { x: 0, y: 20, state: 'hidden' },
+            'LOC:3': { x: 20, y: 0, state: 'hidden' },
+            'LOC:4': { x: 0, y: -20, state: 'hidden' },
+            'LOC:5': { x: -20, y: 0, state: 'hidden' },
+        },
+        routes: [],
+    };
+    const cycleSlots = planSiteRoutes(diamondWorld, diamondRows, { rng: () => 0.1 });
+    expect(cycleSlots.length).toBeGreaterThanOrEqual(4);
+    const degree = {};
+    for (const s of cycleSlots) {
+        degree[s.from] = (degree[s.from] || 0) + 1;
+        degree[s.to] = (degree[s.to] || 0) + 1;
+    }
+    expect(Object.values(degree).every(d => d >= 2)).toBe(true);
 });
