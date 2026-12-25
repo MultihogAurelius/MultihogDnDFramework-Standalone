@@ -3472,7 +3472,6 @@ export class MultihogRepository {
                         if (revision !== scopeWrite.expectedRevision) throw new MultihogRevisionConflictError(scopeWrite.expectedRevision, revision);
                         const before = parse(row?.state_json, {});
                         const after = sanitizeScopeState(scopeWrite.state);
-                        if (before.spatial) after.spatial = before.spatial;
                         const withoutKeywords = value => Object.fromEntries(Object.entries(value)
                             .filter(([key]) => key !== 'keywordActivatedKeys').sort(([a], [b]) => a.localeCompare(b)));
                         if (serialize(withoutKeywords(before)) !== serialize(withoutKeywords(after))) {
