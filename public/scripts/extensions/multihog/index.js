@@ -134,6 +134,7 @@ import {
 } from './src/state/sqlite-state-store.js';
 import { registerLevelUpTriggerHandler, registerLongRestHandler, resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
 import { registerCombatRetryReloadHandler } from '../../multihog/combat-init-banner.js';
+import { isCombatTrackerRefreshDeferred } from '../../multihog/combat-slice-gate.js';
 import { startPreparation } from '../../multihog/spell-preparation-ui.js';
 import { resumeAfterRest } from '../../../script.js';
 import { restContinuation } from '../../multihog/spell-preparation.js';
@@ -489,6 +490,43 @@ function startCommittedLifecycleFeed() {
         if (result.globalChanged) refreshSettingsView();
         return result.eventCursor;
     };
+    let deferredRefresh = null;
+    let deferredLevelUpEvents = [];
+    let deferredChatId = null;
+    const flushDeferredLifecycle = () => {
+        const activeChatId = getActiveDatabaseCampaignId();
+        if (deferredChatId && activeChatId !== deferredChatId) {
+            deferredRefresh = null;
+            deferredLevelUpEvents = [];
+            deferredChatId = null;
+            return;
+        }
+        if (isCombatTrackerRefreshDeferred(activeChatId)) return;
+        const pendingRefresh = deferredRefresh;
+        const pendingLevelUps = deferredLevelUpEvents;
+        deferredRefresh = null;
+        deferredLevelUpEvents = [];
+        deferredChatId = null;
+        if (pendingRefresh) {
+            void refresh(false, pendingRefresh.loreChanged)
+                .then(() => {
+                    for (const event of pendingLevelUps) {
+                        void offerCommittedLevelUps({ chatId: event.chatId, runId: event.generationId, variantId: event.variantId })
+                            .catch(error => toastr.error(error.message, 'Level-Up Agent'));
+                    }
+                })
+                .catch(error => {
+                    console.error('[Multihog] Deferred lifecycle refresh failed:', error);
+                    toastr.error(error.message, 'Committed state refresh');
+                });
+        } else {
+            for (const event of pendingLevelUps) {
+                void offerCommittedLevelUps({ chatId: event.chatId, runId: event.generationId, variantId: event.variantId })
+                    .catch(error => toastr.error(error.message, 'Level-Up Agent'));
+            }
+        }
+    };
+    document.addEventListener('rt_combat_reveal_sync', flushDeferredLifecycle);
     const feed = createLifecycleFeed({
         cursor: getBootstrapEventCursor(),
         readPage: async (after, signal) => {
@@ -509,18 +547,39 @@ function startCommittedLifecycleFeed() {
         },
         onEvents: async events => {
             const summary = summarizeLifecycleBatch(events, getActiveDatabaseCampaignId());
-            if (summary.refresh) await refresh(false, summary.loreChanged);
+            const activeChatId = getActiveDatabaseCampaignId();
+            const defer = isCombatTrackerRefreshDeferred(activeChatId);
+            if (summary.refresh) {
+                if (defer) {
+                    deferredChatId = activeChatId;
+                    deferredRefresh = {
+                        loreChanged: Boolean(deferredRefresh?.loreChanged || summary.loreChanged),
+                    };
+                } else {
+                    await refresh(false, summary.loreChanged);
+                }
+            }
             handleCommittedGenerationEvents(summary.events);
             for (const event of summary.events) {
                 if (event.type !== 'turn:barrier-satisfied') continue;
-                void offerCommittedLevelUps({ chatId: event.chatId, runId: event.generationId, variantId: event.variantId })
-                    .catch(error => toastr.error(error.message, 'Level-Up Agent'));
+                if (defer) {
+                    deferredChatId = activeChatId;
+                    deferredLevelUpEvents.push(event);
+                } else {
+                    void offerCommittedLevelUps({ chatId: event.chatId, runId: event.generationId, variantId: event.variantId })
+                        .catch(error => toastr.error(error.message, 'Level-Up Agent'));
+                }
             }
             if (summary.events.some(event => ['prompt:snapshot-committed', 'generation:finalized', 'generation:failed', 'turn:barrier-satisfied'].includes(event.type))) {
                 void trackerPanel?.renderRouter();
             }
         },
-        onReset: () => refresh(true, true),
+        onReset: () => {
+            deferredRefresh = null;
+            deferredLevelUpEvents = [];
+            deferredChatId = null;
+            return refresh(true, true);
+        },
         onError: error => {
             console.error('[Multihog] Committed lifecycle refresh failed:', error);
             toastr.error(error.message, 'Committed state refresh');
@@ -1695,7 +1754,8 @@ export const multihogReady = (async function init() {
 
         function finalizeCyoaNarratorRender(force = false) {
             // Do not tear down streaming state or flatten draft choices before commitFinalRender finishes.
-            if (!force && document.documentElement.classList.contains('rt-smooth-streaming')) return;
+            if (!force && (document.documentElement.classList.contains('rt-smooth-streaming')
+                || document.documentElement.classList.contains('rt-combat-waiting'))) return;
             const latest = document.querySelector('#chat .mes:last-child');
             if (!force && isGenerating() && latest?.matches('[is_user="false"]:not([is_system="true"])') && !latest.querySelector('.rt-status-strip')) return;
             setCyoaGenerating(false);

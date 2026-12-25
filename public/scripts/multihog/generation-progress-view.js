@@ -6,6 +6,7 @@ import { isMapEvolutionRunning } from '../extensions/multihog/map-evolution.js';
 import { setTrackerBusy } from './runtime-status.js';
 import { clearLevelUpWorkingState, isLevelUpAgentActive } from './level-up-working-state.js';
 import { clearCombatInitBanner, syncCombatInitBannerFromRun } from './combat-init-banner.js';
+import { getSharedCombatSliceGate } from './combat-slice-gate.js';
 
 // Presentation only; server jobs and committed components remain authoritative.
 let serverAgentBusy = false;
@@ -14,6 +15,24 @@ let levelUpDetectedHandler = null;
 let levelUpTriggerHandler = null;
 let restHandler;
 const handledRests = new Set();
+const deferredLevelUpTriggers = new Map();
+let revealSyncAttached = false;
+
+function flushDeferredLevelUpTriggers() {
+    const gate = getSharedCombatSliceGate();
+    for (const [runId, entry] of deferredLevelUpTriggers) {
+        const view = gate.getView(runId);
+        if (view?.active && !view.finalReleased) continue;
+        deferredLevelUpTriggers.delete(runId);
+        levelUpTriggerHandler?.(entry);
+    }
+}
+
+function ensureRevealSyncListener() {
+    if (revealSyncAttached || !globalThis.document?.addEventListener) return;
+    revealSyncAttached = true;
+    globalThis.document.addEventListener('rt_combat_reveal_sync', flushDeferredLevelUpTriggers);
+}
 
 export function registerLongRestHandler(handler) {
     restHandler = handler;
@@ -100,10 +119,18 @@ export function syncServerGenerationProgress(run) {
     if (run.status !== 'finalized' || handledLevelUpRuns.has(run.id) || !trackerJob) return;
     handledLevelUpRuns.add(run.id);
     while (handledLevelUpRuns.size > 128) handledLevelUpRuns.delete(handledLevelUpRuns.keys().next().value);
-    levelUpTriggerHandler?.({ chatId: run.chatId, runId: run.id, trigger: trackerJob.output.levelUpTrigger });
+    const triggerPayload = { chatId: run.chatId, runId: run.id, trigger: trackerJob.output.levelUpTrigger };
+    const gateView = getSharedCombatSliceGate().getView(run.id);
+    if (gateView?.active && !gateView.finalReleased) {
+        ensureRevealSyncListener();
+        deferredLevelUpTriggers.set(run.id, triggerPayload);
+        return;
+    }
+    levelUpTriggerHandler?.(triggerPayload);
 }
 export function resetServerGenerationProgress() {
     handledRests.clear();
+    deferredLevelUpTriggers.clear();
     const activeChatId = getActiveDatabaseCampaignId();
     const wasLevelUpActive = Boolean(activeChatId && isLevelUpAgentActive(activeChatId));
     applyProgress.reset();

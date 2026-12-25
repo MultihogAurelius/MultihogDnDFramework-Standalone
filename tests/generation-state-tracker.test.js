@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { executeNarratorJob } from '../src/multihog/narrator-executor.js';
+import { executeNarratorJob, reconcileFinalCombatSlices } from '../src/multihog/narrator-executor.js';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
@@ -255,6 +255,105 @@ describe('server-owned State Tracker execution', () => {
             await execute();
             expect(multihog.getComponent('campaign', chat.chatId, 'campaign-config').value.combatManual).toBe(false);
         }
+    });
+
+    test('combatPrefetch runs friendly and hostile NPC turns in manual mode without pausing and records slices', async () => {
+        const memo = [
+            '[XP]Level: 1 | XP: 0/300[/XP]',
+            '[CHARACTER]', 'Hero: 10/10 HP', '[/CHARACTER]',
+            '[PARTY]', 'Lyra: 12/12 HP', '[/PARTY]',
+            '[COMBAT]', 'COMBAT ROUND 1',
+            'Initiative/Turn Order: Hero (20) -> Lyra (15) -> Goblin (10)',
+            'ENEMIES:', 'Goblin: 8/8 HP',
+            '[/COMBAT]',
+        ].join('\n');
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: 1, mutationId: 'combat-prefetch-memo', operations: [{ type: 'set', path: 'currentMemo', value: memo }] });
+        const profile = multihog.saveGenerationProfile({
+            name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'create-profile-prefetch',
+        });
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'queue-prefetch-turn', combatPrefetch: true,
+            userMessage: { name: 'Player', is_user: true, mes: 'Attack!' },
+            profileId: profile.id,
+        });
+        new GenerationCoordinator(multihog).runOnce();
+        const job = multihog.claimNextJob({ kinds: ['narrator'] });
+        expect(job.payload).toMatchObject({ combatManual: true, combatPrefetch: true });
+
+        let narratorCalls = 0;
+        const texts = ['Hero swings.', 'Lyra casts healing.', 'Goblin counters. <choices>Strike</choices>'];
+        const provider = { async *dispatch(request) {
+            if (request.purpose === 'state-tracker') {
+                yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+            } else {
+                yield { type: 'delta', text: texts[narratorCalls++] || 'Closing.' };
+            }
+        } };
+        const outcome = await executeNarratorJob({ repository: multihog, chats, lore, job, directories, provider, readSecret });
+        expect(outcome.status).toBe('streaming');
+        expect(narratorCalls).toBe(3);
+
+        const finishedRun = multihog.getGenerationRun(queued.runId);
+        expect(finishedRun.selectedVariantId).toBeTruthy();
+        const narratorJob = finishedRun.jobs.find(item => item.kind === 'narrator');
+        expect(narratorJob.output.combatTracked).toBe(true);
+        expect(narratorJob.output.combatBatchSize).toBe(1);
+        expect(narratorJob.output.combatSlices).toHaveLength(3);
+        const finalMes = chats.getChat(chat.chatId).messages.at(-1).mes;
+        const slices = narratorJob.output.combatSlices;
+        expect(finalMes.slice(slices[0].start, slices[0].end)).toBe('Hero swings.');
+        expect(finalMes.slice(slices[1].start, slices[1].end)).toBe('Lyra casts healing.');
+        expect(finalMes.slice(slices[2].start, slices[2].end)).toContain('Goblin counters.');
+        expect(slices[0].label).toContain('Hero');
+        expect(slices[1].label).toContain('Lyra');
+        expect(slices[2].label).toContain('Goblin');
+    });
+
+    test('setCombatBatchMode allows toggling mode and disabling prefetch even after count advances', () => {
+        const queued = queue('-toggle');
+        new GenerationCoordinator(multihog).runOnce();
+        const job = multihog.claimNextJob({ kinds: ['narrator'] });
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET payload_json = ? WHERE id = ?')
+            .run(JSON.stringify({ combatManual: true, combatPrefetch: true }), job.id);
+        multihog.database.prepare('UPDATE chat_stream_drafts SET payload_json = ? WHERE draft_id = ?')
+            .run(JSON.stringify({ mes: 'Hero.', combatProgress: { count: 2, batchSize: 1, done: false } }), queued.draftId);
+        const rev = chats.getLoadIdentity(chat.chatId).revision;
+        const autoRes = multihog.setCombatBatchMode(queued.runId, {
+            action: 'auto', count: 0, expectedRevision: rev, mutationId: 'toggle-auto-stale-count',
+        });
+        expect(autoRes.manual).toBe(false);
+        const stopPrefetch = multihog.setCombatBatchMode(queued.runId, {
+            action: 'manual', count: 0, prefetch: false, expectedRevision: rev, mutationId: 'disable-prefetch',
+        });
+        expect(stopPrefetch.manual).toBe(true);
+        const updatedJob = multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'narrator');
+        expect(updatedJob.payload).toMatchObject({ combatManual: true, combatPrefetch: false });
+    });
+
+    test('reconcileFinalCombatSlices handles exact match, collapseNewlines, and appended footer', () => {
+        const rawSlices = [
+            { index: 0, start: 0, end: 10, label: 'Slice 0' },
+            { index: 1, start: 12, end: 25, label: 'Slice 1' },
+        ];
+        const rawMes = 'Hero hits.\n\nGoblin falls.';
+        const finalMes = 'Hero hits.\n\nGoblin falls.\n\n(Status: HP 10/10)';
+        const reconciled = reconcileFinalCombatSlices(rawSlices, rawMes, finalMes, { replyFormatting: {} });
+        expect(reconciled).toEqual([
+            { index: 0, start: 0, end: 10, label: 'Slice 0' },
+            { index: 1, start: 12, end: finalMes.length, label: 'Slice 1' },
+        ]);
+        const collapsedRaw = 'Hero hits.\n\n\n\nGoblin falls.';
+        const collapsedSlices = [
+            { index: 0, start: 0, end: 10, label: 'Slice 0' },
+            { index: 1, start: 14, end: collapsedRaw.length, label: 'Slice 1' },
+        ];
+        const collapsedFinal = 'Hero hits.\n\nGoblin falls.';
+        const collapsedOut = reconcileFinalCombatSlices(collapsedSlices, collapsedRaw, collapsedFinal, { replyFormatting: { collapseNewlines: true } });
+        expect(collapsedOut[0].end).toBe(10);
+        expect(collapsedOut[1].end).toBe(collapsedFinal.length);
     });
 
     function finalizeTurn(mes = 'Cormac follows the gravel lip downstream.', suffix = '') {

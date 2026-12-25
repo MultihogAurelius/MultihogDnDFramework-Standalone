@@ -294,6 +294,9 @@ import {
 import { resolveNativeUtilityProfile } from './scripts/native-generation-profile.js';
 import { createGenerationSession } from './scripts/multihog/generation-session.js';
 import { createGenerationDraftDisplay } from './scripts/multihog/generation-draft-display.js';
+import { multihogFetchJson } from './scripts/multihog/api-fetch.js';
+import { getSharedCombatSliceGate } from './scripts/multihog/combat-slice-gate.js';
+import { clearCombatInitBanner, registerCombatVisibleLengthReader, syncCombatInitBannerFromRun } from './scripts/multihog/combat-init-banner.js';
 import { onStateViewsChanged, readStateComponent } from './scripts/extensions/multihog/src/state/sqlite-state-store.js';
 import { createTrackerTaskController } from './scripts/multihog/tracker-task-controller.js';
 import { createManualTaskController } from './scripts/multihog/manual-task-controller.js';
@@ -1969,7 +1972,9 @@ function reportServerGenerationFailure(error) {
 
 const SMOOTH_STREAMING_PLACEHOLDER = 'Space pauses · R skips smooth streaming (replays once done) · Turn off in top bar double speech bubble submenu';
 const SMOOTH_STREAMING_PAUSED_PLACEHOLDER = 'Paused · Space resumes · R skips smooth streaming (replays once done)';
+const combatSliceGate = getSharedCombatSliceGate();
 function canReplayLastSmoothStream() {
+    if (combatSliceGate.isActive() || document.documentElement.classList.contains('rt-combat-waiting')) return false;
     return !is_send_press && Boolean(power_user.smooth_streaming) && findLastReplayableAssistantIndex() >= 0;
 }
 function syncComposerPlaceholder() {
@@ -2019,6 +2024,7 @@ function findLastReplayableAssistantIndex() {
     return -1;
 }
 function replayLastSmoothStream() {
+    if (combatSliceGate.isActive() || document.documentElement.classList.contains('rt-combat-waiting')) return false;
     if (is_send_press || !power_user.smooth_streaming || generationDraftDisplay.isSmoothStreaming()) return false;
     const index = findLastReplayableAssistantIndex();
     if (index < 0) return false;
@@ -2067,6 +2073,7 @@ const generationDraftDisplay = createGenerationDraftDisplay({
         document.documentElement.classList.toggle('rt-smooth-streaming-skipped', Boolean(skipped));
     },
 });
+registerCombatVisibleLengthReader(() => generationDraftDisplay.getVisibleLength());
 document.addEventListener('keydown', (event) => {
     const smoothActive = generationDraftDisplay.isSmoothStreaming();
     const isSpace = event.code === 'Space' || event.key === ' ';
@@ -2109,6 +2116,23 @@ document.addEventListener('input', (event) => {
         power_user.smooth_streaming = Boolean(target.checked);
         generationDraftDisplay.refreshSettings();
         syncComposerPlaceholder();
+        if (!power_user.smooth_streaming) {
+            const view = combatSliceGate.getView();
+            const progress = view?.run?.draft?.payload?.combatProgress;
+            if (view?.active && !view.serverFinalized && progress && !progress.done) {
+                void multihogFetchJson('/api/generation/' + encodeURIComponent(view.runId) + '/combat-batch', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        action: view.manual ? 'manual' : 'auto',
+                        count: progress.count,
+                        prefetch: false,
+                        expectedRevision: view.run.chatRevision,
+                        mutationId: generateUuid(),
+                    }),
+                }).catch(error => console.warn('Could not stop combat prefetch.', error));
+            }
+        }
     }
 });
 let lastResponsesApiNoticeRunId;
@@ -2161,6 +2185,226 @@ function syncRedoLastMessageButton() {
 }
 
 let pendingInterruptFlush = null;
+function renderAssistantSnapshot(incomingRun, { livePreview = false, forceCommit = false } = {}) {
+    const gateView = combatSliceGate.getView(incomingRun.id);
+    const run = gateView?.active && (gateView.gated || gateView.holdFinalCommit)
+        ? combatSliceGate.gateRunForDisplay(incomingRun)
+        : incomingRun;
+    const streamFinalSlice = Boolean(
+        !forceCommit
+        && gateView?.active
+        && gateView.serverFinalized
+        && !gateView.finalReleased
+        && !gateView.gated
+        && !gateView.holdFinalCommit,
+    );
+    const previous = chat.find(message => message.message_id === run.assistantMessageId);
+    const previousIndex = chat.findIndex(message => message.message_id === run.assistantMessageId);
+    const assistantDom = previousIndex >= 0 ? chatElement.find(`.mes[mesid="${previousIndex}"]`).first() : $();
+    const beforeIds = new Set(chat.map(message => message?.message_id).filter(Boolean));
+    const priorInterruptIndices = chat.reduce((acc, msg, idx) => (
+        msg?.extra?.source_run_id === run.id && msg?.message_id !== run.assistantMessageId
+            ? [...acc, { idx, id: msg.message_id }]
+            : acc
+    ), []);
+    const initialText = run.mode === 'continue' && !previous?.extra?.streaming ? String(previous?.mes ?? '') : '';
+    applyRunSnapshotToMessages(chat, run);
+    const afterIds = new Set(chat.map(message => message?.message_id).filter(Boolean));
+    const removedInterruptIndices = priorInterruptIndices
+        .filter(entry => !afterIds.has(entry.id))
+        .map(entry => entry.idx);
+    if (removedInterruptIndices.length) {
+        for (const idx of removedInterruptIndices) {
+            chatElement.find(`.mes[mesid="${idx}"]`).remove();
+        }
+        updateViewMessageIds();
+    }
+    const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
+    if (index < 0) return;
+    if (pendingInterruptFlush && (pendingInterruptFlush.view.aborted || pendingInterruptFlush.runId !== run.id)) {
+        pendingInterruptFlush = null;
+    }
+    if (isTerminalGenerationStatus(run.status) && !run.selectedVariantId && !run.assistantMessage) {
+        pendingInterruptFlush = null;
+        generationDraftDisplay.reset();
+        // Discard the display draft locally. SQLite already owns the outcome.
+        chat.splice(index, 1);
+        chatElement.find(`.mes[mesid="${index}"]`).remove();
+        updateViewMessageIds();
+        return;
+    }
+    const render = { generationUpdate: true, streaming: !run.selectedVariantId && !isTerminalGenerationStatus(run.status) };
+    const incomingInterrupts = Array.isArray(run.interruptMessages) && run.interruptMessages.length
+        ? run.interruptMessages
+        : Array.isArray(run.draft?.payload?.interruptMessages) ? run.draft.payload.interruptMessages : [];
+    const addedInterrupts = incomingInterrupts.filter(msg => msg?.message_id && !beforeIds.has(msg.message_id));
+    function mountInterruptMessages(addedList, targetDom) {
+        const assistantIdx = chat.findIndex(message => message.message_id === run.assistantMessageId);
+        if (targetDom.length && assistantIdx >= 0) {
+            targetDom.attr('mesid', assistantIdx);
+        }
+        const { scrollHeight, clientHeight, scrollTop } = chatElement[0];
+        const nearBottom = scrollHeight - clientHeight - scrollTop < 10;
+        for (const added of addedList) {
+            const addedIndex = chat.findIndex(message => message?.message_id === added.message_id);
+            if (addedIndex < 0) continue;
+            const chatEntry = chat[addedIndex];
+            if (targetDom.length && assistantIdx >= 0) {
+                addOneMessage(chatEntry, { insertBefore: assistantIdx, forceId: addedIndex, scroll: false, showSwipes: false });
+            } else {
+                addOneMessage(chatEntry, { forceId: addedIndex, scroll: nearBottom, showSwipes: false });
+            }
+            if (Array.isArray(chatEntry?.extra?.tool_invocations)) {
+                void eventSource.emit(event_types.TOOL_CALLS_PERFORMED, chatEntry.extra.tool_invocations);
+                void eventSource.emit(event_types.TOOL_CALLS_RENDERED, chatEntry.extra.tool_invocations);
+            }
+        }
+        updateViewMessageIds();
+        if (targetDom.length) {
+            targetDom.find('.mes_text').empty();
+            updateReasoningUI(targetDom, { reset: true });
+        }
+        if (nearBottom) scrollChatToBottom();
+    }
+    function renderAssistantDraft(targetIndex, targetRun, targetRender, targetInitialText, targetLivePreview, source = chat[targetIndex]) {
+        const view = getChatViewSignal();
+        // Later snapshots mutate the assistant in place, even while we are revealing an earlier round.
+        const message = { ...source, extra: { ...source.extra } };
+        const text = String(message.extra?.display_text ?? message.mes ?? '');
+        const reasoning = typeof message.extra?.reasoning === 'string' ? message.extra.reasoning : undefined;
+        generationDraftDisplay.show(targetRun.id, text, targetInitialText, (visible, visibleReasoning) => {
+            if (view.aborted) return;
+            // Interrupts shift the assistant in chat before its DOM row moves.
+            if (chat[targetIndex]?.message_id !== targetRun.assistantMessageId
+                && !(pendingInterruptFlush?.runId === targetRun.id
+                    && pendingInterruptFlush.targetDom.is(chatElement.find(`.mes[mesid="${targetIndex}"]`))
+                    && chat.some(entry => entry.message_id === targetRun.assistantMessageId))) return;
+            const extra = visibleReasoning === undefined && message.extra?.display_text == null
+                ? message.extra
+                : {
+                    ...message.extra,
+                    ...(message.extra?.display_text != null ? { display_text: visible } : {}),
+                    ...(visibleReasoning !== undefined ? { reasoning: visibleReasoning } : {}),
+                };
+            const frame = message.extra?.display_text == null
+                ? { ...message, mes: visible, ...(extra !== message.extra ? { extra } : {}) }
+                : { ...message, extra };
+            if (chatElement.find(`.mes[mesid="${targetIndex}"]`).length) {
+                updateMessageAt(targetIndex, frame, targetRender);
+            } else addOneMessage(frame, { ...targetRender, forceId: targetIndex });
+        }, { live: targetLivePreview, reasoning });
+    }
+    function updateMessageAt(targetIndex, message, targetRender) {
+        // Measure before the final render replaces draft text with choices and the status footer.
+        const { scrollHeight, clientHeight, scrollTop } = chatElement[0];
+        updateMessageBlock(targetIndex, message, targetRender);
+        if (scrollHeight - clientHeight - scrollTop < 10) {
+            scrollChatToBottom({ waitForFrame: !targetRender.streaming });
+        }
+    }
+    function finishCommittedRenderAt(targetIndex, targetRun) {
+        if (targetRun.selectedVariantId || (isTerminalGenerationStatus(targetRun.status) && ['swipe', 'continue'].includes(targetRun.mode))) {
+            void updateSwipeCounter(targetIndex, { message: chat[targetIndex] });
+        }
+        if (targetRun.selectedVariantId) {
+            const view = getChatViewSignal();
+            const type = ['swipe', 'continue'].includes(targetRun.mode) ? targetRun.mode : 'normal';
+            const ownsMessage = () => !view.aborted && chat[targetIndex]?.message_id === targetRun.assistantMessageId;
+            void Promise.resolve().then(async () => {
+                if (!ownsMessage()) return;
+                await eventSource.emit(event_types.MESSAGE_RECEIVED, targetIndex, type);
+                if (ownsMessage()) await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, targetIndex, type);
+            }).catch(error => console.error('Committed message event failed.', error));
+        }
+    }
+    if (pendingInterruptFlush?.runId === run.id) {
+        for (const added of addedInterrupts) {
+            if (!pendingInterruptFlush.added.some(item => item.message_id === added.message_id)) {
+                pendingInterruptFlush.added.push(added);
+            }
+        }
+        pendingInterruptFlush.latest = { run, render, initialText, livePreview };
+        return;
+    }
+    if (addedInterrupts.length) {
+        if (generationDraftDisplay.isPending() || ((assistantDom.length || render.streaming) && power_user.smooth_streaming
+            && addedInterrupts.some(item => item.extra?.is_tool_intermediary))) {
+            const view = getChatViewSignal();
+            // A fast tool can finish before the first live draft creates a row.
+            const rowIndex = assistantDom.length ? previousIndex : index;
+            const targetDom = assistantDom.length ? assistantDom : $(addOneMessage({
+                ...chat[index], mes: '', extra: { streaming: true },
+            }, { forceId: index, streaming: true, generationUpdate: true }));
+            const flushState = {
+                runId: run.id,
+                view,
+                added: [...addedInterrupts],
+                targetDom,
+                latest: { run, render, initialText, livePreview },
+            };
+            pendingInterruptFlush = flushState;
+            const ownsView = () => pendingInterruptFlush === flushState && !view.aborted
+                && chat.some(entry => entry.message_id === run.assistantMessageId);
+            const showRound = message => renderAssistantDraft(rowIndex, run,
+                { generationUpdate: true, streaming: true }, '', true, message);
+            generationDraftDisplay.drainInterrupts(flushState.added, ownsView, showRound, () => {
+                pendingInterruptFlush = null;
+                mountInterruptMessages(flushState.added, flushState.targetDom);
+                const next = flushState.latest;
+                const nextIndex = chat.findIndex(message => message.message_id === next.run.assistantMessageId);
+                if (nextIndex < 0) return;
+                if (next.render.streaming && next.run.draft?.payload) {
+                    renderAssistantDraft(nextIndex, next.run, next.render, next.initialText, next.livePreview);
+                } else {
+                    updateMessageAt(nextIndex, chat[nextIndex], next.render);
+                    finishCommittedRenderAt(nextIndex, next.run);
+                }
+            });
+            return;
+        }
+        generationDraftDisplay.reset({ keepSkip: true });
+        mountInterruptMessages(addedInterrupts, assistantDom);
+    }
+    function updateGenerationMessage(message) {
+        updateMessageAt(index, message, render);
+    }
+
+    if (render.streaming && run.draft?.payload) {
+        renderAssistantDraft(index, run, render, initialText, livePreview);
+        return;
+    }
+    const commitFinalRender = () => {
+        if (getChatViewSignal().aborted || chat[index]?.message_id !== run.assistantMessageId) {
+            generationDraftDisplay.reset();
+            return;
+        }
+        generationDraftDisplay.reset();
+        if (previous) updateGenerationMessage(chat[index]);
+        else addOneMessage(chat[index], render);
+        finishCommittedRender();
+        if (combatSliceGate.markFinalReleased(run.id)) {
+            clearCombatInitBanner();
+        }
+    };
+    const finishCommittedRender = () => {
+        finishCommittedRenderAt(index, run);
+    };
+    if (streamFinalSlice) {
+        renderAssistantDraft(index, run, { generationUpdate: true, streaming: true }, initialText, true);
+        generationDraftDisplay.onDrained(commitFinalRender);
+        return;
+    }
+    // Let Smooth Streaming finish revealing buffered text before the committed render replaces it.
+    if (run.selectedVariantId && !forceCommit) generationDraftDisplay.onDrained(commitFinalRender);
+    else commitFinalRender();
+}
+combatSliceGate.subscribe(({ reason, view }) => {
+    document.dispatchEvent(new CustomEvent('rt_combat_reveal_sync', { detail: { reason, view } }));
+    if (['advance', 'mode', 'flush'].includes(reason) && view?.messageRun) {
+        renderAssistantSnapshot(view.messageRun, { livePreview: true, forceCommit: reason === 'flush' });
+        syncCombatInitBannerFromRun(view.run || view.messageRun);
+    }
+});
 const generationSession = createGenerationSession({
     resolveCombatProfile: async () => (await resolveTurnNarrator(await readFirstPartyGenerationConfiguration())).profileId,
     requestOptions: () => ({ headers: getRequestHeaders() }),
@@ -2196,6 +2440,7 @@ const generationSession = createGenerationSession({
             if (!run || status.kind === 'connection-error') {
                 pendingInterruptFlush = null;
                 generationDraftDisplay.reset();
+                combatSliceGate.reset();
             }
             activeServerRunId = isUnresolvedServerRun(run) ? run.id : null;
             if (!activeServerRunId) void flushPendingChatSaves();
@@ -2204,6 +2449,7 @@ const generationSession = createGenerationSession({
         },
         onQueued(queued, options) {
             if (options.mode && options.mode !== 'append') return;
+            combatSliceGate.beginRun(queued.runId, { chatId: queued.chatId });
             clearRedoStackForChat(getChatIdentity().chatId);
             if (options.source === 'send') clearSendTextarea();
             const selectedFiles = document.getElementById('file_form_input')?.files;
@@ -2226,6 +2472,7 @@ const generationSession = createGenerationSession({
             }
         },
         onSnapshot(run, { renderMessage, livePreview = false, durableRun = null }) {
+            combatSliceGate.observeRun(durableRun || run, { renderMessage, messageRun: run });
             if (durableRun || !livePreview) syncFirstPartyServerRun(durableRun || run);
             if (run?.mode !== 'manual' && run.id && run.id !== lastWorldInfoActivatedRunId) {
                 const activated = run.jobs?.find(job => job.kind === 'prompt-snapshot')?.output?.worldInfoActivated;
@@ -2239,197 +2486,7 @@ const generationSession = createGenerationSession({
                 playMessageSound();
             }
             if (!renderMessage) return;
-            const previous = chat.find(message => message.message_id === run.assistantMessageId);
-            const previousIndex = chat.findIndex(message => message.message_id === run.assistantMessageId);
-            const assistantDom = previousIndex >= 0 ? chatElement.find(`.mes[mesid="${previousIndex}"]`).first() : $();
-            const beforeIds = new Set(chat.map(message => message?.message_id).filter(Boolean));
-            const priorInterruptIndices = chat.reduce((acc, msg, idx) => (
-                msg?.extra?.source_run_id === run.id && msg?.message_id !== run.assistantMessageId
-                    ? [...acc, { idx, id: msg.message_id }]
-                    : acc
-            ), []);
-            const initialText = run.mode === 'continue' && !previous?.extra?.streaming ? String(previous?.mes ?? '') : '';
-            applyRunSnapshotToMessages(chat, run);
-            const afterIds = new Set(chat.map(message => message?.message_id).filter(Boolean));
-            const removedInterruptIndices = priorInterruptIndices
-                .filter(entry => !afterIds.has(entry.id))
-                .map(entry => entry.idx);
-            if (removedInterruptIndices.length) {
-                for (const idx of removedInterruptIndices) {
-                    chatElement.find(`.mes[mesid="${idx}"]`).remove();
-                }
-                updateViewMessageIds();
-            }
-            const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
-            if (index < 0) return;
-            if (pendingInterruptFlush && (pendingInterruptFlush.view.aborted || pendingInterruptFlush.runId !== run.id)) {
-                pendingInterruptFlush = null;
-            }
-            if (isTerminalGenerationStatus(run.status) && !run.selectedVariantId && !run.assistantMessage) {
-                pendingInterruptFlush = null;
-                generationDraftDisplay.reset();
-                // Discard the display draft locally. SQLite already owns the outcome.
-                chat.splice(index, 1);
-                chatElement.find(`.mes[mesid="${index}"]`).remove();
-                updateViewMessageIds();
-                return;
-            }
-            const render = { generationUpdate: true, streaming: !run.selectedVariantId && !isTerminalGenerationStatus(run.status) };
-            const incomingInterrupts = Array.isArray(run.interruptMessages) && run.interruptMessages.length
-                ? run.interruptMessages
-                : Array.isArray(run.draft?.payload?.interruptMessages) ? run.draft.payload.interruptMessages : [];
-            const addedInterrupts = incomingInterrupts.filter(msg => msg?.message_id && !beforeIds.has(msg.message_id));
-            function mountInterruptMessages(addedList, targetDom) {
-                const assistantIdx = chat.findIndex(message => message.message_id === run.assistantMessageId);
-                if (targetDom.length && assistantIdx >= 0) {
-                    targetDom.attr('mesid', assistantIdx);
-                }
-                const { scrollHeight, clientHeight, scrollTop } = chatElement[0];
-                const nearBottom = scrollHeight - clientHeight - scrollTop < 10;
-                for (const added of addedList) {
-                    const addedIndex = chat.findIndex(message => message?.message_id === added.message_id);
-                    if (addedIndex < 0) continue;
-                    const chatEntry = chat[addedIndex];
-                    if (targetDom.length && assistantIdx >= 0) {
-                        addOneMessage(chatEntry, { insertBefore: assistantIdx, forceId: addedIndex, scroll: false, showSwipes: false });
-                    } else {
-                        addOneMessage(chatEntry, { forceId: addedIndex, scroll: nearBottom, showSwipes: false });
-                    }
-                    if (Array.isArray(chatEntry?.extra?.tool_invocations)) {
-                        void eventSource.emit(event_types.TOOL_CALLS_PERFORMED, chatEntry.extra.tool_invocations);
-                        void eventSource.emit(event_types.TOOL_CALLS_RENDERED, chatEntry.extra.tool_invocations);
-                    }
-                }
-                updateViewMessageIds();
-                if (targetDom.length) {
-                    targetDom.find('.mes_text').empty();
-                    updateReasoningUI(targetDom, { reset: true });
-                }
-                if (nearBottom) scrollChatToBottom();
-            }
-            function renderAssistantDraft(targetIndex, targetRun, targetRender, targetInitialText, targetLivePreview, source = chat[targetIndex]) {
-                const view = getChatViewSignal();
-                // Later snapshots mutate the assistant in place, even while we are revealing an earlier round.
-                const message = { ...source, extra: { ...source.extra } };
-                const text = String(message.extra?.display_text ?? message.mes ?? '');
-                const reasoning = typeof message.extra?.reasoning === 'string' ? message.extra.reasoning : undefined;
-                generationDraftDisplay.show(targetRun.id, text, targetInitialText, (visible, visibleReasoning) => {
-                    if (view.aborted) return;
-                    // Interrupts shift the assistant in chat before its DOM row moves.
-                    if (chat[targetIndex]?.message_id !== targetRun.assistantMessageId
-                        && !(pendingInterruptFlush?.runId === targetRun.id
-                            && pendingInterruptFlush.targetDom.is(chatElement.find(`.mes[mesid="${targetIndex}"]`))
-                            && chat.some(entry => entry.message_id === targetRun.assistantMessageId))) return;
-                    const extra = visibleReasoning === undefined && message.extra?.display_text == null
-                        ? message.extra
-                        : {
-                            ...message.extra,
-                            ...(message.extra?.display_text != null ? { display_text: visible } : {}),
-                            ...(visibleReasoning !== undefined ? { reasoning: visibleReasoning } : {}),
-                        };
-                    const frame = message.extra?.display_text == null
-                        ? { ...message, mes: visible, ...(extra !== message.extra ? { extra } : {}) }
-                        : { ...message, extra };
-                    if (chatElement.find(`.mes[mesid="${targetIndex}"]`).length) {
-                        updateMessageAt(targetIndex, frame, targetRender);
-                    } else addOneMessage(frame, { ...targetRender, forceId: targetIndex });
-                }, { live: targetLivePreview, reasoning });
-            }
-            function updateMessageAt(targetIndex, message, targetRender) {
-                // Measure before the final render replaces draft text with choices and the status footer.
-                const { scrollHeight, clientHeight, scrollTop } = chatElement[0];
-                updateMessageBlock(targetIndex, message, targetRender);
-                if (scrollHeight - clientHeight - scrollTop < 10) {
-                    scrollChatToBottom({ waitForFrame: !targetRender.streaming });
-                }
-            }
-            function finishCommittedRenderAt(targetIndex, targetRun) {
-                if (targetRun.selectedVariantId || (isTerminalGenerationStatus(targetRun.status) && ['swipe', 'continue'].includes(targetRun.mode))) {
-                    void updateSwipeCounter(targetIndex, { message: chat[targetIndex] });
-                }
-                if (targetRun.selectedVariantId) {
-                    const view = getChatViewSignal();
-                    const type = ['swipe', 'continue'].includes(targetRun.mode) ? targetRun.mode : 'normal';
-                    const ownsMessage = () => !view.aborted && chat[targetIndex]?.message_id === targetRun.assistantMessageId;
-                    void Promise.resolve().then(async () => {
-                        if (!ownsMessage()) return;
-                        await eventSource.emit(event_types.MESSAGE_RECEIVED, targetIndex, type);
-                        if (ownsMessage()) await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, targetIndex, type);
-                    }).catch(error => console.error('Committed message event failed.', error));
-                }
-            }
-            if (pendingInterruptFlush?.runId === run.id) {
-                for (const added of addedInterrupts) {
-                    if (!pendingInterruptFlush.added.some(item => item.message_id === added.message_id)) {
-                        pendingInterruptFlush.added.push(added);
-                    }
-                }
-                pendingInterruptFlush.latest = { run, render, initialText, livePreview };
-                return;
-            }
-            if (addedInterrupts.length) {
-                if (generationDraftDisplay.isPending() || ((assistantDom.length || render.streaming) && power_user.smooth_streaming
-                    && addedInterrupts.some(item => item.extra?.is_tool_intermediary))) {
-                    const view = getChatViewSignal();
-                    // A fast tool can finish before the first live draft creates a row.
-                    const rowIndex = assistantDom.length ? previousIndex : index;
-                    const targetDom = assistantDom.length ? assistantDom : $(addOneMessage({
-                        ...chat[index], mes: '', extra: { streaming: true },
-                    }, { forceId: index, streaming: true, generationUpdate: true }));
-                    const flushState = {
-                        runId: run.id,
-                        view,
-                        added: [...addedInterrupts],
-                        targetDom,
-                        latest: { run, render, initialText, livePreview },
-                    };
-                    pendingInterruptFlush = flushState;
-                    const ownsView = () => pendingInterruptFlush === flushState && !view.aborted
-                        && chat.some(entry => entry.message_id === run.assistantMessageId);
-                    const showRound = message => renderAssistantDraft(rowIndex, run,
-                        { generationUpdate: true, streaming: true }, '', true, message);
-                    generationDraftDisplay.drainInterrupts(flushState.added, ownsView, showRound, () => {
-                        pendingInterruptFlush = null;
-                        mountInterruptMessages(flushState.added, flushState.targetDom);
-                        const next = flushState.latest;
-                        const nextIndex = chat.findIndex(message => message.message_id === next.run.assistantMessageId);
-                        if (nextIndex < 0) return;
-                        if (next.render.streaming && next.run.draft?.payload) {
-                            renderAssistantDraft(nextIndex, next.run, next.render, next.initialText, next.livePreview);
-                        } else {
-                            updateMessageAt(nextIndex, chat[nextIndex], next.render);
-                            finishCommittedRenderAt(nextIndex, next.run);
-                        }
-                    });
-                    return;
-                }
-                generationDraftDisplay.reset({ keepSkip: true });
-                mountInterruptMessages(addedInterrupts, assistantDom);
-            }
-            function updateGenerationMessage(message) {
-                updateMessageAt(index, message, render);
-            }
-
-            if (render.streaming && run.draft?.payload) {
-                renderAssistantDraft(index, run, render, initialText, livePreview);
-                return;
-            }
-            const commitFinalRender = () => {
-                if (getChatViewSignal().aborted || chat[index]?.message_id !== run.assistantMessageId) {
-                    generationDraftDisplay.reset();
-                    return;
-                }
-                generationDraftDisplay.reset();
-                if (previous) updateGenerationMessage(chat[index]);
-                else addOneMessage(chat[index], render);
-                finishCommittedRender();
-            };
-            const finishCommittedRender = () => {
-                finishCommittedRenderAt(index, run);
-            };
-            // Let Smooth Streaming finish revealing buffered text before the committed render replaces it.
-            if (run.selectedVariantId) generationDraftDisplay.onDrained(commitFinalRender);
-            else commitFinalRender();
+            renderAssistantSnapshot(run, { livePreview });
         },
         onActionError(error) { reportServerGenerationFailure(error); },
         onReload() { return reloadCurrentChat(); },
@@ -2880,8 +2937,10 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
                 });
             }
         }
+        if (combatSliceGate.isFinalizedPending()) combatSliceGate.flushToFinal();
         return await generationSession.submit({
             identity, text, source, mode, targetMessageId, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar,
+            combatPrefetch: Boolean(power_user.smooth_streaming),
             ...(injectedExtensionPrompts.length ? { extensionPrompts: injectedExtensionPrompts } : {}),
             name: player ? player.name || default_user_name : name1, profileId, agentProfileIds,
             attachments: player ? { ...attachmentMessage.extra, multihogPlayer: true } : attachmentMessage.extra,

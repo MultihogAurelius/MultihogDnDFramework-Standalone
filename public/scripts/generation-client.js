@@ -863,6 +863,7 @@ export async function startServerGeneration({
     callerSignal,
     continuationPrefix,
     skipWIAN,
+    combatPrefetch,
     extensionPrompts,
     speakerAvatar,
     name = 'Player',
@@ -893,6 +894,7 @@ export async function startServerGeneration({
         ...(instruction !== undefined ? { instruction } : {}),
         ...(continuationPrefix !== undefined ? { continuationPrefix } : {}),
         ...(skipWIAN !== undefined ? { skipWIAN } : {}),
+        ...(combatPrefetch ? { combatPrefetch: true } : {}),
         ...(Array.isArray(extensionPrompts) && extensionPrompts.length ? { extensionPrompts } : {}),
         ...(speakerAvatar !== undefined ? { speakerAvatar } : {}),
         ...(mode !== 'append' ? { mode, targetMessageId } : {

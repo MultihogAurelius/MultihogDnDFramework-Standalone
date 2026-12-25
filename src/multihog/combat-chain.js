@@ -60,7 +60,7 @@ export function prepareBatch(repository, run, job, draft, used) {
             : plan.batchSize === 1 ? 'Round ' + actor.round + ' — ' + actor.name + '’s turn'
                 : 'Round ' + actor.round + ' — Resolving combat batch ' + (count + 1) + '/' + (count + plan.totalRemaining) + '…';
     repository.recordGenerationActivity({ job, source: 'combat-initializer', stage: 'combat-batch', detail });
-    return { plan, closing, prefix, count, revision: tracker.revision, progress, rolls, instruction: {
+    return { plan, closing, prefix, count, revision: tracker.revision, progress, rolls, label: detail, instruction: {
         role: 'system', content: [directive, 'Latest authoritative state:', tracker.value.currentMemo,
             prefix && 'Already narrated (continue without replay):\n' + stripAwards(prefix).slice(-8000),
             rolls && !run.promptSnapshot.dicePolicy && 'Only the queues below apply to these actions. Start each at line 1. Earlier narration consumes no lines here. Never infer offsets from previous attacks or damage. Use these queues instead of dice tools.',
@@ -80,9 +80,15 @@ export async function commitBatch(context, batch, draft, payload, sliceText) {
     const acted = [...(progress?.round === last.round ? progress.acted || [] : []),
         ...plan.slice.filter(item => item.round === last.round).map(item => item.id)];
     const segment = job.payload?.combatGranted === count ? 1 : (progress?.segment || 0) + 1;
+    const priorSlices = Array.isArray(progress?.slices) ? progress.slices : [];
+    const sliceStart = Number.isInteger(progress?.currentSlice?.start)
+        ? progress.currentSlice.start
+        : (batch.prefix ? batch.prefix.length + 2 : 0);
+    const sliceEntry = { index: count, start: sliceStart, end: payload.mes.length, label: batch.label || '' };
+    const slices = [...priorSlices, sliceEntry];
     const nextProgress = { count: count + 1, batchSize: plan.batchSize, segment, cursor: last.id, round: last.round, acted,
-        revision: revision + 1, length: payload.mes.length };
-    const nextPayload = { ...payload, combatProgress: endCombat ? { count: count + 1, done: true, revision: revision + 1 } : nextProgress };
+        revision: revision + 1, length: payload.mes.length, slices };
+    const nextPayload = { ...payload, combatProgress: endCombat ? { count: count + 1, batchSize: plan.batchSize, done: true, revision: revision + 1, slices } : nextProgress };
     nextPayload.combatProgress.xpAwards = [...progress?.xpAwards || [], ...xpAwards];
     commitNarratorTool(repository, {
         job, call: { id: 'batch-' + count, name: 'internal_combat_slice', arguments: JSON.stringify(endCombat ? { endCombat } : plan.slice) },
@@ -102,6 +108,7 @@ export async function commitBatch(context, batch, draft, payload, sliceText) {
                 if (remaining.queue.length) {
                     nextPayload.mes = visibleBeat(payload.mes, false).trimEnd();
                     nextProgress.length = nextPayload.mes.length;
+                    sliceEntry.end = nextPayload.mes.length;
                 }
             } else nextProgress.done = plan.final;
             return { next, paths: [...new Set([...operations.map(op => op.path), 'combatSchedule', 'currentMemo', 'memoActorBindings'])] };

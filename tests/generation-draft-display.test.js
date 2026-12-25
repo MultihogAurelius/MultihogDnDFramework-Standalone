@@ -599,3 +599,22 @@ test('Space skips the rest of the same turn across a tool drawer', () => {
     expect(render).toHaveBeenLastCalledWith('Result');
     expect(display.isPending()).toBe(false);
 });
+
+test('aligns trailing whitespace trimmed at a slice boundary without flushing the next slice', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 50, noThink: false }),
+    });
+    const render = jest.fn();
+    display.show('combat', 'Goblin misses.   ', '', render, { live: true });
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith('Goblin misses.   ');
+    expect(display.getVisibleLength()).toBe('Goblin misses.   '.length);
+
+    // Server trims trailing spaces at the slice commit boundary and appends the next slice.
+    const next = 'Goblin misses.\n\nHero strikes back!';
+    display.show('combat', next, '', render, { live: true });
+    expect(display.isSmoothStreaming()).toBe(true);
+    expect(render.mock.calls.at(-1)[0].length).toBeLessThan(next.length);
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith(next);
+});

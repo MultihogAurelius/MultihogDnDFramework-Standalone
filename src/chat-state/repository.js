@@ -1915,7 +1915,7 @@ export class ChatStateRepository {
 
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
         userMessageId: requestedUserMessageId, mode = 'append', targetMessageId = null,
-        profileId = null, agentProfileIds = {}, instruction, continuationPrefix, skipWIAN, speakerAvatar, extensionPrompts }, companion = null) {
+        profileId = null, agentProfileIds = {}, instruction, continuationPrefix, skipWIAN, combatPrefetch, speakerAvatar, extensionPrompts }, companion = null) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !['append', 'swipe', 'continue', 'reply'].includes(mode)
             || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
@@ -1936,10 +1936,14 @@ export class ChatStateRepository {
         if (skipWIAN !== undefined && typeof skipWIAN !== 'boolean') {
             throw new ChatStateError('Invalid World Info exclusion option.', 'INVALID_GENERATION_OPTIONS', 400);
         }
+        if (combatPrefetch !== undefined && typeof combatPrefetch !== 'boolean') {
+            throw new ChatStateError('Invalid combat prefetch option.', 'INVALID_GENERATION_OPTIONS', 400);
+        }
         if (speakerAvatar !== undefined && (typeof speakerAvatar !== 'string' || !['append', 'reply'].includes(mode))) {
             throw new ChatStateError('Invalid group speaker request.', 'INVALID_GROUP_SPEAKER', 400);
         }
         const worldInfoOption = skipWIAN ? { skipWIAN } : {};
+        const combatPrefetchOption = combatPrefetch ? { combatPrefetch: true } : {};
         const sanitizedExtensionPrompts = [];
         if (Array.isArray(extensionPrompts)) {
             if (extensionPrompts.length > 32) {
@@ -1963,7 +1967,7 @@ export class ChatStateRepository {
         const payload = { action: 'generation.queue', chatId: id, expectedRevision, mode, targetMessageId,
             userMessage: mode === 'append' ? userMessage : null,
             userMessageId: requestedUserMessageId ?? null, profileId, agentProfileIds,
-            ...prefixOption, ...worldInfoOption, ...extensionPromptsOption,
+            ...prefixOption, ...worldInfoOption, ...combatPrefetchOption, ...extensionPromptsOption,
             ...(speakerAvatar !== undefined ? { speakerAvatar } : {}),
             ...(instruction ? { instruction } : {}),
             ...(companion ? { companionRunId: companion.runId } : {}) };
@@ -2077,7 +2081,7 @@ export class ChatStateRepository {
                 mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions, narratorName,
                 ...(groupSpeaker ? { groupSpeaker } : {}),
                 ...(groupVariantName ? { groupVariantName } : {}),
-                ...prefixOption, ...worldInfoOption, ...extensionPromptsOption, ...(instruction ? { instruction } : {}) };
+                ...prefixOption, ...worldInfoOption, ...combatPrefetchOption, ...extensionPromptsOption, ...(instruction ? { instruction } : {}) };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,
                 prompt_snapshot_json, input_revisions_json, draft_id, mutation_id, created_at, updated_at
@@ -2313,7 +2317,7 @@ export class ChatStateRepository {
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
     }
 
-    finalizeGeneration({ runId, jobId, leaseToken, mutationId, payload: assistantPayload, interruptMessages = null }) {
+    finalizeGeneration({ runId, jobId, leaseToken, mutationId, payload: assistantPayload, interruptMessages = null, combatMeta = null }) {
         if (!assistantPayload || typeof assistantPayload !== 'object') {
             throw new ChatStateError('A complete assistant payload is required.', 'INVALID_GENERATION_RESULT', 400);
         }
@@ -2368,7 +2372,8 @@ export class ChatStateRepository {
                     lease_token = NULL, lease_expires_at = NULL, error_json = NULL, updated_at = ?, completed_at = ?
                     WHERE id = ?`).run(json({ messageId: run.assistant_message_id, variantId,
                     ...(longRest ? { longRest, trackerRevision: trackerRevision ?? snapshot.components.tracker.revision } : {}),
-                    ...(parse(draft.payload_json, {}).combatProgress?.count ? { combatTracked: true } : {}) }), now, now, job.id);
+                    ...(parse(draft.payload_json, {}).combatProgress?.count ? { combatTracked: true } : {}),
+                    ...(combatMeta?.slices?.length ? { combatSlices: combatMeta.slices, combatBatchSize: combatMeta.batchSize } : {}) }), now, now, job.id);
                 const pipeline = { runId, chatId: chat.id,
                     inputRevisions: run.input_revisions_json, predecessorJobId: job.id, now };
                 const jobIds = resumeRestJobs(this.database, snapshot, pipeline) ?? queuePostTurnPipeline(this.database, pipeline);

@@ -3140,6 +3140,11 @@ export class MultihogRepository {
                         payload_json = json_set(payload_json, '$.combatManual', json('true'))
                         WHERE run_id = ? AND kind = 'narrator' AND status = 'queued'`).run(run.id);
                 }
+                if (queuedPrompt.combatPrefetch === true) {
+                    this.database.prepare(`UPDATE multihog_generation_jobs SET
+                        payload_json = json_set(payload_json, '$.combatPrefetch', json('true'))
+                        WHERE run_id = ? AND kind = 'narrator' AND status = 'queued'`).run(run.id);
+                }
                 this.database.prepare(`UPDATE multihog_generation_runs SET prompt_snapshot_json = ?, updated_at = ?
                 WHERE id = ?`).run(serialize(promptSnapshot), now, run.id);
                 const worldInfoActivated = Array.isArray(promptSnapshot.nativeWorldInfo?.activated)
@@ -3681,24 +3686,35 @@ export class MultihogRepository {
         }
     }
 
-    setCombatBatchMode(runId, { mutationId, expectedRevision, count, action }) {
-        if (!['auto', 'manual', 'next'].includes(action) || !Number.isSafeInteger(count) || count < 0) {
+    setCombatBatchMode(runId, { mutationId, expectedRevision, count, action, prefetch }) {
+        if (!['auto', 'manual', 'next'].includes(action) || !Number.isSafeInteger(count) || count < 0
+            || (prefetch !== undefined && typeof prefetch !== 'boolean')) {
             throw new MultihogStateError('Invalid combat control.', 'INVALID_COMBAT_CONTROL', 400);
         }
         return commitGenerationMutation(this, {
-            mutationId, request: { action: 'combat.control', runId, expectedRevision, count, control: action },
+            mutationId, request: { action: 'combat.control', runId, expectedRevision, count, control: action,
+                ...(prefetch !== undefined ? { prefetch } : {}) },
             apply: () => {
                 const run = this.getGenerationRun(runId);
                 this.#assertGenerationActionRevision(run, expectedRevision);
                 const progress = run.draft?.payload?.combatProgress;
                 const job = run.jobs.find(item => item.kind === 'narrator');
                 const waiting = job?.status === 'awaiting_client_tool' && job.payload.combatWaiting === true;
-                if (!progress || progress.done || progress.count !== count || !job
-                    || (waiting ? action === 'manual' : job.status !== 'running' || action === 'next')) {
+                const prefetchMode = job?.payload?.combatPrefetch === true || prefetch !== undefined;
+                const validNext = waiting && progress?.count === count;
+                const validToggle = waiting
+                    ? (action !== 'manual' || prefetch === true)
+                    : prefetchMode
+                        ? ['queued', 'running', 'waiting_retry'].includes(job?.status)
+                        : progress?.count === count && job?.status === 'running';
+                if (!progress || progress.done || !job || (action === 'next' ? !validNext : !validToggle)) {
                     throw new MultihogStateError('Combat has advanced. Check the current batch.', 'COMBAT_CONTROL_CONFLICT', 409);
                 }
                 const now = Date.now();
-                const payload = { ...job.payload, combatManual: action !== 'auto', combatWaiting: false };
+                const payload = { ...job.payload, combatManual: action !== 'auto' };
+                if (prefetch !== undefined) payload.combatPrefetch = prefetch;
+                const resume = Boolean(waiting && (action !== 'manual' || payload.combatPrefetch === true));
+                if (resume) payload.combatWaiting = false;
                 if (action !== 'next') {
                     const component = MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG;
                     const config = this.getStoredComponent(CAMPAIGN_SCOPE, run.chatId, component);
@@ -3709,14 +3725,14 @@ export class MultihogRepository {
                         }, now);
                     }
                 }
-                if (waiting) payload.combatGranted = count;
+                if (resume) payload.combatGranted = progress.count;
                 this.database.prepare(`UPDATE multihog_generation_jobs SET payload_json = ?, updated_at = ?,
                     status = CASE WHEN ? THEN 'queued' ELSE status END,
                     attempt_count = CASE WHEN ? THEN 0 ELSE attempt_count END WHERE id = ?`)
-                    .run(serialize(payload), now, Number(waiting), Number(waiting), job.id);
-                if (waiting) this.database.prepare(`UPDATE multihog_generation_runs SET status = 'queued',
+                    .run(serialize(payload), now, Number(resume), Number(resume), job.id);
+                if (resume) this.database.prepare(`UPDATE multihog_generation_runs SET status = 'queued',
                     updated_at = ? WHERE id = ?`).run(now, runId);
-                return { manual: payload.combatManual, resumed: waiting };
+                return { manual: payload.combatManual, resumed: resume };
             },
         });
     }

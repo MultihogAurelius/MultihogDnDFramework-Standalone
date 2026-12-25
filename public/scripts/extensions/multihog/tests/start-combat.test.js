@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppStateRepository } from '../../../../../src/app-state/repository.js';
 import { ChatStateRepository } from '../../../../../src/chat-state/repository.js';
 import { LorebookRepository } from '../../../../../src/lorebooks/repository.js';
@@ -1084,6 +1084,61 @@ describe('combat-init banner and generation-activity', () => {
         expect(banner.querySelector('.rt-batch-next').hidden).toBe(false);
         expect(banner.querySelector('.rt-combat-init-spinner').hidden).toBe(true);
         expect(classes.has('rt-combat-waiting')).toBe(true);
+    });
+
+    it('keeps banner visible after server finalization for prefetched slices and advances locally without control()', async () => {
+        const { doc } = createBannerDomHarness();
+        const control = vi.fn();
+        const persistManual = vi.fn().mockResolvedValue(undefined);
+        const advanceSlice = vi.fn();
+        const setManual = vi.fn();
+        const reset = vi.fn();
+        const view = {
+            active: true,
+            manual: true,
+            batchSize: 1,
+            revealedIndex: 0,
+            waitingForNext: true,
+            holdFinalCommit: true,
+            isFinalSlice: false,
+            finalReleased: false,
+            bannerLabel: 'Round 1 — Ally’s turn',
+        };
+        const sliceGate = {
+            getView: () => view,
+            advanceSlice,
+            setManual,
+            reset,
+        };
+        const finalizedRun = {
+            id: 'run-prefetch',
+            chatId: 'chat-1',
+            status: 'finalized',
+            selectedVariantId: 'var-1',
+            draft: null,
+            jobs: [{ id: 'job', kind: 'narrator', status: 'succeeded', payload: { combatPrefetch: true, combatManual: true } }],
+            activity: [{ jobId: 'job', attempt: 1, source: 'combat-initializer', stage: 'combat-batch', detail: 'Round 2 — Goblin’s turn' }],
+        };
+
+        const banner = syncCombatInitBannerFromRun(finalizedRun, doc, {
+            getActiveChatId: () => 'chat-1',
+            control,
+            persistManual,
+            sliceGate,
+            getVisibleLength: () => 42,
+        });
+        expect(banner).not.toBeNull();
+        expect(banner.querySelector('.rt-combat-init-text').textContent).toBe('⚔ Round 1 — Ally’s turn');
+        expect(banner.querySelector('.rt-batch-next').hidden).toBe(false);
+
+        await banner.querySelector('.rt-batch-next').onclick();
+        expect(advanceSlice).toHaveBeenCalledTimes(1);
+        expect(control).not.toHaveBeenCalled();
+
+        await banner.querySelector('.rt-batch-mode').onclick();
+        expect(setManual).toHaveBeenCalledWith(false, { visibleLength: 42 });
+        expect(persistManual).toHaveBeenCalledWith('chat-1', false);
+        expect(control).not.toHaveBeenCalled();
     });
 
     it('describes combat-initializer stages and extracts latest running activity', () => {

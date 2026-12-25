@@ -209,6 +209,7 @@ router.post('/:runId/combat-batch', (request, response) => {
     try {
         response.json(multihog(request).setCombatBatchMode(request.params.runId, {
             ...actionContract(request), count: request.body.count, action: request.body.action,
+            ...(request.body?.prefetch !== undefined ? { prefetch: request.body.prefetch } : {}),
         }));
     }
     catch (error) { sendError(response, error); }

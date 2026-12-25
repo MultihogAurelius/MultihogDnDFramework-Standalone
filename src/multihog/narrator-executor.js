@@ -62,6 +62,46 @@ function applyReplyFormatting(text, snapshot, { isContinue = false } = {}) {
     return out;
 }
 
+export function reconcileFinalCombatSlices(rawSlices, rawMes, finalMes, snapshot) {
+    if (!Array.isArray(rawSlices) || !rawSlices.length) return undefined;
+    const raw = String(rawMes ?? '');
+    const finalText = String(finalMes ?? '');
+    const result = [];
+    let prevEnd = 0;
+    for (let i = 0; i < rawSlices.length; i++) {
+        const entry = rawSlices[i];
+        const start = i === 0 ? 0 : Math.min(finalText.length, prevEnd + (finalText.slice(prevEnd, prevEnd + 2) === '\n\n' ? 2 : 0));
+        let end;
+        if (i === rawSlices.length - 1) {
+            end = finalText.length;
+        } else {
+            const rawPrefix = raw.slice(0, entry.end);
+            if (finalText.startsWith(rawPrefix)) {
+                end = rawPrefix.length;
+            } else {
+                const formattedPrefix = applyReplyFormatting(rawPrefix, snapshot, { isContinue: true });
+                if (finalText.startsWith(formattedPrefix)) {
+                    end = formattedPrefix.length;
+                } else {
+                    const nextRawStart = rawSlices[i + 1]?.start ?? entry.end;
+                    const needle = raw.slice(nextRawStart, nextRawStart + 48).trim();
+                    const found = needle ? finalText.indexOf(needle, prevEnd) : -1;
+                    if (found >= 0) {
+                        let boundary = found;
+                        while (boundary > prevEnd && finalText[boundary - 1] === '\n') boundary--;
+                        end = boundary;
+                    } else {
+                        end = Math.min(finalText.length, Math.max(prevEnd, Number(entry.end) || prevEnd));
+                    }
+                }
+            }
+        }
+        prevEnd = end;
+        result.push({ index: entry.index ?? i, start, end, label: entry.label || '' });
+    }
+    return result;
+}
+
 function assistantPayload(run, draftPayload) {
     const payload = asObject(draftPayload);
     const mes = applyReplyFormatting(payload.mes, run.promptSnapshot, { isContinue: run.mode === 'continue' });
@@ -452,7 +492,7 @@ export async function executeNarratorJob({
         const batch = prepareBatch(repository, run, job, draft, used);
         const control = latest.jobs.find(item => item.id === job.id)?.payload;
         if (batch?.count && !batch.closing && batch.progress.rolls === undefined
-            && control?.combatManual && control.combatGranted !== batch.count) {
+            && control?.combatManual && !control?.combatPrefetch && control.combatGranted !== batch.count) {
             return repository.pauseForClientTool({ jobId: job.id, leaseToken: job.leaseToken,
                 combatBoundary: true, toolCall: { name: 'combat-batch' } });
         }
@@ -466,8 +506,14 @@ export async function executeNarratorJob({
         }
         const prefix = batch?.prefix ? batch.prefix + '\n\n' : '';
         if (batch) {
-            payload = pending ? draft.payload : { ...baseRoundPayload(), mes: prefix,
-                combatProgress: batch.progress || { count: 0, batchSize: batch.plan.batchSize, revision: batch.revision, length: 0 } };
+            const currentSlice = { index: batch.count, start: prefix.length, label: batch.label || '' };
+            const baseProgress = batch.progress || { count: 0, batchSize: batch.plan.batchSize, revision: batch.revision, length: 0 };
+            const progressWithSlice = {
+                ...baseProgress,
+                slices: Array.isArray(baseProgress.slices) ? baseProgress.slices : [],
+                currentSlice,
+            };
+            payload = pending ? draft.payload : { ...baseRoundPayload(), mes: prefix, combatProgress: progressWithSlice };
             if (!batch.closing && batch.progress?.rolls === undefined) {
                 await persist({ ...payload, combatProgress: { ...payload.combatProgress, rolls: batch.rolls } });
             }
@@ -567,7 +613,11 @@ export async function executeNarratorJob({
             const beat = payload.mes.slice(prefix.length).trim();
             if (!beat || finishReason === 'length') throw new MultihogStateError('Incomplete combat narration.', 'NARRATOR_EMPTY_RESPONSE', 502);
             if (batch.closing) {
-                await persist({ ...payload, combatProgress: { ...batch.progress, done: true } });
+                const priorSlices = Array.isArray(payload.combatProgress?.slices) ? payload.combatProgress.slices : [];
+                const closingSlice = { index: batch.count, start: prefix.length, end: payload.mes.length, label: batch.label || '' };
+                const doneProgress = { ...payload.combatProgress, slices: [...priorSlices, closingSlice], done: true };
+                delete doneProgress.currentSlice;
+                await persist({ ...payload, combatProgress: doneProgress });
                 break;
             }
             if (!pending) await persist({ ...payload, combatProgress: { ...payload.combatProgress, pending: true, endCombat: combatEndLine.test(assistantContent) } });
@@ -726,23 +776,32 @@ export async function executeNarratorJob({
         throw new MultihogStateError('Write the narrative reply after any tool results. The reply must contain visible text.', 'NARRATOR_EMPTY_RESPONSE', 502);
     }
     const { interruptMessages: finalInterrupts = [], ...finalDraftPayload } = payload;
-    if (payload.combatProgress?.done) {
+    const rawSlices = payload.combatProgress?.slices;
+    const combatBatchSize = payload.combatProgress?.batchSize;
+    const combatDone = Boolean(payload.combatProgress?.done);
+    if (combatDone) {
         const tracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
         finalDraftPayload.mes = completeCombatFooter(run.promptSnapshot, tracker.value.currentMemo || '', payload.mes);
     }
+    const rawFinalMes = String(finalDraftPayload.mes || '');
     delete finalDraftPayload.combatProgress;
     if (Number(draft.revision) === 1 && !Object.keys(asObject(draft.payload)).length) {
         await persist(payload);
     }
     invoke('beforeFinalize');
     signal?.throwIfAborted();
+    const finalizedPayload = assistantPayload(run, finalDraftPayload);
+    const combatSlices = combatDone && Array.isArray(rawSlices) && rawSlices.length
+        ? reconcileFinalCombatSlices(rawSlices, rawFinalMes, finalizedPayload.mes, run.promptSnapshot)
+        : undefined;
     const finalized = chats.finalizeGeneration({
         runId: run.id,
         jobId: job.id,
         leaseToken: job.leaseToken,
         mutationId: `narrator-finalize:${run.id}:${job.id}`,
-        payload: assistantPayload(run, finalDraftPayload),
+        payload: finalizedPayload,
         interruptMessages: finalInterrupts,
+        ...(combatSlices?.length ? { combatMeta: { slices: combatSlices, batchSize: combatBatchSize } } : {}),
     });
     if (finalized.loreChanged) lore?.reconcileProjections?.();
     return { status: 'finalized', ...finalized };

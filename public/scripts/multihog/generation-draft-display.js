@@ -338,8 +338,13 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
             targetText = text;
             targetReasoning = reasoning;
             if (!targetText.startsWith(visible)) {
-                visible = targetText;
-                immediateFlush = true;
+                const trimmed = visible.trimEnd();
+                if (trimmed.length > 0 && targetText.startsWith(trimmed)) {
+                    visible = trimmed;
+                } else {
+                    visible = targetText;
+                    immediateFlush = true;
+                }
             }
             if (targetReasoning !== undefined) {
                 if (smooth.noThink || !targetReasoning.startsWith(visibleReasoning)) {
@@ -477,6 +482,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         isPending,
         isSmoothStreaming: () => activeSmooth,
         isPaused: () => Boolean(paused && smoothMode),
+        getVisibleLength: () => visible.length,
         onDrained,
         drainInterrupts,
     };

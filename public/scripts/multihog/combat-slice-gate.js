@@ -1,0 +1,350 @@
+/**
+ * Client-side per-slice display gate for async prefetched combat turns.
+ * Pure state machine (safe in Node/Vitest without DOM globals).
+ */
+export function createCombatSliceGate({ onChange } = {}) {
+    const listeners = new Set();
+    if (typeof onChange === 'function') listeners.add(onChange);
+
+    let state = emptyState();
+
+    function emptyState() {
+        return {
+            active: false,
+            runId: null,
+            chatId: null,
+            startedLocally: false,
+            prefetch: false,
+            manual: true,
+            manualOverride: null,
+            batchSize: 1,
+            revealedIndex: 0,
+            slices: [],
+            currentSlice: null,
+            done: false,
+            finalized: false,
+            finalReleased: false,
+            latestRun: null,
+            latestMessageRun: null,
+            visibleInterruptIds: new Set(),
+        };
+    }
+
+    function emit(payload) {
+        for (const listener of listeners) {
+            listener(payload);
+        }
+    }
+
+    function reset({ notify = true } = {}) {
+        const hadState = state.active || state.runId !== null;
+        const chatId = state.chatId;
+        state = emptyState();
+        if (notify && hadState) {
+            emit({ reason: 'reset', chatId, view: null });
+        }
+    }
+
+    function beginRun(runId, { chatId = null } = {}) {
+        if (!runId) return;
+        const next = emptyState();
+        next.runId = runId;
+        next.chatId = chatId || null;
+        next.startedLocally = true;
+        state = next;
+    }
+
+    function getView(runId = state.runId) {
+        if (!state.active || !runId || state.runId !== runId) return null;
+        const committedCount = state.slices.length;
+        const lastCommittedIndex = committedCount - 1;
+        const isBarrierBlocked = state.latestRun?.status === 'barrier_failed' && !state.finalized;
+        const hasNextSlice = (state.done || isBarrierBlocked)
+            ? state.revealedIndex < lastCommittedIndex
+            : committedCount > state.revealedIndex;
+        const isFinalSlice = Boolean(state.done && committedCount > 0 && state.revealedIndex >= lastCommittedIndex);
+        const gated = Boolean(state.manual && hasNextSlice);
+        const waitingForNext = Boolean(state.manual && hasNextSlice);
+        const textEnd = gated ? (state.slices[state.revealedIndex]?.end ?? null) : null;
+        const holdFinalCommit = Boolean(state.finalized && !state.finalReleased && state.manual && hasNextSlice);
+        const revealedSlice = state.slices[state.revealedIndex];
+        const bannerLabel = revealedSlice?.label
+            ? revealedSlice.label
+            : (state.currentSlice?.index === state.revealedIndex && state.currentSlice?.label
+                ? state.currentSlice.label
+                : '');
+        const deferTrackerRefresh = Boolean(
+            state.active
+            && !state.finalReleased
+            && (committedCount > state.revealedIndex + 1 || state.finalized),
+        );
+        return {
+            active: state.active,
+            runId: state.runId,
+            chatId: state.chatId,
+            manual: state.manual,
+            batchSize: state.batchSize,
+            revealedIndex: state.revealedIndex,
+            committedCount,
+            hasNextSlice,
+            isFinalSlice,
+            gated,
+            waitingForNext,
+            textEnd,
+            holdFinalCommit,
+            bannerLabel,
+            deferTrackerRefresh,
+            serverFinalized: state.finalized,
+            finalReleased: state.finalReleased,
+            run: state.latestRun,
+            messageRun: state.latestMessageRun,
+        };
+    }
+
+    function observeRun(run, { renderMessage = false, messageRun = run } = {}) {
+        if (!run?.id) return getView();
+
+        const job = run.jobs?.find(item => item.kind === 'narrator');
+        const progress = run.draft?.payload?.combatProgress;
+        const outputSlices = Array.isArray(job?.output?.combatSlices) ? job.output.combatSlices : null;
+        const finalized = Boolean(run.selectedVariantId || run.assistantMessage);
+
+        if ((run.status === 'aborted' || run.status === 'failed') && !finalized) {
+            if (state.runId === run.id) reset();
+            return null;
+        }
+
+        const isPrefetch = Boolean(job?.payload?.combatPrefetch) && Boolean(progress || outputSlices?.length);
+        if (!isPrefetch) {
+            if (state.runId === run.id && state.active) {
+                state.latestRun = run;
+                if (renderMessage) state.latestMessageRun = run;
+            }
+            return getView(run.id);
+        }
+
+        const incomingSlices = Array.isArray(progress?.slices)
+            ? progress.slices
+            : (outputSlices || []);
+
+        if (state.runId !== run.id) {
+            // Page reload after completion shows the finalized message directly without gating.
+            if (finalized) return null;
+            state = emptyState();
+            state.runId = run.id;
+            state.chatId = run.chatId || null;
+            state.startedLocally = false;
+            // Page reload mid-combat starts at the already-committed count and gates later slices.
+            state.revealedIndex = incomingSlices.length;
+        } else if (!state.active && !state.startedLocally && finalized) {
+            return null;
+        }
+
+        if (state.finalReleased) {
+            return null;
+        }
+
+        const prevDeferred = getView(run.id)?.deferTrackerRefresh ?? false;
+        const hadSlices = state.slices.length;
+
+        state.active = true;
+        state.chatId = run.chatId || state.chatId;
+        state.prefetch = true;
+        if (finalized && outputSlices?.length) {
+            state.slices = outputSlices.slice();
+        } else if (incomingSlices.length >= state.slices.length) {
+            state.slices = incomingSlices.slice();
+        }
+        state.currentSlice = progress?.currentSlice || null;
+        state.batchSize = progress?.batchSize ?? job?.output?.combatBatchSize ?? state.batchSize ?? 1;
+        state.done = Boolean(progress?.done || outputSlices?.length || finalized);
+        state.finalized = finalized;
+        state.latestRun = run;
+        if (renderMessage) state.latestMessageRun = messageRun;
+
+        if (hadSlices === 0 && incomingSlices.length === 0) {
+            const interrupts = Array.isArray(run.interruptMessages)
+                ? run.interruptMessages
+                : Array.isArray(run.draft?.payload?.interruptMessages)
+                    ? run.draft.payload.interruptMessages
+                    : [];
+            for (const msg of interrupts) {
+                if (msg?.message_id) state.visibleInterruptIds.add(msg.message_id);
+            }
+        }
+
+        if (typeof job?.payload?.combatManual === 'boolean') {
+            if (state.manualOverride !== null) {
+                if (job.payload.combatManual === state.manualOverride) {
+                    state.manualOverride = null;
+                    state.manual = job.payload.combatManual;
+                }
+            } else {
+                state.manual = job.payload.combatManual;
+            }
+        }
+
+        // Release gating if the run hit a barrier failure with no more buffered slices to reveal.
+        if (run.status === 'barrier_failed' && !finalized && state.revealedIndex >= state.slices.length - 1) {
+            state.manual = false;
+        }
+
+        const view = getView(run.id);
+        if (view && view.deferTrackerRefresh !== prevDeferred) {
+            emit({ reason: 'observe', chatId: state.chatId, view });
+        }
+        return view;
+    }
+
+    function gateRunForDisplay(run) {
+        const view = getView(run?.id);
+        if (!view || (!view.gated && !view.holdFinalCommit)) return run;
+
+        const sourcePayload = run.assistantMessage?.payload || run.draft?.payload || {};
+        const fullMes = String(sourcePayload.mes ?? '');
+        const gatedMes = view.textEnd !== null ? fullMes.slice(0, view.textEnd) : fullMes;
+
+        const rawExtra = sourcePayload.extra && typeof sourcePayload.extra === 'object' ? sourcePayload.extra : {};
+        const stripReasoning = Boolean(
+            (state.currentSlice && state.currentSlice.index > state.revealedIndex)
+            || state.finalized,
+        );
+        const gatedExtra = stripReasoning
+            ? Object.fromEntries(Object.entries(rawExtra).filter(([key]) =>
+                !['reasoning', 'reasoning_type', 'reasoning_duration', 'reasoning_display_text'].includes(key)))
+            : { ...rawExtra };
+        gatedExtra.streaming = true;
+
+        const rawInterrupts = Array.isArray(run.interruptMessages)
+            ? run.interruptMessages
+            : Array.isArray(run.draft?.payload?.interruptMessages)
+                ? run.draft.payload.interruptMessages
+                : null;
+        const gatedInterrupts = rawInterrupts
+            ? rawInterrupts.filter(msg => msg?.message_id && state.visibleInterruptIds.has(msg.message_id))
+            : undefined;
+
+        const gated = {
+            ...run,
+            status: 'streaming',
+            selectedVariantId: null,
+            assistantMessage: null,
+            draft: {
+                ...(run.draft || {}),
+                payload: {
+                    ...sourcePayload,
+                    mes: gatedMes,
+                    extra: gatedExtra,
+                },
+            },
+        };
+        if (gatedInterrupts !== undefined) {
+            gated.interruptMessages = gatedInterrupts;
+        } else {
+            delete gated.interruptMessages;
+        }
+        return gated;
+    }
+
+    function advanceSlice() {
+        const view = getView();
+        if (!view || !view.waitingForNext) return false;
+        state.revealedIndex += 1;
+        emit({ reason: 'advance', chatId: state.chatId, view: getView() });
+        return true;
+    }
+
+    function setManual(manual, { visibleLength = 0 } = {}) {
+        const nextManual = Boolean(manual);
+        state.manual = nextManual;
+        state.manualOverride = nextManual;
+        if (state.active) {
+            if (!nextManual) {
+                state.revealedIndex = state.done
+                    ? Math.max(0, state.slices.length - 1)
+                    : (state.currentSlice?.index ?? state.slices.length);
+            } else {
+                const idx = state.slices.findIndex(slice => visibleLength <= slice.end);
+                state.revealedIndex = idx >= 0
+                    ? idx
+                    : (state.currentSlice?.index ?? state.slices.length);
+            }
+        }
+        emit({ reason: 'mode', chatId: state.chatId, view: getView() });
+    }
+
+    function markFinalReleased(runId = state.runId) {
+        if (!runId || state.runId !== runId) return false;
+        if (!state.active) {
+            state = emptyState();
+            return false;
+        }
+        if (state.finalReleased) return false;
+        const chatId = state.chatId;
+        state.finalReleased = true;
+        state = emptyState();
+        emit({ reason: 'released', chatId, view: null });
+        return true;
+    }
+
+    function flushToFinal() {
+        if (!state.active || !state.finalized || state.finalReleased) return false;
+        state.manual = false;
+        state.revealedIndex = Math.max(0, state.slices.length - 1);
+        emit({ reason: 'flush', chatId: state.chatId, view: getView() });
+        return true;
+    }
+
+    function isActive() {
+        return Boolean(state.active && !state.finalReleased);
+    }
+
+    function isFinalizedPending() {
+        return Boolean(state.active && state.finalized && !state.finalReleased);
+    }
+
+    function isTrackerRefreshDeferred(chatId) {
+        if (!state.active || state.finalReleased) return false;
+        if (chatId && state.chatId && String(chatId) !== String(state.chatId)) return false;
+        return Boolean(getView(state.runId)?.deferTrackerRefresh);
+    }
+
+    function subscribe(listener) {
+        if (typeof listener !== 'function') return () => {};
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+    }
+
+    return {
+        beginRun,
+        observeRun,
+        getView,
+        gateRunForDisplay,
+        advanceSlice,
+        setManual,
+        markFinalReleased,
+        flushToFinal,
+        isActive,
+        isFinalizedPending,
+        isTrackerRefreshDeferred,
+        reset,
+        subscribe,
+    };
+}
+
+let sharedGate = null;
+
+export function getSharedCombatSliceGate() {
+    if (!sharedGate) {
+        sharedGate = createCombatSliceGate();
+    }
+    return sharedGate;
+}
+
+export function isCombatTrackerRefreshDeferred(chatId) {
+    return sharedGate ? sharedGate.isTrackerRefreshDeferred(chatId) : false;
+}
+
+export function isCombatSliceGateActive() {
+    return sharedGate ? sharedGate.isActive() : false;
+}

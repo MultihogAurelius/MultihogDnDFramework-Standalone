@@ -6,14 +6,16 @@ const deferred = new WeakMap();
 function shouldDeferMapBanner(container, status) {
     if (status?.kind !== 'working' || status?.theme !== 'map-architect') return false;
     const doc = container?.ownerDocument;
+    const classes = doc?.documentElement?.classList;
     return Boolean(doc?.getElementById?.('chat')?.classList?.contains?.('rt-story'))
-        && Boolean(doc?.documentElement?.classList?.contains?.('rt-smooth-streaming'));
+        && Boolean(classes?.contains?.('rt-smooth-streaming') || classes?.contains?.('rt-combat-waiting'));
 }
 
 function detachDeferredListener(container) {
     const state = deferred.get(container);
     if (!state) return;
     state.doc?.removeEventListener?.('rt_smooth_streaming_sync', state.listener);
+    state.doc?.removeEventListener?.('rt_combat_reveal_sync', state.listener);
     deferred.delete(container);
 }
 
@@ -34,6 +36,7 @@ function attachDeferredListener(container, status, onAction) {
         },
     };
     doc?.addEventListener?.('rt_smooth_streaming_sync', state.listener);
+    doc?.addEventListener?.('rt_combat_reveal_sync', state.listener);
     deferred.set(container, state);
 }
 
