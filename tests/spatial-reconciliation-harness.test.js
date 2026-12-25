@@ -25,7 +25,7 @@ describe('spatial reconciliation prompt contract', () => {
 
     test('requires sites entries for existing and new T2 sites during reconciliation', () => {
         expect(combined).toContain('For every T2 site (existing or new) not yet placed');
-        expect(combined).toContain('include one sites entry for every T2 site');
+        expect(combined).toContain('include one territories entry for every T1 and one sites entry for every T2');
         expect(combined).toContain('first omits placement');
         expect(combined).toContain('placement.relativeTo');
     });

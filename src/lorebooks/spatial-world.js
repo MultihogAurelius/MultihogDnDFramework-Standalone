@@ -231,6 +231,169 @@ export function applyGeography(previous, changes, locations, before = [], manual
     return world;
 }
 
+export const REGION_SCALE_RADIUS_KM = Object.freeze({
+    compact: 11,
+    medium: 20,
+    large: 38,
+    vast: 75,
+});
+
+function bearingToRadians(hint, fallbackRad) {
+    if (typeof hint === 'number' && Number.isFinite(hint)) {
+        return (((hint % 360) + 360) % 360) * Math.PI / 180;
+    }
+    if (typeof hint === 'string') {
+        const idx = compass.indexOf(hint.trim().toUpperCase());
+        if (idx >= 0) return idx * 22.5 * Math.PI / 180;
+    }
+    return fallbackRad;
+}
+
+/**
+ * Compute guaranteed non-overlapping T1 territory circles from qualitative hints
+ * (`scale`, `layout: 'center'|'outer'`, optional `bearingHint`).
+ */
+export function placeRegionsFromIntent(specs, { existingCircles = {}, gapKm = 6 } = {}) {
+    const placed = Object.entries(existingCircles).map(([id, c]) => ({ id, x: c.x, y: c.y, radius: c.radius }));
+    const ordered = [...specs].sort((a, b) => Number(b.layout === 'center') - Number(a.layout === 'center'));
+    const outerCount = Math.max(1, ordered.filter(s => s.layout !== 'center').length);
+    const result = {};
+    let outerIdx = 0;
+
+    for (const spec of ordered) {
+        const radius = REGION_SCALE_RADIUS_KM[spec.scale] ?? REGION_SCALE_RADIUS_KM.medium;
+        if (!placed.length) {
+            result[spec.id] = { x: 0, y: 0, radius, estimated: false };
+            placed.push({ id: spec.id, x: 0, y: 0, radius });
+            if (spec.layout !== 'center') outerIdx++;
+            continue;
+        }
+        const anchor = placed[0];
+        const fallbackAngle = (outerIdx / outerCount) * Math.PI * 2;
+        const baseAngle = bearingToRadians(spec.bearingHint, fallbackAngle);
+        if (spec.layout !== 'center') outerIdx++;
+
+        let chosen = null;
+        for (let angleTry = 0; angleTry < 16 && !chosen; angleTry++) {
+            const angle = baseAngle + (angleTry === 0 ? 0 : (angleTry % 2 ? 1 : -1) * Math.ceil(angleTry / 2) * (Math.PI / 12));
+            let dist = anchor.radius + radius + gapKm;
+            for (let step = 0; step < 40; step++) {
+                const x = Math.round((anchor.x + dist * Math.sin(angle)) * 10) / 10;
+                const y = Math.round((anchor.y + dist * Math.cos(angle)) * 10) / 10;
+                const overlaps = placed.some(p => Math.hypot(x - p.x, y - p.y) < p.radius + radius + gapKm * 0.5);
+                if (!overlaps) {
+                    chosen = { x, y, radius, estimated: false };
+                    break;
+                }
+                dist += Math.max(6, radius * 0.5);
+            }
+        }
+        if (!chosen) {
+            const fallbackDist = Math.max(...placed.map(p => Math.hypot(p.x - anchor.x, p.y - anchor.y) + p.radius)) + radius + gapKm;
+            chosen = {
+                x: Math.round((anchor.x + fallbackDist * Math.sin(baseAngle)) * 10) / 10,
+                y: Math.round((anchor.y + fallbackDist * Math.cos(baseAngle)) * 10) / 10,
+                radius,
+                estimated: false,
+            };
+        }
+        result[spec.id] = chosen;
+        placed.push({ id: spec.id, ...chosen });
+    }
+    return result;
+}
+
+const SITE_DISTANCE_FRACTION = Object.freeze({ inner: 0.30, mid: 0.55, outer: 0.78 });
+
+/**
+ * Compute T2 site positions guaranteed strictly inside `territoryCircle`
+ * (`<= 0.85 * radius`) with spacing from sibling sites.
+ */
+export function placeSitesInTerritory(siteSpecs, territoryCircle, existingSites = []) {
+    const occupied = [...existingSites];
+    const minSpacing = Math.max(2, territoryCircle.radius * 0.22);
+    const total = Math.max(1, occupied.length + siteSpecs.length);
+    const result = {};
+
+    siteSpecs.forEach((spec, idx) => {
+        const frac = SITE_DISTANCE_FRACTION[spec.relativeDistance] ?? SITE_DISTANCE_FRACTION.mid;
+        const maxDist = Math.max(1, territoryCircle.radius * 0.85);
+        const baseDist = Math.min(maxDist, Math.max(1, territoryCircle.radius * frac));
+        const fallbackAngle = ((occupied.length) / total) * Math.PI * 2 + 0.37;
+        const baseAngle = bearingToRadians(spec.bearingHint, fallbackAngle);
+
+        let chosen = null;
+        for (let attempt = 0; attempt < 24 && !chosen; attempt++) {
+            const angle = baseAngle + attempt * (Math.PI / 12);
+            const dist = attempt > 12 ? Math.min(maxDist, baseDist * (attempt % 2 ? 0.75 : 1.15)) : baseDist;
+            const x = Math.round((territoryCircle.x + dist * Math.sin(angle)) * 10) / 10;
+            const y = Math.round((territoryCircle.y + dist * Math.cos(angle)) * 10) / 10;
+            const tooClose = occupied.some(p => Math.hypot(x - p.x, y - p.y) < minSpacing);
+            if (!tooClose) chosen = { x, y };
+        }
+        if (!chosen) {
+            chosen = {
+                x: Math.round((territoryCircle.x + baseDist * Math.sin(baseAngle)) * 10) / 10,
+                y: Math.round((territoryCircle.y + baseDist * Math.cos(baseAngle)) * 10) / 10,
+            };
+        }
+        result[spec.id] = { x: chosen.x, y: chosen.y, state: 'hidden', learned: '' };
+        occupied.push(chosen);
+    });
+    return result;
+}
+
+export const ROUTE_COUNT_WEIGHTS = Object.freeze({ one: 0.45, two: 0.40, three: 0.15 });
+const TWO_ROUTE_THRESHOLD = 0.85;
+
+/** Roll how many distinct named routes connect a pair of T2 sites (45% 1, 40% 2, 15% 3). */
+export function rollRouteCount(rng = Math.random) {
+    const roll = rng();
+    if (roll < ROUTE_COUNT_WEIGHTS.one) return 1;
+    if (roll < TWO_ROUTE_THRESHOLD) return 2;
+    return 3;
+}
+
+/**
+ * Deterministically plan sparse T2-to-T2 route slots using exact placed coordinates.
+ * Builds a minimum spanning tree so all sites connect without spaghetti, skips pairs
+ * that already have routes, and rolls 1/2/3 parallel routes per new edge.
+ */
+export function planSiteRoutes(world, locations, { rng = Math.random, maxPairs = 24 } = {}) {
+    const siteIds = Object.keys(world?.sites || {});
+    if (siteIds.length < 2) return [];
+    const labels = new Map(locations.map(row => [row.id, row.label]));
+    const existingPairs = new Set((world.routes || []).map(r => [r.from, r.to].sort().join('/')));
+
+    // Prim's MST for a clean, connected, non-spaghetti road network.
+    const inTree = new Set([siteIds[0]]);
+    const slots = [];
+    while (inTree.size < siteIds.length && slots.length < maxPairs) {
+        let best = null;
+        for (const from of inTree) {
+            for (const to of siteIds) {
+                if (inTree.has(to)) continue;
+                const d = relativePosition(world.sites[from], world.sites[to]).distance;
+                if (!best || d < best.distance) best = { from, to, distance: d };
+            }
+        }
+        if (!best) break;
+        inTree.add(best.to);
+        const key = [best.from, best.to].sort().join('/');
+        if (existingPairs.has(key)) continue;
+        existingPairs.add(key);
+        slots.push({
+            from: best.from,
+            to: best.to,
+            fromLabel: labels.get(best.from) || best.from,
+            toLabel: labels.get(best.to) || best.to,
+            routeCount: rollRouteCount(rng),
+            minDistanceKm: Math.ceil(best.distance * 10) / 10,
+        });
+    }
+    return slots;
+}
+
 export function projectWorld(world, locations, gm = false) {
     const rows = new Map(locations.map(row => [row.id, row]));
     const sites = [], markers = new Set();

@@ -1,5 +1,5 @@
 import { normalizeLocationTier } from '../lorebooks/location-tree.js';
-import { territoryGeometry, emptyWorld, applyGeography, locationRows, projectWorld } from '../lorebooks/spatial-world.js';
+import { territoryGeometry, emptyWorld, applyGeography, locationRows, projectWorld, planSiteRoutes, placeRegionsFromIntent, placeSitesInTerritory, relativePosition } from '../lorebooks/spatial-world.js';
 import { SPATIAL_AGENT, SPATIAL_PROPOSAL } from '../../public/scripts/multihog/spatial-prompts.js';
 import { collectModelText } from './model-text.js';
 import { generationProfileFor } from './generation-profile-selection.js';
@@ -107,12 +107,14 @@ async function propose(context, current, target, pending) {
             map: row.hasMap ? lore.getMap(row.id)?.document?.areas?.slice(0, 16).map(area => [area.name, area.knowledge, area.connections?.slice(0, 4)]) : undefined,
         }));
         const hasUntiered = rows.some(row => !row.tier);
-        const pendingNote = pending?.length
+        const batchNote = pending?.length
             ? `\nPENDING BATCH CONTRACT: Return every supplied pending item in locations WITH its exact "id" ("$batch:0", "$batch:1", ...). Omit "id" ONLY for extra missing ancestors not in pending. Reference only those "$batch:N" IDs in territories/sites. Do NOT re-emit already-placed catalog IDs in territories or sites.${hasUntiered ? ' For every untiered existing location in catalog (tier is null), also include its exact catalog "id", "tier", "parentId", and "provisional" in locations and add its territories/sites entry so the world can activate cleanly.' : ''} Use a valid 16-point compass bearing (e.g. "N", "ENE", "SW") or numeric degrees 0..359 on placement. Keep sibling T1 territory radii smaller than half the distance between centers (radius A + radius B ≤ center distance). Leave routes empty ([]) during initial adventure placement.`
-            : '';
+            : !target && batch.length
+                ? '\nRECONCILIATION BATCH CONTRACT: Return EVERY existing location listed in entries inside locations WITH its exact catalog "id" (e.g. "LOC:847"), "tier" ("T1"/"T2"/"T3"), "parentId", and "provisional". NEVER omit "id" on an existing location. Omit "id" ONLY for newly invented missing T1 ancestors not in catalog. Put new T1 locations FIRST in locations so $record:N matches their zero-based index (0, 1, 2...). territories[] holds ONLY T1 IDs ($record:N or existing T1s — never T2 IDs) with positive radius; sites[] holds ONLY T2 IDs (never T1 or T3 IDs). When uninitialized, ONLY territories[0] omits "placement" to set the origin; EVERY other territories[] entry and ALL sites[] entries MUST include "placement": {"relativeTo": "..."}.'
+                : '';
         const output = await collectModelText(provider, { profile, secrets, signal, purpose: 'lorebook-agent',
             jobId: context.job?.id, runId: run?.id, messages: [
-                { role: 'system', content: SPATIAL_AGENT + '\n' + SPATIAL_PROPOSAL + pendingNote },
+                { role: 'system', content: SPATIAL_AGENT + '\n' + SPATIAL_PROPOSAL + batchNote },
                 { role: 'user', content: JSON.stringify({ target, pending, initialized: Boolean(world?.initialized), catalog, entries, history,
                     earlier: { locations: draft.locations, territories: draft.territories, sites: draft.sites } }) },
             ] }, { errorPrefix: 'WORLD_PROPOSAL', maxContextBytes: 1024 * 1024, maxOutputBytes: 128 * 1024 });
@@ -185,6 +187,27 @@ export async function adventureGeography(context, input) {
     demand(current.source.scopeId === input.scopeId, 'Campaign mismatch.');
     if (input.expectedScopeRevision !== current.source.revision) return null; // commit checks the receipt before rejecting stale revisions
     const activateWorld = !lore.getScopeState(input.scopeId).value.spatial;
+    const hasUntiered = current.rows.some(row => !row.tier);
+    const existingT1Ids = new Set(current.rows.filter(row => row.tier === 'T1').map(row => row.id));
+    const isCleanT2Batch = !hasUntiered && pending.every(item => item.parentId && existingT1Ids.has(item.parentId));
+    const isCleanT1Batch = !hasUntiered && current.rows.every(row => row.tier === 'T1')
+        && pending.every(item => !item.parentId) && pending.length === input.entities.length;
+    if (isCleanT1Batch || isCleanT2Batch) {
+        const phase = isCleanT1Batch ? 'T1' : 'T2';
+        const hybrid = await planHybridBatchGeometry(context, {
+            chatId: input.chatId,
+            phase,
+            entities: input.entities,
+        });
+        checkSource(inspect(repository, lore, input.chatId).source, current.source);
+        return {
+            locations: hybrid.locations,
+            geography: { territories: hybrid.territories, sites: hybrid.sites, routes: [] },
+            activateWorld,
+            ancestors: [],
+            existingPatches: [],
+        };
+    }
     const draft = await propose(context, current, null, pending);
     // Adventure geography only places pending items; ignore redundant re-emissions of already-placed catalog entries.
     if (current.world) {
@@ -254,6 +277,12 @@ export async function adventureGeography(context, input) {
 export async function worldRequest(context, request) {
     const { repository, lore } = context;
     const { chatId, action, draft, source, mutationId } = request;
+    if (action === 'plan-routes') {
+        const current = inspect(repository, lore, chatId);
+        demand(current.worldMapsEnabled, 'Enable World Maps (Alpha) in Components first.');
+        demand(current.world, 'Initialize the world map before generating routes.');
+        return populatePlannedRoutes(context, chatId, { mutationId: mutationId || 'adventure-routes' });
+    }
     if (action === 'commit') {
         demand(source?.chatId === chatId, 'Campaign mismatch.');
         const current = inspect(repository, lore, chatId);
@@ -326,4 +355,244 @@ export async function ensureMapLocation(context, scopeId, site, id, hostId) {
     const result = commit(context, current.source, draft, job.id + ':' + (context.toolCall?.id || 'map'), target);
     context.geographyCommitted?.(result.source);
     return locationRows(repository.database, scopeId).find(row => row.id === result.targetId);
+}
+
+/**
+ * Hybrid Create Adventure placement: the LLM provides ONLY qualitative spatial intent
+ * (`scale`, `layout`, `relativeDistance`, `bearingHint`). Code owns all IDs, exact
+ * non-overlapping T1 circles, and guaranteed in-circle T2 coordinates.
+ */
+export async function planHybridBatchGeometry(context, { chatId, phase, entities, premise = '' }) {
+    const { repository, lore, provider, run, directories, readSecret, signal } = context;
+    const current = inspect(repository, lore, chatId);
+    const db = repository.database;
+    const config = !run && repository.getStoredComponent('global', 'current', 'global-config').value;
+    const profile = run ? generationProfileFor(run, 'lorebook-agent')
+        : config.routerConnectionSource === 'profile'
+            ? repository.listGenerationProfiles().find(row => row.id === config.routerConnectionProfileId)
+            : readNativeGenerationProfile(repository, {
+                expectedRevision: db.prepare('SELECT revision FROM documents WHERE document_type=\'native-settings\' AND document_key=\'current\'').get()?.revision,
+            });
+    demand(profile, 'Select an available Lorebook Agent connection.');
+    resolveProviderEndpoint(profile);
+    const secrets = resolveGenerationSecrets(directories, profile.secretRefs, { readSecret });
+
+    const isT1 = phase === 'T1';
+    const items = entities.map(e => ({
+        label: e.label,
+        parentId: e.parentId || null,
+        overview: (e.fields || []).find(f => f.key?.toLowerCase() === 'overview')?.value || '',
+    }));
+    const system = isT1
+        ? `You choose qualitative map placement hints for newly created T1 world regions. Code computes all exact coordinates, radii, and non-overlap.
+For each region, choose:
+- "scale": "compact" (~11 km radius, tight peninsula/crater/small valley), "medium" (~20 km, county/shire/basin), "large" (~38 km, province/belt/range), or "vast" (~75 km, polar waste/desert/sea frontier).
+- "layout": "center" (only if the premise implies a central anchor like a crater, capital, or hub) or "outer".
+- "bearingHint": 16-point compass direction ("N","NE","E","SE","S","SW","W","NW", etc.) from the world center, or null.
+Return JSON only: {"hints":[{"label":"...","scale":"medium","layout":"outer","bearingHint":"NE"}]}`
+        : `You choose qualitative placement hints for newly created T2 sites inside their parent T1 regions. Code computes all exact coordinates and spacing.
+For each site, choose:
+- "relativeDistance": "inner" (near region heart), "mid" (balanced), or "outer" (border/coast/frontier edge).
+- "bearingHint": 16-point compass direction ("N","NE","E","SE","S","SW","W","NW", etc.) from its parent region center, or null.
+Return JSON only: {"hints":[{"label":"...","relativeDistance":"mid","bearingHint":"SW"}]}`;
+
+    const output = await collectModelText(provider, { profile, secrets, signal, purpose: 'lorebook-agent',
+        jobId: context.job?.id, runId: run?.id, messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: JSON.stringify({ premise, phase, items }) },
+        ] }, { errorPrefix: 'HYBRID_GEO_HINTS', maxContextBytes: 256 * 1024, maxOutputBytes: 32 * 1024 });
+
+    let hintsByLabel = new Map();
+    try {
+        const parsed = JSON.parse(output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''));
+        for (const h of Array.isArray(parsed?.hints) ? parsed.hints : []) {
+            if (h?.label) hintsByLabel.set(String(h.label).trim().toLowerCase(), h);
+        }
+    } catch {
+        // Fallback to clean deterministic defaults if the hint JSON fails to parse.
+    }
+
+    const existingCircles = current.world ? territoryGeometry(current.world, current.rows) : {};
+    if (isT1) {
+        const specs = entities.map((e, idx) => {
+            const h = hintsByLabel.get(e.label.trim().toLowerCase()) || {};
+            return {
+                id: `$created:${idx}`,
+                scale: h.scale || 'medium',
+                layout: h.layout === 'center' ? 'center' : 'outer',
+                bearingHint: h.bearingHint ?? null,
+            };
+        });
+        const circles = placeRegionsFromIntent(specs, { existingCircles });
+        const existingKeys = Object.keys(existingCircles);
+        const anchorId = existingKeys[0] || Object.keys(circles).find(id => circles[id].x === 0 && circles[id].y === 0) || Object.keys(circles)[0];
+        const anchorPoint = existingCircles[anchorId] || circles[anchorId];
+        const territories = Object.entries(circles).map(([id, c]) => {
+            if (!existingKeys.length && id === anchorId) {
+                return { id, radius: c.radius, unit: 'km' };
+            }
+            const rel = relativePosition(anchorPoint, c);
+            return {
+                id,
+                radius: c.radius,
+                unit: 'km',
+                placement: rel.distance > 0
+                    ? { relativeTo: anchorId, bearing: rel.degrees, distance: Math.round(rel.distance * 1000) / 1000, unit: 'km' }
+                    : { relativeTo: anchorId },
+            };
+        });
+        return {
+            territories,
+            sites: [],
+            circles,
+            locations: Object.fromEntries(entities.map((_, idx) => [`$batch:${idx}`, {
+                parentId: null,
+                extensions: { locationTier: 'T1', provisionalName: false },
+            }])),
+        };
+    }
+
+    // T2: place each group strictly inside its committed parent T1 circle.
+    const byParent = new Map();
+    entities.forEach((e, idx) => {
+        if (!byParent.has(e.parentId)) byParent.set(e.parentId, []);
+        byParent.get(e.parentId).push({ e, idx });
+    });
+    const sites = [];
+    for (const [parentId, group] of byParent.entries()) {
+        const circle = existingCircles[parentId] || { x: 0, y: 0, radius: 20 };
+        const existingInParent = current.rows
+            .filter(r => r.tier === 'T2' && r.parentId === parentId && current.world?.sites?.[r.id])
+            .map(r => current.world.sites[r.id]);
+        const specs = group.map(({ e, idx }) => {
+            const h = hintsByLabel.get(e.label.trim().toLowerCase()) || {};
+            return {
+                id: `$created:${idx}`,
+                relativeDistance: h.relativeDistance || 'mid',
+                bearingHint: h.bearingHint ?? null,
+            };
+        });
+        const placed = placeSitesInTerritory(specs, circle, existingInParent);
+        for (const [id, pt] of Object.entries(placed)) {
+            const rel = relativePosition(circle, pt);
+            sites.push({
+                id,
+                state: 'hidden',
+                placement: rel.distance > 0
+                    ? { relativeTo: parentId, bearing: rel.degrees, distance: Math.round(rel.distance * 1000) / 1000, unit: 'km' }
+                    : { relativeTo: parentId },
+            });
+        }
+    }
+    return {
+        territories: [],
+        sites,
+        locations: Object.fromEntries(entities.map((e, idx) => [`$batch:${idx}`, {
+            parentId: e.parentId,
+            extensions: { locationTier: 'T2', provisionalName: false },
+        }])),
+    };
+}
+
+/**
+ * Deterministic post-placement route generator: code selects a sparse connected set of
+ * T2 pairs and rolls 1/2/3 routes per edge (45%/40%/15%). The LLM only fills in names,
+ * winding distances (>= minDistanceKm), and optional player-safe flavor.
+ */
+export async function populatePlannedRoutes(context, chatId, { rng = Math.random, maxPairs = 24, mutationId = 'planned-routes' } = {}) {
+    const { repository, lore, provider, run, directories, readSecret, signal } = context;
+    const current = inspect(repository, lore, chatId);
+    if (!current.worldMapsEnabled || !current.world) return { ok: true, routesAdded: 0, slots: [] };
+    const slots = planSiteRoutes(current.world, current.rows, { rng, maxPairs });
+    if (!slots.length) return { ok: true, routesAdded: 0, slots: [] };
+
+    const db = repository.database;
+    const config = !run && repository.getStoredComponent('global', 'current', 'global-config').value;
+    const profile = run ? generationProfileFor(run, 'lorebook-agent')
+        : config.routerConnectionSource === 'profile'
+            ? repository.listGenerationProfiles().find(row => row.id === config.routerConnectionProfileId)
+            : readNativeGenerationProfile(repository, {
+                expectedRevision: db.prepare('SELECT revision FROM documents WHERE document_type=\'native-settings\' AND document_key=\'current\'').get()?.revision,
+            });
+    demand(profile, 'Select an available Lorebook Agent connection.');
+    resolveProviderEndpoint(profile);
+    const secrets = resolveGenerationSecrets(directories, profile.secretRefs, { readSecret });
+    const siteOverviews = new Map(lore.readEntries(current.rows.filter(r => r.tier === 'T2').map(r => r.id))
+        .map(row => [row.id, String(row.renderedCore || '').slice(0, 300)]));
+    const promptSlots = slots.map(s => ({
+        from: s.from,
+        to: s.to,
+        fromLabel: s.fromLabel,
+        toLabel: s.toLabel,
+        fromOverview: siteOverviews.get(s.from) || '',
+        toOverview: siteOverviews.get(s.to) || '',
+        routeCount: s.routeCount,
+        minDistanceKm: s.minDistanceKm,
+    }));
+    const system = `You are a tabletop RPG worldbuilder naming overland routes between already-placed T2 sites.
+For each slot in slots, return EXACTLY slot.routeCount distinct named routes connecting slot.from and slot.to.
+- When routeCount is 2 or 3, give each alternative route a clearly distinct name, travel character, and trade-off (e.g. longer safe road vs. shorter rugged pass, river ferry, or smuggler trail).
+- distance must be a positive number >= slot.minDistanceKm (in km; winding roads are typically 1.05x–1.35x minDistanceKm).
+- Set known: false unless lore requires otherwise.
+Return JSON only: {"routes":[{"from":"LOC:...","to":"LOC:...","name":"...","distance":12.5,"unit":"km","known":false,"learned":"..."}]}`;
+    const output = await collectModelText(provider, { profile, secrets, signal, purpose: 'lorebook-agent',
+        jobId: context.job?.id, runId: run?.id, messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: JSON.stringify({ slots: promptSlots }) },
+        ] }, { errorPrefix: 'PLANNED_ROUTES', maxContextBytes: 512 * 1024, maxOutputBytes: 64 * 1024 });
+    let parsed;
+    try { parsed = JSON.parse(output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')); } catch {
+        throw new MultihogStateError('The Lorebook Agent returned invalid route JSON.', 'INVALID_GEOGRAPHY', 502);
+    }
+    const slotByKey = new Map(slots.map(s => [[s.from, s.to].sort().join('/'), s]));
+    const countByKey = new Map();
+    const seenNames = new Set();
+    const accepted = [];
+    for (const r of Array.isArray(parsed.routes) ? parsed.routes : []) {
+        const key = [r?.from, r?.to].sort().join('/');
+        const slot = slotByKey.get(key);
+        const name = String(r?.name || '').trim();
+        if (!slot || !name) continue;
+        const used = countByKey.get(key) || 0;
+        if (used >= slot.routeCount) continue;
+        const nameKey = `${key}::${name.toLowerCase()}`;
+        if (seenNames.has(nameKey)) continue;
+        seenNames.add(nameKey);
+        countByKey.set(key, used + 1);
+        const rawDist = Number(r.distance);
+        const distance = Number.isFinite(rawDist) && rawDist >= slot.minDistanceKm
+            ? Math.round(rawDist * 10) / 10
+            : Math.ceil(slot.minDistanceKm * 1.15 * 10) / 10;
+        accepted.push({
+            from: slot.from,
+            to: slot.to,
+            name: name.slice(0, 120),
+            distance,
+            unit: 'km',
+            known: Boolean(r.known),
+            ...(typeof r.learned === 'string' && r.learned.trim() ? { learned: r.learned.trim().slice(0, 512) } : {}),
+        });
+    }
+    if (!accepted.length) return { ok: true, routesAdded: 0, slots };
+    const response = commitGenerationMutation(repository, {
+        mutationId: 'world-routes:' + mutationId,
+        request: { action: 'world.routes', source: current.source, routes: accepted },
+        apply: () => lore.withTransaction(repository.database, view => {
+            const live = inspect(repository, view, chatId);
+            checkSource(live.source, current.source);
+            const res = view.commitEntries({
+                scopeId: live.source.scopeId,
+                chatId,
+                mutationId: 'world-routes-lore:' + mutationId,
+                expectedScopeRevision: live.source.revision,
+                expectedBookRevisions: Object.fromEntries(live.source.books.map(b => [b.name, b.revision])),
+                operations: [],
+                geography: { territories: [], sites: [], routes: accepted },
+                manualWorld: true,
+            });
+            return { ok: true, routesAdded: accepted.length, revision: res.scopeState.revision, routes: accepted };
+        }),
+    });
+    try { lore.reconcileProjections(); } catch { /* Dirty projections retry after the durable commit. */ }
+    return { ...response, slots };
 }

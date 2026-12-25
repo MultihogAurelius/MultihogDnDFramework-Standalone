@@ -1,4 +1,4 @@
-import { applyGeography, emptyWorld, nearby, previewPosition, projectWorld, relativePosition } from '../src/lorebooks/spatial-world.js';
+import { applyGeography, emptyWorld, nearby, planSiteRoutes, previewPosition, projectWorld, relativePosition, rollRouteCount } from '../src/lorebooks/spatial-world.js';
 import { normalizeLocationTier } from '../src/lorebooks/location-tree.js';
 import { prepareWorldChanges } from '../src/multihog/world-map.js';
 import { markerLayout } from '../public/scripts/multihog/world-chart.js';
@@ -137,4 +137,35 @@ test('legacy estimates freeze before edits and private sites cannot leak through
     expect(() => applyGeography(legacy, { sites: [{ id: 'LOC:6', placement: {
         relativeTo: 'LOC:1', bearing: 'W', distance: estimate.radius + 1,
     } }] }, [...locations, { ...locations[1], id: 'LOC:6', label: 'New' }], locations)).toThrow(/outside/);
+});
+
+test('rollRouteCount and planSiteRoutes deterministically enforce 45/40/15 distribution and exact distances', () => {
+    expect(rollRouteCount(() => 0.0)).toBe(1);
+    expect(rollRouteCount(() => 0.449)).toBe(1);
+    expect(rollRouteCount(() => 0.45)).toBe(2);
+    expect(rollRouteCount(() => 0.849)).toBe(2);
+    expect(rollRouteCount(() => 0.85)).toBe(3);
+    expect(rollRouteCount(() => 0.999)).toBe(3);
+
+    const rows = [
+        { id: 'LOC:1', label: 'Valley', tier: 'T1', parentId: null },
+        { id: 'LOC:2', label: 'Alpha', tier: 'T2', parentId: 'LOC:1' },
+        { id: 'LOC:3', label: 'Beta', tier: 'T2', parentId: 'LOC:1' },
+        { id: 'LOC:4', label: 'Gamma', tier: 'T2', parentId: 'LOC:1' },
+    ];
+    const sampleWorld = {
+        initialized: true,
+        territories: { 'LOC:1': { x: 0, y: 0, radius: 50 } },
+        sites: {
+            'LOC:2': { x: 0, y: 0, state: 'hidden' },
+            'LOC:3': { x: 10, y: 0, state: 'hidden' },
+            'LOC:4': { x: 30, y: 0, state: 'hidden' },
+        },
+        routes: [{ id: 'r1', from: 'LOC:2', to: 'LOC:3', name: 'Existing Road', distance: 12, known: false }],
+    };
+    const rolls = [0.6]; // 2 routes for the new unconnected edge (LOC:3 <-> LOC:4)
+    let i = 0;
+    const slots = planSiteRoutes(sampleWorld, rows, { rng: () => rolls[i++] ?? 0 });
+    expect(slots).toHaveLength(1);
+    expect(slots[0]).toMatchObject({ from: 'LOC:3', to: 'LOC:4', routeCount: 2, minDistanceKm: 20 });
 });

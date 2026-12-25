@@ -74,6 +74,7 @@ export function createAdventureWizardCoordinator(deps) {
         runWorldImport,
         generateEntityBatch,
         commitEntities,
+        planWorldRoutes = () => Promise.resolve({ ok: true, routesAdded: 0 }),
         generateIntegration,
         commitIntegration,
         generateEconomyAnchor,
@@ -481,6 +482,14 @@ export function createAdventureWizardCoordinator(deps) {
                     batchIndex += 1;
                 }
                 generatedInCategorySoFar = state.generatedCounts[category];
+            }
+            if (category === 'LOC' && config.worldMapTierPlan && state.generatedCounts.LOC > 0) {
+                setOperation('Stage 3/8 — Connecting world sites with routes…');
+                try {
+                    await planWorldRoutes({ chatId: state.chatId });
+                } catch {
+                    // Locations are already safely committed; route generation can be retried later.
+                }
             }
         }
         state.entitiesDone = true;

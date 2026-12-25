@@ -32,7 +32,7 @@ import { relativePosition, territoryGeometry, locationRows } from '../src/lorebo
 import { setConfigFilePath } from '../src/util.js';
 
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
-const { prepareWorldChanges, adventureGeography } = await import('../src/multihog/world-map.js');
+const { prepareWorldChanges, adventureGeography, planHybridBatchGeometry, populatePlannedRoutes } = await import('../src/multihog/world-map.js');
 const {
     buildAdventureEntitiesPayload,
     parseGeneratedAdventureEntities,
@@ -55,6 +55,7 @@ const { values: args } = parseArgs({
         'reasoning-effort': { type: 'string' },
         'max-tokens': { type: 'string' },
         cot: { type: 'boolean', default: false },
+        hybrid: { type: 'boolean', default: false },
         save: { type: 'string' },
         verbose: { type: 'boolean', default: false },
         'dry-run': { type: 'boolean', default: false },
@@ -75,6 +76,7 @@ For new records, put lasting identity in record.fields.Overview.
 Return JSON only in this exact shape representing your commit call arguments (no markdown, no prose):
 {"locations":[{"category":"LOC","label":"...","tier":"T1","provisional":true,"keys":["..."],"fields":{"Overview":"..."}}],"territories":[{"id":"$record:0","radius":12,"unit":"km"}],"sites":[{"id":"$record:1","state":"visited","placement":{"relativeTo":"$record:0","bearing":"E","distance":2,"unit":"km"}}],"routes":[]}`;
 
+const RECONCILIATION_NOTE = '\nRECONCILIATION BATCH CONTRACT: Return EVERY existing location listed in entries inside locations WITH its exact catalog "id" (e.g. "LOC:847"), "tier" ("T1"/"T2"/"T3"), "parentId", and "provisional". NEVER omit "id" on an existing location. Omit "id" ONLY for newly invented missing T1 ancestors not in catalog. Put new T1 locations FIRST in locations so $record:N matches their zero-based index (0, 1, 2...). territories[] holds ONLY T1 IDs ($record:N or existing T1s — never T2 IDs) with positive radius; sites[] holds ONLY T2 IDs (never T1 or T3 IDs). When uninitialized, ONLY territories[0] omits "placement" to set the origin; EVERY other territories[] entry and ALL sites[] entries MUST include "placement": {"relativeTo": "..."}.';
 const PROPOSE_SYSTEM = `${SPATIAL_AGENT}\n${SPATIAL_PROPOSAL}`;
 
 const CASES = {
@@ -387,7 +389,7 @@ function buildMessages(testCase) {
         position: undefined,
     }));
     return [
-        { role: 'system', content: PROPOSE_SYSTEM },
+        { role: 'system', content: PROPOSE_SYSTEM + RECONCILIATION_NOTE },
         {
             role: 'user',
             content: JSON.stringify({
@@ -751,10 +753,56 @@ async function runAdventureCase(testCase, { baseUrl, apiKey, model, temperature,
                 };
                 let lastGeoRaw = '';
                 try {
-                    const plan = await adventureGeography({ repository: state, lore, directories, readSecret: () => 'harness', provider }, commitInput);
-                    const committed = state.commitAdventureEntities(commitInput, lore, plan);
-                    createdInPhase += committed.created.length;
-                    batchIndex++;
+                    if (args.hybrid && !testCase.importedLocations?.length) {
+                        const hintProvider = {
+                            async *dispatch(req) {
+                                const geoResp = await callModel(req.messages, {
+                                    baseUrl, apiKey, model, temperature, reasoningEffort, maxTokens: maxTokens || '2048',
+                                });
+                                if (geoResp.reasoning) reasoningLog.push({ stage: `hybrid_${phase}_${batchIndex}`, reasoning: geoResp.reasoning });
+                                yield { type: 'delta', text: geoResp.content };
+                                yield { type: 'done', finishReason: 'stop' };
+                            },
+                        };
+                        const hybridPlan = await planHybridBatchGeometry(
+                            { repository: state, lore, directories, readSecret: () => 'harness', provider: hintProvider },
+                            { chatId: chat.chatId, phase, entities: parsedBatch.entities, premise: testCase.premise },
+                        );
+                        const ops = parsedBatch.entities.map((ent, idx) => ({
+                            op: 'create',
+                            book: 'Locations',
+                            category: 'LOC',
+                            label: ent.label,
+                            keys: ent.keys,
+                            parentId: hybridPlan.locations[`$batch:${idx}`].parentId,
+                            extensions: hybridPlan.locations[`$batch:${idx}`].extensions,
+                            fields: ent.fields,
+                            content: ent.content,
+                        }));
+                        const curScope = lore.getScopeState(chat.chatId);
+                        const activateWorld = !curScope.value.spatial;
+                        const committed = lore.commitEntries({
+                            scopeId: chat.chatId,
+                            chatId: chat.chatId,
+                            mutationId: `hybrid-${phase}-${batchIndex}-${crypto.randomUUID()}`,
+                            expectedScopeRevision: curScope.revision,
+                            operations: ops,
+                            ...(activateWorld ? { activateWorld: true } : {}),
+                            manualWorld: true,
+                            geography: {
+                                territories: hybridPlan.territories,
+                                sites: hybridPlan.sites,
+                                routes: [],
+                            },
+                        });
+                        createdInPhase += committed.created.length;
+                        batchIndex++;
+                    } else {
+                        const plan = await adventureGeography({ repository: state, lore, directories, readSecret: () => 'harness', provider }, commitInput);
+                        const committed = state.commitAdventureEntities(commitInput, lore, plan);
+                        createdInPhase += committed.created.length;
+                        batchIndex++;
+                    }
                 } catch (err) {
                     issues.push(`${phase} batch ${batchIndex}: ${err.message}`);
                     if (lastGeoRaw) issues.push(`Raw geo response: ${lastGeoRaw.slice(0, 1200)}`);
@@ -765,16 +813,47 @@ async function runAdventureCase(testCase, { baseUrl, apiKey, model, temperature,
                 }
             }
         }
+        const routeProvider = {
+            async *dispatch(req) {
+                const routeResp = await callModel(req.messages, {
+                    baseUrl, apiKey, model, temperature, reasoningEffort, maxTokens: maxTokens || '4096',
+                });
+                if (routeResp.reasoning) reasoningLog.push({ stage: 'planned_routes', reasoning: routeResp.reasoning });
+                yield { type: 'delta', text: routeResp.content };
+                yield { type: 'done', finishReason: 'stop' };
+            },
+        };
+        const routeResult = await populatePlannedRoutes(
+            { repository: state, lore, directories, readSecret: () => 'harness', provider: routeProvider },
+            chat.chatId,
+            { mutationId: `harness-routes-${crypto.randomUUID()}` },
+        );
         const finalWorld = lore.getScopeState(chat.chatId).value.spatial;
         const rows = locationRows(state.database, chat.chatId);
         const report = inspectAdventureMap(finalWorld, rows);
+        const byPair = new Map();
+        for (const r of finalWorld.routes || []) {
+            const key = [r.from, r.to].sort().join('/');
+            if (!byPair.has(key)) byPair.set(key, []);
+            byPair.get(key).push(r);
+        }
+        const labelById = new Map(rows.map(r => [r.id, r.label]));
+        const routeCounts = { 1: 0, 2: 0, 3: 0 };
+        for (const [key, list] of byPair.entries()) {
+            const [a, b] = key.split('/');
+            routeCounts[list.length] = (routeCounts[list.length] || 0) + 1;
+            report.lines.push(`  Edge ${labelById.get(a)} <-> ${labelById.get(b)} (${list.length} route${list.length === 1 ? '' : 's'}):`);
+            for (const r of list) {
+                report.lines.push(`    - ${r.name} (${r.distance} km)${r.learned ? ` — ${r.learned}` : ''}`);
+            }
+        }
         warnings.push(...report.warnings);
         return {
             ok: issues.length === 0,
             issues,
             warnings,
             reportLines: report.lines,
-            summary: `T1=${rows.filter(r => r.tier === 'T1').length}, T2=${rows.filter(r => r.tier === 'T2').length}, T3=${rows.filter(r => r.tier === 'T3').length}`,
+            summary: `T1=${rows.filter(r => r.tier === 'T1').length}, T2=${rows.filter(r => r.tier === 'T2').length}, T3=${rows.filter(r => r.tier === 'T3').length}, routes=${finalWorld.routes?.length || 0} (1:${routeCounts[1]}/2:${routeCounts[2]}/3:${routeCounts[3]}, slots=${routeResult.slots?.length || 0})`,
             reasoning: reasoningLog.map(r => `[${r.stage}] ${r.reasoning}`).join('\n'),
         };
     } finally {

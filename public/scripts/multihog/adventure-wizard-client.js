@@ -522,6 +522,23 @@ export async function generateAdventureEntityBatch({
     return run.output.batch;
 }
 
+export async function planAdventureWorldRoutes({
+    chatId,
+    mutationId = generateUuid(),
+    headers = getRequestHeaders(),
+    fetchImpl,
+} = {}) {
+    if (!chatId) throw Object.assign(new Error('Load a campaign before planning world routes.'), { code: 'LOAD_TOKEN_REQUIRED' });
+    const response = await multihogFetch('/api/multihog/maps/world', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'plan-routes', chatId, mutationId }),
+    }, fetchImpl);
+    const data = await parseJsonResponse(response);
+    if (!response.ok) throw httpError(response, data, 'Failed to generate world routes.');
+    return data;
+}
+
 export async function commitAdventureEntityBatch({
     scopeId,
     expectedScopeRevision,
