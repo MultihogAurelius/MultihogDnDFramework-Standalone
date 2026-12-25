@@ -80,6 +80,14 @@ The primary components are:
 ---
 
 <p align="center">
+<img width="773" height="796" alt="combat" src="https://github.com/user-attachments/assets/ffffe35c-c744-4692-931a-37a8245cda44" />
+  <br>
+  <em>Combat situation. Combat is not a rigid series of Attack™ but LLM-driven and flexible. Here is an example of a speech ability being used in combat.</em>
+</p>
+
+---
+
+<p align="center">
   <img src="https://github.com/user-attachments/assets/ea7d9ff2-9c32-4a81-9c28-d4f11a7e26f7" width="60%" alt="Map Evolution in progress" />
   <br>
   <em>What is even Map Evolution? Well, this screenshot illustrates it quite well!</em>
