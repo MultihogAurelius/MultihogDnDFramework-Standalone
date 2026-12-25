@@ -39,6 +39,7 @@ import { composePromptContributions, mergeSnapshotSettings } from '../../public/
 import { buildDiceToolDefinitions } from '../../public/scripts/multihog/dice-tool-contract.js';
 import { buildStartCombatToolDefinition, JOIN_COMBAT_TOOL } from '../../public/scripts/multihog/combat-tool-contract.js';
 import { loadPromptSources, resolveNarratorName } from './prompt-sources.js';
+import { occupiedLocationIds } from './spatial-context.js';
 import { capturePromptAttachments, capturePromptMedia } from './prompt-attachments.js';
 import { measurePromptSnapshot } from './prompt-accounting.js';
 import { SECRET_KEYS } from '../secret-keys.js';
@@ -2984,10 +2985,15 @@ export class MultihogRepository {
                         if (row.category === 'LOC') matchedSites.add(row.public_id);
                     }
                 }
+                const settings = resolvePromptSettings(mergeSnapshotSettings({ components }));
+                const occupiedLocIds = isWorldMapsEnabled(settings)
+                    ? occupiedLocationIds(this.database, scopeId, messages.map(row => row.payload || row))
+                    : [];
                 const activeIds = [...new Set([
                     ...(scopeState.activeRouterKeys || []),
                     ...(scopeState.activeWorldKeys || []),
                     ...keywords,
+                    ...occupiedLocIds,
                 ].map(value => String(value || '').trim()).filter(Boolean))];
                 const activeLore = activeIds.length ? this.database.prepare(`SELECT e.id AS row_id, e.public_id, e.category, e.label,
                 e.parent_id, e.content, e.search_keywords, e.revision, l.name AS book_name
@@ -3049,7 +3055,6 @@ export class MultihogRepository {
                         }
                     }
                 }
-                const settings = resolvePromptSettings(mergeSnapshotSettings({ components }));
                 const { nativeWorldInfoTimedEffects, ...sources } = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components, messages, spatial: isWorldMapsEnabled(settings) ? scopeState.spatial : null, scopeId, mode: queuedPrompt.mode });
                 const chatMetadata = parse(chat.metadata_json, {});
                 if (nativeWorldInfoTimedEffects) {

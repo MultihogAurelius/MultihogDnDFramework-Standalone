@@ -48,7 +48,7 @@ describe('read-only campaign lore catalog HTTP contract', () => {
         expect(result.body.books).toEqual(['Human readable name']);
         expect(result.body.entries.map(row => row.id)).toEqual([id]);
         expect(result.body.scopeState).toEqual({ revision: before.revision,
-            value: { activeRouterKeys: [], activeWorldKeys: [], pinnedRouterKeys: [id] } });
+            value: { activeRouterKeys: [], activeWorldKeys: [], pinnedRouterKeys: [id], hiddenLocationIds: [] } });
         expect(JSON.stringify(result.body)).not.toMatch(/Private body|Foreign body|Not part of catalog/);
         expect(repository.getScopeState('scope-a')).toEqual(before);
         expect((await post({ scopeId: 'scope-a' })).body.scopeState).toBeUndefined();
@@ -58,9 +58,37 @@ describe('read-only campaign lore catalog HTTP contract', () => {
         const before = repository.database.prepare('SELECT count(*) n FROM scope_state').get().n;
         const result = await post({ scopeId: 'empty-scope', includeScopeState: true });
         expect(result).toEqual({ status: 200, body: { books: [], entries: [], scopeState: {
-            revision: 0, value: { activeRouterKeys: [], activeWorldKeys: [], pinnedRouterKeys: [] },
+            revision: 0, value: { activeRouterKeys: [], activeWorldKeys: [], pinnedRouterKeys: [], hiddenLocationIds: [] },
         } } });
         expect(repository.database.prepare('SELECT count(*) n FROM scope_state').get().n).toBe(before);
         expect(await post({ includeScopeState: true })).toMatchObject({ status: 400, body: { code: 'SCOPE_REQUIRED' } });
+    });
+
+    test('projects hidden World Map sites and their descendants into hiddenLocationIds without leaking spatial data', async () => {
+        const book = repository.replaceBook('Locations', { entries: {
+            0: { uid: 0, comment: 'Silt Road', key: ['Silt Road'], content: 'Territory', extensions: { rpgCategory: 'LOC', locationTier: 'T1' } },
+            1: { uid: 1, comment: 'Karrow Ford', key: ['Karrow Ford'], content: 'Hidden site', extensions: { rpgCategory: 'LOC', locationTier: 'T2' } },
+            2: { uid: 2, comment: 'Ford Approaches', key: ['Ford Approaches'], content: 'Sub-locality', extensions: { rpgCategory: 'LOC', locationTier: 'T3' } },
+        } }, { scopeId: 'scope-hidden' });
+        const t1 = book.data.entries[0].extensions.multihogStableId;
+        const t2 = book.data.entries[1].extensions.multihogStableId;
+        const t3 = book.data.entries[2].extensions.multihogStableId;
+        const getRowId = publicId => repository.database.prepare('SELECT id FROM entries WHERE public_id = ?').get(publicId).id;
+        repository.database.prepare('UPDATE entries SET parent_id = ? WHERE id = ?').run(getRowId(t1), getRowId(t2));
+        repository.database.prepare('UPDATE entries SET parent_id = ? WHERE id = ?').run(getRowId(t2), getRowId(t3));
+        const spatial = {
+            worldId: 'world-1',
+            initialized: true,
+            territories: { [t1]: { x: 0, y: 0, radius: 10, confirmed: true } },
+            sites: { [t2]: { x: 4, y: 0, state: 'hidden', learned: 'Secret crossing notes' } },
+            routes: [],
+        };
+        repository.database.prepare('INSERT INTO scope_state(scope_id, state_json, revision, updated_at) VALUES (?, ?, 1, ?)').run(
+            'scope-hidden', JSON.stringify({ spatial }), Date.now(),
+        );
+        const result = await post({ scopeId: 'scope-hidden', includeScopeState: true });
+        expect(result.status).toBe(200);
+        expect(result.body.scopeState.value.hiddenLocationIds.sort()).toEqual([t2, t3].sort());
+        expect(JSON.stringify(result.body)).not.toMatch(/Secret crossing notes|"radius":10|"worldId"/);
     });
 });

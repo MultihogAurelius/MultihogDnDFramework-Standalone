@@ -312,6 +312,13 @@ describe('server-owned State Tracker execution', () => {
         expect(slices[0].label).toContain('Hero');
         expect(slices[1].label).toContain('Lyra');
         expect(slices[2].label).toContain('Goblin');
+        for (const slice of slices) {
+            expect(slice.trackerDisplay).toMatchObject({
+                currentMemo: expect.any(String),
+                combatDefeatedUi: expect.any(Array),
+            });
+            expect(slice.trackerDisplay).toHaveProperty('combatSchedule');
+        }
     });
 
     test('setCombatBatchMode allows toggling mode and disabling prefetch even after count advances', () => {
@@ -422,6 +429,56 @@ describe('server-owned State Tracker execution', () => {
         });
         expect(rewound.componentRevisions.tracker).toBeDefined();
         expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBe(preTurnMemo);
+    });
+
+    test('<retry_turn/> on a player slice returns control immediately without running NPC turns', async () => {
+        const memo = [
+            '[CHARACTER]', 'Hero: 10/10 HP', '[/CHARACTER]',
+            '[COMBAT]', 'COMBAT ROUND 1',
+            'Initiative/Turn Order: Hero (20) -> Goblin (10)',
+            'ENEMIES:', 'Goblin: 8/8 HP',
+            '[/COMBAT]',
+        ].join('\n');
+        multihog.commitComponent({
+            scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: 1, mutationId: 'retry-turn-memo',
+            operations: [{ type: 'set', path: 'currentMemo', value: memo }],
+        });
+        const profile = multihog.saveGenerationProfile({
+            name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'create-profile-retry-turn',
+        });
+        chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'queue-retry-turn', combatPrefetch: true,
+            userMessage: { name: 'Player', is_user: true, mes: 'Throw dagger at goblin 30 ft away.' },
+            profileId: profile.id,
+        });
+        new GenerationCoordinator(multihog).runOnce();
+        const job = multihog.claimNextJob({ kinds: ['narrator'] });
+
+        let narratorCalls = 0;
+        let seenPrompt = '';
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'state-tracker') {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                } else {
+                    narratorCalls++;
+                    seenPrompt = request.messages.at(-1).content;
+                    yield { type: 'delta', text: 'Out of range — choose another action.\n<retry_turn/>\n<choices>Move closer</choices>' };
+                }
+            },
+        };
+        await executeNarratorJob({ repository: multihog, chats, lore, job, directories, provider, readSecret });
+        expect(narratorCalls).toBe(1);
+        expect(seenPrompt).toContain('<retry_turn/>');
+        const finalMes = chats.getChat(chat.chatId).messages.at(-1).mes;
+        expect(finalMes).toContain('Out of range');
+        expect(finalMes).not.toContain('retry_turn');
+        expect(finalMes).toContain('<choices>Move closer</choices>');
+        const afterMemo = multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo;
+        expect(afterMemo).toContain('COMBAT ROUND 1');
     });
 
     function finalizeTurn(mes = 'Cormac follows the gravel lip downstream.', suffix = '') {

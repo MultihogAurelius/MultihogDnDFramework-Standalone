@@ -134,7 +134,7 @@ import {
 } from './src/state/sqlite-state-store.js';
 import { registerLevelUpTriggerHandler, registerLongRestHandler, resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
 import { registerCombatRetryReloadHandler } from '../../multihog/combat-init-banner.js';
-import { isCombatTrackerRefreshDeferred } from '../../multihog/combat-slice-gate.js';
+import { clearCombatTrackerDisplayOverride, isCombatTrackerRefreshDeferred } from '../../multihog/combat-slice-gate.js';
 import { startPreparation } from '../../multihog/spell-preparation-ui.js';
 import { resumeAfterRest } from '../../../script.js';
 import { restContinuation } from '../../multihog/spell-preparation.js';
@@ -439,6 +439,7 @@ export function installWandTrackerToggle() {
 /** Re-render the panels that read campaign state a server-owned job just committed. */
 function applyServerCampaignRefresh({ components = [], loreScopeChanged = false } = {}) {
     if (components.includes('tracker') || components.includes('map')) {
+        clearCombatTrackerDisplayOverride(getActiveDatabaseCampaignId());
         resetTrackerHistorySelection();
         syncMemoView();
         syncPendingLevelUpBanner(document);
@@ -490,10 +491,12 @@ function startCommittedLifecycleFeed() {
         if (result.globalChanged) refreshSettingsView();
         return result.eventCursor;
     };
+    const isLifecycleVisualDeferred = activeChatId => isCombatTrackerRefreshDeferred(activeChatId)
+        || document.documentElement.classList.contains('rt-smooth-streaming');
     let deferredRefresh = null;
     let deferredLevelUpEvents = [];
     let deferredChatId = null;
-    const flushDeferredLifecycle = () => {
+    const flushDeferredLifecycle = event => {
         const activeChatId = getActiveDatabaseCampaignId();
         if (deferredChatId && activeChatId !== deferredChatId) {
             deferredRefresh = null;
@@ -501,7 +504,18 @@ function startCommittedLifecycleFeed() {
             deferredChatId = null;
             return;
         }
-        if (isCombatTrackerRefreshDeferred(activeChatId)) return;
+        const reason = event?.type === 'rt_combat_reveal_sync' ? event.detail?.reason : null;
+        if (reason === 'settled') {
+            refreshRenderedView();
+            return;
+        }
+        if (reason === 'released') {
+            if (!deferredRefresh) {
+                clearCombatTrackerDisplayOverride(activeChatId);
+            }
+            refreshRenderedView();
+        }
+        if (isLifecycleVisualDeferred(activeChatId)) return;
         const pendingRefresh = deferredRefresh;
         const pendingLevelUps = deferredLevelUpEvents;
         deferredRefresh = null;
@@ -510,8 +524,8 @@ function startCommittedLifecycleFeed() {
         if (pendingRefresh) {
             void refresh(false, pendingRefresh.loreChanged)
                 .then(() => {
-                    for (const event of pendingLevelUps) {
-                        void offerCommittedLevelUps({ chatId: event.chatId, runId: event.generationId, variantId: event.variantId })
+                    for (const ev of pendingLevelUps) {
+                        void offerCommittedLevelUps({ chatId: ev.chatId, runId: ev.generationId, variantId: ev.variantId })
                             .catch(error => toastr.error(error.message, 'Level-Up Agent'));
                     }
                 })
@@ -520,13 +534,14 @@ function startCommittedLifecycleFeed() {
                     toastr.error(error.message, 'Committed state refresh');
                 });
         } else {
-            for (const event of pendingLevelUps) {
-                void offerCommittedLevelUps({ chatId: event.chatId, runId: event.generationId, variantId: event.variantId })
+            for (const ev of pendingLevelUps) {
+                void offerCommittedLevelUps({ chatId: ev.chatId, runId: ev.generationId, variantId: ev.variantId })
                     .catch(error => toastr.error(error.message, 'Level-Up Agent'));
             }
         }
     };
     document.addEventListener('rt_combat_reveal_sync', flushDeferredLifecycle);
+    document.addEventListener('rt_smooth_streaming_sync', flushDeferredLifecycle);
     const feed = createLifecycleFeed({
         cursor: getBootstrapEventCursor(),
         readPage: async (after, signal) => {
@@ -548,7 +563,7 @@ function startCommittedLifecycleFeed() {
         onEvents: async events => {
             const summary = summarizeLifecycleBatch(events, getActiveDatabaseCampaignId());
             const activeChatId = getActiveDatabaseCampaignId();
-            const defer = isCombatTrackerRefreshDeferred(activeChatId);
+            const defer = isLifecycleVisualDeferred(activeChatId);
             if (summary.refresh) {
                 if (defer) {
                     deferredChatId = activeChatId;
@@ -575,6 +590,7 @@ function startCommittedLifecycleFeed() {
             }
         },
         onReset: () => {
+            clearCombatTrackerDisplayOverride(getActiveDatabaseCampaignId());
             deferredRefresh = null;
             deferredLevelUpEvents = [];
             deferredChatId = null;

@@ -1,7 +1,8 @@
 import { isReferenceOnlyEntry, isSkeletonEntry } from '../../public/scripts/extensions/multihog/src/state/lore-entry-role.js';
 import { extractCharacterBlock } from '../../public/scripts/extensions/multihog/src/state/router-utils.js';
 import { getNpcRelationshipMax } from '../../public/scripts/extensions/multihog/src/state/relationship-math.js';
-import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
+import { isLocationMappingEnabled, isWorldMapsEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
+import { occupiedLocationChain } from './spatial-context.js';
 import { findLatestDungeonLocation, listMappedSiteDocuments, normalizeDungeonLabel, normalizeMapSiteKind, pickActiveSiteForLocation }
     from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { formatEntityBody } from '../lorebooks/entity-fields.js';
@@ -19,8 +20,9 @@ export function scopedActiveLoreIds(scope, catalog) {
         .flatMap(key => scope[key] || []))].filter(id => known.has(id));
 }
 
-function entryBlock(row, settings, newly, pinned) {
-    let block = `### [${newly ? 'NEWLY ACTIVATED' : 'ACTIVE'}] ${row.path || row.entry.comment || row.id}${pinned ? ' [PINNED]' : ''}\nID: ${row.id}\nContent: ${lorebookVisibleContent(row.entry.content, row.fields)}`;
+function entryBlock(row, settings, newly, pinned, occupied) {
+    const tags = `${pinned ? ' [PINNED]' : ''}${occupied ? ' [CURRENT LOCATION — AUTO-ACTIVE]' : ''}`;
+    let block = `### [${newly ? 'NEWLY ACTIVATED' : 'ACTIVE'}] ${row.path || row.entry.comment || row.id}${tags}\nID: ${row.id}\nContent: ${lorebookVisibleContent(row.entry.content, row.fields)}`;
     const rel = settings.npcRelationshipBars && settings.npcRelationshipValues?.[row.id];
     if (rel) block += `\n[Current Relations: Friendship ${Number(rel.friendship) || 0}, Affection ${Number(rel.affection) || 0}; range ±${getNpcRelationshipMax(settings)}. Reference only: this Agent cannot award ongoing relationship changes.]`;
     return block;
@@ -29,7 +31,15 @@ function entryBlock(row, settings, newly, pinned) {
 /** Read full bodies only for the scoped active pool; no inactive-book snapshot or seed stamp. */
 export function composeLorebookAgentContext({ lore, catalog, scope, settings, messages }) {
     const activeIds = scopedActiveLoreIds(scope, catalog);
-    const rows = lore.readEntries(activeIds);
+    const known = new Set(catalog.map(row => row.id));
+    const occupiedIds = isWorldMapsEnabled(settings)
+        ? occupiedLocationChain(catalog.filter(row => String(row.category || '').toUpperCase() === 'LOC' && !row.isSkeleton), messages)
+            .map(row => row.id)
+            .filter(id => known.has(id))
+        : [];
+    const occupiedSet = new Set(occupiedIds);
+    const effectiveActiveIds = [...new Set([...activeIds, ...occupiedIds])];
+    const rows = lore.readEntries(effectiveActiveIds);
     const pinned = new Set(scope.pinnedRouterKeys || []);
     const newly = new Set(scope.keywordActivatedKeys || []);
     const currentLocation = findLatestDungeonLocation(messages);
@@ -56,17 +66,26 @@ export function composeLorebookAgentContext({ lore, catalog, scope, settings, me
         throw new MultihogStateError('More than one active scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
     }
     const mappedNote = currentSite ? `## MAPPED SITE\nThe party is inside mapped site "${currentSite.siteRoot}" (${currentSite.entryId}). Map occupancy is maintained by the Map Updater. Never emit MAP blocks, map commands or private occupancy in lore. This active root does not consume an activation slot.` : '';
+    const occupiedLabels = rows.filter(row => occupiedSet.has(row.id))
+        .map(row => `${row.path || row.entry.comment || row.id} (${row.id})`);
+    const occupiedNote = occupiedLabels.length
+        ? `## CURRENT LOCATION ANCHORS\nAuto-active for the party's current location chain: ${occupiedLabels.join(', ')}. These do NOT consume an activation slot and are already active for the Narrator. Do not include them in activate or deactivate.`
+        : '';
     const character = extractCharacterBlock(settings.currentMemo);
     const quests = String(settings.currentMemo || '').match(/\[QUESTS\][\s\S]*?\[\/QUESTS\]/i)?.[0] || 'None.';
     const time = String(settings.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i)?.[1]?.trim() || 'Unknown';
     return {
-        activeIds,
-        unpinnedCount: activeIds.filter(id => !pinned.has(id) && id !== currentSite?.entryId).length,
-        activeMemory: rows.filter(row => !newly.has(row.id)).map(row => entryBlock(row, settings, false, pinned.has(row.id))).join('\n\n'),
-        newlyActivated: rows.filter(row => newly.has(row.id)).map(row => entryBlock(row, settings, true, pinned.has(row.id))).join('\n\n'),
+        activeIds: effectiveActiveIds,
+        occupiedIds,
+        unpinnedCount: activeIds.filter(id => !pinned.has(id) && id !== currentSite?.entryId && !occupiedSet.has(id)).length,
+        activeMemory: rows.filter(row => occupiedSet.has(row.id) || !newly.has(row.id))
+            .map(row => entryBlock(row, settings, false, pinned.has(row.id), occupiedSet.has(row.id))).join('\n\n'),
+        newlyActivated: rows.filter(row => !occupiedSet.has(row.id) && newly.has(row.id))
+            .map(row => entryBlock(row, settings, true, pinned.has(row.id), false)).join('\n\n'),
         context: [
             `## CURRENT LOCATION\n${currentLocation || 'Unknown'}\nParsed from the narrator status footer and may lag. If the latest narration clearly entered a named interior (chapel, inn, shop, house, alley) that this line omitted, treat the narration as authoritative — do not wait for the footer.`,
             `## CURRENT TIME\n${time}`,
+            occupiedNote,
             mappedNote,
             `## ACTIVE QUESTS\n${quests}`,
             character && `## PLAYER CHARACTER SHEET (committed reference)\nUse this current mechanical sheet as ground truth for equipped gear; it does not authorize editing player-owned identity fields.\n${character}`,

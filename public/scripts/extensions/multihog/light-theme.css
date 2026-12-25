@@ -198,12 +198,26 @@ body.rt-theme-light-active #rpg_tracker_light_brightness_row {
     color: #0d332c;
 }
 
-.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-npc-manager-btn, .rt-loc-folder-hdr .mh-open-world) {
+.rpg-tracker-panel.rt-theme-light .rt-loc-show-hidden-btn {
+    color: #3f4b57;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-loc-show-hidden-btn.is-active {
+    color: #7c4d03;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-agent-hidden-badge {
+    color: #7c4d03;
+    background: rgba(180, 120, 10, 0.1);
+    border-color: rgba(180, 120, 10, 0.45);
+}
+
+.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-loc-show-hidden-btn, .rt-npc-manager-btn, .rt-loc-folder-hdr .mh-open-world) {
     background: color-mix(in srgb, currentColor 7%, transparent);
     border-color: color-mix(in srgb, currentColor 50%, transparent);
 }
 
-.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-npc-manager-btn, .rt-loc-folder-hdr .mh-open-world):enabled:is(:hover, :focus-visible) {
+.rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn, .rt-loc-show-hidden-btn, .rt-npc-manager-btn, .rt-loc-folder-hdr .mh-open-world):enabled:is(:hover, :focus-visible) {
     background: color-mix(in srgb, currentColor 13%, transparent);
     border-color: color-mix(in srgb, currentColor 70%, transparent);
 }

@@ -73,6 +73,8 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
         // Unsaved form text belongs to manifestDrafts, keyed by captured chat and entry.
         // Tracks entries whose body is currently expanded
         const _openEntries = new Set();
+        // Tracks whether hidden World Map locations are shown in the Locations tree
+        let _showHiddenLocations = false;
 
         const openDungeonMapPopup = async (item) => {
             if (!isLocationMappingEnabled(readLocationMappingPreferences())) return;
@@ -537,16 +539,34 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                 }
 
             if (hasCampaign) {
+                const topActions = document.createElement('div');
+                topActions.style.cssText = 'display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px; align-self:flex-end;';
+
+                const showHiddenBtn = document.createElement('button');
+                showHiddenBtn.type = 'button';
+                showHiddenBtn.className = `rt-loc-show-hidden-btn${_showHiddenLocations ? ' is-active' : ''}`;
+                showHiddenBtn.setAttribute('aria-pressed', String(_showHiddenLocations));
+                showHiddenBtn.title = _showHiddenLocations ? 'Hide hidden locations' : 'Show hidden locations';
+                showHiddenBtn.style.display = worldMapsEnabled ? 'inline-flex' : 'none';
+                showHiddenBtn.innerHTML = `<i class="fa-solid ${_showHiddenLocations ? 'fa-eye' : 'fa-eye-slash'}"></i> Show Hidden Locations`;
+                showHiddenBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    _showHiddenLocations = !_showHiddenLocations;
+                    refreshManifest();
+                });
+                topActions.appendChild(showHiddenBtn);
+
                 const importWorld = document.createElement('button');
                 importWorld.type = 'button';
                 importWorld.className = 'rt-npc-manager-btn';
-                importWorld.style.alignSelf = 'flex-end';
                 importWorld.style.whiteSpace = 'nowrap';
                 importWorld.style.width = 'max-content';
                 importWorld.title = 'Add lore to this campaign from text, a character card or World Info books.';
                 importWorld.textContent = 'Expand World';
                 importWorld.onclick = () => void showWorldImport();
-                list.appendChild(importWorld);
+                topActions.appendChild(importWorld);
+
+                list.appendChild(topActions);
             }
 
                 const forceFullRefresh = source === 'manual-button'
@@ -590,8 +610,16 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                         for (const { key: groupKey, bookName, displayName, items } of displayGroups) {
                             if (!isCurrent() || gen !== _manifestRenderGen) return;
 
-                            const activeCount = items.filter(i => i.is_active).length;
-                            const totalTokens = items.reduce((sum, item) => sum + Math.round((item.content || '').length / 4), 0);
+                            const isLocBook = groupKey === 'stock:Locations';
+                            const hasHiddenLocations = isLocBook && items.some(i => i.is_hidden);
+                            if (isLocBook && hasHiddenLocations) {
+                                const topShowHiddenBtn = list.querySelector('.rt-loc-show-hidden-btn');
+                                if (topShowHiddenBtn) topShowHiddenBtn.style.display = 'inline-flex';
+                            }
+                            const displayItems = isLocBook && !_showHiddenLocations ? items.filter(i => !i.is_hidden) : items;
+
+                            const activeCount = displayItems.filter(i => i.is_active).length;
+                            const totalTokens = displayItems.reduce((sum, item) => sum + Math.round((item.content || '').length / 4), 0);
                             const isOpen = _manifestOpenFolders.has(groupKey);
 
                             // ── Detect NPC books ──
@@ -599,7 +627,6 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                             const isNpcBook = groupKey === 'stock:NPCs';
                             const useNpcCardView = isNpcBook && layoutS.npcPortraits !== false;
 
-                            const isLocBook = groupKey === 'stock:Locations';
                             const useLocImageView = isLocBook && !!layoutS.locationImages;
 
                             const isWorldBook = groupKey === 'stock:World';
@@ -618,7 +645,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                             ${isWorldBook ? '<span class="rt-world-folder-icon">🌍</span>' : ''}
                             <span class="rt-mf-icon" style="font-size:9px; opacity:0.5; width:10px; flex-shrink:0; font-family:monospace;">${isOpen ? '▼' : '▶'}</span>
                             <span style="font-weight:bold; font-size:11px; flex:1; color:var(--rt-text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(displayName)}</span>
-                            <span style="font-size:9px; opacity:0.45; color:var(--rt-text-muted); flex-shrink:0;">${activeCount}/${items.length} (${totalTokens}t)</span>
+                            <span style="font-size:9px; opacity:0.45; color:var(--rt-text-muted); flex-shrink:0;">${activeCount}/${displayItems.length} (${totalTokens}t)</span>
                             ${isNpcBook ? '<button type="button" class="rt-npc-manager-btn" title="NPC/PC Manager — library, add to story, import/export"><i class="fa-solid fa-users-gear"></i> NPC/PC Manager</button>' : ''}
                             ${isNpcBook ? '<button class="rt-npc-settings-btn" title="NPC and PC Card Settings" style="background:none;border:none;cursor:pointer;font-size:11px;opacity:0.5;padding:0;margin:0;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--rt-text-muted);flex-shrink:0;line-height:1;" onclick="event.stopPropagation()">⚙️</button>' : ''}
                             ${isLocBook && worldMapsEnabled ? '<button type="button" class="mh-open-world" title="Open the World atlas"><i class="fa-solid fa-globe"></i> World</button>' : ''}
@@ -1094,7 +1121,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
 
                                 // Build the hierarchy tree for this lorebook
                                 const rootNode = new TreeNode('');
-                                for (const item of items) {
+                                for (const item of displayItems) {
                                     const parts = getEntryParts(item);
                                     if (parts.length === 0) continue;
 
@@ -1121,6 +1148,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
 
                                     const entryEl = document.createElement('div');
                                     entryEl.className = 'rt-agent-entry-el';
+                                    if (node.item?.is_hidden) entryEl.classList.add('rt-agent-entry-hidden');
                                     entryEl.style.cssText = 'flex-shrink:0; border-radius:3px;';
 
                                     const entryHdr = document.createElement('div');
@@ -1225,6 +1253,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                     }
 
                                     const refBadgeHtml = node.item?.isReferenceOnly ? '<span style="font-size:8px; color:var(--rt-accent); border:1px solid rgba(255,255,255,0.2); border-radius:3px; padding:0 3px; margin-right:4px; flex-shrink:0;" title="Reference only — loaded by keyword, hidden from Lorebook Agent">REF</span>' : '';
+                                    const hiddenBadgeHtml = node.item?.is_hidden ? '<span class="rt-agent-hidden-badge" title="Hidden on the World Map">HIDDEN</span>' : '';
                                     entryHdr.innerHTML = `
                             ${chevronHtml}
                             ${locThumbHtml}
@@ -1232,6 +1261,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                             ${viewLocHtml}
                             ${statusDotHtml}
                             <span class="rt-agent-entry-label-span" style="${labelStyle}">${tierBadge(node.item)}${escapeHtml(node.name)}${isDirty ? ' <span style="color:#ffa500; font-size:8px;" title="Unsaved edits">●</span>' : ''}</span>
+                            ${hiddenBadgeHtml}
                             ${refBadgeHtml}
                             ${relStatsHtml}
                             ${dungeonMapBadgeHtml}

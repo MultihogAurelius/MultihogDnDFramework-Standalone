@@ -2005,6 +2005,7 @@ function syncComposerPlaceholder() {
 }
 function syncSmoothStreamingPlaceholder(active) {
     document.documentElement.classList.toggle('rt-smooth-streaming', active);
+    if (!active) combatSliceGate.onSmoothStreamingIdle();
     syncComposerPlaceholder();
     document.dispatchEvent(new CustomEvent('rt_smooth_streaming_sync', { detail: { active } }));
 }
@@ -2274,6 +2275,7 @@ function renderAssistantSnapshot(incomingRun, { livePreview = false, forceCommit
         const reasoning = typeof message.extra?.reasoning === 'string' ? message.extra.reasoning : undefined;
         generationDraftDisplay.show(targetRun.id, text, targetInitialText, (visible, visibleReasoning) => {
             if (view.aborted) return;
+            combatSliceGate.observeVisibleLength(visible.length);
             // Interrupts shift the assistant in chat before its DOM row moves.
             if (chat[targetIndex]?.message_id !== targetRun.assistantMessageId
                 && !(pendingInterruptFlush?.runId === targetRun.id
@@ -2472,7 +2474,7 @@ const generationSession = createGenerationSession({
             }
         },
         onSnapshot(run, { renderMessage, livePreview = false, durableRun = null }) {
-            combatSliceGate.observeRun(durableRun || run, { renderMessage, messageRun: run });
+            combatSliceGate.observeRun(durableRun || run, { renderMessage, messageRun: run, smoothStreaming: generationDraftDisplay.isSmoothStreaming() });
             if (durableRun || !livePreview) syncFirstPartyServerRun(durableRun || run);
             if (run?.mode !== 'manual' && run.id && run.id !== lastWorldInfoActivatedRunId) {
                 const activated = run.jobs?.find(job => job.kind === 'prompt-snapshot')?.output?.worldInfoActivated;

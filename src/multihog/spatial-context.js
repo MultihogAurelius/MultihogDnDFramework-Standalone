@@ -1,21 +1,42 @@
 import { territoryGeometry, relativePosition, ancestry, nearby, previewPosition, projectWorld, locationRows } from '../lorebooks/spatial-world.js';
 import { findLatestDungeonLocation, splitLocationSegments } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 
-function occupied(rows, messages) {
+export function occupiedLocationChain(rows, messages) {
     const path = splitLocationSegments(findLatestDungeonLocation(messages));
-    const byId = new Map(rows.map(row => [row.id, row]));
-    for (const name of path.reverse()) {
+    const available = new Set(rows.map(row => row.id));
+    const byId = new Map(rows.map(row => [row.id, available.has(row.parentId) ? row : { ...row, parentId: null }]));
+    for (const name of [...path].reverse()) {
         const matches = rows.filter(row => row.label === name);
-        if (matches.length === 1) return ancestry(byId, matches[0].id);
+        if (matches.length === 1) {
+            const chain = [];
+            const seen = new Set();
+            let id = matches[0].id;
+            while (id && !seen.has(id)) {
+                const row = byId.get(id);
+                if (!row) break;
+                seen.add(id);
+                chain.push(row);
+                id = row.parentId;
+            }
+            return chain;
+        }
     }
     return [];
+}
+
+export function occupiedLocationIds(database, scopeId, messages) {
+    if (!database || !scopeId) return [];
+    const hasLore = database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'entries\'').get()
+        && database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'scope_books\'').get();
+    if (!hasLore) return [];
+    return occupiedLocationChain(locationRows(database, scopeId), messages).map(row => row.id);
 }
 
 export function spatialScene(database, scopeId, world, messages) {
     if (!world) return null;
     const rows = locationRows(database, scopeId);
     const view = projectWorld(world, rows);
-    const current = occupied(rows, messages.map(row => row.payload || row));
+    const current = occupiedLocationChain(rows, messages.map(row => row.payload || row));
     const origin = view.sites.find(row => current.some(item => item.id === row.id) && row.x !== undefined);
     const visible = view.sites.filter(site => site.x !== undefined);
     const related = origin ? nearby({ sites: Object.fromEntries(visible.map(site => [site.id, site])) }, origin, visible)
@@ -57,8 +78,7 @@ export function neighborhood(lore, world, catalog, { id, placement }) {
 
 export function agentGeography(lore, world, catalog, messages) {
     const rows = catalog.filter(row => row.category === 'LOC' && !row.isSkeleton);
-    const available = new Set(rows.map(row => row.id));
-    const chain = occupied(rows.map(row => available.has(row.parentId) ? row : { ...row, parentId: null }), messages);
+    const chain = occupiedLocationChain(rows, messages);
     const id = chain.find(row => row.tier === 'T2')?.id || Object.keys(world.sites)[0];
     const active = chain.find(row => row.hasMap);
     return { initialized: world.initialized, territoriesKm: territoryGeometry(world, rows), occupied: chain.map(row => row.id),
@@ -78,7 +98,8 @@ export function spatialTools(tools, importing) {
     props.record.items.properties.provisional = { type: 'boolean' };
     if (props.rename) props.rename.items.properties.provisional = { type: 'boolean' };
     props.territories = { type: 'array', items: { type: 'object', required: ['id', 'radius'], additionalProperties: false,
-        properties: { id: string, placement, radius: distance.distance, unit: distance.unit } } };
+        properties: { id: string, placement, radius: distance.distance, unit: distance.unit,
+            state: { type: 'string', enum: ['hidden', 'known', 'located', 'visited'] } } } };
     props.sites = { type: 'array', items: { type: 'object', required: ['id'], additionalProperties: false,
         properties: { id: string, placement, state: { type: 'string', enum: ['hidden', 'known', 'located', 'visited'] }, learned: string } } };
     if (!importing) props.routes = { type: 'array', items: { type: 'object', additionalProperties: false,

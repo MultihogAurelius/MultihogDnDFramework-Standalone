@@ -138,7 +138,8 @@ async function readScopedLoreEntry(id, category, options, inspectEdit) {
         has_dungeon_map: Boolean(row.hasMap ?? getDungeonMapAttachment(row.entry)),
         ...(inspectEdit ? { [MANIFEST_TARGET]: target } : {}),
         is_active: [...(state.activeRouterKeys || []), ...(state.activeWorldKeys || []),
-            ...(state.pinnedRouterKeys || [])].includes(id) };
+            ...(state.pinnedRouterKeys || [])].includes(id),
+        is_hidden: row.category === 'LOC' && (state.hiddenLocationIds || []).includes(id) };
 }
 
 /** Manifest inspection is read-only, including pinned-entry display. */
@@ -166,6 +167,7 @@ export async function readCampaignLoreManifest(options = {}) {
     const state = catalog.scopeState.value;
     const pinned = new Set(state.pinnedRouterKeys || []);
     const active = new Set([...(state.activeRouterKeys || []), ...(state.activeWorldKeys || []), ...pinned]);
+    const hidden = new Set(Array.isArray(state.hiddenLocationIds) ? state.hiddenLocationIds : []);
     return ids.map(id => {
         const row = rows.get(id);
         return { id, book: row.book, uid: String(row.entry.uid), category: row.category, tier: row.tier,
@@ -176,6 +178,7 @@ export async function readCampaignLoreManifest(options = {}) {
             fields: row.fields || [], renderedCore: row.renderedCore || '',
             keys: row.entry.key || [], content: row.entry.content,
             is_active: active.has(id), is_pinned: pinned.has(id),
+            is_hidden: row.category === 'LOC' && hidden.has(id),
             has_dungeon_map: Boolean(row.hasMap ?? getDungeonMapAttachment(row.entry)),
             [MANIFEST_TARGET]: Object.freeze({ ...reader.context, id, revision: catalog.scopeState.revision,
                 entryRevision: editTargets.get(id).revision, bookId: editTargets.get(id).bookId, bookRevision: editTargets.get(id).bookRevision }) };

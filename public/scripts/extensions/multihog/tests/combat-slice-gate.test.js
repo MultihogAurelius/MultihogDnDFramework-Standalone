@@ -140,7 +140,7 @@ describe('combat-slice-gate', () => {
         expect(v0.waitingForNext).toBe(false);
         expect(v0.deferTrackerRefresh).toBe(false);
 
-        // Slice 0 commits and server starts slice 1: gated at slice 0, tracker NOT yet deferred (only 1 committed)
+        // Slice 0 commits and server starts slice 1: gated at slice 0, tracker deferred until final release
         const s0End = 'Ally swings.'.length;
         const s1Run = makeRun({
             id: 'run-live',
@@ -153,15 +153,15 @@ describe('combat-slice-gate', () => {
                 { message_id: 'int-1', extra: { is_tool_intermediary: true } },
             ],
         });
-        const v1 = gate.observeRun(s1Run, { renderMessage: true });
+        const v1 = gate.observeRun(s1Run, { renderMessage: true, smoothStreaming: true });
         expect(v1.gated).toBe(true);
-        expect(v1.deferTrackerRefresh).toBe(false);
+        expect(v1.deferTrackerRefresh).toBe(true);
         const gated1 = gate.gateRunForDisplay(s1Run);
         expect(gated1.draft.payload.mes).toBe('Ally swings.');
         expect(gated1.draft.payload.extra.reasoning).toBeUndefined();
         expect(gated1.interruptMessages.map(m => m.message_id)).toEqual(['int-0']);
 
-        // Slice 1 commits while user is still reading slice 0: NOW tracker IS deferred!
+        // Slice 1 commits while user is still reading slice 0: tracker remains deferred
         const s1End = 'Ally swings.\n\nGoblin strikes.'.length;
         const s2Run = makeRun({
             id: 'run-live',
@@ -172,14 +172,14 @@ describe('combat-slice-gate', () => {
             ],
             currentSlice: { index: 2, start: s1End + 2, label: 'Round 1 — Wolf’s turn' },
         });
-        const v2 = gate.observeRun(s2Run, { renderMessage: true });
+        const v2 = gate.observeRun(s2Run, { renderMessage: true, smoothStreaming: true });
         expect(v2.deferTrackerRefresh).toBe(true);
         expect(gate.isTrackerRefreshDeferred('chat-1')).toBe(true);
         expect(gate.isTrackerRefreshDeferred('chat-other')).toBe(false);
 
-        // Advancing to slice 1 catches up to committed count 2 (2 > 1 + 1 is false), releasing tracker deferral.
+        // Advancing to slice 1 keeps SQLite refresh deferred until final release
         gate.advanceSlice();
-        expect(gate.isTrackerRefreshDeferred('chat-1')).toBe(false);
+        expect(gate.isTrackerRefreshDeferred('chat-1')).toBe(true);
     });
 
     it('supports Manual -> Auto and Auto -> Manual toggling with visibleLength', () => {
@@ -277,5 +277,96 @@ describe('combat-slice-gate', () => {
         expect(endView.isFinalSlice).toBe(true);
         expect(endView.gated).toBe(false);
         expect(endView.waitingForNext).toBe(false);
+    });
+
+    it('syncs per-slice trackerDisplay on smooth streaming completion in Manual and Auto modes', () => {
+        const events = [];
+        const gate = createCombatSliceGate({ onChange: event => events.push(event) });
+        const td0 = { currentMemo: 'Hero: 10/10 HP', combatDefeatedUi: [], combatSchedule: null };
+        const td1 = { currentMemo: 'Hero: 6/10 HP', combatDefeatedUi: [], combatSchedule: null };
+        const td2 = { currentMemo: 'Hero: 6/10 HP\nGoblin: 0/8 HP', combatDefeatedUi: ['Goblin'], combatSchedule: null };
+        const slices = [
+            { index: 0, start: 0, end: 10, label: 'Player', trackerDisplay: td0 },
+            { index: 1, start: 12, end: 22, label: 'Goblin', trackerDisplay: td1 },
+            { index: 2, start: 24, end: 34, label: 'Ally', trackerDisplay: td2 },
+        ];
+
+        // Manual mode: pre-turn -> slice 0 settles -> slice 1 settles -> final slice settles + sticky display
+        gate.beginRun('run-manual', { chatId: 'chat-1' });
+        gate.observeRun(makeRun({
+            id: 'run-manual',
+            status: 'finalized',
+            selectedVariantId: 'v1',
+            assistantMessage: { payload: { mes: '0123456789\n\n0123456789\n\n0123456789' } },
+            outputSlices: slices,
+            combatManual: true,
+        }), { renderMessage: true, smoothStreaming: true });
+
+        expect(gate.getDisplayTrackerOverride('chat-1')).toBeNull();
+        expect(gate.observeVisibleLength(5)).toBe(false);
+        expect(gate.observeVisibleLength(10)).toBe(true);
+        expect(gate.getDisplayTrackerOverride('chat-1')).toEqual(td0);
+        expect(gate.observeVisibleLength(10)).toBe(false);
+
+        gate.advanceSlice();
+        expect(gate.getDisplayTrackerOverride('chat-1')).toEqual(td0);
+        expect(gate.onSmoothStreamingIdle()).toBe(true);
+        expect(gate.getDisplayTrackerOverride('chat-1')).toEqual(td1);
+
+        gate.advanceSlice();
+        expect(gate.observeVisibleLength(34)).toBe(true);
+        expect(gate.getDisplayTrackerOverride('chat-1')).toEqual(td2);
+
+        // Final release keeps stickyDisplay until clearStickyDisplay()
+        expect(gate.markFinalReleased('run-manual')).toBe(true);
+        expect(gate.getDisplayTrackerOverride('chat-1')).toEqual(td2);
+        expect(gate.getDisplayTrackerOverride('chat-other')).toBeNull();
+        gate.clearStickyDisplay('chat-1');
+        expect(gate.getDisplayTrackerOverride('chat-1')).toBeNull();
+
+        // Auto mode: continuous observeVisibleLength settles each slice in order
+        gate.beginRun('run-auto', { chatId: 'chat-1' });
+        gate.observeRun(makeRun({
+            id: 'run-auto',
+            mes: '0123456789\n\n0123456789\n\n0123456789',
+            slices,
+            done: true,
+            combatManual: false,
+        }), { renderMessage: true, smoothStreaming: true });
+        expect(gate.observeVisibleLength(10)).toBe(true);
+        expect(gate.getDisplayTrackerOverride('chat-1')).toEqual(td0);
+        expect(gate.observeVisibleLength(22)).toBe(true);
+        expect(gate.getDisplayTrackerOverride('chat-1')).toEqual(td1);
+        expect(gate.observeVisibleLength(34)).toBe(true);
+        expect(gate.getDisplayTrackerOverride('chat-1')).toEqual(td2);
+
+        // Late tracker commit arriving after smooth streaming already went idle settles immediately
+        gate.beginRun('run-late', { chatId: 'chat-1' });
+        gate.observeRun(makeRun({
+            id: 'run-late',
+            mes: '0123456789',
+            slices: [slices[0]],
+            combatManual: true,
+        }), { renderMessage: true, smoothStreaming: false });
+        expect(gate.getDisplayTrackerOverride('chat-1')).toEqual(td0);
+        expect(events.some(e => e.reason === 'settled')).toBe(true);
+
+        // Sticky display clears on reset() and beginRun()
+        gate.markFinalReleased('run-late');
+        expect(gate.getDisplayTrackerOverride('chat-1')).toEqual(td0);
+        gate.reset();
+        expect(gate.getDisplayTrackerOverride('chat-1')).toBeNull();
+
+        gate.beginRun('run-next', { chatId: 'chat-1' });
+        gate.observeRun(makeRun({
+            id: 'run-next',
+            mes: '0123456789',
+            slices: [slices[0]],
+            combatManual: true,
+        }), { renderMessage: true, smoothStreaming: false });
+        gate.markFinalReleased('run-next');
+        expect(gate.getDisplayTrackerOverride('chat-1')).toEqual(td0);
+        gate.beginRun('run-next-2', { chatId: 'chat-1' });
+        expect(gate.getDisplayTrackerOverride('chat-1')).toBeNull();
     });
 });

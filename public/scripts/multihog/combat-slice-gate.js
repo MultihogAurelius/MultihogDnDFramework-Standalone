@@ -7,6 +7,7 @@ export function createCombatSliceGate({ onChange } = {}) {
     if (typeof onChange === 'function') listeners.add(onChange);
 
     let state = emptyState();
+    let stickyDisplay = null;
 
     function emptyState() {
         return {
@@ -19,6 +20,7 @@ export function createCombatSliceGate({ onChange } = {}) {
             manualOverride: null,
             batchSize: 1,
             revealedIndex: 0,
+            settledSliceIndex: -1,
             slices: [],
             currentSlice: null,
             done: false,
@@ -37,9 +39,10 @@ export function createCombatSliceGate({ onChange } = {}) {
     }
 
     function reset({ notify = true } = {}) {
-        const hadState = state.active || state.runId !== null;
-        const chatId = state.chatId;
+        const hadState = state.active || state.runId !== null || stickyDisplay !== null;
+        const chatId = state.chatId || stickyDisplay?.chatId || null;
         state = emptyState();
+        stickyDisplay = null;
         if (notify && hadState) {
             emit({ reason: 'reset', chatId, view: null });
         }
@@ -52,6 +55,7 @@ export function createCombatSliceGate({ onChange } = {}) {
         next.chatId = chatId || null;
         next.startedLocally = true;
         state = next;
+        stickyDisplay = null;
     }
 
     function getView(runId = state.runId) {
@@ -76,7 +80,7 @@ export function createCombatSliceGate({ onChange } = {}) {
         const deferTrackerRefresh = Boolean(
             state.active
             && !state.finalReleased
-            && (committedCount > state.revealedIndex + 1 || state.finalized),
+            && (committedCount > 0 || state.finalized),
         );
         return {
             active: state.active,
@@ -85,6 +89,7 @@ export function createCombatSliceGate({ onChange } = {}) {
             manual: state.manual,
             batchSize: state.batchSize,
             revealedIndex: state.revealedIndex,
+            settledSliceIndex: state.settledSliceIndex,
             committedCount,
             hasNextSlice,
             isFinalSlice,
@@ -101,7 +106,7 @@ export function createCombatSliceGate({ onChange } = {}) {
         };
     }
 
-    function observeRun(run, { renderMessage = false, messageRun = run } = {}) {
+    function observeRun(run, { renderMessage = false, messageRun = run, smoothStreaming = false } = {}) {
         if (!run?.id) return getView();
 
         const job = run.jobs?.find(item => item.kind === 'narrator');
@@ -136,6 +141,7 @@ export function createCombatSliceGate({ onChange } = {}) {
             state.startedLocally = false;
             // Page reload mid-combat starts at the already-committed count and gates later slices.
             state.revealedIndex = incomingSlices.length;
+            state.settledSliceIndex = incomingSlices.length - 1;
         } else if (!state.active && !state.startedLocally && finalized) {
             return null;
         }
@@ -190,10 +196,67 @@ export function createCombatSliceGate({ onChange } = {}) {
         }
 
         const view = getView(run.id);
-        if (view && view.deferTrackerRefresh !== prevDeferred) {
-            emit({ reason: 'observe', chatId: state.chatId, view });
+        let settledNow = false;
+        if (!smoothStreaming && state.slices[state.revealedIndex] && state.settledSliceIndex < state.revealedIndex) {
+            state.settledSliceIndex = state.revealedIndex;
+            settledNow = true;
         }
-        return view;
+        const nextView = settledNow ? getView(run.id) : view;
+        if (settledNow) {
+            emit({ reason: 'settled', chatId: state.chatId, view: nextView });
+        } else if (nextView && nextView.deferTrackerRefresh !== prevDeferred) {
+            emit({ reason: 'observe', chatId: state.chatId, view: nextView });
+        }
+        return nextView;
+    }
+
+    function observeVisibleLength(visibleLength) {
+        if (!state.active || state.finalReleased || !Number.isFinite(visibleLength)) return false;
+        const maxSettle = state.manual
+            ? Math.min(state.revealedIndex, state.slices.length - 1)
+            : state.slices.length - 1;
+        const prev = state.settledSliceIndex;
+        while (state.settledSliceIndex < maxSettle) {
+            const next = state.slices[state.settledSliceIndex + 1];
+            if (!next || visibleLength < next.end) break;
+            state.settledSliceIndex += 1;
+        }
+        if (state.settledSliceIndex !== prev) {
+            emit({ reason: 'settled', chatId: state.chatId, view: getView(state.runId) });
+            return true;
+        }
+        return false;
+    }
+
+    function onSmoothStreamingIdle() {
+        if (!state.active || state.finalReleased) return false;
+        const target = state.manual
+            ? Math.min(state.revealedIndex, state.slices.length - 1)
+            : state.slices.length - 1;
+        if (target > state.settledSliceIndex && state.slices[target]) {
+            state.settledSliceIndex = target;
+            emit({ reason: 'settled', chatId: state.chatId, view: getView(state.runId) });
+            return true;
+        }
+        return false;
+    }
+
+    function getDisplayTrackerOverride(chatId) {
+        if (state.active && !state.finalReleased) {
+            if (chatId && state.chatId && String(chatId) !== String(state.chatId)) return null;
+            return state.settledSliceIndex >= 0 ? (state.slices[state.settledSliceIndex]?.trackerDisplay || null) : null;
+        }
+        if (stickyDisplay) {
+            if (chatId && stickyDisplay.chatId && String(chatId) !== String(stickyDisplay.chatId)) return null;
+            return stickyDisplay.trackerDisplay;
+        }
+        return null;
+    }
+
+    function clearStickyDisplay(chatId) {
+        if (stickyDisplay && (!chatId || !stickyDisplay.chatId || String(chatId) === String(stickyDisplay.chatId))) {
+            stickyDisplay = null;
+        }
     }
 
     function gateRunForDisplay(run) {
@@ -281,6 +344,8 @@ export function createCombatSliceGate({ onChange } = {}) {
         }
         if (state.finalReleased) return false;
         const chatId = state.chatId;
+        const lastDisplay = state.slices.at(-1)?.trackerDisplay || null;
+        stickyDisplay = lastDisplay ? { chatId, trackerDisplay: lastDisplay } : null;
         state.finalReleased = true;
         state = emptyState();
         emit({ reason: 'released', chatId, view: null });
@@ -318,6 +383,10 @@ export function createCombatSliceGate({ onChange } = {}) {
     return {
         beginRun,
         observeRun,
+        observeVisibleLength,
+        onSmoothStreamingIdle,
+        getDisplayTrackerOverride,
+        clearStickyDisplay,
         getView,
         gateRunForDisplay,
         advanceSlice,
@@ -347,4 +416,12 @@ export function isCombatTrackerRefreshDeferred(chatId) {
 
 export function isCombatSliceGateActive() {
     return sharedGate ? sharedGate.isActive() : false;
+}
+
+export function getCombatTrackerDisplayOverride(chatId) {
+    return sharedGate ? sharedGate.getDisplayTrackerOverride(chatId) : null;
+}
+
+export function clearCombatTrackerDisplayOverride(chatId) {
+    sharedGate?.clearStickyDisplay(chatId);
 }

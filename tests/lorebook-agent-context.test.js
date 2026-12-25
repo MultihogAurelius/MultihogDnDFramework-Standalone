@@ -136,4 +136,48 @@ describe('committed Lorebook Agent context', () => {
         expect(result.newlyActivated).not.toContain('WI:6');
         expect(searchLorebookVisibleBodies(lore, visible, 'Body').map(hit => hit.id)).toEqual(['NPC:1']);
     });
+
+    const runAncestryCase = worldMaps => {
+        const treeCatalog = [
+            { id: 'NPC:1', category: 'NPC', label: 'Sera', keys: ['Captain'], book: 'People' },
+            { id: 'LOC:10', category: 'LOC', label: 'Ashvale', parentId: null, keys: ['Ashvale'], book: 'Places' },
+            { id: 'LOC:11', category: 'LOC', label: 'Millbrook', parentId: 'LOC:10', keys: ['Millbrook'], book: 'Places' },
+            { id: 'LOC:12', category: 'LOC', label: 'Old Inn', parentId: 'LOC:11', keys: ['Old Inn'], book: 'Places' },
+            { id: 'LOC:13', category: 'LOC', label: 'Far Ridge', parentId: 'LOC:10', keys: ['Far Ridge'], book: 'Places' },
+        ];
+        const lore = {
+            readEntries: jest.fn(ids => ids.map(id => {
+                const metadata = treeCatalog.find(row => row.id === id);
+                return { ...metadata, entry: { uid: Number(id.split(':')[1]), comment: metadata.label, content: `Body of ${id}` } };
+            })),
+        };
+        const scope = { activeRouterKeys: ['NPC:1', 'LOC:11'], keywordActivatedKeys: ['LOC:12'] };
+        const settings = { enabled: true, syspromptModules: { world_maps: worldMaps } };
+        const messages = [{ is_user: false, mes: 'You enter the inn.\n\n(Location: Ashvale, Millbrook, Old Inn)' }];
+        return { treeCatalog, result: composeLorebookAgentContext({ lore, catalog: treeCatalog, scope, settings, messages }) };
+    };
+
+    test('current spatial ancestry is auto-active and exempt from the slot cap when World Maps is enabled', () => {
+        const { treeCatalog, result } = runAncestryCase(true);
+        expect(result.occupiedIds).toEqual(['LOC:12', 'LOC:11', 'LOC:10']);
+        expect(result.activeIds).toEqual(['NPC:1', 'LOC:11', 'LOC:12', 'LOC:10']);
+        expect(result.unpinnedCount).toBe(1);
+        expect(result.activeMemory).toContain('LOC:10');
+        expect(result.activeMemory).toContain('LOC:11');
+        expect(result.activeMemory).toContain('LOC:12');
+        expect(result.activeMemory).toContain('[CURRENT LOCATION — AUTO-ACTIVE]');
+        expect(result.newlyActivated).not.toContain('LOC:12');
+        expect(result.context).toContain('## CURRENT LOCATION ANCHORS');
+        expect(buildKeyringText(treeCatalog, result.activeIds)).not.toContain('LOC:10');
+        expect(buildKeyringText(treeCatalog, result.activeIds)).toContain('LOC:13');
+    });
+
+    test('current spatial ancestry is not auto-active when World Maps is disabled', () => {
+        const { result } = runAncestryCase(false);
+        expect(result.occupiedIds).toEqual([]);
+        expect(result.activeIds).toEqual(['NPC:1', 'LOC:11', 'LOC:12']);
+        expect(result.unpinnedCount).toBe(3);
+        expect(result.activeMemory).not.toContain('LOC:10');
+        expect(result.context).not.toContain('## CURRENT LOCATION ANCHORS');
+    });
 });

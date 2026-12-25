@@ -218,6 +218,13 @@ export function applyGeography(previous, changes, locations, before = [], manual
         const estimates = territoryGeometry({ sites: world.sites }, locations);
         for (const id of territoryIds) world.territories[id] ??= estimates[id];
     }
+    for (const { id, state } of territories) {
+        if (state === undefined || state === '') continue;
+        const circle = world.territories[id];
+        if (!circle) continue;
+        check(knowledge.includes(state) && (manual || !circle.state || knowledge.indexOf(state) >= knowledge.indexOf(circle.state)), 'Invalid discovery change for ' + id);
+        circle.state = state;
+    }
     for (const { id, state, learned } of sites) {
         const site = world.sites[id];
         if (state !== undefined) {
@@ -522,6 +529,37 @@ export function planSiteRoutes(world, locations, { rng = Math.random, maxPairs =
     return slots;
 }
 
+export function hiddenLocationIds(world, locations = []) {
+    const direct = new Set();
+    if (world?.sites && typeof world.sites === 'object') {
+        for (const [id, site] of Object.entries(world.sites)) {
+            if (site?.state === 'hidden') direct.add(id);
+        }
+    }
+    if (world?.territories && typeof world.territories === 'object') {
+        for (const [id, circle] of Object.entries(world.territories)) {
+            if (circle?.state === 'hidden') direct.add(id);
+        }
+    }
+    if (!direct.size) return [];
+    const rows = new Map((locations || []).map(row => [row.id, row]));
+    const hidden = new Set(direct);
+    for (const row of rows.values()) {
+        if (hidden.has(row.id)) continue;
+        const seen = new Set([row.id]);
+        let parentId = row.parentId;
+        while (parentId && !seen.has(parentId)) {
+            if (direct.has(parentId)) {
+                hidden.add(row.id);
+                break;
+            }
+            seen.add(parentId);
+            parentId = rows.get(parentId)?.parentId || null;
+        }
+    }
+    return [...hidden];
+}
+
 export function projectWorld(world, locations, gm = false) {
     const rows = new Map(locations.map(row => [row.id, row]));
     const sites = [], markers = new Set();
@@ -547,9 +585,12 @@ export function projectWorld(world, locations, gm = false) {
     }
     const territories = [];
     for (const [id, circle] of Object.entries(territoryGeometry(world, locations))) {
-        if (!gm && (!visible.has(id) || (circle.estimated && privateEstimates.has(id)))) continue;
+        const explicitlyVisible = circle.state && circle.state !== 'hidden';
+        const explicitlyHidden = circle.state === 'hidden';
+        if (!gm && (explicitlyHidden || (!explicitlyVisible && !visible.has(id)) || (circle.estimated && privateEstimates.has(id)))) continue;
         const { x, y, radius } = circle;
         territories.push({ id, label: rows.get(id).label, x, y, radius,
+            ...(circle.state ? { state: circle.state } : {}),
             ancestors: ancestry(rows, id).slice(1).map(row => row.id),
             ...(gm && circle.estimated ? { estimated: true } : {}) });
     }

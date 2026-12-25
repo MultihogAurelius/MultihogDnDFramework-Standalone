@@ -1,4 +1,4 @@
-import { prepareBatch, commitBatch, visibleBeat, combatEndLine } from './combat-chain.js';
+import { prepareBatch, commitBatch, visibleBeat, combatEndLine, combatRetryTurnLine } from './combat-chain.js';
 import { completeCombatFooter, expandPromptMacros } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { applyPromptRegexScripts, REGEX_PLACEMENT } from '../../public/scripts/multihog/prompt-regex.js';
 import { measurePromptText } from './prompt-accounting.js';
@@ -97,7 +97,13 @@ export function reconcileFinalCombatSlices(rawSlices, rawMes, finalMes, snapshot
             }
         }
         prevEnd = end;
-        result.push({ index: entry.index ?? i, start, end, label: entry.label || '' });
+        result.push({
+            index: entry.index ?? i,
+            start,
+            end,
+            label: entry.label || '',
+            ...(entry.trackerDisplay ? { trackerDisplay: entry.trackerDisplay } : {}),
+        });
     }
     return result;
 }
@@ -620,7 +626,9 @@ export async function executeNarratorJob({
                 await persist({ ...payload, combatProgress: doneProgress });
                 break;
             }
-            if (!pending) await persist({ ...payload, combatProgress: { ...payload.combatProgress, pending: true, endCombat: combatEndLine.test(assistantContent) } });
+            const isPlayerSlice = batch.plan?.slice?.length === 1 && batch.plan.slice[0]?.role === 'player';
+            const retryTurn = isPlayerSlice && combatRetryTurnLine.test(assistantContent);
+            if (!pending) await persist({ ...payload, combatProgress: { ...payload.combatProgress, pending: true, endCombat: combatEndLine.test(assistantContent), ...(retryTurn ? { retryTurn: true } : {}) } });
             payload = await commitBatch({ repository, chats, lore, job, provider, directories, readSecret, signal, run },
                 batch, draft, payload, beat);
             draft = { ...draft, revision: Number(draft.revision) + 1, payload };

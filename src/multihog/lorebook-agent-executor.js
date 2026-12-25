@@ -248,7 +248,7 @@ function validateCommit(args, operations) {
     const shapes = {
         record: ['label', 'keys', 'fields', 'content', 'category', 'parentId', 'tier', 'provisional'], update: ['id', 'content'],
         rewrite: ['id', 'content'], rename: ['id', 'label', 'keys', 'parentId', 'provisional'],
-        territories: ['id', 'placement', 'radius', 'unit'],
+        territories: ['id', 'placement', 'radius', 'unit', 'state'],
         sites: ['id', 'placement', 'state', 'learned'], routes: ['id', 'from', 'to', 'name', 'distance', 'unit', 'known', 'learned'],
         consolidate: ['targets', 'survivor', 'content'],
         appearance: ['id', 'content'], equipment: ['id', 'content'], core: ['id', 'field', 'content'],
@@ -330,7 +330,7 @@ function canAutoActivateSpatialWorld(catalog) {
     return true;
 }
 
-function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, manual, categories, worldImport, spatial = Boolean(isWorldMapsEnabled(settings) && scope.value.spatial)) {
+function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, manual, categories, worldImport, spatial = Boolean(isWorldMapsEnabled(settings) && scope.value.spatial), occupiedIds = []) {
     const known = new Set(catalog.map(row => row.id));
     const assertKnown = (id, path) => {
         if (known.has(id)) return id;
@@ -452,11 +452,12 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
     operations.push(...core.loreOperations);
 
     const pinned = new Set(scope.value.pinnedRouterKeys || []);
+    const occupied = new Set(occupiedIds || []);
     const deleted = new Set([...(args.delete_ids || []), ...consolidated]);
     const deactivated = new Set((args.deactivate || []).map((id, index) => assertKnown(id, `deactivate[${index}]`)).filter(id => !pinned.has(id)));
     const nextActive = [...new Set([
         ...scopedActiveLoreIds(scope.value, catalog).filter(id => !deleted.has(id) && !deactivated.has(id)),
-        ...(args.activate || []).map((id, index) => assertKnown(id, `activate[${index}]`)),
+        ...(args.activate || []).map((id, index) => assertKnown(id, `activate[${index}]`)).filter(id => !occupied.has(id)),
         ...createdRefs,
     ])];
     const nextState = {
@@ -766,7 +767,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                         core: { trackerOperations: [], affectedCoreIds: [], initializedRelationshipCount: 0 } };
                 } else {
                     prepared = prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker,
-                        Boolean(manual), categories, worldImport, spatial);
+                        Boolean(manual), categories, worldImport, spatial, context.occupiedIds);
                 }
                 const commitSummary = Object.entries(args)
                     .filter(([, value]) => Array.isArray(value) && value.length)

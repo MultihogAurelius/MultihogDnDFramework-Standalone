@@ -1,4 +1,4 @@
-import { applyGeography, emptyWorld, nearby, planSiteRoutes, previewPosition, projectWorld, relativePosition, rollRouteCount } from '../src/lorebooks/spatial-world.js';
+import { applyGeography, emptyWorld, hiddenLocationIds, nearby, planSiteRoutes, previewPosition, projectWorld, relativePosition, rollRouteCount } from '../src/lorebooks/spatial-world.js';
 import { normalizeLocationTier } from '../src/lorebooks/location-tree.js';
 import { prepareWorldChanges } from '../src/multihog/world-map.js';
 import { markerLayout } from '../public/scripts/multihog/world-chart.js';
@@ -95,6 +95,12 @@ test('empty circles anchor other territories and accept boundary sites without m
     ] }, rows);
     const gm = projectWorld(base, rows, true);
     expect(projectWorld(base, rows).territories).toEqual([]);
+    const revealed = applyGeography(base, { territories: [{ id: 'LOC:1', state: 'known' }] }, rows, rows);
+    expect(projectWorld(revealed, rows).territories.map(row => row.id)).toEqual(['LOC:1']);
+    const hiddenAgain = applyGeography(revealed, { territories: [{ id: 'LOC:1', state: 'hidden' }] }, rows, rows, true);
+    expect(projectWorld(hiddenAgain, rows).territories).toEqual([]);
+    expect(hiddenLocationIds(hiddenAgain, [...rows, locations[1]]).sort()).toEqual(['LOC:1', 'LOC:2']);
+    expect(() => applyGeography(revealed, { territories: [{ id: 'LOC:1', state: 'hidden' }] }, rows, rows)).toThrow(/discovery/);
     expect(markerLayout([], '', gm.territories).circles).toHaveLength(2);
     expect(markerLayout([], 'LOC:6', gm.territories).circles[0]).toMatchObject({ x: 420, y: expect.closeTo(230), r: 152.5 });
     const withSite = [...rows, locations[1]];

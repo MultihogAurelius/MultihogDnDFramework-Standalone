@@ -22,6 +22,7 @@ import { sectionPages as _sectionPages } from './tracker-render-state.js';
 import { refreshAgentManifestIfVisible } from './agent-view-refresh.js';
 import { refreshImmersionView } from '../extensions/multihog/src/ui/panel/panel-scene-view.js';
 import { isLevelUpAgentActive } from './level-up-working-state.js';
+import { getCombatTrackerDisplayOverride } from './combat-slice-gate.js';
 
 export const refreshAll = () => {
     refreshRenderedView();
@@ -99,12 +100,17 @@ export function refreshRenderedView() {
     const view = readTrackerDisplayState({ layout: true });
     const s = { ...view.tracker, ...view.config };
     const historyIndex = getTrackerHistoryIndex(view.history);
+    const displayOverride = historyIndex === -1
+        ? getCombatTrackerDisplayOverride(view.chatId || getActiveChatId())
+        : null;
     const memo = historyIndex === -1
-        ? s.currentMemo
+        ? (displayOverride ? displayOverride.currentMemo : s.currentMemo)
         : view.history.memos[historyIndex];
-    const warning = historyIndex === -1 ? initiativeWarning(s.combatSchedule?.entries) : '';
+    const defeatedUi = displayOverride ? displayOverride.combatDefeatedUi : s.combatDefeatedUi;
+    const scheduleEntries = (displayOverride?.combatSchedule ?? s.combatSchedule)?.entries;
+    const warning = historyIndex === -1 ? initiativeWarning(scheduleEntries) : '';
     const displayMemo = substituteDisplayMacros(historyIndex === -1
-        ? buildCombatDisplayMemo(memo, s.combatDefeatedUi)
+        ? buildCombatDisplayMemo(memo, defeatedUi)
         : memo);
     const xpAnimationContext = `${getActiveChatId() || 'global'}::${historyIndex === -1 ? 'live' : `history-${historyIndex}`}`;
 
@@ -206,7 +212,11 @@ export function refreshRenderedView() {
         }
     });
 
-    if (historyIndex === -1) {
+    if (displayOverride) {
+        refreshDayNightCycleFromMemo(memo || '');
+    }
+
+    if (historyIndex === -1 && !displayOverride) {
         scheduleDeferred(() => {
             if (!isLevelUpAgentActive(view.chatId || getActiveChatId())) {
                 checkAndTriggerAutoGenerations(refreshAll);

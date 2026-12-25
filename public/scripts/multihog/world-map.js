@@ -46,7 +46,10 @@ export function openWorldMap({ initialTab = 'player' } = {}) {
         const routes = (data.routes || []).filter(route => route.known).map(route =>
             markers.has(route.from) && markers.has(route.to) ? { ...route } : { learned: route.learned });
         const visibleTerritories = new Set(sites.flatMap(site => (site.territories || []).map(row => row.id)));
-        const territories = (data.territories || []).filter(t => visibleTerritories.has(t.id));
+        const territories = (data.territories || []).filter(t => {
+            if (t.state === 'hidden') return false;
+            return Boolean((t.state && t.state !== 'hidden') || visibleTerritories.has(t.id));
+        });
         return { territories, sites, routes };
     }
     dialog.onclose = () => {
@@ -349,7 +352,7 @@ export function openWorldMap({ initialTab = 'player' } = {}) {
             main.append(actions);
             button(actions, 'Edit geography', () => review(data.source, {
                 locations: data.locations.map(({ id, label, parentId, tier, provisional }) => ({ id, label, parentId, tier, provisional: Boolean(provisional) })),
-                territories: data.territories.map(({ id, radius }) => ({ id, radius, unit: 'km' })),
+                territories: data.territories.map(({ id, radius, state }) => ({ id, radius, unit: 'km', ...(state ? { state } : {}) })),
                 sites: data.sites.map(({ id, state, learned }) => ({ id, state, learned })),
                 routes: data.routes, transfers: [],
             }, true, data.locations.map(row => ({ ...row, position: positions.get(row.id) })), 'gm'));

@@ -10,6 +10,7 @@ import {
     verifyNamedLorebookBackupForUserRoot,
 } from '../lorebooks/backup.js';
 import { closeLorebookRepository, getLorebookRepository, getLorebookStatus } from '../lorebooks/registry.js';
+import { hiddenLocationIds, isWorldMapsEnabledForScope, locationRows } from '../lorebooks/spatial-world.js';
 import { closeAppStateRepository } from '../app-state/registry.js';
 import { closeChatStateRepository } from '../chat-state/registry.js';
 import { LorebookError } from '../lorebooks/errors.js';
@@ -192,9 +193,12 @@ router.post('/catalog', (request, response) => {
         return response.json({
             books: repository.listScopeBooks(scopeId),
             ...(includeBookTargets ? { bookTargets: repository.listEntryCreationTargets(scopeId), scopeRevision: scope.revision, spatial: Boolean(scope.value.spatial) } : {}),
-            ...(includeScopeState ? { scopeState: { revision: scope.revision, value: Object.fromEntries(
-                ['activeRouterKeys', 'activeWorldKeys', 'pinnedRouterKeys'].map(key => [key, scope.value[key] || []]),
-            ) } } : {}),
+            ...(includeScopeState ? { scopeState: { revision: scope.revision, value: {
+                ...Object.fromEntries(['activeRouterKeys', 'activeWorldKeys', 'pinnedRouterKeys'].map(key => [key, scope.value[key] || []])),
+                hiddenLocationIds: scope.value.spatial && isWorldMapsEnabledForScope(repository.database, scopeId)
+                    ? hiddenLocationIds(scope.value.spatial, locationRows(repository.database, scopeId))
+                    : [],
+            } } } : {}),
             entries: repository.catalog({
                 scopeId,
                 bookNames: request.body?.bookNames,

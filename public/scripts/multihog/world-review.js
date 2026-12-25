@@ -173,6 +173,11 @@ export function mountReview(root, draft, catalog, change) {
                 };
                 field(node, 'Radius', item, 'radius', 'number', correct).step = 'any';
                 field(node, 'Units', item, 'unit', distanceUnitChoices().map(unit => [unit, unit]), correct);
+                field(node, 'Discovery', item, 'state', [['', 'auto (from sites)'], ...['hidden', 'known', 'located', 'visited'].map(state => [state, state])], value => {
+                    if (value) item.state = value;
+                    else delete item.state;
+                    change(draft);
+                });
                 if (old?.estimated) confirmation = field(node, 'Confirm estimated circle', item, 'correct', 'checkbox');
             } else {
                 item.state ||= 'hidden';
