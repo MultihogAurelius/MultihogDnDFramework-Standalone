@@ -400,66 +400,87 @@ export function createAdventureWizardCoordinator(deps) {
         for (const category of ADVENTURE_ENTITY_CATEGORIES) {
             const target = counts[category];
             if (target <= 0) continue;
-            const totalBatches = Math.ceil(target / ADVENTURE_ENTITY_BATCH_LIMIT);
-            let batchIndex = 0;
 
-            while (state.generatedCounts[category] < target) {
-                const remainingForCategory = target - state.generatedCounts[category];
-                const batchTarget = Math.min(ADVENTURE_ENTITY_BATCH_LIMIT, remainingForCategory);
-                let remainingInBatch = batchTarget;
-                let autoRetriesUsed = 0;
+            // Two-phase LOC generation when World Maps (Alpha) tier plan is active:
+            // commit T1 regions first so T2 sites reference real LOC:N IDs (no $batch:N math).
+            const locPhases = category === 'LOC' && config.worldMapTierPlan
+                ? (() => {
+                    const t1Total = Math.min(target, Math.max(0, Number(config.worldMapTierPlan.t1Count) || 0));
+                    const t2Total = Math.max(0, target - t1Total);
+                    return [
+                        ...(t1Total > 0 ? [{ label: 'T1 Regions', count: t1Total, phase: 'T1' }] : []),
+                        ...(t2Total > 0 ? [{ label: 'T2 Sites', count: t2Total, phase: 'T2' }] : []),
+                    ];
+                })()
+                : [{ label: CATEGORY_LABELS[category], count: target, phase: null }];
 
-                while (remainingInBatch > 0) {
-                    assertSafe(signal);
-                    setOperation(`Stage 3/8 — Generating ${CATEGORY_LABELS[category]} (${state.generatedCounts[category]}/${target}, batch ${Math.min(batchIndex + 1, totalBatches)}/${totalBatches})…`);
-                    let batchResult;
-                    try {
-                        batchResult = await generateEntityBatch({
-                            category,
-                            count: remainingInBatch,
-                            genre: config.genre,
-                            premise: config.premise || '',
-                            extraInstructions: config.worldInstructions || '',
-                            characterTheme: config.characterTheme,
-                            batchIndex,
-                            batchCount: totalBatches,
-                            ...(category === 'LOC' && config.worldMapTierPlan ? { worldMapTierPlan: config.worldMapTierPlan } : {}),
-                            connectionSettings: config.connections?.world || null,
-                            signal,
-                        });
-                    } catch (error) {
-                        if (isNonRetriableError(error) || autoRetriesUsed >= 1) throw error;
-                        autoRetriesUsed += 1;
-                        setOperation(`Stage 3/8 — Retrying ${CATEGORY_LABELS[category]} batch (1/1)…`);
-                        continue;
-                    }
-                    assertSafe(signal);
+            let generatedInCategorySoFar = state.generatedCounts[category];
+            for (const phaseSpec of locPhases) {
+                const phaseEndTarget = Math.min(target, generatedInCategorySoFar + phaseSpec.count);
+                const totalBatches = Math.ceil(phaseSpec.count / ADVENTURE_ENTITY_BATCH_LIMIT);
+                let batchIndex = 0;
 
-                    const accepted = Array.isArray(batchResult?.entities) ? batchResult.entities : [];
-                    if (accepted.length > 0) {
-                        const scopeBefore = await assertScopeSafe(signal);
-                        const committed = await commitEntitiesWithReconcile(accepted, scopeBefore, signal);
+                while (state.generatedCounts[category] < phaseEndTarget) {
+                    const remainingForPhase = phaseEndTarget - state.generatedCounts[category];
+                    const batchTarget = Math.min(ADVENTURE_ENTITY_BATCH_LIMIT, remainingForPhase);
+                    let remainingInBatch = batchTarget;
+                    let autoRetriesUsed = 0;
+
+                    while (remainingInBatch > 0) {
                         assertSafe(signal);
-                        const created = committed.created || [];
-                        state.generatedEntities.push(...created);
-                        state.generatedCounts[category] += created.length;
-                        remainingInBatch = Math.max(0, remainingInBatch - created.length);
-                        void refreshManifest().catch(() => {});
-                        notify();
-                    }
-
-                    if (remainingInBatch > 0) {
-                        if (autoRetriesUsed >= 1) {
-                            throw Object.assign(
-                                new Error(`Could not generate all requested ${CATEGORY_LABELS[category]} (${state.generatedCounts[category]}/${target} created). Retry to finish the remaining entries.`),
-                                { code: 'ADVENTURE_ENTITY_BATCH_INCOMPLETE' },
-                            );
+                        setOperation(`Stage 3/8 — Generating ${phaseSpec.label} (${state.generatedCounts[category]}/${target}, batch ${Math.min(batchIndex + 1, totalBatches)}/${totalBatches})…`);
+                        let batchResult;
+                        try {
+                            batchResult = await generateEntityBatch({
+                                category,
+                                count: remainingInBatch,
+                                genre: config.genre,
+                                premise: config.premise || '',
+                                extraInstructions: config.worldInstructions || '',
+                                characterTheme: config.characterTheme,
+                                batchIndex,
+                                batchCount: totalBatches,
+                                ...(category === 'LOC' && config.worldMapTierPlan
+                                    ? { worldMapTierPlan: { ...config.worldMapTierPlan, ...(phaseSpec.phase ? { phase: phaseSpec.phase } : {}) } }
+                                    : {}),
+                                connectionSettings: config.connections?.world || null,
+                                signal,
+                            });
+                        } catch (error) {
+                            if (isNonRetriableError(error) || autoRetriesUsed >= 1) throw error;
+                            autoRetriesUsed += 1;
+                            setOperation(`Stage 3/8 — Retrying ${phaseSpec.label} batch (1/1)…`);
+                            continue;
                         }
-                        autoRetriesUsed += 1;
-                        setOperation(`Stage 3/8 — Retrying ${remainingInBatch} missing ${CATEGORY_LABELS[category]} (1/1)…`);
+                        assertSafe(signal);
+
+                        const accepted = Array.isArray(batchResult?.entities) ? batchResult.entities : [];
+                        if (accepted.length > 0) {
+                            const scopeBefore = await assertScopeSafe(signal);
+                            const committed = await commitEntitiesWithReconcile(accepted, scopeBefore, signal);
+                            assertSafe(signal);
+                            const created = committed.created || [];
+                            state.generatedEntities.push(...created);
+                            state.generatedCounts[category] += created.length;
+                            remainingInBatch = Math.max(0, remainingInBatch - created.length);
+                            void refreshManifest().catch(() => {});
+                            notify();
+                        }
+
+                        if (remainingInBatch > 0) {
+                            if (autoRetriesUsed >= 1) {
+                                throw Object.assign(
+                                    new Error(`Could not generate all requested ${phaseSpec.label} (${state.generatedCounts[category]}/${target} created). Retry to finish the remaining entries.`),
+                                    { code: 'ADVENTURE_ENTITY_BATCH_INCOMPLETE' },
+                                );
+                            }
+                            autoRetriesUsed += 1;
+                            setOperation(`Stage 3/8 — Retrying ${remainingInBatch} missing ${phaseSpec.label} (1/1)…`);
+                        }
                     }
+                    batchIndex += 1;
                 }
-                batchIndex += 1;
+                generatedInCategorySoFar = state.generatedCounts[category];
             }
         }
         state.entitiesDone = true;

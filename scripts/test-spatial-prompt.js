@@ -21,14 +21,27 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { SPATIAL_AGENT, SPATIAL_PROPOSAL } from '../public/scripts/multihog/spatial-prompts.js';
+import { ADVENTURE_ENTITY_BATCH_LIMIT } from '../public/scripts/extensions/multihog/adventure-wizard-prompts.js';
 import { normalizeLocationTier } from '../src/lorebooks/location-tree.js';
+import { relativePosition, territoryGeometry, locationRows } from '../src/lorebooks/spatial-world.js';
 import { setConfigFilePath } from '../src/util.js';
 
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
-const { prepareWorldChanges } = await import('../src/multihog/world-map.js');
+const { prepareWorldChanges, adventureGeography } = await import('../src/multihog/world-map.js');
+const {
+    buildAdventureEntitiesPayload,
+    parseGeneratedAdventureEntities,
+    validateAdventureEntitiesCommitInput,
+} = await import('../src/multihog/adventure-generation.js');
+const { LorebookRepository } = await import('../src/lorebooks/repository.js');
+const { MultihogRepository } = await import('../src/multihog/repository.js');
+const { ChatStateRepository } = await import('../src/chat-state/repository.js');
+const { AppStateRepository } = await import('../src/app-state/repository.js');
 
 const { values: args } = parseArgs({
     options: {
@@ -49,7 +62,7 @@ const { values: args } = parseArgs({
     },
 });
 
-const SUITES = ['reconciliation', 'worldbuild', 'focused'];
+const SUITES = ['reconciliation', 'worldbuild', 'focused', 'adventure'];
 const HEDGE_RE = /\b(not yet established|unnamed in (?:the )?lore|no wider (?:region|realm)|bounds (?:are )?not|yet to be determined|unspecified in lore|not specified in lore|to be decided|no lore|not defined in lore|left open in lore|unmapped in lore)\b/i;
 
 const COMMIT_SYSTEM = `${SPATIAL_AGENT}
@@ -258,6 +271,70 @@ Update the missing geography for the party's current location.`,
             earlier: { locations: [], territories: [], sites: [] },
         }),
     },
+    adventure_2x2: {
+        suite: 'adventure',
+        description: 'Create Adventure default: 2 T1 regions × 2 T2 sites (6 total LOCs)',
+        genre: 'fantasy',
+        premise: 'A high-fantasy frontier kingdom torn by war between human garrisons and goblin war-clans.',
+        t1Count: 2,
+        t2PerT1: 2,
+    },
+    adventure_3x3: {
+        suite: 'adventure',
+        description: 'Create Adventure medium stress test: 3 T1 regions × 3 T2 sites (12 total LOCs, multi-batch T2)',
+        genre: 'fantasy',
+        premise: 'Three rival border provinces contested by guild merchants, monastic orders, and ash-waste raiders.',
+        t1Count: 3,
+        t2PerT1: 3,
+    },
+    adventure_4x4: {
+        suite: 'adventure',
+        description: 'Create Adventure high-count stress test: 4 T1 regions × 4 T2 sites (20 total LOCs, max cap)',
+        genre: 'fantasy',
+        premise: 'A shattered coastal empire where four distinct regions struggle over trade routes, river crossings, and sunken ruins.',
+        t1Count: 4,
+        t2PerT1: 4,
+    },
+    adventure_1x6_horror: {
+        suite: 'adventure',
+        description: 'Horror single-region dense test: 1 T1 region × 6 T2 sites (7 total LOCs, tight 2D clustering)',
+        genre: 'horror',
+        premise: 'An isolated fog-bound peninsula cut off by winter storms where disappearances cluster around old mining towns and lighthouses.',
+        t1Count: 1,
+        t2PerT1: 6,
+    },
+    adventure_2x4_scifi: {
+        suite: 'adventure',
+        description: 'Sci-Fi genre test: 2 T1 frontier regions × 4 T2 sites (10 total LOCs)',
+        genre: 'scifi',
+        premise: 'A terraformed moon divided between a corporate equatorial dome-belt and a lawless polar ice-mining frontier.',
+        t1Count: 2,
+        t2PerT1: 4,
+    },
+    adventure_3x2_modern: {
+        suite: 'adventure',
+        description: 'Modern/Realistic genre test: 3 T1 regions × 2 T2 sites (9 total LOCs)',
+        genre: 'realistic',
+        premise: 'A noir coastal county where port unions, mountain logging towns, and a declining resort valley collide over a missing shipping manifest.',
+        t1Count: 3,
+        t2PerT1: 2,
+    },
+    adventure_5x3_fantasy: {
+        suite: 'adventure',
+        description: 'Asymmetric high-count fantasy: 5 T1 regions × 3 T2 sites (20 total LOCs, 3 T2 batches)',
+        genre: 'fantasy',
+        premise: 'Five fractured river-kingdoms bargaining over failing sluice-gates, salt roads, and monster-ridden wetlands.',
+        t1Count: 5,
+        t2PerT1: 3,
+    },
+    adventure_8x2_multi_t1: {
+        suite: 'adventure',
+        description: 'Extreme multi-batch T1+T2 test: 8 T1 regions × 2 T2 sites (24 total LOCs, 2 T1 batches + 3 T2 batches)',
+        genre: 'fantasy',
+        premise: 'Eight feuding border shires encircling a dead volcano crater, each guarding a key pass, mine, river ford, or beacon tower.',
+        t1Count: 8,
+        t2PerT1: 2,
+    },
 };
 
 if (args.help) {
@@ -267,7 +344,7 @@ Options:
   --base-url <url>          OpenAI-compatible base URL (env: SPATIAL_BASE_URL, OPENAI_BASE_URL)
   --api-key <key>           API key (env: SPATIAL_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY)
   --model <name>            Model ID (env: SPATIAL_MODEL; required unless --dry-run)
-  --suite <name>            reconciliation | worldbuild | focused | all (default: all)
+  --suite <name>            reconciliation | worldbuild | focused | adventure | all (default: all)
   --case <name>             ${Object.keys(CASES).join(' | ')} | all (default: all)
   --runs <n>                Runs per case (default: 1)
   --temperature <n>         Optional sampling temperature
@@ -487,6 +564,187 @@ function evaluateWorldbuild(testCase, rawText) {
     };
 }
 
+function createAdventureFixture() {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-adv-harness-'));
+    const directories = {
+        root,
+        chats: path.join(root, 'chats'),
+        groupChats: path.join(root, 'group chats'),
+        groups: path.join(root, 'groups'),
+        worlds: path.join(root, 'worlds'),
+    };
+    for (const dir of Object.values(directories)) fs.mkdirSync(dir, { recursive: true });
+    const app = new AppStateRepository(root);
+    const lore = new LorebookRepository(root);
+    const chats = new ChatStateRepository(directories, { reconcileProjections: false });
+    const state = new MultihogRepository(root);
+    const chat = chats.createChat({ kind: 'character', ownerKey: 'harness', name: 'Adventure Stress Test', mutationId: 'create', messages: [] });
+    const cfg = state.getComponent('campaign', chat.chatId, 'campaign-config');
+    state.commitComponent({
+        scope: 'campaign',
+        scopeId: chat.chatId,
+        component: 'campaign-config',
+        mutationId: 'enable-wm',
+        expectedRevision: cfg.revision,
+        operations: [{ type: 'set', path: 'syspromptModules', value: { ...cfg.value.syspromptModules, world_maps: true } }],
+    });
+    const profile = state.saveGenerationProfile({
+        name: 'Harness', provider: 'openai', config: { model: 'harness-model' },
+        secretRefs: { apiKey: 'api_key_openai' }, mutationId: 'prof', expectedRevision: 0,
+    });
+    const gcfg = state.getComponent('global', 'current', 'global-config');
+    state.commitComponent({
+        scope: 'global',
+        scopeId: 'current',
+        component: 'global-config',
+        mutationId: 'set-prof',
+        expectedRevision: gcfg.revision,
+        operations: [
+            { type: 'set', path: 'routerConnectionSource', value: 'profile' },
+            { type: 'set', path: 'routerConnectionProfileId', value: profile.id },
+        ],
+    });
+    return {
+        directories, app, lore, chats, state, chat,
+        close() {
+            state.close(); chats.close(); lore.close(); app.close();
+            fs.rmSync(root, { recursive: true, force: true });
+        },
+    };
+}
+
+function inspectAdventureMap(world, rows) {
+    const warnings = [];
+    const lines = [];
+    const circles = territoryGeometry(world, rows);
+    const t1s = rows.filter(r => r.tier === 'T1');
+    const t2s = rows.filter(r => r.tier === 'T2');
+    for (const t1 of t1s) {
+        const c = circles[t1.id];
+        const children = t2s.filter(s => s.parentId === t1.id);
+        lines.push(`  T1 ${t1.id} ${t1.label}: center=(${c?.x?.toFixed(1)}, ${c?.y?.toFixed(1)}) r=${c?.radius}km, sites=${children.length}`);
+        for (const s of children) {
+            const p = world.sites[s.id];
+            const dist = p && c ? relativePosition(c, p).distance : NaN;
+            lines.push(`    T2 ${s.id} ${s.label}: (${p?.x?.toFixed(1)}, ${p?.y?.toFixed(1)}) ${dist.toFixed(1)}km from center`);
+        }
+    }
+    for (let i = 0; i < t1s.length; i++) {
+        for (let j = i + 1; j < t1s.length; j++) {
+            const a = circles[t1s[i].id], b = circles[t1s[j].id];
+            if (!a || !b) continue;
+            const d = relativePosition(a, b).distance;
+            if (d < a.radius + b.radius - 0.1) {
+                warnings.push(`Sibling T1 overlap: ${t1s[i].label} (r=${a.radius}) and ${t1s[j].label} (r=${b.radius}) are ${d.toFixed(1)}km apart.`);
+            }
+        }
+    }
+    return { lines, warnings };
+}
+
+async function runAdventureCase(testCase, { baseUrl, apiKey, model, temperature, reasoningEffort, maxTokens }) {
+    const fixture = createAdventureFixture();
+    const { state, lore, chat, directories } = fixture;
+    const issues = [];
+    const warnings = [];
+    const reasoningLog = [];
+    const t1Total = testCase.t1Count;
+    const t2Total = t1Total * testCase.t2PerT1;
+    const phases = [
+        { phase: 'T1', count: t1Total },
+        { phase: 'T2', count: t2Total },
+    ];
+    try {
+        for (const { phase, count } of phases) {
+            let createdInPhase = 0;
+            let batchIndex = 0;
+            const batchCount = Math.ceil(count / ADVENTURE_ENTITY_BATCH_LIMIT);
+            while (createdInPhase < count) {
+                const batchSize = Math.min(ADVENTURE_ENTITY_BATCH_LIMIT, count - createdInPhase);
+                const intent = {
+                    kind: 'adventure-entities',
+                    category: 'LOC',
+                    count: batchSize,
+                    genre: testCase.genre,
+                    premise: testCase.premise,
+                    worldMapTierPlan: { t1Count: t1Total, t2PerT1: testCase.t2PerT1, phase },
+                    batchIndex,
+                    batchCount,
+                };
+                const components = {
+                    'campaign-config': state.getComponent('campaign', chat.chatId, 'campaign-config'),
+                    tracker: state.getComponent('campaign', chat.chatId, 'tracker'),
+                };
+                const payload = buildAdventureEntitiesPayload(intent, {}, '', {
+                    database: state.database, chatId: chat.chatId, components, inputRevisions: {},
+                });
+                const entityResp = await callModel(payload.messages, {
+                    baseUrl, apiKey, model, temperature, reasoningEffort, maxTokens: maxTokens || '4096',
+                });
+                if (entityResp.reasoning) reasoningLog.push({ stage: `${phase}_batch_${batchIndex}`, reasoning: entityResp.reasoning });
+                const parsedBatch = parseGeneratedAdventureEntities(entityResp.content, payload.policy);
+                if (phase === 'T1' && parsedBatch.entities.some(e => e.parentId)) {
+                    issues.push(`T1 batch ${batchIndex} unexpectedly set parentId on a region.`);
+                }
+                if (phase === 'T2' && parsedBatch.entities.some(e => !e.parentId || /^\$batch:/.test(e.parentId))) {
+                    issues.push(`T2 batch ${batchIndex} failed to use real committed T1 LOC:N parentId.`);
+                }
+                for (const ent of parsedBatch.entities) {
+                    const ov = ent.fields.find(f => f.key === 'Overview')?.value || '';
+                    if (HEDGE_RE.test(ov)) warnings.push(`Hedging in ${ent.label}: "${ov.match(HEDGE_RE)?.[0]}"`);
+                }
+                const scopeState = lore.getScopeState(chat.chatId);
+                const commitInput = validateAdventureEntitiesCommitInput({
+                    chatId: chat.chatId,
+                    scopeId: chat.chatId,
+                    expectedScopeRevision: scopeState.revision,
+                    mutationId: `adv-${phase}-${batchIndex}-${crypto.randomUUID()}`,
+                    entities: parsedBatch.entities,
+                });
+                const provider = {
+                    async *dispatch(req) {
+                        const geoResp = await callModel(req.messages, {
+                            baseUrl, apiKey, model, temperature, reasoningEffort, maxTokens: maxTokens || '4096',
+                        });
+                        if (geoResp.reasoning) reasoningLog.push({ stage: `geo_${phase}_${batchIndex}`, reasoning: geoResp.reasoning });
+                        lastGeoRaw = geoResp.content;
+                        yield { type: 'delta', text: geoResp.content };
+                        yield { type: 'done', finishReason: 'stop' };
+                    },
+                };
+                let lastGeoRaw = '';
+                try {
+                    const plan = await adventureGeography({ repository: state, lore, directories, readSecret: () => 'harness', provider }, commitInput);
+                    const committed = state.commitAdventureEntities(commitInput, lore, plan);
+                    createdInPhase += committed.created.length;
+                    batchIndex++;
+                } catch (err) {
+                    issues.push(`${phase} batch ${batchIndex}: ${err.message}`);
+                    if (lastGeoRaw) issues.push(`Raw geo response: ${lastGeoRaw.slice(0, 1200)}`);
+                    return {
+                        ok: false, issues, warnings, reportLines: [], summary: 'failed',
+                        reasoning: reasoningLog.map(r => `[${r.stage}] ${r.reasoning}`).join('\n'),
+                    };
+                }
+            }
+        }
+        const finalWorld = lore.getScopeState(chat.chatId).value.spatial;
+        const rows = locationRows(state.database, chat.chatId);
+        const report = inspectAdventureMap(finalWorld, rows);
+        warnings.push(...report.warnings);
+        return {
+            ok: issues.length === 0,
+            issues,
+            warnings,
+            reportLines: report.lines,
+            summary: `T1=${rows.filter(r => r.tier === 'T1').length}, T2=${rows.filter(r => r.tier === 'T2').length}, T3=${rows.filter(r => r.tier === 'T3').length}`,
+            reasoning: reasoningLog.map(r => `[${r.stage}] ${r.reasoning}`).join('\n'),
+        };
+    } finally {
+        fixture.close();
+    }
+}
+
 async function main() {
     if (args.suite !== 'all' && !SUITES.includes(args.suite)) {
         console.error(`Unknown suite "${args.suite}". Available: ${SUITES.join(', ')}, all`);
@@ -505,8 +763,29 @@ async function main() {
 
     if (args['dry-run']) {
         for (const name of selected) {
-            console.log(`=== DRY RUN: ${name} [${CASES[name].suite}] — ${CASES[name].description} ===`);
-            console.log(JSON.stringify(buildMessages(CASES[name]), null, 2));
+            const testCase = CASES[name];
+            console.log(`=== DRY RUN: ${name} [${testCase.suite}] — ${testCase.description} ===`);
+            if (testCase.suite === 'adventure') {
+                const fixture = createAdventureFixture();
+                try {
+                    const components = {
+                        'campaign-config': fixture.state.getComponent('campaign', fixture.chat.chatId, 'campaign-config'),
+                        tracker: fixture.state.getComponent('campaign', fixture.chat.chatId, 'tracker'),
+                    };
+                    const t1Payload = buildAdventureEntitiesPayload({
+                        kind: 'adventure-entities', category: 'LOC', count: Math.min(ADVENTURE_ENTITY_BATCH_LIMIT, testCase.t1Count),
+                        genre: testCase.genre, premise: testCase.premise,
+                        worldMapTierPlan: { t1Count: testCase.t1Count, t2PerT1: testCase.t2PerT1, phase: 'T1' },
+                        batchIndex: 0, batchCount: Math.ceil(testCase.t1Count / ADVENTURE_ENTITY_BATCH_LIMIT),
+                    }, {}, '', { database: fixture.state.database, chatId: fixture.chat.chatId, components, inputRevisions: {} });
+                    console.log('--- Phase 1 (T1 Regions) ---');
+                    console.log(JSON.stringify(t1Payload.messages, null, 2));
+                } finally {
+                    fixture.close();
+                }
+            } else {
+                console.log(JSON.stringify(buildMessages(testCase), null, 2));
+            }
         }
         return;
     }
@@ -526,6 +805,40 @@ async function main() {
     let passed = 0;
     for (const name of selected) {
         const testCase = CASES[name];
+        if (testCase.suite === 'adventure') {
+            for (let run = 1; run <= runs; run++) {
+                total++;
+                const label = `[${name} (adventure) #${run}/${runs}]`;
+                const t0 = Date.now();
+                try {
+                    const result = await runAdventureCase(testCase, {
+                        baseUrl, apiKey, model,
+                        temperature: args.temperature,
+                        reasoningEffort: args['reasoning-effort'],
+                        maxTokens: args['max-tokens'],
+                    });
+                    const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+                    if (result.ok) {
+                        passed++;
+                        console.log(`PASS ${label} (${elapsed}s; ${result.summary})`);
+                    } else {
+                        console.log(`FAIL ${label} (${elapsed}s)`);
+                        for (const issue of result.issues) console.log(`  - ${issue}`);
+                    }
+                    for (const warning of result.warnings) console.log(`  ! ${warning}`);
+                    for (const line of result.reportLines || []) console.log(line);
+                    if (args.cot && result.reasoning) {
+                        const shown = result.ok ? result.reasoning.replace(/\s+/g, ' ').slice(0, 280) : result.reasoning.trim();
+                        console.log(`  [${result.ok ? 'CoT excerpt' : 'CoT'}] ${shown}`);
+                    }
+                    saved.push({ name, suite: testCase.suite, run, ok: result.ok, issues: result.issues, warnings: result.warnings, reportLines: result.reportLines, reasoning: result.reasoning });
+                } catch (error) {
+                    console.log(`FAIL ${label} ${error.message}`);
+                    saved.push({ name, suite: testCase.suite, run, ok: false, issues: [error.message], warnings: [], reasoning: '' });
+                }
+            }
+            continue;
+        }
         const messages = buildMessages(testCase);
         const maxTokens = args['max-tokens'] || (testCase.suite === 'reconciliation' ? undefined : '4096');
         for (let run = 1; run <= runs; run++) {

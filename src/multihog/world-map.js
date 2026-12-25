@@ -106,9 +106,12 @@ async function propose(context, current, target, pending) {
             id: row.id, permanent: row.renderedCore?.slice(0, 1800), history: row.entry.content.slice(-1000),
             map: row.hasMap ? lore.getMap(row.id)?.document?.areas?.slice(0, 16).map(area => [area.name, area.knowledge, area.connections?.slice(0, 4)]) : undefined,
         }));
+        const pendingNote = pending?.length
+            ? '\nPENDING BATCH CONTRACT: Return every supplied pending item in locations WITH its exact "id" ("$batch:0", "$batch:1", ...). Omit "id" ONLY for extra missing ancestors not in pending. Reference only those "$batch:N" IDs in territories/sites. Do NOT re-emit already-placed catalog IDs in territories or sites. Use a valid 16-point compass bearing (e.g. "N", "ENE", "SW") or numeric degrees 0..359 on placement. Keep sibling T1 territory radii smaller than half the distance between centers (radius A + radius B ≤ center distance). Leave routes empty ([]) during initial adventure placement.'
+            : '';
         const output = await collectModelText(provider, { profile, secrets, signal, purpose: 'lorebook-agent',
             jobId: context.job?.id, runId: run?.id, messages: [
-                { role: 'system', content: SPATIAL_AGENT + '\n' + SPATIAL_PROPOSAL },
+                { role: 'system', content: SPATIAL_AGENT + '\n' + SPATIAL_PROPOSAL + pendingNote },
                 { role: 'user', content: JSON.stringify({ target, pending, initialized: Boolean(world?.initialized), catalog, entries, history,
                     earlier: { locations: draft.locations, territories: draft.territories, sites: draft.sites } }) },
             ] }, { errorPrefix: 'WORLD_PROPOSAL', maxContextBytes: 1024 * 1024, maxOutputBytes: 128 * 1024 });
@@ -182,6 +185,13 @@ export async function adventureGeography(context, input) {
     if (input.expectedScopeRevision !== current.source.revision) return null; // commit checks the receipt before rejecting stale revisions
     const activateWorld = !lore.getScopeState(input.scopeId).value.spatial;
     const draft = await propose(context, current, null, pending);
+    // Adventure geography only places pending items; ignore redundant re-emissions of already-placed catalog entries.
+    if (current.world) {
+        const placedTerritories = new Set(Object.keys(current.world.territories || {}));
+        const placedSites = new Set(Object.keys(current.world.sites || {}));
+        draft.territories = draft.territories.filter(row => !placedTerritories.has(row.id));
+        draft.sites = draft.sites.filter(row => !placedSites.has(row.id));
+    }
     if (draft.conflicts.length) {
         const detail = draft.conflicts.map(c => typeof c === 'string' ? c : JSON.stringify(c)).slice(0, 5).join('; ');
         console.warn('[World Map] Adventure geography conflicts:', detail);
@@ -200,8 +210,11 @@ export async function adventureGeography(context, input) {
     for (const item of pending) {
         const row = assignments.get(item.id);
         demand(row && (!item.parentId || row.parentId === item.parentId), 'Missing or conflicting adventure ancestry for ' + item.label);
-        locations[item.id] = { parentId: ref(row.parentId), extensions: { locationTier: normalizeLocationTier(row.tier), provisionalName: !!row.provisional } };
-        let parent = row.parentId;
+        const tier = normalizeLocationTier(row.tier);
+        // Never allow the geography pass to nest an explicitly root T1 region under a sibling T1.
+        const parentId = tier === 'T1' && !item.parentId ? null : ref(row.parentId);
+        locations[item.id] = { parentId, extensions: { locationTier: tier, provisionalName: !!row.provisional } };
+        let parent = tier === 'T1' && !item.parentId ? null : row.parentId;
         while (/^\$record:\d+$/.test(parent) && !needed.has(parent)) {
             needed.add(parent);
             parent = ancestors[Number(parent.slice(8))]?.parentId;

@@ -225,7 +225,8 @@ export function validateAdventureEntitiesIntent(intent) {
         const plan = intent.worldMapTierPlan;
         if (!plan || typeof plan !== 'object' || Array.isArray(plan)
             || !Number.isSafeInteger(plan.t1Count) || plan.t1Count < 0 || plan.t1Count > 10
-            || !Number.isSafeInteger(plan.t2PerT1) || plan.t2PerT1 < 0 || plan.t2PerT1 > 10) {
+            || !Number.isSafeInteger(plan.t2PerT1) || plan.t2PerT1 < 0 || plan.t2PerT1 > 10
+            || (plan.phase !== undefined && !['T1', 'T2'].includes(plan.phase))) {
             fail('worldMapTierPlan requires integer t1Count and t2PerT1 between 0 and 10.', code);
         }
     }
@@ -271,9 +272,24 @@ export function buildAdventureEntitiesPayload(intent, values, _main, { database,
     const category = intent.category;
     const baseSystem = String(values.adventureWizardEntitySystemPrompt || '').trim() || DEFAULT_ADVENTURE_ENTITY_SYSTEM_PROMPT;
 
-    const tierPlanNote = category === 'LOC' && intent.worldMapTierPlan
-        ? `\nWorld map hierarchy target for this campaign: ${intent.worldMapTierPlan.t1Count} broad T1 region${intent.worldMapTierPlan.t1Count === 1 ? '' : 's'} with ${intent.worldMapTierPlan.t2PerT1} T2 site${intent.worldMapTierPlan.t2PerT1 === 1 ? '' : 's'} under each region. Create T1 regions first (root, parentId: null) and then T2 sites whose parentId points to their parent T1 via "$batch:N" (or an existing T1 LOC ID from the inventory). Do not generate T3 rooms/buildings here.`
-        : '';
+    const tierPlanNote = (() => {
+        if (category !== 'LOC' || !intent.worldMapTierPlan) return '';
+        const { t1Count, t2PerT1, phase } = intent.worldMapTierPlan;
+        if (phase === 'T1') {
+            return `\nWorld map phase: T1 REGIONS ONLY. Generate exactly ${intent.count} broad root T1 region${intent.count === 1 ? '' : 's'} (valleys, provinces, wastes, forests, coasts, hills). Every entry MUST set "parentId": null. Do NOT generate settlements, dungeons, fortresses, or T3 rooms/buildings in this batch.`;
+        }
+        if (phase === 'T2') {
+            const t1Catalog = catalog.filter(e => e.category === 'LOC' && !e.parentId);
+            const t1List = t1Catalog.length
+                ? t1Catalog.map(e => {
+                    const existing = catalog.filter(c => c.parentId === e.id).length;
+                    return `"${e.id}" (${e.label}, ${existing}/${t2PerT1} sites so far)`;
+                }).join(', ')
+                : '(use existing T1 LOC IDs from inventory)';
+            return `\nWorld map phase: T2 SITES ONLY. Generate exactly ${intent.count} distinct T2 world-map destination${intent.count === 1 ? '' : 's'} (towns, villages, forts, dungeons, ruins, camps). Every entry MUST set "parentId" to the EXACT compact ID of its enclosing T1 region from the established inventory (${t1List}) — fill regions that have fewer than ${t2PerT1} sites first, never use "$batch:N", and make sure fields.Overview names that exact same parent region. Do NOT generate T1 regions or T3 rooms/buildings in this batch.`;
+        }
+        return `\nWorld map hierarchy target for this campaign: ${t1Count} broad T1 region${t1Count === 1 ? '' : 's'} with ${t2PerT1} T2 site${t2PerT1 === 1 ? '' : 's'} under each region. Put all ${t1Count} T1 regions at array indices 0..${Math.max(0, t1Count - 1)} with "parentId": null. Put all T2 sites at indices ${t1Count}..${intent.count - 1}, setting each "parentId" to the exact 0-based "$batch:N" index of the T1 region named in its Overview (or an existing T1 LOC ID from inventory). Do not generate T3 rooms/buildings here.`;
+    })();
     const categorySpec = category === 'LOC'
         ? `Target category: LOC (Locations).
 Generate exactly ${intent.count} distinct location ${intent.count === 1 ? 'entry' : 'entries'}.${tierPlanNote}
