@@ -1,4 +1,4 @@
-import { territoryGeometry, relativePosition, ancestry, nearby, previewPosition, projectWorld, locationRows } from '../lorebooks/spatial-world.js';
+import { territoryGeometry, relativePosition, ancestry, nearby, previewPosition, projectWorld, locationRows, isWorldInitialized } from '../lorebooks/spatial-world.js';
 import { findLatestDungeonLocation, isOpenCountryLocation, splitLocationSegments } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 
 export function occupiedLocationChain(rows, messages) {
@@ -140,7 +140,7 @@ export function agentGeography(lore, world, catalog, messages) {
         || chain.find(row => row.tier === 'T1')?.id
         || Object.keys(world.sites)[0];
     const active = chain.find(row => row.hasMap);
-    return { initialized: world.initialized, territoriesKm: territoryGeometry(world, rows), occupied: chain.map(row => row.id),
+    return { initialized: isWorldInitialized(world), territoriesKm: territoryGeometry(world, rows), occupied: chain.map(row => row.id),
         activeMap: active && lore.getMap(active.id)?.document?.areas?.slice(0, 30).map(area => [area.name, area.knowledge]),
         locations: rows.map(row => [row.id, row.label, row.tier, row.parentId, row.provisional, world.sites[row.id]?.state]),
         neighborhood: id && neighborhood(lore, world, rows, { id }) };

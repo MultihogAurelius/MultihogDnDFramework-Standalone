@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { applyGeography, emptyWorld, hiddenLocationIds, nearby, planSiteRoutes, previewPosition, projectWorld, relativePosition, rollRouteCount } from '../src/lorebooks/spatial-world.js';
+import { applyGeography, emptyWorld, hiddenLocationIds, isWorldInitialized, nearby, planSiteRoutes, previewPosition, projectWorld, relativePosition, rollRouteCount } from '../src/lorebooks/spatial-world.js';
 import { spatialScene } from '../src/multihog/spatial-context.js';
 import { normalizeLocationTier } from '../src/lorebooks/location-tree.js';
 import { prepareWorldChanges, worldRequest } from '../src/multihog/world-map.js';
@@ -35,6 +35,43 @@ test('directions are relative, positions survive corrections and routes constrai
     expect(() => applyGeography(world, { sites: [{ id: 'LOC:3', placement: northWest }] }, locations)).toThrow(/correction/);
     expect(() => applyGeography(world, { sites: [{ id: 'LOC:3', correct: true, placement: { ...northWest, distance: 25 } }] }, locations, [], true)).toThrow(/shorter/);
     for (const distance of [null, 0, '18', NaN, Infinity, -1]) expect(() => previewPosition(world, { ...northWest, distance })).toThrow();
+});
+
+test('empty-world initialization resets when all locations are deleted and self-heals stuck initialized worlds', () => {
+    const cleared = applyGeography(world, {}, []);
+    expect(cleared.initialized).toBe(false);
+    expect(cleared.territories).toEqual({});
+    expect(cleared.sites).toEqual({});
+    expect(cleared.routes).toEqual([]);
+    expect(isWorldInitialized(cleared)).toBe(false);
+
+    const rebuilt = applyGeography(cleared, {
+        territories: [{ id: 'LOC:1', radius: 18, unit: 'km', state: 'visited' }],
+    }, [locations[0]]);
+    expect(rebuilt.initialized).toBe(true);
+    expect(rebuilt.territories['LOC:1']).toMatchObject({ x: 0, y: 0, radius: 18, state: 'visited' });
+
+    expect(() => applyGeography(cleared, {
+        territories: [
+            { id: 'LOC:1', radius: 18, unit: 'km' },
+            { id: 'LOC:6', radius: 12, unit: 'km' },
+        ],
+    }, [locations[0], { ...locations[0], id: 'LOC:6', label: 'Other' }])).toThrow(/anchor/);
+
+    const stuck = { worldId: 'stuck', initialized: true, territories: {}, sites: {}, routes: [] };
+    expect(isWorldInitialized(stuck)).toBe(false);
+    expect(previewPosition(stuck)).toEqual({ x: 0, y: 0 });
+    const healed = applyGeography(stuck, {
+        territories: [{ id: 'LOC:1', radius: 15, unit: 'km', state: 'visited' }],
+    }, [locations[0]]);
+    expect(healed.initialized).toBe(true);
+    expect(healed.territories['LOC:1']).toMatchObject({ x: 0, y: 0, radius: 15, state: 'visited' });
+
+    // Deleting one site prunes only routes attached to it, leaving remaining sites and initialized: true intact.
+    const withoutShrine = applyGeography(world, {}, locations.filter(item => item.id !== 'LOC:4'));
+    expect(withoutShrine.initialized).toBe(true);
+    expect(withoutShrine.sites['LOC:4']).toBeUndefined();
+    expect(withoutShrine.routes.map(route => route.name)).toEqual(['Silt River trail', 'Shortcut']);
 });
 
 test('server filters hidden markers and links, known directions do not affect framing', () => {

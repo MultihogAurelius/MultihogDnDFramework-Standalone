@@ -259,7 +259,7 @@ function validateCommit(args, operations) {
     const invalid = (path, message) => invalidCommit(message, 'commit_shape', path);
     if (Buffer.byteLength(JSON.stringify(args)) > 2 * 1024 * 1024) invalid('commit', 'Commit exceeds 2 MiB. Shorten entries and keep only changes required for this pass.');
     for (const [key, items] of Object.entries(args)) {
-        if (!Object.hasOwn(shapes, key)) invalid('commit', `Unsupported commit operation. Use these operation keys: ${operations.join(', ')}.`);
+        if (!Object.hasOwn(shapes, key)) invalid('commit', `Unsupported commit operation ${JSON.stringify(key)}. Use these operation keys: ${operations.join(', ')}.`);
         if (!Array.isArray(items) || items.length > 1000) invalid(key, `${key} must be an array of at most 1000 items.`);
         for (const [index, item] of items.entries()) {
             const path = `${key}[${index}]`;
@@ -270,8 +270,9 @@ function validateCommit(args, operations) {
                 continue;
             }
             if (!item || typeof item !== 'object' || Array.isArray(item)) invalid(path, `${path} must be an object.`);
-            if (Object.keys(item).some(field => !shape.includes(field))) {
-                invalid(path, `${path} contains an unsupported field. Use only: ${shape.join(', ')}.`);
+            const unsupported = Object.keys(item).filter(field => !shape.includes(field));
+            if (unsupported.length) {
+                invalid(path, `${path} contains unsupported field(s): ${unsupported.join(', ')}. Use only: ${shape.join(', ')}.`);
             }
             if (key === 'record' && String(item.category).trim().toUpperCase() !== 'LOC') delete item.parentId;
             for (const [field, value] of Object.entries(item)) {
@@ -292,8 +293,14 @@ function validateCommit(args, operations) {
                         invalid(fieldPath, `${fieldPath} must be a JSON object such as {"Species":"Human"}.`);
                     }
                     for (const [fKey, fVal] of Object.entries(value)) {
-                        if (!fKey.trim() || fKey.length > 128 || /[\r\n:]/.test(fKey) || typeof fVal !== 'string' || /\[\/?(?:CORE|MAP)\]/i.test(fVal)) {
-                            invalid(fieldPath, `${fieldPath} needs section names of 1–128 characters without colons or line breaks, with plain string values such as {"Species":"Human"}.`);
+                        if (!fKey.trim() || fKey.length > 128 || /[\r\n:]/.test(fKey)) {
+                            invalid(fieldPath, `${fieldPath} has invalid section name ${JSON.stringify(fKey)}. Section names must be 1–128 characters without colons or line breaks.`);
+                        }
+                        if (typeof fVal !== 'string') {
+                            invalid(`${fieldPath}.${fKey}`, `${fieldPath}[${JSON.stringify(fKey)}] must be a plain string (got ${Array.isArray(fVal) ? 'array' : typeof fVal}); join lists with newlines.`);
+                        }
+                        if (/\[\/?(?:CORE|MAP)\]/i.test(fVal)) {
+                            invalid(`${fieldPath}.${fKey}`, `${fieldPath}[${JSON.stringify(fKey)}] must not contain [CORE] or [MAP] delimiters.`);
                         }
                     }
                 } else if (key === 'rename' && field === 'parentId') {
@@ -313,8 +320,8 @@ function validateCommit(args, operations) {
             }
             const missing = required.find(field => !Object.hasOwn(item, field));
             if (missing) invalid(`${path}.${missing}`, `${path}.${missing} is required.`);
-            if (key === 'rename' && item.label === undefined && item.keys === undefined && item.parentId === undefined) {
-                invalid(path, `${path} requires a label, keys, or parentId change.`);
+            if (key === 'rename' && item.label === undefined && item.keys === undefined && item.parentId === undefined && item.provisional === undefined) {
+                invalid(path, `${path} requires a label, keys, parentId, or provisional change.`);
             }
         }
     }

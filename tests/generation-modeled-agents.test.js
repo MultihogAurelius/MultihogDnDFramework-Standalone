@@ -673,6 +673,87 @@ describe('complete server-owned modeled-agent pipeline', () => {
         ]));
     });
 
+    test('Lorebook Agent self-heals a stuck initialized empty spatial world and reports specific commit validation errors', async () => {
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'syspromptModules', value: { combat: true, world_maps: true } },
+            { type: 'set', path: 'routerEnabled', value: true },
+            { type: 'set', path: 'routerRunEvery', value: 1 },
+        ], 'enable-stuck-spatial');
+        commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo',
+            value: '[TIME]\nCurrent Time: 06:00 AM, Day 1\n[/TIME]' }], 'memo-stuck-spatial');
+        lore.saveScopeState({
+            scopeId: chat.chatId,
+            chatId: chat.chatId,
+            mutationId: 'seed-stuck-spatial',
+            expectedRevision: lore.getScopeState(chat.chatId).revision,
+            state: {
+                ...lore.getScopeState(chat.chatId).value,
+                spatial: { worldId: 'stuck-world', initialized: true, territories: {}, sites: {}, routes: [] },
+            },
+        });
+        const trackerProfile = multihog.saveGenerationProfile({
+            name: 'Tracker', provider: 'openrouter', config: { model: 'tracker/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'tracker-profile-stuck',
+        });
+        const loreProfile = multihog.saveGenerationProfile({
+            name: 'Lore', provider: 'openrouter', config: { model: 'lore/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'lore-profile-stuck',
+        });
+
+        const requests = [];
+        const provider = { async *dispatch(request) {
+            requests.push(request);
+            if (request.tools?.some(tool => tool.function?.name === 'commit')) {
+                yield { type: 'tool_call', id: 'commit-stuck', name: 'commit', arguments: JSON.stringify({
+                    record: [{ category: 'LOC', label: 'Silt Road', tier: 'T1', keys: ['Silt Road'], fields: { Overview: 'A reed-choked trade road.' } }],
+                    territories: [{ id: '$record:0', radius: 18, unit: 'km', state: 'visited' }],
+                }) };
+            } else {
+                yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                yield { type: 'done', finishReason: 'stop' };
+            }
+        } };
+        const queued = finalizedTurn({ 'state-tracker': trackerProfile.id, 'lorebook-agent': loreProfile.id });
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, provider,
+            readSecret: (_directories, key) => key === 'api_key_openrouter' ? SECRET : '' });
+        await worker.waitForIdle();
+
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.find(job => job.kind === 'lorebook-agent')).toMatchObject({ status: 'succeeded' });
+        const loreRequest = requests.find(request => request.tools?.some(tool => tool.function?.name === 'commit'));
+        const geoLine = loreRequest.messages.map(m => String(m.content || '')).join('\n');
+        expect(geoLine).toContain('"initialized":false');
+        const spatial = lore.getScopeState(chat.chatId).value.spatial;
+        const siltId = lore.catalog({ scopeId: chat.chatId }).find(row => row.label === 'Silt Road').id;
+        expect(spatial.initialized).toBe(true);
+        expect(spatial.territories[siltId]).toMatchObject({ x: 0, y: 0, radius: 18, state: 'visited' });
+    });
+
+    test('Lorebook Agent validation errors name offending unsupported fields and invalid fields entries', async () => {
+        const { args } = loreExecutorFixture();
+
+        // Unsupported record field names the offending key.
+        await expect(executeLorebookAgentJob({ ...args, provider: { async *dispatch() {
+            yield { type: 'tool_call', id: 'bad-field', name: 'commit', arguments: JSON.stringify({
+                record: [{ category: 'LOC', label: 'Bad', radius: 12, fields: { Overview: 'Text.' } }],
+            }) };
+        } } })).rejects.toThrow(/unsupported field\(s\): radius\./);
+
+        // Non-string record field value names the offending section key and type.
+        await expect(executeLorebookAgentJob({ ...args, provider: { async *dispatch() {
+            yield { type: 'tool_call', id: 'bad-val', name: 'commit', arguments: JSON.stringify({
+                record: [{ category: 'NPC', label: 'Mara', fields: { Strengths: ['Spearman'] } }],
+            }) };
+        } } })).rejects.toThrow(/record\[0\]\.fields\["Strengths"\] must be a plain string \(got array\)/);
+
+        // Colon in record field section name names the offending section key.
+        await expect(executeLorebookAgentJob({ ...args, provider: { async *dispatch() {
+            yield { type: 'tool_call', id: 'bad-key', name: 'commit', arguments: JSON.stringify({
+                record: [{ category: 'NPC', label: 'Mara', fields: { 'Species:': 'Human' } }],
+            }) };
+        } } })).rejects.toThrow(/invalid section name "Species:"/);
+    });
+
     test('Lorebook Agent skips auto-activation when untiered LOC entries already exist', async () => {
         commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
             { type: 'set', path: 'syspromptModules', value: { combat: true, world_maps: true } },

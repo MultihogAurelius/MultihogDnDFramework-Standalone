@@ -1,5 +1,5 @@
 import { normalizeLocationTier } from '../lorebooks/location-tree.js';
-import { territoryGeometry, emptyWorld, applyGeography, locationRows, projectWorld, planSiteRoutes, placeRegionsFromIntent, placeSitesInTerritory, relativePosition } from '../lorebooks/spatial-world.js';
+import { territoryGeometry, emptyWorld, isWorldInitialized, applyGeography, locationRows, projectWorld, planSiteRoutes, placeRegionsFromIntent, placeSitesInTerritory, relativePosition } from '../lorebooks/spatial-world.js';
 import { SPATIAL_AGENT, SPATIAL_PROPOSAL } from '../../public/scripts/multihog/spatial-prompts.js';
 import { collectModelText } from './model-text.js';
 import { generationProfileFor } from './generation-profile-selection.js';
@@ -118,7 +118,7 @@ async function propose(context, current, target, pending) {
         const output = await collectModelText(provider, { profile, secrets, signal, purpose: 'lorebook-agent',
             jobId: context.job?.id, runId: run?.id, messages: [
                 { role: 'system', content: SPATIAL_AGENT + '\n' + SPATIAL_PROPOSAL + batchNote },
-                { role: 'user', content: JSON.stringify({ target, pending, initialized: Boolean(world?.initialized), catalog, entries, history,
+                { role: 'user', content: JSON.stringify({ target, pending, initialized: isWorldInitialized(world), catalog, entries, history,
                     earlier: { locations: draft.locations, territories: draft.territories, sites: draft.sites } }) },
             ] }, { errorPrefix: 'WORLD_PROPOSAL', maxContextBytes: 1024 * 1024, maxOutputBytes: 128 * 1024 });
         let part;

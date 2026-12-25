@@ -5,6 +5,13 @@ export function emptyWorld() {
     return { worldId: randomUUID(), initialized: false, territories: {}, sites: {}, routes: [] };
 }
 
+export function isWorldInitialized(world) {
+    return Boolean(world?.initialized && (
+        Object.keys(world.sites || {}).length > 0
+        || Object.keys(world.territories || {}).length > 0
+    ));
+}
+
 /** Return false only when the scope's campaign-config explicitly disables World Maps (Alpha). */
 export function isWorldMapsEnabledForScope(database, scopeId) {
     if (!database || !scopeId) return true;
@@ -36,7 +43,7 @@ function kilometers({ distance, unit = 'km' }) {
 }
 
 export function previewPosition(world, placement) {
-    if (!world.initialized && !placement) return { x: 0, y: 0 };
+    if (!isWorldInitialized(world) && !placement) return { x: 0, y: 0 };
     const id = placement?.relativeTo;
     const anchor = Object.hasOwn(world.sites, id) ? world.sites[id]
         : Object.hasOwn(world.territories || {}, id) && world.territories[id];
@@ -170,6 +177,10 @@ export function applyGeography(previous, changes, locations, before = [], manual
     world.territories ??= territoryGeometry(world, before.length ? before : locations);
     for (const id of Object.keys(world.territories)) if (!territoryIds.has(id)) delete world.territories[id];
     for (const id of Object.keys(world.sites)) if (!ids.has(id)) delete world.sites[id];
+    world.routes = (world.routes || []).filter(route => ids.has(route.from) && ids.has(route.to));
+    if (!Object.keys(world.territories).length && !Object.keys(world.sites).length) {
+        world.initialized = false;
+    }
 
     // Resolve both types together. A site may anchor a circle or vice versa.
     const pending = new Map();
