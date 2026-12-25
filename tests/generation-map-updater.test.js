@@ -626,4 +626,54 @@ describe('server-owned Map Updater execution', () => {
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
         expect(lore.listHistory(chat.chatId)).toEqual([]);
     });
+
+    test('skips automatic Map Updater when combat mode is active and there is no active map', async () => {
+        commit(MULTIHOG_COMPONENTS.TRACKER, [
+            { type: 'set', path: 'currentMemo', value: '[COMBAT]\nCOMBAT ROUND 1\nInitiative/Turn Order: Hero (18) -> Goblin (12)\n[/COMBAT]' },
+        ], 'combat-no-map');
+        const capture = {};
+        const queued = finalizeTurn();
+        await worker([], capture).waitForIdle();
+        const job = multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'map-updater');
+        expect(job).toMatchObject({
+            status: 'succeeded',
+            output: {
+                changed: false,
+                skipped: 'combat_active_no_map',
+            },
+        });
+        expect((capture.requests || []).filter(req => String(req.purpose || '').startsWith('map-'))).toHaveLength(0);
+    });
+
+    test('blocks automatic CREATE_MAP when combat mode is active even with an active map', async () => {
+        seedLocationsBook();
+        commit(MULTIHOG_COMPONENTS.TRACKER, [
+            { type: 'set', path: 'currentMemo', value: '[COMBAT]\nCOMBAT ROUND 1\nInitiative/Turn Order: Hero (18) -> Goblin (12)\n[/COMBAT]' },
+        ], 'combat-with-map');
+        const capture = {};
+        const queued = finalizeTurn();
+        await new GenerationCoordinator(multihog, {
+            chats, lore, directories, readSecret,
+            provider: scriptedProvider([], capture, {
+                classify: {
+                    action: 'CREATE_MAP',
+                    site: 'New Crypt',
+                    kind: 'DUNGEON',
+                    reason: 'Entered a new area.',
+                },
+            }),
+        }).waitForIdle();
+        const job = multihog.getGenerationRun(queued.runId).jobs.find(item => item.kind === 'map-updater');
+        expect(job).toMatchObject({
+            status: 'succeeded',
+            output: expect.objectContaining({
+                ok: true,
+                changed: false,
+                noop: true,
+                action: 'NO_OP',
+                skipped: 'combat_active_create_disabled',
+            }),
+        });
+        expect((capture.requests || []).filter(req => String(req.purpose || '').startsWith('map-') && req.purpose !== 'map-updater:classify')).toHaveLength(0);
+    });
 });

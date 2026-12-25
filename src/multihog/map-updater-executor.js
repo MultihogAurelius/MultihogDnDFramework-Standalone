@@ -4,6 +4,7 @@ import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
+import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import {
     buildMappedSitesInjection,
     dungeonSiteRootsMatch,
@@ -543,6 +544,10 @@ export async function executeMapUpdaterJob({
     const scopeId = String(manual?.scopeId || settings.lorebookScopeId || run.chatId);
     const currentContext = loadDungeonMapContext({ lore, chats, run, settings, siteId: manual?.siteId || '' });
     if (manualTargeted && currentContext.skipped) throw new MultihogStateError('The queued map is missing or outside its original scope.', 'MAP_SCOPE_CONFLICT', 409);
+    const combatActive = isCombatMemoActive(tracker.value?.currentMemo);
+    if (!manual && combatActive && currentContext.skipped) {
+        return completeSkip(repository, job, 'combat_active_no_map');
+    }
     const loadedSites = manualTargeted
         ? null
         : loadArchitectSites(lore, scopeId, settings.routerCampaignPrefix ? `${settings.routerCampaignPrefix}_Locations` : 'Locations');
@@ -717,6 +722,22 @@ export async function executeMapUpdaterJob({
         }
 
         if (classification.action === MAP_AGENT_ACTIONS.CREATE_MAP) {
+            if (!manual && combatActive) {
+                return repository.completeJob({
+                    jobId: job.id,
+                    leaseToken: job.leaseToken,
+                    componentChecks,
+                    loreChecks: noopLoreChecks,
+                    output: {
+                        ok: true,
+                        changed: false,
+                        noop: true,
+                        action: MAP_AGENT_ACTIONS.NO_OP,
+                        skipped: 'combat_active_create_disabled',
+                        reason: 'Map creation is disabled during active combat.',
+                    },
+                });
+            }
             const createArgs = classification.create;
             const enclosingParent = stageALocTree?.enclosingParent || null;
             const isParentPromotedMatch = Boolean(
