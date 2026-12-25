@@ -1,3 +1,58 @@
+<!-- patch-id: world-maps-alpha-bidirectional-rewind-2026-12-25 -->
+<!-- title: Dec 25, 2026 · World Maps Alpha, Bidirectional Rewind, Stuff and Things -->
+
+## World Maps Alpha
+These are now in as an opt-in. If you enable World Maps, **Locations now use a formalized hierarchy from T1 (largest) to T3 (smallest.)** Every location will now be embedded in this new hierarchy, which adds a great deal of coherence to the world.
+
+<p align="center">
+<img width="461" height="94" alt="image" src="https://github.com/user-attachments/assets/6931d43c-3de7-4ffe-b32a-e5c70c726bef" />
+<br>
+  <em>A T1 with two T2s as children. T1 cannot be mapped, but T2s can.</em>
+</p>
+
+
+"Alpha" because though I've tested the world-gen loop and basic plumbing a decent amount, I have little field data about how well the narrator utilizes the spatial information. However, I've taken care to represent the information in natural language instead of anything like coordinates. The system utilizes coordinates in the backend via code, but the narrator receives the information in the format it understands best.
+
+You can either generate a map from Create Adventure beforehand and begin your adventure on an existing map, or you can start with no map at all, and it will be organically built over time by the Narrator and Lorebook Agent. Lorebook Agent has the authority to backfill T1s, for example, if the narrator decides to begin you in a T2.
+
+<p align="center">
+  <img width="627" height="430" alt="A clear description of the image" src="https://github.com/user-attachments/assets/ad83dfa4-bbf5-4ce6-a0f1-1d55a80115a6" />
+  <br>
+  <em>One example of a map, with two T1s, each with two T2s inside.</em>
+</p>
+
+<p align="center">
+<img width="506" height="784" alt="image" src="https://github.com/user-attachments/assets/ba13e240-9b05-406d-95eb-1e71152ebfc0" />
+  <br>
+  <em>Create Adventure allows you to create maps and preview them.</em>
+</p>
+
+Really, this system was created because it paves the way for global Map Evolution, where I can begin to implement stuff like entities moving from one map to another (via intermediate transit mechanics), allowing stuff such as a goblin camp sending raids into towns, for example.
+
+## Improved Terminal Logging
+The terminal now shows commit details if you press the "Details" button next to a "FINISHED" log entry.
+
+<p align="center">
+<img width="458" height="187" alt="image" src="https://github.com/user-attachments/assets/ea5955cd-7060-4469-9a66-1162d4eb14f0" />
+</p>
+
+## Keyboard-Controlled Story Mode
+With Story Mode, you can now play exclusively with keyboard control. R to skip Smooth Streaming or replay it once done. Space pauses Smooth Streaming. Arrow up/down or w/s allow cycling CYOA options, and space confirms your selection.
+
+<p align="center">
+<img width="623" height="324" alt="image" src="https://github.com/user-attachments/assets/4ac3a09f-a797-4024-99a9-55a81ad7882a" />
+</p>
+<p align="center">
+<img width="531" height="26" alt="image" src="https://github.com/user-attachments/assets/7f3ed38a-23fc-4bec-85bc-0a18ec53b936" />
+</p>
+
+## Bidirectional Undo/Redo
+Previously, it was possible to undo/delete the last message. Now it's also possible to undo the undo and go back forward.
+
+<p align="center">
+<img width="194" height="29" alt="image" src="https://github.com/user-attachments/assets/8057af3a-ece9-459b-9618-98136e067859" />
+</p>
+
 <!-- patch-id: hover-portraits-mutable-sections-hidden-tracker-2026-12-24 -->
 <!-- title: Dec 24, 2026 · Hover Portraits, Mutable Sections & Hidden Tracker Sections -->
 
