@@ -147,22 +147,31 @@ export function agentGeography(lore, world, catalog, messages) {
 }
 
 const string = { type: 'string' };
+const locRef = { type: 'string', description: 'Existing LOC compact ID (e.g. "LOC:12") or bare "$record:N" index (never "LOC:$record:N").' };
 const distance = { distance: { type: 'number', exclusiveMinimum: 0 }, unit: { type: 'string', enum: ['km', 'm', 'mi', 'ft'] } };
-const placement = { type: 'object', properties: { relativeTo: string, bearing: { type: ['string', 'number'] }, ...distance },
-    required: ['relativeTo'], additionalProperties: false };
+const placement = { type: 'object', properties: {
+    relativeTo: { type: 'string', description: 'Existing LOC compact ID (e.g. "LOC:12") or bare "$record:N" (never "LOC:$record:N") of an already-placed or earlier territory/site.' },
+    bearing: { type: ['string', 'number'] }, ...distance },
+required: ['relativeTo'], additionalProperties: false };
 
 export function spatialTools(tools, importing) {
     const props = tools.find(tool => tool.function.name === 'commit').function.parameters.properties;
     props.record.items.properties.tier = { type: 'string', enum: ['T1', 'T2', 'T3'] };
     props.record.items.properties.provisional = { type: 'boolean' };
     if (props.rename) props.rename.items.properties.provisional = { type: 'boolean' };
-    props.territories = { type: 'array', items: { type: 'object', required: ['id'], additionalProperties: false,
-        properties: { id: string, placement, radius: distance.distance, unit: distance.unit,
-            state: { type: 'string', enum: ['hidden', 'known', 'located', 'visited'] } } } };
-    props.sites = { type: 'array', items: { type: 'object', required: ['id'], additionalProperties: false,
-        properties: { id: string, placement, state: { type: 'string', enum: ['hidden', 'known', 'located', 'visited'] }, learned: string } } };
-    if (!importing) props.routes = { type: 'array', items: { type: 'object', additionalProperties: false,
-        properties: { id: string, from: string, to: string, name: string, ...distance, known: { type: 'boolean' }, learned: string } } };
+    props.territories = { type: 'array',
+        description: 'Top-level array (not inside record) placing or updating T1 territories. Omit placement only for the very first item in an uninitialized world.',
+        items: { type: 'object', required: ['id'], additionalProperties: false,
+            properties: { id: locRef, placement, radius: distance.distance, unit: distance.unit,
+                state: { type: 'string', enum: ['hidden', 'known', 'located', 'visited'] } } } };
+    props.sites = { type: 'array',
+        description: 'Top-level array (not inside record) placing or updating T2 sites.',
+        items: { type: 'object', required: ['id'], additionalProperties: false,
+            properties: { id: locRef, placement, state: { type: 'string', enum: ['hidden', 'known', 'located', 'visited'] }, learned: string } } };
+    if (!importing) props.routes = { type: 'array',
+        description: 'Top-level array (not inside record) of routes between two T2 sites.',
+        items: { type: 'object', additionalProperties: false,
+            properties: { id: string, from: locRef, to: locRef, name: string, ...distance, known: { type: 'boolean' }, learned: string } } };
     tools.push({ type: 'function', function: { name: 'neighborhood', description: 'Inspect a site or territory by id or preview a placement before committing.',
         parameters: { type: 'object', properties: { id: string, placement }, additionalProperties: false } } });
 }

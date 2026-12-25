@@ -338,6 +338,14 @@ function canAutoActivateSpatialWorld(catalog) {
     return true;
 }
 
+function recordRefIndex(value, expectedCategory) {
+    if (typeof value !== 'string') return null;
+    const match = value.trim().match(/^(?:([A-Z][A-Z0-9_]*):)?\$record:(0|[1-9]\d*)$/i);
+    if (!match) return null;
+    if (match[1] && expectedCategory && match[1].toUpperCase() !== expectedCategory) return null;
+    return Number(match[2]);
+}
+
 function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, manual, categories, worldImport, spatial = Boolean(isWorldMapsEnabled(settings) && scope.value.spatial), occupiedIds = []) {
     const known = new Set(catalog.map(row => row.id));
     const assertKnown = (id, path) => {
@@ -382,10 +390,10 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         const operationIndex = operations.length;
         let resolvedParentId;
         if (record.parentId !== undefined) {
-            const match = String(record.parentId).match(/^\$record:(\d+)$/);
-            resolvedParentId = match ? createdRefs[Number(match[1])] : assertKnown(record.parentId, `record[${index}].parentId`);
+            const refIndex = recordRefIndex(record.parentId, 'LOC');
+            resolvedParentId = refIndex !== null ? createdRefs[refIndex] : assertKnown(record.parentId, `record[${index}].parentId`);
             if (!resolvedParentId) throw new MultihogStateError(`record[${index}].parentId must reference an earlier LOC record (for example \`$record:0\`) or an existing LOC catalog ID.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
-            const parentCategory = match ? args.record[Number(match[1])].category : catalog.find(row => row.id === resolvedParentId)?.category;
+            const parentCategory = refIndex !== null ? args.record[refIndex]?.category : catalog.find(row => row.id === resolvedParentId)?.category;
             if (String(parentCategory).toUpperCase() !== 'LOC') {
                 throw new MultihogStateError(`record[${index}].parentId must reference a LOC entry.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
             }
@@ -491,8 +499,10 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
             record: createdRefs, delete: args.delete_ids || [], reason: worldImport ? 'World import.' : 'Server-owned Lorebook Agent pass.',
         }].slice(-100),
     };
-    const geography = spatial ? geographyReferences(args, id =>
-        typeof id === 'string' && /^\$record:\d+$/.test(id) ? createdRefs[Number(id.slice(8))] : id) : null;
+    const geography = spatial ? geographyReferences(args, id => {
+        const idx = recordRefIndex(id, 'LOC');
+        return idx !== null && createdRefs[idx] ? createdRefs[idx] : id;
+    }) : null;
     const hasGeography = Boolean(geography && (geography.territories.length || geography.sites.length || geography.routes.length));
     const hasNewLoc = operations.some(op => op.op === 'create' && op.category === 'LOC');
     const activateWorld = Boolean(spatial && !scope.value.spatial && (hasNewLoc || hasGeography));
@@ -540,9 +550,9 @@ function sanitizeWorldImportCommitArgs(args) {
             continue;
         }
         if (typeof next.parentId === 'string') {
-            const match = next.parentId.match(/^\$record:(\d+)$/);
-            if (match) {
-                const mapped = indexMap.get(Number(match[1]));
+            const refIndex = recordRefIndex(next.parentId, 'LOC');
+            if (refIndex !== null) {
+                const mapped = indexMap.get(refIndex);
                 if (mapped === null || mapped === undefined) delete next.parentId;
                 else next.parentId = `$record:${mapped}`;
             }
@@ -556,8 +566,10 @@ function sanitizeWorldImportCommitArgs(args) {
         if (!cleanedContent) continue;
         update.push({ ...item, content: cleanedContent });
     }
-    const geography = geographyReferences(args, id => /^\$record:\d+$/.test(id)
-        ? '$record:' + indexMap.get(Number(id.slice(8))) : id);
+    const geography = geographyReferences(args, id => {
+        const idx = recordRefIndex(id, 'LOC');
+        return idx !== null ? '$record:' + indexMap.get(idx) : id;
+    });
     return {
         ...(args.territories ? { territories: geography.territories } : {}),
         ...(args.sites ? { sites: geography.sites } : {}),

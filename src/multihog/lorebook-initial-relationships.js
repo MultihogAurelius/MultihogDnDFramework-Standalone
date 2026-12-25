@@ -9,10 +9,11 @@ const invalid = () => { throw new MultihogStateError('Initial relationships requ
 export function prepareInitialNpcRelationships(args, settings, now = Date.now()) {
     const initial = new Map();
     for (const item of args.rel || []) {
-        if (!settings.npcRelationshipBars || !/^\$record:(0|[1-9]\d*)$/.test(item.id)
+        const match = typeof item.id === 'string' ? item.id.trim().match(/^(?:NPC:)?\$record:(0|[1-9]\d*)$/i) : null;
+        if (!settings.npcRelationshipBars || !match
             || !['friendship', 'affection'].includes(item.field) || !Number.isSafeInteger(item.delta)
             || Math.abs(item.delta) > 10000) invalid();
-        const index = Number(item.id.slice(8));
+        const index = Number(match[1]);
         if (String(args.record?.[index]?.category || '').toUpperCase() !== 'NPC') invalid();
         if (!initial.has(index)) initial.set(index, { values: { friendship: 0, affection: 0 }, logs: [], fields: new Set() });
         const entry = initial.get(index);

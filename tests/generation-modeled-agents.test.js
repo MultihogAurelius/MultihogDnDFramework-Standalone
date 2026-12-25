@@ -754,6 +754,77 @@ describe('complete server-owned modeled-agent pipeline', () => {
         } } })).rejects.toThrow(/invalid section name "Species:"/);
     });
 
+    test('Lorebook Agent accepts category-prefixed $record:N references and exposes spatial tool schema descriptions', async () => {
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'syspromptModules', value: { combat: true, world_maps: true } },
+            { type: 'set', path: 'routerEnabled', value: true },
+            { type: 'set', path: 'routerRunEvery', value: 1 },
+            { type: 'set', path: 'npcRelationshipBars', value: true },
+        ], 'enable-prefixed-record-refs');
+        commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo',
+            value: '[TIME]\nCurrent Time: 06:00 AM, Day 1\n[/TIME]' }], 'memo-prefixed-record-refs');
+        const trackerProfile = multihog.saveGenerationProfile({
+            name: 'Tracker', provider: 'openrouter', config: { model: 'tracker/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'tracker-profile-prefixed',
+        });
+        const loreProfile = multihog.saveGenerationProfile({
+            name: 'Lore', provider: 'openrouter', config: { model: 'lore/model' },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'lore-profile-prefixed',
+        });
+        let seenTools = null;
+        const provider = { async *dispatch(request) {
+            if (request.tools?.some(tool => tool.function?.name === 'commit')) {
+                seenTools = request.tools;
+                yield { type: 'tool_call', id: 'commit-prefixed', name: 'commit', arguments: JSON.stringify({
+                    record: [
+                        { category: 'LOC', label: 'River Cities', tier: 'T1', keys: ['River Cities'], fields: { Overview: 'A wet delta region.' } },
+                        { category: 'LOC', label: 'Siltmouth', tier: 'T2', parentId: 'LOC:$record:0', keys: ['Siltmouth'], fields: { Overview: 'Harbor town.' } },
+                        { category: 'LOC', label: 'Haskhold', tier: 'T2', parentId: 'LOC:$record:0', keys: ['Haskhold'], fields: { Overview: 'Stone hall on the bluff.' } },
+                        { category: 'NPC', label: 'Sable Maeryn', keys: ['Sable'], fields: { Species: 'Human' } },
+                    ],
+                    territories: [{ id: 'LOC:$record:0', radius: 40, unit: 'km', state: 'visited' }],
+                    sites: [
+                        { id: 'LOC:$record:1', placement: { relativeTo: 'LOC:$record:0', bearing: 'SE', distance: 14, unit: 'km' }, state: 'visited' },
+                        { id: 'LOC:$record:2', placement: { relativeTo: 'LOC:$record:1', bearing: 'NE', distance: 2, unit: 'km' }, state: 'known' },
+                    ],
+                    routes: [{ from: 'LOC:$record:1', to: 'LOC:$record:2', name: 'Bluff Road', distance: 3, unit: 'km', known: true }],
+                    rel: [{ id: 'NPC:$record:3', field: 'friendship', delta: 15 }],
+                }) };
+            } else {
+                yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                yield { type: 'done', finishReason: 'stop' };
+            }
+        } };
+        const queued = finalizedTurn({ 'state-tracker': trackerProfile.id, 'lorebook-agent': loreProfile.id });
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, provider,
+            readSecret: (_directories, key) => key === 'api_key_openrouter' ? SECRET : '' });
+        await worker.waitForIdle();
+
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.jobs.find(job => job.kind === 'lorebook-agent')).toMatchObject({ status: 'succeeded' });
+
+        const commitProps = seenTools.find(tool => tool.function?.name === 'commit').function.parameters.properties;
+        expect(commitProps.territories.description).toMatch(/Top-level array/);
+        expect(commitProps.sites.description).toMatch(/Top-level array/);
+        expect(commitProps.routes.description).toMatch(/Top-level array/);
+        expect(commitProps.sites.items.properties.placement.properties.relativeTo.description).toMatch(/\$record:N/);
+
+        const catalog = lore.catalog({ scopeId: chat.chatId });
+        const riverId = catalog.find(row => row.label === 'River Cities').id;
+        const siltId = catalog.find(row => row.label === 'Siltmouth').id;
+        const haskId = catalog.find(row => row.label === 'Haskhold').id;
+        const sableId = catalog.find(row => row.label === 'Sable Maeryn').id;
+        expect(catalog.find(row => row.id === siltId).parentId).toBe(riverId);
+        expect(catalog.find(row => row.id === haskId).parentId).toBe(riverId);
+        const spatial = lore.getScopeState(chat.chatId).value.spatial;
+        expect(spatial.territories[riverId]).toMatchObject({ x: 0, y: 0, radius: 40, state: 'visited' });
+        expect(spatial.sites[siltId]).toMatchObject({ state: 'visited' });
+        expect(spatial.sites[haskId]).toMatchObject({ state: 'known' });
+        expect(spatial.routes).toEqual([expect.objectContaining({ from: siltId, to: haskId, name: 'Bluff Road', distance: 3, known: true })]);
+        const tracker = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value;
+        expect(tracker.npcRelationshipValues[sableId]).toMatchObject({ friendship: 15, affection: 0 });
+    });
+
     test('Lorebook Agent skips auto-activation when untiered LOC entries already exist', async () => {
         commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
             { type: 'set', path: 'syspromptModules', value: { combat: true, world_maps: true } },
