@@ -232,10 +232,11 @@ export function bindAdventureWizardEvents(rootEl) {
     const importHost = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-import-host'));
     const locCountWrap = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-count-loc-wrap'));
     const locCountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-loc'));
-    const t1CountWrap = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-count-t1-wrap'));
     const t1CountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-t1'));
-    const t2PerT1Wrap = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-count-t2-wrap'));
     const t2PerT1Input = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-t2-per-t1'));
+    const locDelegatedNote = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-world-loc-delegated'));
+    const worldmapDisabledEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-worldmap-disabled'));
+    const worldmapEnabledEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-worldmap-enabled'));
     const worldTierSummaryEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-world-tier-summary'));
     const facCountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-fac'));
     const npcCountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-npc'));
@@ -331,7 +332,7 @@ export function bindAdventureWizardEvents(rootEl) {
         : null;
 
     function switchTab(name) {
-        if (['world', 'character', 'adventure'].includes(name)) activeTab = name;
+        if (['world', 'worldmap', 'character', 'adventure'].includes(name)) activeTab = name;
         tabButtons.forEach(btn => {
             const active = btn.getAttribute('data-aw-tab') === name;
             btn.classList.toggle('is-active', active);
@@ -393,8 +394,9 @@ export function bindAdventureWizardEvents(rootEl) {
     function syncWorldTierControls() {
         const worldMaps = isWorldMapsOn();
         if (locCountWrap) locCountWrap.style.display = worldMaps ? 'none' : '';
-        if (t1CountWrap) t1CountWrap.style.display = worldMaps ? '' : 'none';
-        if (t2PerT1Wrap) t2PerT1Wrap.style.display = worldMaps ? '' : 'none';
+        if (locDelegatedNote) locDelegatedNote.style.display = worldMaps ? '' : 'none';
+        if (worldmapDisabledEl) worldmapDisabledEl.style.display = worldMaps ? 'none' : '';
+        if (worldmapEnabledEl) worldmapEnabledEl.style.display = worldMaps ? '' : 'none';
         if (worldTierSummaryEl) {
             if (worldMaps) {
                 const t1 = clampTierCount(t1CountInput?.value);
@@ -822,7 +824,10 @@ export function bindAdventureWizardEvents(rootEl) {
         const open = section.classList.toggle('is-open');
         toggleBtn.setAttribute('aria-expanded', String(open));
         if (bodyEl) bodyEl.style.display = open ? '' : 'none';
-        if (open && !profilesLoaded) void loadProfiles();
+        if (open) {
+            refreshMeta();
+            if (!profilesLoaded) void loadProfiles();
+        }
         saveWizardDraft();
     });
 
@@ -830,9 +835,19 @@ export function bindAdventureWizardEvents(rootEl) {
     tabButtons.forEach(btn => {
         btn.addEventListener('click', () => {
             switchTab(btn.getAttribute('data-aw-tab') || 'world');
+            refreshMeta();
             saveWizardDraft();
         });
     });
+
+    const onNarratorOptionsChanged = () => {
+        if (!section.isConnected) {
+            document.removeEventListener('multihog:narrator-options-changed', onNarratorOptionsChanged);
+            return;
+        }
+        refreshMeta();
+    };
+    document.addEventListener('multihog:narrator-options-changed', onNarratorOptionsChanged);
 
     // Genre selection
     genreButtons.forEach(btn => {

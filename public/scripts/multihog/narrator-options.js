@@ -22,6 +22,8 @@ const nativeDefinitions = [
 ];
 const mappingTag = 'dungeon_reality_and_hidden_mapping';
 const mappingTitle = 'Builds persistent district-scale settlements and room-scale dungeons or significant interiors. Settlement buildings remain assets unless CreateAreaMap explicitly promotes them.';
+const worldMapsTag = 'world_maps';
+const worldMapsTitle = 'Opt-in Alpha feature. Enables the T1–T3 world map hierarchy (regions, sites, localities), relative coordinates, routes, and spatial tools. Turning this off pauses World Maps without deleting stored geography.';
 export function readNarratorOptions({ read = readStateComponent, identity = getChatIdentity } = {}) {
     const chat = identity(), component = narratorConfigurationComponent(chat);
     if (!component) return { available: false, values: {} };
@@ -128,7 +130,7 @@ export function createNarratorOptionViews({ read = readNarratorOptions, create =
                 node.checked = state.values[key] === true; node.disabled = busy || locked;
                 if (surface === 'native') {
                     const label = node.closest?.('label');
-                    if (label) label.title = key === mappingTag ? mappingTitle : locked ? 'Managed in Game Systems (unlocked) — edit it there instead.' : '';
+                    if (label) label.title = key === mappingTag ? mappingTitle : key === worldMapsTag ? worldMapsTitle : locked ? 'Managed in Game Systems (unlocked) — edit it there instead.' : '';
                 }
             });
             const quests = root.querySelector(surface === 'native' ? '#rpg_quests_options' : '#rt_onboarding_quest_options');
@@ -145,7 +147,9 @@ export function createNarratorOptionViews({ read = readNarratorOptions, create =
                     // Restore canonical checks while all views wait for the same acknowledgement.
                     refresh();
                     const result = await saving; if (result.detached || !current()) return;
-                    acknowledged = true; refresh(); await config[surface]?.(key, result, current);
+                    acknowledged = true; refresh();
+                    if (typeof globalThis.CustomEvent === 'function') globalThis.document?.dispatchEvent?.(new globalThis.CustomEvent('multihog:narrator-options-changed', { detail: { key, enabled } }));
+                    await config[surface]?.(key, result, current);
                 } catch (error) { if (current()) report(error, acknowledged); }
                 finally { refresh(); }
             };

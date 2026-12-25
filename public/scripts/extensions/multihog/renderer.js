@@ -2148,6 +2148,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     <div class="rt-aw-body" id="rt-aw-body" style="display:none;">
                         <div class="rt-aw-tabs" role="tablist" aria-label="Create Adventure sections">
                             <button type="button" class="rt-aw-tab-btn is-active" data-aw-tab="world" role="tab" aria-selected="true">World</button>
+                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="worldmap" role="tab" aria-selected="false">World Map (Alpha)</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="character" role="tab" aria-selected="false">Character</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="adventure" role="tab" aria-selected="false">Adventure</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="review" role="tab" aria-selected="false">Review</button>
@@ -2196,14 +2197,6 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                     <span>Locations</span>
                                     <input type="number" id="rt-aw-count-loc" class="text_pole" min="0" max="20" step="1" value="4" />
                                 </label>
-                                <label class="rt-aw-count-field" id="rt-aw-count-t1-wrap" for="rt-aw-count-t1" style="display:none;">
-                                    <span>Regions (T1)</span>
-                                    <input type="number" id="rt-aw-count-t1" class="text_pole" min="0" max="10" step="1" value="2" />
-                                </label>
-                                <label class="rt-aw-count-field" id="rt-aw-count-t2-wrap" for="rt-aw-count-t2-per-t1" style="display:none;">
-                                    <span>Sites per Region (T2)</span>
-                                    <input type="number" id="rt-aw-count-t2-per-t1" class="text_pole" min="0" max="10" step="1" value="2" />
-                                </label>
                                 <label class="rt-aw-count-field" for="rt-aw-count-fac">
                                     <span>Factions</span>
                                     <input type="number" id="rt-aw-count-fac" class="text_pole" min="0" max="20" step="1" value="2" />
@@ -2213,7 +2206,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                     <input type="number" id="rt-aw-count-npc" class="text_pole" min="0" max="20" step="1" value="6" />
                                 </label>
                             </div>
-                            <small class="rt-aw-muted" id="rt-aw-world-tier-summary" style="display:none;"></small>
+                            <small class="rt-aw-muted" id="rt-aw-world-loc-delegated" style="display:none;">Locations are managed in the <b>World Map (Alpha)</b> tab.</small>
 
                             <label class="rt-aw-label" for="rt-aw-world-instructions">
                                 <span>World Instructions (optional)</span>
@@ -2226,6 +2219,32 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 <i class="fa-solid fa-circle-question rt-aw-help-icon" tabindex="0" role="img" aria-label="Note about Economy Anchor" title="Generates a compact 3-line currency and price scale for the setting so starting gear, wealth, bounties, and merchant prices stay consistent."></i>
                                 <small class="rt-aw-muted">Calibrates currency, gear values, and payouts to the world.</small>
                             </label>
+                        </div>
+
+                        <div class="rt-aw-pane" data-aw-pane="worldmap" style="display:none;">
+                            <div class="rt-aw-notice" id="rt-aw-worldmap-disabled">
+                                <b>World Maps (Alpha)</b> is currently off. Enable <b>🌐 World Maps (Alpha)</b> under <b>Components</b> to generate tiered T1 regions and T2 sites here instead of tierless Locations in the World tab.
+                            </div>
+                            <div id="rt-aw-worldmap-enabled" style="display:none;">
+                                <div class="rt-aw-counts-header">
+                                    <span class="rt-aw-field-label">Tiered Locations to Generate</span>
+                                    <small class="rt-aw-muted">Defaults to 0 when importing. Set both to 0 to skip location generation.</small>
+                                </div>
+                                <div class="rt-aw-counts-grid">
+                                    <label class="rt-aw-count-field" id="rt-aw-count-t1-wrap" for="rt-aw-count-t1">
+                                        <span>Regions (T1)</span>
+                                        <input type="number" id="rt-aw-count-t1" class="text_pole" min="0" max="10" step="1" value="2" />
+                                    </label>
+                                    <label class="rt-aw-count-field" id="rt-aw-count-t2-wrap" for="rt-aw-count-t2-per-t1">
+                                        <span>Sites per Region (T2)</span>
+                                        <input type="number" id="rt-aw-count-t2-per-t1" class="text_pole" min="0" max="10" step="1" value="2" />
+                                    </label>
+                                </div>
+                                <small class="rt-aw-muted" id="rt-aw-world-tier-summary"></small>
+                                <small class="rt-aw-muted" style="display:block; margin-top:6px;">
+                                    Creates broad T1 regions and T2 sites placed on the world map automatically. T3 localities (districts, buildings, rooms) are created during play or by the Map Architect.
+                                </small>
+                            </div>
                         </div>
 
                         <div class="rt-aw-pane" data-aw-pane="character" style="display:none;">

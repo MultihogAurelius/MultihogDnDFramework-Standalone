@@ -109,7 +109,7 @@ async function propose(context, current, target, pending) {
         const output = await collectModelText(provider, { profile, secrets, signal, purpose: 'lorebook-agent',
             jobId: context.job?.id, runId: run?.id, messages: [
                 { role: 'system', content: SPATIAL_AGENT + '\n' + SPATIAL_PROPOSAL },
-                { role: 'user', content: JSON.stringify({ target, pending, initialized: world?.initialized, catalog, entries, history,
+                { role: 'user', content: JSON.stringify({ target, pending, initialized: Boolean(world?.initialized), catalog, entries, history,
                     earlier: { locations: draft.locations, territories: draft.territories, sites: draft.sites } }) },
             ] }, { errorPrefix: 'WORLD_PROPOSAL', maxContextBytes: 1024 * 1024, maxOutputBytes: 128 * 1024 });
         let part;
@@ -182,7 +182,11 @@ export async function adventureGeography(context, input) {
     if (input.expectedScopeRevision !== current.source.revision) return null; // commit checks the receipt before rejecting stale revisions
     const activateWorld = !lore.getScopeState(input.scopeId).value.spatial;
     const draft = await propose(context, current, null, pending);
-    demand(!draft.conflicts.length, 'Resolve conflicting adventure geography before continuing.');
+    if (draft.conflicts.length) {
+        const detail = draft.conflicts.map(c => typeof c === 'string' ? c : JSON.stringify(c)).slice(0, 5).join('; ');
+        console.warn('[World Map] Adventure geography conflicts:', detail);
+        throw new MultihogStateError(`Resolve conflicting adventure geography before continuing: ${detail}`, 'INVALID_GEOGRAPHY', 400, { conflicts: draft.conflicts });
+    }
     const ancestors = draft.locations.filter(row => !row.id);
     const assignments = new Map(draft.locations.filter(row => row.id).map(row => [row.id, row]));
     const needed = new Set();
