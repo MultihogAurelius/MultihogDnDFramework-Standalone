@@ -1,14 +1,24 @@
+const plainLabel = String.raw`[\p{L}][\p{L}\p{M}'’.]*(?:-[\p{L}\p{M}'’.]+)*(?:\s+[\p{L}][\p{L}\p{M}'’.]*(?:-[\p{L}\p{M}'’.]+)*){0,4}`;
+const bracketNote = String.raw`(?:\s*(?:[—–,;:-]\s*|\s+)([^\s\]\r\n][^\]\r\n]{0,59}))?\s*`;
+const bracketNoteNonCapturing = String.raw`(?:\s*(?:[—–,;:-]\s*|\s+)[^\s\]\r\n][^\]\r\n]{0,59})?\s*`;
 const checkPattern = /^\(([\p{L}][\p{L}\p{M} '’-]{0,59}):\s*DC\s+(\d{1,3})(?:\s*[,;—–-][^()\r\n]{1,120})?\)$/iu;
-const rollPattern = /^\(Roll:\s*([1-9]|1\d|20)(?:\s*\[Roll\])?\s*([+−-])\s*(\d{1,3})(?:\s*\[Mod\])?\s*=\s*(-?\d{1,4})(?:\s*[—–-]\s*(?:critical\s+)?(?:success|failure|pass|fail))?\)$/i;
-const attackTermMatch = String.raw`[+−-]\s*\d{1,3}(?:\s*\[[^\]\r\n]{1,40}\])?`;
-const attackTermCapture = String.raw`([+−-])\s*(\d{1,3})(?:\s*\[([^\]\r\n]{1,40})\])?`;
+const rollPattern = new RegExp(
+    String.raw`^\(Roll:\s*([1-9]|1\d|20)(?:\s*\[Roll${bracketNoteNonCapturing}\])?\s*([+−-])\s*(\d{1,3})(?:\s*\[Mod${bracketNoteNonCapturing}\])?\s*=\s*(-?\d{1,4})(?:\s*[—–-]\s*(?:critical\s+)?(?:success|failure|pass|fail))?\)$`,
+    'iu',
+);
+const attackTermMatch = String.raw`[+−-]\s*\d{1,3}(?:\s*\[[^\]\r\n]{1,40}\]|\s+${plainLabel})?`;
+const attackTermCapture = String.raw`([+−-])\s*(\d{1,3})(?:\s*\[([^\]\r\n]{1,40})\]|\s+(${plainLabel}))?`;
 const attackPattern = new RegExp(
-    String.raw`^\(Attack:\s*([1-9]|1\d|20)(?:\s*\/\s*([1-9]|1\d|20))?\s*\[Roll(?:\s*[—–,;:-]\s*([^\]\r\n]{1,60}))?\]\s*([+−-])\s*(\d{1,3})\s*\[Mod\]((?:\s*${attackTermMatch})*)\s*=\s*(-?\d{1,4})\s+vs\s+AC\s+(\d{1,3})(?:\s*;\s*(?:advantage|disadvantage)\s+rolls:\s*(?:[1-9]|1\d|20)\s*\/\s*(?:[1-9]|1\d|20))?(?:\s*[—–-]\s*(?:critical\s+)?(?:hit|miss|success|failure|pass|fail))?\)$`,
+    String.raw`^\(Attack:\s*([1-9]|1\d|20)(?:\s*\/\s*([1-9]|1\d|20))?\s*\[Roll${bracketNote}\]\s*([+−-])\s*(\d{1,3})\s*\[Mod${bracketNote}\]((?:\s*${attackTermMatch})*)\s*=\s*(-?\d{1,4})\s+vs\s+AC\s+(\d{1,3})(?:\s*;\s*(?:advantage|disadvantage)\s+rolls:\s*(?:[1-9]|1\d|20)\s*\/\s*(?:[1-9]|1\d|20))?(?:\s*[—–-]\s*(?:critical\s+)?(?:hit|miss|success|failure|pass|fail))?\)$`,
     'iu',
 );
 const extraAttackTermPattern = new RegExp(attackTermCapture, 'gu');
-const damagePattern = /^\(Damage:\s*([^→()\r\n]{1,100}?)\s*→\s*(?:(\d+(?:\s*\+\s*\d+)+)\s*=\s*)?(\d{1,6})\s+([\p{L}][\p{L} -]{0,39}?)(?:\s*([—–;,]\s*[^()\r\n]{1,120}))?\)$/iu;
-const diceFormula = /^(?:[1-9]\d{0,2})?d[1-9]\d{0,2}(?:\s*[+−-]\s*(?:\d{0,3}d)?\d{1,3})*$/i;
+const damagePattern = /^\(Damage:\s*([^→()\r\n]{1,100}?)\s*→\s*(?:(\d+(?:\s*[+−-]\s*\d+)+)\s*=\s*)?(\d{1,6})\s+([\p{L}][\p{L} -]{0,39}?)(?:\s*([—–;,]\s*[^()\r\n]{1,120}))?\)$/iu;
+const diceTermLabel = String.raw`(?:\s*\[[\p{L}\p{N}][\p{L}\p{M}\p{N} '’.,:-]*\]|\s+${plainLabel})`;
+const diceFormula = new RegExp(
+    String.raw`^(?:[1-9]\d{0,2})?d[1-9]\d{0,2}${diceTermLabel}?(?:\s*[+−-]\s*(?:(?:[1-9]\d{0,2})?d[1-9]\d{0,2}|\d{1,3})${diceTermLabel}?)*$`,
+    'iu',
+);
 
 function d20Roll(label, target, [, die, sign, modifier, total], attack = false) {
     const bonus = sign === '+' ? Number(modifier) : -Number(modifier);
@@ -23,7 +33,7 @@ function d20Roll(label, target, [, die, sign, modifier, total], attack = false) 
 }
 
 function parseAttackRoll(match) {
-    const [, firstDie, secondDie, rollNote, sign, modifier, extraText, total, target] = match;
+    const [, firstDie, secondDie, rollNote, sign, modifier, modNote, extraText, total, target] = match;
     let die = firstDie;
     if (secondDie) {
         const a = Number(firstDie);
@@ -41,14 +51,16 @@ function parseAttackRoll(match) {
     const head = secondDie
         ? `${firstDie} / ${secondDie}${rollNote ? ` [${rollNote.trim()}]` : ''}`
         : (rollNote ? `${die} [${rollNote.trim()}]` : die);
-    const formulaParts = [`${head} ${sign} ${modifier}`];
+    const modPart = modNote ? `${modifier} [${modNote.trim()}]` : modifier;
+    const formulaParts = [`${head} ${sign} ${modPart}`];
     if (extraText) {
         extraAttackTermPattern.lastIndex = 0;
         let term;
         while ((term = extraAttackTermPattern.exec(extraText))) {
-            const [, termSign, termValue, termLabel] = term;
+            const [, termSign, termValue, bracketLabel, bareLabel] = term;
+            const termLabel = (bracketLabel ?? bareLabel)?.trim();
             sum += termSign === '+' ? Number(termValue) : -Number(termValue);
-            formulaParts.push(`${termSign} ${termValue}${termLabel ? ` [${termLabel.trim()}]` : ''}`);
+            formulaParts.push(`${termSign} ${termValue}${termLabel ? ` [${termLabel}]` : ''}`);
         }
     }
     if (sum !== Number(total)) return null;
@@ -80,13 +92,13 @@ export function parseCombatRoll(text) {
     const [, source, breakdown, total, type, rawNote] = damage;
     const group = /^([1-9]\d{0,2})\s+[\p{L}-]+$/u.exec(source);
     const named = /^[\p{L}][\p{L}\p{M}\p{N} '’.:-]*$/u.exec(source);
-    // Validate the arithmetic without its source labels, preserving them for display.
-    const dice = source.replace(/(\d)\s*\[[\p{L}\p{N}][\p{L}\p{M}\p{N} '’.-]*\]/gu, '$1 ').trimEnd();
-    if (!diceFormula.test(dice) && !((group || named) && breakdown)) return null;
+    if (!diceFormula.test(source) && !((group || named) && breakdown)) return null;
     if (breakdown) {
-        const parts = breakdown.split('+').map(Number);
-        if (group && parts.length !== Number(group[1])) return null;
-        if (parts.reduce((sum, part) => sum + part, 0) !== Number(total)) return null;
+        const terms = breakdown.match(/[+−-]?\s*\d+/g);
+        if (!terms) return null;
+        if (group && terms.length !== Number(group[1])) return null;
+        const sum = terms.reduce((acc, term) => acc + Number(term.replace('−', '-').replace(/\s+/g, '')), 0);
+        if (sum !== Number(total)) return null;
     }
     const formula = source + ' →' + (breakdown ? ` ${breakdown} =` : '');
     const note = rawNote?.trim();

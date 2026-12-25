@@ -55,6 +55,7 @@ function portraitImage(images, key, src, name) {
     image.loading = 'lazy';
     image.addEventListener('load', () => {
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        if (image.parentElement?.classList.contains('rt-reveal-in')) return;
         image.animate([
             { opacity: 0, transform: 'translateX(-6px) scale(.94)' },
             { opacity: 1, transform: 'translateX(0) scale(1)' },

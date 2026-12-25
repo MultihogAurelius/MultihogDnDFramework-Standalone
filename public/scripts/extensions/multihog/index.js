@@ -1895,6 +1895,9 @@ export const multihogReady = (async function init() {
                 messageElement.querySelectorAll('.mes_text .mh-xp-award').forEach((award, idx) => {
                     applyRevealIn(messageElement, 'xp' + idx, [award]);
                 });
+                messageElement.querySelectorAll('.mes_text .mh-combat-turn').forEach((turn, idx) => {
+                    applyRevealIn(messageElement, 'turn' + idx, [turn]);
+                });
             }
             if (!streaming && !message?.is_user && !message?.is_system && readStateComponent('global-config', { fields: ['enabled'] }).value.enabled !== false) {
                 decorateStatusFooter(messageElement, generationUpdate, currentFooterLayout());

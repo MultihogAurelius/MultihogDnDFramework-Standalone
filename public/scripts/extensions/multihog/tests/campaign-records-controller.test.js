@@ -25,7 +25,7 @@ vi.mock('../../../multihog/native-agent-configuration.js', () => ({ refreshNativ
 vi.mock('../dungeon-reality.js', () => ({ extractDungeonMapSection: vi.fn(), parseDungeonMapDocument: vi.fn(), stripDungeonMapSection: vi.fn() }));
 vi.mock('../src/ui/panel/lorebook-display-groups.js', () => ({ groupLorebookManifest: f.groups }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn() }));
-vi.mock('../src/state/section-enabled.js', () => ({ isLocationMappingEnabled: () => false }));
+vi.mock('../src/state/section-enabled.js', () => ({ isLocationMappingEnabled: () => false, isWorldMapsEnabled: () => false }));
 vi.mock('../src/ui/panel/dungeon-map-panel.js', () => ({ openDungeonMapReadablePopup: vi.fn() }));
 vi.mock('../../../multihog/tracker-view.js', () => ({ refreshRenderedView: vi.fn() }));
 vi.mock('../../../multihog/agent-view-refresh.js', () => ({ refreshAgentManifestNow: vi.fn(), refreshLorebookAgentViewsNow: vi.fn() }));
@@ -45,7 +45,15 @@ vi.mock('../../../../script.js', () => ({ substituteParams: value => value }));
 import { mountCampaignRecordsView, refreshCampaignRecordsView } from '../src/ui/panel/campaign-records-controller.js';
 import { showWorldImport } from '../../../multihog/world-import-dialog.js';
 
-function node() { return { style: {}, children: [], innerHTML: 'original', appendChild(child) { this.children.push(child); }, querySelector() { return null; } }; }
+function node() { return { style: {}, children: [], innerHTML: 'original', appendChild(child) { this.children.push(child); }, querySelector() { return null; }, setAttribute() {}, addEventListener() {} }; }
+const findDescendant = (root, predicate) => {
+    for (const child of root.children || []) {
+        if (predicate(child)) return child;
+        const nested = findDescendant(child, predicate);
+        if (nested) return nested;
+    }
+    return null;
+};
 function panel() { const list=node();return { list, isConnected:true, style:{display:''}, querySelector: vi.fn(() => list) }; }
 let current;
 beforeEach(() => { vi.clearAllMocks();f.chat='a';f.signal={aborted:false};f.scene.mockResolvedValue();f.readScene.mockReturnValue({locationImages:false});f.records.mockReturnValue({});f.catalog.mockResolvedValue([]);f.groups.mockReturnValue([]);vi.stubGlobal('document',{ getElementById: () => current, createElement: node });current=null; });
@@ -75,7 +83,7 @@ it('loads empty Campaign Records on first open while the scene refresh is pendin
         await Promise.resolve();
         expect(f.scene).toHaveBeenCalledOnce();
         expect(f.groups).toHaveBeenCalledWith([], expect.objectContaining({ ensureNpcs: true }));
-        const importButton = current.list.children.find(child => child.textContent === 'Expand World');
+        const importButton = findDescendant(current.list, child => child.textContent === 'Expand World');
         importButton.onclick();
         expect(showWorldImport).toHaveBeenCalledOnce();
     } finally {
@@ -104,7 +112,24 @@ it('discards Campaign Records results from a chat that is no longer open', async
 });
 
 it('rejects catalog results after the original panel disconnects', async () => {
-    let resolve;f.catalog.mockImplementation(() => new Promise(r=>resolve=r));current=panel();const original=current;const view=mountCampaignRecordsView({agentPanel:original});
-    const pending=view.refresh('manual-button');while(!resolve) await Promise.resolve();
-    original.isConnected=false;current=panel();resolve([]);await pending;expect(f.groups).not.toHaveBeenCalled();expect(current.list.innerHTML).toBe('original');
+    const started = Promise.withResolvers();
+    const catalog = Promise.withResolvers();
+    f.catalog.mockImplementation(() => {
+        started.resolve();
+        return catalog.promise;
+    });
+    current = panel();
+    const original = current;
+    const view = mountCampaignRecordsView({ agentPanel: original });
+    const pending = view.refresh('manual-button');
+    await Promise.race([
+        started.promise,
+        pending.then(() => { throw new Error('Expected refresh to invoke getLorebookManifest'); }),
+    ]);
+    original.isConnected = false;
+    current = panel();
+    catalog.resolve([]);
+    await pending;
+    expect(f.groups).not.toHaveBeenCalled();
+    expect(current.list.innerHTML).toBe('original');
 });

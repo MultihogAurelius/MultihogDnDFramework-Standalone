@@ -13683,7 +13683,7 @@ dialog.popup.rt-help-popup {
 .rt-benched-level-up { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .rt-pending-levelup-defer { width: max-content; white-space: nowrap; flex: 0 0 auto; }
 .rt-pending-levelup-text { flex: 1 1 220px; min-width: 0; font-weight: 600; }
-.rt-combat-init-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin-bottom: 6px; border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.14); font-size: 0.85em; transition: border-color 150ms ease, background-color 150ms ease; }
+.rt-combat-init-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin-top: 6px; margin-bottom: 6px; border-radius: 6px; border: 1px solid rgba(239, 68, 68, 0.6); background: rgba(239, 68, 68, 0.14); font-size: 0.85em; transition: border-color 150ms ease, background-color 150ms ease; }
 .rt-combat-init-spinner { flex: 0 0 auto; display: inline-flex; align-items: center; color: #f87171; }
 .rt-combat-init-text { flex: 1 1 220px; min-width: 0; font-weight: 600; }
 .rt-combat-init-banner:has(> .rt-batch-next) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
@@ -14589,6 +14589,18 @@ body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
     height: var(--avatar-base-width);
 }
 
+#chat:not(.rt-story):has(> .mes)::after {
+    content: "";
+    display: block;
+    flex: 0 0 24px;
+    pointer-events: none;
+}
+
+#sheld:has(#rt-combat-init-banner) #chat:not(.rt-story):has(> .mes)::after,
+body:not(.documentstyle, .hideChatAvatars) #chat:not(.rt-story):has(> .last_mes .mh-combat-turn img)::after {
+    flex-basis: calc(var(--avatar-base-width, 50px) + 24px);
+}
+
 .rt-footer-designer {
     display: grid;
     gap: .75em;
@@ -14909,7 +14921,8 @@ html.rt-cyoa-active #send_textarea::placeholder {
 }
 
 .mes_text .mh-skill-roll.rt-reveal-in,
-.mes_text .mh-xp-award.rt-reveal-in {
+.mes_text .mh-xp-award.rt-reveal-in,
+.mes_text .mh-combat-turn.rt-reveal-in {
     animation: rt-reveal-in 950ms cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
     animation-delay: calc(var(--rt-reveal-delay, 0ms) - var(--rt-reveal-elapsed, 0ms));
 }
@@ -14928,6 +14941,7 @@ html.rt-cyoa-active #send_textarea::placeholder {
     .mes_text .rt-reveal-in,
     .mes_text .mh-skill-roll.rt-reveal-in,
     .mes_text .mh-xp-award.rt-reveal-in,
+    .mes_text .mh-combat-turn.rt-reveal-in,
     .mes_text .rt-reveal-in > button { animation: none; }
 }
 

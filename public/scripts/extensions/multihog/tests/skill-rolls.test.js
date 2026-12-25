@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCombatRoll, parseCustomRoll, parseSkillRoll } from '../../../multihog/skill-rolls.js';
+import { matchRollEnd, parseCombatRoll, parseCustomRoll, parseSkillRoll } from '../../../multihog/skill-rolls.js';
 
 describe('GM skill roll presentation', () => {
     it('counts meeting the DC as a success', () => {
@@ -76,9 +76,27 @@ describe('GM combat roll presentation', () => {
             target: 'AC 14',
             formula: '12 / 20 [disadvantage, take 12] + 7 =',
         });
+        expect(parseCombatRoll('(Attack: 17 [Roll] + 7 [Mod, including Road Rustle] = 24 vs AC 16)')).toEqual({
+            label: 'Attack',
+            die: '17',
+            total: '24',
+            success: true,
+            attack: true,
+            target: 'AC 16',
+            formula: '17 + 7 [including Road Rustle] =',
+        });
+        expect(parseCombatRoll('(Attack: 17 [Roll] + 5 [Mod] + 2 Road Rustle = 24 vs AC 16)')).toEqual({
+            label: 'Attack',
+            die: '17',
+            total: '24',
+            success: true,
+            attack: true,
+            target: 'AC 16',
+            formula: '17 + 5 + 2 [Road Rustle] =',
+        });
     });
 
-    it('preserves trailing notes on damage rolls', () => {
+    it('preserves trailing notes and unbracketed labels on damage rolls', () => {
         expect(parseCombatRoll('(Damage: 2d6 → 5 + 3 = 8 precision — Mara threatens the cutpurse)')).toEqual({
             label: 'Damage',
             formula: '2d6 → 5 + 3 =',
@@ -93,6 +111,36 @@ describe('GM combat roll presentation', () => {
             type: 'piercing',
             note: '; critical',
         });
+        expect(parseCombatRoll('(Damage: d6 + 4 + 2d6 Sneak Attack → 3 + 4 + 2 + 4 = 13 piercing)')).toEqual({
+            label: 'Damage',
+            formula: 'd6 + 4 + 2d6 Sneak Attack → 3 + 4 + 2 + 4 =',
+            total: '13',
+            type: 'piercing',
+        });
+        expect(parseCombatRoll('(Damage: d8 + 3 + 2 Road Rustle → 1 + 3 + 2 = 6 slashing; Ford’s Stamina −4 → 2 slashing)')).toEqual({
+            label: 'Damage',
+            formula: 'd8 + 3 + 2 Road Rustle → 1 + 3 + 2 =',
+            total: '6',
+            type: 'slashing',
+            note: '; Ford’s Stamina −4 → 2 slashing',
+        });
+        expect(parseCombatRoll('(Damage: d8 + 2d6 Death-Tithe - 1 → 4 + 3 + 2 - 1 = 8 slashing)')).toEqual({
+            label: 'Damage',
+            formula: 'd8 + 2d6 Death-Tithe - 1 → 4 + 3 + 2 - 1 =',
+            total: '8',
+            type: 'slashing',
+        });
+    });
+
+    it('matches wrapped roll ends for all new combat formats', () => {
+        const cases = [
+            '*(Damage: d6 + 4 + 2d6 Sneak Attack → 3 + 4 + 2 + 4 = 13 piercing)*',
+            '*(Attack: 17 [Roll] + 7 [Mod, including Road Rustle] = 24 vs AC 16)*',
+            '*(Damage: d8 + 3 + 2 Road Rustle → 1 + 3 + 2 = 6 slashing; Ford’s Stamina −4 → 2 slashing)*',
+        ];
+        for (const text of cases) {
+            expect(matchRollEnd(text, 0)).toBe(text.length);
+        }
     });
 
     it.each([

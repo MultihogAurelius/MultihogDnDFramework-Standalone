@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
-import { createGenerationDraftDisplay, getSmoothStreamingDelay } from '../public/scripts/multihog/generation-draft-display.js';
+import { closeStreamingEmphasis, createGenerationDraftDisplay, getSmoothStreamingDelay } from '../public/scripts/multihog/generation-draft-display.js';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -617,4 +617,153 @@ test('aligns trailing whitespace trimmed at a slice boundary without flushing th
     expect(render.mock.calls.at(-1)[0].length).toBeLessThan(next.length);
     jest.runAllTimers();
     expect(render).toHaveBeenLastCalledWith(next);
+});
+
+test('smooth streaming closes in-progress bold spans immediately and keeps trailing whitespace outside closing markers', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 40, noThink: false }),
+    });
+    const render = jest.fn();
+    const text = 'The **ancient blade** gleams.';
+    display.show('bold-1', text, '', render, { live: true });
+    jest.runAllTimers();
+
+    const frames = render.mock.calls.map(([shown]) => shown);
+    expect(frames).toContain('The **a**');
+    expect(frames).toContain('The **ancient** ');
+    expect(frames).toContain('The **ancient blade**');
+    expect(frames).not.toContain('The *');
+    expect(frames).not.toContain('The **');
+    expect(frames).not.toContain('The **a');
+    expect(frames).not.toContain('The **ancient **');
+    expect(frames.at(-1)).toBe(text);
+});
+
+test('smooth streaming keeps combat headings and punctuation-adjacent bold spans closed from the first character', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 40, noThink: false }),
+    });
+    const render = jest.fn();
+    const heading = '**⚔️ Ford**\nStrikes!';
+    display.show('bold-heading', heading, '', render, { live: true });
+    jest.runAllTimers();
+    const headingFrames = render.mock.calls.map(([shown]) => shown);
+    expect(headingFrames).not.toContain('*');
+    expect(headingFrames).not.toContain('**');
+    expect(headingFrames).toContain('**⚔️ Ford**');
+    expect(headingFrames.at(-1)).toBe(heading);
+
+    render.mockClear();
+    const quoted = '“**Hello**”';
+    display.show('bold-quote', quoted, '', render, { live: true });
+    jest.runAllTimers();
+    const quoteFrames = render.mock.calls.map(([shown]) => shown);
+    expect(quoteFrames).not.toContain('“*');
+    expect(quoteFrames).not.toContain('“**');
+    expect(quoteFrames).toContain('“**H**');
+    expect(quoteFrames.at(-1)).toBe(quoted);
+});
+
+test('closeStreamingEmphasis handles triple asterisks, nested emphasis, and multiple bold spans on one line', () => {
+    const triple = '***bold italic***!';
+    expect(closeStreamingEmphasis('***b', triple)).toBe('***b***');
+    expect(closeStreamingEmphasis('***bold italic*', triple)).toBe('***bold italic***');
+    expect(closeStreamingEmphasis('***bold italic**', triple)).toBe('***bold italic***');
+    expect(closeStreamingEmphasis('***bold italic***', triple)).toBe('***bold italic***');
+
+    const nested = '**bold *italic* end**';
+    expect(closeStreamingEmphasis('**bold *', nested)).toBe('**bold** ');
+    expect(closeStreamingEmphasis('**bold *i', nested)).toBe('**bold *i***');
+    expect(closeStreamingEmphasis('**bold *italic* e', nested)).toBe('**bold *italic* e**');
+
+    const multi = '**Alice** hits **Bob** hard.';
+    expect(closeStreamingEmphasis('**Alice** hits **', multi)).toBe('**Alice** hits ');
+    expect(closeStreamingEmphasis('**Alice** hits **B', multi)).toBe('**Alice** hits **B**');
+});
+
+test('closeStreamingEmphasis ignores code spans, fenced blocks, horizontal rules, and unclosed markers', () => {
+    const inlineCode = 'Use `**code**` here.';
+    expect(closeStreamingEmphasis('Use `**co', inlineCode)).toBe('Use `**co');
+
+    const fenced = '```\n**not bold**\n```\nAfter.';
+    expect(closeStreamingEmphasis('```\n**not', fenced)).toBe('```\n**not');
+
+    const hr = '***\nNext **bold**';
+    expect(closeStreamingEmphasis('***\nNext **b', hr)).toBe('***\nNext **b**');
+    expect(closeStreamingEmphasis('**', hr)).toBe('**');
+
+    const unclosed = 'Literal **never closed.';
+    expect(closeStreamingEmphasis('Literal **nev', unclosed)).toBe('Literal **nev');
+});
+
+test('smooth streaming keeps partial bold XP and roll tags hidden until complete', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 40, noThink: false }),
+    });
+    const render = jest.fn();
+    const xp = 'Win! **(Party XP: +150 | Found the vault)** Onward.';
+    display.show('bold-xp', xp, '', render, { live: true });
+    jest.runAllTimers();
+    for (const [shown] of render.mock.calls) {
+        expect(shown).not.toMatch(/\(\s*Party\s+XP:[^)]*$/i);
+        expect(shown).not.toMatch(/\*\*\(Party XP:[^)]*\*\*/i);
+    }
+    expect(render).toHaveBeenLastCalledWith(xp);
+
+    render.mockClear();
+    display.show('bold-roll-partial', 'Hit! **(Attack: 17', '', render, { live: true });
+    jest.advanceTimersByTime(1000);
+    for (const [shown] of render.mock.calls) {
+        expect('Hit! '.startsWith(shown)).toBe(true);
+    }
+    expect(render).toHaveBeenLastCalledWith('Hit! ');
+    const fullRoll = 'Hit! **(Attack: 17 [Roll] + 7 [Mod, including Road Rustle] = 24 vs AC 16)**';
+    display.show('bold-roll-partial', fullRoll + ' Done.', '', render, { live: true });
+    expect(render).toHaveBeenLastCalledWith(fullRoll);
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith(fullRoll + ' Done.');
+});
+
+test('smooth streaming reveals combat turn headings atomically with a brief pause and holds back partial headings', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 40, noThink: false }),
+    });
+    const render = jest.fn();
+
+    const text = '**⚔️ Ford**\n\nStrikes!\n\n**⚔ Bandit**\n\nLunges!';
+    display.show('turn-1', text, '', render, { live: true });
+    expect(render).toHaveBeenLastCalledWith('**⚔️ Ford**');
+    jest.advanceTimersByTime(499);
+    expect(render).toHaveBeenLastCalledWith('**⚔️ Ford**');
+    jest.advanceTimersByTime(1);
+    expect(render).toHaveBeenLastCalledWith('**⚔️ Ford**\n');
+    jest.runAllTimers();
+
+    const frames = render.mock.calls.map(([shown]) => shown);
+    for (const partial of ['**⚔️ F**', '**⚔️ Fo**', '**⚔️ For**', '**⚔ B**', '**⚔ Ban**']) {
+        expect(frames.some(frame => frame.endsWith(partial))).toBe(false);
+    }
+    expect(frames).toContain('**⚔️ Ford**\n\nStrikes!\n\n**⚔ Bandit**');
+    expect(frames.at(-1)).toBe(text);
+
+    render.mockClear();
+    display.show('turn-2', 'Prev.\n\n**⚔️ Gob', '', render, { live: true });
+    jest.advanceTimersByTime(1500);
+    for (const [shown] of render.mock.calls) {
+        expect('Prev.\n\n'.startsWith(shown)).toBe(true);
+    }
+    expect(render).toHaveBeenLastCalledWith('Prev.\n\n');
+    const complete = 'Prev.\n\n**⚔️ Goblin Skulker**\n\nDucks.';
+    display.show('turn-2', complete, '', render, { live: true });
+    expect(render).toHaveBeenLastCalledWith('Prev.\n\n**⚔️ Goblin Skulker**');
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith(complete);
+
+    render.mockClear();
+    const inline = 'He shouted **⚔️ Ford** loudly.';
+    display.show('turn-inline', inline, '', render, { live: true });
+    jest.runAllTimers();
+    const inlineFrames = render.mock.calls.map(([shown]) => shown);
+    expect(inlineFrames).toContain('He shouted **⚔️ F**');
+    expect(inlineFrames.at(-1)).toBe(inline);
 });

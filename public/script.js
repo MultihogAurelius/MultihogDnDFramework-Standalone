@@ -2275,7 +2275,7 @@ function renderAssistantSnapshot(incomingRun, { livePreview = false, forceCommit
         const reasoning = typeof message.extra?.reasoning === 'string' ? message.extra.reasoning : undefined;
         generationDraftDisplay.show(targetRun.id, text, targetInitialText, (visible, visibleReasoning) => {
             if (view.aborted) return;
-            combatSliceGate.observeVisibleLength(visible.length);
+            combatSliceGate.observeVisibleLength(generationDraftDisplay.getVisibleLength());
             // Interrupts shift the assistant in chat before its DOM row moves.
             if (chat[targetIndex]?.message_id !== targetRun.assistantMessageId
                 && !(pendingInterruptFlush?.runId === targetRun.id

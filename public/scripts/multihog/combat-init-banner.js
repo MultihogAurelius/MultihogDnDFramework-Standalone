@@ -439,7 +439,14 @@ export function syncCombatInitBannerFromRun(run, root = globalThis.document, {
         banner.append(spinner, label);
         const sendForm = root.querySelector?.('#send_form');
         if (sendForm?.parentElement) {
+            const chat = root.querySelector?.('#chat');
+            const wasNearBottom = Boolean(chat && !chat.classList?.contains?.('rt-story')
+                && Number.isFinite(chat.scrollHeight) && Number.isFinite(chat.clientHeight) && Number.isFinite(chat.scrollTop)
+                && (chat.scrollHeight - chat.clientHeight - chat.scrollTop) < 20);
             sendForm.parentElement.insertBefore(banner, sendForm);
+            if (wasNearBottom) {
+                chat.scrollTop = chat.scrollHeight;
+            }
         } else {
             (root.body || root).appendChild(banner);
         }
