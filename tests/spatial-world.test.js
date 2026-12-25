@@ -139,13 +139,17 @@ test('legacy estimates freeze before edits and private sites cannot leak through
     } }] }, [...locations, { ...locations[1], id: 'LOC:6', label: 'New' }], locations)).toThrow(/outside/);
 });
 
-test('rollRouteCount and planSiteRoutes deterministically enforce 45/40/15 distribution and exact distances', () => {
+test('rollRouteCount and planSiteRoutes keep most edges single-route with earned parallel alternatives', () => {
     expect(rollRouteCount(() => 0.0)).toBe(1);
-    expect(rollRouteCount(() => 0.449)).toBe(1);
-    expect(rollRouteCount(() => 0.45)).toBe(2);
-    expect(rollRouteCount(() => 0.849)).toBe(2);
-    expect(rollRouteCount(() => 0.85)).toBe(3);
+    expect(rollRouteCount(() => 0.749)).toBe(1);
+    expect(rollRouteCount(() => 0.75)).toBe(2);
+    expect(rollRouteCount(() => 0.949)).toBe(2);
+    expect(rollRouteCount(() => 0.95)).toBe(3);
     expect(rollRouteCount(() => 0.999)).toBe(3);
+    // Tight local hops stay single-route; medium hops cap at 2.
+    expect(rollRouteCount(() => 0.99, { distanceKm: 15, crossRegion: false })).toBe(1);
+    expect(rollRouteCount(() => 0.99, { distanceKm: 40, crossRegion: false })).toBe(2);
+    expect(rollRouteCount(() => 0.99, { distanceKm: 40, crossRegion: true })).toBe(3);
 
     const rows = [
         { id: 'LOC:1', label: 'Valley', tier: 'T1', parentId: null },
@@ -159,16 +163,16 @@ test('rollRouteCount and planSiteRoutes deterministically enforce 45/40/15 distr
         sites: {
             'LOC:2': { x: 0, y: 0, state: 'hidden' },
             'LOC:3': { x: 10, y: 0, state: 'hidden' },
-            'LOC:4': { x: 30, y: 0, state: 'hidden' },
+            'LOC:4': { x: 40, y: 0, state: 'hidden' },
         },
         routes: [{ id: 'r1', from: 'LOC:2', to: 'LOC:3', name: 'Existing Road', distance: 12, known: false }],
     };
-    const rolls = [0.6]; // 2 routes for the new unconnected edge (LOC:3 <-> LOC:4)
+    const rolls = [0.85]; // 2 routes for the 30 km edge (LOC:3 <-> LOC:4)
     let i = 0;
     const slots = planSiteRoutes(sampleWorld, rows, { rng: () => rolls[i++] ?? 0 });
     expect(slots).toHaveLength(2);
-    expect(slots[0]).toMatchObject({ from: 'LOC:3', to: 'LOC:4', routeCount: 2, minDistanceKm: 20 });
-    expect(slots[1]).toMatchObject({ from: 'LOC:2', to: 'LOC:4', routeCount: 1, minDistanceKm: 30 });
+    expect(slots[0]).toMatchObject({ from: 'LOC:3', to: 'LOC:4', routeCount: 2, minDistanceKm: 30 });
+    expect(slots[1]).toMatchObject({ from: 'LOC:2', to: 'LOC:4', routeCount: 1, minDistanceKm: 40 });
 
     // A 4-site square/diamond must include cycle edges (not just a 3-edge 1D MST path).
     const diamondRows = ['R1', 'A', 'B', 'C', 'D'].map((label, idx) => ({

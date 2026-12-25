@@ -343,15 +343,21 @@ export function placeSitesInTerritory(siteSpecs, territoryCircle, existingSites 
     return result;
 }
 
-export const ROUTE_COUNT_WEIGHTS = Object.freeze({ one: 0.45, two: 0.40, three: 0.15 });
-const TWO_ROUTE_THRESHOLD = 0.85;
+export const ROUTE_COUNT_WEIGHTS = Object.freeze({ one: 0.75, two: 0.20, three: 0.05 });
+const TWO_ROUTE_THRESHOLD = 0.95;
 
-/** Roll how many distinct named routes connect a pair of T2 sites (45% 1, 40% 2, 15% 3). */
-export function rollRouteCount(rng = Math.random) {
+/**
+ * Roll how many distinct named routes connect a pair of T2 sites.
+ * Because the cyclic road web already provides alternate multi-hop paths, most edges
+ * stay a clean single road (75% 1, 20% 2, 5% 3). Tight local hops (< 25 km) never
+ * stack parallel tracks, and triples are reserved for long or cross-region crossings.
+ */
+export function rollRouteCount(rng = Math.random, { distanceKm = Infinity, crossRegion = false } = {}) {
+    if (distanceKm < 25 && !crossRegion) return 1;
     const roll = rng();
     if (roll < ROUTE_COUNT_WEIGHTS.one) return 1;
     if (roll < TWO_ROUTE_THRESHOLD) return 2;
-    return 3;
+    return (distanceKm >= 60 || crossRegion) ? 3 : 2;
 }
 
 /**
@@ -481,16 +487,18 @@ export function planSiteRoutes(world, locations, { rng = Math.random, maxPairs =
         addEdge(bestChord.from, bestChord.to, bestChord.distance);
     }
 
+    const parentById = new Map(locations.map(row => [row.id, row.parentId]));
     const slots = [];
     for (const edge of edges) {
         if (existingPairs.has(edge.key)) continue;
         existingPairs.add(edge.key);
+        const crossRegion = Boolean(parentById.get(edge.from) && parentById.get(edge.to) && parentById.get(edge.from) !== parentById.get(edge.to));
         slots.push({
             from: edge.from,
             to: edge.to,
             fromLabel: labels.get(edge.from) || edge.from,
             toLabel: labels.get(edge.to) || edge.to,
-            routeCount: rollRouteCount(rng),
+            routeCount: rollRouteCount(rng, { distanceKm: edge.distance, crossRegion }),
             minDistanceKm: Math.ceil(edge.distance * 10) / 10,
         });
     }
