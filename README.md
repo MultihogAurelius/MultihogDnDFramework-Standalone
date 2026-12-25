@@ -49,7 +49,13 @@ The primary components are:
 <p align="center">
   <img src="https://github.com/user-attachments/assets/54876e76-99f8-498a-8e17-e107bfe6e347" width="100%" alt="Combat in progress" />
   <br>
-  <em>Non-combat scene; the node graph map is on the right</em>
+  <em>Non-combat scene.</em>
+</p>
+
+<p align="center">
+<img width="1919" height="982" alt="image" src="https://github.com/user-attachments/assets/06fab024-0773-4210-9058-7c44016cc94a" />
+  <br>
+  <em>Like a minimal UI? Just minimize the Multihog UI and forget about it entirely.</em>
 </p>
 
 ---
