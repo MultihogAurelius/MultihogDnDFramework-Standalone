@@ -1008,7 +1008,7 @@ export function bindDungeonMapEmbedEvents(root, {
         const areaPane = container.querySelector('.rt-dungeon-graph-scroll');
         const worldPane = container.querySelector('.rt-world-map-inline');
         const heading = container.querySelector('.rt-dungeon-map-heading');
-        if (!buttons.length || !areaPane || !worldPane) return;
+        if (!worldPane) return;
         const areaTitle = heading?.textContent || 'Site map';
         let worldLoaded = false;
         let worldLoading = false;
@@ -1019,19 +1019,9 @@ export function bindDungeonMapEmbedEvents(root, {
             if (typeof requestAnimationFrame === 'function') requestAnimationFrame(runScroll);
             else runScroll();
         };
-        const setMode = async mode => {
-            const isWorld = mode === 'world';
-            buttons.forEach(btn => {
-                const active = btn.dataset.mapView === mode;
-                btn.classList.toggle('is-active', active);
-                btn.setAttribute('aria-pressed', String(active));
-            });
-            areaPane.hidden = isWorld;
-            worldPane.hidden = !isWorld;
-            if (heading) heading.textContent = isWorld ? 'World map' : areaTitle;
-            if (!isWorld) return;
+        const loadWorldPane = async ({ autoScroll = true } = {}) => {
             if (worldLoaded) {
-                scrollToBottom();
+                if (autoScroll) scrollToBottom();
                 return;
             }
             if (worldLoading) return;
@@ -1062,12 +1052,7 @@ export function bindDungeonMapEmbedEvents(root, {
                 worldPane.replaceChildren();
                 const bar = document.createElement('div');
                 bar.className = 'rt-world-map-inline-bar';
-                const fullBtn = document.createElement('button');
-                fullBtn.type = 'button';
-                fullBtn.className = 'rt-map-view-btn push-right';
-                fullBtn.title = 'Open the full world map';
-                fullBtn.innerHTML = '<i class="fa-solid fa-up-right-from-square"></i> Open full';
-                fullBtn.onclick = () => openWorldMap();
+                const isWorldOnly = container.classList.contains('rt-immersion-map-world-only');
                 if (!data.active) {
                     const msg = document.createElement('span');
                     msg.className = 'rt-world-map-inline-status';
@@ -1084,16 +1069,42 @@ export function bindDungeonMapEmbedEvents(root, {
                     chartHost.className = 'rt-world-map-inline-chart';
                     worldPane.append(chartHost);
                     mountWorldChart(chartHost, data, () => openWorldMap());
-                    chartHost.querySelector('.mh-tools')?.append(fullBtn);
+                    if (!isWorldOnly) {
+                        const fullBtn = document.createElement('button');
+                        fullBtn.type = 'button';
+                        fullBtn.className = 'rt-map-view-btn push-right';
+                        fullBtn.title = 'Open the full world map';
+                        fullBtn.innerHTML = '<i class="fa-solid fa-up-right-from-square"></i> Open full';
+                        fullBtn.onclick = () => openWorldMap();
+                        chartHost.querySelector('.mh-tools')?.append(fullBtn);
+                    }
                 }
                 worldLoaded = true;
-                scrollToBottom();
+                if (autoScroll) scrollToBottom();
             } catch (error) {
                 if (!worldPane.isConnected) return;
                 worldPane.innerHTML = `<div class="rt-world-map-inline-status">${String(error.message || 'Could not load world map.').replace(/[<>&]/g, '')}</div>`;
             } finally {
                 worldLoading = false;
             }
+        };
+        if (container.classList.contains('rt-immersion-map-world-only')) {
+            void loadWorldPane({ autoScroll: false });
+            return;
+        }
+        if (!buttons.length || !areaPane) return;
+        const setMode = async mode => {
+            const isWorld = mode === 'world';
+            buttons.forEach(btn => {
+                const active = btn.dataset.mapView === mode;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-pressed', String(active));
+            });
+            areaPane.hidden = isWorld;
+            worldPane.hidden = !isWorld;
+            if (heading) heading.textContent = isWorld ? 'World Map' : areaTitle;
+            if (!isWorld) return;
+            await loadWorldPane({ autoScroll: true });
         };
         buttons.forEach(btn => {
             btn.addEventListener('click', event => {

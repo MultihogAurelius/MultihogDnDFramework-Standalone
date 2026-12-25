@@ -522,6 +522,52 @@ export async function generateAdventureEntityBatch({
     return run.output.batch;
 }
 
+export async function readAdventureWorldMap({
+    chatId,
+    headers = getRequestHeaders(),
+    fetchImpl,
+} = {}) {
+    if (!chatId) throw Object.assign(new Error('Load a campaign before viewing the world map.'), { code: 'LOAD_TOKEN_REQUIRED' });
+    const response = await multihogFetch('/api/multihog/maps/world', {
+        method: 'POST',
+        headers,
+        fetchImpl,
+        body: JSON.stringify({ action: 'gm', chatId }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const error = new Error(data.error || `Failed to load world map (HTTP ${response.status}).`);
+        error.code = data.code || 'WORLD_MAP_READ_FAILED';
+        error.status = response.status;
+        throw error;
+    }
+    return data;
+}
+
+export async function deleteAdventureWorldMap({
+    chatId,
+    source,
+    mutationId = generateUuid(),
+    headers = getRequestHeaders(),
+    fetchImpl,
+} = {}) {
+    if (!chatId || !source) throw Object.assign(new Error('Load a world map before deleting it.'), { code: 'LOAD_TOKEN_REQUIRED' });
+    const response = await multihogFetch('/api/multihog/maps/world', {
+        method: 'POST',
+        headers,
+        fetchImpl,
+        body: JSON.stringify({ action: 'delete', chatId, source, mutationId }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const error = new Error(data.error || `Failed to delete world map (HTTP ${response.status}).`);
+        error.code = data.code || 'WORLD_MAP_DELETE_FAILED';
+        error.status = response.status;
+        throw error;
+    }
+    return data;
+}
+
 export async function planAdventureWorldRoutes({
     chatId,
     mutationId = generateUuid(),
@@ -531,11 +577,50 @@ export async function planAdventureWorldRoutes({
     if (!chatId) throw Object.assign(new Error('Load a campaign before planning world routes.'), { code: 'LOAD_TOKEN_REQUIRED' });
     const response = await multihogFetch('/api/multihog/maps/world', {
         method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
+        headers,
+        fetchImpl,
         body: JSON.stringify({ action: 'plan-routes', chatId, mutationId }),
-    }, fetchImpl);
-    const data = await parseJsonResponse(response);
-    if (!response.ok) throw httpError(response, data, 'Failed to generate world routes.');
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const error = new Error(data.error || `Failed to generate world routes (HTTP ${response.status}).`);
+        error.code = data.code || 'WORLD_ROUTES_FAILED';
+        error.status = response.status;
+        throw error;
+    }
+    return data;
+}
+
+export async function revealAdventureInitialWorld({
+    chatId,
+    scenario = '',
+    referenceIds = [],
+    characterSummary = '',
+    mutationId = generateUuid(),
+    headers = getRequestHeaders(),
+    fetchImpl,
+} = {}) {
+    if (!chatId) return { ok: true, skipped: true, sitesRevealed: 0, routesRevealed: 0 };
+    const response = await multihogFetch('/api/multihog/maps/world', {
+        method: 'POST',
+        headers,
+        fetchImpl,
+        body: JSON.stringify({
+            action: 'reveal-initial',
+            chatId,
+            scenario,
+            referenceIds,
+            characterSummary,
+            mutationId,
+        }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const error = new Error(data.error || `Failed to reveal starting world map knowledge (HTTP ${response.status}).`);
+        error.code = data.code || 'WORLD_REVEAL_FAILED';
+        error.status = response.status;
+        throw error;
+    }
     return data;
 }
 

@@ -96,7 +96,7 @@ test('empty circles anchor other territories and accept boundary sites without m
     const gm = projectWorld(base, rows, true);
     expect(projectWorld(base, rows).territories).toEqual([]);
     expect(markerLayout([], '', gm.territories).circles).toHaveLength(2);
-    expect(markerLayout([], 'LOC:6', gm.territories).circles[0]).toMatchObject({ x: 420, y: expect.closeTo(230), r: 175 });
+    expect(markerLayout([], 'LOC:6', gm.territories).circles[0]).toMatchObject({ x: 420, y: expect.closeTo(230), r: 152.5 });
     const withSite = [...rows, locations[1]];
     const place = distance => applyGeography(base, { sites: [{ id: 'LOC:2', state: 'visited',
         placement: { relativeTo: 'LOC:1', bearing: 'E', distance } }] }, withSite, rows);

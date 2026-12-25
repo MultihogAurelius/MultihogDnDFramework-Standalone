@@ -75,6 +75,7 @@ export function createAdventureWizardCoordinator(deps) {
         generateEntityBatch,
         commitEntities,
         planWorldRoutes = () => Promise.resolve({ ok: true, routesAdded: 0 }),
+        revealInitialWorld = () => Promise.resolve({ ok: true, skipped: true, sitesRevealed: 0, routesRevealed: 0 }),
         generateIntegration,
         commitIntegration,
         generateEconomyAnchor,
@@ -644,6 +645,22 @@ export function createAdventureWizardCoordinator(deps) {
             : [];
         assertSafe(signal);
 
+        try {
+            const charSummary = [
+                state.character?.charName ? `Name: ${state.character.charName}` : '',
+                state.character?.bio ? String(state.character.bio).slice(0, 800) : '',
+            ].filter(Boolean).join('\n');
+            await revealInitialWorld({
+                chatId: state.chatId,
+                scenario: state.scenario?.scenario || '',
+                referenceIds: state.scenario?.referenceIds || [],
+                characterSummary: charSummary,
+            });
+        } catch {
+            // Opening narration proceeds even if initial map discovery fails or World Maps Alpha is off.
+        }
+        assertSafe(signal);
+
         await startOpening({
             targetChatId: state.chatId,
             scenario: state.scenario,
@@ -682,13 +699,15 @@ export function createAdventureWizardCoordinator(deps) {
 
             if (config.createCharacter !== false) {
                 const character = { ...config.character };
-                if ((!character.className || character.className === '__random__') && rollArchetype) {
+                if (character.className === '__none__') {
+                    // Explicit freeform choice: never roll or force a stock archetype.
+                } else if ((!character.className || character.className === '__random__') && rollArchetype) {
                     if (!rolledArchetypes.has(config.genre)) {
                         rolledArchetypes.set(config.genre, rollArchetype(config.genre));
                     }
                     character.className = rolledArchetypes.get(config.genre);
                 }
-                const archetype = character.className === '__random__' ? '' : character.className;
+                const archetype = character.className === '__random__' || character.className === '__none__' ? '' : character.className;
                 const setup = normalizeInstantActionInstructions(character.instructions);
                 const characterTheme = config.guideWorldWithCharacter === true ? [
                     archetype ? `Archetype: ${archetype}` : '',

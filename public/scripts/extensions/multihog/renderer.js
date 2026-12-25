@@ -2147,10 +2147,10 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     </button>
                     <div class="rt-aw-body" id="rt-aw-body" style="display:none;">
                         <div class="rt-aw-tabs" role="tablist" aria-label="Create Adventure sections">
-                            <button type="button" class="rt-aw-tab-btn is-active" data-aw-tab="world" role="tab" aria-selected="true">World</button>
+                            <button type="button" class="rt-aw-tab-btn is-active" data-aw-tab="world" role="tab" aria-selected="true">World Themes</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="worldmap" role="tab" aria-selected="false">World Map (Alpha)</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="character" role="tab" aria-selected="false">Character</button>
-                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="adventure" role="tab" aria-selected="false">Adventure</button>
+                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="adventure" role="tab" aria-selected="false">Opener</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="review" role="tab" aria-selected="false">Review</button>
                         </div>
 
@@ -2223,7 +2223,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
                         <div class="rt-aw-pane" data-aw-pane="worldmap" style="display:none;">
                             <div class="rt-aw-notice" id="rt-aw-worldmap-disabled">
-                                <b>World Maps (Alpha)</b> is currently off. Enable <b>🌐 World Maps (Alpha)</b> under <b>Components</b> to generate tiered T1 regions and T2 sites here instead of tierless Locations in the World tab.
+                                <b>World Maps (Alpha)</b> is currently off. Enable <b>🌐 World Maps (Alpha)</b> under <b>Components</b> to generate tiered T1 regions and T2 sites here instead of tierless Locations in the World Themes tab.
                             </div>
                             <div id="rt-aw-worldmap-enabled" style="display:none;">
                                 <div class="rt-aw-counts-header">
@@ -2241,6 +2241,19 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                     </label>
                                 </div>
                                 <small class="rt-aw-muted" id="rt-aw-world-tier-summary"></small>
+                                <label class="rt-aw-label" for="rt-aw-worldmap-flavor" style="margin-top:8px;">
+                                    <span>World Map Flavor &amp; Lore (optional)</span>
+                                    <small>Guides the biomes, mood, geography, and naming of generated T1 regions, T2 sites, and routes.</small>
+                                </label>
+                                <textarea id="rt-aw-worldmap-flavor" class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="e.g. Fog-drenched fjords, sunken salt-marshes, and iron-poor hill shires fighting over a few dry river crossings."></textarea>
+                                <div class="rt-aw-btn-group" style="margin-top:8px;">
+                                    <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-generate-worldmap-only">🗺️ Generate World Map Only</button>
+                                    <button type="button" class="rt-aw-btn" id="rt-aw-refresh-worldmap-preview">🔄 Refresh Preview</button>
+                                    <button type="button" class="rt-aw-btn" id="rt-aw-open-worldmap-viewer" disabled>⛶ Open Full Viewer</button>
+                                    <button type="button" class="rt-aw-btn rt-aw-btn-danger" id="rt-aw-delete-worldmap">🗑️ Delete World Map</button>
+                                </div>
+                                <small class="rt-aw-muted" id="rt-aw-worldmap-status" style="display:block; margin-top:6px;"></small>
+                                <div id="rt-aw-worldmap-preview" class="rt-aw-worldmap-preview" style="display:none;"></div>
                                 <small class="rt-aw-muted" style="display:block; margin-top:6px;">
                                     Creates broad T1 regions and T2 sites placed on the world map automatically. T3 localities (districts, buildings, rooms) are created during play or by the Map Architect.
                                 </small>
@@ -2401,6 +2414,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                             <div id="rt-aw-status" class="rt-aw-status" role="status">Configure your adventure and click Generate &amp; Play.</div>
                             <div class="rt-aw-btn-group rt-aw-primary-actions">
                                 <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-generate-play">🗺️ Generate &amp; Play</button>
+                                <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-finish-existing-map" style="display:none;" title="Reuse the active world map and generate the remaining factions, NPCs, economy anchor, scenario, character, and opening.">✨ Finish Using Existing Map</button>
                                 <button type="button" class="rt-aw-btn rt-aw-btn-danger" id="rt-aw-cancel" style="display:none;">Cancel</button>
                             </div>
                         </div>

@@ -283,6 +283,16 @@ export async function worldRequest(context, request) {
         demand(current.world, 'Initialize the world map before generating routes.');
         return populatePlannedRoutes(context, chatId, { mutationId: mutationId || 'adventure-routes' });
     }
+    if (action === 'reveal-initial') {
+        const current = inspect(repository, lore, chatId);
+        if (!current.worldMapsEnabled || !current.world) return { ok: true, skipped: true, sitesRevealed: 0, routesRevealed: 0 };
+        return revealInitialWorld(context, chatId, {
+            scenario: request.scenario,
+            referenceIds: request.referenceIds,
+            characterSummary: request.characterSummary,
+            mutationId: typeof mutationId === 'string' && mutationId ? mutationId : 'reveal-initial',
+        });
+    }
     if (action === 'commit') {
         demand(source?.chatId === chatId, 'Campaign mismatch.');
         const current = inspect(repository, lore, chatId);
@@ -621,4 +631,148 @@ Return JSON only: {"routes":[{"from":"LOC:...","to":"LOC:...","name":"...","dist
     });
     try { lore.reconcileProjections(); } catch { /* Dirty projections retry after the durable commit. */ }
     return { ...response, slots };
+}
+
+const KNOWLEDGE_RANK = Object.freeze({ hidden: 0, known: 1, located: 2, visited: 3 });
+
+/**
+ * Reveal logically known starting sites and overland routes when Create Adventure finalizes,
+ * keeping undiscovered places and secret/distant routes hidden until play reveals them.
+ */
+export async function revealInitialWorld(context, chatId, { scenario = '', referenceIds = [], characterSummary = '', mutationId = 'reveal-initial' } = {}) {
+    const { repository, lore, provider, run, directories, readSecret, signal } = context;
+    const current = inspect(repository, lore, chatId);
+    if (!current.worldMapsEnabled || !current.world) return { ok: true, skipped: true, sitesRevealed: 0, routesRevealed: 0 };
+    const siteIds = Object.keys(current.world.sites || {});
+    if (!siteIds.length) return { ok: true, skipped: true, sitesRevealed: 0, routesRevealed: 0 };
+
+    const db = repository.database;
+    const config = !run && repository.getStoredComponent('global', 'current', 'global-config').value;
+    const profile = run ? generationProfileFor(run, 'lorebook-agent')
+        : config.routerConnectionSource === 'profile'
+            ? repository.listGenerationProfiles().find(row => row.id === config.routerConnectionProfileId)
+            : readNativeGenerationProfile(repository, {
+                expectedRevision: db.prepare('SELECT revision FROM documents WHERE document_type=\'native-settings\' AND document_key=\'current\'').get()?.revision,
+            });
+    demand(profile, 'Select an available Lorebook Agent connection.');
+    resolveProviderEndpoint(profile);
+    const secrets = resolveGenerationSecrets(directories, profile.secretRefs, { readSecret });
+
+    const rowById = new Map(current.rows.map(row => [row.id, row]));
+    const siteOverviews = new Map(lore.readEntries(siteIds).map(row => [row.id, String(row.renderedCore || '').slice(0, 220)]));
+    const sitesPayload = siteIds.map(id => {
+        const site = current.world.sites[id];
+        const row = rowById.get(id);
+        return {
+            id,
+            label: row?.label || id,
+            currentState: site.state || 'hidden',
+            overview: siteOverviews.get(id) || '',
+        };
+    });
+    const routesPayload = (current.world.routes || []).map(route => ({
+        id: route.id,
+        from: route.from,
+        to: route.to,
+        name: route.name,
+        distanceKm: route.distance,
+        known: Boolean(route.known),
+    }));
+
+    const system = `You are a tabletop RPG world state initializer deciding what the player character knows on Turn 1 of a new adventure.
+Given the opening scenario, referenced lore IDs, character summary, and the world map's sites and routes, return ONLY the sites and routes that should logically be revealed at campaign start. Keep everything else hidden.
+Site states:
+- "visited": ONLY the exact starting site(s) where the opening scene begins (typically 1 site).
+- "located": places whose location the character would logically know on their map (nearby towns, well-known regional landmarks, or destinations explicitly located in the opening/background).
+- "known": places the character has heard of by name or rumor without knowing the exact coordinates.
+Leave undiscovered, remote, or secret sites omitted (they stay "hidden").
+Routes:
+- Return only routes that should be set to known: true (common overland roads/paths connecting visited/located sites, or routes explicitly known in the opening/background). Leave secret tracks, smuggler trails, and routes into hidden areas omitted.
+Keep "learned" to one short sentence explaining how the character knows it.
+Return JSON only: {"sites":[{"id":"LOC:...","state":"visited","learned":"..."}],"routes":[{"id":"...","known":true,"learned":"..."}]}`;
+
+    const userPayload = {
+        openingScenario: String(scenario || '').slice(0, 3000),
+        referencedLoreIds: Array.isArray(referenceIds) ? referenceIds.slice(0, 40) : [],
+        characterSummary: String(characterSummary || '').slice(0, 1000),
+        sites: sitesPayload,
+        routes: routesPayload,
+    };
+
+    const output = await collectModelText(provider, { profile, secrets, signal, purpose: 'lorebook-agent',
+        jobId: context.job?.id, runId: run?.id, messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: JSON.stringify(userPayload) },
+        ] }, { errorPrefix: 'REVEAL_INITIAL_WORLD', maxContextBytes: 512 * 1024, maxOutputBytes: 32 * 1024 });
+
+    let parsed;
+    try { parsed = JSON.parse(output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')); } catch {
+        throw new MultihogStateError('The Lorebook Agent returned invalid initial discovery JSON.', 'INVALID_GEOGRAPHY', 502);
+    }
+
+    const siteUpdates = [];
+    const seenSites = new Set();
+    for (const item of Array.isArray(parsed.sites) ? parsed.sites : []) {
+        const id = String(item?.id || '');
+        const existing = current.world.sites[id];
+        const nextState = String(item?.state || '');
+        if (!existing || seenSites.has(id) || !(nextState in KNOWLEDGE_RANK)) continue;
+        const oldRank = KNOWLEDGE_RANK[existing.state] ?? 0;
+        const newRank = KNOWLEDGE_RANK[nextState];
+        if (newRank <= oldRank) continue;
+        seenSites.add(id);
+        const learned = typeof item.learned === 'string' && item.learned.trim()
+            ? item.learned.trim().slice(0, 512)
+            : (existing.learned || '');
+        siteUpdates.push({ id, state: nextState, ...(learned ? { learned } : {}) });
+    }
+
+    const routeById = new Map((current.world.routes || []).map(r => [r.id, r]));
+    const routeUpdates = [];
+    const seenRoutes = new Set();
+    for (const item of Array.isArray(parsed.routes) ? parsed.routes : []) {
+        const id = String(item?.id || '');
+        const existing = routeById.get(id);
+        if (!existing || seenRoutes.has(id) || existing.known === true || item?.known !== true) continue;
+        seenRoutes.add(id);
+        const learned = typeof item.learned === 'string' && item.learned.trim()
+            ? item.learned.trim().slice(0, 512)
+            : (existing.learned || '');
+        routeUpdates.push({
+            id: existing.id,
+            from: existing.from,
+            to: existing.to,
+            name: existing.name,
+            distance: existing.distance,
+            unit: 'km',
+            known: true,
+            ...(learned ? { learned } : {}),
+        });
+    }
+
+    if (!siteUpdates.length && !routeUpdates.length) {
+        return { ok: true, sitesRevealed: 0, routesRevealed: 0 };
+    }
+
+    const response = commitGenerationMutation(repository, {
+        mutationId: 'world-reveal:' + mutationId,
+        request: { action: 'world.reveal', source: current.source, sites: siteUpdates, routes: routeUpdates },
+        apply: () => lore.withTransaction(repository.database, view => {
+            const live = inspect(repository, view, chatId);
+            checkSource(live.source, current.source);
+            const res = view.commitEntries({
+                scopeId: live.source.scopeId,
+                chatId,
+                mutationId: 'world-reveal-lore:' + mutationId,
+                expectedScopeRevision: live.source.revision,
+                expectedBookRevisions: Object.fromEntries(live.source.books.map(b => [b.name, b.revision])),
+                operations: [],
+                geography: { territories: [], sites: siteUpdates, routes: routeUpdates },
+                manualWorld: true,
+            });
+            return { ok: true, sitesRevealed: siteUpdates.length, routesRevealed: routeUpdates.length, revision: res.scopeState.revision };
+        }),
+    });
+    try { lore.reconcileProjections(); } catch { /* Dirty projections retry after the durable commit. */ }
+    return response;
 }

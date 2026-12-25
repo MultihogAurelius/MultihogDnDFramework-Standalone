@@ -4,7 +4,7 @@ import { showPlayerCardDetail } from '../../../../../multihog/player-card-dialog
 import { readNpcRelationship } from '../../../../../multihog/campaign-records-view.js';
 import { buildImmersionSceneState, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, renderImmersionViewHtml } from '../../../immersion.js';
 import { showLocationImageSettingsMenu } from '../../../../../multihog/visual-settings-dialogs.js';
-import { isLocationMappingEnabled } from '../../state/section-enabled.js';
+import { isLocationMappingEnabled, isWorldMapsEnabled } from '../../state/section-enabled.js';
 import {
     bindDungeonMapEmbedEvents,
     captureDungeonMapViewport,
@@ -134,7 +134,7 @@ export function createSceneViewController({
             const vizBtn = agentPanel.querySelector('#rt-agent-view-mode-visualization');
             const viewModeSwitch = agentPanel.querySelector('#rt-agent-view-mode-switch');
             const campaignTitle = agentPanel.querySelector('#rt-agent-campaign-header-title');
-            const visualsAvailable = !!s.locationImages || hasActiveDungeonMap();
+            const visualsAvailable = !!s.locationImages || hasActiveDungeonMap() || isWorldMapsEnabled(s);
             const showImmersion = visualsAvailable && !!s.agentImmersionMode;
 
             if (viewModeSwitch) viewModeSwitch.style.display = visualsAvailable ? '' : 'none';
@@ -187,7 +187,7 @@ export function createSceneViewController({
                     }
                 }
 
-                const showImmersion = s.agentImmersionMode && (s.locationImages || hasActiveDungeonMap());
+                const showImmersion = s.agentImmersionMode && (s.locationImages || hasActiveDungeonMap() || isWorldMapsEnabled(s));
                 if (!showImmersion) return;
                 const container = agentPanel.querySelector('#rt-agent-immersion-view');
                 if (!container || agentPanel.style.display === 'none') return;

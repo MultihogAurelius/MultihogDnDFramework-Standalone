@@ -7,7 +7,7 @@ import { readCampaignMaps } from './campaign-lore-views.js';
 import { getDistanceUnits, setDistanceUnits } from './distance-units.js';
 import { mountWorldChart } from './world-chart.js';
 
-export function openWorldMap() {
+export function openWorldMap({ initialTab = 'player' } = {}) {
     const target = readCampaignLoreContext();
     if (!target) return;
     const dialog = document.createElement('dialog');
@@ -377,5 +377,5 @@ export function openWorldMap() {
     });
     player.onclick = run(() => switchTab('player'));
     gm.onclick = run(() => switchTab('gm'));
-    player.click();
+    (initialTab === 'gm' ? gm : player).click();
 }
