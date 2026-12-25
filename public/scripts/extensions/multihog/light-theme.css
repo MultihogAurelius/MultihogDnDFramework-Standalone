@@ -872,11 +872,13 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-tag 
     color: #7a5a00 !important;
 }
 
-:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-coin-badge[style*="c0c0c0"] {
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-coin-badge[style*="c0c0c0"],
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-total-value-badge[style*="c0c0c0"] {
     color: #5f6670 !important;
 }
 
-:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-coin-badge[style*="cd7f32"] {
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-coin-badge[style*="cd7f32"],
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-total-value-badge[style*="cd7f32"] {
     color: #8a4b1e !important;
 }
 
@@ -885,15 +887,18 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-tag 
     color: #3d6b2f !important;
 }
 
-:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-coin-badge[style*="ff4466"] {
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-coin-badge[style*="ff4466"],
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-total-value-badge[style*="ff4466"] {
     color: #b3123a !important;
 }
 
-:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-coin-badge[style*="aaaaaa"] {
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-coin-badge[style*="aaaaaa"],
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-total-value-badge[style*="aaaaaa"] {
     color: #5f6368 !important;
 }
 
-:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-coin-badge[style*="aa88ff"] {
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-coin-badge[style*="aa88ff"],
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-total-value-badge[style*="aa88ff"] {
     color: #5b3fa8 !important;
 }
 
@@ -1110,4 +1115,77 @@ body.rt-theme-light-active .rt-story-levelup-ok:focus-visible {
     background: rgba(253, 224, 71, 0.78);
     border-color: rgba(161, 98, 7, 0.8);
     box-shadow: 0 0 12px rgba(202, 138, 4, 0.34);
+}
+
+/* Economy Anchor bar & tier slot editor (light theme) */
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-anchor-bar {
+    border-top-color: rgba(161, 98, 7, 0.28);
+    background: rgba(217, 165, 32, 0.08);
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-anchor-title {
+    color: #7a5a00;
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-anchor-icon {
+    color: #a16207;
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-tier-header {
+    color: rgba(15, 17, 21, 0.58);
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-field,
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-anchor-input {
+    background: rgba(255, 255, 255, 0.78);
+    border-color: rgba(161, 98, 7, 0.3);
+    color: #1c2026;
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-field:focus,
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-anchor-input:focus {
+    border-color: rgba(161, 98, 7, 0.65);
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-tier-tone[data-tone="gold"] {
+    --rt-econ-tone: #7a5a00;
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-tier-tone[data-tone="silver"] {
+    --rt-econ-tone: #5f6670;
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-tier-tone[data-tone="copper"] {
+    --rt-econ-tone: #8a4b1e;
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-tier-tone[data-tone="green"] {
+    --rt-econ-tone: #3d6b2f;
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-tier-tone[data-tone="violet"] {
+    --rt-econ-tone: #5b3fa8;
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-tier-tone[data-tone="crimson"] {
+    --rt-econ-tone: #b3123a;
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-tier-tone[data-tone="steel"] {
+    --rt-econ-tone: #5f6368;
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-anchor-check {
+    color: rgba(28, 32, 38, 0.85);
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-anchor-gen-btn {
+    border-color: rgba(161, 98, 7, 0.5);
+    background: rgba(217, 165, 32, 0.16);
+    color: #7a5a00;
+}
+
+:is(.rpg-tracker-panel.rt-theme-light, body.rt-theme-light-active .rpg-tracker-settings) .rt-economy-anchor-gen-btn:hover:not(:disabled) {
+    background: rgba(217, 165, 32, 0.28);
+    border-color: rgba(161, 98, 7, 0.78);
 }

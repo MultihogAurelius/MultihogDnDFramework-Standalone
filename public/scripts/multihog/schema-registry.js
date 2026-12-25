@@ -86,7 +86,7 @@ const COMPONENT_KEYS = Object.freeze({
         'worldProgressionHistoryLookback', 'worldProgressionInjectionPosition',
         'worldProgressionInjectionDepth', 'worldProgressionInjectionRole',
         'worldProgressionLocationsPerReport', 'worldProgressionLocationRandomize', 'worldProgressionDrift',
-        'setup', 'lorebookScopeId', 'economyAnchor', 'campaignLevelUpReferenceDocs', 'progressionSettings',
+        'setup', 'lorebookScopeId', 'economyAnchor', 'economySchema', 'campaignLevelUpReferenceDocs', 'progressionSettings',
     ]),
 });
 

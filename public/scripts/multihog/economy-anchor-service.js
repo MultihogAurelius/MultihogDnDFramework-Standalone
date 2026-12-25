@@ -23,9 +23,10 @@ export async function ensureCampaignEconomyAnchor({
     refreshMain,
     refreshViews,
     syncView,
+    refreshRendered,
 } = {}) {
     if (!chatId) return '';
-    const existingCfg = read('campaign-config', { chatId, fields: ['economyAnchor'] });
+    const existingCfg = read('campaign-config', { chatId, fields: ['economyAnchor', 'economySchema'] });
     const existing = String(existingCfg?.value?.economyAnchor || '').trim();
     if (existing && !force) return existing;
 
@@ -35,17 +36,17 @@ export async function ensureCampaignEconomyAnchor({
     const generateFn = generate || await import('./adventure-wizard-client.js')
         .then(m => m.generateAdventureEconomyAnchor);
 
-    let anchor = '';
+    let generated = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-            anchor = String(await generateFn({
+            generated = await generateFn({
                 genre,
                 premise,
                 extraInstructions,
                 ...(cleanInventory ? { existingInventory: cleanInventory } : {}),
                 connectionSettings: resolvedConnections,
                 signal,
-            }) || '').trim();
+            });
             break;
         } catch (error) {
             if (signal?.aborted || error?.name === 'AbortError' || error?.code === 'CHAT_CHANGED' || attempt >= 1) {
@@ -53,11 +54,14 @@ export async function ensureCampaignEconomyAnchor({
             }
         }
     }
+    const isObject = generated && typeof generated === 'object' && !Array.isArray(generated);
+    const anchor = String(isObject ? (generated.economyAnchor ?? generated.content ?? '') : (generated || '')).trim();
+    const schema = isObject ? (generated.economySchema ?? null) : null;
     if (!anchor) return '';
 
-    const cfg = read('campaign-config', { chatId, fields: ['economyAnchor'] });
+    const cfg = read('campaign-config', { chatId, fields: ['economyAnchor', 'economySchema'] });
     await commit(
-        { economyAnchor: anchor },
+        { economyAnchor: anchor, economySchema: schema },
         { component: 'campaign-config', chatId: cfg.scopeId || chatId, expectedRevision: cfg.revision },
     );
     const refreshMainFn = refreshMain || await import('./main-prompt-runtime.js').then(m => m.refreshManagedMain);
@@ -73,6 +77,12 @@ export async function ensureCampaignEconomyAnchor({
     } else if (typeof document !== 'undefined') {
         const editorMod = await import('./economy-anchor-editor.js');
         editorMod.syncEconomyAnchorView();
+    }
+    if (refreshRendered) {
+        refreshRendered();
+    } else if (typeof document !== 'undefined') {
+        const trackerViewMod = await import('./tracker-view.js');
+        trackerViewMod.refreshRenderedView?.();
     }
     return anchor;
 }

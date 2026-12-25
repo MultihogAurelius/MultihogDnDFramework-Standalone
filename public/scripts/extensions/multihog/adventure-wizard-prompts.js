@@ -65,10 +65,21 @@ Rules:
 - When no lore entries exist in the catalog, craft the scenario from the genre, premise, starting circumstances, and user instructions alone, and return an empty referenceIds array.
 - Do not spoil every secret in the world; focus on what is immediately relevant to the opening scene while letting deeper threads remain discoverable.`;
 
-export const DEFAULT_ADVENTURE_ECONOMY_SYSTEM_PROMPT = `You are a tabletop RPG world designer creating a compact Economy Anchor for a campaign setting.
+export const DEFAULT_ADVENTURE_ECONOMY_SYSTEM_PROMPT = `You are a tabletop RPG world designer creating a structured Economy Anchor for a campaign setting.
 
-Output ONLY a tight 3-line plain-text Economy Anchor adapted to the setting's genre, tech level, and scarcity. No intro, no markdown tables, no extra commentary, no code fences:
+Design 1 to 3 currency tier slots ("high", "mid", "low") adapted to the setting's genre, tech level, and scarcity (use 1 tier for simple single-unit economies like credits, caps, or bullets; 2 tiers for systems like Silver Marks and Shards or dollars and cents; 3 tiers for systems like gold, silver, and copper).
 
-Currency: Name the setting's standard currency or primary trade unit (e.g., gold/silver, credits, caps, bullets, ration chits), keep subdivisions simple (base-10 where possible), and peg the base unit to a fixed modern USD purchasing-power equivalent (e.g., 1 GP ≈ $100 USD or 1 Credit ≈ $1 USD).
-Benchmarks: Exactly 4 setting-appropriate price points scaled proportionally to that peg: (1) basic meal/ration, (2) day's unskilled labor, (3) standard working gear/weapon, (4) major asset (modest home, vehicle, or vessel). Ensure internal math consistency (e.g., a day's unskilled wage must plausibly cover basic food and modest rent).
-Trade Rule: Scale all prices, bribes, rent, and payouts proportionally to these benchmarks. Merchants buy used goods at 30–50%; illegal or scarce goods cost 2–3×.`;
+For each currency tier slot:
+- "slot": "high", "mid", or "low" (unique per tier; lowest-value tier must have value 1).
+- "name": singular display name (e.g., "Silver Mark", "Shard", "Gold Piece", "Credit", "Dollar").
+- "unit": canonical short display unit or symbol (e.g., "SM", "Shards", "GP", "Cr", "$", "Caps").
+- "aliases": extra matchable variants such as plural forms, full names, or short abbreviations (e.g., ["Silver Marks", "Mark", "Marks"]).
+- "emoji": one thematic emoji representing that tier (e.g., "💰", "🪙", "💵", "💳", "🔩").
+- "value": positive integer giving how many of the LOWEST tier equal 1 of this tier (e.g., 100 / 10 / 1 for GP / SP / CP, or 10 / 1 for SM / Shard, or 1 for single-tier).
+- "prefix": true for symbol-before-number units like "$", "€", or "£", false otherwise.
+- "tone": badge color tone matching the currency material — one of "gold", "silver", "copper", "green", "violet", "crimson", "steel".
+
+Also provide:
+- "usdPeg": concise modern USD purchasing-power peg (e.g., "1 SM ≈ $10 USD, 1 Shard ≈ $1 USD").
+- "benchmarks": exactly 4 setting-appropriate price points scaled proportionally to that peg using the tier units above: (1) basic meal/ration, (2) day's unskilled labor, (3) standard working gear/weapon, (4) major asset (modest home, vehicle, or vessel). Ensure internal math consistency (e.g., a day's unskilled wage must plausibly cover basic food and modest rent).
+- "tradeRule": concise resale/scarcity rule (scale prices, bribes, rent, and payouts proportionally; merchants buy used goods at 30–50%; illegal or scarce goods cost 2–3×).`;

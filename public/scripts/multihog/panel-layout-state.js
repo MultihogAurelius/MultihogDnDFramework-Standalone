@@ -10,7 +10,7 @@ export const PANEL_LAYOUT_FIELDS = Object.freeze(Object.fromEntries(Object.entri
     tracker: ['currentMemo', 'lastDelta'],
     'campaign-config': ['stateTrackerDirectPrompt', 'routerDirectPrompt', 'routerDirectLookback', 'mapUpdaterDirectPrompt',
         'mapUpdaterDirectLookback', 'mapEvolutionDirectPrompt', 'mapEvolutionDirectLookback', 'mapArchitectDirectPrompt',
-        'mapArchitectDirectLookback', 'worldProgressionLocationsPerReport', 'economyAnchor'],
+        'mapArchitectDirectLookback', 'worldProgressionLocationsPerReport', 'economyAnchor', 'economySchema'],
     scheduler: ['mapEvolutionTickScope', 'mapEvolutionTickCount', 'mapEvolutionTickRandomize'],
 }).map(([component, fields]) => [component, Object.freeze(fields)])));
 

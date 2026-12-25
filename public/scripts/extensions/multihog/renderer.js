@@ -15,6 +15,7 @@ import { getTimeOfDayInfo } from './src/features/day-night.js';
 import { MARKER_TYPE_MAP, MARKER_TOKEN_RE, getMarkerLibraryKeys } from '../../multihog/rendering-markers.js';
 export { MARKER_TYPE_MAP, MARKER_TOKEN_RE, getMarkerLibraryKeys };
 import { loadDetached } from '../../multihog/detached-panel-state.js';
+import { compileEconomyCurrencyMatcher, hasEconomySchemaCurrencies } from '../../multihog/economy-anchor-schema.js';
 export { loadDetached, saveDetached } from '../../multihog/detached-panel-state.js';
 
 // ── Renderer module: pure HTML string producers, localStorage helpers ──
@@ -1885,6 +1886,13 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 // Lines with a ((MARKER)) prefix bypass the bullet-list renderer
                 const inventoryResults = [];
                 const pendingBullets = [];
+                const economySchema = uiOptions.economySchema !== undefined
+                    ? uiOptions.economySchema
+                    : readRendererConfiguration(['economySchema']).economySchema;
+                const schemaMatcher = hasEconomySchemaCurrencies(economySchema)
+                    ? compileEconomyCurrencyMatcher(economySchema)
+                    : null;
+                let totalSchemaBase = 0;
                 let totalCp = 0;
                 const currencyCounts = { gp: 0, usd: 0, eur: 0, gbp: 0 };
 
@@ -1910,6 +1918,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
                     const worthMode = readRendererConfiguration(['inventoryWorthMode']).inventoryWorthMode || 'hover'; // 'hover' | 'display'
                     const worthRx = /\s*\(~([^)]+)\)\s*$|\s*\(Worth:\s*([^)]+)\)\s*$/i;
+                    const inlineWorthRx = /\s*\(([^()]*);\s*(?:~|Worth:\s*)([^()]+)\)\s*$/i;
 
                     pendingBullets.forEach(i => {
                         // ── Equipped tag: detect [E] and strip from display ──────────────────
@@ -1919,25 +1928,45 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         const equippedClass = isEquipped ? ' rt-inventory-item--equipped' : '';
 
                         const worthMatch = i.match(worthRx);
+                        const inlineWorthCandidate = !worthMatch ? i.match(inlineWorthRx) : null;
+                        const inlineWorthVal = inlineWorthCandidate ? inlineWorthCandidate[2].trim() : '';
+                        const hasInlineWorth = Boolean(inlineWorthCandidate && (
+                            schemaMatcher
+                                ? schemaMatcher.matchWorth(inlineWorthVal).matched
+                                : parseValueToCopper(inlineWorthVal) > 0
+                        ));
                         let displayText = i;
                         let titleAttr = '';
                         let coinBadge = '';
 
-                        if (worthMatch) {
-                            // Item has a (~X GP) or (Worth: X GP) annotation
-                            const worthVal = (worthMatch[1] || worthMatch[2]).trim();
-                            trackCurrency(worthVal);
-                            totalCp += parseValueToCopper(worthVal);
-                            displayText = i.replace(worthRx, '').trim();
-
-                            // Extract effect/stats parenthetical: last (...) group before the worth
-                            // that looks mechanical (contains at least one digit)
-                            const effectRx = /\s*\(([^)~][^)]*)\)\s*$/;
-                            const effectMatch = displayText.match(effectRx);
+                        if (worthMatch || hasInlineWorth) {
+                            // Item has a (~X GP), (Worth: X GP), or (Effect; ~X GP) annotation
+                            const worthVal = hasInlineWorth
+                                ? inlineWorthVal
+                                : (worthMatch[1] || worthMatch[2]).trim();
                             let effectVal = '';
-                            if (effectMatch && /\d/.test(effectMatch[1])) {
-                                effectVal = effectMatch[1].trim();
-                                displayText = displayText.replace(effectRx, '').trim();
+
+                            if (hasInlineWorth) {
+                                effectVal = inlineWorthCandidate[1].trim();
+                                displayText = i.replace(inlineWorthRx, '').trim();
+                            } else {
+                                displayText = i.replace(worthRx, '').trim();
+                                // Extract effect/stats parenthetical: last (...) group before the worth
+                                // that looks mechanical (contains at least one digit)
+                                const effectRx = /\s*\(([^)~][^)]*)\)\s*$/;
+                                const effectMatch = displayText.match(effectRx);
+                                if (effectMatch && /\d/.test(effectMatch[1])) {
+                                    effectVal = effectMatch[1].trim();
+                                    displayText = displayText.replace(effectRx, '').trim();
+                                }
+                            }
+
+                            const schemaWorth = schemaMatcher ? schemaMatcher.matchWorth(worthVal) : null;
+                            if (schemaWorth?.matched) {
+                                totalSchemaBase += schemaWorth.totalBase;
+                            } else if (!schemaMatcher) {
+                                trackCurrency(worthVal);
+                                totalCp += parseValueToCopper(worthVal);
                             }
 
                             // Build tooltip combining effect (if any) and worth
@@ -1947,38 +1976,54 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                             titleAttr = ` title="${escapeHtml(tooltipParts.join('\n'))}"`;
 
                             if (worthMode === 'display') {
-                                // Show coin badge inline next to item text
-                                const matched = CURRENCY_STYLES.find(s => s.rx.test(worthVal));
-                                if (matched) {
-                                    coinBadge = ` <span class="rt-coin-badge" style="color:${matched.color}; font-weight:bold; background:rgba(255,255,255,0.05); padding:1px 6px; border-radius:10px; border:1px solid ${matched.color}44; font-size:0.85em; margin-left:4px; white-space:nowrap;">${matched.icon} ${escapeHtml(worthVal)}</span>`;
+                                if (schemaWorth?.matched) {
+                                    const badgeIcon = schemaWorth.emoji ? `${escapeHtml(schemaWorth.emoji)} ` : '';
+                                    coinBadge = ` <span class="rt-coin-badge" style="color:${schemaWorth.color}; font-weight:bold; background:rgba(255,255,255,0.05); padding:1px 6px; border-radius:10px; border:1px solid ${schemaWorth.color}44; font-size:0.85em; margin-left:4px; white-space:nowrap;">${badgeIcon}${escapeHtml(worthVal)}</span>`;
+                                } else {
+                                    // Show coin badge inline next to item text
+                                    const matched = CURRENCY_STYLES.find(s => s.rx.test(worthVal));
+                                    if (matched) {
+                                        coinBadge = ` <span class="rt-coin-badge" style="color:${matched.color}; font-weight:bold; background:rgba(255,255,255,0.05); padding:1px 6px; border-radius:10px; border:1px solid ${matched.color}44; font-size:0.85em; margin-left:4px; white-space:nowrap;">${matched.icon} ${escapeHtml(worthVal)}</span>`;
+                                    }
                                 }
                             }
                             // In 'hover' mode: worth is tooltip only — no badge
                             inventoryResults.push(`<div class="rt-card-item rt-inventory-item${equippedClass}"${titleAttr}>${escapeHtmlWithColor(displayText)}${coinBadge}</div>`);
-                        } else if (BARE_CURRENCY_RX.test(i.trim())) {
-                            // This line IS a currency amount (e.g. "45 GP", "💰 45 GP")
-                            // Strip any leading bullet dash — safety guard (pendingBullets already strips it,
-                            // but comma-split path might not)
-                            const cleanText = i.trim().replace(/^\s*[-*]\s*/, '');
-                            trackCurrency(cleanText);
-                            totalCp += parseValueToCopper(cleanText);
-                            const COIN_COLORS = [
-                                { rx: /\b(gold|gp)\b/i,                               color: '#ffd700' },
-                                { rx: /\b(dollar|usd|euro|eur|pound|gbp)s?\b|[$£€]/i,  color: '#85bb65' },
-                                { rx: /\b(silver|sp)\b/i,                              color: '#c0c0c0' },
-                                { rx: /\b(bronze|copper|cp)\b/i,                       color: '#cd7f32' },
-                            ];
-                            const matchedCoin = COIN_COLORS.find(s => s.rx.test(cleanText));
-                            if (matchedCoin) {
-                                const c = matchedCoin.color;
-                                // Same outer wrapper as all other inventory items → keeps bullet • styling
-                                // Same badge style as display-mode worth badges → consistent shininess
-                                inventoryResults.push(`<div class="rt-card-item rt-inventory-item"><span class="rt-coin-badge" style="color:${c}; font-weight:bold; background:rgba(255,255,255,0.05); padding:1px 6px; border-radius:10px; border:1px solid ${c}44; font-size:0.85em; white-space:nowrap;">${escapeHtmlWithColor(cleanText)}</span></div>`);
-                            } else {
-                                inventoryResults.push(`<div class="rt-card-item rt-inventory-item">${escapeHtmlWithColor(cleanText)}</div>`);
-                            }
                         } else {
-                            inventoryResults.push(`<div class="rt-card-item rt-inventory-item${equippedClass}">${escapeHtmlWithColor(displayText)}</div>`);
+                            const schemaBare = schemaMatcher ? schemaMatcher.matchBareCurrencyLine(i.trim()) : null;
+                            if (schemaBare?.matched) {
+                                totalSchemaBase += schemaBare.totalBase;
+                                const c = schemaBare.color;
+                                const labelPrefix = schemaBare.label ? `${escapeHtml(schemaBare.label)} ` : '';
+                                const iconPrefix = schemaBare.emoji ? `${escapeHtml(schemaBare.emoji)} ` : '';
+                                inventoryResults.push(`<div class="rt-card-item rt-inventory-item"><span class="rt-coin-badge" style="color:${c}; font-weight:bold; background:rgba(255,255,255,0.05); padding:1px 6px; border-radius:10px; border:1px solid ${c}44; font-size:0.85em; white-space:nowrap;">${labelPrefix}${iconPrefix}${escapeHtmlWithColor(schemaBare.amountText)}</span></div>`);
+                            } else if (BARE_CURRENCY_RX.test(i.trim())) {
+                                // This line IS a currency amount (e.g. "45 GP", "💰 45 GP")
+                                // Strip any leading bullet dash — safety guard (pendingBullets already strips it,
+                                // but comma-split path might not)
+                                const cleanText = i.trim().replace(/^\s*[-*]\s*/, '');
+                                if (!schemaMatcher) {
+                                    trackCurrency(cleanText);
+                                    totalCp += parseValueToCopper(cleanText);
+                                }
+                                const COIN_COLORS = [
+                                    { rx: /\b(gold|gp)\b/i,                               color: '#ffd700' },
+                                    { rx: /\b(dollar|usd|euro|eur|pound|gbp)s?\b|[$£€]/i,  color: '#85bb65' },
+                                    { rx: /\b(silver|sp)\b/i,                              color: '#c0c0c0' },
+                                    { rx: /\b(bronze|copper|cp)\b/i,                       color: '#cd7f32' },
+                                ];
+                                const matchedCoin = COIN_COLORS.find(s => s.rx.test(cleanText));
+                                if (matchedCoin) {
+                                    const c = matchedCoin.color;
+                                    // Same outer wrapper as all other inventory items → keeps bullet • styling
+                                    // Same badge style as display-mode worth badges → consistent shininess
+                                    inventoryResults.push(`<div class="rt-card-item rt-inventory-item"><span class="rt-coin-badge" style="color:${c}; font-weight:bold; background:rgba(255,255,255,0.05); padding:1px 6px; border-radius:10px; border:1px solid ${c}44; font-size:0.85em; white-space:nowrap;">${escapeHtmlWithColor(cleanText)}</span></div>`);
+                                } else {
+                                    inventoryResults.push(`<div class="rt-card-item rt-inventory-item">${escapeHtmlWithColor(cleanText)}</div>`);
+                                }
+                            } else {
+                                inventoryResults.push(`<div class="rt-card-item rt-inventory-item${equippedClass}">${escapeHtmlWithColor(displayText)}</div>`);
+                            }
                         }
                     });
                     pendingBullets.length = 0;
@@ -2016,7 +2061,15 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 }
                 flushBullets();
 
-                if (totalCp > 0) {
+                if (schemaMatcher) {
+                    if (totalSchemaBase > 0) {
+                        const formatted = schemaMatcher.formatTotal(totalSchemaBase);
+                        inventoryResults.totalValueGP = formatted.text;
+                        inventoryResults.totalValueIcon = formatted.emoji;
+                        inventoryResults.totalValueColor = formatted.color;
+                        inventoryResults.detectedCurrency = 'schema';
+                    }
+                } else if (totalCp > 0) {
                     // Find currency with highest count, default to 'gp'
                     let detectedCurrency = 'gp';
                     let maxCount = 0;
@@ -3073,12 +3126,23 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
         let totalValueBadge = '';
         if (tag === 'INVENTORY' && items.totalValueGP && readRendererConfiguration(['showTotalInventoryValue']).showTotalInventoryValue !== false) {
-            const isModern = ['usd', 'eur', 'gbp'].includes(items.detectedCurrency);
-            const badgeColor = isModern ? '#85bb65' : '#ffd700';
-            const badgeBg = isModern ? 'rgba(133, 187, 101, 0.08)' : 'rgba(255, 215, 0, 0.08)';
-            const badgeBorder = isModern ? 'rgba(133, 187, 101, 0.3)' : 'rgba(255, 215, 0, 0.3)';
-            const badgeIcon = isModern ? '💵' : '💰';
-            totalValueBadge = `<span class="rt-total-value-badge" style="color: ${badgeColor}; font-weight: bold; background: ${badgeBg}; padding: 2px 8px; border-radius: 12px; border: 1px solid ${badgeBorder}; font-size: 0.85em; white-space: nowrap; text-transform: none; letter-spacing: 0;">${badgeIcon} ${items.totalValueGP}</span>`;
+            let badgeColor;
+            let badgeBg;
+            let badgeBorder;
+            let badgeIcon;
+            if (items.detectedCurrency === 'schema') {
+                badgeColor = items.totalValueColor || '#ffd700';
+                badgeBg = `color-mix(in srgb, ${badgeColor} 10%, transparent)`;
+                badgeBorder = `color-mix(in srgb, ${badgeColor} 35%, transparent)`;
+                badgeIcon = items.totalValueIcon ? `${escapeHtml(items.totalValueIcon)} ` : '';
+            } else {
+                const isModern = ['usd', 'eur', 'gbp'].includes(items.detectedCurrency);
+                badgeColor = isModern ? '#85bb65' : '#ffd700';
+                badgeBg = isModern ? 'rgba(133, 187, 101, 0.08)' : 'rgba(255, 215, 0, 0.08)';
+                badgeBorder = isModern ? 'rgba(133, 187, 101, 0.3)' : 'rgba(255, 215, 0, 0.3)';
+                badgeIcon = isModern ? '💵 ' : '💰 ';
+            }
+            totalValueBadge = `<span class="rt-total-value-badge" style="color: ${badgeColor}; font-weight: bold; background: ${badgeBg}; padding: 2px 8px; border-radius: 12px; border: 1px solid ${badgeBorder}; font-size: 0.85em; white-space: nowrap; text-transform: none; letter-spacing: 0;">${badgeIcon}${escapeHtml(items.totalValueGP)}</span>`;
         }
 
         const renderType = customField?.renderType || tag;

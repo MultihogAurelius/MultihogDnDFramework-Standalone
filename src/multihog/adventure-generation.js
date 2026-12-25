@@ -15,6 +15,12 @@ import {
 import { formatEntityBody, normalizeFieldsInput, readEntryFields } from '../lorebooks/entity-fields.js';
 import { leafLocationName } from '../lorebooks/location-tree.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
+import {
+    ECONOMY_JSON_SCHEMA,
+    MAX_ECONOMY_ANCHOR_CHARS,
+    formatEconomyAnchorText,
+    normalizeEconomySchema,
+} from '../../public/scripts/multihog/economy-anchor-schema.js';
 
 const GENRES = Object.freeze({
     fantasy: 'Fantasy',
@@ -1266,8 +1272,45 @@ export function buildAdventureEconomyPayload(intent, _values, _main, { database,
         catalogChecksum: hash(locFacEntries.map(e => [e.id, e.revision])),
     };
 
-    const system = String(components['global-config']?.value?.adventureWizardEconomySystemPrompt || '').trim()
+    const baseSystem = String(components['global-config']?.value?.adventureWizardEconomySystemPrompt || '').trim()
         || DEFAULT_ADVENTURE_ECONOMY_SYSTEM_PROMPT;
+    const outputContract = `OUTPUT CONTRACT:
+Return ONLY one JSON object of the shape:
+{
+  "tiers": [
+    {
+      "slot": "high",
+      "name": "Silver Mark",
+      "unit": "SM",
+      "aliases": ["Silver Marks", "Mark", "Marks"],
+      "emoji": "💰",
+      "value": 10,
+      "prefix": false,
+      "tone": "silver"
+    },
+    {
+      "slot": "low",
+      "name": "Shard",
+      "unit": "Shards",
+      "aliases": ["Shard"],
+      "emoji": "🪙",
+      "value": 1,
+      "prefix": false,
+      "tone": "copper"
+    }
+  ],
+  "usdPeg": "1 SM ≈ $10 USD, 1 Shard ≈ $1 USD",
+  "benchmarks": "(1) Basic meal: ...; (2) Day's unskilled labor: ...; (3) Standard working gear: ...; (4) Major asset: ...",
+  "tradeRule": "Scale all prices, bribes, rent, and payouts proportionally to these benchmarks. Merchants buy used goods at 30–50%; illegal or scarce goods cost 2–3×."
+}
+Rules:
+- Include 1 to 3 unique currency tiers using slot values from "high", "mid", "low".
+- The lowest-value tier MUST have "value": 1. Upper tiers must be positive integers expressed in the lowest tier's unit.
+- Include useful aliases (singular/plural names, abbreviations) so inventory text matches reliably.
+- Use one fitting emoji per tier and one tone from "gold", "silver", "copper", "green", "violet", "crimson", "steel".
+- Set "prefix": true only for symbol-before-number units like "$", "€", or "£".
+- No Markdown fences, no commentary, no extra keys.`;
+    const system = `${baseSystem}\n\n${outputContract}`;
     const premise = (intent.premise || '').trim();
     const extra = (intent.extraInstructions || '').trim();
 
@@ -1281,7 +1324,7 @@ export function buildAdventureEconomyPayload(intent, _values, _main, { database,
 
     const existingInventory = String(intent.existingInventory || '').trim().slice(0, 4000);
     const inventorySection = existingInventory
-        ? `## EXISTING INVENTORY\nAlign the currency, denominations, and price benchmarks with the items and funds already carried here:\n${existingInventory}`
+        ? `## EXISTING INVENTORY\nAlign the currency tiers, units, emojis, and price benchmarks with the items and funds already carried here:\n${existingInventory}`
         : '';
 
     const genreLabel = GENRES[intent.genre] || 'Unspecified (derive from premise, background, and world lore)';
@@ -1305,6 +1348,9 @@ export function buildAdventureEconomyPayload(intent, _values, _main, { database,
             resultContract: 'adventure-economy-v1',
             maxAttempts: 1,
             temperature: 0.3,
+            schemaName: 'adventure_economy_anchor',
+            strictSchema: false,
+            jsonSchema: ECONOMY_JSON_SCHEMA,
             promptTokens: promptAccounting.textTokens,
         },
     };
@@ -1312,17 +1358,17 @@ export function buildAdventureEconomyPayload(intent, _values, _main, { database,
 
 export function parseGeneratedAdventureEconomy(rawContent) {
     const errorCode = 'INVALID_ADVENTURE_ECONOMY_OUTPUT';
-    let text = String(rawContent || '').trim();
-    const fence = text.match(/^```(?:\w+)?\s*([\s\S]*?)\s*```$/);
-    if (fence?.[1]) text = fence[1].trim();
-    const lines = text
-        .replace(/\r\n?/g, '\n')
-        .split('\n')
-        .map(line => line.trim().replace(/^[-*•]\s+/, '').replace(/^\*\*(Currency|Benchmarks|Trade Rule):\*\*/i, '$1:'))
-        .filter(Boolean);
-    const normalized = lines.join('\n').trim();
-    if (!normalized || normalized.length > 1600 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(normalized)) {
-        fail('Economy anchor generation returned empty or invalid text.', errorCode, 422);
+    const parsed = parseJsonObjectFromModel(rawContent, errorCode);
+    const schema = normalizeEconomySchema(parsed);
+    if (!schema || !schema.tiers.length || !schema.benchmarks || !schema.tradeRule) {
+        fail('Economy anchor generation returned an incomplete schema (requires at least 1 currency tier, benchmarks, and tradeRule).', errorCode, 422);
     }
-    return normalized;
+    const economyAnchor = formatEconomyAnchorText(schema);
+    if (!economyAnchor || economyAnchor.length > MAX_ECONOMY_ANCHOR_CHARS) {
+        fail('Economy anchor generation returned empty or oversized text.', errorCode, 422);
+    }
+    return {
+        economySchema: schema,
+        economyAnchor,
+    };
 }

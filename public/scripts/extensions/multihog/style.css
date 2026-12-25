@@ -4940,13 +4940,119 @@ a.rt-discord-btn:hover {
     text-align: right;
 }
 
+.rt-economy-anchor-body {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 6px;
+}
+
+.rt-economy-tier-header {
+    display: grid;
+    grid-template-columns: 30px 38px minmax(46px, 0.72fr) minmax(72px, 1.5fr) 54px;
+    gap: 4px;
+    padding: 0 1px;
+    font-size: 0.65em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--rt-text-muted, rgba(232, 232, 232, 0.6));
+}
+
+.rt-economy-tiers {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.rt-economy-tier-row {
+    display: grid;
+    grid-template-columns: 30px 38px minmax(46px, 0.72fr) minmax(72px, 1.5fr) 54px;
+    gap: 4px;
+    align-items: center;
+}
+
+.rt-economy-tier-tone {
+    --rt-econ-tone: #ffd700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+    padding: 2px 5px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--rt-econ-tone) 48%, transparent);
+    background: color-mix(in srgb, var(--rt-econ-tone) 15%, transparent);
+    color: var(--rt-econ-tone);
+    font-size: 0.68em;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.rt-economy-tier-tone:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--rt-econ-tone) 25%, transparent);
+    border-color: color-mix(in srgb, var(--rt-econ-tone) 75%, transparent);
+}
+
+.rt-economy-tier-tone:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--rt-econ-tone) 45%, transparent);
+}
+
+.rt-economy-tier-tone:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.rt-economy-field {
+    width: 100%;
+    min-width: 0;
+    height: 24px;
+    box-sizing: border-box;
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid rgba(245, 197, 66, 0.25);
+    background: rgba(0, 0, 0, 0.28);
+    color: var(--rt-text, #e8e8e8);
+    font-family: inherit;
+    font-size: 0.74em;
+    line-height: 1.2;
+}
+
+.rt-economy-field:focus {
+    border-color: rgba(245, 197, 66, 0.6);
+    outline: none;
+}
+
+.rt-economy-field:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.rt-economy-emoji {
+    text-align: center;
+    padding: 2px 2px;
+}
+
+.rt-economy-value {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.rt-economy-peg {
+    height: 24px;
+    padding: 2px 6px;
+}
+
 .rt-economy-anchor-input {
     width: 100%;
     box-sizing: border-box;
-    min-height: 96px;
-    max-height: min(45vh, 320px);
+    min-height: 84px;
+    max-height: min(40vh, 280px);
     overflow-y: auto;
-    margin-top: 5px;
+    margin-top: 0;
     padding: 6px 8px;
     border-radius: 4px;
     border: 1px solid rgba(245, 197, 66, 0.28);
@@ -4969,7 +5075,7 @@ a.rt-discord-btn:hover {
     align-items: center;
     justify-content: space-between;
     gap: 6px 10px;
-    margin-top: 6px;
+    margin-top: 2px;
 }
 
 .rt-economy-anchor-check {
@@ -4992,7 +5098,7 @@ a.rt-discord-btn:hover {
     align-items: center;
     gap: 5px;
     padding: 3px 9px;
-    border-radius: 4px;
+    border-radius: 999px;
     border: 1px solid rgba(245, 197, 66, 0.45);
     background: rgba(245, 197, 66, 0.14);
     color: #f5c542;
@@ -5008,6 +5114,11 @@ a.rt-discord-btn:hover {
 .rt-economy-anchor-gen-btn:hover:not(:disabled) {
     background: rgba(245, 197, 66, 0.24);
     border-color: rgba(245, 197, 66, 0.7);
+}
+
+.rt-economy-anchor-gen-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(245, 197, 66, 0.4);
 }
 
 .rt-economy-anchor-gen-btn:disabled {

@@ -149,8 +149,10 @@ export async function executeUtilityGeneration({
             output.content = JSON.stringify(output.integration);
         }
         if (policy.resultContract === 'adventure-economy-v1') {
-            output.economyAnchor = parseGeneratedAdventureEconomy(output.content);
-            output.content = output.economyAnchor;
+            const economy = parseGeneratedAdventureEconomy(output.content);
+            output.economySchema = economy.economySchema;
+            output.economyAnchor = economy.economyAnchor;
+            output.content = economy.economyAnchor;
         }
         if (policy.resultContract === 'adventure-scenario-v1') {
             output.scenario = parseGeneratedAdventureScenario(output.content, policy);

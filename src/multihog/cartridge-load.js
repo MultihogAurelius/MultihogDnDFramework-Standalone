@@ -11,6 +11,7 @@ import { validWorldDriftSettings } from '../../public/scripts/multihog/world-dri
 import { validEvolutionCurveballSettings } from '../../public/scripts/extensions/multihog/map-evolution-curveballs.js';
 import { invalidLevelUpReferenceDocs, LEVEL_UP_MAX_DOCS_PER_SCOPE } from '../../public/scripts/multihog/level-up-contract.js';
 import { coreRules } from '../../public/scripts/multihog/progression-guidance.js';
+import { normalizeEconomySchema } from '../../public/scripts/multihog/economy-anchor-schema.js';
 
 const fail = message => { throw new MultihogStateError(message, 'INVALID_CARTRIDGE_LOAD', 400); };
 const catalogs = { customFields: 'trackerModuleDatabase', customSyspromptLibrary: 'syspromptSnippetDatabase', gameSystems: 'gameSystemDatabase' };
@@ -324,6 +325,16 @@ function readCartridgeGroups(settings, stored, groups, { updateExistingModules =
                 try { compileCustomRng(value); } catch (error) { fail(error.message); }
             }
             settings.customRng = structuredClone(value);
+            continue;
+        }
+        if (key === 'economySchema') {
+            if (value !== null) {
+                const normalized = isPlainObject(value) ? normalizeEconomySchema(value) : null;
+                if (!normalized) fail('Invalid economySchema in stored cartridge.');
+                settings.economySchema = normalized;
+            } else {
+                settings.economySchema = null;
+            }
             continue;
         }
         if (key === 'benchTriggerMode' && !BENCH_TRIGGER_MODES.includes(value)) {

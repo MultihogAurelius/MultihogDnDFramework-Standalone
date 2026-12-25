@@ -965,7 +965,7 @@ function buildStaticEntries() {
             name: 'Adventure Wizard: Economy Anchor Generator',
             category: 'world',
             subcategory: 'Adventure Wizard',
-            purpose: 'Generates the 3-line Economy Anchor currency and price benchmarks.',
+            purpose: 'Generates structured currency tier slots (unit, aliases, emoji, value ratio, badge tone), USD peg, price benchmarks, and trade rules for the Economy Anchor.',
             whenSent: 'Adventure Wizard, Quick Start, or Character Creator economy generation.',
             key: 'adventureWizardEconomySystemPrompt',
             originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
@@ -1308,7 +1308,7 @@ const EXTRA_CAMPAIGN_READ_FIELDS = [
     'setup', 'stockPrompts', 'modulePageSizes', 'narratorHiddenModules', 'modules', 'blockOrder', 'syspromptSectionOrder', 'syspromptModules',
     'cyoaConfig', 'narrativePacing', 'npcRelationshipBars', 'rngEnabled', 'customRng', 'diceFunctionTool',
     'diceD100Mode', 'benchTriggerMode', 'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100',
-    'economyAnchor', 'progressionSettings', 'systemPromptTemplate', 'userPromptSuffix',
+    'economyAnchor', 'economySchema', 'progressionSettings', 'systemPromptTemplate', 'userPromptSuffix',
 ];
 const EXTRA_SCHEDULER_READ_FIELDS = ['use24hTime', 'useDdMmYyFormat', 'initialDate', 'initialTime'];
 

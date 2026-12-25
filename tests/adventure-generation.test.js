@@ -489,7 +489,33 @@ describe('Create Adventure server-side generation and atomic SQLite commits', ()
         }, lore);
 
         let capturedInput = null;
-        const econOutput = '```text\n- **Currency:** 1 Silver Crown ≈ $50 USD (10 Bits = 1 Crown)\n- **Benchmarks:** Meal 1 Bit | Labor 2 Crowns/day | Cutlass 12 Crowns | Skiff 350 Crowns\n- **Trade Rule:** Scale prices proportionally; merchants buy used goods at 30–50%; illegal or scarce goods cost 2–3×.\n```';
+        const econOutput = JSON.stringify({
+            tiers: [
+                {
+                    slot: 'high',
+                    name: 'Silver Crown',
+                    unit: 'Crowns',
+                    aliases: ['Crown', 'Silver Crowns'],
+                    emoji: '💰',
+                    value: 10,
+                    prefix: false,
+                    tone: 'silver',
+                },
+                {
+                    slot: 'low',
+                    name: 'Bit',
+                    unit: 'Bits',
+                    aliases: ['Bit'],
+                    emoji: '🪙',
+                    value: 1,
+                    prefix: false,
+                    tone: 'copper',
+                },
+            ],
+            usdPeg: '1 Silver Crown ≈ $50 USD',
+            benchmarks: 'Meal 1 Bit | Labor 2 Crowns/day | Cutlass 12 Crowns | Skiff 350 Crowns',
+            tradeRule: 'Scale prices proportionally; merchants buy used goods at 30–50%; illegal or scarce goods cost 2–3×.',
+        });
         const econRun = await runUtility('adventure-wizard-economy', 'Adventure Economy Anchor', {
             kind: 'adventure-economy',
             genre: 'fantasy',
@@ -498,14 +524,24 @@ describe('Create Adventure server-side generation and atomic SQLite commits', ()
 
         expect(econRun.status).toBe('succeeded');
         expect(capturedInput.profile.config.temperature).toBe(0.3);
+        expect(capturedInput.responseFormat?.type).toBe('json_schema');
+        expect(capturedInput.responseFormat?.json_schema?.name).toBe('adventure_economy_anchor');
         expect(capturedInput.messages[1].content).toContain('(LOC) Saltwharf');
         expect(capturedInput.messages[1].content).toContain('(FAC) Harbor Guild');
         expect(capturedInput.messages[1].content).not.toContain('Bram Holt');
-        expect(econRun.output.economyAnchor).toBe(
-            'Currency: 1 Silver Crown ≈ $50 USD (10 Bits = 1 Crown)\n'
-            + 'Benchmarks: Meal 1 Bit | Labor 2 Crowns/day | Cutlass 12 Crowns | Skiff 350 Crowns\n'
-            + 'Trade Rule: Scale prices proportionally; merchants buy used goods at 30–50%; illegal or scarce goods cost 2–3×.',
-        );
+        expect(econRun.output.economySchema).toMatchObject({
+            version: 1,
+            usdPeg: '1 Silver Crown ≈ $50 USD',
+            tiers: [
+                expect.objectContaining({ slot: 'high', unit: 'Crowns', emoji: '💰', value: 10, tone: 'silver' }),
+                expect.objectContaining({ slot: 'low', unit: 'Bits', emoji: '🪙', value: 1, tone: 'copper' }),
+            ],
+        });
+        expect(econRun.output.economyAnchor).toContain('Currency:');
+        expect(econRun.output.economyAnchor).toContain('Silver Crown (Crowns)');
+        expect(econRun.output.economyAnchor).toContain('1 Silver Crown ≈ $50 USD');
+        expect(econRun.output.economyAnchor).toContain('Benchmarks: Meal 1 Bit');
+        expect(econRun.output.economyAnchor).toContain('Trade Rule: Scale prices proportionally');
 
         // Scenario omits ECONOMY ANCHOR when unset in campaign-config
         let scenarioUserWithout = '';
@@ -521,7 +557,7 @@ describe('Create Adventure server-side generation and atomic SQLite commits', ()
         }), input => { scenarioUserWithout = input.messages[1].content; }));
         expect(scenarioUserWithout).not.toContain('## ECONOMY ANCHOR');
 
-        // Persist economyAnchor in campaign-config and verify scenario includes it
+        // Persist economyAnchor and economySchema in campaign-config and verify scenario includes it
         const cfgRev = state.getComponent('campaign', chat.chatId, 'campaign-config').revision;
         state.commitComponent({
             scope: 'campaign',
@@ -529,7 +565,10 @@ describe('Create Adventure server-side generation and atomic SQLite commits', ()
             component: 'campaign-config',
             expectedRevision: cfgRev,
             mutationId: crypto.randomUUID(),
-            operations: [{ type: 'set', path: 'economyAnchor', value: econRun.output.economyAnchor }],
+            operations: [
+                { type: 'set', path: 'economyAnchor', value: econRun.output.economyAnchor },
+                { type: 'set', path: 'economySchema', value: econRun.output.economySchema },
+            ],
         });
 
         let scenarioUserWith = '';
@@ -553,11 +592,17 @@ describe('Create Adventure server-side generation and atomic SQLite commits', ()
             genre: '',
             premise: 'Cyberpunk orbital bazaar.',
         }, textProvider(
-            'Currency: 1 Shard ≈ $5 USD\nBenchmarks: Meal 1 Shard | Labor 10 Shards/day | Cyberdeck 120 Shards | Hab 8,000 Shards\nTrade Rule: Scale proportionally.',
+            JSON.stringify({
+                tiers: [{ slot: 'low', name: 'Shard', unit: 'Shards', aliases: ['Shard'], emoji: '💳', value: 1, prefix: false, tone: 'violet' }],
+                usdPeg: '1 Shard ≈ $5 USD',
+                benchmarks: 'Meal 1 Shard | Labor 10 Shards/day | Cyberdeck 120 Shards | Hab 8,000 Shards',
+                tradeRule: 'Scale proportionally.',
+            }),
             input => { unspecifiedGenreUser = input.messages[1].content; },
         ));
         expect(unspecifiedRun.status).toBe('succeeded');
         expect(unspecifiedGenreUser).toContain('Unspecified (derive from premise, background, and world lore)');
+        expect(unspecifiedRun.output.economySchema.tiers).toHaveLength(1);
 
         // Optional existingInventory is included in the user prompt when provided and omitted when absent
         let inventoryUserWith = '';
@@ -566,12 +611,31 @@ describe('Create Adventure server-side generation and atomic SQLite commits', ()
             genre: '',
             existingInventory: 'Funds: 18 Silver Guilders\n- Fine Compass\n- Waxed Cloak',
         }, textProvider(
-            'Currency: 1 Silver Guilder ≈ $10 USD\nBenchmarks: Meal 1 Guilder | Labor 3 Guilders/day | Compass 15 Guilders | Cottage 600 Guilders\nTrade Rule: Scale proportionally.',
+            JSON.stringify({
+                tiers: [{ slot: 'low', name: 'Silver Guilder', unit: 'Guilders', aliases: ['Guilder', 'Silver Guilders'], emoji: '🪙', value: 1, prefix: false, tone: 'silver' }],
+                usdPeg: '1 Silver Guilder ≈ $10 USD',
+                benchmarks: 'Meal 1 Guilder | Labor 3 Guilders/day | Compass 15 Guilders | Cottage 600 Guilders',
+                tradeRule: 'Scale proportionally.',
+            }),
             input => { inventoryUserWith = input.messages[1].content; },
         ));
         expect(invRun.status).toBe('succeeded');
         expect(inventoryUserWith).toContain('## EXISTING INVENTORY');
         expect(inventoryUserWith).toContain('Funds: 18 Silver Guilders');
         expect(unspecifiedGenreUser).not.toContain('## EXISTING INVENTORY');
+
+        // Reject incomplete schema (no currency tiers)
+        const invalidRun = await runUtility('adventure-wizard-economy', 'Adventure Economy Anchor', {
+            kind: 'adventure-economy',
+            genre: 'fantasy',
+            premise: 'Coastal smuggling port.',
+        }, textProvider(JSON.stringify({
+            tiers: [],
+            usdPeg: '1 GP ≈ $100 USD',
+            benchmarks: '',
+            tradeRule: '',
+        })));
+        expect(invalidRun.status).toBe('failed');
+        expect(invalidRun.error?.code).toBe('INVALID_ADVENTURE_ECONOMY_OUTPUT');
     });
 });

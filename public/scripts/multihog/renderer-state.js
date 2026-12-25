@@ -7,7 +7,7 @@ export const RENDERER_GLOBAL_FIELDS = Object.freeze([
     'fullViewSections', 'categoryRenderOptions',
     'displayGroups', 'displayGroupsEnabled', 'displayGroupsShowGaps',
 ]);
-export const RENDERER_CAMPAIGN_FIELDS = Object.freeze(['modules', 'progressionSettings', 'modulePageSizes', 'blockOrder', 'syspromptModules']);
+export const RENDERER_CAMPAIGN_FIELDS = Object.freeze(['modules', 'progressionSettings', 'modulePageSizes', 'blockOrder', 'syspromptModules', 'economySchema']);
 export const ONBOARDING_GLOBAL_FIELDS = Object.freeze([
     'onboardingGenre', 'onboardingGearTier', 'onboardingLevel', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom',
     'onboardingInstantActionRandomLevel', 'onboardingSendStarterMessage', 'onboardingUseCombatScalingGuide',

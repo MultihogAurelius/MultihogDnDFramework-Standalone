@@ -547,6 +547,7 @@ const CARTRIDGE_PAYLOAD_KEYS = [
     'use24hTime',
     'useDdMmYyFormat',
     'economyAnchor',
+    'economySchema',
     'gameSystems',
     'customFields',
     'gameSystemWizardSystemPrompt',
@@ -636,7 +637,7 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
         keys: [
             'systemPromptTemplate', 'userPromptSuffix', 'modules', 'narratorHiddenModules', 'blockOrder', 'stockPrompts',
             'syspromptModules', 'narrativePacing', 'syspromptSectionOrder', 'customSyspromptLibrary',
-            'economyAnchor', 'economyPricingRulePrompt',
+            'economyAnchor', 'economySchema', 'economyPricingRulePrompt',
             'trackerProgressionCharacterRule', 'trackerProgressionPartyRule', 'trackerDirectPromptXpRule', 'memoXpPrompt',
             'trackerLongRestRule', 'trackerRecruitmentNote',
             'narratorDcScalePrompt', 'narratorNarrativeRulesPrompt', 'narratorRelationshipTrackingPrompt',

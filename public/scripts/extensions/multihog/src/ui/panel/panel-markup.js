@@ -3,7 +3,21 @@ import { AGENT_TERMINAL_TABS, resolveActiveTerminalTab } from './agent-terminal.
 import { readPanelUiState } from '../../../../../multihog/panel-ui-state.js';
 import { renderExternalDriftMenu } from '../../../../../multihog/world-drift-controls.js';
 import { renderEvolutionCurveballMenu } from '../../../../../multihog/evolution-curveball-controls.js';
-import { ECONOMY_ANCHOR_PLACEHOLDER, formatEconomyAnchorPreview } from '../../../../../multihog/economy-anchor-editor.js';
+import {
+    ECONOMY_ANCHOR_PLACEHOLDER,
+    formatEconomyAnchorPreview,
+} from '../../../../../multihog/economy-anchor-editor.js';
+import {
+    ECONOMY_SLOT_DEFAULT_EMOJI,
+    ECONOMY_SLOT_DEFAULT_TONE,
+    ECONOMY_TIER_LABELS,
+    ECONOMY_TIER_SLOTS,
+    ECONOMY_TONE_COLORS,
+    formatEconomyNotesText,
+    hasEconomySchemaCurrencies,
+    normalizeEconomySchema,
+    tierAliasesForInput,
+} from '../../../../../multihog/economy-anchor-schema.js';
 import { hasUnreadNotes } from '../whatsnew.js';
 
 function escapeAttrText(value) {
@@ -100,21 +114,58 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass, ui = read
                 <div class="rpg-tracker-render-view" id="rpg-tracker-render" style="display:none;"></div>
                 <div class="rt-tutorial-view" id="rt-tutorial-view" style="display:none;" aria-label="CHAT"></div>
                 <details class="rt-economy-anchor-bar" id="rt-economy-anchor-bar">
+                    ${(() => {
+            const econSchema = normalizeEconomySchema(settings.economySchema);
+            const hasSchemaTiers = hasEconomySchemaCurrencies(econSchema);
+            const tiersBySlot = new Map((econSchema?.tiers || []).map(tier => [tier.slot, tier]));
+            const notesValue = hasSchemaTiers ? formatEconomyNotesText(econSchema) : (settings.economyAnchor || '');
+            const pegValue = econSchema?.usdPeg || '';
+            const slotRowsHtml = ECONOMY_TIER_SLOTS.map((slot, index) => {
+                const tier = tiersBySlot.get(slot);
+                const tone = tier?.tone || ECONOMY_SLOT_DEFAULT_TONE[slot];
+                const toneColor = ECONOMY_TONE_COLORS[tone] || ECONOMY_TONE_COLORS.gold;
+                const emojiVal = tier?.emoji || '';
+                const unitVal = tier?.unit || '';
+                const aliasesVal = tier ? tierAliasesForInput(tier) : '';
+                const valueVal = tier ? String(tier.value) : '';
+                const tierCode = `T${index + 1}`;
+                const tierLabel = ECONOMY_TIER_LABELS[slot] || slot;
+                return `<div class="rt-economy-tier-row" data-slot="${slot}">
+                            <button type="button" class="rt-economy-tier-tone" data-field="tone" data-tone="${tone}" style="--rt-econ-tone:${toneColor};" title="${tierLabel} tier badge color (click to cycle)" aria-label="${tierLabel} tier color: ${tone}">${tierCode}</button>
+                            <input type="text" class="rt-economy-field rt-economy-emoji" data-field="emoji" value="${escapeAttrText(emojiVal)}" maxlength="12" placeholder="${escapeAttrText(ECONOMY_SLOT_DEFAULT_EMOJI[slot])}" title="Emoji representing this currency tier" aria-label="${tierLabel} tier emoji" />
+                            <input type="text" class="rt-economy-field rt-economy-unit" data-field="unit" value="${escapeAttrText(unitVal)}" maxlength="32" placeholder="${slot === 'high' ? 'GP' : slot === 'mid' ? 'SP' : 'CP'}" title="Canonical unit or symbol (e.g. SM, Shards, $, Cr)" aria-label="${tierLabel} tier unit" />
+                            <input type="text" class="rt-economy-field rt-economy-aliases" data-field="aliases" value="${escapeAttrText(aliasesVal)}" maxlength="240" placeholder="Name, aliases…" title="Display name and extra matched aliases/plurals, comma-separated" aria-label="${tierLabel} tier name and aliases" />
+                            <input type="number" class="rt-economy-field rt-economy-value" data-field="value" value="${escapeAttrText(valueVal)}" min="1" step="1" placeholder="${slot === 'high' ? '100' : slot === 'mid' ? '10' : '1'}" title="Value expressed in the lowest active tier's unit (lowest = 1)" aria-label="${tierLabel} tier value ratio" />
+                        </div>`;
+            }).join('');
+            return `
                     <summary class="rt-economy-anchor-summary">
                         <span class="rt-economy-anchor-title"><i class="fa-solid fa-coins rt-economy-anchor-icon" aria-hidden="true"></i>Economy Anchor</span>
-                        <span class="rt-economy-anchor-preview" id="rt-economy-anchor-preview">${escapeAttrText(formatEconomyAnchorPreview(settings.economyAnchor || ''))}</span>
+                        <span class="rt-economy-anchor-preview" id="rt-economy-anchor-preview">${escapeAttrText(formatEconomyAnchorPreview(settings.economyAnchor || '', econSchema))}</span>
                     </summary>
-                    <textarea class="rt-economy-anchor-input" id="rt-economy-anchor-input" rows="6" maxlength="2000" placeholder="${escapeAttrText(ECONOMY_ANCHOR_PLACEHOLDER)}">${escapeAttrText(settings.economyAnchor || '')}</textarea>
-                    <div class="rt-economy-anchor-actions">
-                        <label class="rt-economy-anchor-check" for="rt-economy-anchor-use-inventory" title="Include the current [INVENTORY] block from your State Tracker memo so currency and prices match existing items and funds.">
-                            <input type="checkbox" id="rt-economy-anchor-use-inventory" />
-                            <span>Use existing inventory</span>
-                        </label>
-                        <button type="button" class="rt-economy-anchor-gen-btn" id="rt-economy-anchor-generate-btn" title="Generate a campaign Economy Anchor now using your current world lore and optional inventory.">
-                            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-                            <span>Generate Anchor</span>
-                        </button>
-                    </div>
+                    <div class="rt-economy-anchor-body">
+                        <div class="rt-economy-tier-header" aria-hidden="true">
+                            <span>Tier</span>
+                            <span>Icon</span>
+                            <span>Unit</span>
+                            <span>Name &amp; Aliases</span>
+                            <span>Value</span>
+                        </div>
+                        <div class="rt-economy-tiers" id="rt-economy-tiers">${slotRowsHtml}</div>
+                        <input type="text" class="rt-economy-field rt-economy-peg" id="rt-economy-anchor-peg" value="${escapeAttrText(pegValue)}" maxlength="280" placeholder="USD peg (e.g. 1 SM ≈ $10 USD, 1 Shard ≈ $1 USD)" aria-label="USD purchasing-power peg" />
+                        <textarea class="rt-economy-anchor-input" id="rt-economy-anchor-input" rows="5" maxlength="2000" placeholder="${escapeAttrText(ECONOMY_ANCHOR_PLACEHOLDER)}">${escapeAttrText(notesValue)}</textarea>
+                        <div class="rt-economy-anchor-actions">
+                            <label class="rt-economy-anchor-check" for="rt-economy-anchor-use-inventory" title="Include the current [INVENTORY] block from your State Tracker memo so currency tiers and prices match existing items and funds.">
+                                <input type="checkbox" id="rt-economy-anchor-use-inventory" />
+                                <span>Use existing inventory</span>
+                            </label>
+                            <button type="button" class="rt-economy-anchor-gen-btn" id="rt-economy-anchor-generate-btn" title="Generate a structured campaign Economy Anchor now using your current world lore and optional inventory.">
+                                <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+                                <span>Generate Anchor</span>
+                            </button>
+                        </div>
+                    </div>`;
+        })()}
                 </details>
                 </div>
                 <div class="rt-panel-mode-pane" id="rt-panel-agent-pane" style="display:none;">

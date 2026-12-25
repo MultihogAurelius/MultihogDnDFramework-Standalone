@@ -762,9 +762,10 @@ export async function generateAdventureEconomyAnchor({
             ...(cleanInventory ? { existingInventory: cleanInventory } : {}),
         },
     });
-    const anchor = String(run.output?.economyAnchor ?? run.output?.content ?? '').trim();
-    if (!anchor) throw Object.assign(new Error('Server returned no validated economy anchor.'), { code: 'INVALID_ADVENTURE_ECONOMY_OUTPUT' });
-    return anchor;
+    const economyAnchor = String(run.output?.economyAnchor ?? run.output?.content ?? '').trim();
+    const economySchema = run.output?.economySchema ?? null;
+    if (!economyAnchor) throw Object.assign(new Error('Server returned no validated economy anchor.'), { code: 'INVALID_ADVENTURE_ECONOMY_OUTPUT' });
+    return { economyAnchor, economySchema };
 }
 
 export async function generateAdventureScenario({

@@ -37,5 +37,5 @@ export const MULTIHOG_CAMPAIGN_PROJECTION_KEYS = Object.freeze([
     'worldProgressionSkeletonLorebookOnly', 'worldProgressionConsolidateEnabled',
     'worldProgressionConsolidateInterval', 'worldProgressionExclusionList', 'use24hTime',
     'useDdMmYyFormat', 'initialDate', 'initialTime', 'npcRelationshipMax',
-    'npcRelationshipValues', 'npcRelationshipLog', 'lorebookScopeId', 'setup', 'economyAnchor',
+    'npcRelationshipValues', 'npcRelationshipLog', 'lorebookScopeId', 'setup', 'economyAnchor', 'economySchema',
 ]);

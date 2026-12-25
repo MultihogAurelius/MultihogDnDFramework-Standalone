@@ -535,7 +535,7 @@ export function createAdventureWizardCoordinator(deps) {
             return;
         }
 
-        const anchor = await withSingleAutoRetry('Stage 5/8 — Economy anchor', async () => {
+        const generated = await withSingleAutoRetry('Stage 5/8 — Economy anchor', async () => {
             setOperation('Stage 5/8 — Calibrating world economy…');
             return generateEconomyAnchor({
                 genre: config.genre,
@@ -548,9 +548,11 @@ export function createAdventureWizardCoordinator(deps) {
         }, signal);
 
         assertSafe(signal);
-        const normalized = String(anchor || '').trim();
+        const isObj = generated && typeof generated === 'object' && !Array.isArray(generated);
+        const normalized = String(isObj ? (generated.economyAnchor ?? generated.content ?? '') : (generated || '')).trim();
+        const economySchema = isObj ? (generated.economySchema ?? null) : null;
         if (normalized) {
-            await saveEconomyAnchor({ chatId: state.chatId, economyAnchor: normalized });
+            await saveEconomyAnchor({ chatId: state.chatId, economyAnchor: normalized, economySchema });
             assertSafe(signal);
         }
         state.economyAnchor = normalized;

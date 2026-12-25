@@ -1396,6 +1396,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
         userPromptSuffix: '## OUTPUT ONLY CHANGED SECTIONS:',
 
         economyAnchor: '',
+        economySchema: null,
 
     };
 

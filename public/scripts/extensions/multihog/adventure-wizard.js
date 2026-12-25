@@ -137,16 +137,18 @@ function buildLiveCoordinator(rootEl, onStateChange) {
         generateIntegration: opts => generateAdventureIntegration(opts),
         commitIntegration: opts => commitAdventureIntegrationBatch(opts),
         generateEconomyAnchor: opts => generateAdventureEconomyAnchor(opts),
-        saveEconomyAnchor: async ({ chatId, economyAnchor }) => {
+        saveEconomyAnchor: async ({ chatId, economyAnchor, economySchema = null }) => {
             if (!chatId) return;
-            const cfg = readStateComponent('campaign-config', { chatId, fields: ['economyAnchor'] });
+            const cfg = readStateComponent('campaign-config', { chatId, fields: ['economyAnchor', 'economySchema'] });
             await commitCampaignValues(
-                { economyAnchor },
+                { economyAnchor, economySchema },
                 { component: 'campaign-config', chatId: cfg.scopeId || chatId, expectedRevision: cfg.revision },
             );
             await refreshManagedMain();
             refreshPromptConfigurationViews(document);
             syncEconomyAnchorView();
+            const trackerView = await import('../../multihog/tracker-view.js');
+            trackerView.refreshRenderedView?.();
         },
         generateScenario: opts => generateAdventureScenario(opts),
         rollArchetype: genre => readCharacterCreationConfiguration().customCreationEnabled ? '__random__' : pickRandomArchetype(getArchetypesForGenre(genre)),

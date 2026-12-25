@@ -693,7 +693,7 @@ describe('Create Adventure routing, call estimates, and world-context isolation'
             'economy:gen',
             'economy:save:Currency',
         ]);
-        expect(saveEconomyAnchor).toHaveBeenCalledWith({ chatId: 'chat-1', economyAnchor: anchor });
+        expect(saveEconomyAnchor).toHaveBeenCalledWith({ chatId: 'chat-1', economyAnchor: anchor, economySchema: null });
         expect(result.state.economyDone).toBe(true);
         expect(result.state.economyAnchor).toBe(anchor);
     });
@@ -757,12 +757,14 @@ describe('Create Adventure routing, call estimates, and world-context isolation'
     it('retries Economy Anchor once on transient failure and stops after second failure', async () => {
         const anchor = 'Currency: 1 Coin ≈ $20 USD\nBenchmarks: Meal 1 Coin | Labor 6 Coins/day | Blade 15 Coins | House 1,000 Coins\nTrade Rule: Scale prices proportionally; used goods sell at 30–50%; scarce/illegal 2–3×.';
         let attempts = 0;
+        const saveRecover = vi.fn(async () => {});
         const hRecover = makeHarness({
             generateEconomyAnchor: vi.fn(async () => {
                 attempts += 1;
                 if (attempts === 1) throw new Error('Transient provider timeout');
                 return anchor;
             }),
+            saveEconomyAnchor: saveRecover,
         });
         const recovered = await hRecover.coordinator.runFull({
             genre: 'fantasy',
@@ -772,6 +774,35 @@ describe('Create Adventure routing, call estimates, and world-context isolation'
         expect(recovered.completed).toBe(true);
         expect(attempts).toBe(2);
         expect(recovered.state.economyAnchor).toBe(anchor);
+        expect(saveRecover).toHaveBeenCalledWith({
+            chatId: 'chat-1',
+            economyAnchor: anchor,
+            economySchema: null,
+        });
+
+        const schema = {
+            version: 1,
+            tiers: [{ slot: 'high', name: 'Coin', unit: 'Coins', aliases: ['Coin'], emoji: '🪙', value: 1, prefix: false, tone: 'gold' }],
+            usdPeg: '1 Coin ≈ $20 USD',
+            benchmarks: 'Meal 1 Coin',
+            tradeRule: 'Scale proportionally.',
+        };
+        const saveStructured = vi.fn(async () => {});
+        const hStructured = makeHarness({
+            generateEconomyAnchor: vi.fn(async () => ({ economyAnchor: anchor, economySchema: schema })),
+            saveEconomyAnchor: saveStructured,
+        });
+        const structured = await hStructured.coordinator.runFull({
+            genre: 'fantasy',
+            counts: { LOC: 0, FAC: 0, NPC: 0 },
+            createCharacter: false,
+        });
+        expect(structured.completed).toBe(true);
+        expect(saveStructured).toHaveBeenCalledWith({
+            chatId: 'chat-1',
+            economyAnchor: anchor,
+            economySchema: schema,
+        });
 
         const hFail = makeHarness({
             generateEconomyAnchor: vi.fn(async () => {
