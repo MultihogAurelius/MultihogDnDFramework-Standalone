@@ -1649,7 +1649,11 @@ export function resolveCurrentMapPlacement(document, currentLocation = '') {
 
     for (let i = parts.length - 1; i >= 0; i--) {
         const part = parts[i];
-        const area = resolveMapArea(map, part).area;
+        let area = resolveMapArea(map, part).area;
+        if (!area && allowContainment) {
+            const contained = map.areas.filter(candidate => dungeonLabelContainsMatch(candidate.name, part));
+            if (contained.length === 1) area = contained[0];
+        }
         if (area) {
             const rawInterior = parts.slice(i + 1).join(', ');
             if (!rawInterior) return { area, interiorAsset: null, unmatchedInterior: '' };
@@ -2084,6 +2088,10 @@ function resolveMapArea(document, ref) {
     const normalized = normalizeDungeonLabel(received);
     const exactNames = document.areas.filter(area => normalizeDungeonLabel(area.name) === normalized);
     if (exactNames.length === 1) return { area: exactNames[0], candidates: exactNames };
+    const normalizedIds = normalized
+        ? document.areas.filter(area => normalizeDungeonLabel(area.id) === normalized)
+        : [];
+    if (normalizedIds.length === 1) return { area: normalizedIds[0], candidates: normalizedIds };
     const fuzzy = document.areas.filter(area => dungeonLabelIdentitiesMatch(area.name, received));
     return { area: fuzzy.length === 1 ? fuzzy[0] : null, candidates: fuzzy.length ? fuzzy : exactNames };
 }

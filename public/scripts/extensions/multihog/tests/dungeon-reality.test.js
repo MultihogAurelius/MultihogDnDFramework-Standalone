@@ -2519,4 +2519,29 @@ The last guard falls and a loose stone reveals a niche.
         expect(rejectedOldAliasWrite.ok).toBe(false);
         expect(rejectedOldAliasWrite.errors.some(error => error.includes('asset kind must be one of'))).toBe(true);
     });
+
+    it('resolves current map placement by normalized area ID or unique word-boundary containment', () => {
+        const wharfMap = {
+            version: 3,
+            site: 'Ice-House Wharf',
+            kind: 'DUNGEON',
+            areas: [
+                { id: 'back-ladder', name: 'Back Ladder Landing', knowledge: 'VISITED', geometry: ['Iron ladder.'], connections: [{ to: 'ice-house-roof', state: 'OPEN', detail: 'Ladder.' }] },
+                { id: 'ice-house-roof', name: 'Tarred Ice-House Roof', knowledge: 'VISITED', geometry: ['Tarred roof.'], connections: [{ to: 'back-ladder', state: 'OPEN', detail: 'Ladder.' }] },
+            ],
+            assets: [],
+        };
+        const byNormalizedId = resolveCurrentMapPlacement(wharfMap, 'Saltmir Coast, Gullharrow, Ice-House Wharf, Ice-House Roof');
+        expect(byNormalizedId.area?.id).toBe('ice-house-roof');
+
+        const renamedIdMap = {
+            ...wharfMap,
+            areas: [
+                { id: 'back-ladder', name: 'Back Ladder Landing', knowledge: 'VISITED', geometry: ['Iron ladder.'], connections: [{ to: 'roof-deck', state: 'OPEN', detail: 'Ladder.' }] },
+                { id: 'roof-deck', name: 'Tarred Ice-House Roof', knowledge: 'VISITED', geometry: ['Tarred roof.'], connections: [{ to: 'back-ladder', state: 'OPEN', detail: 'Ladder.' }] },
+            ],
+        };
+        const byContainment = resolveCurrentMapPlacement(renamedIdMap, 'Saltmir Coast, Gullharrow, Ice-House Wharf, Ice-House Roof');
+        expect(byContainment.area?.id).toBe('roof-deck');
+    });
 });

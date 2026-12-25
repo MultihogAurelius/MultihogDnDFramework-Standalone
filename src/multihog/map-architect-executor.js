@@ -48,7 +48,7 @@ import {
 } from '../../public/scripts/extensions/multihog/map-agent-classifier.js';
 
 export const CREATE_AREA_MAP_TOOL_NAME = 'CreateAreaMap';
-const MAX_CORRECTION_ATTEMPTS = 1;
+const MAX_CORRECTION_ATTEMPTS = 2;
 
 const CREATE_AREA_MAP_PARAMETERS = Object.freeze({
     type: 'object',
@@ -176,7 +176,7 @@ ${hostContext?.topologyPromptContext || ''}
 Live location footer: ${currentLocation || '(none yet)'}
 ${lockedTurn1Canon ? `
 LOCKED TURN 1 CANON
-Preserve the exact areas, connections, and current party position established in Turn 1. For on-site creation, mark the entrance and connected areas the party physically entered or traversed VISITED, up to three total unless the story establishes familiarity with the whole site. ${args.kind === 'SETTLEMENT' ? 'Keep ordinary building interiors within their district. Only district-scale spaces become areas.' : 'Preserve each distinct space.'} Mark unexplored areas UNREVEALED or DISCOVERED if explicitly seen from afar or learned about.` : ''}
+Preserve the exact areas, connections, and current party position established in Turn 1. For on-site creation, mark the entrance and connected areas the party physically entered or traversed VISITED, up to three total unless the story establishes familiarity with the whole site. ${args.kind === 'SETTLEMENT' ? 'Keep ordinary building interiors within their district. Only district-scale spaces become areas.' : 'Preserve each distinct space.'} Mark unexplored areas UNREVEALED or DISCOVERED if explicitly seen from afar or learned about. When Live location footer names a specific area/room inside this site, copy that exact leaf name verbatim as that area's \`name\` (do not prepend extra adjectives like "Tarred …" or paraphrase it). Keep every other area \`name\` concise (2–5 words, title-style; put physical descriptions in \`geometry\`, not in \`name\`).` : ''}
 
 LANGUAGE
 Copy Exact site root and Entrance area character-for-character. Write every human-readable area name, geometry line, and route detail in that same language and script. Do not translate them into English. JSON keys, kebab-case IDs, and enums stay English.
