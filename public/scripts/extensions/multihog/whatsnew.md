@@ -1,5 +1,5 @@
 <!-- patch-id: world-maps-alpha-bidirectional-rewind-2026-12-25 -->
-<!-- title: Dec 25, 2026 · World Maps Alpha, Bidirectional Rewind, Stuff and Things -->
+<!-- title: Devblog/Update Notes #13: World Maps Alpha, Bidirectional Rewind, Story Mode Keyboard Controls -->
 
 ## World Maps Alpha
 These are now in as an opt-in. If you enable World Maps, **Locations now use a formalized hierarchy from T1 (largest) to T3 (smallest.)** Every location will now be embedded in this new hierarchy, which adds a great deal of coherence to the world.
