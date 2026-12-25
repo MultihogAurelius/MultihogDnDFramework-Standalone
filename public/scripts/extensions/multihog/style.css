@@ -14970,6 +14970,7 @@ body:not(.documentstyle, .hideChatAvatars) #chat:not(.rt-story):has(> .last_mes 
     max-width: 80ch;
     margin: 0 auto;
     padding: 0;
+    overflow-x: clip;
 }
 #chat.rt-story .rt-story-page .mes_text {
     padding: 0;
@@ -15013,11 +15014,10 @@ html.rt-cyoa-active #send_textarea::placeholder {
 }
 #chat .mes_text button.rt-cyoa-kbd-selected {
     outline: 2px solid var(--SmartThemeEmColor, #bd9be6) !important;
-    outline-offset: -1px !important;
+    outline-offset: -2px !important;
     border-color: var(--SmartThemeEmColor, #bd9be6) !important;
     background-color: rgb(189 155 230 / 20%) !important;
     box-shadow: inset 3px 0 var(--SmartThemeEmColor, #bd9be6), 0 0 12px rgb(189 155 230 / 32%) !important;
-    transform: translateX(2px) !important;
 }
 
 /* Choice block and status strip fade in when a reply finishes streaming (see src/ui/reveal-in.js). */
