@@ -30,8 +30,6 @@ https://github.com/user-attachments/assets/d60295d1-c54d-44da-9702-b6c27e6232d0
   <em>The main UI. Player character and one party member.</em>
 </p>
 
-
-
 ---
 
 ## Components
@@ -49,24 +47,9 @@ The primary components are:
 ---
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/e3c50006-da61-4243-a631-ee4b88fd7dfb" width="100%" alt="Combat in progress" />
-  <br>
-  <em>All the various agents</em>
-</p>
-
-
----
-
-<p align="center">
   <img src="https://github.com/user-attachments/assets/54876e76-99f8-498a-8e17-e107bfe6e347" width="100%" alt="Combat in progress" />
   <br>
   <em>Non-combat scene; the node graph map is on the right</em>
-</p>
-
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/9d7303bf-1a1a-4309-b5f8-5a2d78e026e2" width="100%" alt="Combat in progress" />
-  <br>
-  <em>Some combat in progress</em>
 </p>
 
 ---
@@ -138,6 +121,14 @@ Use the in-app update prompt, or stop Multihog and run `git pull --ff-only origi
   <img src="https://github.com/user-attachments/assets/368d05be-009b-4f0d-b753-5c3cf8ae7dad" width="60%" alt="Combat in progress" />
   <br>
   <em>Area maps are detailed and dynamic</em>
+</p>
+
+---
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/e3c50006-da61-4243-a631-ee4b88fd7dfb" width="60%" alt="Combat in progress" />
+  <br>
+  <em>All the various agents</em>
 </p>
 
 ---
