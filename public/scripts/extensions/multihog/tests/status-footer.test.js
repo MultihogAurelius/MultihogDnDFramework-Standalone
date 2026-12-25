@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseFlexibleFooter, validFooterPreview } from '../src/ui/panel/footer-layout.js';
-import { parseStatusFooter } from '../src/ui/panel/status-footer.js';
+import { buildFlexibleStrip, parseStatusFooter } from '../src/ui/panel/status-footer.js';
 
 const sample = '(Status: 34/34) | (XP: 3,025/6,500) | (Location: Ashenvale, Whispering Woods, Hollowed Trunk)\nLevel 4 | 11:40 AM, Day 1';
 
@@ -59,5 +59,34 @@ describe('flexible footer', () => {
         expect(validFooterPreview({ layout, sample: 'Fuel 4/6 • Supplies: Low' })).toBe(false);
         field.icon = 'bolt other';
         expect(validFooterPreview({ layout, sample })).toBe(false);
+    });
+
+    it('keeps [OPEN] raw in parsed footer data while rendering Open Country in flexible strips', () => {
+        const parsed = parseStatusFooter('(Status: 9/9) | (XP: 0/300) | (Location: Saltmir Coast, [OPEN])\nLevel 1 | 02:00 AM, Day 1');
+        expect(parsed.path).toEqual(['Saltmir Coast', '[OPEN]']);
+
+        const origDoc = globalThis.document;
+        const makeEl = tag => {
+            const el = {
+                tag,
+                className: '',
+                dataset: {},
+                children: [],
+                style: {},
+                setAttribute() {},
+                append(...nodes) { this.children.push(...nodes); },
+                get textContent() {
+                    return this.children.map(c => typeof c === 'string' ? c : c.textContent).join('');
+                },
+            };
+            return el;
+        };
+        globalThis.document = { createElement: makeEl };
+        try {
+            const strip = buildFlexibleStrip([{ row: 1, path: true, value: 'Saltmir Coast, [OPEN]', label: '', icon: 'location-dot', color: 'slate', ratio: null }]);
+            expect(strip.textContent).toBe('Saltmir Coast › Open Country');
+        } finally {
+            globalThis.document = origDoc;
+        }
     });
 });

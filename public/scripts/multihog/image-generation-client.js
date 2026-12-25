@@ -35,6 +35,15 @@ export function listImageJobs(chatId, options = {}) {
     return request('/api/multihog/images/list', { ...options, method: 'POST', body: { chatId } });
 }
 
+export function getImageStorageStatus(options = {}) {
+    return request('/api/multihog/images/status', options);
+}
+
+export function pruneImageStorage({ targetBytes = 1024 * 1024 * 1024, includeReferenced = false, mutationId = generateUuid() } = {}, options = {}) {
+    return request('/api/multihog/images/storage/prune', { ...options, method: 'POST',
+        body: { targetBytes, includeReferenced, mutationId } });
+}
+
 export function controlImageJob(job, action, options = {}) {
     if (!['retry', 'abort'].includes(action)) throw new Error('Invalid image job action.');
     return request(`/api/multihog/images/jobs/${encodeURIComponent(job.id)}/${action}`, { ...options,
@@ -92,7 +101,8 @@ export async function runImageGeneration({ prompt, source = 'pollinations', mode
     if (job.status === 'cancelled') throw new DOMException('Image generation was stopped.', 'AbortError');
     if (job.status !== 'succeeded') {
         const error = new Error(job.error?.message || 'Image generation failed.');
-        Object.assign(error, { code: job.error?.code || 'IMAGE_GENERATION_FAILED', jobId: job.id, job });
+        Object.assign(error, { code: job.error?.code || 'IMAGE_GENERATION_FAILED', jobId: job.id, job,
+            ...(job.error?.details !== undefined ? { details: job.error.details } : {}) });
         throw error;
     }
     return job;

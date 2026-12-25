@@ -7,6 +7,7 @@ import { captureVisualScan, readScopedVisualCatalog } from '../../multihog/visua
 import { refreshDatabaseCampaign } from './src/state/sqlite-state-store.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { runImageGeneration } from '../../multihog/image-generation-client.js';
+import { promptImageQuotaRecovery } from '../../multihog/image-quota-prompt.js';
 import { resolveImageSubjectContext } from '../../multihog/visual-subject-client.js';
 import { createVisualReferenceEditor } from '../../multihog/visual-reference-editor.js';
 import { createVisualPreferencesEditor } from '../../multihog/visual-preferences.js';
@@ -188,10 +189,20 @@ export async function generatePortraitDirect(prompt, entityName, opts = {}) {
     if (context.chatId && (viewSignal.aborted || identity.state !== 'loaded' || identity.chatId !== context.chatId)) {
         throw Object.assign(new Error('The campaign changed before the image was queued.'), { code: 'CAMPAIGN_CHANGED' });
     }
-    const job = await runImageGeneration({ ...context, source, imageType: context.imageType || 'portrait',
+    const headers = getRequestHeaders();
+    const requestParams = { ...context, source, imageType: context.imageType || 'portrait',
         ...(context.target ? { expectedChatRevision: identity.revision } : {}),
         ...(opts.preview ? { target: null, expectedVisualRevision: null } : {}), prompt, allowFallback, signal: externalSignal,
-        headers: getRequestHeaders() });
+        headers };
+    let job;
+    try {
+        job = await runImageGeneration(requestParams);
+    } catch (error) {
+        if (error?.code !== 'IMAGE_MEDIA_LIMIT') throw error;
+        const recovered = await promptImageQuotaRecovery(error, { headers, callGenericPopup, POPUP_TYPE });
+        if (!recovered) throw error;
+        job = await runImageGeneration({ ...requestParams, mutationId: undefined });
+    }
     if (context.target && !opts.preview) await refreshDatabaseCampaign(context.chatId);
     return job.output.reference;
 }

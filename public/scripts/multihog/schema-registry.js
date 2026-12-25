@@ -113,7 +113,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'gameSystemWizardSystemPrompt', 'gameSystems', 'hideImageGenToasts', 'ignoreNpcImportLimits',
     'inventoryWorthMode', 'showReplySavedBanner', 'showTotalInventoryValue', 'lastResetVersion', 'lastSeenPromptDefaultsFingerprint', 'legacyDiceNaming',
     'levelUpCompletionPresetId', 'levelUpConnectionProfileId', 'levelUpConnectionSource', 'levelUpMaxTokens', 'levelUpReferenceDocs', 'progressionLibrary',
-    'locationImages', 'lookbackMessages', 'lookbackSinceLastUser',
+    'locationImages', 'lookbackMessages', 'lookbackSinceLastUser', 'managedImageQuotaMb',
     'mapArchitectCompletionPresetId', 'mapArchitectConnectionProfileId', 'mapArchitectConnectionSource', 'mapArchitectLookback',
     'mapArchitectMaxTokens', 'mapArchitectSystemPrompt', 'mapEvolutionCompletionPresetId',
     'mapEvolutionCompressEnabled', 'mapEvolutionCompressSystemPrompt', 'mapEvolutionCompressThreshold', 'mapEvolutionConnectionProfileId',

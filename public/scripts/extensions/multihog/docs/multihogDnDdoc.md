@@ -754,6 +754,7 @@ Caps default around Â±150 (per-chat override possible in Campaign Records unde
 - Auto-gen toggles for linked PC, party, combat enemies, lorebook NPCs, locations.
 - **Visuals/Map** (Lorebook Agent tab): location hero image when scene art is on, present NPC/PC tiles, and â€” while inside a mapped site â€” a knowledge-filtered site graph. Real-Time Visualization Mode is the *scene-art* generator; it is **not** required just to see the map tab. The Campaign Records / Visuals/Map switch appears when location images are on **or** the party is inside a mapped site. See **Persistent Maps** below.
 - Real-time scene-art triggers: on location enter/change and/or every N outputs.
+- **Image storage & quota:** Generated PNGs are automatically compressed to WebP before saving to SQLite. Managed image storage defaults to **2 GB** per user (configurable in **Multihog Settings → Portraits → Storage Quota**, including **Unlimited**). Stale unreferenced images are automatically reclaimed when approaching the cap, and **Image jobs** displays live usage with buttons to **Clean unused images** or **Delete ~1 GB of old images** (dangling references are cleared automatically). If an image write hits the quota, Multihog offers to clean unused images or delete ~1 GB of older images and retry.
 
 ### NPC Library
 

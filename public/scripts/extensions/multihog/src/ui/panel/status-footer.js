@@ -1,5 +1,6 @@
 import { parseFlexibleFooter } from './footer-layout.js';
 import { applyRevealIn } from '../reveal-in.js';
+import { formatLocationFooterForDisplay, isReservedLocationMarker } from '../../../dungeon-reality.js';
 
 // Match the entire rendered suffix. Unfamiliar stats and annotations stay in the prose.
 export function parseStatusFooter(text) {
@@ -45,7 +46,8 @@ function meter(name, symbol, label, ratio) {
 function buildStrip(status) {
     const location = span('place', icon('location-dot'));
     status.path.forEach((part, index) => {
-        const tier = span(index === status.path.length - 1 ? 'current' : 'region', part);
+        const displayPart = isReservedLocationMarker(part) ? 'Open Country' : part;
+        const tier = span(index === status.path.length - 1 ? 'current' : 'region', displayPart);
         if (index) tier.prepend(span('separator', '›\u00a0\u00a0'));
         location.append(tier);
     });
@@ -81,7 +83,7 @@ export function buildFlexibleStrip(items) {
     for (const row of [...new Set(items.map(item => item.row))].sort((a, b) => a - b)) {
         const group = span('stats');
         for (const item of items.filter(i => i.row === row)) {
-            const value = item.path ? item.value.split(/,\s*/).join(' › ') : item.value;
+            const value = item.path ? formatLocationFooterForDisplay(item.value) : item.value;
             const label = item.label ? item.label + ': ' + value : value;
             const badge = item.ratio === null ? span('badge', icon(item.icon), label) : meter('resource', item.icon, label, item.ratio);
             badge.dataset.color = item.color;

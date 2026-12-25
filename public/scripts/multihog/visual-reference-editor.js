@@ -6,7 +6,7 @@ import { resolveImageSubjectContext } from './visual-subject-client.js';
 const conflict = () => Object.assign(new Error('The image editor context changed. Reopen it before applying.'), { code: 'REVISION_CONFLICT' });
 
 /** A manual attachment editor owns one field at an inspected visual revision, never live settings. */
-export function createVisualReferenceEditor({ field, key, selector = null }) {
+export function createVisualReferenceEditor({ field, key, selector = null, promptQuotaRecovery = null }) {
     if (!['customPortraits', 'customLocationImages'].includes(field) || typeof key !== 'string' || !key.trim()
         || key.length > 500 || ['__proto__', 'prototype', 'constructor'].includes(key)) throw new TypeError('A valid visual reference target is required.');
     const identity = { ...getChatIdentity() };
@@ -50,7 +50,25 @@ export function createVisualReferenceEditor({ field, key, selector = null }) {
                 const reference = src || null;
                 if (pending && (pending.kind !== 'apply' || pending.reference !== reference)) throw new Error('Retry the pending image change before approving a different one.');
                 pending ||= { kind: 'apply', reference, context: { ...context, expectedChatRevision, expectedVisualRevision: view.revision }, mutationId: generateUuid() };
-                const result = await commitVisualReferenceValue(pending.reference, pending.context, pending.mutationId);
+                let result;
+                try {
+                    result = await commitVisualReferenceValue(pending.reference, pending.context, pending.mutationId);
+                } catch (error) {
+                    if (error?.code !== 'IMAGE_MEDIA_LIMIT') throw error;
+                    let recovered = false;
+                    if (promptQuotaRecovery) {
+                        recovered = await promptQuotaRecovery(error);
+                    } else if (typeof document !== 'undefined') {
+                        const [{ promptImageQuotaRecovery }, { getRequestHeaders }] = await Promise.all([
+                            import('./image-quota-prompt.js'),
+                            import('../../script.js'),
+                        ]);
+                        recovered = await promptImageQuotaRecovery(error, { headers: getRequestHeaders() });
+                    }
+                    if (!recovered) throw error;
+                    pending = { ...pending, mutationId: generateUuid() };
+                    result = await commitVisualReferenceValue(pending.reference, pending.context, pending.mutationId);
+                }
                 view = { ...result, scopeId: result.scopeId, revision: result.revision };
                 pending = null;
                 // SQLite externalizes inline bytes in this same reference transaction.

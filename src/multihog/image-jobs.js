@@ -6,14 +6,21 @@ import { POLLINATIONS_IMAGE_MAX_BYTES } from './image-service.js';
 import { isSelectedVariantForChat, recordComponentEffect } from './variant-effects.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { readVisualSubject } from './visual-subjects.js';
-import { decodeImageImport, storeManagedMedia } from './managed-media.js';
+import {
+    decodeImageImport,
+    storeManagedMedia,
+    MAX_MANAGED_MEDIA_LIMIT,
+    DEFAULT_PRUNE_TARGET_BYTES,
+    resolveManagedMediaLimit,
+    inspectManagedMediaStorage,
+    pruneManagedMedia,
+} from './managed-media.js';
 import { applyVisualReference, validateVisualReferences, visualReferenceBase } from './visual-references.js';
 import { prepareCurrentSceneArt, prepareSceneArt } from './scene-art.js';
 
 const ACTIVE_LIMIT = 32;
 const HISTORY_LIMIT = 128;
 const HISTORY_AGE = 7 * 24 * 60 * 60 * 1000;
-const MEDIA_LIMIT = 512 * 1024 * 1024;
 const RETRY_DELAYS = [1000, 5000, 30_000];
 export const IMAGE_LEASE_MS = 4 * 60 * 1000;
 const json = value => JSON.stringify(value);
@@ -35,9 +42,15 @@ function invalid(message, code = 'INVALID_IMAGE_REQUEST', status = 400) {
 
 /** Non-blocking image jobs use the unified writer/redo chain, never a turn barrier. */
 export class ImageJobRepository {
-    constructor(repository, { mediaLimitBytes = MEDIA_LIMIT } = {}) {
-        if (!Number.isSafeInteger(mediaLimitBytes) || mediaLimitBytes < 1 || mediaLimitBytes > MEDIA_LIMIT) throw new TypeError('Invalid image media limit.');
-        this.repository = repository; this.database = repository.database; this.mediaLimitBytes = mediaLimitBytes;
+    constructor(repository, { mediaLimitBytes = null } = {}) {
+        if (mediaLimitBytes !== null && (!Number.isSafeInteger(mediaLimitBytes) || mediaLimitBytes < 1 || mediaLimitBytes > MAX_MANAGED_MEDIA_LIMIT)) {
+            throw new TypeError('Invalid image media limit.');
+        }
+        this.repository = repository; this.database = repository.database; this.explicitMediaLimitBytes = mediaLimitBytes;
+    }
+
+    get mediaLimitBytes() {
+        return this.explicitMediaLimitBytes ?? resolveManagedMediaLimit(this.database);
     }
 
     #acknowledgedRead() {
@@ -289,7 +302,11 @@ export class ImageJobRepository {
                 try { media = storeManagedMedia(this.database, image, { limit: this.mediaLimitBytes, now }); }
                 catch (error) {
                     if (!['IMAGE_MEDIA_LIMIT', 'IMAGE_TYPE_CONFLICT'].includes(error.code)) throw error;
-                    this.#failure(row, { code: error.code, message: error.message }, now, false);
+                    this.#failure(row, {
+                        code: error.code,
+                        message: error.message,
+                        ...(error.details ? { details: error.details } : {}),
+                    }, now, false);
                     return { jobId };
                 }
                 const output = { ...media, model: image.model, applied: false };
@@ -399,14 +416,33 @@ export class ImageJobRepository {
         // A hard user quota bounds storage without deleting referenced media.
     }
 
+    pruneMedia({ mutationId, targetBytes = DEFAULT_PRUNE_TARGET_BYTES, includeReferenced = false } = {}) {
+        if (typeof includeReferenced !== 'boolean') invalid('includeReferenced must be boolean.');
+        if (targetBytes !== null && (!Number.isSafeInteger(targetBytes) || targetBytes < 1 || targetBytes > MAX_MANAGED_MEDIA_LIMIT)) {
+            invalid('targetBytes must be null or a positive integer byte count.');
+        }
+        const result = this.#mutate(mutationId, { action: 'media.prune', targetBytes, includeReferenced },
+            () => pruneManagedMedia(this.database, { targetBytes, includeReferenced, limit: this.mediaLimitBytes, mutationId }));
+        try { this.database.exec('PRAGMA incremental_vacuum(256)'); } catch { /* best-effort disk reclaim */ }
+        return result;
+    }
+
     status() {
+        const storage = inspectManagedMediaStorage(this.database, { limit: this.mediaLimitBytes });
         return { jobs: this.database.prepare('SELECT status, count(*) AS count FROM multihog_image_jobs GROUP BY status').all(),
             subjectCount: this.database.prepare('SELECT count(*) AS count FROM multihog_visual_subjects').get().count,
             subjectIdentityBytes: this.database.prepare(`SELECT coalesce(sum(length(CAST(id AS BLOB)) + length(CAST(chat_id AS BLOB))
                 + length(CAST(source_kind AS BLOB)) + length(CAST(source_key AS BLOB)) + 8), 0) AS bytes FROM multihog_visual_subjects`).get().bytes,
             jobBytes: this.database.prepare(`SELECT coalesce(sum(length(request_json) + coalesce(length(output_json), 0)
                 + coalesce(length(error_json), 0)), 0) AS bytes FROM multihog_image_jobs`).get().bytes,
-            mediaBytes: this.database.prepare('SELECT coalesce(sum(length(content)), 0) AS bytes FROM multihog_image_media').get().bytes,
-            mediaLimitBytes: this.mediaLimitBytes, pendingLimit: ACTIVE_LIMIT, historyLimit: HISTORY_LIMIT };
+            mediaBytes: storage.totalBytes,
+            mediaCount: storage.mediaCount,
+            mediaLimitBytes: storage.limitBytes,
+            orphanBytes: storage.orphanBytes,
+            orphanCount: storage.orphanCount,
+            referencedBytes: storage.referencedBytes,
+            referencedCount: storage.referencedCount,
+            defaultPruneTargetBytes: storage.defaultPruneTargetBytes,
+            pendingLimit: ACTIVE_LIMIT, historyLimit: HISTORY_LIMIT };
     }
 }

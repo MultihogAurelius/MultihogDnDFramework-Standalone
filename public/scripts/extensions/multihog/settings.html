@@ -394,6 +394,20 @@
                     </select>
                     <button id="multihog_image_jobs" type="button" class="menu_button" style="white-space: nowrap; flex: 0 0 auto;">Image jobs</button>
                 </div>
+                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-left: 4px; margin-top: 4px;">
+                    <label for="rpg_managed_image_quota_mb" style="font-size: 0.82em; opacity: 0.75; white-space: nowrap;">Storage Quota
+                        <i class="fa-solid fa-circle-question interactable"
+                            title="Maximum disk space in SQLite for managed portraits, location art, and backgrounds. Set to Unlimited to disable the cap. When full, Multihog offers to clean unused images or delete ~1 GB of older images."></i>
+                    </label>
+                    <select id="rpg_managed_image_quota_mb" class="text_pole" style="font-size: 0.82em; padding: 2px 4px; height: 24px; flex: 1 1 150px; min-width: 0;">
+                        <option value="512">512 MB</option>
+                        <option value="1024">1 GB</option>
+                        <option value="2048">2 GB (Default)</option>
+                        <option value="4096">4 GB</option>
+                        <option value="8192">8 GB</option>
+                        <option value="0">Unlimited</option>
+                    </select>
+                </div>
 
                 <div id="rpg_tracker_native_group" style="display: none;">
                     <button id="multihog_open_image_generation" type="button" class="menu_button interactable rt-settings-shortcut-button"

@@ -281,7 +281,7 @@ describe('durable non-blocking image jobs', () => {
             queue({ mutationId: `history-${n}`, target: null }); finish(multihog.images.claim());
         }
         expect(multihog.images.list({ chatId: chat.chatId })).toHaveLength(128);
-        expect(multihog.images.status().mediaLimitBytes).toBe(512 * 1024 * 1024);
+        expect(multihog.images.status().mediaLimitBytes).toBe(2 * 1024 * 1024 * 1024);
         const result = multihog.images.list({ chatId: chat.chatId })[0];
         multihog.database.prepare('UPDATE multihog_image_media SET content = ? WHERE checksum = ?').run(Buffer.from('bad'), result.output.checksum);
         expect(() => multihog.images.media(result.output.checksum)).toThrow(expect.objectContaining({ code: 'IMAGE_CORRUPT' }));

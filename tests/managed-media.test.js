@@ -6,7 +6,13 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { ImageJobRepository } from '../src/multihog/image-jobs.js';
-import { decodeImageImport } from '../src/multihog/managed-media.js';
+import {
+    DEFAULT_MANAGED_MEDIA_LIMIT,
+    ORPHAN_AUTO_PRUNE_AGE_MS,
+    compressGeneratedImage,
+    decodeImageImport,
+    resolveManagedMediaLimit,
+} from '../src/multihog/managed-media.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
@@ -216,5 +222,84 @@ describe('SQLite managed image imports', () => {
         expect(count()).toBe(1);
         const reference = kind === 'visual' ? result.reference : result.records[0].portraitPath;
         expect([...repo.images.media(reference.split('/').pop()).content]).toEqual([1, 2, 3]);
+    });
+    test('default quota is 2 GiB and honors global managedImageQuotaMb including Unlimited', () => {
+        expect(DEFAULT_MANAGED_MEDIA_LIMIT).toBe(2 * 1024 * 1024 * 1024);
+        expect(resolveManagedMediaLimit(repo.database)).toBe(DEFAULT_MANAGED_MEDIA_LIMIT);
+        repo.commitComponent({
+            scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: 0, mutationId: 'quota-512',
+            operations: [{ type: 'set', path: 'managedImageQuotaMb', value: 512 }],
+        });
+        expect(resolveManagedMediaLimit(repo.database)).toBe(512 * 1024 * 1024);
+        repo.commitComponent({
+            scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: 1, mutationId: 'quota-unlimited',
+            operations: [{ type: 'set', path: 'managedImageQuotaMb', value: 0 }],
+        });
+        expect(resolveManagedMediaLimit(repo.database)).toBe(0);
+        expect(() => repo.commitComponent({
+            scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: 2, mutationId: 'quota-invalid',
+            operations: [{ type: 'set', path: 'managedImageQuotaMb', value: 16 }],
+        })).toThrow(expect.objectContaining({ code: 'INVALID_IMAGE_QUOTA' }));
+    });
+    test('stale orphans are auto-reclaimed when over quota while fresh unreferenced blobs throw IMAGE_MEDIA_LIMIT with details', () => {
+        const images = new ImageJobRepository(repo, { mediaLimitBytes: 3 });
+        const stale = images.importMedia({ dataUrl, mutationId: 'stale-orphan' });
+        repo.database.prepare('UPDATE multihog_image_media SET created_at = ? WHERE checksum = ?')
+            .run(Date.now() - ORPHAN_AUTO_PRUNE_AGE_MS - 1000, stale.checksum);
+        const replacement = images.importMedia({ dataUrl: 'data:image/png;base64,BAUG', mutationId: 'new-image' });
+        expect(replacement.bytes).toBe(3);
+        expect(count()).toBe(1);
+        expect(() => images.importMedia({ dataUrl: 'data:image/png;base64,BwgJ', mutationId: 'over-fresh' }))
+            .toThrow(expect.objectContaining({
+                code: 'IMAGE_MEDIA_LIMIT',
+                status: 413,
+                details: expect.objectContaining({ usedBytes: 3, limitBytes: 3, orphanCount: 1, orphanBytes: 3 }),
+            }));
+    });
+    test('pruneMedia removes only orphans when includeReferenced is false', () => {
+        const attached = attach('attached-ref', 0, dataUrl);
+        repo.images.importMedia({ dataUrl: 'data:image/png;base64,BAUG', mutationId: 'orphan-1' });
+        const result = repo.images.pruneMedia({ mutationId: 'prune-orphans', targetBytes: null, includeReferenced: false });
+        expect(result).toMatchObject({ deletedCount: 1, deletedOrphanCount: 1, deletedReferencedCount: 0, freedBytes: 3 });
+        expect(repo.images.media(attached.reference.split('/').pop())).toBeTruthy();
+        expect(count()).toBe(1);
+    });
+    test('pruneMedia with includeReferenced removes orphans first then oldest referenced and scrubs dangling refs', () => {
+        const visual = attach('visual-ref', 0, dataUrl);
+        const lib = library([{ ...npc, portraitSrc: 'data:image/png;base64,BAUG' }], 0, 'lib-ref');
+        repo.images.importMedia({ dataUrl: 'data:image/png;base64,BwgJ', mutationId: 'orphan-ref' });
+        const result = repo.images.pruneMedia({ mutationId: 'prune-all', targetBytes: 9, includeReferenced: true });
+        expect(result).toMatchObject({ deletedCount: 3, deletedOrphanCount: 1, deletedReferencedCount: 2, freedBytes: 9, usedBytes: 0 });
+        expect(repo.getComponent('campaign', chat.chatId, 'visual').value.visualReferences).toEqual({});
+        expect(repo.getComponent('global', 'current', 'global-config').value.npcLibrary[0].portraitPath).toBe('');
+        // Saving global-config after pruning must not fail with IMAGE_NOT_FOUND
+        expect(lib.records[0].id).toBeTruthy();
+        expect(visual.reference).toBeTruthy();
+        expect(() => repo.commitNpcLibrary({
+            expectedRevision: repo.getComponent('global', 'current', 'global-config').revision,
+            mutationId: 'update-after-prune',
+            operations: [{ op: 'update', id: lib.records[0].id, name: 'Sera', content: 'Updated.', keys: ['Sera'] }],
+        })).not.toThrow();
+    });
+    test('compressGeneratedImage shrinks a large PNG to WebP and leaves tiny buffers untouched', async () => {
+        const tiny = { content: Buffer.from([1, 2, 3]), contentType: 'image/png', model: 'flux' };
+        expect(await compressGeneratedImage(tiny)).toBe(tiny);
+
+        await import('../src/fetch-patch.js');
+        const { Jimp } = await import('../src/jimp.js');
+        const img = new Jimp({ width: 256, height: 256 });
+        for (let y = 0; y < 256; y++) {
+            for (let x = 0; x < 256; x++) {
+                img.setPixelColor((((x * 3) & 255) << 24 | ((y * 5) & 255) << 16 | (((x ^ y) * 7) & 255) << 8 | 255) >>> 0, x, y);
+            }
+        }
+        const png = Buffer.from(await img.getBuffer('image/png'));
+        expect(png.length).toBeGreaterThan(16 * 1024);
+        const compressed = await compressGeneratedImage({ content: png, contentType: 'image/png', model: 'flux' });
+        expect(['image/webp', 'image/jpeg']).toContain(compressed.contentType);
+        expect(compressed.content.length).toBeLessThan(png.length);
     });
 });

@@ -481,6 +481,14 @@ router.get('/images/status', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/images/storage/prune', (request, response) => {
+    try {
+        response.json(repositoryFor(request).images.pruneMedia(request.body || {}));
+    } catch (error) {
+        sendError(response, error);
+    }
+});
+
 router.post('/images/list', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json({ jobs: repositoryFor(request).images.list(request.body || {}) }); }
     catch (error) { sendError(response, error); }

@@ -118,6 +118,7 @@ import { scalePanelBackgroundImage, applyPanelBackgroundToDom, applyTrackerTheme
 import { bindPanelBackgroundControls } from './src/ui/panel/panel-background-controls.js';
 import {
     readStateComponent,
+    commitGlobalValues,
     approveCustomFieldValue,
     flushStateSaves,
     getStateStoreStatus,
@@ -1066,6 +1067,33 @@ export const multihogReady = (async function init() {
         });
 
         $('#multihog_image_jobs').on('click', () => { void showImageJobs().catch(error => toastr.error(error.message, 'Image jobs')); });
+        const syncManagedImageQuota = () => {
+            const quotaEl = document.getElementById('rpg_managed_image_quota_mb');
+            if (!quotaEl) return;
+            const current = readStateComponent('global-config', { fields: ['managedImageQuotaMb'] }).value.managedImageQuotaMb;
+            const resolved = current === 0 ? 0 : (Number.isSafeInteger(current) && current >= 128 ? current : 2048);
+            quotaEl.value = String(resolved);
+        };
+        syncManagedImageQuota();
+        onStateViewsChanged((changes) => {
+            if (changes?.components?.includes?.('global-config')) syncManagedImageQuota();
+        });
+        $('#rpg_managed_image_quota_mb').on('change', async function () {
+            const select = /** @type {HTMLSelectElement} */ (this);
+            const nextValue = Number(select.value);
+            if (!Number.isSafeInteger(nextValue)) return;
+            const prevRevision = readStateComponent('global-config', { fields: ['managedImageQuotaMb'] }).revision;
+            select.disabled = true;
+            try {
+                await commitGlobalValues({ managedImageQuotaMb: nextValue }, { expectedRevision: prevRevision });
+                toastr.success(nextValue === 0 ? 'Image storage quota set to Unlimited.' : `Image storage quota set to ${nextValue >= 1024 ? `${nextValue / 1024} GB` : `${nextValue} MB`}.`, 'Image storage');
+            } catch (error) {
+                toastr.error(error.message || 'Could not update image storage quota.', 'Image storage');
+                syncManagedImageQuota();
+            } finally {
+                select.disabled = false;
+            }
+        });
 
         $('#rpg_tracker_pollinations_key').val('').attr('placeholder', hasPollinationsKey() ? 'Stored securely' : 'sk_… or pk_…').on('change', async function () {
             const input = $(this);

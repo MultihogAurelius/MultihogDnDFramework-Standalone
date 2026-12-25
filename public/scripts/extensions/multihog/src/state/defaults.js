@@ -208,6 +208,7 @@ export function buildDefaultSettings() {
 
 
         portraitGeneratorSource: "pollinations",
+        managedImageQuotaMb: 2048,
 
         portraitSkipPromptDialog: false,
 

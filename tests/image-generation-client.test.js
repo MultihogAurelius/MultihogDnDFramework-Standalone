@@ -1,5 +1,5 @@
 import { describe, expect, jest, test } from '@jest/globals';
-import { controlImageJob, listImageJobs, runImageGeneration, triggerCurrentSceneArt } from '../public/scripts/multihog/image-generation-client.js';
+import { controlImageJob, getImageStorageStatus, listImageJobs, pruneImageStorage, runImageGeneration, triggerCurrentSceneArt } from '../public/scripts/multihog/image-generation-client.js';
 import { registerCsrfTokenSource } from '../public/scripts/multihog/api-fetch.js';
 
 registerCsrfTokenSource(() => ({ 'X-CSRF-Token': 'test-token' }));
@@ -102,5 +102,24 @@ describe('first-party image job client', () => {
         expect(fetchImpl.mock.calls[0][0]).toBe('/api/multihog/images/scene/trigger');
         expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ chatId: 'original', expectedChatRevision: 8, mutationId: 'scene-trig' });
         expect(res).toEqual({ queued: true, jobId: 'scene-1' });
+    });
+    test('preserves error.details on failed jobs and exposes storage status and prune helpers', async () => {
+        const details = { usedBytes: 100, limitBytes: 100, orphanBytes: 40, orphanCount: 2 };
+        const failFetch = jest.fn()
+            .mockResolvedValueOnce(reply({ jobId: 'quota-job' }))
+            .mockResolvedValueOnce(reply({ id: 'quota-job', status: 'failed', revision: 2,
+                error: { code: 'IMAGE_MEDIA_LIMIT', message: 'Quota reached', details } }));
+        await expect(runImageGeneration({ prompt: 'Scene', fetchImpl: failFetch }))
+            .rejects.toMatchObject({ code: 'IMAGE_MEDIA_LIMIT', details });
+
+        const storageFetch = jest.fn()
+            .mockResolvedValueOnce(reply({ mediaBytes: 100, mediaLimitBytes: 200, orphanBytes: 40 }))
+            .mockResolvedValueOnce(reply({ deletedCount: 2, freedBytes: 40 }));
+        expect(await getImageStorageStatus({ fetchImpl: storageFetch })).toMatchObject({ mediaBytes: 100, orphanBytes: 40 });
+        expect(storageFetch.mock.calls[0][0]).toBe('/api/multihog/images/status');
+        expect(await pruneImageStorage({ targetBytes: null, includeReferenced: false, mutationId: 'prune-1' }, { fetchImpl: storageFetch }))
+            .toEqual({ deletedCount: 2, freedBytes: 40 });
+        expect(storageFetch.mock.calls[1][0]).toBe('/api/multihog/images/storage/prune');
+        expect(JSON.parse(storageFetch.mock.calls[1][1].body)).toEqual({ targetBytes: null, includeReferenced: false, mutationId: 'prune-1' });
     });
 });

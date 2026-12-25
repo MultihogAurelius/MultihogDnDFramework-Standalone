@@ -137,7 +137,15 @@ test('real image HTTP routes survive subscriber loss, rename, cancellation and a
         expect(repo.getComponent('campaign', other.chatId, 'visual').revision).toBe(0);
         const listed = await post('/images/list', { chatId: chat.chatId });
         expect(listed.body.jobs).toHaveLength(1);
-        expect((await fetch(`${base}/images/status`)).status).toBe(200);
+        const statusRes = await fetch(`${base}/images/status`);
+        expect(statusRes.status).toBe(200);
+        const statusBody = await statusRes.json();
+        expect(statusBody).toMatchObject({
+            mediaCount: expect.any(Number),
+            orphanBytes: expect.any(Number),
+            orphanCount: expect.any(Number),
+            defaultPruneTargetBytes: 1024 * 1024 * 1024,
+        });
         started = new Promise(resolve => { announce = resolve; });
         const cancelled = await post('/images/start', { ...request, target: null,
             expectedChatRevision: chats.getChat(chat.chatId).revision, mutationId: 'cancel-image' });
@@ -178,6 +186,11 @@ test('real image HTTP routes survive subscriber loss, rename, cancellation and a
         expect(library.body.records[0]).toMatchObject({ name: 'Sera', portraitPath: imported.body.reference });
         expect((await post('/npc-library/commit', libraryRequest)).body).toEqual(library.body);
         expect((await post('/npc-library/commit', { ...libraryRequest, mutationId: 'stale-library' })).status).toBe(409);
+        expect((await post('/images/storage/prune', { includeReferenced: false })).status).toBe(428);
+        const pruneRes = await post('/images/storage/prune', { targetBytes: null, includeReferenced: false, mutationId: 'prune-http' });
+        expect(pruneRes.status).toBe(200);
+        expect((await post('/images/storage/prune', { targetBytes: null, includeReferenced: false, mutationId: 'prune-http' })).body)
+            .toEqual(pruneRes.body);
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     } finally {
         release?.(); closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);

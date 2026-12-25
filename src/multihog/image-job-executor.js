@@ -3,6 +3,7 @@ import { generateNativeExtensionImage, requireNativeImageConfig } from './native
 import { resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { collectUtilityOutput } from './utility-model-output.js';
 import { parseGeneratedPortraitPrompt } from './portrait-generation.js';
+import { compressGeneratedImage } from './managed-media.js';
 
 /** The browser connection is not the lifetime of an image request. */
 export async function executeImageJob({ repository, job, directories, readSecret, signal, fetchImpl, provider, invokeNativeEndpoint }) {
@@ -20,12 +21,12 @@ export async function executeImageJob({ repository, job, directories, readSecret
             const prompt = parseGeneratedPortraitPrompt(output.content);
             job = repository.images.checkpointPrompt({ jobId: job.id, leaseToken: job.leaseToken, prompt });
         }
-        const image = source === 'native'
+        const image = await compressGeneratedImage(source === 'native'
             ? await generateNativeExtensionImage({ repository, directories, readSecret, signal, fetchImpl,
                 prompt: job.request.prompt, imageType: job.request.automatic ? 'location' : job.request.imageType,
                 ...(invokeNativeEndpoint ? { invokeEndpoint: invokeNativeEndpoint } : {}) })
             : await generatePollinationsImage({ directories, readSecret, signal, fetchImpl,
-                prompt: job.request.prompt, model: job.request.model, allowFallback: job.request.allowFallback });
+                prompt: job.request.prompt, model: job.request.model, allowFallback: job.request.allowFallback }));
         signal.throwIfAborted();
         return repository.images.complete({ jobId: job.id, leaseToken: job.leaseToken, image });
     } catch (error) {

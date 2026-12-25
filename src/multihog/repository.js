@@ -46,7 +46,7 @@ import { SECRET_KEYS } from '../secret-keys.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { buildJobCommitSummary } from './job-commit-summary.js';
 import { ImageJobRepository } from './image-jobs.js';
-import { externalizeVisualImports, externalizeLibraryImports, externalizeMapThemeImports } from './managed-media.js';
+import { externalizeVisualImports, externalizeLibraryImports, externalizeMapThemeImports, validManagedImageQuotaMb } from './managed-media.js';
 import { prepareNpcLibraryOperations } from './npc-library.js';
 import { readVisualSubject } from './visual-subjects.js';
 import { applyVisualReference, projectVisualReferences, validateVisualReferences } from './visual-references.js';
@@ -1658,6 +1658,12 @@ export class MultihogRepository {
         if (portraitError) throw new MultihogStateError(portraitError, 'INVALID_PORTRAIT_PROMPTS', 400);
         const imageError = invalidImagePreferences(value, operations.map(operation => pathParts(operation.path)[0]));
         if (imageError) throw new MultihogStateError(imageError, 'INVALID_IMAGE_PREFERENCES', 400);
+        if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG
+            && operations.some(operation => pathParts(operation.path)[0] === 'managedImageQuotaMb')
+            && value.managedImageQuotaMb !== undefined
+            && !validManagedImageQuotaMb(value.managedImageQuotaMb)) {
+            throw new MultihogStateError('Image storage quota must be 0 (unlimited) or between 128 and 32768 MB.', 'INVALID_IMAGE_QUOTA', 400);
+        }
         const npcError = invalidNpcCardPreferences(value, operations.map(operation => pathParts(operation.path)[0]));
         const relationshipError = invalidRelationshipPreferences(value, operations.map(operation => pathParts(operation.path)[0]));
         if (relationshipError) throw new MultihogStateError(relationshipError, 'INVALID_RELATIONSHIP_PREFERENCES', 400);
