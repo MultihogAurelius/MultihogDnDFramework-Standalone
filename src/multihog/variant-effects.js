@@ -469,6 +469,78 @@ function rewindManualRelationships(current, fields) {
 
 const ACTIVATION_FIELDS = new Set(['activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys']);
 
+const SITE_MAP_FIELDS = {
+    scheduler: new Set([
+        'mapEvolutionLastFiredBySite',
+        'mapEvolutionNextDueBySite',
+        'mapEvolutionIntervalHoursBySite',
+        'worldProgressionLocationLastAdvanced',
+    ]),
+    map: new Set([
+        'mapEvolutionBacklogBySite',
+        'mapEvolutionThreadsBySite',
+        'mapEvolutionWorldReportApplications',
+        'mapCreationFailuresBySite',
+    ]),
+};
+
+const EMPTY_DEFAULT_MATCHERS = {
+    tracker: {
+        quests: value => Array.isArray(value) && value.length === 0,
+    },
+    scheduler: {
+        mapEvolutionLastSiteId: value => value === '',
+        worldProgressionLastFiredPeriodLabel: value => value === '',
+        worldProgressionLastFiredAtMinutes: value => value === -1,
+    },
+    map: {
+        mapEvolutionSelectedSiteIds: value => Array.isArray(value) && value.length === 0,
+        mapUpdaterLastSiteRoot: value => value === '',
+        mapUpdaterPendingExitRoot: value => value === '',
+        worldProgressionSkeletonAtmosphereSummary: value => value === '',
+    },
+};
+
+function isPlainObject(value) {
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function entryLeaf(record, key) {
+    return Object.hasOwn(record, key) ? { present: true, value: record[key] } : { present: false };
+}
+
+/** Rewind a per-site dictionary key-by-key, tolerating absent-vs-empty and independent edits to other keys. */
+function rewindSiteMapField(actual, after, target) {
+    if (![actual, after, target].every(item => !item?.present || isPlainObject(item.value))) return null;
+    const live = actual?.present ? actual.value : {};
+    const recorded = after?.present ? after.value : {};
+    const desired = target?.present ? target.value : {};
+    const merged = new Map();
+    for (const key of new Set([...Object.keys(desired), ...Object.keys(recorded), ...Object.keys(live)])) {
+        const targetEntry = entryLeaf(desired, key);
+        const afterEntry = entryLeaf(recorded, key);
+        const liveEntry = entryLeaf(live, key);
+        let nextEntry;
+        if (sameLeaf(liveEntry, afterEntry) || sameLeaf(liveEntry, targetEntry)) {
+            nextEntry = targetEntry;
+        } else if (sameLeaf(targetEntry, afterEntry)) {
+            nextEntry = liveEntry;
+        } else {
+            return null;
+        }
+        if (nextEntry.present) merged.set(key, clone(nextEntry.value));
+    }
+    return target?.present || merged.size
+        ? { present: true, value: Object.fromEntries(merged) }
+        : { present: false };
+}
+
+function matchesEmptyDefault(component, path, left, right) {
+    const isEmpty = EMPTY_DEFAULT_MATCHERS[component]?.[path];
+    if (!isEmpty) return false;
+    return [left, right].every(item => !item?.present || isEmpty(item.value));
+}
+
 /** Undo membership changes while retaining later activations and deactivations of other entries. */
 function rewindActivationKeys(actual, after, before, protectedKeys = new Set()) {
     const previous = new Set(before.value || []);
@@ -691,21 +763,25 @@ export function applyDerivedEffectState(database, { chatId, outgoing, incoming, 
             const relationshipTarget = relationshipTargets && Object.hasOwn(relationshipTargets, path) ? relationshipTargets[path] : null;
             const memoTarget = allowAlreadyReverted && !incoming && component === 'tracker'
                 && path === 'currentMemo' && !memoMatchesTurn && rewindMemoLines(actual, expected, outgoingField.before);
-            const target = memoTarget || relationshipTarget || targetFor(outgoingField, incomingField);
-            // Older effects distinguish an absent quest list from the empty list Tracker history restores.
-            const emptyQuests = component === 'tracker' && path === 'quests'
-                && [actual, target].every(item => !item.present || (Array.isArray(item.value) && item.value.length === 0));
-            const matchesTarget = sameLeaf(actual, target) || (allowAlreadyReverted && !incoming && emptyQuests);
+            const rawTarget = targetFor(outgoingField, incomingField);
+            const siteMapTarget = allowAlreadyReverted && SITE_MAP_FIELDS[component]?.has(path)
+                && ![...paths].some(candidate => candidate.startsWith(`${path}.`))
+                ? rewindSiteMapField(actual, expected, rawTarget) : null;
+            const target = memoTarget || relationshipTarget || siteMapTarget || rawTarget;
+            // Older effects distinguish absent fields from empty/sentinel defaults restored by undo, detach, or purge.
+            const equivalentDefault = allowAlreadyReverted && !incoming
+                && matchesEmptyDefault(component, path, actual, target);
+            const matchesTarget = sameLeaf(actual, target) || equivalentDefault;
             // Both Undo and Redo restore a recorded memo while clearing the displayed delta.
             const clearedDelta = memoMatchesTurn && path === 'lastDelta' && actual.value === '';
-            if (!memoTarget && !relationshipTarget && !clearedDelta && (!allowAlreadyReverted || !matchesTarget)) {
+            if (!memoTarget && !relationshipTarget && !siteMapTarget && !clearedDelta && (!allowAlreadyReverted || !matchesTarget)) {
                 if (review && !sameLeaf(actual, expected)) {
                     review.keep({ component, path: root }, leaf(current.value, root));
                     continue;
                 }
                 assertLeaf(actual, expected, { component, path });
             }
-            if (!matchesTarget) changes.push({ root, path, target });
+            if (!sameLeaf(actual, target)) changes.push({ root, path, target });
         }
         for (const { root, path, target } of changes) {
             if (review?.kept({ component, path: root })) continue;

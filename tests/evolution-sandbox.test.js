@@ -262,6 +262,21 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
     });
 
+    test('map removal skips writing empty site maps for untouched scheduler and map fields', () => {
+        const beforeMap = state.getComponent('campaign', chat.chatId, 'map');
+        const beforeScheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        const result = state.commitEvolutionSandbox(request({ type: 'detach-map' }, 'detach-untouched'), lore);
+        expect(result).toMatchObject({ ok: true, mapRemoved: true, entryId: siteId, componentRevisions: {} });
+        expect(state.getComponent('campaign', chat.chatId, 'map')).toEqual(beforeMap);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(beforeScheduler);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite).toBeUndefined();
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionIntervalHoursBySite).toBeUndefined();
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionNextDueBySite).toBeUndefined();
+        expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionBacklogBySite).toBeUndefined();
+        expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionThreadsBySite).toBeUndefined();
+        expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionWorldReportApplications).toBeUndefined();
+    });
+
     test('map removal rejects stale book/component targets and can clean up malformed map JSON', () => {
         const stale = request({ type: 'detach-map' });
         field('map', 'mapEvolutionSelectedSiteIds', [siteId]);

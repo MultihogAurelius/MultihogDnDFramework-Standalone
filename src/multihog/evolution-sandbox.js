@@ -107,12 +107,16 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         for (const [component, fields] of Object.entries({ map: ['mapEvolutionBacklogBySite', 'mapEvolutionThreadsBySite',
             'mapEvolutionWorldReportApplications'], scheduler: ['mapEvolutionLastFiredBySite', 'mapEvolutionIntervalHoursBySite', 'mapEvolutionNextDueBySite'] })) {
             for (const path of fields) {
-                const value = { ...(documents[component].value[path] || {}) };
+                const current = documents[component].value[path];
+                if (!current || typeof current !== 'object' || Array.isArray(current) || !Object.hasOwn(current, siteId)) continue;
+                const value = { ...current };
                 delete value[siteId];
                 set(component, path, value);
             }
         }
-        set('map', 'mapEvolutionSelectedSiteIds', (state.mapEvolutionSelectedSiteIds || []).filter(id => id !== siteId));
+        if (Array.isArray(state.mapEvolutionSelectedSiteIds) && state.mapEvolutionSelectedSiteIds.includes(siteId)) {
+            set('map', 'mapEvolutionSelectedSiteIds', state.mapEvolutionSelectedSiteIds.filter(id => id !== siteId));
+        }
         if (documents.scheduler.value.mapEvolutionLastSiteId === siteId) set('scheduler', 'mapEvolutionLastSiteId', '');
         return { componentWrites: writes, loreWrite: { scopeId, expectedBookRevisions: { [row.name]: expectedBookRevision },
             expectedScopeRevision: lore.getScopeState(scopeId).revision, operations: [
@@ -146,9 +150,11 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
     if (command.type === 'clear-memory') {
         const cleared = clearEvolutionHistoryForSite({ backlogBySite: state.mapEvolutionBacklogBySite,
             threadsBySite: state.mapEvolutionThreadsBySite, reportApplicationsBySite: state.mapEvolutionWorldReportApplications }, siteId);
-        set('map', 'mapEvolutionBacklogBySite', cleared.backlogBySite);
-        set('map', 'mapEvolutionThreadsBySite', cleared.threadsBySite);
-        set('map', 'mapEvolutionWorldReportApplications', cleared.reportApplicationsBySite);
+        for (const [field, clearedKey] of [['mapEvolutionBacklogBySite', 'backlogBySite'],
+            ['mapEvolutionThreadsBySite', 'threadsBySite'],
+            ['mapEvolutionWorldReportApplications', 'reportApplicationsBySite']]) {
+            if (Object.hasOwn(state[field] || {}, siteId)) set('map', field, cleared[clearedKey]);
+        }
         return { componentWrites: writes, result: { siteRoot } };
     }
     const prepared = prepareDungeonMapTransaction({ lore, context: { bookName: row.name, bookRevision: expectedBookRevision,

@@ -1234,4 +1234,185 @@ describe('variant-owned derived state', () => {
         expect(readEntrySnapshot(chats.database, createdId)).toBeNull();
         expect(rewoundAgain.loreChanged).toBe(true);
     });
+
+    test('tail rewind after detaching a turn-created map treats empty site maps and last-site id as reverted and supports redo', () => {
+        const saved = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'detach-rewind-turn',
+            operations: [
+                { type: 'message.append', payload: { name: 'Player', is_user: true, mes: 'Begin.' } },
+                { type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Opening at Tidegate.' } },
+            ],
+        });
+        const [, reply] = chats.getChat(chat.chatId).messages;
+        const variantId = chats.listMessageVariants({ chatId: chat.chatId, messageId: reply.message_id }).selectedVariantId;
+        const created = lorebooks.commitEntries({
+            scopeId: chat.chatId, mutationId: 'seed-tidegate',
+            operations: [{ op: 'create', book: 'Locations', category: 'LOC', label: 'Tidegate', content: 'A stone arch.' }],
+        }).created[0].id;
+        const mapDoc = {
+            version: 3, site: 'Tidegate', kind: 'DUNGEON',
+            areas: [{ id: 'arch', name: 'Arch', knowledge: 'KNOWN', connections: [], geometry: ['Dark stone.'] }],
+            assets: [],
+        };
+        lorebooks.commitEntries({
+            scopeId: chat.chatId, chatId: chat.chatId, variantId, mutationId: 'turn-create-map',
+            operations: [{ op: 'setMap', id: created, document: mapDoc, operationIds: [{ id: 'init', signature: 'sig1' }] }],
+        });
+        let schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'mapEvolutionLastFiredBySite',
+            { [created]: '02:00 AM, Day 1' }, { variantId, mutationId: 'turn-baseline-fired', revision: 0 }).revision;
+        schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'mapEvolutionLastSiteId',
+            created, { variantId, mutationId: 'turn-baseline-site', revision: schedRev }).revision;
+
+        // Simulate detach-map writing empty object and empty string out of band.
+        lorebooks.commitEntries({
+            scopeId: chat.chatId, mutationId: 'manual-detach-lore',
+            operations: [{ op: 'removeMap', id: created }],
+        });
+        schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'mapEvolutionLastFiredBySite',
+            {}, { mutationId: 'manual-detach-fired', revision: schedRev }).revision;
+        commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'mapEvolutionLastSiteId',
+            '', { mutationId: 'manual-detach-site', revision: schedRev });
+
+        const rewound = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: saved.revision, loadToken: saved.loadToken,
+            mutationId: 'rewind-after-detach',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        });
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+        const schedulerAfterRewind = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value;
+        expect(schedulerAfterRewind.mapEvolutionLastFiredBySite).toBeUndefined();
+        expect(schedulerAfterRewind.mapEvolutionLastSiteId).toBeUndefined();
+
+        const redone = chats.redoLastRewind({
+            chatId: chat.chatId, expectedRevision: rewound.revision, loadToken: rewound.loadToken,
+            mutationId: 'redo-after-detach-rewind',
+        });
+        expect(redone.messages).toHaveLength(2);
+        const schedulerAfterRedo = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value;
+        expect(schedulerAfterRedo.mapEvolutionLastFiredBySite).toEqual({ [created]: '02:00 AM, Day 1' });
+        expect(schedulerAfterRedo.mapEvolutionLastSiteId).toBe(created);
+    });
+
+    test('per-site dictionary rewind preserves independent edits to other sites and fails closed on conflicting edits', () => {
+        const saved = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'site-map-turn',
+            operations: [
+                { type: 'message.append', payload: { name: 'Narrator', mes: 'Greeting' } },
+                { type: 'message.append', payload: { name: 'Narrator', mes: 'Later turn' } },
+            ],
+        });
+        const [greeting, reply] = chats.getChat(chat.chatId).messages;
+        const variantId = chats.listMessageVariants({ chatId: chat.chatId, messageId: reply.message_id }).selectedVariantId;
+
+        let schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'mapEvolutionLastFiredBySite',
+            { 'LOC:1': '01:00 AM, Day 1', 'LOC:2': '01:00 AM, Day 1' }, { mutationId: 'seed-fired', revision: 0 }).revision;
+        schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'mapEvolutionLastFiredBySite',
+            { 'LOC:1': '02:00 AM, Day 1', 'LOC:2': '01:00 AM, Day 1' }, { variantId, mutationId: 'turn-fired', revision: schedRev }).revision;
+        let mapRev = commitField(MULTIHOG_COMPONENTS.MAP, 'mapEvolutionThreadsBySite',
+            { 'LOC:2': [{ summary: 'Keep me' }] }, { mutationId: 'seed-threads', revision: 0 }).revision;
+        mapRev = commitField(MULTIHOG_COMPONENTS.MAP, 'mapEvolutionThreadsBySite',
+            { 'LOC:1': [{ summary: 'Turn thread' }], 'LOC:2': [{ summary: 'Keep me' }] }, { variantId, mutationId: 'turn-threads', revision: mapRev }).revision;
+
+        // Conflicting edit on LOC:1 itself (neither before nor after) must fail closed.
+        schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'mapEvolutionLastFiredBySite',
+            { 'LOC:1': '05:00 AM, Day 1', 'LOC:2': '01:00 AM, Day 1' }, { mutationId: 'conflict-loc1', revision: schedRev }).revision;
+        const rewindRequest = {
+            chatId: chat.chatId, expectedRevision: saved.revision, loadToken: saved.loadToken,
+            mutationId: 'rewind-site-map-conflict',
+            operations: [{ type: 'snapshot.replace', messages: [greeting] }],
+        };
+        let conflictError;
+        try {
+            chats.commitChat(rewindRequest);
+        } catch (error) {
+            conflictError = error;
+        }
+        expect(conflictError).toMatchObject({
+            code: 'CHAT_REWIND_CONFLICT',
+            details: expect.objectContaining({ fields: ['scheduler.mapEvolutionLastFiredBySite'] }),
+        });
+
+        // Restoring LOC:1 to its recorded value while independently modifying/removing LOC:2 succeeds.
+        commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'mapEvolutionLastFiredBySite',
+            { 'LOC:1': '02:00 AM, Day 1', 'LOC:2': '04:00 AM, Day 1' }, { mutationId: 'edit-loc2-fired', revision: schedRev });
+        commitField(MULTIHOG_COMPONENTS.MAP, 'mapEvolutionThreadsBySite',
+            { 'LOC:1': [{ summary: 'Turn thread' }] }, { mutationId: 'remove-loc2-threads', revision: mapRev });
+
+        chats.commitChat({ ...rewindRequest, mutationId: 'rewind-site-map-ok' });
+        expect(chats.getChat(chat.chatId).messages).toEqual([greeting]);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value.mapEvolutionLastFiredBySite)
+            .toEqual({ 'LOC:1': '01:00 AM, Day 1', 'LOC:2': '04:00 AM, Day 1' });
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP).value.mapEvolutionThreadsBySite)
+            .toEqual({});
+    });
+
+    test('multi-turn rewind succeeds after detaching a site baselined in an earlier turn', () => {
+        const saved = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'multi-turn-sites',
+            operations: [
+                { type: 'message.append', payload: { name: 'Narrator', mes: 'Turn 1' } },
+                { type: 'message.append', payload: { name: 'Narrator', mes: 'Turn 2' } },
+            ],
+        });
+        const [m1, m2] = chats.getChat(chat.chatId).messages;
+        const v1 = chats.listMessageVariants({ chatId: chat.chatId, messageId: m1.message_id }).selectedVariantId;
+        const v2 = chats.listMessageVariants({ chatId: chat.chatId, messageId: m2.message_id }).selectedVariantId;
+
+        let schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'mapEvolutionLastFiredBySite',
+            { 'LOC:1': '02:00 AM, Day 1' }, { variantId: v1, mutationId: 'v1-fire', revision: 0 }).revision;
+        schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'mapEvolutionLastFiredBySite',
+            { 'LOC:1': '02:00 AM, Day 1', 'LOC:2': '03:00 AM, Day 1' }, { variantId: v2, mutationId: 'v2-fire', revision: schedRev }).revision;
+
+        // Out-of-band detach of LOC:1 leaves only LOC:2.
+        commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'mapEvolutionLastFiredBySite',
+            { 'LOC:2': '03:00 AM, Day 1' }, { mutationId: 'detach-loc1', revision: schedRev });
+
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: saved.revision, loadToken: saved.loadToken,
+            mutationId: 'rewind-both-turns',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        });
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value.mapEvolutionLastFiredBySite)
+            .toBeUndefined();
+    });
+
+    test('tail rewind succeeds after world-history purge writes sentinel empty defaults', () => {
+        const saved = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'world-purge-turn',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'Opening' } }],
+        });
+        const [reply] = chats.getChat(chat.chatId).messages;
+        const variantId = chats.listMessageVariants({ chatId: chat.chatId, messageId: reply.message_id }).selectedVariantId;
+
+        let schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'worldProgressionLastFiredAtMinutes',
+            120, { variantId, mutationId: 'wp-minutes', revision: 0 }).revision;
+        schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'worldProgressionLastFiredPeriodLabel',
+            'Day 1, 02:00 AM', { variantId, mutationId: 'wp-label', revision: schedRev }).revision;
+        schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'worldProgressionLocationLastAdvanced',
+            {}, { variantId, mutationId: 'wp-locs', revision: schedRev }).revision;
+
+        // Simulate world-history purge writing sentinel defaults out of band.
+        schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'worldProgressionLastFiredAtMinutes',
+            -1, { mutationId: 'purge-minutes', revision: schedRev }).revision;
+        schedRev = commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'worldProgressionLastFiredPeriodLabel',
+            '', { mutationId: 'purge-label', revision: schedRev }).revision;
+        commitField(MULTIHOG_COMPONENTS.SCHEDULER, 'worldProgressionLocationLastAdvanced',
+            {}, { mutationId: 'purge-locs', revision: schedRev });
+
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: saved.revision, loadToken: saved.loadToken,
+            mutationId: 'rewind-after-purge',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        });
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+        const scheduler = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value;
+        expect(scheduler.worldProgressionLastFiredAtMinutes).toBeUndefined();
+        expect(scheduler.worldProgressionLastFiredPeriodLabel).toBeUndefined();
+        expect(scheduler.worldProgressionLocationLastAdvanced).toBeUndefined();
+    });
 });
