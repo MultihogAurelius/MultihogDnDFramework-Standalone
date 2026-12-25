@@ -1006,12 +1006,13 @@ export function bindAdventureWizardEvents(rootEl) {
             toastr.warning('No active world map to delete.', 'World Map');
             return;
         }
-        if (typeof globalThis.confirm === 'function' && !globalThis.confirm('Delete the current world map geography so you can redo it? Existing location lore entries are preserved.')) {
+        if (typeof globalThis.confirm === 'function' && !globalThis.confirm('Delete the current world map and its location lore entries so you can redo it?')) {
             return;
         }
         if (worldMapStatusEl) worldMapStatusEl.textContent = 'Deleting world map…';
         try {
-            await deleteAdventureWorldMap({ chatId, source: lastWorldMapSource });
+            await deleteAdventureWorldMap({ chatId, source: lastWorldMapSource, deleteLocations: true });
+            coordinator.resetWorldMapLocations?.();
             lastWorldMapSource = null;
             activeWorldMapStats = null;
             if (worldMapPreviewEl) {
@@ -1022,7 +1023,7 @@ export function bindAdventureWizardEvents(rootEl) {
             if (openWorldMapViewerBtn) openWorldMapViewerBtn.disabled = true;
             syncFinishExistingMapButton();
             renderState(latestState || coordinator.getState());
-            if (worldMapStatusEl) worldMapStatusEl.textContent = 'World map deleted. Adjust flavor/counts and click Generate World Map Only to redo.';
+            if (worldMapStatusEl) worldMapStatusEl.textContent = 'World map and its locations deleted. Adjust flavor/counts and click Generate World Map Only to redo.';
             toastr.success('World map deleted.', 'World Map');
         } catch (error) {
             if (worldMapStatusEl) worldMapStatusEl.textContent = error.message || 'Could not delete world map.';

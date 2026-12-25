@@ -834,4 +834,36 @@ describe('Create Adventure routing, call estimates, and world-context isolation'
         const active = '[TIME]\nLast Rest: 06:00 AM, Day 2\nCurrent Time: 02:00 PM, Day 2\n[/TIME]\n\n[CHARACTER]\nName: Aria\n[/CHARACTER]';
         expect(injectInitialTimeBlock(active, {})).toBe(active);
     });
+
+    it('resetWorldMapLocations clears LOC progress so Generate World Map Only regenerates instead of returning immediately', async () => {
+        const h = makeHarness();
+        const first = await h.coordinator.runFull({
+            genre: 'fantasy',
+            counts: { LOC: 2, FAC: 0, NPC: 0 },
+            worldMapTierPlan: { t1Count: 1, t2PerT1: 1 },
+            economyAnchor: false,
+            createCharacter: false,
+        });
+        expect(first.completed).toBe(true);
+        expect(first.state.generatedCounts.LOC).toBe(2);
+        expect(first.state.entitiesDone).toBe(true);
+        expect(h.deps.generateEntityBatch).toHaveBeenCalledTimes(2);
+
+        h.coordinator.resetWorldMapLocations();
+        const afterReset = h.coordinator.getState();
+        expect(afterReset.generatedCounts.LOC).toBe(0);
+        expect(afterReset.generatedEntities).toHaveLength(0);
+        expect(afterReset.entitiesDone).toBe(false);
+
+        const second = await h.coordinator.runFull({
+            genre: 'fantasy',
+            counts: { LOC: 2, FAC: 0, NPC: 0 },
+            worldMapTierPlan: { t1Count: 1, t2PerT1: 1 },
+            economyAnchor: false,
+            createCharacter: false,
+        });
+        expect(second.completed).toBe(true);
+        expect(second.state.generatedCounts.LOC).toBe(2);
+        expect(h.deps.generateEntityBatch).toHaveBeenCalledTimes(4);
+    });
 });

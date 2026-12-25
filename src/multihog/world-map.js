@@ -302,13 +302,62 @@ export async function worldRequest(context, request) {
     if (action === 'delete') {
         demand(source?.chatId === chatId, 'Campaign mismatch.');
         demand(typeof mutationId === 'string' && mutationId && mutationId.length <= 256, 'Missing world operation ID.');
+        const deleteLocations = request.deleteLocations === true;
         const response = commitGenerationMutation(repository, { mutationId: 'world-delete:' + mutationId,
-            request: { action: 'world.delete', source }, apply: () => lore.withTransaction(repository.database, view => {
+            request: { action: 'world.delete', source, ...(deleteLocations ? { deleteLocations: true } : {}) }, apply: () => lore.withTransaction(repository.database, view => {
                 const current = inspect(repository, view, chatId);
                 checkSource(current.source, source);
                 const result = view.clearWorldMap({ scopeId: source.scopeId, chatId,
                     mutationId: 'world-delete-lore:' + mutationId, expectedRevision: source.revision });
-                return { ok: true, revision: result.scopeState.revision, source: inspect(repository, view, chatId).source };
+                let deletedLocations = 0;
+                if (deleteLocations) {
+                    const locRows = repository.database.prepare(`SELECT e.id, e.public_id, p.public_id AS parentId, b.name, b.revision,
+                        (SELECT count(*) FROM scope_books other WHERE other.lorebook_id = b.id) AS scope_count
+                        FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id
+                        JOIN scope_books s ON s.lorebook_id = b.id
+                        LEFT JOIN entries p ON p.id = e.parent_id
+                        WHERE s.scope_id = ? AND e.category = 'LOC'
+                        AND coalesce(json_extract(e.extra_json,'$.extensions.rpgSkeleton'),0)<>1
+                        ORDER BY e.id`).all(source.scopeId);
+                    for (const row of locRows) {
+                        if (Number(row.scope_count) !== 1) {
+                            throw new MultihogStateError(
+                                'A selected Location book is shared with another campaign. Separate its ownership before deleting world map locations.',
+                                'SHARED_LOREBOOK_CONFLICT', 409);
+                        }
+                    }
+                    if (locRows.length) {
+                        const byId = new Map(locRows.map(row => [row.public_id, row]));
+                        const depthOf = (row, seen = new Set()) => {
+                            if (!row?.parentId || !byId.has(row.parentId) || seen.has(row.public_id)) return 0;
+                            seen.add(row.public_id);
+                            return 1 + depthOf(byId.get(row.parentId), seen);
+                        };
+                        const ordered = [...locRows].sort((a, b) => depthOf(b) - depthOf(a) || Number(b.id) - Number(a.id));
+                        const deleteIds = ordered.map(row => row.public_id);
+                        const removedSet = new Set(deleteIds);
+                        const nextScopeState = { ...result.scopeState.value };
+                        delete nextScopeState.spatial;
+                        for (const key of ['activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys']) {
+                            if (Array.isArray(nextScopeState[key])) {
+                                nextScopeState[key] = nextScopeState[key].filter(id => !removedSet.has(id));
+                            }
+                        }
+                        const expectedBookRevisions = Object.fromEntries(locRows.map(row => [row.name, Number(row.revision)]));
+                        view.commitEntries({
+                            scopeId: source.scopeId,
+                            chatId,
+                            mutationId: 'world-delete-entries:' + mutationId,
+                            expectedScopeRevision: result.scopeState.revision,
+                            expectedBookRevisions,
+                            operations: deleteIds.map(id => ({ op: 'delete', id })),
+                            scopeState: nextScopeState,
+                        });
+                        deletedLocations = deleteIds.length;
+                    }
+                }
+                const nextSource = inspect(repository, view, chatId).source;
+                return { ok: true, revision: nextSource.revision, deletedLocations, source: nextSource };
             }) });
         try { lore.reconcileProjections(); } catch { /* Dirty projections retry after the durable commit. */ }
         return response;

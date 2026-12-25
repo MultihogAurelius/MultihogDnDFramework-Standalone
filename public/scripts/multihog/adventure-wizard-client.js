@@ -547,6 +547,7 @@ export async function readAdventureWorldMap({
 export async function deleteAdventureWorldMap({
     chatId,
     source,
+    deleteLocations = false,
     mutationId = generateUuid(),
     headers = getRequestHeaders(),
     fetchImpl,
@@ -556,7 +557,13 @@ export async function deleteAdventureWorldMap({
         method: 'POST',
         headers,
         fetchImpl,
-        body: JSON.stringify({ action: 'delete', chatId, source, mutationId }),
+        body: JSON.stringify({
+            action: 'delete',
+            chatId,
+            source,
+            mutationId,
+            ...(deleteLocations ? { deleteLocations: true } : {}),
+        }),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {

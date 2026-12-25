@@ -1567,6 +1567,7 @@ export class LorebookRepository {
             const beforeState = this.getScopeState(scope);
             if (beforeState.revision !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, beforeState.revision);
             const nextState = sanitizeScopeState(beforeState.value);
+            delete nextState.spatial;
             this.#writeScopeStateWithinTransaction(scope, nextState, now);
             const result = { ok: true, scopeState: this.getScopeState(scope) };
             this.#recordLoreChange({ scopeId: scope, chatId, mutationId, action: 'world.delete', now });

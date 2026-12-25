@@ -5,7 +5,7 @@
 These are now in as an opt-in. If you enable World Maps, **Locations now use a formalized hierarchy from T1 (largest) to T3 (smallest.)** Every location will now be embedded in this new hierarchy, which adds a great deal of coherence to the world.
 
 <p align="center">
-<img width="461" height="94" alt="image" src="https://github.com/user-attachments/assets/6931d43c-3de7-4ffe-b32a-e5c70c726bef" />
+<img width="628" height="419" alt="Screenshot 2026-12-25 154624" src="https://github.com/user-attachments/assets/40c0d488-8422-496e-8fb0-4b4c95bc3ea6" />
 <br>
   <em>A T1 with two T2s as children. T1 cannot be mapped, but T2s can.</em>
 </p>
@@ -16,18 +16,15 @@ These are now in as an opt-in. If you enable World Maps, **Locations now use a f
 You can either generate a map from Create Adventure beforehand and begin your adventure on an existing map, or you can start with no map at all, and it will be organically built over time by the Narrator and Lorebook Agent. Lorebook Agent has the authority to backfill T1s, for example, if the narrator decides to begin you in a T2.
 
 <p align="center">
-  <img width="627" height="430" alt="A clear description of the image" src="https://github.com/user-attachments/assets/ad83dfa4-bbf5-4ce6-a0f1-1d55a80115a6" />
-  <br>
-  <em>One example of a map, with two T1s, each with two T2s inside.</em>
-</p>
-
-<p align="center">
 <img width="506" height="784" alt="image" src="https://github.com/user-attachments/assets/ba13e240-9b05-406d-95eb-1e71152ebfc0" />
   <br>
   <em>Create Adventure allows you to create maps and preview them.</em>
 </p>
 
 Really, this system was created because it paves the way for global Map Evolution, where I can begin to implement stuff like entities moving from one map to another (via intermediate transit mechanics), allowing stuff such as a goblin camp sending raids into towns, for example.
+
+## Asynchronous Combat Processing
+Combat turns are now processed in the background while the current turn is still streaming with Smooth Streaming. This means that by the time your stream is done in Story Mode, the next turn has already processed in the background, and when you press "Next actor," there is zero waiting time. Tracker updates are also synchronized with Smooth Streaming finishing, preventing spoilers.
 
 ## Improved Terminal Logging
 The terminal now shows commit details if you press the "Details" button next to a "FINISHED" log entry.

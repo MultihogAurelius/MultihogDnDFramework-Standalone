@@ -1,7 +1,14 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { applyGeography, emptyWorld, hiddenLocationIds, nearby, planSiteRoutes, previewPosition, projectWorld, relativePosition, rollRouteCount } from '../src/lorebooks/spatial-world.js';
 import { normalizeLocationTier } from '../src/lorebooks/location-tree.js';
-import { prepareWorldChanges } from '../src/multihog/world-map.js';
-import { markerLayout } from '../public/scripts/multihog/world-chart.js';
+import { prepareWorldChanges, worldRequest } from '../src/multihog/world-map.js';
+import { markerLayout, routeCurvePoints } from '../public/scripts/multihog/world-chart.js';
+import { AppStateRepository } from '../src/app-state/repository.js';
+import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { MultihogRepository } from '../src/multihog/repository.js';
 
 const locations = ['North', 'Ford', 'Warrens', 'Shrine', 'Secret'].map((label, index) => ({
     id: 'LOC:' + (index + 1), tier: index ? 'T2' : 'T1', parentId: index ? 'LOC:1' : null, label,
@@ -203,4 +210,160 @@ test('rollRouteCount and planSiteRoutes keep most edges single-route with earned
         degree[s.to] = (degree[s.to] || 0) + 1;
     }
     expect(Object.values(degree).every(d => d >= 2)).toBe(true);
+});
+
+describe('world map deletion', () => {
+    let root, app, chats, lore, repo, chatId, scopeId;
+    beforeEach(() => {
+        root = fs.mkdtempSync(path.join(os.tmpdir(), 'world-map-delete-'));
+        app = new AppStateRepository(root);
+        lore = new LorebookRepository(root);
+        chats = new ChatStateRepository({
+            root,
+            chats: path.join(root, 'chats'),
+            groupChats: path.join(root, 'group chats'),
+            groups: path.join(root, 'groups'),
+            worlds: path.join(root, 'worlds'),
+        }, { reconcileProjections: false });
+        repo = new MultihogRepository(root);
+        chatId = chats.createChat({
+            kind: 'character',
+            ownerKey: 'fixture',
+            name: 'Map Delete Test',
+            mutationId: 'chat-init',
+            messages: [{ is_user: true, mes: 'Start.' }],
+        }).chatId;
+        scopeId = chatId;
+        const cfg = repo.getComponent('campaign', chatId, 'campaign-config');
+        repo.commitComponent({
+            scope: 'campaign',
+            scopeId: chatId,
+            component: 'campaign-config',
+            expectedRevision: cfg.revision,
+            mutationId: 'cfg-init',
+            operations: [
+                { type: 'set', path: 'lorebookScopeId', value: scopeId },
+                { type: 'set', path: 'syspromptModules', value: { world_maps: true } },
+            ],
+        });
+        lore.replaceBook('Test Locations', { entries: {} });
+        lore.saveScopeState({
+            scopeId,
+            chatId,
+            mutationId: 'seed-scope-books',
+            expectedRevision: lore.getScopeState(scopeId).revision,
+            state: { ...lore.getScopeState(scopeId).value, campaignBooks: ['Test Locations'] },
+        });
+        const bookRev = lore.getBookRevision('Test Locations');
+        const created = lore.commitEntries({
+            scopeId,
+            chatId,
+            mutationId: 'seed-locs',
+            expectedScopeRevision: lore.getScopeState(scopeId).revision,
+            expectedBookRevisions: { 'Test Locations': bookRev },
+            activateWorld: true,
+            operations: [
+                { op: 'create', category: 'LOC', book: 'Test Locations', label: 'Ashvale', keys: ['Ashvale'], extensions: { locationTier: 'T1', provisionalName: false } },
+                { op: 'create', category: 'LOC', book: 'Test Locations', label: 'Ember Town', keys: ['Ember Town'], parentId: '$created:0', extensions: { locationTier: 'T2', provisionalName: false } },
+                { op: 'create', category: 'NPC', book: 'Test Locations', label: 'Warden Mara', keys: ['Mara'] },
+            ],
+            geography: {
+                territories: [{ id: '$created:0', radius: 30, unit: 'km' }],
+                sites: [{ id: '$created:1', state: 'visited', placement: { relativeTo: '$created:0', bearing: 'E', distance: 5, unit: 'km' } }],
+                routes: [],
+            },
+        });
+        const locIds = created.created.filter(row => row.id.startsWith('LOC:')).map(row => row.id);
+        lore.saveScopeState({
+            scopeId,
+            chatId,
+            mutationId: 'seed-keys',
+            expectedRevision: lore.getScopeState(scopeId).revision,
+            state: { ...lore.getScopeState(scopeId).value, activeRouterKeys: locIds, pinnedRouterKeys: [locIds[0]] },
+        });
+    });
+
+    afterEach(() => {
+        repo?.close();
+        chats?.close();
+        lore?.close();
+        app?.close();
+        fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    test('clearWorldMap actually removes spatial state so it cannot resurrect', () => {
+        expect(lore.getScopeState(scopeId).value.spatial).toBeTruthy();
+        const before = lore.getScopeState(scopeId);
+        const result = lore.clearWorldMap({
+            scopeId,
+            chatId,
+            mutationId: 'clear-only',
+            expectedRevision: before.revision,
+        });
+        expect(result.scopeState.value.spatial).toBeUndefined();
+        expect(lore.getScopeState(scopeId).value.spatial).toBeUndefined();
+        expect(result.scopeState.value.activeRouterKeys.length).toBe(2);
+    });
+
+    test('worldRequest delete removes spatial only by default, and also removes LOC entries when deleteLocations is true', async () => {
+        const gmBefore = await worldRequest({ repository: repo, lore }, { action: 'gm', chatId });
+        expect(gmBefore.active).toBe(true);
+        expect(gmBefore.locations).toHaveLength(2);
+
+        const keepResult = await worldRequest({ repository: repo, lore }, {
+            action: 'delete',
+            chatId,
+            source: gmBefore.source,
+            mutationId: 'del-keep-locs',
+        });
+        expect(keepResult.ok).toBe(true);
+        expect(keepResult.deletedLocations).toBe(0);
+        const gmAfterKeep = await worldRequest({ repository: repo, lore }, { action: 'gm', chatId });
+        expect(gmAfterKeep.active).toBe(false);
+        expect(gmAfterKeep.locations).toHaveLength(2);
+
+        const fullResult = await worldRequest({ repository: repo, lore }, {
+            action: 'delete',
+            chatId,
+            source: gmAfterKeep.source,
+            mutationId: 'del-with-locs',
+            deleteLocations: true,
+        });
+        expect(fullResult.ok).toBe(true);
+        expect(fullResult.deletedLocations).toBe(2);
+
+        const gmAfterFull = await worldRequest({ repository: repo, lore }, { action: 'gm', chatId });
+        expect(gmAfterFull.active).toBe(false);
+        expect(gmAfterFull.locations).toHaveLength(0);
+        expect(lore.getScopeState(scopeId).value.spatial).toBeUndefined();
+        expect(lore.getScopeState(scopeId).value.activeRouterKeys).toEqual([]);
+        expect(lore.getScopeState(scopeId).value.pinnedRouterKeys).toEqual([]);
+        // Non-LOC entries remain intact.
+        const remaining = repo.database.prepare('SELECT public_id, category FROM entries').all();
+        expect(remaining).toHaveLength(1);
+        expect(remaining[0].category).toBe('NPC');
+    });
+});
+
+test('parallel routes between the same T2 sites bend symmetrically to opposite sides even when stored in reverse', () => {
+    const a = { x: 200, y: 100 };
+    const b = { x: 200, y: 240 };
+    const midX = 200;
+
+    // 2 parallel routes, with the second stored in reverse (B -> A): midpoints must sit cleanly on opposite sides.
+    const r1 = routeCurvePoints(a, b, { from: 'LOC:1', to: 'LOC:2', index: 0, total: 2, name: 'High Road' });
+    const r2 = routeCurvePoints(b, a, { from: 'LOC:2', to: 'LOC:1', index: 1, total: 2, name: 'Low Trail' });
+    expect(r1.fanOffset).toBeLessThan(0);
+    expect(r2.fanOffset).toBeGreaterThan(0);
+    expect(Math.sign(r1.mx - midX)).toBe(-Math.sign(r2.mx - midX));
+    expect(Math.abs(r1.mx - r2.mx)).toBeGreaterThan(40);
+
+    // 3 parallel routes: symmetrically fanned left, center, and right.
+    const t0 = routeCurvePoints(a, b, { from: 'LOC:1', to: 'LOC:2', index: 0, total: 3, name: 'West Cut' });
+    const t1 = routeCurvePoints(a, b, { from: 'LOC:1', to: 'LOC:2', index: 1, total: 3, name: 'Center Ford' });
+    const t2 = routeCurvePoints(a, b, { from: 'LOC:1', to: 'LOC:2', index: 2, total: 3, name: 'East Ridge' });
+    expect(Math.abs(t0.mx - midX)).toBeGreaterThan(25);
+    expect(Math.abs(t1.mx - midX)).toBeLessThan(5);
+    expect(Math.abs(t2.mx - midX)).toBeGreaterThan(25);
+    expect(Math.sign(t0.mx - midX)).toBe(-Math.sign(t2.mx - midX));
 });

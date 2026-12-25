@@ -59,6 +59,54 @@ function placeLabel(placed, candidates, text, size, charWidth) {
     return { x: best.x, y: best.y };
 }
 
+export function routeCurvePoints(a, b, { from, to, index = 0, total = 1, id = '', name = '', pairKey = '' } = {}) {
+    // Orient tangent and normal canonically by endpoint ID so A->B and B->A share the same perpendicular axis.
+    const canonical = String(from) <= String(to);
+    const p0 = canonical ? a : b;
+    const p1 = canonical ? b : a;
+    const length = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1;
+    const nx = (p0.y - p1.y) / length;
+    const ny = (p1.x - p0.x) / length;
+    const tx = (p1.x - p0.x) / length;
+    const ty = (p1.y - p0.y) / length;
+    const seedStr = `${id || name || pairKey}:${index}`;
+    let h = 2166136261;
+    for (let i = 0; i < seedStr.length; i++) h = Math.imul(h ^ seedStr.charCodeAt(i), 16777619);
+    const rand1 = ((h >>> 0) % 1000) / 1000;
+    const rand2 = (((h >>> 10) ^ h) >>> 0) % 1000 / 1000;
+    const spanScale = Math.min(1, length / 140);
+    let fanOffset;
+    let skew;
+    let c1Scale;
+    let c2Scale;
+    if (total <= 1) {
+        fanOffset = (rand1 - 0.5) * 2 * (14 + 18 * spanScale);
+        skew = (rand2 - 0.5) * 0.22 * length;
+        c1Scale = 0.85 + rand1 * 0.45;
+        c2Scale = 0.85 + rand2 * 0.45;
+    } else {
+        // Spread parallel routes symmetrically around the chord so 2 routes bend to opposite sides
+        // and 3+ routes fan out evenly with minimal overlap.
+        const step = (total === 2 ? 68 : total === 3 ? 46 : 40) * Math.max(0.6, spanScale);
+        const slot = index - (total - 1) / 2;
+        fanOffset = slot * step;
+        skew = (rand2 - 0.5) * 0.06 * length;
+        c1Scale = 0.96 + rand1 * 0.08;
+        c2Scale = 0.96 + rand2 * 0.08;
+    }
+    const c1 = {
+        x: p0.x + (p1.x - p0.x) * 0.30 + tx * skew * 0.5 + nx * fanOffset * c1Scale,
+        y: p0.y + (p1.y - p0.y) * 0.30 + ty * skew * 0.5 + ny * fanOffset * c1Scale,
+    };
+    const c2 = {
+        x: p0.x + (p1.x - p0.x) * 0.70 - tx * skew * 0.5 + nx * fanOffset * c2Scale,
+        y: p0.y + (p1.y - p0.y) * 0.70 - ty * skew * 0.5 + ny * fanOffset * c2Scale,
+    };
+    const mx = 0.125 * p0.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * p1.x;
+    const my = 0.125 * p0.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * p1.y;
+    return { start: p0, end: p1, c1, c2, mx, my, nx, ny, length, fanOffset };
+}
+
 export function mountWorldChart(root, data, open) {
     root.innerHTML = `<div class="mh-tools"><select aria-label="Territory"><option value="">All territories</option></select>
         <button aria-label="Zoom out">−</button><button aria-label="Zoom in">+</button><button>Recenter</button>
@@ -134,6 +182,13 @@ export function mountWorldChart(root, data, open) {
                 'fill-opacity': 0.1, 'stroke-opacity': 0.8, 'stroke-width': 1.5, 'stroke-dasharray': estimated ? '6 4' : 'none' });
             draw(ring, 'title', {}, label + ' · ' + (estimated ? 'estimated ' : '') + 'radius ' + formatDistance(radius));
         }
+        const pairTotals = new Map();
+        for (const route of data.routes) {
+            const a = points.get(route.from), b = points.get(route.to);
+            if (!a || !b) continue;
+            const key = [route.from, route.to].sort().join('/');
+            pairTotals.set(key, (pairTotals.get(key) || 0) + 1);
+        }
         const pairs = new Map();
         const roadLabels = [];
         const useColors = colorRoutesToggle?.checked === true;
@@ -156,33 +211,22 @@ export function mountWorldChart(root, data, open) {
             if (!a || !b) continue;
             const key = [route.from, route.to].sort().join('/');
             const count = pairs.get(key) || 0;
+            const total = pairTotals.get(key) || 1;
             pairs.set(key, count + 1);
-            const length = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-            const nx = (a.y - b.y) / length, ny = (b.x - a.x) / length;
-            const tx = (b.x - a.x) / length, ty = (b.y - a.y) / length;
-            // Deterministic per-route hash so curves stay identical across pans, zooms, and refreshes.
-            const seedStr = String(route.id || route.name || key) + ':' + count;
-            let h = 2166136261;
-            for (let i = 0; i < seedStr.length; i++) h = Math.imul(h ^ seedStr.charCodeAt(i), 16777619);
-            const rand1 = ((h >>> 0) % 1000) / 1000;
-            const rand2 = (((h >>> 10) ^ h) >>> 0) % 1000 / 1000;
-            const side = route.from < route.to ? 1 : -1;
-            const spanScale = Math.min(1, length / 140);
-            const baseBow = (rand1 - 0.5) * 2 * (14 + 18 * spanScale);
-            const fanOffset = count === 0 ? baseBow : Math.ceil(count / 2) * (count % 2 ? 48 : -48) * side * Math.max(0.55, spanScale);
-            const skew = (rand2 - 0.5) * 0.22 * length;
-            const c1x = a.x + (b.x - a.x) * 0.30 + tx * skew * 0.5 + nx * fanOffset * (0.85 + rand1 * 0.45);
-            const c1y = a.y + (b.y - a.y) * 0.30 + ty * skew * 0.5 + ny * fanOffset * (0.85 + rand1 * 0.45);
-            const c2x = a.x + (b.x - a.x) * 0.70 - tx * skew * 0.5 + nx * fanOffset * (0.85 + rand2 * 0.45);
-            const c2y = a.y + (b.y - a.y) * 0.70 - ty * skew * 0.5 + ny * fanOffset * (0.85 + rand2 * 0.45);
-            const d = `M ${a.x} ${a.y} C ${c1x} ${c1y} ${c2x} ${c2y} ${b.x} ${b.y}`;
+            const curve = routeCurvePoints(a, b, {
+                from: route.from,
+                to: route.to,
+                index: count,
+                total,
+                id: route.id,
+                name: route.name,
+                pairKey: key,
+            });
+            const d = `M ${curve.start.x} ${curve.start.y} C ${curve.c1.x} ${curve.c1.y} ${curve.c2.x} ${curve.c2.y} ${curve.end.x} ${curve.end.y}`;
             const pathEl = draw(layer, 'path', { d, stroke: routeColor, fill: 'none', 'stroke-width': count === 0 ? 2.2 : 1.7,
                 'stroke-linecap': 'round', 'stroke-opacity': count === 0 ? 0.95 : 0.85, class: 'mh-route-path' });
             draw(pathEl, 'title', {}, [route.name, formatDistance(route.distance), a.site.label + ' → ' + b.site.label].filter(Boolean).join(' · '));
-            // Exact cubic Bézier midpoint at t = 0.5 for label placement.
-            const mx = 0.125 * a.x + 0.375 * c1x + 0.375 * c2x + 0.125 * b.x;
-            const my = 0.125 * a.y + 0.375 * c1y + 0.375 * c2y + 0.125 * b.y;
-            roadLabels.push({ text: route.name + ' · ' + formatDistance(route.distance), mx, my, nx, ny, a, b, length });
+            roadLabels.push({ text: route.name + ' · ' + formatDistance(route.distance), mx: curve.mx, my: curve.my, nx: curve.nx, ny: curve.ny, a, b, length: curve.length });
         }
         for (const site of data.sites) {
             const point = points.get(site.id);

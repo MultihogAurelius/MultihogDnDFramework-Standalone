@@ -817,5 +817,21 @@ export function createAdventureWizardCoordinator(deps) {
             return execute(config, { stopAfter });
         },
         regenerateScenario: config => execute(config, { regenerateScenarioOnly: true }),
+        resetWorldMapLocations: () => {
+            state.generatedEntities = state.generatedEntities.filter(
+                entry => entry?.category !== 'LOC' && !String(entry?.id || '').startsWith('LOC:'),
+            );
+            state.generatedCounts.LOC = 0;
+            state.entitiesDone = false;
+            if (state.integratedEntityCount > state.generatedEntities.length) {
+                state.integrationDone = false;
+                state.integratedEntityCount = 0;
+            }
+            if (state.phase === 'completed' || state.phase === 'failed') {
+                state.phase = 'idle';
+            }
+            void refreshManifest().catch(() => {});
+            notify();
+        },
     };
 }
