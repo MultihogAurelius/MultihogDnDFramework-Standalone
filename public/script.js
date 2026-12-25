@@ -190,6 +190,7 @@ import {
     reconcileChatOutbox,
     renameSqliteChat,
     saveSqliteChatSnapshot,
+    redoSqliteChatRewind,
     saveSqliteChatMetadata,
     selectSqliteChat,
     setLoadedChatIdentity,
@@ -1728,6 +1729,11 @@ async function deleteChatRange(firstDeletedIndex, signal, lastDeletedIndex = cha
     const firstDeletedMessage = chat[firstDeletedIndex];
     if (!firstDeletedMessage) return;
 
+    if (firstDeletedIndex === 0 && chat_metadata?.multihogScenario) {
+        toastr.info(t`The initial adventure or character creation cannot be undone.`);
+        return;
+    }
+
     try {
         await waitUntilCondition(() => !isChatSaving, DEFAULT_SAVE_EDIT_TIMEOUT, 100);
         if (signal.aborted) return;
@@ -2057,6 +2063,9 @@ const generationDraftDisplay = createGenerationDraftDisplay({
     }),
     onSmoothStreamingChange: syncSmoothStreamingPlaceholder,
     onPauseChange: syncSmoothStreamingPaused,
+    onSkipChange: (skipped) => {
+        document.documentElement.classList.toggle('rt-smooth-streaming-skipped', Boolean(skipped));
+    },
 });
 document.addEventListener('keydown', (event) => {
     const smoothActive = generationDraftDisplay.isSmoothStreaming();
@@ -10982,6 +10991,10 @@ jQuery(async function () {
                 while (cursor > 0 && (chat[cursor]?.is_system || chat[cursor]?.extra?.is_tool_intermediary)) cursor--;
                 if (chat[cursor]?.is_user) startIndex = cursor;
             }
+            if (startIndex === 0 && chat_metadata?.multihogScenario) {
+                toastr.info(t`The initial adventure or character creation cannot be undone.`);
+                return;
+            }
             const deletedSlice = chat.slice(startIndex, lastIndex + 1).map(msg => structuredClone(msg));
             await deleteChatFrom(startIndex);
             if (chatId && deletedSlice.length && chat.length === startIndex && getChatIdentity().chatId === chatId) {
@@ -11013,15 +11026,27 @@ jQuery(async function () {
                 throw new Error(t`Wait for the active generation to finish before restoring messages.`);
             }
             const nextMessages = [...chat, ...slice.map(msg => structuredClone(msg))];
+            let restoredMessages = slice;
             if (!isTemporary) {
                 isChatSaving = true;
                 try {
-                    await saveSqliteChatSnapshot({
-                        messages: nextMessages,
-                        metadata: { ...chat_metadata },
-                        headers: getRequestHeaders(),
-                        signal,
-                    });
+                    try {
+                        const redone = await redoSqliteChatRewind({
+                            headers: getRequestHeaders(),
+                            signal,
+                        });
+                        if (Array.isArray(redone?.messages) && redone.messages.length) {
+                            restoredMessages = redone.messages;
+                        }
+                    } catch (error) {
+                        if (error?.code !== 'CHAT_REDO_EMPTY') throw error;
+                        await saveSqliteChatSnapshot({
+                            messages: nextMessages,
+                            metadata: { ...chat_metadata },
+                            headers: getRequestHeaders(),
+                            signal,
+                        });
+                    }
                 } finally {
                     isChatSaving = false;
                 }
@@ -11030,12 +11055,18 @@ jQuery(async function () {
                 stack.push(slice);
                 return;
             }
-            for (const msg of slice) {
+            for (const msg of restoredMessages) {
                 const restored = structuredClone(msg);
                 chat.push(restored);
                 addOneMessage(restored);
             }
             syncLevelUpTranscript(document, chat);
+            try {
+                if (!isTemporary) await refreshFirstPartyCampaign(chatId);
+            } catch (error) {
+                console.warn('The messages were restored, but Multihog could not refresh its panels.', error);
+                if (!signal.aborted) toastr.warning(t`The messages were restored, but the campaign panel could not refresh. Reload the chat.`, t`Campaign refresh`);
+            }
             await eventSource.emit(event_types.MESSAGE_RECEIVED, chat.length - 1);
             scrollChatToBottom();
         } catch (error) {

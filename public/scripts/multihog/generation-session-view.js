@@ -82,6 +82,16 @@ export function renderGenerationStatus(container, status, onAction) {
         button.textContent = (action === 'stop' && effective.stopLabel) || (action === 'retry' && effective.retryLabel) || labels[action]; button.disabled = Boolean(effective.disabled);
         button.addEventListener('click', () => { void onAction(action); });
         actions.append(button);
+        if (effective.theme === 'map-architect' && action === 'stop') {
+            const hint = 'If this often takes too long, use a faster model, use a profile with a lower thinking effort, or set a thinking budget.\n\nTurning off maps just because you don\'t want to wait is highly NOT recommended — they add incredible depth to the simulation, especially with map evolution, which makes things move and generate emergent stories.';
+            const help = document.createElement('button');
+            help.type = 'button';
+            help.className = 'menu_button generation-session-help';
+            help.textContent = '?';
+            help.dataset.tooltip = hint;
+            help.setAttribute('aria-label', hint);
+            actions.append(help);
+        }
     }
     container.append(actions);
 }

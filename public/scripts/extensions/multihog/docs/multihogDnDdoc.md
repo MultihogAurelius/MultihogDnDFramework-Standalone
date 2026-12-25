@@ -770,7 +770,7 @@ Export writes a single `.mnpc.json` package. The portrait is copied into that JS
 - free text â€” Direct Command (with lookback)
 - `quiet=true`, `lookback=N`
 
-For a one-off instruction to Lorebook Agent, open **Terminal/Direct Prompt** in the Lorebook Agent panel and enter the command there. Agent instructions go through the relevant Terminal/Direct Prompt tab. The State Tracker keeps its standalone ðŸ’¬ control; the map inspector has its own site-scoped Map Updater **Direct Prompt**. Whenever an agent commits changes, its **FINISHED** entry (or **RESULT** entry for State Tracker) includes a **Details** toggle to inspect the committed summary.
+For a one-off instruction to Lorebook Agent, open **Terminal/Direct Prompt** in the Lorebook Agent panel and enter the command there. Agent instructions go through the relevant Terminal/Direct Prompt tab. The State Tracker keeps its standalone ðŸ’¬ control; the map inspector has its own site-scoped Map Updater **Direct Prompt**. Whenever an agent commits changes, its **FINISHED** entry (or **RESULT** entry for State Tracker) includes a **Details** toggle to inspect the committed summary. For map updates, **Details** lists entity-level map changes (areas, routes, assets, player observations, and recorded causes) instead of internal scheduler or routing fields.
 
 ---
 

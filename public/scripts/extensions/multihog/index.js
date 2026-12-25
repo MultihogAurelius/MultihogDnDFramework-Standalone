@@ -1776,12 +1776,14 @@ export const multihogReady = (async function init() {
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
             decorateChatXpAwards(messageElement?.querySelector?.('.mes_text'), message);
             if (generationUpdate && messageElement?.querySelectorAll) {
-                if (power_user.smooth_streaming) {
+                if (power_user.smooth_streaming && !document.documentElement.classList.contains('rt-smooth-streaming-skipped')) {
                     applyRevealIn(messageElement, 'choices',
                         Array.from(messageElement.querySelectorAll('.mes_text .rt-cyoa-choices, .mes_text choices')),
                         { staggerSelector: 'button', staggerMs: 140 });
-                } else if (messageElement.dataset) {
-                    delete messageElement.dataset.rtRevealchoices;
+                } else {
+                    if (messageElement.dataset) delete messageElement.dataset.rtRevealchoices;
+                    messageElement.querySelectorAll('.mes_text .rt-cyoa-choices.rt-reveal-in, .mes_text choices.rt-reveal-in')
+                        .forEach(el => el.classList.remove('rt-reveal-in'));
                 }
                 messageElement.querySelectorAll('.mes_text .mh-skill-roll').forEach((roll, idx) => {
                     applyRevealIn(messageElement, 'roll' + idx, [roll]);

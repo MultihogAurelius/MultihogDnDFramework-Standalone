@@ -606,6 +606,17 @@ router.post('/restore', (request, response) => {
     catch (error) { return sendChatStateError(response, error); }
 });
 
+router.post('/redo-rewind', (request, response) => {
+    try {
+        const result = sqliteChats(request).redoLastRewind(request.body || {});
+        if (result.loreChanged) {
+            getLorebookRepository(request.user.directories.root, request.user.directories.worlds).reconcileProjections();
+        }
+        return response.json(result);
+    }
+    catch (error) { return sendChatStateError(response, error); }
+});
+
 router.post('/purge', (request, response) => {
     try {
         const result = sqliteChats(request).purgeChat(request.body || {});
