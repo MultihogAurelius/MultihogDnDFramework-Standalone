@@ -1836,6 +1836,7 @@
     display: flex;
     flex-direction: column;
     gap: .25em;
+    width: 90%;
     margin: 3px 0 4px;
 }
 .rt-unit-frame-hp, .rt-unit-frame-xp { position: relative; min-width: 0; }
@@ -1878,8 +1879,6 @@
     font-size: .9em;
 }
 .rt-unit-frame-xp .rt-unit-frame-bar-label > :last-child { font-size: .85em; }
-.rt-unit-frame-bars .rt-unit-frame-xp.rt-xp-gain-active { padding-top: 30px; }
-.rt-unit-frame-xp.rt-xp-gain-active .rt-unit-frame-bar-label { top: 30px; }
 
 .rt-party-compact .rt-unit-frame {
     display: grid;
@@ -1895,7 +1894,7 @@
     margin: 1px 0 3px;
 }
 .rt-party-compact .rt-unit-frame-bars { grid-column: 1 / -1; }
-.rt-party-compact .rt-unit-frame-bars { --rt-frame-bar-height: 8px; gap: 1px; }
+.rt-party-compact .rt-unit-frame-bars { --rt-frame-bar-height: 8px; gap: 1px; width: 100%; }
 .rt-party-compact .rt-unit-frame-hp .rt-hp-bar-wrap { border-radius: 3px; }
 .rt-party-compact .rt-unit-frame .rt-unit-frame-xp { display: block !important; padding: 0; }
 .rt-party-compact .rt-unit-frame-xp .rt-xp-bar-wrap { border-radius: 2px; }
@@ -4867,10 +4866,6 @@ a.rt-discord-btn:hover {
     white-space: nowrap;
 }
 
-.rt-xp-row.rt-xp-gain-active {
-    padding-top: 30px;
-}
-
 .rt-xp-label {
     font-size: 0.88em;
     color: inherit;
@@ -4894,31 +4889,6 @@ a.rt-discord-btn:hover {
     border-radius: 4px;
     transition: width 0.6s cubic-bezier(0.25, 0.8, 0.25, 1);
     box-shadow: 0 0 10px rgba(0, 112, 221, 0.45);
-}
-
-.rt-xp-gain-floater {
-    position: absolute;
-    top: 4px;
-    left: 50%;
-    z-index: 2;
-    color: #3399ff;
-    font-size: 1.08em;
-    font-weight: 900;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    transform: translateX(-50%);
-    text-shadow:
-        0 0 7px rgba(0, 112, 221, 0.65),
-        0 2px 4px rgba(0, 0, 0, 0.72);
-    pointer-events: none;
-}
-
-.rt-xp-gain-floater.rt-xp-gain-trickling {
-    animation: rt-xp-gain-dump var(--rt-xp-trickle-duration, 2640ms) linear forwards;
-}
-
-.rt-xp-gain-floater.rt-xp-gain-complete {
-    opacity: 0;
 }
 
 .rpg-tracker-panel.rt-tutorial-active .rt-economy-anchor-bar {
@@ -5045,29 +5015,10 @@ a.rt-discord-btn:hover {
     cursor: not-allowed;
 }
 
-@keyframes rt-xp-gain-dump {
-    0%, 72% {
-        opacity: 1;
-    }
-    100% {
-        opacity: 0;
-        transform: translate(-50%, 25px) scale(0.72);
-    }
-}
-
 @media (prefers-reduced-motion: reduce) {
     .rt-xp-row,
     .rt-xp-bar {
         transition: none;
-    }
-
-    .rt-xp-gain-floater.rt-xp-gain-trickling {
-        animation-name: rt-xp-gain-fade;
-    }
-
-    @keyframes rt-xp-gain-fade {
-        0%, 72% { opacity: 1; }
-        100% { opacity: 0; }
     }
 }
 

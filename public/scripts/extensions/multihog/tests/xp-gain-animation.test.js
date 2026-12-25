@@ -64,6 +64,7 @@ describe('XP gain animation', () => {
     it('renders machine-readable XP values and wires animation into refreshes', () => {
         const renderer = readFileSync(new URL('../renderer.js', import.meta.url), 'utf8');
         const index = readFileSync(new URL('../../../multihog/tracker-view.js', import.meta.url), 'utf8');
+        const animation = readFileSync(new URL('../src/ui/panel/xp-gain-animation.js', import.meta.url), 'utf8');
         const styles = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 
         expect(renderer).toContain('data-xp-current="${cur}"');
@@ -73,12 +74,11 @@ describe('XP gain animation', () => {
         expect(index).toContain('captureXpGainAnimationState(xpAnimationHost, xpAnimationContext)');
         expect(index).toContain('playXpGainAnimation(xpAnimationHost, capturedXp, xpAnimationContext)');
         expect(index).toContain('const xpAnimationHost = el;');
-        expect(styles).toContain('.rt-unit-frame-xp.rt-xp-gain-active');
-        expect(styles).toContain('.rt-xp-gain-floater.rt-xp-gain-trickling');
+        expect(animation).not.toContain('rt-xp-gain-floater');
+        expect(animation).not.toContain('rt-xp-gain-active');
+        expect(styles).not.toContain('rt-xp-gain-active');
+        expect(styles).not.toContain('rt-xp-gain-floater');
         expect(styles).not.toContain('rt-bottom-xp');
-        expect(styles).toContain('color: #3399ff;');
-        expect(styles).toContain('0 0 7px rgba(0, 112, 221, 0.65)');
-        expect(styles).toContain('var(--rt-xp-trickle-duration, 2640ms)');
     });
 
     it('preserves the visible XP amount across repeated tracker renders', () => {
