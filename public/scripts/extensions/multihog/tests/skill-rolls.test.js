@@ -49,8 +49,23 @@ describe('GM combat roll presentation', () => {
         ['20 [Roll] + 0 [Mod] = 20 vs AC 25', true],
         ['11 [Roll] + 9 [Mod] = 20 vs AC 15; disadvantage rolls: 11/11', true],
         ['19 [Roll] + 4 [Mod] = 23 vs AC 15; advantage rolls: 19/10', true],
+        ['18 [Roll] + 4 [Mod] + 1 [Death-Tithe] = 23 vs AC 13 — hit', true],
+        ['10 [Roll] + 4 [Mod] - 2 [Cover] = 12 vs AC 13 — miss', false],
+        ['5 [Roll] + 4 [Mod] + 2 [Bless] = 11 vs AC 15 — hit', false],
     ])('displays attack %s', (roll, success) => {
         expect(parseCombatRoll(`(Attack: ${roll})`)).toMatchObject({ label: 'Attack', success });
+    });
+
+    it('preserves extra attack modifier labels in the rendered formula', () => {
+        expect(parseCombatRoll('(Attack: 18 [Roll] + 4 [Mod] + 1 [Death-Tithe] = 23 vs AC 13 — hit)')).toEqual({
+            label: 'Attack',
+            die: '18',
+            total: '23',
+            success: true,
+            attack: true,
+            target: 'AC 13',
+            formula: '18 + 4 + 1 [Death-Tithe] =',
+        });
     });
 
     it.each([
