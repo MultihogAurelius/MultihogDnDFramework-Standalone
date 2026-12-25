@@ -690,7 +690,7 @@ export function validateDungeonMapArchitecture(raw, { site = '', entrance = '', 
     }
     const scaleBounds = scaleAreaBounds(scale, resolvedKind);
     if (scaleBounds && (areas.length < scaleBounds[0] || areas.length > scaleBounds[1])) {
-        errors.push(architectureError('SCALE_AREA_COUNT', '$.areas', areas.length, `${resolvedKind} ${String(scale).toUpperCase()} maps require ${scaleBounds[0]}-${scaleBounds[1]} meaningful areas.`));
+        errors.push(architectureError('SCALE_AREA_COUNT', '$.areas', areas.length, `${resolvedKind} ${String(scale).toUpperCase()} maps require ${scaleBounds[0]}-${scaleBounds[1]} meaningful areas (got ${areas.length}).`));
     }
     const areaIds = new Set();
     const areaNames = new Set();
@@ -808,11 +808,12 @@ export function validateDungeonMapArchitecture(raw, { site = '', entrance = '', 
         const allowedVisited = new Set([...reached].slice(0, 3));
         areas.forEach((area, index) => {
             if (area?.knowledge === 'VISITED' && !allowedVisited.has(area.id)) {
+                const areaLabel = area.name ? `"${area.id}" (${area.name})` : `"${area.id}"`;
                 errors.push(architectureError(
                     'PREMATURELY_VISITED',
                     `$.areas[${index}].knowledge`,
                     area.knowledge,
-                    'On initial creation, mark the entrance and up to two additional areas actually traversed in the triggering turn VISITED. Each must be reachable from the entrance through VISITED areas only. Mark other areas UNREVEALED or DISCOVERED if explicitly seen or learned about. A story-established familiar site may mark every area VISITED.',
+                    `Area ${areaLabel} cannot be VISITED on initial creation. Mark the entrance and up to two additional areas actually traversed in the triggering turn VISITED. Each must be reachable from the entrance through VISITED areas only. Mark other areas UNREVEALED or DISCOVERED if explicitly seen or learned about. A story-established familiar site may mark every area VISITED.`,
                 ));
             }
         });

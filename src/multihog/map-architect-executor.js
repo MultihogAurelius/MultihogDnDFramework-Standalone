@@ -213,8 +213,8 @@ ${hostContext?.topologyPromptContext || ''}
 VALIDATION ERRORS
 ${JSON.stringify(issues, null, 2)}
 
-PREVIOUS OUTPUT EXCERPT (up to 1000 characters)
-${priorOutput.slice(0, 1000)}
+PREVIOUS OUTPUT EXCERPT (up to 4000 characters)
+${priorOutput.slice(0, 4000)}
 
 RECENT STORY CONTEXT
 ${context || '(No additional recent context.)'}
@@ -281,8 +281,8 @@ ${JSON.stringify(lockedTopologyForPrompt(topology), null, 2)}
 VALIDATION ERRORS
 ${JSON.stringify(issues, null, 2)}
 
-PREVIOUS OUTPUT EXCERPT (up to 1000 characters)
-${priorOutput.slice(0, 1000)}
+PREVIOUS OUTPUT EXCERPT (up to 4000 characters)
+${priorOutput.slice(0, 4000)}
 
 RECENT STORY CONTEXT
 ${context || '(No additional recent context.)'}
@@ -301,8 +301,54 @@ function envelopeErrors(value, allowedKeys, requiredKey, label) {
     return errors;
 }
 
+function normalizeInitialPlacementAssets(assets) {
+    if (!Array.isArray(assets)) return assets;
+    return assets.map(asset => (
+        asset && typeof asset === 'object' && !Array.isArray(asset)
+            ? { ...asset, origin: 'INITIAL_MAP' }
+            : asset
+    ));
+}
+
+function remapBatchPlacementErrors(errors, priorCount) {
+    if (!priorCount || !Array.isArray(errors)) return errors || [];
+    return errors.map((error) => {
+        if (!error || typeof error.path !== 'string') return error;
+        const match = error.path.match(/^\$\.assets\[(\d+)\](.*)$/);
+        if (!match) return error;
+        const index = Number(match[1]);
+        if (index < priorCount) return error;
+        return { ...error, path: `$.assets[${index - priorCount}]${match[2]}` };
+    });
+}
+
 function conciseIssues(issues) {
-    return (issues || []).slice(0, 12).map(issue => `${issue.code} at ${issue.path}: ${issue.hint}`).join('; ');
+    const groups = [];
+    const byKey = new Map();
+    for (const issue of issues || []) {
+        const key = `${issue?.code || ''}::${issue?.hint || ''}`;
+        const existing = byKey.get(key);
+        if (existing) {
+            existing.count += 1;
+            if (existing.paths.length < 3 && issue?.path && !existing.paths.includes(issue.path)) {
+                existing.paths.push(issue.path);
+            }
+            continue;
+        }
+        const entry = {
+            code: issue?.code || 'ERROR',
+            hint: issue?.hint || '',
+            paths: issue?.path ? [issue.path] : [],
+            count: 1,
+        };
+        byKey.set(key, entry);
+        groups.push(entry);
+    }
+    return groups.slice(0, 12).map((entry) => {
+        const extra = entry.count > entry.paths.length ? ` (+${entry.count - entry.paths.length} more)` : '';
+        const at = entry.paths.length ? ` at ${entry.paths.join(', ')}${extra}` : '';
+        return `${entry.code}${at}: ${entry.hint}`;
+    }).join('; ');
 }
 
 function existingResult(siteRecord) {
@@ -710,7 +756,8 @@ Return {"assets":[...]} for these locations only.`;
             }
             const parsed = parseMapArchitectResponse(output);
             const envelope = envelopeErrors(parsed.value, ['assets'], 'assets', 'Content placement');
-            const assets = parsed.value?.assets;
+            const rawAssets = parsed.value?.assets;
+            const assets = normalizeInitialPlacementAssets(rawAssets);
             if (!Array.isArray(assets)) {
                 envelope.push({ code: 'INVALID_ASSETS', path: '$.assets', hint: 'Return assets as an array.' });
             } else {
@@ -721,12 +768,14 @@ Return {"assets":[...]} for these locations only.`;
                     });
                 });
             }
+            const priorAssetCount = completedMap.assets.length;
             const candidate = Array.isArray(assets) && !envelope.length
                 ? { ...lockedTopologyForPrompt(topology), assets: [...completedMap.assets, ...assets] }
                 : null;
             const validation = candidate
                 ? validateDungeonMapArchitecture(candidate, architectureOpts)
                 : { valid: false, errors: [] };
+            const batchValidationErrors = remapBatchPlacementErrors(validation.errors, priorAssetCount);
             const inclusionErrors = validation.valid ? architectInclusionErrors(validation.document, includeManifest.filter(peer =>
                 batch === total - 1 || validation.document.assets.some(asset => asset.name === peer.site))) : [];
             if (validation.valid && !inclusionErrors.length) {
@@ -736,7 +785,7 @@ Return {"assets":[...]} for these locations only.`;
             }
             placementIssues = parsed.error
                 ? [{ code: 'INVALID_JSON', path: '$', hint: parsed.error }]
-                : [...envelope, ...validation.errors, ...inclusionErrors];
+                : [...envelope, ...batchValidationErrors, ...inclusionErrors];
             if (attempt < MAX_CORRECTION_ATTEMPTS) {
                 placementPrompt = assetsCorrectionPrompt(args, topology, story, output, parsed.error, placementIssues, attempt + 1, currentTime, hostContext, includeManifest);
             }

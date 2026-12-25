@@ -902,6 +902,52 @@ describe('server-owned CreateAreaMap tool', () => {
         expect(mapDocument().assets.map(asset => asset.id)).toEqual(['brass-key', 'locked-chest']);
     });
 
+    test('placement normalizes missing or non-INITIAL_MAP origins and remaps batch-local error indices', async () => {
+        seedPrefix();
+        const capture = {};
+        queue();
+        const provider = postTurnCreateProvider(capture, null, TOPOLOGY, prompt => {
+            const first = prompt.includes('PLACEMENT BATCH 1 OF 2');
+            const corrected = prompt.includes('CONTENT CORRECTION PASS');
+            if (first) {
+                return {
+                    assets: [
+                        {
+                            id: 'brass-key', kind: 'OBJECT', name: 'Brass key',
+                            location: 'gate-landing', state: 'ACTIVE', knowledge: 'KNOWN',
+                            origin: 'TURN_1', detail: 'Omitted/wrong origin should normalize to INITIAL_MAP.',
+                        },
+                        {
+                            id: 'iron-lantern', kind: 'OBJECT', name: 'Iron lantern',
+                            location: 'outer-hall', state: 'INTACT', knowledge: 'UNREVEALED',
+                            detail: 'Missing origin should normalize to INITIAL_MAP.',
+                        },
+                    ],
+                };
+            }
+            return {
+                assets: [{
+                    id: 'vault-guardian', kind: 'CREATURE', name: 'Vault guardian',
+                    location: 'rear-vault', state: corrected ? 'IDLE' : 'BOGUS_STATE',
+                    knowledge: 'UNREVEALED', origin: 'STORY', detail: 'Guards the vault.',
+                }],
+            };
+        });
+        await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret, provider }).waitForIdle();
+        const placements = capture.requests.filter(request => request.purpose === 'map-architect:placement');
+        // Batch 1 succeeds on first try despite non-INITIAL_MAP / missing origin;
+        // Batch 2 fails once on BOGUS_STATE and receives batch-local $.assets[0].state (not merged $.assets[2].state).
+        expect(placements).toHaveLength(3);
+        expect(blob(placements[2])).toContain('$.assets[0].state');
+        expect(blob(placements[2])).not.toContain('$.assets[2].state');
+        const saved = mapDocument().assets;
+        expect(saved.map(asset => [asset.id, asset.origin])).toEqual([
+            ['brass-key', 'INITIAL_MAP'],
+            ['iron-lantern', 'INITIAL_MAP'],
+            ['vault-guardian', 'INITIAL_MAP'],
+        ]);
+    });
+
     test('post-turn Map Agent uses the configured profile and creates a Locations map', async () => {
         seedPrefix();
         const capture = {};

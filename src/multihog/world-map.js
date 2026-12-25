@@ -48,6 +48,9 @@ export function prepareWorldChanges(current, draft, book, manual) {
     const next = new Map(rows.map(row => [row.id, { ...row }]));
     const locations = draft.locations || [];
     demand(Array.isArray(locations) && locations.length <= 2000, 'Invalid location batch.');
+    for (const item of locations) {
+        demand(item && typeof item === 'object' && !Array.isArray(item), 'Each location entry must be a JSON object.');
+    }
     const created = locations.filter(row => !row.id);
     const patches = locations.filter(row => row.id);
     const operations = [];
