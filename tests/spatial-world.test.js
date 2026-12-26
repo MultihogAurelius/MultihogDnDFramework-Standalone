@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { applyGeography, emptyWorld, hiddenLocationIds, isWorldInitialized, nearby, planSiteRoutes, previewPosition, projectWorld, relativePosition, rollRouteCount } from '../src/lorebooks/spatial-world.js';
-import { spatialScene } from '../src/multihog/spatial-context.js';
+import { agentGeography, neighborhood, spatialScene } from '../src/multihog/spatial-context.js';
 import { normalizeLocationTier } from '../src/lorebooks/location-tree.js';
 import { prepareWorldChanges, worldRequest } from '../src/multihog/world-map.js';
 import { markerLayout, routeCurvePoints } from '../public/scripts/multihog/world-chart.js';
@@ -491,6 +491,113 @@ test('validateWorld rejects [OPEN] as a location label and spatialScene surfaces
         ]);
         expect(visitedCoast.territories['LOC:1'].state).toBe('visited');
         expect(visitedCoast.territories['LOC:1'].radius).toBe(25);
+    } finally {
+        lore.close();
+        app.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('spatialScene surfaces known routes to known-only sites, resolves occupied known sites without openCountry, and exposes sitesKm/originId', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-known-routes-'));
+    const app = new AppStateRepository(dir);
+    const lore = new LorebookRepository(dir);
+    try {
+        const scopeId = 'chat-known-routes';
+        lore.replaceBook('Camp_Locations', { entries: {} });
+        lore.saveScopeState({
+            scopeId,
+            chatId: scopeId,
+            mutationId: 'seed-scope',
+            expectedRevision: lore.getScopeState(scopeId).revision,
+            state: { ...lore.getScopeState(scopeId).value, campaignBooks: ['Camp_Locations'] },
+        });
+        const seeded = lore.commitEntries({
+            scopeId,
+            chatId: scopeId,
+            mutationId: 'seed-known-world',
+            expectedScopeRevision: lore.getScopeState(scopeId).revision,
+            expectedBookRevisions: { Camp_Locations: lore.getBookRevision('Camp_Locations') },
+            activateWorld: true,
+            operations: [
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Karrow Vale', content: 'Valley.', extensions: { locationTier: 'T1' } },
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Karrow Ford', parentId: '$created:0', content: 'Ford.', extensions: { locationTier: 'T2' } },
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Nine Watchtowers', parentId: '$created:0', content: 'Towers.', extensions: { locationTier: 'T2' } },
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Hidden Crypt', parentId: '$created:0', content: 'Secret.', extensions: { locationTier: 'T2' } },
+            ],
+            geography: {
+                territories: [{ id: '$created:0', radius: 20, unit: 'km', state: 'visited' }],
+                sites: [
+                    { id: '$created:1', placement: { relativeTo: '$created:0' }, state: 'visited' },
+                    { id: '$created:2', placement: { relativeTo: '$created:0', bearing: 'N', distance: 12, unit: 'km' }, state: 'known', learned: 'North on the ridge' },
+                    { id: '$created:3', placement: { relativeTo: '$created:0', bearing: 'S', distance: 8, unit: 'km' }, state: 'hidden' },
+                ],
+                routes: [
+                    { from: '$created:1', to: '$created:2', name: 'Cutter\'s Run', distance: 14, unit: 'km', known: true, learned: 'Cairn at the fork' },
+                    { from: '$created:1', to: '$created:2', name: 'Smugglers\' Path', distance: 13, unit: 'km', known: false, learned: 'Secret path' },
+                    { from: '$created:1', to: '$created:3', name: 'Crypt Road', distance: 10, unit: 'km', known: true, learned: 'Hidden endpoint' },
+                ],
+            },
+        });
+        const [, ford, towers] = seeded.created;
+        const spatial = lore.getScopeState(scopeId).value.spatial;
+        const rows = lore.catalog({ scopeId });
+
+        // At Karrow Ford: Cutter's Run (to known-only Nine Watchtowers) appears with learned text,
+        // without exposing Nine Watchtowers coordinates or leaking secret routes / hidden endpoints.
+        const atFord = spatialScene(app.database, scopeId, spatial, [
+            { payload: { is_user: false, mes: 'In town.\n\n*(Location: Karrow Vale, Karrow Ford)*' } },
+        ]);
+        expect(atFord.distanceUnit).toBe('km');
+        expect(atFord.nearbyKm).toEqual([]);
+        expect(atFord.roads).toEqual([['Cutter\'s Run', 'Nine Watchtowers', 14, 'Cairn at the fork']]);
+        expect(JSON.stringify(atFord)).not.toMatch(/Smugglers|Hidden Crypt|Crypt Road/);
+
+        // Standing at a known-only T2 site resolves origin and its known roads without openCountry: true.
+        const atTowers = spatialScene(app.database, scopeId, spatial, [
+            { payload: { is_user: false, mes: 'At the towers.\n\n*(Location: Karrow Vale, Nine Watchtowers)*' } },
+        ]);
+        expect(atTowers.distanceUnit).toBe('km');
+        expect(atTowers.current).toEqual({ regions: ['Karrow Vale'], site: 'Nine Watchtowers', localities: [] });
+        expect(atTowers.roads).toEqual([['Cutter\'s Run', 'Karrow Ford', 14, 'Cairn at the fork']]);
+        // The Ford is a transfer point. Never expose the connecting road until
+        // both its far endpoint and the connection itself have been learned.
+        expect(atTowers.onward).toBeUndefined();
+        const disclosed = structuredClone(spatial);
+        disclosed.sites[seeded.created[3].id].state = 'known';
+        const onwardScene = () => spatialScene(app.database, scopeId, disclosed, [
+            { payload: { is_user: false, mes: '(Location: Karrow Vale, Nine Watchtowers)' } },
+        ]);
+        const connection = disclosed.routes.find(route => route.name === 'Crypt Road');
+        connection.learned = 'Leaves the Ford at 08:26. Return at 17:02.';
+        expect(onwardScene().onward).toEqual([['Crypt Road', 'Karrow Ford', 'Hidden Crypt', 10, connection.learned]]);
+        connection.known = false;
+        expect(onwardScene().onward).toBeUndefined();
+        expect(JSON.stringify(onwardScene())).not.toContain('08:26');
+
+        // Open country includes known route touching a known-only site without leaking its coordinates.
+        const inOpen = spatialScene(app.database, scopeId, spatial, [
+            { payload: { is_user: false, mes: 'On the road.\n\n*(Location: Karrow Vale, [OPEN])*' } },
+        ]);
+        expect(inOpen.distanceUnit).toBe('km');
+        expect(inOpen.current.openCountry).toBe(true);
+        expect(inOpen.sitesInTerritoryKm).toEqual([['Karrow Ford', 'N', 0]]);
+        expect(inOpen.roads).toEqual([['Cutter\'s Run', 'Karrow Ford', 'Nine Watchtowers', 14, 'Cairn at the fork']]);
+
+        // projectWorld keeps map markers/links strictly gated for known-only endpoints.
+        const playerView = projectWorld(spatial, rows, false);
+        expect(playerView.sites.find(s => s.id === towers.id)).not.toHaveProperty('x');
+        expect(playerView.routes).toEqual([{ learned: 'Cairn at the fork' }]);
+
+        // agentGeography exposes sitesKm and neighborhood exposes originId.
+        const geo = agentGeography(lore, spatial, rows, [
+            { payload: { is_user: false, mes: '*(Location: Karrow Vale, Karrow Ford)*' } },
+        ]);
+        expect(geo.sitesKm[ford.id]).toEqual({ x: 0, y: 0, state: 'visited' });
+        expect(geo.sitesKm[towers.id]).toEqual({ x: 0, y: 12, state: 'known' });
+        expect(geo.neighborhood.originId).toBe(ford.id);
+        const preview = neighborhood(lore, spatial, rows, { id: ford.id, placement: { relativeTo: ford.id, bearing: 'E', distance: 5 } });
+        expect(preview.originId).toBeNull();
     } finally {
         lore.close();
         app.close();

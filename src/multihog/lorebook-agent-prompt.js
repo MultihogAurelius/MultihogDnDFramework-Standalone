@@ -1,4 +1,5 @@
 import { SPATIAL_AGENT } from '../../public/scripts/multihog/spatial-prompts.js';
+import { LORE_TIME_WRITER } from '../../public/scripts/multihog/lore-time-prompts.js';
 import { expandLorebookPromptTemplate, upgradeLegacyLorebookAgentPrompt }
     from '../../public/scripts/extensions/multihog/src/state/lorebook-prompt-templates.js';
 import {
@@ -103,6 +104,7 @@ Only LOC records can set parentId. ${spatial
         : 'Omit it for root locations and all other categories. Reference a parent from the catalog or an earlier LOC in the same commit using $record:N.'}
 Submit each new entity once. Every record must include nonempty fields or chronicle content in the actual tool arguments.
 For new records, put lasting identity in record.fields and chronicle text in record.content. NPCs use their configured field names, and locations and factions use fields.Overview. Never use legacy CORE or MAP block delimiters in tool arguments. Append accepts narrative only. Consolidation requires distinct targets, cannot remove a mapped entry, and cannot discard a different CORE identity.
+${LORE_TIME_WRITER}
 Call commit exactly once when finished, as the sole action of its round. Empty commit {} is a valid no-change result.
 Native tools are preferred. Text-only output must use Action: toolname({"arg":"value"}).
 ## AVAILABLE RECORD CATEGORIES
@@ -117,7 +119,7 @@ ${categories.join(', ') || 'None. Do not create entries.'}`,
             '## EVENTS & THREADS RULES (EVENT)',
             'Events & Threads (EVENT): record consequential world developments, multi-day incidents, and unfolding mysteries, threats, or arcs (e.g., floods, blackouts, deaths, raids, active conspiracies, creeping dangers, and their resolutions). Never use EVENT as a fallback for a disabled category.',
             'Boundary vs. Quests (QUEST): QUEST is strictly for objectives the player has unambiguously committed to pursue; EVENT tracks world-level incidents, active mysteries, and developing threads whether or not the player has formally taken them on as a quest.',
-            'Use a short, stable title without a date prefix. Every EVENT development must start on its own line with the full in-world date and clock time from the corresponding narrative footer. Preserve earlier timestamps. Never infer missing times from the current clock or copy date-only formatting from older entries.',
+            'Use a short, stable title without a date prefix. Every EVENT development must start on its own line with the full in-world date and clock time from the corresponding narrative footer. Always use a numeric clock time from the narrative footer (e.g., "08:45 PM" or "14:00")—never vague words like "dawn", "before dawn", "mid-morning", "dusk", or "night". Preserve earlier timestamps. Never infer missing times from the current clock or copy date-only formatting from older entries.',
             adjustPromptTimestamps('Example: "[Day 2, 10:42] River crests at 11 ft, flooding Mingo Lane."', settings),
             'Updates & self-terminating arcs: check for an existing topic first. When an existing EVENT develops, you may use commit.update to append new timestamped lines (preserving prior timestamped beats) rather than rewriting or deleting history. When an unfolding thread resolves, append a final timestamped resolution line.',
             'Granularity guardrail (anti-bloat): append a new timestamped line ONLY for a material escalation, turning point, reveal, or resolution—never log routine turn-by-turn actions, minor dialogue, or duplicate lines.',

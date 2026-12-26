@@ -1,4 +1,7 @@
 import { expect, test } from '@jest/globals';
+import { composeLorebookAgentPrompt } from '../src/multihog/lorebook-agent-prompt.js';
+import { composeNarratorMessages } from '../public/scripts/multihog/prompt-snapshot.js';
+import { LORE_TIME_WRITER, LORE_TIME_READER } from '../public/scripts/multihog/lore-time-prompts.js';
 import { buildManagedMainPrompt } from '../public/scripts/multihog/managed-main.js';
 import { RT_PROMPTS } from '../public/scripts/extensions/multihog/constants.js';
 import { buildModulesInstructionText } from '../public/scripts/multihog/module-prompt.js';
@@ -12,6 +15,22 @@ import { buildPreparationPayload } from '../src/multihog/spell-preparation.js';
 import { buildCompanionPayload } from '../src/multihog/companion-context.js';
 import { creationRequest } from '../public/scripts/multihog/creation-prompts.js';
 import { resolvePromptSettings } from '../public/scripts/multihog/managed-main.js';
+
+for (const spatial of [true, false]) {
+    const spatialScene = spatial ? { roads: [] } : undefined;
+    test(`temporary lore uses the same dating rules with spatial mode ${spatial}`, () => {
+        const { system } = composeLorebookAgentPrompt({ settings: {}, categories: ['LOC'], spatial });
+        expect(system).toContain(LORE_TIME_WRITER);
+        const snapshot = {
+            chat: { messages: [{ payload: { is_user: true, mes: 'Read the board.' } }] },
+            lore: { activeEntries: [{ id: 'LOC:1', category: 'LOCATION', label: 'Station', content: 'Closed through Day 6.' }] },
+            spatialScene,
+        };
+        const prompt = composeNarratorMessages(snapshot).map(m => m.content).join('\n');
+        expect(prompt).toContain('Closed through Day 6.');
+        expect(prompt.split(LORE_TIME_READER)).toHaveLength(2);
+    });
+}
 
 test('customized non-D&D templates remove hardcoded D&D instructions in server assembly', () => {
     const customSettings = resolvePromptSettings({

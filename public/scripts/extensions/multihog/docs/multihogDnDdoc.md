@@ -688,6 +688,8 @@ The chat also formats recognized skill, attack, damage and custom RNG results as
 
 ## The Lorebook Agent
 
+The agent is instructed to date temporary facts using the campaign calendar or day count. For example, a closure announced as “today only” on Day 6 should be recorded as “closed through the end of Day 6.” The GM checks whether the notice still applies. An expired notice alone doesn’t confirm that repairs are complete. Existing entries are not automatically rewritten.
+
 If the State Tracker is the mechanical accountant, the Lorebook Agent (LA) is the librarian for macroscopic narrative memory. It is intended to pair with a summarizer (such as the built-in **Summaryception** extension) that keeps a rough arc; LA fills gaps with timestamped, keyworded entries drawn from recent narrative.
 
 ### Attention model (â€œkeyringâ€) & Multihog Lore Editor
@@ -784,6 +786,10 @@ It gives dangerous DUNGEON sites and significant low-risk INTERIOR sites an obje
 The Adventure Companion cannot flip the Components checkbox or open Visuals/Map itself. Tell the player where those controls are. If they enable **Inject current site map** in CHAT options, the Companion receives the same knowledge as Visuals/Map with **Reveal All** off: visited interiors, discovered names, and unexplored neighbors as unknown. It must not invent hidden rooms, traps, or occupants.
 
 ### World Maps (Alpha) and location tiers
+
+When someone gives you usable directions, the Lorebook Agent should record the route right away. A shortcut or transit line can connect two places even if another road already joins them. Hearing a rumor about a destination alone doesn’t reveal how to get there.
+
+At a site, the GM can see up to eight known routes from your location and up to eight connecting routes one stop farther out. This helps the GM plan journeys through a junction and use details you’ve learned, such as landmarks, departure times and service disruptions.
 
 Enable **World Maps (Alpha)** under **Components** or directly via the toggle at the top of the **World Map (Alpha)** tab in **Create Adventure** (off by default). When it is off, all controls below the toggle in the **World Map (Alpha)** tab stay visible but greyed out and disabled. Disabling it pauses World Map prompt injection, spatial Lorebook Agent tools, and Create Adventure geography placement without deleting already-committed world geography. When **World Maps (Alpha)** is enabled, **Create Adventure** hides the tierless `Locations` count in the **World** tab and manages **Regions (T1)** (default `2`) and **Sites per Region (T2)** (default `2`, for `6` total locations by default) in its **World Map (Alpha)** tab. That tab also includes a **World Map Flavor & Lore** prompt, **Generate World Map Only**, an embedded interactive preview (powered by the same map chart as **Visuals/Map → World**), **Open Full Viewer**, and **Delete World Map** (which deletes the world map and its location lore entries in Create Adventure so you can redo it cleanly). **Finish Using Existing Map** only appears when **World Maps (Alpha)** is enabled and an existing world map with at least one region or site is present. When finalizing an adventure, Create Adventure automatically reveals the starting site and logically known nearby sites and roads to the player while leaving undiscovered places and secret routes hidden.
 

@@ -586,8 +586,10 @@ export function projectWorld(world, locations, gm = false, occupiedIds = []) {
         }
         sites.push(item);
     }
-    const routes = world.routes.filter(route => gm || route.known).map(route =>
-        markers.has(route.from) && markers.has(route.to) ? { ...route } : { learned: route.learned });
+    const hiddenSites = new Set(Object.entries(world.sites || {}).filter(([, site]) => site?.state === 'hidden').map(([id]) => id));
+    const routes = world.routes
+        .filter(route => gm || (route.known && !hiddenSites.has(route.from) && !hiddenSites.has(route.to)))
+        .map(route => markers.has(route.from) && markers.has(route.to) ? { ...route } : { learned: route.learned });
     const visible = new Set(sites.flatMap(site => site.territories?.map(row => row.id) || []));
     for (const id of occupiedIds || []) {
         if (!rows.has(id)) continue;

@@ -1,4 +1,5 @@
 import * as spatialPrompts from './spatial-prompts.js';
+import { LORE_TIME_WRITER, LORE_TIME_READER } from './lore-time-prompts.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
 import {
     buildCyoaModeBlock,
@@ -1040,6 +1041,19 @@ function buildStaticEntries() {
             originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
         }),
     );
+
+    for (const [name, prompt] of Object.entries({ LORE_TIME_WRITER, LORE_TIME_READER })) {
+        entries.push(makeReadonlyEntry({
+            id: 'readonly.' + name,
+            name: name === 'LORE_TIME_WRITER' ? 'Lorebook Agent: Dating temporary facts' : 'Narrator: Interpreting temporary facts',
+            category: name === 'LORE_TIME_WRITER' ? 'lorebook' : 'narrator',
+            subcategory: 'Runtime Fragments',
+            purpose: 'Keep temporary conditions tied to their original in-world dates.',
+            whenSent: name === 'LORE_TIME_WRITER' ? 'Every Lorebook Agent commit prompt.' : 'When the Narrator receives lore or spatial context.',
+            readonlyReason: 'Shared campaign time conventions.',
+            getText: () => prompt,
+        }));
+    }
 
     for (const [name, prompt] of Object.entries(spatialPrompts)) {
         entries.push(makeReadonlyEntry({

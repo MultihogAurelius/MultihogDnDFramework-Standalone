@@ -1075,4 +1075,86 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(map.areas[0].geometry).toContain('A militia ration notice hangs by the well.');
         expect(requests.some(request => request.messages.some(message => String(message.content).includes('EVOLVE THIS MAP')))).toBe(true);
     });
+
+    test('Lorebook Agent upgrades occupied known T1/T2 to visited even on an empty commit without touching unvisited sites', async () => {
+        commit(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, [
+            { type: 'set', path: 'enabled', value: true },
+            { type: 'set', path: 'routerEnabled', value: true },
+            { type: 'set', path: 'routerRunEvery', value: 1 },
+        ], 'enable-la-visited');
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'syspromptModules', value: { world_maps: true } },
+        ], 'enable-wm-visited');
+        lore.replaceBook('Camp_Locations', { entries: {} }, { scopeId: chat.chatId });
+        const seeded = lore.commitEntries({
+            scopeId: chat.chatId,
+            chatId: chat.chatId,
+            mutationId: 'seed-arrival',
+            expectedScopeRevision: lore.getScopeState(chat.chatId).revision,
+            expectedBookRevisions: { Camp_Locations: lore.getBookRevision('Camp_Locations') },
+            activateWorld: true,
+            operations: [
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Karrow Vale', content: 'Valley.', extensions: { locationTier: 'T1' } },
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Karrow Ford', parentId: '$created:0', content: 'Town.', extensions: { locationTier: 'T2' } },
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Nine Watchtowers', parentId: '$created:0', content: 'Towers.', extensions: { locationTier: 'T2' } },
+                { op: 'create', book: 'Camp_Locations', category: 'LOC', label: 'Far Ruin', parentId: '$created:0', content: 'Ruin.', extensions: { locationTier: 'T2' } },
+            ],
+            geography: {
+                territories: [{ id: '$created:0', radius: 20, unit: 'km', state: 'known' }],
+                sites: [
+                    { id: '$created:1', placement: { relativeTo: '$created:0' }, state: 'visited' },
+                    { id: '$created:2', placement: { relativeTo: '$created:0', bearing: 'N', distance: 12, unit: 'km' }, state: 'known' },
+                    { id: '$created:3', placement: { relativeTo: '$created:0', bearing: 'E', distance: 15, unit: 'km' }, state: 'known' },
+                ],
+                routes: [],
+            },
+        });
+        const [vale, , towers, ruin] = seeded.created;
+        const emptyCommitProvider = { async* dispatch() { yield { type: 'tool_call', name: 'commit', arguments: '{}' }; } };
+
+        // Standing in [OPEN] upgrades Karrow Vale to visited, leaves Nine Watchtowers & Far Ruin known.
+        finalizedTurn({}, 'Still walking the ridge.\n\n*(Location: Karrow Vale, [OPEN])*');
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET status = \'succeeded\' WHERE kind <> \'lorebook-agent\'').run();
+        const openJob = multihog.claimNextJob({ kinds: ['lorebook-agent'] });
+        await executeLorebookAgentJob({
+            repository: multihog, chats, lore, job: openJob, provider: emptyCommitProvider,
+            directories, readSecret: () => SECRET,
+        });
+        let spatial = lore.getScopeState(chat.chatId).value.spatial;
+        expect(spatial.territories[vale.id].state).toBe('visited');
+        expect(spatial.sites[towers.id].state).toBe('known');
+        expect(spatial.sites[ruin.id].state).toBe('known');
+
+        // Arriving at Nine Watchtowers upgrades Nine Watchtowers to visited on an empty commit, leaves Far Ruin known.
+        const chatState = chats.getChat(chat.chatId);
+        const existingProfile = multihog.listGenerationProfiles()[0];
+        const queued2 = chats.queueGeneration({
+            chatId: chat.chatId,
+            expectedRevision: chatState.revision,
+            loadToken: chatState.loadToken,
+            mutationId: 'queue-arrival-2',
+            profileId: existingProfile.id,
+            userMessage: { name: 'Player', is_user: true, mes: 'Enter the watchtowers.' },
+        });
+        const pre2 = multihog.claimNextJob();
+        multihog.completeJob({ jobId: pre2.id, leaseToken: pre2.leaseToken });
+        new GenerationCoordinator(multihog).runOnce();
+        const narrator2 = multihog.claimNextJob({ kinds: ['narrator'] });
+        chats.finalizeGeneration({
+            runId: queued2.runId,
+            jobId: narrator2.id,
+            leaseToken: narrator2.leaseToken,
+            mutationId: 'finalize-arrival-2',
+            payload: { name: 'Narrator', is_user: false, mes: 'You step through the watchtower gate.\n\n*(Location: Karrow Vale, Nine Watchtowers)*' },
+        });
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET status = \'succeeded\' WHERE kind <> \'lorebook-agent\'').run();
+        const arrivalJob = multihog.claimNextJob({ kinds: ['lorebook-agent'] });
+        await executeLorebookAgentJob({
+            repository: multihog, chats, lore, job: arrivalJob, provider: emptyCommitProvider,
+            directories, readSecret: () => SECRET,
+        });
+        spatial = lore.getScopeState(chat.chatId).value.spatial;
+        expect(spatial.sites[towers.id].state).toBe('visited');
+        expect(spatial.sites[ruin.id].state).toBe('known');
+    });
 });

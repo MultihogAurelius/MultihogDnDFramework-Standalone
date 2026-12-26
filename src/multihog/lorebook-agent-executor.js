@@ -503,6 +503,23 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         const idx = recordRefIndex(id, 'LOC');
         return idx !== null && createdRefs[idx] ? createdRefs[idx] : id;
     }) : null;
+    if (spatial && !worldImport && scope.value.spatial && occupied.size) {
+        const existingTerritories = scope.value.spatial.territories || {};
+        const existingSites = scope.value.spatial.sites || {};
+        for (const id of occupied) {
+            if (deleted.has(id)) continue;
+            if (Object.hasOwn(existingTerritories, id) && existingTerritories[id]?.state !== 'visited') {
+                const entry = geography.territories.find(item => item.id === id);
+                if (entry) entry.state = 'visited';
+                else geography.territories.push({ id, state: 'visited' });
+            }
+            if (Object.hasOwn(existingSites, id) && existingSites[id]?.state !== 'visited') {
+                const entry = geography.sites.find(item => item.id === id);
+                if (entry) entry.state = 'visited';
+                else geography.sites.push({ id, state: 'visited' });
+            }
+        }
+    }
     const hasGeography = Boolean(geography && (geography.territories.length || geography.sites.length || geography.routes.length));
     const hasNewLoc = operations.some(op => op.op === 'create' && op.category === 'LOC');
     const activateWorld = Boolean(spatial && !scope.value.spatial && (hasNewLoc || hasGeography));

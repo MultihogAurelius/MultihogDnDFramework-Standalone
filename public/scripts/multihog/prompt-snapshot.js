@@ -1,4 +1,5 @@
 import { SPATIAL_NARRATOR } from './spatial-prompts.js';
+import { LORE_TIME_READER } from './lore-time-prompts.js';
 import { customQueue } from './custom-rng.js';
 import { formatXpBlockLine, parseXpBlock } from './level-up-contract.js';
 import { normalizeCalendarDates } from './calendar-date.js';
@@ -671,7 +672,7 @@ export function composePromptContributions(snapshot, options = {}) {
             : '';
         add('footer-reminder', [footerReminder(settings, source, memo), restPause].filter(Boolean).join('\n'));
     }
-    add('maps', [formatMaps(source, settings), source.spatialScene && SPATIAL_NARRATOR + '\n' + JSON.stringify(source.spatialScene)].filter(Boolean).join('\n\n'));
+    add('maps', [formatMaps(source, settings), source.spatialScene && SPATIAL_NARRATOR + '\n' + JSON.stringify(source.spatialScene), source.spatialScene && LORE_TIME_READER].filter(Boolean).join('\n\n'));
     if (!source.skipWIAN && (isLorebookAgentRuntimeActive(settings) || loreEntries(source).length)) {
         const loreText = formatLore(source, settings);
         const loreDepthExtra = Number(settings.loreInjectionPosition) === 4 ? {
@@ -687,13 +688,14 @@ export function composePromptContributions(snapshot, options = {}) {
             priority: 100,
         } : undefined;
         const worldMatch = loreText.match(/## WORLD PROGRESSION REPORTS\n([\s\S]*)$/);
+        const timeNote = !source.spatialScene && loreText ? LORE_TIME_READER + '\n\n' : '';
         if (worldMatch && loreText.startsWith('## WORLD PROGRESSION REPORTS')) {
-            add('world-progression', loreText, wpDepthExtra);
+            add('world-progression', timeNote + loreText, wpDepthExtra);
         } else if (worldMatch) {
-            add('lore', loreText.slice(0, worldMatch.index).trim(), loreDepthExtra);
+            add('lore', timeNote + loreText.slice(0, worldMatch.index).trim(), loreDepthExtra);
             add('world-progression', worldMatch[0], wpDepthExtra);
         } else {
-            add('lore', loreText, loreDepthExtra);
+            add('lore', timeNote + loreText, loreDepthExtra);
         }
     }
     if (enabled && source.benchReturns?.length) add('bench-returns', source.benchReturns.map(result => result.text).join('\n\n'));

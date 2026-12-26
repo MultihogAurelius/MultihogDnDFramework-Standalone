@@ -8,6 +8,10 @@
 
 Before hardcoding a gameplay decision, ask whether a smarter model could handle it better tomorrow without a code change. If so, leave it to the model.
 
+**Develop by dyno.** The simulation cockpit is the default place to investigate gameplay, develop features, tune prompts, and verify fixes. Proactively reproduce problems and gather evidence there without waiting for the user to request a harness or play through a campaign. If a repeatable scenario is missing, extend the cockpit so we can run it again.
+
+Reserve hands-on playtesting for questions the dyno and automated checks cannot answer, such as whether a reveal feels earned or a control feels awkward. Before asking the user to go into the trench, isolate the remaining question and provide the shortest way to experience it. If local inference is unavailable, run dry runs and offline checks and report what remains unverified.
+
 ## Where to work
 
 - `public/scripts/extensions/multihog/` contains the extension entry point, feature modules, player docs, and Vitest suite.
@@ -78,13 +82,45 @@ Use Node.js `>=24.19 <25` per the root `package.json`. Run these commands from t
 - For extension changes, run `npm --prefix public/scripts/extensions/multihog test` (Vitest).
 - For server or shared code, run relevant Jest suites with `npm --prefix tests run test:unit`. To target specific files, append e.g. `-- --runTestsByPath generation-prompt-composer.test.js native-world-info.test.js`.
 - For storage changes, cover relevant app-state, lorebook, chat repository, projection, migration, and recovery tests.
-- Run ESLint on every changed JavaScript file. For live testing, restart the server after server changes and hard-refresh the browser after client changes.
+- Run ESLint on every changed JavaScript file. For live UI testing, restart the server after server changes and hard-refresh the browser after client changes.
 - On Windows, sandboxed shells may block temporary NTFS junction creation (`fs.symlinkSync(..., 'junction')` failing with `EPERM`) in `tests/generation-map-architect.test.js` (`character reference catalog rejects a junction rather than reading outside its native directory`) and `tests/reset-user-content.test.js` (`rejects a junction inside an allowlisted deletion tree`). Both pass outside the sandbox. Do not treat that `EPERM` as a code regression or rerun the entire suite; if you didn't touch junction/path-safety code, note it and move on (or rerun only that single test with `-t` outside the sandbox if you did).
 
-### Live prompt harnesses
-
-- Consolidate live LLM prompt harnesses in `scripts/test-*-prompt.js` (extend the existing file for that area, e.g. `scripts/test-spatial-prompt.js`, instead of scattering one-off scripts). Keep offline contract/mock tests in `tests/`.
-- Local OpenAI-compatible endpoint: `http://127.0.0.1:8080/v1`. Query `GET /v1/models` to get the loaded model ID (and check `slots`—run sequentially when `slots: 1`).
-- Mirror each real call path's exact system prompt, validate structured outputs with the real server validators where applicable, assert concrete failure modes (hedging, missing fields, hallucinated IDs, contract violations), and support `--dry-run`, `--cot`, and `--save` to capture and inspect full `reasoning_content` while iterating.
-
 Before committing, check that intended tests pass, run `git diff --check`, and inspect `git status --short` for accidental databases, backups, projections, user data, or framework exports. Verify that no retired persistence authority or filename-based chat identity has returned.
+
+## Live Agent Telemetry Harnesses (Local Dyno)
+
+Use headless CLI harnesses in `scripts/test-*-prompt.js`. Extend the existing harness for the area (e.g. `scripts/test-spatial-prompt.js`) and keep offline contract/mock tests in `tests/`.
+
+### Development loop
+
+1. Define the player-visible outcome and capture a baseline before tuning. Use the smallest simulation that can expose the failure.
+   - **Component** — Exercise one agent against seeded state.
+   - **Relay** — Feed one production stage's untouched output into the next. Inspect both sides of each handoff.
+   - **Campaign** — Carry committed state forward, rebuild production context, and check what the next Narrator turn actually knows and lets the player do.
+2. Trace the first divergence through context, model output, tool calls, validation, persistence, and subsequent reads. A successful write can still produce broken gameplay. Treat suspicious metrics such as zero lookups as hypotheses until a scenario demonstrates a consequence.
+3. Change the smallest responsible component. Rerun the same cases with the same model and settings, including previously passing cases. Repeat variable outcomes before claiming an improvement.
+4. Report gameplay outcomes separately from tool acceptance and retry recovery. Keep revealing scenarios in the dyno and capture deterministic failures in offline regression tests. Continue running the applicable validation suites above.
+
+### 1. Local Endpoint & Runtime
+- **Spend local tokens freely.** Optimize for useful evidence and complete responses. Omit output token caps by default on every local dyno call, including Narrator, helper, tool and retry rounds. Only set a cap when explicitly requested or deliberately testing truncation. Never shorten scenarios, cut reasoning effort or skip repeat runs to save local tokens. Respect the model's context window and slot count. This applies to local inference only.
+- **Default endpoint:** `http://127.0.0.1:8080/v1` (overridable via `--base-url`). Compute is local and free—run thorough stress scenarios, not tiny toy samples.
+- **Auto-discovery:** Query `GET /v1/models` when `--model` is omitted to detect the loaded model ID and slot count.
+- **Concurrency:** Respect the server's slot count. Default to **sequential execution** when `slots: 1` or unknown—never fire parallel bursts that queue-starve a single local slot.
+- **Protocol handling:** Use native OpenAI-compatible tool calling. Preserve `reasoning_content` if returned, and handle `content: null` cleanly when `tool_calls` are present.
+- **CLI flags:** Always support `--dry-run` (verifies exact system prompt, user payload, and tool schemas without hitting the endpoint), `--case <name>` (single-scenario fast iteration), `--retries <n>` (default `1`), `--cot`, and `--save` (to capture and inspect full `reasoning_content` while iterating).
+
+### 2. Real Plumbing, Disposable State
+- **Zero fake stubs:** Invoke the **actual production executor**, prompt composer, tool schemas, validators, and retry feedback loop. Never copy-paste prompts into a test file or bypass real repository writes.
+- **Isolated DB:** Spin up a fresh temporary SQLite database (in `os.tmpdir()`) per scenario using the real repository classes, and clean it up on exit. Never touch live user/dev databases.
+
+### 3. Adversarial Scenario Design
+Every live suite must test four failure classes—not just happy paths:
+1. **Baseline happy path:** Standard valid input to confirm end-to-end wiring.
+2. **Invariant & boundary traps:** Inputs engineered to trip real validators (impossible geometry, out-of-bounds values, malformed references, conflicting state).
+3. **Restraint / negative tests:** Inputs where the correct action is *not* creating an entity, *not* mutating a field, or leaving status unchanged (catches hallucinated/spurious writes).
+4. **Multi-turn carry-over:** At least one 2+ turn sequence verifying persistence, state upgrades (e.g., rumor -> discovered), and idempotency (no duplicate records).
+
+### 4. Telemetry & Anti-Cope Reporting
+- **No retry laundering:** Report `firstShot` pass rate separately from retry-recovered passes. Always print the exact Attempt-1 rejection error and rejected tool call, even when Attempt 2 succeeds—silent retries hide prompt rot.
+- **Concrete metrics per scenario:** Print `firstShot`, `attempts`, `rounds`, read/lookup tool usage (did the model inspect state before writing?), and the final DB state diff against expected invariants.
+- **No test-rigging:** Never weaken production validators or soften scenarios just to make a run look green. A failing scenario is the entire point of the dyno—surface the exact gap in the prompt, schema, or validator.
