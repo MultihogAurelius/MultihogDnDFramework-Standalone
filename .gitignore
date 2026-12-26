@@ -62,3 +62,6 @@ test-results/
 
 # Local agent and planning notes. Do not push these.
 Stage 1D refactor_redesign.md
+
+# Local dyno output artifacts.
+/or-cutters.json
