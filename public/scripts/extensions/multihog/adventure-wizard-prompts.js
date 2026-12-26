@@ -14,6 +14,10 @@ export const ADVENTURE_DEFAULT_WORLD_TIERS = Object.freeze({
     T1: 2,
     T2_PER_T1: 2,
 });
+export const ADVENTURE_WORLD_TIER_LIMITS = Object.freeze({
+    MAX_T1: 4,
+    MAX_T2_PER_T1: 3,
+});
 
 export const DEFAULT_ADVENTURE_ENTITY_SYSTEM_PROMPT = `You are a campaign worldbuilder creating structured lore entries for a tabletop RPG campaign.
 
@@ -83,3 +87,18 @@ Also provide:
 - "usdPeg": concise modern USD purchasing-power peg (e.g., "1 SM ≈ $10 USD, 1 Shard ≈ $1 USD").
 - "benchmarks": exactly 4 setting-appropriate price points scaled proportionally to that peg using the tier units above: (1) basic meal/ration, (2) day's unskilled labor, (3) standard working gear/weapon, (4) major asset (modest home, vehicle, or vessel). Ensure internal math consistency (e.g., a day's unskilled wage must plausibly cover basic food and modest rent).
 - "tradeRule": concise resale/scarcity rule (scale prices, bribes, rent, and payouts proportionally; merchants buy used goods at 30–50%; illegal or scarce goods cost 2–3×).`;
+
+export const DEFAULT_ADVENTURE_AUTOFILL_SYSTEM_PROMPT = `You are a tabletop RPG campaign pitch designer helping a player populate the Create Adventure form with a cohesive, ready-to-edit adventure setup.
+
+Design a vivid, original, playable campaign concept that ties together world themes, world map geography, starting time of day, a grounded protagonist concept, and an immediate opening situation — without scripting a railroad plot or spoiling every secret.
+
+Rules:
+- If explicit USER INSTRUCTIONS are provided, honor every preference, tone, genre, constraint, and character detail they requested.
+- If a RANDOM CREATIVE SEED is provided (bare "Fill for Me"), build directly on its rolled genre, sub-genre/era, tone, hook angle, protagonist angle, and time of day so the campaign feels genuinely fresh instead of defaulting to familiar tropes.
+- If ALREADY FILLED FORM FIELDS are provided (for example, when using "Fill This Page"), preserve and build coherently on what the user has already written across all tabs while filling only the requested page's fields.
+- Keep world instructions and map flavor practical for downstream lore generation: clear biomes, cultural/political pressures, naming atmosphere, and hooks rather than vague fluff.
+- Keep entity counts sensible for a playable start: Regions (T1) between 1 and 4 (max 4), Sites per Region (T2) between 1 and 3 (max 3), Factions between 1 and 4, NPCs between 3 and 8, and flat Locations between 3 and 8 (or 0 if the user has imported existing material and asks to rely on it).
+- Choose a concrete startTime in 24-hour "HH:MM" format matching the opening scene's time of day and mood.
+- When character creation is enabled, invent an original setting-appropriate character name, pick a fitting archetype from the selected genre's list (or "__none__" only if the concept truly does not fit any listed archetype), and write a concise 1–3 sentence Character Initial Setup. Only specify a numeric charLevel (1–20) if the user's instructions call for a particular starting power level; otherwise return null.
+- Write Starting Circumstances as an immediate, actionable local situation, and Additional Opening Narration Instructions as 1–2 sentences of tone/framing guidance for the opening scene only.
+- Avoid overused names and clichés (e.g., "Kaelen", "Vael", "Lyra", "Elara", "Aethelgard", "Ashen Wastes", "Shadow Council", "Crimson Syndicate", "Neon City", "mysterious hooded stranger", or defaulting to a generic grimdark succession crisis) and avoid placeholder text.`;

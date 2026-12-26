@@ -15,6 +15,7 @@ import { COMPANION_CONTRACT } from './companion-run.js';
 import { executeCompanionStep } from './companion-executor.js';
 import { parseLevelUpOutput, parseLevelUpResolveOutput } from './level-up-generation.js';
 import {
+    parseGeneratedAdventureAutofill,
     parseGeneratedAdventureEconomy,
     parseGeneratedAdventureEntities,
     parseGeneratedAdventureIntegration,
@@ -157,6 +158,10 @@ export async function executeUtilityGeneration({
         if (policy.resultContract === 'adventure-scenario-v1') {
             output.scenario = parseGeneratedAdventureScenario(output.content, policy);
             output.content = JSON.stringify(output.scenario);
+        }
+        if (policy.resultContract === 'adventure-autofill-v1') {
+            output.autofill = parseGeneratedAdventureAutofill(output.content, policy);
+            output.content = JSON.stringify(output.autofill);
         }
         if (policy.resultContract === 'level-up-v1') {
             output.levelUp = parseLevelUpOutput(output.content, policy);

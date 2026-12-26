@@ -12,10 +12,12 @@ import { buildGameSystemPayload, validateGameSystemIntent } from './game-system-
 import { buildCompanionPayload, validateCompanionIntent } from './companion-context.js';
 import { buildLevelUpPayload, validateLevelUpIntent } from './level-up-generation.js';
 import {
+    buildAdventureAutofillPayload,
     buildAdventureEconomyPayload,
     buildAdventureEntitiesPayload,
     buildAdventureIntegrationPayload,
     buildAdventureScenarioPayload,
+    validateAdventureAutofillIntent,
     validateAdventureEconomyIntent,
     validateAdventureEntitiesIntent,
     validateAdventureIntegrationIntent,
@@ -49,6 +51,7 @@ const definitions = {
     'adventure-wizard-integration': { purpose: 'Adventure World Integration', scopes: ['campaign'], kind: 'adventure-integration', error: 'INVALID_ADVENTURE_INTEGRATION_INTENT', validate: validateAdventureIntegrationIntent, build: buildAdventureIntegrationPayload },
     'adventure-wizard-economy': { purpose: 'Adventure Economy Anchor', scopes: ['campaign'], kind: 'adventure-economy', error: 'INVALID_ADVENTURE_ECONOMY_INTENT', validate: validateAdventureEconomyIntent, build: buildAdventureEconomyPayload },
     'adventure-wizard-scenario': { purpose: 'Adventure Initial Scenario', scopes: ['campaign'], kind: 'adventure-scenario', error: 'INVALID_ADVENTURE_SCENARIO_INTENT', validate: validateAdventureScenarioIntent, build: buildAdventureScenarioPayload },
+    'adventure-wizard-autofill': { purpose: 'Adventure Wizard Auto-Fill', scopes: ['global', 'campaign'], kind: 'adventure-autofill', error: 'INVALID_ADVENTURE_AUTOFILL_INTENT', validate: validateAdventureAutofillIntent, build: buildAdventureAutofillPayload },
     'spell-preparation': { purpose: 'Spell Preparation', scopes: ['campaign'], kinds: ['rest-eligibility', 'spell-advice'], tracker: true, error: 'INVALID_PREPARATION_INTENT', validate: validatePreparationIntent, build: buildPreparationPayload },
     'level-up-agent': { purpose: 'Level-Up Agent', scopes: ['campaign'], kinds: ['level-up', 'level-up-resolve'], tracker: true, error: 'INVALID_LEVEL_UP_INTENT', validate: validateLevelUpIntent, build: buildLevelUpPayload },
 };

@@ -5,13 +5,19 @@ import { measurePromptText } from './prompt-accounting.js';
 import { DEFAULT_NPC_SECTIONS } from '../../public/scripts/extensions/multihog/src/state/schema-sections.js';
 import { MODULE_BOOK_CATEGORY } from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
 import {
+    ADVENTURE_DEFAULT_COUNTS,
+    ADVENTURE_DEFAULT_WORLD_TIERS,
     ADVENTURE_ENTITY_BATCH_LIMIT,
     ADVENTURE_ENTITY_CATEGORIES,
+    ADVENTURE_ENTITY_COUNT_MAX,
+    ADVENTURE_WORLD_TIER_LIMITS,
+    DEFAULT_ADVENTURE_AUTOFILL_SYSTEM_PROMPT,
     DEFAULT_ADVENTURE_ECONOMY_SYSTEM_PROMPT,
     DEFAULT_ADVENTURE_ENTITY_SYSTEM_PROMPT,
     DEFAULT_ADVENTURE_INTEGRATION_SYSTEM_PROMPT,
     DEFAULT_ADVENTURE_SCENARIO_SYSTEM_PROMPT,
 } from '../../public/scripts/extensions/multihog/adventure-wizard-prompts.js';
+import { getArchetypesForGenre } from '../../public/scripts/extensions/multihog/src/state/character-archetypes.js';
 import { formatEntityBody, normalizeFieldsInput, readEntryFields } from '../lorebooks/entity-fields.js';
 import { leafLocationName } from '../lorebooks/location-tree.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
@@ -230,10 +236,10 @@ export function validateAdventureEntitiesIntent(intent) {
     if (intent.worldMapTierPlan !== undefined) {
         const plan = intent.worldMapTierPlan;
         if (!plan || typeof plan !== 'object' || Array.isArray(plan)
-            || !Number.isSafeInteger(plan.t1Count) || plan.t1Count < 0 || plan.t1Count > 10
-            || !Number.isSafeInteger(plan.t2PerT1) || plan.t2PerT1 < 0 || plan.t2PerT1 > 10
+            || !Number.isSafeInteger(plan.t1Count) || plan.t1Count < 0 || plan.t1Count > ADVENTURE_WORLD_TIER_LIMITS.MAX_T1
+            || !Number.isSafeInteger(plan.t2PerT1) || plan.t2PerT1 < 0 || plan.t2PerT1 > ADVENTURE_WORLD_TIER_LIMITS.MAX_T2_PER_T1
             || (plan.phase !== undefined && !['T1', 'T2'].includes(plan.phase))) {
-            fail('worldMapTierPlan requires integer t1Count and t2PerT1 between 0 and 10.', code);
+            fail(`worldMapTierPlan requires integer t1Count between 0 and ${ADVENTURE_WORLD_TIER_LIMITS.MAX_T1} and t2PerT1 between 0 and ${ADVENTURE_WORLD_TIER_LIMITS.MAX_T2_PER_T1}.`, code);
         }
     }
     if (!ADVENTURE_ENTITY_CATEGORIES.includes(intent.category)) {
@@ -1370,5 +1376,587 @@ export function parseGeneratedAdventureEconomy(rawContent) {
     return {
         economySchema: schema,
         economyAnchor,
+    };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Wizard Auto-Fill ("Fill for Me" / "Fill for Me with Instructions")         */
+/* -------------------------------------------------------------------------- */
+
+const AUTOFILL_JSON_SCHEMA = Object.freeze({
+    type: 'object',
+    additionalProperties: false,
+    required: [
+        'genre', 'startTime', 'premise', 'worldInstructions',
+        'countLoc', 'countFac', 'countNpc',
+        'countT1', 'countT2PerT1', 'worldMapFlavor',
+        'charName', 'charClass', 'charLevel', 'charInstructions',
+        'startingCircumstances', 'openingInstructions',
+    ],
+    properties: {
+        genre: { type: 'string', enum: Object.keys(GENRES) },
+        startTime: { type: 'string' },
+        premise: { type: 'string' },
+        worldInstructions: { type: 'string' },
+        countLoc: { type: 'integer', minimum: 0, maximum: ADVENTURE_ENTITY_COUNT_MAX },
+        countFac: { type: 'integer', minimum: 0, maximum: ADVENTURE_ENTITY_COUNT_MAX },
+        countNpc: { type: 'integer', minimum: 0, maximum: ADVENTURE_ENTITY_COUNT_MAX },
+        countT1: { type: 'integer', minimum: 0, maximum: ADVENTURE_WORLD_TIER_LIMITS.MAX_T1 },
+        countT2PerT1: { type: 'integer', minimum: 0, maximum: ADVENTURE_WORLD_TIER_LIMITS.MAX_T2_PER_T1 },
+        worldMapFlavor: { type: 'string' },
+        charName: { type: 'string' },
+        charClass: { type: 'string' },
+        charLevel: { type: ['integer', 'null'], minimum: 1, maximum: 20 },
+        charInstructions: { type: 'string' },
+        startingCircumstances: { type: 'string' },
+        openingInstructions: { type: 'string' },
+    },
+});
+
+const AUTOFILL_SUBGENRE_ERAS = Object.freeze({
+    fantasy: Object.freeze([
+        'Bronze-age river kingdoms built around flood canals and copper-plate law',
+        'Sun-bleached salt-caravan plateau of merchant saints and cistern forts',
+        'Fog-bound coastal archipelago where lighthouse guilds bargain with tide-spirits',
+        'Renaissance canal-republics where clockwork printing presses rival monastic scribes',
+        'High-alpine terrace baronies clinging to glacier passes and wool trade',
+        'Monsoon jungle basin ruled by terraced temple-cities and ferry-cartels',
+        'Early-industrial rail frontier powered by bog-iron and bottled stormlight',
+        'Subarctic timber-and-amber marches recovering from a decade of mild winters',
+        'Mythic pastoral valley whose standing stones keep fickle seasonal bargains',
+        'Volcanic caldera league of glassblowers, sulfur miners, and cliffside vineyards',
+    ]),
+    realistic: Object.freeze([
+        '1990s coastal logging and ferry town navigating a sudden port expansion',
+        'Contemporary border rail hub balancing smuggling routes and municipal politics',
+        'Late-1970s regional newspaper desk chasing local corruption after a heatwave',
+        'Modern high-altitude astronomical observatory cut off after a winter rockslide',
+        'Early-2000s river-barge industrial corridor shifting to automated locks',
+        'Present-day island tourism economy before an off-season referendum',
+        '1960s maritime salvage and diving port after a forgotten freighter surfaces',
+        'Contemporary desert highway oasis strung between solar farms and old ranches',
+        'Mid-1980s mountain ski-resort valley coping with a botched land development',
+        'Present-day university botanical garden and old-quarter market district',
+    ]),
+    scifi: Object.freeze([
+        'Solarpunk tidal-ring habitat maintaining aging desalination mirrors',
+        'Hard-sci-fi asteroid tug depot during an orbital debt restructuring',
+        'Terraforming frontier steppe whose lichen farms begin behaving unexpectedly',
+        'Retro-futurist vacuum-tube passenger liner delayed at a quarantined relay',
+        'Deep-ocean benthic research trench sharing cables with independent salvagers',
+        'Dust-choked Martian canal-coop of water-ration engineers and smallholders',
+        'Generation-ship agricultural deck two centuries into a coasting cruise',
+        'Low-orbit junkyard foundry recycling defunct weather satellites for scrap',
+        'Cloud-skimming dirigible archipelago floating above a Venusian sulfuric haze',
+        'Quiet outer-system ice-moon monastery archiving pre-collapse radio broadcasts',
+    ]),
+    horror: Object.freeze([
+        '1920s fog-locked tidal saltworks where ledger entries keep rewriting themselves',
+        'Contemporary overnight motorway service plaza during a relentless freezing rain',
+        '1970s municipal public-pool and bathhouse complex reopening after renovations',
+        'Late-19th-century alpine sanatorium awaiting its spring supply wagon',
+        'Present-day rural shortwave radio relay staffed during solar-storm blackouts',
+        '1950s inland peat-harvesting village after an ancient weir gives way',
+        'Modern subterranean archive library below a slowly settling civic square',
+        'Early-20th-century lighthouse and kelp-harvesting skerry at low spring tide',
+        'Contemporary off-season roadside motel ring beside a dried-up reservoir',
+        'Turn-of-the-century winter logging camp discovering buried surveyor cairns',
+    ]),
+});
+
+const AUTOFILL_TONES = Object.freeze([
+    'Wry, tactile, and grounded with quiet humor amid genuine stakes',
+    'Hopeful frontier grit where ordinary competence matters more than prophecy',
+    'Sunlit mystery — bright surfaces hiding patient, human-scale secrets',
+    'Brisk picaresque caper leaning on improvisation, charm, and tight deadlines',
+    'Wistful and atmospheric, rich in local customs, weather, and craft',
+    'Tense procedural realism where clues, leverage, and reputation drive drama',
+    'Sweeping wonder tinged with ecological and civic fragility',
+    'Claustrophobic slow-burn suspense built from small anomalies and dwindling trust',
+]);
+
+const AUTOFILL_HOOK_ANGLES = Object.freeze([
+    'A crucial supply ferry or convoy arrives a day early carrying the wrong cargo',
+    'A routine boundary survey uncovers an unrecorded structure or claim',
+    'A respected local intermediary vanishes right before signing a truce',
+    'A sudden seasonal shift opens a route normally impassable for half the year',
+    'An estate auction puts a debt-ridden landmark up for rival bids at sunset',
+    'A public festival begins just as an old safeguard quietly stops working',
+    'Two minor guilds accuse each other of sabotaging a shared lifeline',
+    'A stranded messenger offers half-truths in exchange for shelter until morning',
+    'A long-closed dock, vault, or wing is reopened for repairs and found occupied',
+    'A freak weather event isolates the neighborhood and reshuffles who holds leverage',
+    'A forged permit circulates through town, drawing competing enforcers to the same spot',
+    'An unexpected inheritance binds an outsider to a stubborn local obligation',
+]);
+
+const AUTOFILL_PROTAGONIST_ANGLES = Object.freeze([
+    'A practical specialist hired for an ordinary job that just grew complicated',
+    'A returning local who left years ago and barely recognizes the new factions',
+    'An indebted courier or fixer trying to settle one clean final contract',
+    'A curious apprentice outlasting a vanished or suddenly unavailable mentor',
+    'A displaced veteran or technician rebuilding a quiet reputation far from home',
+    'A skeptical investigator whose minor footnote turned out to be a real lead',
+    'A well-connected mediator caught between two sides they genuinely like',
+    'An ambitious newcomer arriving with salvaged tools and a fragile alibi',
+    'A conscientious caretaker suddenly forced to improvise beyond the rulebook',
+    'A restless cartographer, surveyor, or archivist drawn to blank spaces on maps',
+]);
+
+const AUTOFILL_TIMES_OF_DAY = Object.freeze([
+    'early dawn (06:15)',
+    'brisk mid-morning (09:40)',
+    'high noon (12:20)',
+    'late afternoon (16:45)',
+    'golden dusk (18:50)',
+    'midnight watch (23:45)',
+]);
+
+export function rollAdventureAutofillSeed(randomInt = crypto.randomInt) {
+    const pick = list => list[randomInt(0, list.length)];
+    const genre = pick(Object.keys(GENRES));
+    return {
+        genre,
+        subgenreEra: pick(AUTOFILL_SUBGENRE_ERAS[genre]),
+        tone: pick(AUTOFILL_TONES),
+        hookAngle: pick(AUTOFILL_HOOK_ANGLES),
+        protagonistAngle: pick(AUTOFILL_PROTAGONIST_ANGLES),
+        timeOfDay: pick(AUTOFILL_TIMES_OF_DAY),
+    };
+}
+
+const GENRE_SYNONYMS = Object.freeze({
+    fantasy: 'fantasy',
+    realistic: 'realistic',
+    modern: 'realistic',
+    'modern / realistic': 'realistic',
+    'modern/realistic': 'realistic',
+    contemporary: 'realistic',
+    scifi: 'scifi',
+    'sci-fi': 'scifi',
+    'sci fi': 'scifi',
+    'science fiction': 'scifi',
+    horror: 'horror',
+});
+
+export const ADVENTURE_AUTOFILL_PAGES = Object.freeze(['all', 'world', 'worldmap', 'character', 'adventure']);
+
+const AUTOFILL_PAGE_LABELS = Object.freeze({
+    all: 'All tabs (World Themes, World Map, Character, Opener)',
+    world: 'World Themes tab only',
+    worldmap: 'World Map tab only',
+    character: 'Character tab only',
+    adventure: 'Opener tab only',
+});
+
+const AUTOFILL_CURRENT_FIELD_SPECS = Object.freeze({
+    genre: { type: 'string', max: 40 },
+    startTime: { type: 'string', max: 32 },
+    premise: { type: 'string', max: 8000 },
+    worldInstructions: { type: 'string', max: 8000 },
+    countLoc: { type: 'number', min: 0, max: ADVENTURE_ENTITY_COUNT_MAX },
+    countFac: { type: 'number', min: 0, max: ADVENTURE_ENTITY_COUNT_MAX },
+    countNpc: { type: 'number', min: 0, max: ADVENTURE_ENTITY_COUNT_MAX },
+    countT1: { type: 'number', min: 0, max: ADVENTURE_WORLD_TIER_LIMITS.MAX_T1 },
+    countT2PerT1: { type: 'number', min: 0, max: ADVENTURE_WORLD_TIER_LIMITS.MAX_T2_PER_T1 },
+    worldMapFlavor: { type: 'string', max: 8000 },
+    charName: { type: 'string', max: 120 },
+    charClass: { type: 'string', max: 120 },
+    charLevel: { type: 'string', max: 16 },
+    charInstructions: { type: 'string', max: 1000 },
+    startingCircumstances: { type: 'string', max: 8000 },
+    openingInstructions: { type: 'string', max: 3000 },
+});
+
+const AUTOFILL_PAGE_SCHEMAS = Object.freeze({
+    all: AUTOFILL_JSON_SCHEMA,
+    world: Object.freeze({
+        type: 'object',
+        additionalProperties: false,
+        required: ['genre', 'startTime', 'premise', 'worldInstructions', 'countLoc', 'countFac', 'countNpc'],
+        properties: Object.freeze({
+            genre: AUTOFILL_JSON_SCHEMA.properties.genre,
+            startTime: AUTOFILL_JSON_SCHEMA.properties.startTime,
+            premise: AUTOFILL_JSON_SCHEMA.properties.premise,
+            worldInstructions: AUTOFILL_JSON_SCHEMA.properties.worldInstructions,
+            countLoc: AUTOFILL_JSON_SCHEMA.properties.countLoc,
+            countFac: AUTOFILL_JSON_SCHEMA.properties.countFac,
+            countNpc: AUTOFILL_JSON_SCHEMA.properties.countNpc,
+        }),
+    }),
+    worldmap: Object.freeze({
+        type: 'object',
+        additionalProperties: false,
+        required: ['countT1', 'countT2PerT1', 'worldMapFlavor'],
+        properties: Object.freeze({
+            countT1: AUTOFILL_JSON_SCHEMA.properties.countT1,
+            countT2PerT1: AUTOFILL_JSON_SCHEMA.properties.countT2PerT1,
+            worldMapFlavor: AUTOFILL_JSON_SCHEMA.properties.worldMapFlavor,
+        }),
+    }),
+    character: Object.freeze({
+        type: 'object',
+        additionalProperties: false,
+        required: ['charName', 'charClass', 'charLevel', 'charInstructions'],
+        properties: Object.freeze({
+            charName: AUTOFILL_JSON_SCHEMA.properties.charName,
+            charClass: AUTOFILL_JSON_SCHEMA.properties.charClass,
+            charLevel: AUTOFILL_JSON_SCHEMA.properties.charLevel,
+            charInstructions: AUTOFILL_JSON_SCHEMA.properties.charInstructions,
+        }),
+    }),
+    adventure: Object.freeze({
+        type: 'object',
+        additionalProperties: false,
+        required: ['startingCircumstances', 'openingInstructions', 'startTime'],
+        properties: Object.freeze({
+            startingCircumstances: AUTOFILL_JSON_SCHEMA.properties.startingCircumstances,
+            openingInstructions: AUTOFILL_JSON_SCHEMA.properties.openingInstructions,
+            startTime: AUTOFILL_JSON_SCHEMA.properties.startTime,
+        }),
+    }),
+});
+
+function formatAlreadyFilledFields(currentFields) {
+    if (!currentFields || typeof currentFields !== 'object') return '';
+    const line = (label, value) => {
+        if (value === undefined || value === null) return '';
+        const text = String(value).trim();
+        return text ? `- ${label}: ${text}` : '';
+    };
+    const sections = [
+        ['World Themes', [
+            line('Genre', currentFields.genre),
+            line('Start time', currentFields.startTime),
+            line('Premise', currentFields.premise),
+            line('World instructions', currentFields.worldInstructions),
+            line('Locations count', currentFields.countLoc),
+            line('Factions count', currentFields.countFac),
+            line('NPCs count', currentFields.countNpc),
+        ]],
+        ['World Map', [
+            line('Regions (T1)', currentFields.countT1),
+            line('Sites per Region (T2)', currentFields.countT2PerT1),
+            line('World Map Flavor & Lore', currentFields.worldMapFlavor),
+        ]],
+        ['Character', [
+            line('Character name', currentFields.charName),
+            line('Archetype', currentFields.charClass && currentFields.charClass !== '__random__' ? currentFields.charClass : ''),
+            line('Level', currentFields.charLevel),
+            line('Character Initial Setup', currentFields.charInstructions),
+        ]],
+        ['Opener', [
+            line('Starting Circumstances', currentFields.startingCircumstances),
+            line('Additional Opening Narration Instructions', currentFields.openingInstructions),
+        ]],
+    ];
+    const blocks = sections.map(([heading, lines]) => {
+        const present = lines.filter(Boolean);
+        return present.length ? `### ${heading}\n${present.join('\n')}` : '';
+    }).filter(Boolean);
+    return blocks.join('\n\n');
+}
+
+function autofillOutputContract(page) {
+    const snippets = {
+        all: `{
+  "genre": "fantasy",
+  "startTime": "18:50",
+  "premise": "2-4 sentences setting up tone, era, and central tensions.",
+  "worldInstructions": "2-4 sentences guiding locations, factions, NPCs, and cultural/political constraints.",
+  "countLoc": 4,
+  "countFac": 2,
+  "countNpc": 6,
+  "countT1": 2,
+  "countT2PerT1": 2,
+  "worldMapFlavor": "1-3 sentences guiding biomes, geography, mood, and naming for T1 regions, T2 sites, and routes.",
+  "charName": "Original setting-appropriate character name",
+  "charClass": "Exact archetype name from the chosen genre's list, or \\"__none__\\" if none fits",
+  "charLevel": null,
+  "charInstructions": "1-3 sentences describing the starting character concept, history, and hooks.",
+  "startingCircumstances": "1-3 sentences describing the immediate opening situation.",
+  "openingInstructions": "1-2 sentences of tone/framing guidance for the opening scene only."
+}`,
+        world: `{
+  "genre": "fantasy",
+  "startTime": "18:50",
+  "premise": "2-4 sentences setting up tone, era, and central tensions.",
+  "worldInstructions": "2-4 sentences guiding locations, factions, NPCs, and cultural/political constraints.",
+  "countLoc": 4,
+  "countFac": 2,
+  "countNpc": 6
+}`,
+        worldmap: `{
+  "countT1": 2,
+  "countT2PerT1": 2,
+  "worldMapFlavor": "1-3 sentences guiding biomes, geography, mood, and naming for T1 regions, T2 sites, and routes."
+}`,
+        character: `{
+  "charName": "Original setting-appropriate character name",
+  "charClass": "Exact archetype name from the chosen genre's list, or \\"__none__\\" if none fits",
+  "charLevel": null,
+  "charInstructions": "1-3 sentences describing the starting character concept, history, and hooks."
+}`,
+        adventure: `{
+  "startingCircumstances": "1-3 sentences describing the immediate opening situation.",
+  "openingInstructions": "1-2 sentences of tone/framing guidance for the opening scene only.",
+  "startTime": "18:50"
+}`,
+    };
+    const rules = [
+        ...(page === 'all' || page === 'world' ? [`- "genre" must be one of: ${Object.keys(GENRES).join(', ')}.`] : []),
+        ...(page === 'all' || page === 'world' || page === 'adventure' ? ['- "startTime" must be a 24-hour clock string "HH:MM" (00:00–23:59) matching the opening scene\'s time of day.'] : []),
+        ...(page === 'all' || page === 'world' ? [`- "countLoc", "countFac", "countNpc" must be integers 0..${ADVENTURE_ENTITY_COUNT_MAX}.`] : []),
+        ...(page === 'all' || page === 'worldmap' ? [
+            `- "countT1" must be an integer 0..${ADVENTURE_WORLD_TIER_LIMITS.MAX_T1} (max ${ADVENTURE_WORLD_TIER_LIMITS.MAX_T1}).`,
+            `- "countT2PerT1" must be an integer 0..${ADVENTURE_WORLD_TIER_LIMITS.MAX_T2_PER_T1} (max ${ADVENTURE_WORLD_TIER_LIMITS.MAX_T2_PER_T1}).`,
+        ] : []),
+        ...(page === 'all' || page === 'character' ? ['- "charLevel" must be null unless the user\'s instructions call for a specific starting level (1..20).'] : []),
+        '- No Markdown fences, no commentary, no extra keys.',
+    ];
+    return `OUTPUT CONTRACT (${AUTOFILL_PAGE_LABELS[page] || AUTOFILL_PAGE_LABELS.all}):\nReturn ONLY one JSON object of the shape:\n${snippets[page] || snippets.all}\nRules:\n${rules.join('\n')}`;
+}
+
+export function validateAdventureAutofillIntent(intent) {
+    const code = 'INVALID_ADVENTURE_AUTOFILL_INTENT';
+    const allowed = ['kind', 'genre', 'instructions', 'worldMapsEnabled', 'createCharacter', 'hasImport', 'page', 'currentFields'];
+    if (!intent || typeof intent !== 'object' || Array.isArray(intent) || intent.kind !== 'adventure-autofill'
+        || Object.keys(intent).some(key => !allowed.includes(key))) {
+        fail('An explicit adventure auto-fill intent is required.', code);
+    }
+    validateGenre(intent.genre, code);
+    validateOptionalText(intent.instructions, 2000, 'Instructions', code);
+    if (intent.page !== undefined && !ADVENTURE_AUTOFILL_PAGES.includes(intent.page)) {
+        fail(`page must be one of: ${ADVENTURE_AUTOFILL_PAGES.join(', ')}.`, code);
+    }
+    for (const key of ['worldMapsEnabled', 'createCharacter', 'hasImport']) {
+        if (intent[key] !== undefined && typeof intent[key] !== 'boolean') {
+            fail(`${key} must be a boolean.`, code);
+        }
+    }
+    if (intent.currentFields !== undefined) {
+        if (!intent.currentFields || typeof intent.currentFields !== 'object' || Array.isArray(intent.currentFields)) {
+            fail('currentFields must be an object.', code);
+        }
+        for (const [key, value] of Object.entries(intent.currentFields)) {
+            if (!Object.hasOwn(AUTOFILL_CURRENT_FIELD_SPECS, key)) {
+                fail(`Unsupported currentFields key "${key}".`, code);
+            }
+            const spec = AUTOFILL_CURRENT_FIELD_SPECS[key];
+            if (value === undefined || value === null || value === '') continue;
+            if (spec.type === 'string') {
+                if (typeof value !== 'string' || value.length > spec.max) {
+                    fail(`currentFields.${key} must be text of at most ${spec.max} characters.`, code);
+                }
+            } else if (typeof value !== 'number' || !Number.isFinite(value) || value < spec.min || value > spec.max) {
+                fail(`currentFields.${key} must be a number between ${spec.min} and ${spec.max}.`, code);
+            }
+        }
+    }
+}
+
+export function buildAdventureAutofillPayload(intent, _values, _main, { components }) {
+    validateAdventureAutofillIntent(intent);
+    const page = intent.page || 'all';
+    const baseSystem = String(components['global-config']?.value?.adventureWizardAutofillSystemPrompt || '').trim()
+        || DEFAULT_ADVENTURE_AUTOFILL_SYSTEM_PROMPT;
+    const system = `${baseSystem}\n\n${autofillOutputContract(page)}`;
+
+    const instructions = String(intent.instructions || '').trim();
+    const currentFields = intent.currentFields && typeof intent.currentFields === 'object' ? intent.currentFields : null;
+    const filledSummary = formatAlreadyFilledFields(currentFields);
+    const shouldSeed = page === 'all' && !instructions;
+    const seed = shouldSeed ? rollAdventureAutofillSeed() : null;
+    const targetGenre = seed ? seed.genre : intent.genre;
+    const archetypeLines = page === 'all' || page === 'character'
+        ? Object.keys(GENRES)
+            .map(key => `- ${key} (${GENRES[key]}): ${getArchetypesForGenre(key).join(', ')}`)
+            .join('\n')
+        : '';
+    const user = [
+        `## CURRENT FORM STATE
+Target page: ${AUTOFILL_PAGE_LABELS[page]}
+Selected genre: ${targetGenre} (${GENRES[targetGenre]})
+World Maps enabled: ${intent.worldMapsEnabled !== false ? 'yes' : 'no'}
+Create character enabled: ${intent.createCharacter !== false ? 'yes' : 'no'}
+Existing material imported: ${intent.hasImport ? 'yes (default entity/location counts to 0 unless user asks to generate more)' : 'no'}`,
+        filledSummary ? `## ALREADY FILLED FORM FIELDS\n${filledSummary}` : '',
+        seed
+            ? `## RANDOM CREATIVE SEED
+Genre: ${seed.genre} (${GENRES[seed.genre]})
+Sub-genre / Era: ${seed.subgenreEra}
+Tone: ${seed.tone}
+Hook angle: ${seed.hookAngle}
+Protagonist angle: ${seed.protagonistAngle}
+Opening time of day: ${seed.timeOfDay}
+Use this rolled seed as your creative foundation so every generated campaign feels distinct.`
+            : (instructions ? `## USER INSTRUCTIONS\n${instructions}` : ''),
+        archetypeLines ? `## AVAILABLE ARCHETYPES BY GENRE\n${archetypeLines}` : '',
+    ].filter(Boolean).join('\n\n');
+
+    const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
+    const promptAccounting = measurePromptText(`${system}\n${user}`);
+
+    return {
+        messages,
+        tools: [],
+        policy: {
+            macroExpansion: 'literal',
+            outputCleanup: 'none',
+            providerStreaming: true,
+            resultContract: 'adventure-autofill-v1',
+            maxAttempts: 1,
+            temperature: 0.9,
+            page,
+            genre: targetGenre,
+            hasImport: Boolean(intent.hasImport),
+            createCharacter: intent.createCharacter !== false,
+            schemaName: `adventure_wizard_autofill_${page}`,
+            strictSchema: false,
+            jsonSchema: AUTOFILL_PAGE_SCHEMAS[page] || AUTOFILL_JSON_SCHEMA,
+            promptTokens: promptAccounting.textTokens,
+        },
+    };
+}
+
+function normalizeAutofillStartTime(value) {
+    const raw = String(value ?? '').trim();
+    if (!raw) return '';
+    const match24 = raw.match(/^(\d{1,2}):(\d{2})$/);
+    if (match24) {
+        const hour = Number.parseInt(match24[1], 10);
+        const minute = Number.parseInt(match24[2], 10);
+        if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+            return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+        }
+        return '';
+    }
+    const match12 = raw.match(/^(\d{1,2}):(\d{2})\s*([ap])\.?m\.?$/i);
+    if (match12) {
+        let hour = Number.parseInt(match12[1], 10);
+        const minute = Number.parseInt(match12[2], 10);
+        const period = match12[3].toLowerCase();
+        if (hour >= 1 && hour <= 12 && minute >= 0 && minute <= 59) {
+            if (period === 'am') hour = hour === 12 ? 0 : hour;
+            else hour = hour === 12 ? 12 : hour + 12;
+            return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+        }
+    }
+    return '';
+}
+
+function clampAutofillCount(value, min, max, fallback) {
+    if (value === undefined || value === null || value === '') return fallback;
+    const n = typeof value === 'number' ? value : Number.parseInt(String(value), 10);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function clampAutofillText(value, maxLength) {
+    if (value === undefined || value === null) return '';
+    return String(value).replace(/\r\n/g, '\n').trim().slice(0, maxLength);
+}
+
+export function parseGeneratedAdventureAutofill(rawContent, policy = {}) {
+    const errorCode = 'INVALID_ADVENTURE_AUTOFILL_OUTPUT';
+    const parsed = parseJsonObjectFromModel(rawContent, errorCode);
+    const page = ADVENTURE_AUTOFILL_PAGES.includes(policy.page) ? policy.page : 'all';
+    const hasImport = Boolean(policy.hasImport);
+    const fallbackGenre = Object.hasOwn(GENRES, policy.genre) ? policy.genre : 'fantasy';
+
+    const parseGenre = () => {
+        const rawGenre = String(parsed.genre ?? '').trim().toLowerCase();
+        if (!rawGenre) return fallbackGenre;
+        if (Object.hasOwn(GENRE_SYNONYMS, rawGenre)) return GENRE_SYNONYMS[rawGenre];
+        fail(`Unsupported genre "${String(parsed.genre).trim()}" returned by auto-fill.`, errorCode, 422);
+    };
+    const parseCharClass = targetGenre => {
+        const rawClass = String(parsed.charClass ?? '').trim();
+        if (!rawClass) return '__random__';
+        const lower = rawClass.toLowerCase();
+        if (lower === '__random__' || lower === '__none__') return lower;
+        return getArchetypesForGenre(targetGenre).find(name => name.toLowerCase() === lower) || '__none__';
+    };
+    const parseCharLevel = () => {
+        if (parsed.charLevel === undefined || parsed.charLevel === null || parsed.charLevel === '') return null;
+        const rawLevel = typeof parsed.charLevel === 'number'
+            ? parsed.charLevel
+            : (typeof parsed.charLevel === 'string' && /^\d+$/.test(parsed.charLevel.trim()) ? Number.parseInt(parsed.charLevel.trim(), 10) : NaN);
+        return Number.isInteger(rawLevel) && rawLevel >= 1 && rawLevel <= 20 ? String(rawLevel) : null;
+    };
+
+    if (page === 'world') {
+        const premise = clampAutofillText(parsed.premise, 8000);
+        if (!premise) fail('Auto-fill returned an empty premise.', errorCode, 422);
+        return {
+            page,
+            genre: parseGenre(),
+            startTime: normalizeAutofillStartTime(parsed.startTime),
+            premise,
+            worldInstructions: clampAutofillText(parsed.worldInstructions, 8000),
+            countLoc: clampAutofillCount(parsed.countLoc, 0, ADVENTURE_ENTITY_COUNT_MAX, hasImport ? 0 : ADVENTURE_DEFAULT_COUNTS.LOC),
+            countFac: clampAutofillCount(parsed.countFac, 0, ADVENTURE_ENTITY_COUNT_MAX, hasImport ? 0 : ADVENTURE_DEFAULT_COUNTS.FAC),
+            countNpc: clampAutofillCount(parsed.countNpc, 0, ADVENTURE_ENTITY_COUNT_MAX, hasImport ? 0 : ADVENTURE_DEFAULT_COUNTS.NPC),
+        };
+    }
+
+    if (page === 'worldmap') {
+        const worldMapFlavor = clampAutofillText(parsed.worldMapFlavor, 8000);
+        if (!worldMapFlavor) fail('Auto-fill returned empty world map flavor.', errorCode, 422);
+        return {
+            page,
+            countT1: clampAutofillCount(parsed.countT1, 0, ADVENTURE_WORLD_TIER_LIMITS.MAX_T1, hasImport ? 0 : ADVENTURE_DEFAULT_WORLD_TIERS.T1),
+            countT2PerT1: clampAutofillCount(parsed.countT2PerT1, 0, ADVENTURE_WORLD_TIER_LIMITS.MAX_T2_PER_T1, hasImport ? 0 : ADVENTURE_DEFAULT_WORLD_TIERS.T2_PER_T1),
+            worldMapFlavor,
+        };
+    }
+
+    if (page === 'character') {
+        const charName = clampAutofillText(parsed.charName, 120);
+        const charInstructions = clampAutofillText(parsed.charInstructions, 1000);
+        if (!charName && !charInstructions) fail('Auto-fill returned an empty character concept.', errorCode, 422);
+        return {
+            page,
+            charName,
+            charClass: parseCharClass(fallbackGenre),
+            charLevel: parseCharLevel(),
+            charInstructions,
+        };
+    }
+
+    if (page === 'adventure') {
+        const startingCircumstances = clampAutofillText(parsed.startingCircumstances, 8000);
+        if (!startingCircumstances) fail('Auto-fill returned empty starting circumstances.', errorCode, 422);
+        return {
+            page,
+            startingCircumstances,
+            openingInstructions: clampAutofillText(parsed.openingInstructions, 3000),
+            startTime: normalizeAutofillStartTime(parsed.startTime),
+        };
+    }
+
+    const genre = parseGenre();
+    const premise = clampAutofillText(parsed.premise, 8000);
+    if (!premise) {
+        fail('Auto-fill returned an empty premise.', errorCode, 422);
+    }
+
+    return {
+        genre,
+        startTime: normalizeAutofillStartTime(parsed.startTime),
+        premise,
+        worldInstructions: clampAutofillText(parsed.worldInstructions, 8000),
+        countLoc: clampAutofillCount(parsed.countLoc, 0, ADVENTURE_ENTITY_COUNT_MAX, hasImport ? 0 : ADVENTURE_DEFAULT_COUNTS.LOC),
+        countFac: clampAutofillCount(parsed.countFac, 0, ADVENTURE_ENTITY_COUNT_MAX, hasImport ? 0 : ADVENTURE_DEFAULT_COUNTS.FAC),
+        countNpc: clampAutofillCount(parsed.countNpc, 0, ADVENTURE_ENTITY_COUNT_MAX, hasImport ? 0 : ADVENTURE_DEFAULT_COUNTS.NPC),
+        countT1: clampAutofillCount(parsed.countT1, 0, ADVENTURE_WORLD_TIER_LIMITS.MAX_T1, hasImport ? 0 : ADVENTURE_DEFAULT_WORLD_TIERS.T1),
+        countT2PerT1: clampAutofillCount(parsed.countT2PerT1, 0, ADVENTURE_WORLD_TIER_LIMITS.MAX_T2_PER_T1, hasImport ? 0 : ADVENTURE_DEFAULT_WORLD_TIERS.T2_PER_T1),
+        worldMapFlavor: clampAutofillText(parsed.worldMapFlavor, 8000),
+        charName: clampAutofillText(parsed.charName, 120),
+        charClass: parseCharClass(genre),
+        charLevel: parseCharLevel(),
+        charInstructions: clampAutofillText(parsed.charInstructions, 1000),
+        startingCircumstances: clampAutofillText(parsed.startingCircumstances, 8000),
+        openingInstructions: clampAutofillText(parsed.openingInstructions, 3000),
     };
 }

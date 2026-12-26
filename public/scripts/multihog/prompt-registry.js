@@ -972,6 +972,16 @@ function buildStaticEntries() {
             originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
         }),
         makeFieldEntry({
+            id: 'world.adventureAutofill',
+            name: 'Adventure Wizard: Fill for Me',
+            category: 'world',
+            subcategory: 'Adventure Wizard',
+            purpose: 'Drafts editable Create Adventure form fields (premise, world instructions, tiered map counts and flavor, character setup, and opening hooks) from scratch or from user instructions.',
+            whenSent: 'Create Adventure Fill for Me, Fill for Me with Instructions, or Fill This Page.',
+            key: 'adventureWizardAutofillSystemPrompt',
+            originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
+        }),
+        makeFieldEntry({
             id: 'world.adventureOpening',
             name: 'Adventure Wizard: Opening Narration Direction',
             category: 'world',

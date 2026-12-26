@@ -2199,6 +2199,27 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         <span class="rt-aw-chevron" aria-hidden="true">&#9656;</span>
                     </button>
                     <div class="rt-aw-body" id="rt-aw-body" style="display:none;">
+                        <div class="rt-aw-autofill-bar">
+                            <div class="rt-aw-btn-group">
+                                <button type="button" class="rt-aw-btn" id="rt-aw-fill-me" title="Use the World Generation model with a random creative seed to draft an editable adventure setup across all tabs without launching.">✨ Fill for Me</button>
+                                <button type="button" class="rt-aw-btn" id="rt-aw-fill-me-instructions" aria-expanded="false" aria-controls="rt-aw-autofill-prompt" title="Give short instructions and let the World Generation model draft the adventure setup across all tabs.">📝 Fill for Me with Instructions</button>
+                                <button type="button" class="rt-aw-btn" id="rt-aw-fill-page" title="Use the World Generation model to fill only the active tab using what is already filled across the form.">📄 Fill This Page</button>
+                                <button type="button" class="rt-aw-btn" id="rt-aw-reset-all" title="Reset all Create Adventure fields and text box sizes to defaults.">↺ Reset All</button>
+                            </div>
+                            <div class="rt-aw-autofill-prompt" id="rt-aw-autofill-prompt" style="display:none;">
+                                <label class="rt-aw-label" for="rt-aw-autofill-instructions">
+                                    <span>Auto-Fill Instructions</span>
+                                    <small>Uses the World Generation model with your instructions to fill all tabs or just the active tab. You can edit all fields before launching.</small>
+                                </label>
+                                <textarea id="rt-aw-autofill-instructions" class="text_pole rt-aw-textarea" rows="2" maxlength="2000" placeholder="e.g. A fog-bound coastal mystery with maritime smuggling, low magic, and a skeptical harbor inspector."></textarea>
+                                <div class="rt-aw-btn-group">
+                                    <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-autofill-run" title="Fill all tabs using these instructions.">✨ Fill All for Me</button>
+                                    <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-autofill-run-page" title="Fill only the active tab using these instructions and what is already filled across the form.">📄 Fill This Page</button>
+                                    <button type="button" class="rt-aw-btn" id="rt-aw-autofill-cancel-prompt">Cancel</button>
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="rt-aw-tabs" role="tablist" aria-label="Create Adventure sections">
                             <button type="button" class="rt-aw-tab-btn is-active" data-aw-tab="world" role="tab" aria-selected="true">World Themes</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="worldmap" role="tab" aria-selected="false">World Map</button>
@@ -2288,11 +2309,11 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 <div class="rt-aw-counts-grid">
                                     <label class="rt-aw-count-field" id="rt-aw-count-t1-wrap" for="rt-aw-count-t1">
                                         <span>Regions (T1)</span>
-                                        <input type="number" id="rt-aw-count-t1" class="text_pole" min="0" max="10" step="1" value="2" />
+                                        <input type="number" id="rt-aw-count-t1" class="text_pole" min="0" max="4" step="1" value="2" />
                                     </label>
                                     <label class="rt-aw-count-field" id="rt-aw-count-t2-wrap" for="rt-aw-count-t2-per-t1">
                                         <span>Sites per Region (T2)</span>
-                                        <input type="number" id="rt-aw-count-t2-per-t1" class="text_pole" min="0" max="10" step="1" value="2" />
+                                        <input type="number" id="rt-aw-count-t2-per-t1" class="text_pole" min="0" max="3" step="1" value="2" />
                                     </label>
                                 </div>
                                 <small class="rt-aw-muted" id="rt-aw-world-tier-summary"></small>

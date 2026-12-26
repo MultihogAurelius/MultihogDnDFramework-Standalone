@@ -797,4 +797,57 @@ export async function generateAdventureScenario({
     return run.output.scenario;
 }
 
+export async function generateAdventureAutofill({
+    genre = 'fantasy',
+    instructions = '',
+    page = 'all',
+    currentFields = null,
+    worldMapsEnabled = true,
+    createCharacter = true,
+    hasImport = false,
+    connectionSettings,
+    signal,
+    headers = getRequestHeaders(),
+} = {}) {
+    const context = captureUtilityEditorContext({ globalFields: WIZARD_CONNECTION_GLOBAL_FIELDS, tracker: false });
+    const profile = await resolveNativeUtilityProfile({
+        settings: connectionSettings,
+        headers,
+        profileKey: 'adventure-wizard-autofill',
+    });
+    assertUtilityEditorContext(context, { ignoreGlobalRevision: true });
+    const latestGlobalRevision = captureUtilityEditorContext({ globalFields: [], tracker: false }).globalView.revision;
+    const cleanInstructions = String(instructions || '').trim();
+    const run = await runUtilityGeneration({
+        callerId: 'adventure-wizard-autofill',
+        purpose: 'Adventure Wizard Auto-Fill',
+        scope: context.chat ? 'campaign' : 'global',
+        ...(context.chat ? {
+            chatId: context.chat.chatId,
+            expectedChatRevision: context.chat.revision,
+            expectedCampaignRevision: context.campaignView.revision,
+        } : {}),
+        expectedGlobalRevision: latestGlobalRevision,
+        profileId: profile.id,
+        expectedProfileRevision: profile.revision,
+        intent: {
+            kind: 'adventure-autofill',
+            genre,
+            ...(page && page !== 'all' ? { page } : {}),
+            ...(currentFields && typeof currentFields === 'object' ? { currentFields } : {}),
+            ...(cleanInstructions ? { instructions: cleanInstructions } : {}),
+            worldMapsEnabled: Boolean(worldMapsEnabled),
+            createCharacter: Boolean(createCharacter),
+            hasImport: Boolean(hasImport),
+        },
+        headers,
+        signal,
+    });
+    assertUtilityEditorContext(context, { ignoreGlobalRevision: true });
+    if (!run.output?.autofill) {
+        throw Object.assign(new Error('Server returned no validated auto-fill draft.'), { code: 'INVALID_ADVENTURE_AUTOFILL_OUTPUT' });
+    }
+    return run.output.autofill;
+}
+
 export { readCampaignLoreCatalog };

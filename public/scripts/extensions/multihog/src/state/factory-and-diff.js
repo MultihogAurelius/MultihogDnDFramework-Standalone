@@ -735,7 +735,7 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
         keys: [
             'adventureWizardEntitySystemPrompt', 'adventureWizardIntegrationSystemPrompt',
             'adventureWizardScenarioSystemPrompt', 'adventureWizardEconomySystemPrompt',
-            'adventureOpeningInstructionPrompt',
+            'adventureWizardAutofillSystemPrompt', 'adventureOpeningInstructionPrompt',
         ],
     },
     {

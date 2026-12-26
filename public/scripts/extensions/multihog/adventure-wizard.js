@@ -14,6 +14,7 @@ import {
     commitAdventureIntegrationBatch,
     deleteAdventureWorldMap,
     estimateAdventureModelCalls,
+    generateAdventureAutofill,
     generateAdventureEconomyAnchor,
     generateAdventureEntityBatch,
     generateAdventureIntegration,
@@ -35,7 +36,7 @@ import { startOpeningNarrative } from '../../chat-submission-service.js';
 import { isServerGenerationFailureHandled } from '../../multihog/generation-failure.js';
 import { CALENDAR_FIELDS } from '../../multihog/calendar-configuration-contract.js';
 import { refreshCalendarConfiguration } from '../../multihog/calendar-configuration.js';
-import { readOnboardingDraft, patchOnboardingDraft } from '../../multihog/onboarding-draft-state.js';
+import { readOnboardingDraft, patchOnboardingDraft, clearOnboardingDraft } from '../../multihog/onboarding-draft-state.js';
 import { syncEconomyAnchorView } from '../../multihog/economy-anchor-editor.js';
 import { readStateComponent, commitCampaignValues, flushStateSaves } from './src/state/sqlite-state-store.js';
 import { pickGenreCharacterName } from './src/state/character-names.js';
@@ -46,7 +47,7 @@ import {
     resolveInstantActionStartingLevel,
 } from './src/state/instant-action-instructions.js';
 import { createAdventureWizardCoordinator } from './src/state/adventure-wizard-coordinator.js';
-import { ADVENTURE_DEFAULT_COUNTS, ADVENTURE_DEFAULT_WORLD_TIERS } from './adventure-wizard-prompts.js';
+import { ADVENTURE_DEFAULT_COUNTS, ADVENTURE_DEFAULT_WORLD_TIERS, ADVENTURE_WORLD_TIER_LIMITS } from './adventure-wizard-prompts.js';
 import { createNarratorOptionControl, readNarratorOptions, refreshNarratorOptionViews } from '../../multihog/narrator-options.js';
 import {
     addPlayerCardToLorebookAgent,
@@ -241,6 +242,19 @@ export function bindAdventureWizardEvents(rootEl) {
     const tabButtons = [...section.querySelectorAll('.rt-aw-tab-btn')];
     const panes = [...section.querySelectorAll('.rt-aw-pane')];
 
+    // Auto-fill controls
+    const fillMeBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-fill-me'));
+    const fillMeInstructionsBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-fill-me-instructions'));
+    const fillPageBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-fill-page'));
+    const resetAllBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-reset-all'));
+    const autofillPromptEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-autofill-prompt'));
+    const autofillInstructionsInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-aw-autofill-instructions'));
+    const autofillRunBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-autofill-run'));
+    const autofillRunPageBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-autofill-run-page'));
+    const autofillCancelPromptBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-autofill-cancel-prompt'));
+    const startTimeInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-start-time'));
+    const clockSegEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-clock-seg'));
+
     // World controls
     const genreButtons = [...section.querySelectorAll('.rt-aw-genre-btn')];
     const premiseInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-aw-premise'));
@@ -318,6 +332,7 @@ export function bindAdventureWizardEvents(rootEl) {
 
     let selectedGenre = section.querySelector('.rt-aw-genre-btn.is-selected')?.getAttribute('data-genre') || 'fantasy';
     let activeTab = 'world';
+    let currentTab = 'world';
     let countsTouchedByUser = false;
     let savedWorldModel = '';
     let savedScenarioModel = '';
@@ -328,6 +343,49 @@ export function bindAdventureWizardEvents(rootEl) {
     let timerId = null;
     let latestResolvedConnections = null;
     let latestState = null;
+    let autofillRunning = false;
+    let autofillController = null;
+    const expandedFields = new Set();
+
+    const autofillTextareas = {
+        premise: premiseInput,
+        worldInstructions: worldInstructionsInput,
+        worldMapFlavor: worldMapFlavorInput,
+        charInstructions: charInstructionsInput,
+        startingCircumstances: startingCircumstancesInput,
+        openingInstructions: openingInstructionsInput,
+    };
+    const PAGE_TEXTAREA_KEYS = {
+        all: Object.keys(autofillTextareas),
+        world: ['premise', 'worldInstructions'],
+        worldmap: ['worldMapFlavor'],
+        character: ['charInstructions'],
+        adventure: ['startingCircumstances', 'openingInstructions'],
+    };
+
+    function fitTextareaToContent(el) {
+        if (!el) return;
+        if (!el.value) {
+            el.style.height = '';
+            return;
+        }
+        if (el.offsetParent === null) return;
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight + 4}px`;
+    }
+
+    function fitExpandedTextareas() {
+        for (const [key, el] of Object.entries(autofillTextareas)) {
+            if (expandedFields.has(key)) fitTextareaToContent(el);
+        }
+    }
+
+    function resetAllTextareaHeights() {
+        expandedFields.clear();
+        for (const el of Object.values(autofillTextareas)) {
+            if (el) el.style.height = '';
+        }
+    }
 
     const importControls = importHost
         ? createWorldImportControls(importHost, {
@@ -357,6 +415,7 @@ export function bindAdventureWizardEvents(rootEl) {
         : null;
 
     function switchTab(name) {
+        currentTab = name;
         if (['world', 'worldmap', 'character', 'adventure'].includes(name)) activeTab = name;
         tabButtons.forEach(btn => {
             const active = btn.getAttribute('data-aw-tab') === name;
@@ -367,18 +426,21 @@ export function bindAdventureWizardEvents(rootEl) {
             const active = pane.getAttribute('data-aw-pane') === name;
             pane.style.display = active ? '' : 'none';
         });
+        fitExpandedTextareas();
     }
 
     function saveWizardDraft() {
         patchOnboardingDraft('adventureWizard', {
+            chatId: getChatIdentity()?.chatId || '',
             open: section.classList.contains('is-open'),
             activeTab,
+            autofillExpandedFields: [...expandedFields].join(','),
             genre: selectedGenre,
             premise: premiseInput?.value || '',
             countsTouchedByUser,
             countLoc: clampCount(locCountInput?.value),
-            countT1: clampTierCount(t1CountInput?.value),
-            countT2PerT1: clampTierCount(t2PerT1Input?.value),
+            countT1: clampT1Count(t1CountInput?.value),
+            countT2PerT1: clampT2PerT1Count(t2PerT1Input?.value),
             worldMapFlavor: worldMapFlavorInput?.value || '',
             countFac: clampCount(facCountInput?.value),
             countNpc: clampCount(npcCountInput?.value),
@@ -403,10 +465,16 @@ export function bindAdventureWizardEvents(rootEl) {
         });
     }
 
-    function clampTierCount(raw) {
+    function clampT1Count(raw) {
         const n = Number.parseInt(String(raw ?? '0'), 10);
         if (!Number.isFinite(n)) return 0;
-        return Math.max(0, Math.min(10, n));
+        return Math.max(0, Math.min(ADVENTURE_WORLD_TIER_LIMITS.MAX_T1, n));
+    }
+
+    function clampT2PerT1Count(raw) {
+        const n = Number.parseInt(String(raw ?? '0'), 10);
+        if (!Number.isFinite(n)) return 0;
+        return Math.max(0, Math.min(ADVENTURE_WORLD_TIER_LIMITS.MAX_T2_PER_T1, n));
     }
 
     function isWorldMapsOn() {
@@ -445,8 +513,8 @@ export function bindAdventureWizardEvents(rootEl) {
         }
         syncFinishExistingMapButton();
         if (worldTierSummaryEl) {
-            const t1 = clampTierCount(t1CountInput?.value);
-            const t2Per = clampTierCount(t2PerT1Input?.value);
+            const t1 = clampT1Count(t1CountInput?.value);
+            const t2Per = clampT2PerT1Count(t2PerT1Input?.value);
             const t2Total = t1 * t2Per;
             worldTierSummaryEl.textContent = `${t1} region${t1 === 1 ? '' : 's'}, ${t2Total} site${t2Total === 1 ? '' : 's'} (${t1 + t2Total} total locations)`;
             worldTierSummaryEl.style.display = '';
@@ -455,8 +523,8 @@ export function bindAdventureWizardEvents(rootEl) {
 
     function readCounts() {
         if (isWorldMapsOn()) {
-            const t1 = clampTierCount(t1CountInput?.value);
-            const t2Per = clampTierCount(t2PerT1Input?.value);
+            const t1 = clampT1Count(t1CountInput?.value);
+            const t2Per = clampT2PerT1Count(t2PerT1Input?.value);
             return {
                 LOC: Math.min(20, t1 + t1 * t2Per),
                 FAC: clampCount(facCountInput?.value),
@@ -473,8 +541,8 @@ export function bindAdventureWizardEvents(rootEl) {
     function readWorldMapTierPlan() {
         if (!isWorldMapsOn()) return null;
         return {
-            t1Count: clampTierCount(t1CountInput?.value),
-            t2PerT1: clampTierCount(t2PerT1Input?.value),
+            t1Count: clampT1Count(t1CountInput?.value),
+            t2PerT1: clampT2PerT1Count(t2PerT1Input?.value),
         };
     }
 
@@ -678,41 +746,50 @@ export function bindAdventureWizardEvents(rootEl) {
 
     function updateButtons(s) {
         const running = Boolean(s?.running);
+        const busy = running || autofillRunning;
         const canLaunch = Boolean(latestResolvedConnections?.canLaunch ?? true);
         const includeCharacter = createCharCb ? Boolean(createCharCb.checked) : true;
 
         if (generateBtn) {
-            generateBtn.disabled = running || !canLaunch || Boolean(s?.openingDone);
+            generateBtn.disabled = busy || !canLaunch || Boolean(s?.openingDone);
             generateBtn.textContent = !includeCharacter
                 ? '🗺️ Build World'
                 : (reviewModeCb?.checked ? '🗺️ Generate & Review' : '🗺️ Generate & Play');
         }
+        if (fillMeBtn) fillMeBtn.disabled = busy || Boolean(s?.openingDone);
+        if (fillMeInstructionsBtn) fillMeInstructionsBtn.disabled = busy || Boolean(s?.openingDone);
+        if (fillPageBtn) fillPageBtn.disabled = busy || Boolean(s?.openingDone) || currentTab === 'review';
+        if (resetAllBtn) resetAllBtn.disabled = busy || Boolean(s?.openingDone);
+        if (autofillRunBtn) autofillRunBtn.disabled = busy || Boolean(s?.openingDone);
+        if (autofillRunPageBtn) autofillRunPageBtn.disabled = busy || Boolean(s?.openingDone) || currentTab === 'review';
+        if (autofillCancelPromptBtn) autofillCancelPromptBtn.disabled = busy;
+        if (autofillInstructionsInput) autofillInstructionsInput.disabled = busy;
         if (cancelBtn) {
-            cancelBtn.style.display = running ? '' : 'none';
-            cancelBtn.disabled = !running;
+            cancelBtn.style.display = busy ? '' : 'none';
+            cancelBtn.disabled = !busy;
         }
         if (continueCharBtn) {
-            continueCharBtn.style.display = (!running && s?.phase === 'checkpoint-scenario') ? '' : 'none';
-            continueCharBtn.disabled = running || !canLaunch;
+            continueCharBtn.style.display = (!busy && s?.phase === 'checkpoint-scenario') ? '' : 'none';
+            continueCharBtn.disabled = busy || !canLaunch;
         }
         if (beginOpeningBtn) {
-            beginOpeningBtn.style.display = (!running && s?.phase === 'checkpoint-character') ? '' : 'none';
-            beginOpeningBtn.disabled = running || !canLaunch;
+            beginOpeningBtn.style.display = (!busy && s?.phase === 'checkpoint-character') ? '' : 'none';
+            beginOpeningBtn.disabled = busy || !canLaunch;
         }
         if (retryStageBtn) {
-            retryStageBtn.style.display = (!running && s?.phase === 'failed') ? '' : 'none';
-            retryStageBtn.disabled = running || !canLaunch;
+            retryStageBtn.style.display = (!busy && s?.phase === 'failed') ? '' : 'none';
+            retryStageBtn.disabled = busy || !canLaunch;
         }
         if (regenScenarioBtn) {
-            regenScenarioBtn.style.display = (!running && Boolean(s?.scenario) && !s?.openingDone) ? '' : 'none';
-            regenScenarioBtn.disabled = running || !canLaunch;
+            regenScenarioBtn.style.display = (!busy && Boolean(s?.scenario) && !s?.openingDone) ? '' : 'none';
+            regenScenarioBtn.disabled = busy || !canLaunch;
         }
         if (attachArtworkBtn) {
-            attachArtworkBtn.style.display = (!running && Boolean(s?.importArtwork) && (s?.importedIds?.length > 0)) ? '' : 'none';
+            attachArtworkBtn.style.display = (!busy && Boolean(s?.importArtwork) && (s?.importedIds?.length > 0)) ? '' : 'none';
         }
 
         // Disable configuration inputs during active generation
-        const lockFields = running;
+        const lockFields = busy;
         section.querySelectorAll('.rt-aw-pane input, .rt-aw-pane textarea, .rt-aw-pane select').forEach(el => {
             if (el === scenarioEditor) {
                 /** @type {HTMLTextAreaElement} */ (el).disabled = lockFields || !s?.scenario || Boolean(s?.openingDone);
@@ -848,6 +925,8 @@ export function bindAdventureWizardEvents(rootEl) {
             const outcome = await action();
             if (outcome?.ignored) return;
             if (outcome?.completed) {
+                clearOnboardingDraft('adventureWizard');
+                resetAllTextareaHeights();
                 if (outcome.worldOnly) {
                     view?.syncMemoView?.();
                     toastr.success('World ready — create your character to begin.', 'Create Adventure');
@@ -873,6 +952,7 @@ export function bindAdventureWizardEvents(rootEl) {
         if (bodyEl) bodyEl.style.display = open ? '' : 'none';
         if (open) {
             refreshMeta();
+            fitExpandedTextareas();
             if (isWorldMapsOn()) void refreshWorldMapPreview();
             if (!profilesLoaded) void loadProfiles();
         }
@@ -946,8 +1026,8 @@ export function bindAdventureWizardEvents(rootEl) {
             toastr.warning('Enable World Maps in Components first.', 'World Map');
             return;
         }
-        const t1 = clampTierCount(t1CountInput?.value);
-        const t2Per = clampTierCount(t2PerT1Input?.value);
+        const t1 = clampT1Count(t1CountInput?.value);
+        const t2Per = clampT2PerT1Count(t2PerT1Input?.value);
         const locTotal = Math.min(20, t1 + t1 * t2Per);
         if (locTotal <= 0) {
             toastr.warning('Set at least 1 Region (T1) before generating.', 'World Map');
@@ -1105,7 +1185,7 @@ export function bindAdventureWizardEvents(rootEl) {
             saveWizardDraft();
         });
     }
-    for (const input of [t1CountInput, t2PerT1Input]) {
+    for (const [input, clampFn] of [[t1CountInput, clampT1Count], [t2PerT1Input, clampT2PerT1Count]]) {
         input?.addEventListener('input', () => {
             countsTouchedByUser = true;
             refreshMeta();
@@ -1113,7 +1193,7 @@ export function bindAdventureWizardEvents(rootEl) {
         });
         input?.addEventListener('change', () => {
             countsTouchedByUser = true;
-            input.value = String(clampTierCount(input.value));
+            input.value = String(clampFn(input.value));
             refreshMeta();
             saveWizardDraft();
         });
@@ -1197,7 +1277,289 @@ export function bindAdventureWizardEvents(rootEl) {
     });
 
     cancelBtn?.addEventListener('click', () => {
+        if (autofillRunning) {
+            autofillController?.abort();
+            return;
+        }
         coordinator.cancel();
+    });
+
+    function setAutofillPromptOpen(open) {
+        if (autofillPromptEl) autofillPromptEl.style.display = open ? '' : 'none';
+        fillMeInstructionsBtn?.setAttribute('aria-expanded', String(open));
+        if (open) autofillInstructionsInput?.focus();
+    }
+
+    function formatAutofillTime(hhmm) {
+        const match = String(hhmm || '').trim().match(/^(\d{2}):(\d{2})$/);
+        if (!match) return '';
+        const hour = Number.parseInt(match[1], 10);
+        const minute = match[2];
+        const use24h = Boolean(clockSegEl?.querySelector('button[data-value="24"].active'));
+        if (use24h) return `${String(hour).padStart(2, '0')}:${minute}`;
+        const period = hour >= 12 ? 'PM' : 'AM';
+        const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+        return `${String(hour12).padStart(2, '0')}:${minute} ${period}`;
+    }
+
+    function readCurrentAutofillFields() {
+        return {
+            genre: selectedGenre,
+            startTime: startTimeInput?.value?.trim() || '',
+            premise: premiseInput?.value?.trim() || '',
+            worldInstructions: worldInstructionsInput?.value?.trim() || '',
+            countLoc: clampCount(locCountInput?.value),
+            countFac: clampCount(facCountInput?.value),
+            countNpc: clampCount(npcCountInput?.value),
+            countT1: clampT1Count(t1CountInput?.value),
+            countT2PerT1: clampT2PerT1Count(t2PerT1Input?.value),
+            worldMapFlavor: worldMapFlavorInput?.value?.trim() || '',
+            charName: charNameInput?.value?.trim() || '',
+            charClass: charClassSelect?.value || '__random__',
+            charLevel: charLevelSelect?.value || '',
+            charInstructions: charInstructionsInput?.value?.trim() || '',
+            startingCircumstances: startingCircumstancesInput?.value?.trim() || '',
+            openingInstructions: openingInstructionsInput?.value?.trim() || '',
+        };
+    }
+
+    function applyAutofillResult(filled, { page = 'all' } = {}) {
+        if (!filled || typeof filled !== 'object') return;
+        const applyWorld = page === 'all' || page === 'world';
+        const applyWorldMap = page === 'all' || page === 'worldmap';
+        const applyCharacter = page === 'all' || page === 'character';
+        const applyAdventure = page === 'all' || page === 'adventure';
+
+        if (applyWorld && typeof filled.genre === 'string' && ['fantasy', 'realistic', 'scifi', 'horror'].includes(filled.genre)) {
+            selectedGenre = filled.genre;
+            genreButtons.forEach(b => {
+                const isSel = b.getAttribute('data-genre') === selectedGenre;
+                b.classList.toggle('is-selected', isSel);
+                b.setAttribute('aria-pressed', String(isSel));
+            });
+            populateArchetypeSelect(charClassSelect, selectedGenre);
+        }
+        if ((applyWorld || applyAdventure) && startTimeInput && !startTimeInput.disabled && filled.startTime) {
+            const formatted = formatAutofillTime(filled.startTime);
+            if (formatted) {
+                startTimeInput.value = formatted;
+                startTimeInput.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        }
+        if (applyWorld) {
+            if (premiseInput && typeof filled.premise === 'string') premiseInput.value = filled.premise;
+            if (worldInstructionsInput && typeof filled.worldInstructions === 'string') worldInstructionsInput.value = filled.worldInstructions;
+            countsTouchedByUser = true;
+            if (locCountInput && typeof filled.countLoc === 'number') locCountInput.value = String(clampCount(filled.countLoc));
+            if (facCountInput && typeof filled.countFac === 'number') facCountInput.value = String(clampCount(filled.countFac));
+            if (npcCountInput && typeof filled.countNpc === 'number') npcCountInput.value = String(clampCount(filled.countNpc));
+        }
+        if (applyWorldMap) {
+            countsTouchedByUser = true;
+            if (t1CountInput && typeof filled.countT1 === 'number') t1CountInput.value = String(clampT1Count(filled.countT1));
+            if (t2PerT1Input && typeof filled.countT2PerT1 === 'number') t2PerT1Input.value = String(clampT2PerT1Count(filled.countT2PerT1));
+            if (worldMapFlavorInput && typeof filled.worldMapFlavor === 'string') worldMapFlavorInput.value = filled.worldMapFlavor;
+        }
+        if (applyCharacter && createCharCb?.checked !== false) {
+            if (charNameInput && typeof filled.charName === 'string') charNameInput.value = filled.charName;
+            if (charClassSelect && typeof filled.charClass === 'string' && [...charClassSelect.options].some(o => o.value === filled.charClass)) {
+                charClassSelect.value = filled.charClass;
+            }
+            if (charLevelSelect && filled.charLevel && [...charLevelSelect.options].some(o => o.value === String(filled.charLevel))) {
+                charLevelSelect.value = String(filled.charLevel);
+                if (randomLevelCb) randomLevelCb.checked = false;
+            }
+            if (charInstructionsInput && typeof filled.charInstructions === 'string') charInstructionsInput.value = filled.charInstructions;
+        }
+        if (applyAdventure) {
+            if (startingCircumstancesInput && typeof filled.startingCircumstances === 'string') startingCircumstancesInput.value = filled.startingCircumstances;
+            if (openingInstructionsInput && typeof filled.openingInstructions === 'string') openingInstructionsInput.value = filled.openingInstructions;
+        }
+        for (const key of PAGE_TEXTAREA_KEYS[page] || PAGE_TEXTAREA_KEYS.all) {
+            if (autofillTextareas[key]?.value) expandedFields.add(key);
+        }
+        fitExpandedTextareas();
+        coordinator.noteUpstreamChange(readWizardConfig());
+        refreshMeta();
+        saveWizardDraft();
+    }
+
+    function resetAllFields() {
+        if (autofillRunning || latestState?.running) return;
+        selectedGenre = 'fantasy';
+        genreButtons.forEach(b => {
+            const isSel = b.getAttribute('data-genre') === selectedGenre;
+            b.classList.toggle('is-selected', isSel);
+            b.setAttribute('aria-pressed', String(isSel));
+        });
+        populateArchetypeSelect(charClassSelect, selectedGenre);
+        for (const el of Object.values(autofillTextareas)) {
+            if (el) el.value = '';
+        }
+        if (charNameInput) charNameInput.value = '';
+        if (autofillInstructionsInput) autofillInstructionsInput.value = '';
+        setAutofillPromptOpen(false);
+        const hasImport = Boolean(importControls?.hasSource());
+        countsTouchedByUser = false;
+        if (locCountInput) locCountInput.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_COUNTS.LOC);
+        if (t1CountInput) t1CountInput.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_WORLD_TIERS.T1);
+        if (t2PerT1Input) t2PerT1Input.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_WORLD_TIERS.T2_PER_T1);
+        if (facCountInput) facCountInput.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_COUNTS.FAC);
+        if (npcCountInput) npcCountInput.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_COUNTS.NPC);
+        if (economyAnchorCb) economyAnchorCb.checked = true;
+        if (createCharCb) createCharCb.checked = true;
+        if (connectWorldCb) connectWorldCb.checked = true;
+        if (guideWorldCb) guideWorldCb.checked = false;
+        if (reviewModeCb) reviewModeCb.checked = false;
+        if (charClassSelect) charClassSelect.value = '__random__';
+        const defaultLevel = String(readCreatorPreferences(['onboardingLevel']).onboardingLevel || '1');
+        if (charLevelSelect && [...charLevelSelect.options].some(o => o.value === defaultLevel)) {
+            charLevelSelect.value = defaultLevel;
+        } else if (charLevelSelect) {
+            charLevelSelect.value = '1';
+        }
+        if (randomLevelCb) randomLevelCb.checked = false;
+        if (gearTierSelect) gearTierSelect.value = 'auto';
+        if (personaWordsSelect) personaWordsSelect.value = '150';
+        if (personaWordsCustom) {
+            personaWordsCustom.value = '';
+            personaWordsCustom.style.display = 'none';
+        }
+        resetAllTextareaHeights();
+        clearOnboardingDraft('adventureWizard');
+        coordinator.noteUpstreamChange(readWizardConfig());
+        refreshMeta();
+        renderReview(latestState || coordinator.getState());
+        if (statusEl) statusEl.textContent = 'Adventure fields reset to defaults.';
+        toastr.info('Create Adventure fields reset to defaults.', 'Create Adventure');
+    }
+
+    async function runAutofill({ instructions = '', page = 'all', triggerBtn = fillMeBtn, closePrompt = page === 'all' } = {}) {
+        if (autofillRunning || latestState?.running) return;
+        if (page === 'worldmap' && !isWorldMapsOn()) {
+            toastr.warning('Enable World Maps first to fill the World Map tab.', 'Fill This Page');
+            return;
+        }
+        if (page === 'character' && createCharCb && !createCharCb.checked) {
+            toastr.warning('Enable "Create character" first to fill the Character tab.', 'Fill This Page');
+            return;
+        }
+        if (!profilesLoaded) await loadProfiles();
+        refreshMeta();
+        const worldStage = latestResolvedConnections?.stages?.world;
+        if (!worldStage?.available || !worldStage.connectionSettings) {
+            toastr.error(worldStage?.error || 'World Generation connection is unavailable. Choose a valid profile first.', 'Fill for Me');
+            return;
+        }
+        const origHtml = triggerBtn?.innerHTML || '';
+        const isPage = page !== 'all';
+        const actionLabel = isPage ? 'Fill This Page' : 'Fill for Me';
+        autofillRunning = true;
+        autofillController = new AbortController();
+        if (triggerBtn) {
+            triggerBtn.classList.add('is-busy');
+            triggerBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Filling…';
+        }
+        if (statusEl) {
+            statusEl.textContent = isPage
+                ? `Drafting this tab with ${worldStage.profileName}…`
+                : `Drafting adventure setup with ${worldStage.profileName}…`;
+        }
+        updateButtons(latestState || coordinator.getState());
+        try {
+            const filled = await generateAdventureAutofill({
+                genre: selectedGenre,
+                instructions,
+                page,
+                ...(isPage ? { currentFields: readCurrentAutofillFields() } : {}),
+                worldMapsEnabled: isWorldMapsOn(),
+                createCharacter: createCharCb ? Boolean(createCharCb.checked) : true,
+                hasImport: Boolean(importControls?.hasSource()),
+                connectionSettings: worldStage.connectionSettings,
+                signal: autofillController.signal,
+            });
+            autofillRunning = false;
+            autofillController = null;
+            applyAutofillResult(filled, { page });
+            if (closePrompt) setAutofillPromptOpen(false);
+            if (statusEl) {
+                statusEl.textContent = isPage
+                    ? 'Current tab filled — review or edit before launching.'
+                    : 'Adventure fields filled — review or edit any tab, then click Generate & Play.';
+            }
+            toastr.success(
+                isPage ? 'Tab fields drafted from your current setup.' : 'Adventure fields drafted. Review and edit before launching.',
+                actionLabel,
+            );
+        } catch (error) {
+            if (error?.name === 'AbortError' || error?.code === 'ABORTED') {
+                if (statusEl) statusEl.textContent = `${actionLabel} cancelled.`;
+                toastr.info(`${actionLabel} cancelled.`, actionLabel);
+            } else if (!isServerGenerationFailureHandled(error)) {
+                if (statusEl) statusEl.textContent = error?.message || `${actionLabel} failed.`;
+                toastr.error(error?.message || 'Could not auto-fill Create Adventure.', actionLabel);
+            }
+        } finally {
+            autofillRunning = false;
+            autofillController = null;
+            if (triggerBtn) {
+                triggerBtn.classList.remove('is-busy');
+                triggerBtn.innerHTML = origHtml;
+            }
+            updateButtons(latestState || coordinator.getState());
+        }
+    }
+
+    fillMeBtn?.addEventListener('click', () => {
+        void runAutofill({ triggerBtn: fillMeBtn });
+    });
+
+    fillMeInstructionsBtn?.addEventListener('click', () => {
+        const isOpen = autofillPromptEl?.style.display !== 'none';
+        setAutofillPromptOpen(!isOpen);
+    });
+
+    fillPageBtn?.addEventListener('click', () => {
+        if (!['world', 'worldmap', 'character', 'adventure'].includes(currentTab)) return;
+        const promptOpen = autofillPromptEl?.style.display !== 'none';
+        const instructions = promptOpen ? (autofillInstructionsInput?.value?.trim() || '') : '';
+        void runAutofill({ instructions, page: currentTab, triggerBtn: fillPageBtn });
+    });
+
+    resetAllBtn?.addEventListener('click', () => {
+        resetAllFields();
+    });
+
+    autofillCancelPromptBtn?.addEventListener('click', () => {
+        setAutofillPromptOpen(false);
+    });
+
+    autofillRunBtn?.addEventListener('click', () => {
+        const text = autofillInstructionsInput?.value?.trim() || '';
+        if (!text) {
+            toastr.warning('Enter instructions first, or use Fill for Me for a random concept.', 'Fill for Me');
+            autofillInstructionsInput?.focus();
+            return;
+        }
+        void runAutofill({ instructions: text, triggerBtn: autofillRunBtn, closePrompt: true });
+    });
+
+    autofillRunPageBtn?.addEventListener('click', () => {
+        if (!['world', 'worldmap', 'character', 'adventure'].includes(currentTab)) return;
+        const text = autofillInstructionsInput?.value?.trim() || '';
+        if (!text) {
+            toastr.warning('Enter instructions first, or use Fill This Page above.', 'Fill This Page');
+            autofillInstructionsInput?.focus();
+            return;
+        }
+        void runAutofill({ instructions: text, page: currentTab, triggerBtn: autofillRunPageBtn, closePrompt: true });
+    });
+
+    autofillInstructionsInput?.addEventListener('keydown', event => {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+            event.preventDefault();
+            autofillRunBtn?.click();
+        }
     });
 
     attachArtworkBtn?.addEventListener('click', async () => {
@@ -1206,8 +1568,17 @@ export function bindAdventureWizardEvents(rootEl) {
         await attachCardArtwork(s.importArtwork, new Set(s.importedIds), () => Boolean(section.isConnected));
     });
 
-    const savedDraft = readOnboardingDraft('adventureWizard');
+    const rawSavedDraft = readOnboardingDraft('adventureWizard');
+    const currentChatId = getChatIdentity()?.chatId || '';
+    const savedDraft = rawSavedDraft && rawSavedDraft.chatId && rawSavedDraft.chatId !== currentChatId
+        ? (clearOnboardingDraft('adventureWizard'), null)
+        : rawSavedDraft;
     if (savedDraft) {
+        if (typeof savedDraft.autofillExpandedFields === 'string' && savedDraft.autofillExpandedFields) {
+            for (const key of savedDraft.autofillExpandedFields.split(',')) {
+                if (Object.hasOwn(autofillTextareas, key)) expandedFields.add(key);
+            }
+        }
         if (typeof savedDraft.genre === 'string' && ['fantasy', 'realistic', 'scifi', 'horror'].includes(savedDraft.genre)) {
             selectedGenre = savedDraft.genre;
             genreButtons.forEach(b => {
@@ -1220,8 +1591,8 @@ export function bindAdventureWizardEvents(rootEl) {
         if (premiseInput && typeof savedDraft.premise === 'string') premiseInput.value = savedDraft.premise;
         if (typeof savedDraft.countsTouchedByUser === 'boolean') countsTouchedByUser = savedDraft.countsTouchedByUser;
         if (locCountInput && typeof savedDraft.countLoc === 'number') locCountInput.value = String(clampCount(savedDraft.countLoc));
-        if (t1CountInput && typeof savedDraft.countT1 === 'number') t1CountInput.value = String(clampTierCount(savedDraft.countT1));
-        if (t2PerT1Input && typeof savedDraft.countT2PerT1 === 'number') t2PerT1Input.value = String(clampTierCount(savedDraft.countT2PerT1));
+        if (t1CountInput && typeof savedDraft.countT1 === 'number') t1CountInput.value = String(clampT1Count(savedDraft.countT1));
+        if (t2PerT1Input && typeof savedDraft.countT2PerT1 === 'number') t2PerT1Input.value = String(clampT2PerT1Count(savedDraft.countT2PerT1));
         if (worldMapFlavorInput && typeof savedDraft.worldMapFlavor === 'string') worldMapFlavorInput.value = savedDraft.worldMapFlavor;
         if (facCountInput && typeof savedDraft.countFac === 'number') facCountInput.value = String(clampCount(savedDraft.countFac));
         if (npcCountInput && typeof savedDraft.countNpc === 'number') npcCountInput.value = String(clampCount(savedDraft.countNpc));
@@ -1256,13 +1627,14 @@ export function bindAdventureWizardEvents(rootEl) {
         if (reviewModeCb && typeof savedDraft.reviewMode === 'boolean') reviewModeCb.checked = savedDraft.reviewMode;
         if (typeof savedDraft.worldModel === 'string') savedWorldModel = savedDraft.worldModel;
         if (typeof savedDraft.scenarioModel === 'string') savedScenarioModel = savedDraft.scenarioModel;
-        if (typeof savedDraft.activeTab === 'string' && ['world', 'character', 'adventure'].includes(savedDraft.activeTab)) {
+        if (typeof savedDraft.activeTab === 'string' && ['world', 'worldmap', 'character', 'adventure'].includes(savedDraft.activeTab)) {
             switchTab(savedDraft.activeTab);
         }
         if (savedDraft.open === true) {
             section.classList.add('is-open');
             toggleBtn?.setAttribute('aria-expanded', 'true');
             if (bodyEl) bodyEl.style.display = '';
+            fitExpandedTextareas();
             if (!profilesLoaded) void loadProfiles();
         }
     }

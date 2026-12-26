@@ -12,7 +12,10 @@ import {
 } from '../extensions/multihog/map-architect-prompt.js';
 import { DEFAULT_MAP_AGENT_CLASSIFIER_SYSTEM_PROMPT } from '../extensions/multihog/map-agent-classifier.js';
 import { EVOLUTION_AUTHORITY_CONTRACT } from '../extensions/multihog/map-evolution-prompt-builder.js';
-import { DEFAULT_ADVENTURE_ECONOMY_SYSTEM_PROMPT } from '../extensions/multihog/adventure-wizard-prompts.js';
+import {
+    DEFAULT_ADVENTURE_AUTOFILL_SYSTEM_PROMPT,
+    DEFAULT_ADVENTURE_ECONOMY_SYSTEM_PROMPT,
+} from '../extensions/multihog/adventure-wizard-prompts.js';
 
 /**
  * Pure gameplay prompt defaults & safe template expansion.
@@ -290,6 +293,7 @@ export const GAMEPLAY_GLOBAL_PROMPT_DEFAULTS = Object.freeze({
     mapAgentClassifierSystemPrompt: DEFAULT_MAP_AGENT_CLASSIFIER_SYSTEM_PROMPT,
     mapEvolutionAuthorityContractPrompt: EVOLUTION_AUTHORITY_CONTRACT,
     adventureWizardEconomySystemPrompt: DEFAULT_ADVENTURE_ECONOMY_SYSTEM_PROMPT,
+    adventureWizardAutofillSystemPrompt: DEFAULT_ADVENTURE_AUTOFILL_SYSTEM_PROMPT,
     adventureOpeningInstructionPrompt: DEFAULT_ADVENTURE_OPENING_INSTRUCTION_PROMPT,
     worldConsolidationSystemPrompt: DEFAULT_WORLD_CONSOLIDATION_SYSTEM_PROMPT,
     worldSkeletonSourceSystemPrompt: DEFAULT_WORLD_SKELETON_SOURCE_SYSTEM_PROMPT,

@@ -9,6 +9,11 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { executeUtilityGeneration } from '../src/multihog/utility-generation-executor.js';
 import { composeNarratorMessages } from '../public/scripts/multihog/prompt-snapshot.js';
+import {
+    parseGeneratedAdventureAutofill,
+    rollAdventureAutofillSeed,
+    validateAdventureEntitiesIntent,
+} from '../src/multihog/adventure-generation.js';
 import { DEFAULT_ADVENTURE_ENTITY_SYSTEM_PROMPT } from '../public/scripts/extensions/multihog/adventure-wizard-prompts.js';
 
 function textProvider(responseText, onDispatch = () => {}) {
@@ -637,5 +642,285 @@ describe('Create Adventure server-side generation and atomic SQLite commits', ()
         })));
         expect(invalidRun.status).toBe('failed');
         expect(invalidRun.error?.code).toBe('INVALID_ADVENTURE_ECONOMY_OUTPUT');
+    });
+
+    test('rollAdventureAutofillSeed covers all genres and returns complete varied creative seeds', () => {
+        const genresSeen = new Set();
+        for (let i = 0; i < 4; i++) {
+            const seed = rollAdventureAutofillSeed((min, max) => (i === min ? min : Math.min(i, max - 1)));
+            genresSeen.add(seed.genre);
+            expect(seed.subgenreEra.length).toBeGreaterThan(10);
+            expect(seed.tone.length).toBeGreaterThan(10);
+            expect(seed.hookAngle.length).toBeGreaterThan(10);
+            expect(seed.protagonistAngle.length).toBeGreaterThan(10);
+            expect(seed.timeOfDay).toMatch(/\(\d{2}:\d{2}\)/);
+        }
+        expect([...genresSeen].sort()).toEqual(['fantasy', 'horror', 'realistic', 'scifi']);
+    });
+
+    test('validateAdventureEntitiesIntent enforces max 4 T1 regions and max 3 T2 sites per region', () => {
+        expect(() => validateAdventureEntitiesIntent({
+            kind: 'adventure-entities',
+            category: 'LOC',
+            count: 4,
+            genre: 'fantasy',
+            worldMapTierPlan: { t1Count: 4, t2PerT1: 3, phase: 'T1' },
+        })).not.toThrow();
+
+        expect(() => validateAdventureEntitiesIntent({
+            kind: 'adventure-entities',
+            category: 'LOC',
+            count: 5,
+            genre: 'fantasy',
+            worldMapTierPlan: { t1Count: 5, t2PerT1: 2, phase: 'T1' },
+        })).toThrow(/between 0 and 4/);
+
+        expect(() => validateAdventureEntitiesIntent({
+            kind: 'adventure-entities',
+            category: 'LOC',
+            count: 4,
+            genre: 'fantasy',
+            worldMapTierPlan: { t1Count: 2, t2PerT1: 4, phase: 'T2' },
+        })).toThrow(/between 0 and 3/);
+    });
+
+    test('adventure-wizard-autofill runs in global and campaign scopes, seeds bare calls, omits seed with instructions, and honors custom prompt', async () => {
+        const autofillPayload = JSON.stringify({
+            genre: 'Sci-Fi',
+            startTime: '6:45 pm',
+            premise: 'A cloud-skimming relay station faces an audit before storm season.',
+            worldInstructions: 'Favor weathered industrial guilds and salvage brokers.',
+            countLoc: 12,
+            countFac: 3,
+            countNpc: 5,
+            countT1: 9,
+            countT2PerT1: 7,
+            worldMapFlavor: 'Buoyant steel decks lashed above golden sulfur haze.',
+            charName: 'Maren Sol',
+            charClass: 'ship engineer',
+            charLevel: '4',
+            charInstructions: 'Former pressure-hull diver repaying a salvage lien.',
+            startingCircumstances: 'An unscheduled tug drops off sealed diplomatic crates.',
+            openingInstructions: 'Open with alarm bells muffled by rain on the docking glass.',
+        });
+
+        // Bare call in global scope (no chat required) injects RANDOM CREATIVE SEED
+        let bareUserPrompt = '';
+        let bareSystemPrompt = '';
+        state.commitComponent({
+            scope: 'global',
+            scopeId: 'current',
+            component: 'global-config',
+            expectedRevision: state.getComponent('global', 'current', 'global-config').revision,
+            mutationId: 'custom-autofill-prompt',
+            operations: [{ type: 'set', path: 'adventureWizardAutofillSystemPrompt', value: 'CUSTOM AUTOFILL PROMPT SENTINEL' }],
+        });
+        const revGlobal = revisions();
+        const globalQueued = state.queueUtilityRun({
+            callerId: 'adventure-wizard-autofill',
+            purpose: 'Adventure Wizard Auto-Fill',
+            scope: 'global',
+            expectedGlobalRevision: revGlobal.expectedGlobalRevision,
+            profileId: profile.id,
+            expectedProfileRevision: profile.revision,
+            intent: {
+                kind: 'adventure-autofill',
+                genre: 'fantasy',
+                worldMapsEnabled: true,
+                createCharacter: true,
+                hasImport: false,
+            },
+            mutationId: crypto.randomUUID(),
+        });
+        const globalClaimed = state.claimNextUtilityRun();
+        expect(globalClaimed.id).toBe(globalQueued.runId);
+        const globalRun = await executeUtilityGeneration({
+            repository: state,
+            run: globalClaimed,
+            provider: textProvider(autofillPayload, input => {
+                bareSystemPrompt = input.messages[0].content;
+                bareUserPrompt = input.messages[1].content;
+            }),
+            directories,
+            readSecret: () => 'test-key',
+            chats,
+        });
+        expect(globalRun.status).toBe('succeeded');
+        expect(bareSystemPrompt).toContain('CUSTOM AUTOFILL PROMPT SENTINEL');
+        expect(bareUserPrompt).toContain('## RANDOM CREATIVE SEED');
+        expect(bareUserPrompt).not.toContain('## USER INSTRUCTIONS');
+        expect(globalRun.output.autofill).toEqual({
+            genre: 'scifi',
+            startTime: '18:45',
+            premise: 'A cloud-skimming relay station faces an audit before storm season.',
+            worldInstructions: 'Favor weathered industrial guilds and salvage brokers.',
+            countLoc: 12,
+            countFac: 3,
+            countNpc: 5,
+            countT1: 4,
+            countT2PerT1: 3,
+            worldMapFlavor: 'Buoyant steel decks lashed above golden sulfur haze.',
+            charName: 'Maren Sol',
+            charClass: 'Ship Engineer',
+            charLevel: '4',
+            charInstructions: 'Former pressure-hull diver repaying a salvage lien.',
+            startingCircumstances: 'An unscheduled tug drops off sealed diplomatic crates.',
+            openingInstructions: 'Open with alarm bells muffled by rain on the docking glass.',
+        });
+
+        // Instructions call in campaign scope omits RANDOM CREATIVE SEED
+        let instructedUserPrompt = '';
+        const instructedRun = await runUtility('adventure-wizard-autofill', 'Adventure Wizard Auto-Fill', {
+            kind: 'adventure-autofill',
+            genre: 'horror',
+            instructions: 'A quiet 1970s seaside motel during a freezing fog.',
+            worldMapsEnabled: false,
+            createCharacter: true,
+            hasImport: false,
+        }, textProvider(autofillPayload, input => {
+            instructedUserPrompt = input.messages[1].content;
+        }));
+        expect(instructedRun.status).toBe('succeeded');
+        expect(instructedUserPrompt).toContain('## USER INSTRUCTIONS');
+        expect(instructedUserPrompt).toContain('freezing fog');
+        expect(instructedUserPrompt).not.toContain('## RANDOM CREATIVE SEED');
+    });
+
+    test('parseGeneratedAdventureAutofill normalizes genre synonyms, clamps counts, falls back unknown archetypes, and handles startTime/charLevel', () => {
+        const parsed = parseGeneratedAdventureAutofill(JSON.stringify({
+            genre: 'Modern',
+            startTime: '00:15',
+            premise: 'City water inspectors trace unauthorized cistern bypasses.',
+            countT1: 99,
+            countT2PerT1: -2,
+            charClass: 'Unlisted Custom Job',
+            charLevel: 'not-a-number',
+        }), { genre: 'fantasy', hasImport: true });
+        expect(parsed.genre).toBe('realistic');
+        expect(parsed.startTime).toBe('00:15');
+        expect(parsed.countT1).toBe(4);
+        expect(parsed.countT2PerT1).toBe(0);
+        expect(parsed.countLoc).toBe(0);
+        expect(parsed.charClass).toBe('__none__');
+        expect(parsed.charLevel).toBeNull();
+    });
+
+    test('adventure-wizard-autofill Fill This Page includes already-filled fields, skips seed when populated, and scopes output per tab', async () => {
+        // World Map tab with existing premise — sees premise, omits seed, returns only worldmap fields
+        let worldmapUser = '';
+        const wmRun = await runUtility('adventure-wizard-autofill', 'Adventure Wizard Auto-Fill', {
+            kind: 'adventure-autofill',
+            genre: 'fantasy',
+            page: 'worldmap',
+            currentFields: {
+                genre: 'fantasy',
+                premise: 'Bog-iron rail frontier running across darkening peatlands.',
+                worldInstructions: 'Keep settlements sparse and tied to rail depots.',
+            },
+            worldMapsEnabled: true,
+            createCharacter: true,
+            hasImport: false,
+        }, textProvider(JSON.stringify({
+            countT1: 8,
+            countT2PerT1: 5,
+            worldMapFlavor: 'Sodden peat basins linked by elevated iron trestles.',
+        }), input => {
+            worldmapUser = input.messages[1].content;
+        }));
+        expect(wmRun.status).toBe('succeeded');
+        expect(worldmapUser).toContain('## ALREADY FILLED FORM FIELDS');
+        expect(worldmapUser).toContain('Bog-iron rail frontier');
+        expect(worldmapUser).not.toContain('## RANDOM CREATIVE SEED');
+        expect(wmRun.output.autofill).toEqual({
+            page: 'worldmap',
+            countT1: 4,
+            countT2PerT1: 3,
+            worldMapFlavor: 'Sodden peat basins linked by elevated iron trestles.',
+        });
+
+        // Blank Character tab — never rolls a random seed, keeps selected genre
+        let charUser = '';
+        const charRun = await runUtility('adventure-wizard-autofill', 'Adventure Wizard Auto-Fill', {
+            kind: 'adventure-autofill',
+            genre: 'scifi',
+            page: 'character',
+            currentFields: { genre: 'scifi' },
+            worldMapsEnabled: true,
+            createCharacter: true,
+            hasImport: false,
+        }, textProvider(JSON.stringify({
+            charName: 'Tomas Brigg',
+            charClass: 'ship engineer',
+            charLevel: null,
+            charInstructions: 'Keeps aging desalination valves patched together.',
+        }), input => {
+            charUser = input.messages[1].content;
+        }));
+        expect(charRun.status).toBe('succeeded');
+        expect(charUser).not.toContain('## RANDOM CREATIVE SEED');
+        expect(charUser).toContain('Selected genre: scifi');
+        expect(charRun.output.autofill).toEqual({
+            page: 'character',
+            charName: 'Tomas Brigg',
+            charClass: 'Ship Engineer',
+            charLevel: null,
+            charInstructions: 'Keeps aging desalination valves patched together.',
+        });
+
+        // Blank World tab via Fill This Page — never rolls a random seed either
+        let blankWorldUser = '';
+        const blankWorldRun = await runUtility('adventure-wizard-autofill', 'Adventure Wizard Auto-Fill', {
+            kind: 'adventure-autofill',
+            genre: 'horror',
+            page: 'world',
+            currentFields: {},
+            worldMapsEnabled: true,
+            createCharacter: true,
+            hasImport: false,
+        }, textProvider(JSON.stringify({
+            genre: 'horror',
+            startTime: '22:15',
+            premise: 'A shuttered inland canal station begins echoing old dispatch bells.',
+            worldInstructions: 'Ground every location in municipal upkeep and local silence.',
+            countLoc: 4,
+            countFac: 2,
+            countNpc: 5,
+        }), input => {
+            blankWorldUser = input.messages[1].content;
+        }));
+        expect(blankWorldRun.status).toBe('succeeded');
+        expect(blankWorldUser).not.toContain('## RANDOM CREATIVE SEED');
+        expect(blankWorldUser).toContain('Selected genre: horror');
+
+        // World and Opener tab parsing
+        expect(parseGeneratedAdventureAutofill(JSON.stringify({
+            genre: 'horror',
+            startTime: '23:10',
+            premise: 'A flooded quarry town keeps draining back toward the church.',
+            worldInstructions: 'Favor tight neighborhood gossip and municipal records.',
+            countLoc: 4,
+            countFac: 2,
+            countNpc: 5,
+        }), { page: 'world', genre: 'horror' })).toEqual({
+            page: 'world',
+            genre: 'horror',
+            startTime: '23:10',
+            premise: 'A flooded quarry town keeps draining back toward the church.',
+            worldInstructions: 'Favor tight neighborhood gossip and municipal records.',
+            countLoc: 4,
+            countFac: 2,
+            countNpc: 5,
+        });
+
+        expect(parseGeneratedAdventureAutofill(JSON.stringify({
+            startingCircumstances: 'The night watch bell rings twice during low tide.',
+            openingInstructions: 'Start at the wet stone landing with distant lantern glare.',
+            startTime: '11:30 PM',
+        }), { page: 'adventure', genre: 'horror' })).toEqual({
+            page: 'adventure',
+            startingCircumstances: 'The night watch bell rings twice during low tide.',
+            openingInstructions: 'Start at the wet stone landing with distant lantern glare.',
+            startTime: '23:30',
+        });
     });
 });

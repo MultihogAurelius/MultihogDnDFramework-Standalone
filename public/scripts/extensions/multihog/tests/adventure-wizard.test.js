@@ -897,4 +897,27 @@ describe('Create Adventure routing, call estimates, and world-context isolation'
         expect(second.state.generatedCounts.LOC).toBe(2);
         expect(h.deps.generateEntityBatch).toHaveBeenCalledTimes(4);
     });
+
+    it('exposes Fill for Me controls and enforces max 4 T1 regions and max 3 T2 sites per region in markup and constants', async () => {
+        const { readFileSync } = await import('node:fs');
+        const { ADVENTURE_WORLD_TIER_LIMITS } = await import('../adventure-wizard-prompts.js');
+        expect(ADVENTURE_WORLD_TIER_LIMITS).toEqual({ MAX_T1: 4, MAX_T2_PER_T1: 3 });
+
+        const renderer = readFileSync(new URL('../renderer.js', import.meta.url), 'utf8');
+        expect(renderer).toContain('id="rt-aw-fill-me"');
+        expect(renderer).toContain('id="rt-aw-fill-me-instructions"');
+        expect(renderer).toContain('id="rt-aw-fill-page"');
+        expect(renderer).toContain('id="rt-aw-reset-all"');
+        expect(renderer.indexOf('id="rt-aw-fill-me"')).toBeLessThan(renderer.indexOf('id="rt-aw-fill-me-instructions"'));
+        expect(renderer.indexOf('id="rt-aw-fill-me-instructions"')).toBeLessThan(renderer.indexOf('id="rt-aw-fill-page"'));
+        expect(renderer.indexOf('id="rt-aw-fill-page"')).toBeLessThan(renderer.indexOf('id="rt-aw-reset-all"'));
+        expect(renderer).toContain('id="rt-aw-autofill-prompt"');
+        expect(renderer).toContain('id="rt-aw-autofill-instructions"');
+        expect(renderer).toContain('id="rt-aw-autofill-run"');
+        expect(renderer).toContain('Fill All for Me');
+        expect(renderer).toContain('id="rt-aw-autofill-run-page"');
+        expect(renderer.indexOf('id="rt-aw-autofill-run"')).toBeLessThan(renderer.indexOf('id="rt-aw-autofill-run-page"'));
+        expect(renderer).toMatch(/id="rt-aw-count-t1"[^>]*max="4"/);
+        expect(renderer).toMatch(/id="rt-aw-count-t2-per-t1"[^>]*max="3"/);
+    });
 });
