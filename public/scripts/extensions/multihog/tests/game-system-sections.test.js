@@ -128,7 +128,8 @@ describe('effective system-prompt section state', () => {
         const onboarding = readFileSync(new URL('../renderer.js', import.meta.url), 'utf8');
 
         expect(settingsMarkup).toContain('Persistent Local Maps</span>');
-        expect(settingsMarkup).toContain('World Maps (Alpha)</span>');
+        expect(settingsMarkup).toContain('World Maps</span>');
+        expect(settingsMarkup).not.toContain('World Maps (Alpha)');
         expect(settingsMarkup).not.toContain('Text command — no function calling');
         expect(settingsMarkup).not.toContain('rpg_map_architect_opener');
         expect(settingsMarkup).toContain('server-owned CreateAreaMap tool');
@@ -136,7 +137,8 @@ describe('effective system-prompt section state', () => {
         expect(settingsMarkup).not.toContain('Location Mapping (Alpha)');
         expect(settingsMarkup).not.toContain('Dungeon Reality Mapping (Alpha)');
         expect(onboarding).toContain('Persistent Local Maps</span>');
-        expect(onboarding).toContain('World Maps (Alpha)</span>');
+        expect(onboarding).toContain('World Maps</span>');
+        expect(onboarding).not.toContain('World Maps (Alpha)');
         expect(onboarding).not.toContain('rt_onboarding_map_architect_opener');
         expect(onboarding).toContain('server-owned CreateAreaMap tool');
         expect(indexSource).not.toContain('setLocationMappingEnabled(');

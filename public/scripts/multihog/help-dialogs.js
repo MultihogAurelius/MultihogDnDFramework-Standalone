@@ -116,8 +116,8 @@ export async function showComponentsExplanation() {
                 ${card('🗺️', 'Persistent Local Maps',
         `When you enter a mapped site — dungeon, ruin, stronghold, lair, town, or city — a dedicated Map Architect builds a hidden objective map (room-scale for interiors, district-scale for settlements). The GM may invent shops and interiors against that skeleton. Function calling must be enabled.`
     )}
-                ${card('🌐', 'World Maps (Alpha)',
-        `Opt-in Alpha feature. Adds a T1–T3 world hierarchy (regions, sites, localities), relative coordinates, routes, and spatial Lorebook Agent / Create Adventure geography placement. Off by default; disabling pauses World Maps without deleting already-stored geography.`
+                ${card('🌐', 'World Maps',
+        `Adds a T1–T3 world hierarchy (regions, sites, localities), relative coordinates, routes, and spatial Lorebook Agent / Create Adventure geography placement. On by default for new campaigns; disabling pauses World Maps without deleting already-stored geography.`
     )}
                 ${card('🧭', 'CYOA Mode (action choices every turn)',
         `Choose-your-own-adventure style: the narrator ends outputs with numbered courses of action and fitting emojis so you can pick what to do next.`

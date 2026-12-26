@@ -921,7 +921,7 @@ export function bindAdventureWizardEvents(rootEl) {
                 syncFinishExistingMapButton();
                 renderState(latestState || coordinator.getState());
                 worldMapStatusEl.textContent = data.disabled
-                    ? 'World Maps (Alpha) is currently turned off in Components.'
+                    ? 'World Maps is currently turned off in Components.'
                     : 'No world map generated for this campaign yet.';
                 return;
             }
@@ -943,7 +943,7 @@ export function bindAdventureWizardEvents(rootEl) {
 
     genWorldMapOnlyBtn?.addEventListener('click', () => {
         if (!isWorldMapsOn()) {
-            toastr.warning('Enable World Maps (Alpha) in Components first.', 'World Map');
+            toastr.warning('Enable World Maps in Components first.', 'World Map');
             return;
         }
         const t1 = clampTierCount(t1CountInput?.value);
@@ -1052,7 +1052,7 @@ export function bindAdventureWizardEvents(rootEl) {
                 void refreshWorldMapPreview();
             }
         } catch (error) {
-            toastr.error(error?.message || 'Could not update World Maps (Alpha).', 'World Maps (Alpha)');
+            toastr.error(error?.message || 'Could not update World Maps.', 'World Maps');
         } finally {
             worldMapToggleCb.disabled = false;
             syncWorldTierControls();

@@ -27,6 +27,7 @@ export function validNarratorDefaults(value) {
 export function narratorDefaultsForCampaign(defaults = {}) {
     const config = { ...defaults };
     if (defaults.syspromptModules) config.syspromptModules = { ...factory.syspromptModules, ...defaults.syspromptModules };
+    else config.syspromptModules = { world_maps: factory.syspromptModules.world_maps };
     if (Object.hasOwn(defaults.syspromptModules || {}, 'party_bench')) {
         const enabled = defaults.syspromptModules.party_bench;
         config.modules = { ...factory.modules, 'benched party': enabled, ...(enabled ? { party: true } : {}) };

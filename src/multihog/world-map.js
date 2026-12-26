@@ -282,7 +282,7 @@ export async function worldRequest(context, request) {
     const { chatId, action, draft, source, mutationId } = request;
     if (action === 'plan-routes') {
         const current = inspect(repository, lore, chatId);
-        demand(current.worldMapsEnabled, 'Enable World Maps (Alpha) in Components first.');
+        demand(current.worldMapsEnabled, 'Enable World Maps in Components first.');
         demand(current.world, 'Initialize the world map before generating routes.');
         return populatePlannedRoutes(context, chatId, { mutationId: mutationId || 'adventure-routes' });
     }
@@ -299,7 +299,7 @@ export async function worldRequest(context, request) {
     if (action === 'commit') {
         demand(source?.chatId === chatId, 'Campaign mismatch.');
         const current = inspect(repository, lore, chatId);
-        demand(current.worldMapsEnabled, 'Enable World Maps (Alpha) in Components first.');
+        demand(current.worldMapsEnabled, 'Enable World Maps in Components first.');
         return commit(context, source, draft, mutationId);
     }
     if (action === 'delete') {
@@ -367,7 +367,7 @@ export async function worldRequest(context, request) {
     }
     const current = inspect(repository, lore, chatId);
     if (action === 'propose') {
-        demand(current.worldMapsEnabled, 'Enable World Maps (Alpha) in Components first.');
+        demand(current.worldMapsEnabled, 'Enable World Maps in Components first.');
         demand(!current.world, 'Campaign already reconciled.');
         const proposal = await propose(context, current);
         const classified = new Set(proposal.locations.map(row => row.id));

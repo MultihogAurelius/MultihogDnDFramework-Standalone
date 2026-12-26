@@ -16,7 +16,7 @@ it('unset narrator flags retain shipped CYOA and quest defaults', () => {
     expect(KNOWN_TOGGLE_DEFAULTS).toEqual(Object.fromEntries(Object.keys(KNOWN_TOGGLE_DEFAULTS).map(key => [key, defaults[key]])));
     const state = readNarratorOptions({ identity: () => ({ state: 'loaded', chatId: 'original' }),
         read: component => ({ scopeId: component === 'campaign-config' ? 'original' : 'current', value: {} }) });
-    expect(state.values).toMatchObject({ CYOA_mode: defaults.CYOA_mode, ...QUEST_POLICY_DEFAULTS });
+    expect(state.values).toMatchObject({ CYOA_mode: defaults.CYOA_mode, world_maps: false, ...QUEST_POLICY_DEFAULTS });
 });
 it('reads and edits global options while unloaded without capturing a campaign or clearing other defaults', async () => {
     const identity = () => ({ state: 'unloaded', chatId: '' }), fence = new AbortController();
@@ -25,7 +25,7 @@ it('reads and edits global options while unloaded without capturing a campaign o
     const write = vi.fn(), capture = vi.fn();
     const control = createNarratorOptionControl({ identity, signal: () => fence.signal, write, capture,
         writeDefaults: async derive => { narratorDefaults = derive(narratorDefaults); } });
-    expect(readNarratorOptions({ read, identity }).values).toMatchObject({ loot: false, questsDeadlines: true, questsFrustration: true });
+    expect(readNarratorOptions({ read, identity }).values).toMatchObject({ loot: false, world_maps: true, questsDeadlines: true, questsFrustration: true });
     await control.set('questsDeadlines', false);
     expect(narratorDefaults).toEqual({ narrativePacing: 'downtime',
         syspromptModules: { loot: false, questsDeadlines: false, questsFrustration: false } });

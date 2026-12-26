@@ -23,7 +23,7 @@ const nativeDefinitions = [
 const mappingTag = 'dungeon_reality_and_hidden_mapping';
 const mappingTitle = 'Builds persistent district-scale settlements and room-scale dungeons or significant interiors. Settlement buildings remain assets unless CreateAreaMap explicitly promotes them.';
 const worldMapsTag = 'world_maps';
-const worldMapsTitle = 'Opt-in Alpha feature. Enables the T1–T3 world map hierarchy (regions, sites, localities), relative coordinates, routes, and spatial tools. Turning this off pauses World Maps without deleting stored geography.';
+const worldMapsTitle = 'Enables the T1–T3 world map hierarchy (regions, sites, localities), relative coordinates, routes, and spatial tools. On by default for new campaigns. Turning this off pauses World Maps without deleting stored geography.';
 export function readNarratorOptions({ read = readStateComponent, identity = getChatIdentity } = {}) {
     const chat = identity(), component = narratorConfigurationComponent(chat);
     if (!component) return { available: false, values: {} };
@@ -33,7 +33,9 @@ export function readNarratorOptions({ read = readStateComponent, identity = getC
     const library = catalog.filter(row => row.origin === 'unlocked_base').map(row => ({ origin: row.origin, baseTag: row.baseTag,
         enabled: row.scope === 'global' ? row.globalEnabled === true : states[row.id] === true,
         _chatSetupMember: row.scope === 'global' || Object.hasOwn(states, row.id) }));
-    const settings = { syspromptModules: { ...factoryOptions, ...campaign.syspromptModules }, customSyspromptLibrary: library,
+    const settings = { syspromptModules: chat.chatId
+            ? { ...factoryOptions, ...campaign.syspromptModules, world_maps: campaign.syspromptModules?.world_maps === true }
+            : { ...factoryOptions, ...campaign.syspromptModules }, customSyspromptLibrary: library,
         npcRelationshipBars: campaign.npcRelationshipBars };
     return { available: true, chatId: chat.chatId || '',
         locked: Object.fromEntries([...Object.keys(KNOWN_TOGGLE_DEFAULTS), 'relationship_tracking'].map(key => [key, library.some(row => row.baseTag === key && row._chatSetupMember)])),

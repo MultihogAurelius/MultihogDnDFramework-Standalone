@@ -52,12 +52,12 @@ test.each(['character', 'group'])('%s creation captures its configured scale wit
     setDefault(300);
     const global = state.getComponent('global', 'current', 'global-config');
     const input = request({ kind }), result = chats.createChat(input);
-    expect(result.componentRevisions).toEqual({ 'tracker-config': 1, tracker: 1 });
+    expect(result.componentRevisions).toEqual({ 'tracker-config': 1, tracker: 1, 'campaign-config': 1 });
     expect(state.getComponent('campaign', result.chatId, 'tracker')).toMatchObject({ revision: 1, value: { npcRelationshipMax: 300 } });
     expect(state.getComponent('global', 'current', 'global-config')).toEqual(global);
     const events = state.database.prepare('SELECT event_type, component_revisions_json FROM multihog_lifecycle_events WHERE mutation_id = ? ORDER BY sequence').all(input.mutationId);
     expect(events.map(row => row.event_type)).toEqual(['campaign:changed', 'chat:committed']);
-    for (const event of events) expect(JSON.parse(event.component_revisions_json)).toEqual({ 'tracker-config': 1, tracker: 1 });
+    for (const event of events) expect(JSON.parse(event.component_revisions_json)).toEqual({ 'tracker-config': 1, tracker: 1, 'campaign-config': 1 });
 });
 
 test('factory scales remain sparse and existing campaigns never inherit later default changes', () => {
@@ -70,7 +70,7 @@ test('factory scales remain sparse and existing campaigns never inherit later de
     expect(state.getComponent('campaign', implicit.chatId, 'tracker').revision).toBe(0);
     setDefault(150);
     const factory = chats.createChat(request());
-    expect(factory.componentRevisions).toEqual({ 'tracker-config': 1 });
+    expect(factory.componentRevisions).toEqual({ 'tracker-config': 1, 'campaign-config': 1 });
     expect(state.getComponent('campaign', factory.chatId, 'tracker').revision).toBe(0);
 });
 
@@ -146,7 +146,7 @@ test('new character and group chats capture narrator defaults while existing cha
         loadToken: first.loadToken, mutationId: crypto.randomUUID() });
     const campaign = chatId => state.getStoredComponent('campaign', chatId, 'campaign-config');
     expect(campaign(original.chatId).revision).toBe(0);
-    expect(campaign(next.chatId).value).toEqual({ narrativePacing: 'downtime' });
+    expect(campaign(next.chatId).value).toEqual({ narrativePacing: 'downtime', syspromptModules: { world_maps: true } });
     for (const id of [first.chatId, branch.chatId]) expect(campaign(id).value).toMatchObject({
         narrativePacing: 'shorter_outputs', rngEnabled: false, npcRelationshipBars: true,
         modules: { party: true, 'benched party': false },

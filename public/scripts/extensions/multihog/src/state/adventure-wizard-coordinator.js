@@ -403,7 +403,7 @@ export function createAdventureWizardCoordinator(deps) {
             const target = counts[category];
             if (target <= 0) continue;
 
-            // Two-phase LOC generation when World Maps (Alpha) tier plan is active:
+            // Two-phase LOC generation when World Maps tier plan is active:
             // commit T1 regions first so T2 sites reference real LOC:N IDs (no $batch:N math).
             const locPhases = category === 'LOC' && config.worldMapTierPlan
                 ? (() => {

@@ -12,7 +12,7 @@ export function isWorldInitialized(world) {
     ));
 }
 
-/** Return false only when the scope's campaign-config explicitly disables World Maps (Alpha). */
+/** Return true when the scope's campaign-config enables World Maps (omitted flags stay off for existing campaigns). */
 export function isWorldMapsEnabledForScope(database, scopeId) {
     if (!database || !scopeId) return true;
     const hasComponents = database.prepare(

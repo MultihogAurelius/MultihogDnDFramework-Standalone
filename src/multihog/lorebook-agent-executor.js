@@ -525,7 +525,7 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
     const activateWorld = Boolean(spatial && !scope.value.spatial && (hasNewLoc || hasGeography));
     return { core, loreWrite: {
         operations,
-        ...(spatial ? { geography } : {}),
+        ...(spatial && (scope.value.spatial || activateWorld) ? { geography } : {}),
         ...(activateWorld ? { activateWorld: true } : {}),
         scopeState: nextState, expectedScopeRevision: scope.revision,
         expectedBookRevisions,

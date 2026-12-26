@@ -1,6 +1,6 @@
 /** Stable sysprompt tag. UI copy says Persistent Local Maps; do not rename this key. */
 export const LOCATION_MAPPING_SECTION_TAG = 'dungeon_reality_and_hidden_mapping';
-/** Opt-in Alpha gate for T1–T3 World Maps. Defaults to false. */
+/** Gate for T1–T3 World Maps. New campaigns default to true; existing campaigns without the flag stay off. */
 export const WORLD_MAPS_SECTION_TAG = 'world_maps';
 
 /** Whether a built-in (non-unlocked) base section is currently enabled. */
@@ -35,9 +35,10 @@ export function isLocationMappingEnabled(settings) {
 }
 
 /**
- * Runtime opt-in gate for World Maps (Alpha): T1–T3 world hierarchy, coordinates,
+ * Runtime gate for World Maps: T1–T3 world hierarchy, coordinates,
  * routes, and spatial Lorebook Agent / Create Adventure geography passes.
- * Defaults to false; turning it off pauses World Maps without deleting stored spatial data.
+ * New campaigns default to true; existing campaigns without an explicit true flag stay off.
+ * Turning it off pauses World Maps without deleting stored spatial data.
  */
 export function isWorldMapsEnabled(settings) {
     if (!settings?.enabled) return false;

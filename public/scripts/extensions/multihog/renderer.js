@@ -2201,7 +2201,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     <div class="rt-aw-body" id="rt-aw-body" style="display:none;">
                         <div class="rt-aw-tabs" role="tablist" aria-label="Create Adventure sections">
                             <button type="button" class="rt-aw-tab-btn is-active" data-aw-tab="world" role="tab" aria-selected="true">World Themes</button>
-                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="worldmap" role="tab" aria-selected="false">World Map (Alpha)</button>
+                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="worldmap" role="tab" aria-selected="false">World Map</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="character" role="tab" aria-selected="false">Character</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="adventure" role="tab" aria-selected="false">Opener</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="review" role="tab" aria-selected="false">Review</button>
@@ -2259,7 +2259,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                     <input type="number" id="rt-aw-count-npc" class="text_pole" min="0" max="20" step="1" value="6" />
                                 </label>
                             </div>
-                            <small class="rt-aw-muted" id="rt-aw-world-loc-delegated" style="display:none;">Locations are managed in the <b>World Map (Alpha)</b> tab.</small>
+                            <small class="rt-aw-muted" id="rt-aw-world-loc-delegated" style="display:none;">Locations are managed in the <b>World Map</b> tab.</small>
 
                             <label class="rt-aw-label" for="rt-aw-world-instructions">
                                 <span>World Instructions (optional)</span>
@@ -2277,8 +2277,8 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         <div class="rt-aw-pane" data-aw-pane="worldmap" style="display:none;">
                             <label class="rt-aw-check-row" for="rt-aw-worldmap-toggle">
                                 <input type="checkbox" id="rt-aw-worldmap-toggle" />
-                                <span>Enable World Maps (Alpha)</span>
-                                <small class="rt-aw-muted">Opt-in tiered regions (T1) and sites (T2) with routes and spatial tools. Off by default.</small>
+                                <span>Enable World Maps</span>
+                                <small class="rt-aw-muted">Tiered regions (T1) and sites (T2) with routes and spatial tools. On by default.</small>
                             </label>
                             <fieldset id="rt-aw-worldmap-fields" class="rt-aw-worldmap-fields is-disabled" disabled>
                                 <div class="rt-aw-counts-header">
@@ -2984,9 +2984,9 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         </label>
                         </div>
                         <div>
-                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;" title="Opt-in Alpha feature. Enables the T1–T3 world map hierarchy (regions, sites, localities), relative coordinates, routes, and spatial tools. Turning this off pauses World Maps without deleting stored geography.">
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;" title="Enables the T1–T3 world map hierarchy (regions, sites, localities), relative coordinates, routes, and spatial tools. On by default for new campaigns. Turning this off pauses World Maps without deleting stored geography.">
                             <input type="checkbox" id="rt_onboarding_mod_world_maps" />
-                            <span>🌐 World Maps (Alpha)</span>
+                            <span>🌐 World Maps</span>
                         </label>
                         </div>
                         <div style="display:flex;align-items:center;gap:6px;">
