@@ -141,6 +141,28 @@ describe('automatic art scheduling from scoped catalog identities', () => {
             { kind: 'npc', entryId: 'NPC:1' }, { kind: 'location', entryId: 'LOC:2' },
         ]);
     });
+    it('discards a stale catalog read without losing a new chat scan or its follow-up', async () => {
+        const previous = Promise.withResolvers();
+        const current = Promise.withResolvers();
+        services.read.mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise);
+        const oldScan = checkAndTriggerAutoGenerations(vi.fn());
+        services.chatId = 'new-chat';
+        resetAutoGenerationTracking();
+        const newScan = checkAndTriggerAutoGenerations(vi.fn());
+        const queued = checkAndTriggerAutoGenerations(vi.fn());
+        previous.reject(Object.assign(new Error('Campaign changed'), { code: 'CAMPAIGN_CHANGED' }));
+        await expect(oldScan).resolves.toBeUndefined();
+        current.resolve(services.entries.NPC);
+        await Promise.all([newScan, queued]);
+        expect(services.read.mock.calls.map(([category]) => category)).toEqual(['NPC', 'NPC', 'LOC', 'NPC', 'LOC']);
+        expect(services.resolve).not.toHaveBeenCalled();
+    });
+    it('handles a scope change during a scan without treating existing subjects as new', async () => {
+        services.read.mockRejectedValueOnce(Object.assign(new Error('Campaign changed'), { code: 'CAMPAIGN_CHANGED' }));
+        await checkAndTriggerAutoGenerations(vi.fn());
+        await checkAndTriggerAutoGenerations(vi.fn());
+        expect(services.resolve).not.toHaveBeenCalled();
+    });
     it('a catalog failure never seeds an empty successful scan', async () => {
         services.read.mockRejectedValueOnce(new Error('Read failed'));
         await expect(checkAndTriggerAutoGenerations(vi.fn())).rejects.toThrow('Read failed');

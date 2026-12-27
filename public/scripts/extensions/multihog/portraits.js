@@ -819,6 +819,7 @@ let autoGenResetEpoch = 0;
 export function resetAutoGenerationTracking() {
     console.log('[RPG Tracker] resetAutoGenerationTracking called. Clearing knownEntities and resetting isFirstCheck to true.');
     autoGenResetEpoch++;
+    activeAutoGenScan = null;
     knownEntities.clear();
     isFirstCheck = true;
     deferredAutoGenRefresh = null;
@@ -950,9 +951,13 @@ export function checkAndTriggerAutoGenerations(refresh) {
             try {
                 await runAutoGenerationCheck(nextRefresh);
             } catch (error) {
-                hasQueuedAutoGenScan = false;
-                queuedAutoGenRefresh = null;
-                throw error;
+                // A reset may already have started another chat's scan. Leave its queue alone.
+                if (autoGenResetEpoch !== runEpoch) return;
+                if (error?.code !== 'CAMPAIGN_CHANGED') {
+                    hasQueuedAutoGenScan = false;
+                    queuedAutoGenRefresh = null;
+                    throw error;
+                }
             }
             if (autoGenResetEpoch !== runEpoch || autoGenHoldDepth > 0 || !hasQueuedAutoGenScan) break;
             nextRefresh = queuedAutoGenRefresh || nextRefresh;
@@ -970,17 +975,12 @@ async function runAutoGenerationCheck(refresh) {
         return;
     }
     const s = readVisualState();
-    console.log('[RPG Tracker] checkAndTriggerAutoGenerations invoked. enablePortraits:', s.enablePortraits, 'isFirstCheck:', isFirstCheck);
-    if (s.enablePortraits === false) {
-        console.log('[RPG Tracker] checkAndTriggerAutoGenerations: enablePortraits is false. Exiting.');
-        return;
-    }
+    if (s.enablePortraits === false) return;
     const assertCurrent = captureVisualScan();
     if (!assertCurrent) return;
 
     const currentParty = getPartyMembers();
     const currentEnemies = getEnemyEntities();
-    console.log('[RPG Tracker] checkAndTriggerAutoGenerations: currentParty:', currentParty, 'currentEnemies:', currentEnemies);
 
     const npcEntries = s.portraitAutoGenerateNpcs && s.npcPortraits !== false
         ? await readScopedVisualCatalog('NPC') : [];
@@ -988,7 +988,6 @@ async function runAutoGenerationCheck(refresh) {
 
     // On initial startup/F5, record all existing entities as already known without generating anything
     if (isFirstCheck) {
-        console.log('[RPG Tracker] checkAndTriggerAutoGenerations: isFirstCheck is true. Registering existing entities to knownEntities Set without generating.');
         isFirstCheck = false;
         for (const name of currentParty) {
             const actorId = findMemoActorId(s.memoActorBindings, name);
@@ -1003,11 +1002,8 @@ async function runAutoGenerationCheck(refresh) {
             knownEntities.add(entry.id);
         }
         await checkAndTriggerLocationAutoGenerations(refresh, { isFirstCheck: true });
-        console.log('[RPG Tracker] checkAndTriggerAutoGenerations: knownEntities after first check:', Array.from(knownEntities));
         return;
     }
-
-    console.log('[RPG Tracker] checkAndTriggerAutoGenerations: Checking for new entities against known list:', Array.from(knownEntities));
 
     if (s.portraitAutoGenerateParty) {
         for (const name of currentParty) {

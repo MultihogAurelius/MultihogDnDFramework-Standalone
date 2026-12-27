@@ -431,7 +431,13 @@ function saveUserInput() {
 }
 const saveUserInputDebounced = debounce(saveUserInput);
 
-// Make the DIV element draggable:
+/** Compatibility for extensions importing the former MovingUI helper. Positions are session-only. */
+export function dragElement($element) {
+    if (!$element?.length || typeof $element.draggable !== 'function') return;
+    const id = $element.attr('id');
+    const header = id && document.getElementById(id + 'header');
+    $element.draggable({ containment: 'window', handle: header || false });
+}
 
 /**@type {HTMLTextAreaElement} */
 const sendTextArea = document.querySelector('#send_textarea');

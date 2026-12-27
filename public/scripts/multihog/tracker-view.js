@@ -65,7 +65,7 @@ export function getDisplayQuests(memoText, view = readTrackerDisplayState({ layo
 
     const memoIds = new Set(memoQuests.map(q => q.id));
     const archivedFromSettings = (s.quests || []).filter(q =>
-        isArchivedQuestStatus(q.status) && !memoIds.has(q.id)
+        isArchivedQuestStatus(q.status) && !memoIds.has(q.id),
     );
     // Include archived rows still in memo until the next strip pass
     const archivedFromMemo = memoQuests.filter(q => isArchivedQuestStatus(q.status));
@@ -235,9 +235,13 @@ export function refreshRenderedView() {
     }
 
     if (historyIndex === -1 && !displayOverride) {
-        scheduleDeferred(() => {
-            if (!isLevelUpAgentActive(view.chatId || getActiveChatId())) {
-                checkAndTriggerAutoGenerations(refreshAll);
+        const chatId = view.chatId || getActiveChatId();
+        scheduleDeferred(async () => {
+            if (!chatId || chatId !== getActiveChatId() || isLevelUpAgentActive(chatId)) return;
+            try {
+                await checkAndTriggerAutoGenerations(refreshAll);
+            } catch (error) {
+                console.error('[RPG Tracker] Automatic artwork scan failed:', error);
             }
         });
     }
@@ -263,14 +267,12 @@ export function syncMemoView() {
         textarea.readOnly = !view.chatId;
         navLabel.classList.remove('clickable');
         navLabel.title = 'Current Live State';
-
     } else {
         // Snapshot stone
         textarea.value = history.memos[index];
         textarea.readOnly = true;
         navLabel.classList.add('clickable');
         navLabel.title = 'Click to RESTORE this state as LIVE';
-
     }
 
     if (currentPos === 0) {

@@ -449,10 +449,21 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
 
     // Apply System Prompt button (onboarding) — same logic as settings panel "Update Main Sysprompt"
     const onboardingBtnApply = el.querySelector('#rt_onboarding_btn_update_sysprompt');
-    if (onboardingBtnApply) {
+    if (onboardingBtnApply && !onboardingBtnApply._bound) {
+        onboardingBtnApply._bound = true;
         onboardingBtnApply.addEventListener('click', async () => {
-            await refreshManagedMain();
-            toastr['success']('System prompt applied! \u2705', 'RPG Tracker');
+            if (onboardingBtnApply.disabled) return;
+            onboardingBtnApply.disabled = true;
+            try {
+                await refreshManagedMain();
+                if (onboardingBtnApply.isConnected) {
+                    toastr.success('System prompt applied! ✅', 'RPG Tracker', { preventDuplicates: true });
+                }
+            } catch (error) {
+                if (onboardingBtnApply.isConnected) toastr.error(error.message, 'Could not apply system prompt');
+            } finally {
+                onboardingBtnApply.disabled = false;
+            }
         });
     }
 

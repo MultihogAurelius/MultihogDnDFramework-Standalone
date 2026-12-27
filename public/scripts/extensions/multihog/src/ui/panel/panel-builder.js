@@ -2533,7 +2533,9 @@ export function createPanel(dependencies) {
                 updateAgentStatusIndicator(false);
             }
             if (step.type === 'finish' && source === 'lorebook_agent') {
-                checkAndTriggerAutoGenerations(refreshAll);
+                void checkAndTriggerAutoGenerations(refreshAll).catch(error => {
+                    console.error('[RPG Tracker] Automatic artwork scan failed:', error);
+                });
             }
         }
     });

@@ -14,6 +14,8 @@ vi.mock('../ui-editors.js', () => ({ handleCategorySettings: vi.fn() }));
 vi.mock('../../../multihog/visual-settings-dialogs.js', () => ({ showPortraitSettingsMenu: vi.fn() }));
 vi.mock('../src/ui/panel/panel-scene-view.js', () => ({ resetSceneView: vi.fn(), syncAgentImmersionUi: vi.fn(), refreshImmersionView: vi.fn() }));
 vi.mock('../portraits.js', () => ({ capturePortraitReferenceEditor: portraits.capture }));
+vi.mock('../../../multihog/main-prompt-runtime.js', () => ({ refreshManagedMain: vi.fn() }));
+import { refreshManagedMain } from '../../../multihog/main-prompt-runtime.js';
 import { sectionPages } from '../../../multihog/tracker-render-state.js';
 import { readFileSync } from 'node:fs';
 import { bindRenderedCardEvents } from '../src/ui/panel/card-events.js';
@@ -44,6 +46,32 @@ describe('card event feature owners', () => {
     it('loads extracted UI modules without loading the application entry point', () => {
         expect(typeof bindRenderedCardEvents).toBe('function');
         expect(typeof createDetachedPanel).toBe('function');
+    });
+
+    it('applies once across repeated bindings and overlapping requests, then allows retry', async () => {
+        const pending = Promise.withResolvers();
+        refreshManagedMain.mockReturnValueOnce(pending.promise).mockRejectedValueOnce(new Error('Load failed'));
+        const button = { isConnected: true, addEventListener: vi.fn() };
+        const root = { querySelector: key => key === '#rt_onboarding_btn_update_sysprompt' ? button : null,
+            querySelectorAll: () => [], addEventListener() {} };
+        vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {} });
+        vi.stubGlobal('toastr', { success: vi.fn(), error: vi.fn() });
+        try {
+            bindRenderedCardEvents(root, '');
+            bindRenderedCardEvents(root, '');
+            expect(button.addEventListener).toHaveBeenCalledOnce();
+            const apply = button.addEventListener.mock.calls[0][1];
+            const first = apply();
+            await apply();
+            expect(refreshManagedMain).toHaveBeenCalledOnce();
+            pending.resolve();
+            await first;
+            expect(toastr.success).toHaveBeenCalledWith(expect.any(String), 'RPG Tracker', { preventDuplicates: true });
+            await apply();
+            expect(toastr.error).toHaveBeenCalledOnce();
+            expect(toastr.success).toHaveBeenCalledOnce();
+            expect(button.disabled).toBe(false);
+        } finally { vi.unstubAllGlobals(); }
     });
 
     it('owns one deselection listener per document across repeated card renders', () => {
