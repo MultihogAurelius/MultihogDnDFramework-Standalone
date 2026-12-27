@@ -14,7 +14,9 @@ vi.mock('../../../multihog/economy-anchor-service.js', () => ({ ensureCampaignEc
 vi.mock('../character-creator.js', () => ({ getArchetypesForGenre: () => ['Fighter'], generateQuickStartCharacter: f.character,
     generatePersonaBio: f.bio, addPlayerCardToLorebookAgent: f.card }));
 vi.mock('../../../chat-submission-service.js', () => ({ submitUserMessage: f.send }));
-import { runQuickStart } from '../quickstart.js';
+vi.mock('../adventure-wizard.js', () => ({ bindAdventureWizardEvents: vi.fn() }));
+import { simulationEntry } from '../world-simulation.js';
+import { bindQuickStartEvents, runQuickStart } from '../quickstart.js';
 beforeEach(() => {
     vi.stubGlobal('document', {});
     vi.resetAllMocks(); f.chatId = 'original'; f.changeAt = ''; f.calls = [];
@@ -54,4 +56,32 @@ it('a failed settings acknowledgement never dispatches a provider request', asyn
 it('the no-starter preference completes setup without submitting a chat message', async () => {
     f.read.mockReturnValue({ ...f.preferences, onboardingSendStarterMessage: false }); await runQuickStart('fantasy', root());
     expect(f.card).toHaveBeenCalledOnce(); expect(f.send).not.toHaveBeenCalled(); expect(toastr.success).toHaveBeenCalledOnce();
+});
+
+it('opens adventure setup and keeps it open on repeated clicks', async () => {
+    const doors = {};
+    let open = false;
+    const toggle = { getAttribute: () => String(open), click: () => { open = !open; }, focus: vi.fn(), scrollIntoView: vi.fn() };
+    const nodes = { '.rt-world-doors': doors, '#rt-adventure-wizard': {}, '#rt-aw-toggle': toggle };
+    bindQuickStartEvents({ querySelector: key => nodes[key] });
+    const button = { dataset: { world: 'play' } };
+    for (let i = 0; i < 2; i++) {
+        await doors.onclick({ target: { closest: () => button } });
+        expect(open).toBe(true);
+        expect(button.disabled).toBe(false);
+    }
+    expect(toggle.focus).toHaveBeenCalled();
+});
+
+it('offers branching only for campaigns with a clock and runs only on copies', () => {
+    const ready = { loaded: true, mapCount: 2, clockReady: true };
+    for (const change of [{ loaded: false }, { mapCount: null }, { mapCount: 0, clockReady: false }, { clockReady: false }]) {
+        const entry = simulationEntry({ ...ready, ...change });
+        expect(entry.branch || entry.run).toBeFalsy();
+        expect(entry.guidance).toBeTruthy();
+    }
+    expect(simulationEntry({ ...ready, mapCount: 0 }).branch).toBe(true);
+    expect(simulationEntry({ ...ready, mapCount: 0, copy: true }).run).toBe(true);
+    expect(simulationEntry(ready).branch).toBe(true);
+    expect(simulationEntry({ ...ready, copy: true }).run).toBe(true);
 });

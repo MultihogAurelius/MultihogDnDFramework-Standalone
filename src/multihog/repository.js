@@ -1,3 +1,4 @@
+import { validateWorldInstructions } from './world-instructions.js';
 import { isBaseSectionEnabled, isWorldMapsEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { compileCustomRng } from '../../public/scripts/multihog/custom-rng.js';
 import { keywordHits } from './lore-keywords.js';
@@ -1646,6 +1647,10 @@ export class MultihogRepository {
             && !validWorldDriftSettings(value.worldProgressionDrift)) {
             throw new MultihogStateError('World drift requires valid controls and probability tables totaling 100%.',
                 'INVALID_WORLD_DRIFT_SETTINGS', 400);
+        }
+        if (component === MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG && Object.hasOwn(value, 'worldInstructions')
+            && operations.some(operation => pathParts(operation.path)[0] === 'worldInstructions')) {
+            validateWorldInstructions(database, value.lorebookScopeId || scopeId, value.worldInstructions, stored?.value?.worldInstructions);
         }
         if (component === MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG && Object.hasOwn(value, 'mapEvolutionCurveballs')
             && !validEvolutionCurveballSettings(value.mapEvolutionCurveballs)) {

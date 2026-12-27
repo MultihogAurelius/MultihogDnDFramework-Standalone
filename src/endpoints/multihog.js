@@ -3,6 +3,7 @@ import { getChatStateRepository } from '../chat-state/registry.js';
 
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { MultihogStateError } from '../multihog/errors.js';
+import { simulationBranches, simulationTimeline } from '../multihog/simulation-timeline.js';
 import { companionRunStatus } from '../multihog/companion-run.js';
 import { openEventStream, startPreviewFrames, writeEvent } from '../multihog/generation-event-stream.js';
 import { readConnectionCatalog } from '../multihog/connection-catalog.js';
@@ -173,6 +174,16 @@ router.post('/evolution/sandbox/commit', (request, response) => {
         response.json(repositoryFor(request).commitEvolutionSandbox(request.body || {},
             getLorebookRepository(request.user.directories.root, request.user.directories.worlds)));
     } catch (error) { sendError(response, error); }
+});
+
+router.post('/evolution/timeline', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(simulationTimeline(repositoryFor(request), String(request.body?.chatId || ''))); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/evolution/branches', (request, response) => {
+    try { response.set('Cache-Control', 'no-store').json(simulationBranches(repositoryFor(request), String(request.body?.chatId || ''))); }
+    catch (error) { sendError(response, error); }
 });
 
 router.post('/evolution/history/list', (request, response) => {

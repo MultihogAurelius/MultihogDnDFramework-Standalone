@@ -469,7 +469,42 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
         expect(captures[1].messages[1].content).toContain('Second wave');
     });
 
+    test('private instructions follow stable sites and a destroyed bell stays destroyed across quiet ticks', async () => {
+        const map = lore.getMap(strongholdId).document;
+        map.assets.push({ id: 'bell', name: 'Bronze bell', kind: 'OBJECT', location: 'caves', state: 'DESTROYED', knowledge: 'UNREVEALED' });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'destroyed', operations: [{ op: 'setMap', id: strongholdId, document: map }] });
+        expect(() => setField('campaign-config', 'worldInstructions', { sites: { 'LOC:99999': { premise: 'Foreign' } } }))
+            .toThrow(expect.objectContaining({ code: 'MAP_SCOPE_CONFLICT' }));
+        expect(() => setField('campaign-config', 'worldInstructions', { campaign: 'a'.repeat(8001) }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_INSTRUCTIONS' }));
+        setField('campaign-config', 'worldInstructions', { campaign: 'Need real supplies.', sites: {
+            [strongholdId]: { premise: 'A bell summoned keepers.', evolution: 'Respect material losses.', updater: 'Track echoes.' },
+            [villageId]: { evolution: 'Preserve local grain.' },
+        } });
+        for (const hour of [12, 16]) {
+            setTime(hour * 60);
+            queueSites([strongholdId, villageId]);
+            const requests = [];
+            await runCoordinator(async function* (request) {
+                requests.push(request.messages[1].content);
+                yield { type: 'delta', text: '{"noop":true}' };
+            }).waitForIdle();
+            expect(requests).toHaveLength(2);
+            for (const request of requests) {
+                expect(request).toContain('Need real supplies.');
+                expect(request).not.toContain('Track echoes.');
+            }
+            const stronghold = requests.find(prompt => prompt.includes('Respect material losses.'));
+            expect(stronghold).toContain('DESTROYED');
+            expect(stronghold).toContain('A bell summoned keepers.');
+            expect(stronghold).not.toContain('Preserve local grain.');
+            expect(requests.find(prompt => prompt.includes('Preserve local grain.'))).not.toContain('A bell summoned keepers.');
+            expect(lore.getMap(strongholdId).document.assets.find(row => row.id === 'bell').state).toBe('DESTROYED');
+        }
+    });
+
     test('branching remaps LOC IDs inside mapEvolutionJourneys', async () => {
+        setField('campaign-config', 'worldInstructions', { sites: { [villageId]: { premise: 'Flooded village.' } } });
         queueSites([strongholdId], 'q-dep-branch');
         await runCoordinator(async function* () {
             yield { type: 'delta', text: JSON.stringify({
@@ -497,6 +532,8 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
         expect(dstJourney.toSiteId).not.toBe(srcJourney.toSiteId);
         expect(dstJourney.fromSiteId).toMatch(/^LOC:\d+$/);
         expect(dstJourney.toSiteId).toMatch(/^LOC:\d+$/);
+        expect(state.getComponent('campaign', branched.chatId, 'campaign-config').value.worldInstructions.sites)
+            .toEqual({ [dstJourney.toSiteId]: { premise: 'Flooded village.' } });
     });
 
     test('unified compaction commits layered digests, distilled detail with [PRIVATE], and pruned spent props atomically', async () => {

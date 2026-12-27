@@ -31,6 +31,7 @@ import {
     isLorebookAgentRuntimeActive,
 } from '../extensions/multihog/src/state/section-enabled.js';
 import { MULTIHOG_COMPONENTS } from './schema-registry.js';
+import { GAMEPLAY_GLOBAL_PROMPT_DEFAULTS } from './gameplay-prompts.js';
 import { resolvePromptSettings } from './managed-main.js';
 import { RNG_DEFAULTS } from './rng-configuration-contract.js';
 import { isInitialScenarioTurn, scenarioContext } from './scenario-context.js';
@@ -44,7 +45,7 @@ export const RNG_QUEUE_TAG_D20 = `[RNG_QUEUE ${RNG_QUEUE_VERSION}]`;
 export const RNG_QUEUE_TAG_D100 = `[RNG_QUEUE_d100 ${RNG_QUEUE_VERSION}]`;
 
 export const SYSTEM_CONTRIBUTION_KINDS = Object.freeze([
-    'managed-main', 'character', 'scenario-context', 'persona',
+    'managed-main', 'character', 'scenario-context', 'persona', 'world-instructions',
 ]);
 export const POST_HISTORY_CONTRIBUTION_KINDS = Object.freeze(['jailbreak', 'bench-returns']);
 const NATIVE_WORLD_INFO_KINDS = new Set([
@@ -485,6 +486,11 @@ export function composePromptContributions(snapshot, options = {}) {
         add('character', asObject(source.character).description);
     }
     if (!legacySlots.has('personaDescription')) add('persona', asObject(source.persona).description);
+    const worldGuidance = text(settings.worldInstructions?.campaign);
+    if (enabled && worldGuidance) {
+        const rule = text(settings.worldInstructionsPrompt) || GAMEPLAY_GLOBAL_PROMPT_DEFAULTS.worldInstructionsPrompt;
+        contributions.push(contribution('world-instructions', `${rule}\n\nCampaign\n${worldGuidance}`));
+    }
     add('jailbreak', source.promptManager?.jailbreak);
     const legacy = legacyPromptContributions(source, value => expandPromptMacros(value, source, { random, now }));
     contributions.push(...legacy);

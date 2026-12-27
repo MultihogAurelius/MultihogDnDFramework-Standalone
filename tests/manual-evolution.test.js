@@ -13,6 +13,8 @@ import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { WORLD_REPORT_METADATA_KEY } from '../public/scripts/extensions/multihog/world-progression-lib.js';
 import { recordEvolutionHistory } from '../src/multihog/evolution-history.js';
+import { MAP_EVOLUTION_CURVEBALL_DEFAULTS } from '../public/scripts/extensions/multihog/map-evolution-curveballs.js';
+import { simulationBranches, simulationTimeline } from '../src/multihog/simulation-timeline.js';
 
 describe('durable manual Map Evolution', () => {
     let directories, app, chats, lore, state, chat, profile, siteId;
@@ -62,6 +64,63 @@ describe('durable manual Map Evolution', () => {
     } }; }
     function worker(capture) { return new GenerationCoordinator(state, { chats, lore, directories,
         readSecret: () => 'fixture-secret', provider: provider(capture) }); }
+    test('an empty campaign can branch twice, simulate multiple ticks and hand each committed clock to regional progression', async () => {
+        chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Observer', mutationId: 'observer' });
+        field('tracker', 'currentMemo', '[TIME]\nCurrent Time: 06:00 AM, Day 2\n[/TIME]');
+        const id = seed('Observer atlas', chat.chatId);
+        const original = lore.getMap(id);
+        const copies = [];
+        for (const copy of ['Winter', 'Summer']) {
+            const branch = chats.branchChat({ sourceChatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+                simulationCopy: true, name: copy, targetChatId: crypto.randomUUID(), mutationId: copy });
+            const scope = branch.chatId;
+            copies.push({ id: scope, name: copy });
+            const mapped = branch.entryIdMap[id];
+            expect(mapped).not.toBe(id);
+            const clock = () => state.getComponent('campaign', scope, 'tracker');
+            const initial = clock().revision;
+            for (let tick = 0; tick < 2; tick++) {
+                const calls = [];
+                const input = { ...request(), chatId: scope, loadToken: branch.loadToken, expectedRevision: branch.revision,
+                    mutationId: copy + tick, options: { siteIds: [mapped], advanceMinutes: 1440, instruction: tick ? '' : copy + ' arrives.',
+                        simulation: { worldReport: true, curveballs: MAP_EVOLUTION_CURVEBALL_DEFAULTS, trackerRevision: clock().revision } } };
+                const queued = chats.queueEvolutionTask(input);
+                const coordinator = new GenerationCoordinator(state, { chats, lore, directories, readSecret: () => 'fixture',
+                    provider: { async *dispatch(req) {
+                        calls.push(req);
+                        if (req.purpose === 'world-progression') {
+                            yield { type: 'delta', text: '## Wider Currents\nSupply contracts shift.' };
+                            yield { type: 'done', finishReason: 'stop' };
+                        } else yield { type: 'delta', text: tick ? '{"noop":true}' : JSON.stringify(transaction) };
+                    } } });
+                await coordinator.waitForIdle();
+                const run = state.getGenerationRun(queued.runId);
+                expect(run.jobs.map(job => job.error)).toEqual([null, null]);
+                expect(run.status).toBe('finalized');
+                expect(run.jobs.find(row => row.kind === 'map-evolution').output.timeLabel)
+                    .toBe(run.jobs.find(row => row.kind === 'world-progression').output.periodLabel);
+                const timeline = simulationTimeline(state, scope);
+                expect(timeline).toHaveLength(tick + 1);
+                expect(timeline.at(-1).regional).toContain('Supply contracts shift.');
+                expect(timeline.at(-1).changes).toHaveLength(tick ? 0 : 1);
+                expect(timeline[0].changes[0]).toMatchObject({ rooms: ['square'], fields: ['geometry'] });
+                expect(calls.map(row => row.purpose)).toEqual(['map-evolution', 'world-progression']);
+                if (!tick) expect(calls[0].messages[1].content).toContain(copy + ' arrives.');
+                expect(chats.queueEvolutionTask(input).runId).toBe(queued.runId);
+                expect(() => chats.queueEvolutionTask({ ...input, mutationId: copy + '-stale' + tick })).toThrow(/clock changed/);
+                expect(clock().revision).toBe(initial + tick + 1);
+                expect(chats.getChat(scope).messages).toEqual([]);
+                expect(lore.getMap(mapped).document.areas[0].geometry).toContain('A ration notice.');
+            }
+            expect(lore.getMap(id)).toEqual(original);
+            expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('Day 2');
+        }
+        expect(simulationBranches(state, chat.chatId)).toHaveLength(2);
+        expect(simulationBranches(state, copies[1].id)).toEqual(expect.arrayContaining([
+            copies[0], { id: chat.chatId, name: 'Observer' },
+        ]));
+    });
+
     test.each([100, 2000])('manual Evolution consumes only reached due override %i', async due => {
         field('scheduler', 'mapEvolutionNextDueBySite', { [siteId]: due });
         const queued = chats.queueEvolutionTask(request());

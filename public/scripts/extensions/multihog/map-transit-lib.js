@@ -88,6 +88,7 @@ export function normalizeJourney(raw) {
             cargo: Array.isArray(raw.payload.cargo) ? raw.payload.cargo.map(clone) : [],
         }
         : null;
+    const stockManifest = countedJourneyStock(payload?.cargo || raw.stockManifest);
     return {
         id,
         status,
@@ -109,12 +110,20 @@ export function normalizeJourney(raw) {
         checkedJourneyIds: checkedJourneyIds.slice(-MAX_CHECKED_JOURNEY_IDS),
         entityId,
         payload,
+        ...(stockManifest.length ? { stockManifest } : {}),
         handoff: {
             observable: String(handoffRaw.observable || '').trim(),
             actorIntent: String(handoffRaw.actorIntent || '').trim(),
             sourceThreadIds,
         },
     };
+}
+
+export function countedJourneyStock(cargo) {
+    if (!Array.isArray(cargo)) return [];
+    return cargo.filter(item => ['OBJECT', 'LOOT'].includes(item?.kind) && typeof item.name === 'string'
+        && Number.isSafeInteger(item.count) && item.count > 0)
+        .map(({ kind, name, count }) => ({ kind, name, count }));
 }
 
 export function normalizeJourneysList(raw) {

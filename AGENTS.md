@@ -2,15 +2,17 @@
 
 ## Design philosophy
 
+**Multihog is a world simulator. Playing an RPG is one way to use it.** Treat creating a world, observing and shaping its history, and living in it as a character as equally important ways to use the same persistent world. Design new simulation features so time can advance without a player character, player action, chat message, or Narrator turn. Make changes and their causes easy to inspect while preserving what characters can discover in play. See [World simulation and scenario authoring](docs/world-simulation-and-scenario-authoring.md).
+
 **Low fucking around, high ROI per input.** Let players make meaningful choices without learning D&D or managing every detail. Offer archetypes for character creation and AI wizards for tasks like spell preparation. Support other systems and improvised homebrew.
 
 **The LLM is the game engine. The code is the plumbing.** Code guarantees durable memory, state integrity, context delivery, execution order, and fair dice rolls. Preserve established facts so the GM cannot move the goalposts. Let the model interpret rules, reason about causes, and adjudicate unexpected solutions.
 
 Before hardcoding a gameplay decision, ask whether a smarter model could handle it better tomorrow without a code change. If so, leave it to the model.
 
-**Develop by dyno.** The simulation cockpit is the default place to investigate gameplay, develop features, tune prompts, and verify fixes. Proactively reproduce problems and gather evidence there without waiting for the user to request a harness or play through a campaign. If a repeatable scenario is missing, extend the cockpit so we can run it again.
+**Use the CLI dyno for runtime verification.** The only permitted browser check is to load the page and read the console for startup errors. This check is optional. Never interact with the UI, manually or through automation. Do not click buttons, type, scroll, navigate through workflows, take screenshots, or inspect layouts. A clean console establishes only that no startup errors were observed.
 
-Reserve hands-on playtesting for questions the dyno and automated checks cannot answer, such as whether a reveal feels earned or a control feels awkward. Before asking the user to go into the trench, isolate the remaining question and provide the shortest way to experience it. If local inference is unavailable, run dry runs and offline checks and report what remains unverified.
+Ask the user on a case-by-case basis whether they want a feature tested in the CLI dyno. When they opt in, use the dyno to reproduce player-visible problems. Extend the harness when a repeatable scenario is missing. If local inference is unavailable, run dry runs and offline checks. Report anything these checks cannot verify, including visual appearance and interaction feel. Keep running the automated validation suites below.
 
 ## Where to work
 
@@ -82,7 +84,7 @@ Use Node.js `>=24.19 <25` per the root `package.json`. Run these commands from t
 - For extension changes, run `npm --prefix public/scripts/extensions/multihog test` (Vitest).
 - For server or shared code, run relevant Jest suites with `npm --prefix tests run test:unit`. To target specific files, append e.g. `-- --runTestsByPath generation-prompt-composer.test.js native-world-info.test.js`.
 - For storage changes, cover relevant app-state, lorebook, chat repository, projection, migration, and recovery tests.
-- Run ESLint on every changed JavaScript file. For live UI testing, restart the server after server changes and hard-refresh the browser after client changes.
+- Run ESLint on every changed JavaScript file.
 - On Windows, sandboxed shells may block temporary NTFS junction creation (`fs.symlinkSync(..., 'junction')` failing with `EPERM`) in `tests/generation-map-architect.test.js` (`character reference catalog rejects a junction rather than reading outside its native directory`) and `tests/reset-user-content.test.js` (`rejects a junction inside an allowlisted deletion tree`). Both pass outside the sandbox. Do not treat that `EPERM` as a code regression or rerun the entire suite; if you didn't touch junction/path-safety code, note it and move on (or rerun only that single test with `-t` outside the sandbox if you did).
 
 Before committing, check that intended tests pass, run `git diff --check`, and inspect `git status --short` for accidental databases, backups, projections, user data, or framework exports. Verify that no retired persistence authority or filename-based chat identity has returned.

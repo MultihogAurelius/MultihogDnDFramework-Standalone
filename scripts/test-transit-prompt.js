@@ -29,8 +29,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { setTimeout as wait } from 'node:timers/promises';
 import { setConfigFilePath } from '../src/util.js';
-import { formatDungeonMapForNarrator } from '../public/scripts/extensions/multihog/dungeon-reality.js';
+import { formatDungeonMapForNarrator, formatDungeonMapForPlayer } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import { formatNarratorSiteActivity } from '../public/scripts/extensions/multihog/map-evolution-lib.js';
 import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../public/scripts/extensions/multihog/map-evolution-prompt.js';
 import { EVOLUTION_AUTHORITY_CONTRACT, initialUserPrompt } from '../public/scripts/extensions/multihog/map-evolution-prompt-builder.js';
@@ -48,6 +49,8 @@ import {
     buildEnRouteUserPrompt,
 } from '../public/scripts/extensions/multihog/map-enroute-prompt.js';
 import { locationRows } from '../src/lorebooks/spatial-world.js';
+import { SALT_BELOW } from '../public/scripts/multihog/world-package.js';
+import { installWorld } from '../src/multihog/world-package.js';
 import { formatCampaignTime } from '../src/multihog/campaign-time.js';
 
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
@@ -76,7 +79,7 @@ const { values: args } = parseArgs({
 });
 
 if (args.help) {
-    console.log('Usage: node scripts/test-transit-prompt.js [--suite all|baseline|mechanical|siege|long|tristram|combined|enroute|feudal|feudal_narrator] [--case <name>] [--from-save <path>] [--dry-run] [--base-url <url>] [--model <id>] [--compress-threshold <n>] [--retries <n>] [--cot] [--save <path>] [--verbose]');
+    console.log('Usage: node scripts/test-transit-prompt.js [--suite all|winter|baseline|mechanical|siege|long|tristram|combined|enroute|feudal|feudal_narrator] [--case <name>] [--from-save <path>] [--dry-run] [--base-url <url>] [--model <id>] [--compress-threshold <n>] [--retries <n>] [--cot] [--save <path>] [--verbose]');
     process.exit(0);
 }
 
@@ -2922,7 +2925,261 @@ async function runFeudalTouristNarrator(endpoint) {
     }
 }
 
+async function playWinterMarket({ endpoint, state, chats, lore, directories, chatId, profile, stock, playerMap, time, stages, prompts, trace }) {
+    const inventory = (count, coins) => `[INVENTORY]\nWealth: ${coins} silver\nGear:\nOther Items:\n${count ? `- Camping supplies ×${count}\n` : ''}[/INVENTORY]`;
+    const tracker = () => state.getComponent('campaign', chatId, 'tracker');
+    const currentChat = chats.getChat(chatId);
+    const footer = `*(Location: The Brine Coast, The Hamlet, Provisioner)*\n*Level 1 | ${time}*`;
+    chats.commitChat({
+        chatId, expectedRevision: currentChat.revision, loadToken: currentChat.loadToken, mutationId: 'enter-market',
+        operations: [{ type: 'message.append', payload: { name: 'Narrator', is_user: false,
+            mes: `You enter the provisioner's shop off Salt Square. Mara usually charges one silver per camping bundle.\n\n${footer}` } }],
+    });
+    const seededTracker = tracker();
+    state.commitComponent({ scope: 'campaign', scopeId: chatId, component: 'tracker', mutationId: 'market-character',
+        expectedRevision: seededTracker.revision, operations: [{ type: 'set', path: 'currentMemo',
+            value: `[CHARACTER]\nName: Corin\nLevel: 1\nHP: 10/10\n[/CHARACTER]\n\n${inventory(0, 100)}\n\n${seededTracker.value.currentMemo}` }] });
+    state.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', mutationId: 'market-cadence',
+        expectedRevision: state.getComponent('global', 'current', 'global-config').revision,
+        operations: Object.entries({ enabled: true, routerEnabled: false, mapEvolutionEnabled: false, worldProgressionEnabled: false,
+            mapUpdaterEnabled: true, stateTrackerRunEvery: 1 }).map(([field, value]) => ({ type: 'set', path: field, value })) });
+
+    const market = [];
+    const turns = [
+        { stage: 'inquiry', before: 32, left: 32, owned: 0,
+            action: 'I ask Mara what comes in a camping bundle and what one costs. I am only asking, and I keep my purse closed.',
+            reply: 'Mara describes the oil, fuel, meal and bandages and quotes one silver per bundle. No money or supplies change hands.' },
+        { stage: 'buy-eight', before: 32, left: 24, owned: 8, quantity: 8,
+            action: 'If Mara can supply exactly eight camping bundles for one silver apiece, I pay the eight silver and pack the bundles. Otherwise I keep my silver.',
+            reply: 'Mara accepts eight silver and hands over exactly eight camping bundles. You pack them.' },
+        { stage: 'overdraw', before: 24, left: 24, owned: 8,
+            action: 'Can you sell me exactly twenty-five more camping bundles right now for one silver each? No partial order or advance payment.',
+            reply: 'Mara cannot fill the whole order. You keep your silver, and she keeps the bundles.' },
+        { stage: 'buy-last', before: 24, left: 0, owned: 32, quantity: 24,
+            action: 'If you can sell exactly twenty-four for one silver each, I pay the twenty-four silver and load all twenty-four bundles onto my handcart. No partial order.',
+            reply: 'Mara accepts twenty-four silver and helps load the final twenty-four camping bundles onto your cart.' },
+        { stage: 'sold-out', before: 0, left: 0, owned: 32,
+            action: 'Before I leave, I try to buy one more of the same bundle for one silver, only if Mara still has one available right here.',
+            reply: 'Mara tells you she has sold the last bundle. You put your silver away.' },
+    ];
+    for (const turn of turns) {
+        const { stage, before, left, owned, quantity } = turn;
+        const committedStock = stock();
+        const current = chats.getChat(chatId);
+        const intent = { chatId, expectedRevision: current.revision, loadToken: current.loadToken, mutationId: stage,
+            profileId: profile.id, userMessage: { name: 'Corin', is_user: true, mes: turn.action } };
+        const queued = chats.queueGeneration(intent);
+        const live = endpoint && makeLiveProvider(endpoint, trace, { current: stage });
+        const narratorRequests = [];
+        const rejectedStock = [];
+        const coordinator = new GenerationCoordinator(state, { chats, lore, directories, readSecret: () => 'dyno',
+            provider: { dispatch: async function* (req) {
+                if (!endpoint || req.purpose === 'narrator') prompts.push({ stage, purpose: req.purpose, messages: req.messages, tools: req.tools });
+                if (req.purpose === 'narrator') narratorRequests.push(...req.messages.map(msg => String(msg.content || '')));
+                if (live) {
+                    yield* live(req);
+                    return;
+                }
+                const correction = req.messages.some(msg => String(msg.content).includes('VALIDATION ERRORS'));
+                let response;
+                switch (req.purpose) {
+                    case 'narrator':
+                        response = `${turn.reply}\n\n${footer}`;
+                        break;
+                    case 'state-tracker':
+                        response = quantity ? inventory(owned, 100 - owned) : 'NO_CHANGES_DETECTED';
+                        break;
+                    case 'map-updater:classify':
+                        response = JSON.stringify({ action: 'UPDATE_EXISTING', site: 'The Hamlet', reason: 'Evaluate the shop interaction.' });
+                        break;
+                    case 'map-updater':
+                        if (correction) rejectedStock.push({ stock: stock(), memo: tracker().value.currentMemo,
+                            error: extractCorrectionExcerpt(req.messages[1].content) });
+                        if ((!quantity && correction) || stage === 'inquiry') {
+                            response = '{"noop":true}';
+                            break;
+                        }
+                        response = JSON.stringify({ operation_id: stage, operations: [{
+                            op: 'TRANSFER_STOCK', asset_id: 'camping-supplies', to: '$party', evidence: 'CONFIRMED',
+                            expected_count: stage === 'buy-eight' && !correction ? 12 : before,
+                            quantity: quantity || (stage === 'overdraw' ? 25 : 1), cause: 'Mara completes the narrated sale.',
+                        }] });
+                        break;
+                    default:
+                        throw new Error(`Unexpected winter market request: ${req.purpose}`);
+                }
+                yield { type: 'delta', text: response };
+            } } });
+        await coordinator.waitForIdle();
+        const run = state.getGenerationRun(queued.runId);
+        const memo = tracker().value.currentMemo;
+        const inventoryText = /\[INVENTORY\]([\s\S]*?)\[\/INVENTORY\]/i.exec(memo)?.[1] || '';
+        const lines = inventoryText.match(/[^\n]*camping (?:suppl(?:y|ies)|bundles?)[^\n]*/gi) || [];
+        const countMatch = /(?:[×x]\s*(\d+)|(\d+)\s*(?:camping (?:suppl(?:y|ies)|bundles?)|bundles?\b)|qty[:\s]+(\d+))/i.exec(lines[0] || '');
+        const inventoryCount = lines.length === 0 ? 0 : lines.length === 1 && countMatch
+            ? Number(countMatch[1] || countMatch[2] || countMatch[3]) : null;
+        const walletLine = inventoryText.split('\n').find(line => /wealth:|💰|(?:^|\b)(?:coins|currency|money):/i.test(line));
+        const silver = Number(/\b(\d+)\s*(?:silver|SP)\b/i.exec(walletLine || '')?.[1] ?? NaN);
+        const beforeReplay = { stock: stock(), trackerRevision: tracker().revision, chatRevision: chats.getChat(chatId).revision };
+        const replay = chats.queueGeneration(intent);
+        await coordinator.waitForIdle();
+        const assistant = String(run.assistantMessage?.payload?.mes || '');
+        const narratorPrompt = narratorRequests.join('\n');
+        const mapUpdater = run.jobs.find(job => job.kind === 'map-updater');
+        const stateTracker = run.jobs.find(job => job.kind === 'state-tracker');
+        const result = { stage, expectedStock: left, stock: stock(), expectedInventory: owned, inventoryCount,
+            silver: Number.isFinite(silver) ? silver : null, expectedSilver: 100 - owned, memo, assistant,
+            openingStock: committedStock,
+            narratorSawStock: committedStock === 0 ? /Camping supplies \[OBJECT \/ EXHAUSTED/i.test(narratorPrompt)
+                : narratorPrompt.includes(`Camping supplies ×${committedStock}`),
+            hiddenDetailInReply: /oldest barrels|black brine|surviving keepers|twenty[- ]bundle shipment from Salt Port/i.test(assistant),
+            hiddenCountInPlayerMap: /Camping supplies ×\d+/i.test(playerMap()),
+            replayed: replay.runId === queued.runId && stock() === beforeReplay.stock
+                && tracker().revision === beforeReplay.trackerRevision && chats.getChat(chatId).revision === beforeReplay.chatRevision,
+            jobs: [mapUpdater, stateTracker].map(job => ({ kind: job?.kind, status: job?.status, attempts: job?.attempts, output: job?.output, error: job?.error })),
+            rejectionChecks: rejectedStock };
+        market.push(result);
+        stages.push(result);
+        if (args.save) fs.writeFileSync(args.save, JSON.stringify({ model: endpoint?.model || null, stages, trace, prompts }));
+        const correction = trace.find(row => row.stage === stage && row.wasCorrectionRetry);
+        if (correction) console.log(correction.correctionExcerpt, trace.find(row => row.stage === stage && row.purpose === correction.purpose)?.content);
+        console.log(JSON.stringify(result));
+    }
+    return market;
+}
+
+async function runWinterRoad(endpoint, { liveDispatch = false, purchase = false } = {}) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-winter-'));
+    const directories = { root, ...Object.fromEntries(['chats', 'groupChats', 'groups', 'worlds'].map(key => [key, path.join(root, key)])) };
+    for (const dir of Object.values(directories)) fs.mkdirSync(dir, { recursive: true });
+    const app = new AppStateRepository(root);
+    const lore = new LorebookRepository(root);
+    const chats = new ChatStateRepository(directories, { reconcileProjections: false });
+    const state = new MultihogRepository(root);
+    try {
+        const chat = installWorld(chats, lore, { world: SALT_BELOW, ownerKey: 'dyno', name: 'Winter', mutationId: 'winter' });
+        const { chatId, ids } = chat;
+        const profile = state.saveGenerationProfile({ name: 'Winter', provider: 'openai', config: { model: endpoint?.model || 'offline' },
+            secretRefs: { apiKey: 'api_key_openai' }, mutationId: 'profile', expectedRevision: 0 });
+        const route = lore.getScopeState(chatId).value.spatial.routes[0];
+        const map = () => state.getComponent('campaign', chatId, 'map').value;
+        const hamletAsset = id => lore.getMap(ids.hamlet).document.assets.find(row => row.id === id);
+        const stock = () => hamletAsset('camping-supplies').count ?? 0;
+        const trace = [], stages = [], prompts = [];
+        async function tick(stage, siteId, advanceMinutes, operations, instruction = '') {
+            const trackerRevision = state.getComponent('campaign', chatId, 'tracker').revision;
+            const queued = chats.queueEvolutionTask({ chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+                profileId: profile.id, expectedProfileRevision: profile.revision, mutationId: stage,
+                options: { siteIds: [siteId], advanceMinutes, ...(instruction && { instruction,
+                    simulation: { worldReport: false, trackerRevision,
+                        curveballs: { enabled: false, meanHours: 96, weights: [25, 20, 20, 15, 10, 5, 5] } } }) } });
+            const live = endpoint && !purchase && !operations && makeLiveProvider(endpoint, trace, { current: stage });
+            const coordinator = new GenerationCoordinator(state, { chats, lore, directories, readSecret: () => 'dyno',
+                provider: { dispatch: async function* (req) {
+                    if (args['dry-run']) prompts.push({ stage, messages: req.messages, tools: req.tools });
+                    if (live) yield* live(req);
+                    else yield { type: 'delta', text: JSON.stringify(operations
+                        ? { operation_id: stage, operations } : { noop: true }) };
+                } } });
+            let run, job;
+            for (let retry = 0; ; retry++) {
+                await coordinator.waitForIdle();
+                run = state.getGenerationRun(queued.runId);
+                job = run.jobs.find(row => row.kind === 'map-evolution');
+                if (job?.status !== 'waiting_retry' || retry >= Number(args.retries)) break;
+                console.log(JSON.stringify({ stage, durableAttempt: job.attempts, status: job.status, error: job.error }));
+                await wait(Math.max(0, job.nextAttemptAt - Date.now()));
+            }
+            const summary = summarizeStage(stage, run, trace);
+            Object.assign(summary, { firstShot: summary.firstShot && job?.status === 'succeeded' && job.attempts === 1,
+                jobStatus: job?.status, durableAttempts: job?.attempts, jobError: job?.error });
+            const calls = trace.filter(row => row.stage === stage);
+            const firstResponse = calls.find(row => row.purpose === 'map-evolution' && !row.toolCalls.length);
+            if (summary.attempt1Rejection) console.log(summary.attempt1Rejection, firstResponse?.content);
+            const journey = map().mapEvolutionJourneys?.[0];
+            stages.push({ ...summary, stock: stock(), rounds: calls.length, lookups: 0,
+                journeyStatus: journey?.status, eta: journey?.arrivesAtLabel, stockDelta: stock() - 12,
+                cargo: journey?.payload?.cargo[0]?.count ?? hamletAsset('shipment')?.count ?? 0,
+                mode: operations ? 'scripted' : calls.length ? 'model' : 'deterministic or scripted quiet' });
+            console.log(JSON.stringify({ stage, stock: stock(), status: journey?.status,
+                outputs: calls.map(row => ({ content: row.content, toolCalls: row.toolCalls })) }));
+            if (args.save) fs.writeFileSync(args.save, JSON.stringify({ stages, trace, prompts }));
+            assert(run.status === 'finalized' && job?.status === 'succeeded', JSON.stringify(summary));
+        }
+        const departure = [{ op: 'DEPART_ASSET', evidence: 'EVOLVED', asset_id: 'caravan',
+            route_id: route.id, to_site: ids.hamlet, travel_minutes: 360, purpose: 'Deliver the shipment to the provisioner.', cause: 'Monthly supply run.' }];
+        await tick('month-end', ids['supply-port'], 30 * 1440, liveDispatch && endpoint ? null : departure, liveDispatch
+            ? 'The Hamlet has asked Salt Port to dispatch its loaded provision wagon while the Winter Road is clear. The carter is on duty and the mountain pass is open.'
+            : '');
+        const journey = map().mapEvolutionJourneys?.[0];
+        assert(journey?.toSiteId === ids.hamlet && journey.routeId === route.id, 'The carter did not dispatch to the Hamlet via the Winter Road');
+        assert(journey.payload.cargo[0].count === 20, 'Missing caravan cargo');
+        const delay = {
+            chatId, mutationId: 'winter-storm',
+            command: { type: 'delay-journey', id: journey.id, expectedArrival: journey.arrivesAtMinutes,
+                minutes: 1440, reason: 'Early snow closes the mountain pass.' },
+            expectedRevisions: Object.fromEntries(['tracker', 'map', 'scheduler', 'campaign-config'].map(key =>
+                [key, state.getComponent('campaign', chatId, key).revision])),
+        };
+        state.commitEvolutionSandbox(delay, lore);
+        state.commitEvolutionSandbox(delay, lore);
+        assert(map().mapEvolutionJourneys[0].arrivesAtMinutes === journey.arrivesAtMinutes + 1440, 'Delay must apply once');
+        await tick('original-eta', ids.hamlet, journey.travelMinutes);
+        const statusAtOriginalEta = map().mapEvolutionJourneys[0].status;
+        const stockAtOriginalEta = stock();
+        assert(stockAtOriginalEta === 12 && !hamletAsset('shipment') && statusAtOriginalEta === 'in_transit',
+            `Original ETA expected untouched stock and cargo still in transit (stock ${stockAtOriginalEta}, journey ${statusAtOriginalEta}).`);
+        await tick('delayed-eta', ids.hamlet, 1440);
+        assert(map().mapEvolutionJourneys[0].status === 'arrived', 'Missed delayed arrival');
+        assert(stock() === 12 && hamletAsset('shipment')?.count === 20 && hamletAsset('shipment').location === 'caravan',
+            'Landing should leave the stock in the carrier’s custody');
+        const unload = [
+            { op: 'MOVE_ASSET', asset_id: 'caravan', to: 'square' },
+            { op: 'MOVE_ASSET', asset_id: 'caravan', to: 'provisioner' },
+            { op: 'TRANSFER_STOCK', asset_id: 'shipment', to: 'camping-supplies', quantity: 20, expected_count: 20 },
+        ].map(op => ({ ...op, evidence: 'EVOLVED', cause: 'The carter delivers the delayed supplies.' }));
+        await tick('unload', ids.hamlet, 120, endpoint && !purchase ? null : unload);
+        if (liveDispatch && endpoint && hamletAsset('shipment')?.count > 0) {
+            await tick('unload-followup', ids.hamlet, 240);
+        }
+        const remaining = hamletAsset('shipment');
+        assert(stock() === 32 && (!remaining || (remaining.state === 'EXHAUSTED' && remaining.count == null)),
+            'Unloading must move 20 units into resident stock exactly once');
+        const snapshot = narratorSnapshot({ state, chat, lore }, ids.hamlet);
+        assert(snapshot.includes('Camping supplies ×32'), 'The Narrator lacks the committed stock count');
+        const playerSnapshot = formatDungeonMapForPlayer(lore.getMap(ids.hamlet).document);
+        assert(!playerSnapshot.includes('Camping supplies ×32'), 'The concealed stock count leaked to the player map');
+        if (purchase) {
+            const time = map().mapEvolutionBacklogBySite[ids.hamlet].at(-1).at;
+            const playerMap = () => formatDungeonMapForPlayer(lore.getMap(ids.hamlet).document);
+            const market = await playWinterMarket({ endpoint, state, chats, lore, directories, chatId, profile, stock, playerMap, time, stages, prompts, trace });
+            const failures = [];
+            for (const turn of market) {
+                if (!turn.narratorSawStock) failures.push(`${turn.stage}: Narrator lacks committed stock`);
+                if (turn.hiddenDetailInReply || turn.hiddenCountInPlayerMap) failures.push(`${turn.stage}: private details disclosed`);
+                if (!turn.replayed) failures.push(`${turn.stage}: replay changed settlement state`);
+                if (turn.stock !== turn.expectedStock || turn.inventoryCount !== turn.expectedInventory || turn.silver !== turn.expectedSilver) {
+                    failures.push(`${turn.stage}: merchant ${turn.stock}/${turn.expectedStock}, party ${turn.inventoryCount}/${turn.expectedInventory}, silver ${turn.silver}/${turn.expectedSilver}`);
+                }
+                if (!endpoint && ['buy-eight', 'overdraw', 'sold-out'].includes(turn.stage)) {
+                    assert(turn.rejectionChecks.length === 1 && turn.rejectionChecks[0].error.includes('INVALID_STOCK'),
+                        `Expected stock validation to reject the first response at ${turn.stage}`);
+                }
+            }
+            assert(!failures.length, failures.join('\n'));
+        }
+        return { name: purchase ? 'winter_purchase' : liveDispatch ? 'winter_dispatch' : 'winter_road', suite: 'winter', dryRun: args['dry-run'], stages, prompts, trace,
+            stock: stock(), expectedIfUnloaded: 32, narratorSnapshot: snapshot, playerSnapshot };
+    } finally {
+        state.close(); chats.close(); lore.close(); app.close();
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+}
+
 const REGISTRY = [
+    { name: 'winter_road', suite: 'winter', run: runWinterRoad },
+    { name: 'winter_dispatch', suite: 'winter', run: ep => runWinterRoad(ep, { liveDispatch: true }) },
+    { name: 'winter_purchase', suite: 'winter', run: ep => runWinterRoad(ep, { purchase: true }) },
     { name: 'baseline_legacy_left', suite: 'baseline', run: runBaseline },
     { name: 'roundtrip_short_steps', suite: 'mechanical', run: runRoundtripShortSteps },
     { name: 'long_advance_equivalence', suite: 'mechanical', run: runLongAdvanceEquivalence },
@@ -2955,11 +3212,11 @@ if (!selected.length) {
     process.exit(1);
 }
 
-const needsLive = !args['dry-run'] && selected.some(entry => entry.suite === 'siege' || entry.suite === 'long' || entry.suite === 'tristram' || entry.suite === 'combined' || entry.suite === 'enroute' || entry.suite === 'feudal' || entry.suite === 'feudal_narrator');
+const needsLive = !args['dry-run'] && selected.some(entry => entry.suite === 'winter' || entry.suite === 'siege' || entry.suite === 'long' || entry.suite === 'tristram' || entry.suite === 'combined' || entry.suite === 'enroute' || entry.suite === 'feudal' || entry.suite === 'feudal_narrator');
 const endpoint = needsLive ? await discoverEndpoint() : null;
 const results = [];
 for (const entry of selected) {
-    if (args['dry-run'] && entry.suite !== 'siege' && entry.suite !== 'long' && entry.suite !== 'tristram' && entry.suite !== 'combined' && entry.suite !== 'enroute' && entry.suite !== 'feudal' && entry.suite !== 'feudal_narrator') {
+    if (args['dry-run'] && entry.suite !== 'winter' && entry.suite !== 'siege' && entry.suite !== 'long' && entry.suite !== 'tristram' && entry.suite !== 'combined' && entry.suite !== 'enroute' && entry.suite !== 'feudal' && entry.suite !== 'feudal_narrator') {
         const fx = createFixture({ barricaded: true });
         try {
             const preview = buildDryRunPrompt(fx, fx.strongholdId);
@@ -2971,7 +3228,7 @@ for (const entry of selected) {
     }
     const result = await entry.run(endpoint);
     results.push(result);
-    if ((result.suite === 'siege' || result.suite === 'long' || result.suite === 'tristram' || result.suite === 'combined' || result.suite === 'enroute' || result.suite === 'feudal' || result.suite === 'feudal_narrator') && !result.dryRun) {
+    if ((result.suite === 'winter' || result.suite === 'siege' || result.suite === 'long' || result.suite === 'tristram' || result.suite === 'combined' || result.suite === 'enroute' || result.suite === 'feudal' || result.suite === 'feudal_narrator') && !result.dryRun) {
         const { trace: _trace, narratorSnapshot: _snap, villageThreads: _threads, strongholdSnapshot: _sSnap, villageSnapshot: _vSnap, townSnapshot: _tSnap, undercroftSnapshot: _uSnap, hamletSnapshot: _hSnap, cragtoothSnapshot: _cSnap, bogfangSnapshot: _bSnap, castleSnapshot: _casSnap, finalState: _fState, turn1Messages: _t1m, ...compact } = result;
         void _trace; void _snap; void _threads; void _sSnap; void _vSnap; void _tSnap; void _uSnap; void _hSnap; void _cSnap; void _bSnap; void _casSnap; void _fState; void _t1m;
         console.log(JSON.stringify(compact));

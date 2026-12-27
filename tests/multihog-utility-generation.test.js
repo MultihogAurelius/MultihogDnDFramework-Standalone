@@ -65,6 +65,18 @@ describe('server-owned utility generation', () => {
         };
     }
 
+    test('world creation queues a dedicated prompt before a chat exists', () => {
+        const records = { title: 'Marsh', premise: 'Two clans fight for fresh water.', time: 'Day 1, 08:00' };
+        const queued = multihog.queueUtilityRun(request({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'global', chatId: undefined,
+            expectedChatRevision: undefined, messages: undefined, policy: {}, expectedGlobalRevision: 0,
+            intent: { kind: 'map-studio', task: 'world', records, instructions: '' },
+        }));
+        const run = multihog.getUtilityRun(queued.runId);
+        expect(run.messages[0].content).toContain('Design a playable region');
+        expect(JSON.parse(run.messages[1].content).records).toEqual(records);
+    });
+
     test('rest eligibility uses the compact server-owned guidance and plain text', () => {
         const queued = multihog.queueUtilityRun(request({
             callerId: 'spell-preparation', purpose: 'Spell Preparation', messages: undefined, policy: {},

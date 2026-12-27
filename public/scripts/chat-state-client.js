@@ -149,11 +149,12 @@ export function omitStreamingPlaceholders(messages) {
     });
 }
 
-export async function createSqliteChat({ kind, ownerKey, name, metadata, messages, headers, activate = true,
+export async function createSqliteChat({ kind, ownerKey, name, metadata, messages, headers, activate = true, world,
     chatId = generateUuid(), mutationId = generateUuid(), signal, preferenceSource }) {
     await flushStateSaves();
     signal?.throwIfAborted();
-    const body = { chatId, kind, ownerKey, name, metadata, messages: ensureStableMessageIds(messages), mutationId, preferenceSource };
+    const body = { chatId, kind, ownerKey, name, metadata, messages: ensureStableMessageIds(messages), mutationId, preferenceSource,
+        ...(world ? { world } : {}) };
     await outboxWrite({ mutationId, url: '/api/chats/create', body, chatId, createdAt: Date.now() });
     const result = await post('/api/chats/create', body, headers);
     if (result.chatId !== chatId || typeof result.name !== 'string' || !Number.isSafeInteger(result.revision) || result.revision < 1
@@ -163,18 +164,21 @@ export async function createSqliteChat({ kind, ownerKey, name, metadata, message
     return result;
 }
 
-export async function branchSqliteChat({ name, throughMessageId, branchMessagePayload, headers, identity = getChatIdentity() }) {
+export async function branchSqliteChat({ name, throughMessageId, branchMessagePayload, headers, identity = getChatIdentity(), simulationCopy = false }) {
     if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {
         throw new Error('A successfully loaded source chat is required to create a branch.');
     }
     const mutationId = generateUuid();
     const targetChatId = generateUuid();
-    const variants = await post('/api/chats/variants/list', { chatId: identity.chatId, messageId: throughMessageId }, headers);
-    const throughVariantId = Number.isSafeInteger(branchMessagePayload?.swipe_id)
-        ? variants.variants.find(variant => variant.swipeId === branchMessagePayload.swipe_id)?.variantId : variants.selectedVariantId;
-    if (!throughVariantId) throw new Error('The requested branch swipe is no longer available. Reload before branching.');
+    let throughVariantId;
+    if (!simulationCopy) {
+        const variants = await post('/api/chats/variants/list', { chatId: identity.chatId, messageId: throughMessageId }, headers);
+        throughVariantId = Number.isSafeInteger(branchMessagePayload?.swipe_id)
+            ? variants.variants.find(variant => variant.swipeId === branchMessagePayload.swipe_id)?.variantId : variants.selectedVariantId;
+        if (!throughVariantId) throw new Error('The requested branch swipe is no longer available. Reload before branching.');
+    }
     const body = { sourceChatId: identity.chatId, targetChatId, name, throughMessageId, throughVariantId, branchMessagePayload,
-        expectedRevision: identity.revision, loadToken: identity.loadToken, mutationId };
+        expectedRevision: identity.revision, loadToken: identity.loadToken, mutationId, ...(simulationCopy && { simulationCopy }) };
     await outboxWrite({ mutationId, url: '/api/chats/branch', body, chatId: identity.chatId, createdAt: Date.now() });
     const result = await post('/api/chats/branch', body, headers);
     await outboxDelete(mutationId);

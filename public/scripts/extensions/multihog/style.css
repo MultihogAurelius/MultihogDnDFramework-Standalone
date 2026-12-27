@@ -7138,18 +7138,21 @@ textarea.rt-cr-input {
 }
 .rt-dungeon-map-view-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     margin-bottom: 12px;
 }
 .rt-dungeon-map-view-row .rt-dungeon-map-view-switch {
+    flex-wrap: wrap;
     margin-bottom: 0;
     flex: 1 1 auto;
     min-width: 0;
 }
 
 .rt-dungeon-map-view-btn {
+    white-space: nowrap;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -7165,6 +7168,11 @@ textarea.rt-cr-input {
     cursor: pointer;
 }
 
+.rt-world-instructions { text-align: left; }
+.rt-world-instructions label { margin-bottom: 12px; min-width: 0; }
+.rt-world-instructions [hidden] { display: none; }
+.rt-dungeon-map-view-btn.rt-world-guidance { background: rgba(14, 116, 144, 0.22); color: #bae6fd; border-radius: 999px; }
+.rt-dungeon-map-view-btn:is(:hover, :focus-visible):enabled,
 .rt-dungeon-map-view-btn-active {
     background: rgba(14, 116, 144, 0.32);
     color: #bae6fd;
@@ -7180,6 +7188,150 @@ textarea.rt-cr-input {
     max-height: min(36vh, 340px);
     margin: 0 0 12px;
 }
+
+.rt-dungeon-map-popup .rt-dungeon-graph-node[aria-pressed="true"] > rect {
+    stroke: #2dd4bf;
+    stroke-width: 3px;
+}
+
+.rt-map-studio {
+    --studio-ink: #bae6fd;
+    --studio-fill: rgba(14, 116, 144, 0.22);
+    --studio-line: rgba(125, 211, 252, 0.32);
+    --studio-hover: rgba(14, 116, 144, 0.46);
+    --studio-field: rgba(0, 0, 0, 0.22);
+    font-size: 13px;
+    margin-bottom: 14px;
+}
+
+.rt-world-doors { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.rt-world-doors button { flex: 1 0 auto; justify-content: center; }
+.rt-world-doors button[data-world="play"] { color: #b7f7dc; }
+.rt-world-doors button[data-world="create"] { color: #fcd98a; }
+.rt-map-studio [data-assist] { margin-top: 12px; }
+.rt-map-studio [data-assist] summary { cursor: pointer; color: var(--studio-ink); }
+.rt-studio-hint { color: var(--studio-ink); margin: 0 0 10px; }
+.rt-studio-entrance { margin: 8px 0; overflow-wrap: anywhere; }
+.rt-studio-entrance strong, .rt-map-studio button[data-action="entrance"] { color: #fcd98a; }
+.rt-map-entrance { fill: #fcd98a; }
+.rt-dungeon-map-popup .rt-dungeon-graph-node[aria-pressed] { cursor: move; }
+.rt-dungeon-map-popup .rt-dungeon-graph-node[aria-pressed]:focus-visible > rect {
+    stroke: #bae6fd;
+    stroke-width: 3px;
+}
+.rt-dungeon-map-popup .rt-studio-proposed-room > rect {
+    stroke: #fcd98a;
+    stroke-width: 3px;
+    stroke-dasharray: 6 3;
+}
+
+.rt-world-package [data-review] {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 36vh;
+    overflow: auto;
+    padding: 10px;
+    background: var(--studio-field);
+    border-left: 3px solid #68c9ca;
+    font: inherit;
+}
+.rt-world-package img { max-width: 100%; max-height: 150px; }
+.rt-world-package summary { cursor: pointer; margin: 10px 0; color: var(--studio-ink); }
+.rt-world-package .rt-studio-bar, .rt-world-package [data-action="save"] { margin-top: 10px; }
+.rt-world-package textarea { width: 100%; }
+.popup.rt-world-simulation-dialog { width: min(1120px, 90dvw); }
+.rt-world-simulation button[hidden] { display: none; }
+.rt-world-simulation button[data-action="stop"] { color: #fecaca; }
+.rt-world-simulation .rt-simulation-check {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.rt-world-simulation .rt-simulation-check input { width: auto; }
+.rt-world-simulation :is([data-feed], [data-author] pre) {
+    overflow: auto;
+    max-height: 34vh;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.rt-world-simulation [data-author] { margin-top: 12px; }
+.rt-world-simulation [data-chart].mh-world {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 8px;
+}
+.rt-world-simulation .mh-atlas { grid-template-columns: minmax(0, 1fr); }
+.rt-world-simulation .mh-atlas section { max-height: 180px; }
+.rt-studio-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 12px;
+}
+
+.rt-studio-fields section {
+    min-width: 0;
+    border: 1px solid var(--studio-line);
+    border-radius: 10px;
+    padding: 12px;
+}
+
+.rt-studio-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    align-items: end;
+}
+
+.rt-map-studio > .rt-studio-bar {
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.rt-map-studio label {
+    display: grid;
+    flex: 1 1 135px;
+    min-width: 0;
+    margin-top: 8px;
+    gap: 4px;
+    overflow-wrap: anywhere;
+}
+
+.rt-map-studio :is(input, select, textarea) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 6px 8px;
+    font: inherit;
+    color: inherit;
+    background: var(--studio-field);
+    border: 1px solid var(--studio-line);
+    border-radius: 6px;
+}
+
+.rt-map-studio label + .rt-studio-bar { margin-top: 8px; }
+.rt-map-studio button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    padding: 7px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--studio-line);
+    background: var(--studio-fill);
+    color: var(--studio-ink);
+    cursor: pointer;
+}
+.rt-map-studio button[data-action="save"] { color: #99f6e4; background: rgba(13, 148, 136, 0.28); }
+.rt-map-studio button:is([data-action="unlink"], [data-action="remove"]) { color: #fecaca; }
+.rt-map-studio button:enabled:is(:hover, :focus-visible) {
+    background: var(--studio-hover);
+    border-color: currentColor;
+}
+.rt-map-studio button:disabled { opacity: 0.45; cursor: default; }
 
 .rt-dungeon-map-readable {
     max-height: 48vh;
@@ -9813,6 +9965,15 @@ textarea.rt-cr-input {
     background: rgba(212, 169, 64, 0.22);
     border-color: rgba(212, 169, 64, 0.55);
     color: #ecc050;
+}
+.rt-npc-manager-btn.rt-open-world-simulation {
+    background: rgba(14, 116, 144, 0.14);
+    border-color: rgba(125, 211, 252, 0.38);
+    color: #a9e3fd;
+}
+.rt-npc-manager-btn.rt-open-world-simulation:enabled:is(:hover, :focus-visible) {
+    background: rgba(14, 116, 144, 0.28);
+    border-color: #7dd3fc;
 }
 
 .rt-loc-add-mapped-btn {
@@ -15384,3 +15545,8 @@ html.rt-cyoa-active #send_textarea::placeholder {
     border-color: rgba(37, 99, 235, 0.6);
     background: rgba(37, 99, 235, 0.2);
 }
+
+.rt-world-package button[hidden], .rt-world-package [data-preview][hidden] { display: none; }
+.rt-world-package [data-preview] { margin-top: 16px; }
+.rt-world-package button[data-action="generate"] { color: #99f6e4; background: rgba(13, 148, 136, 0.28); }
+.rt-world-package button[data-action="generate"]:enabled:is(:hover, :focus-visible) { background: var(--studio-hover); border-color: currentColor; }

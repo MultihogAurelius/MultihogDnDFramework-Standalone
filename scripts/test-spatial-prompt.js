@@ -46,9 +46,13 @@ import { spatialScene } from '../src/multihog/spatial-context.js';
 import { OPENROUTER_HEADERS } from '../src/constants.js';
 import { extractVisibleReasoningFromDetails } from '../src/chat-reasoning-replay.js';
 import { setConfigFilePath } from '../src/util.js';
+import { buildGeneratedWorld } from '../public/scripts/multihog/world-package.js';
+import { markerLayout } from '../public/scripts/multihog/world-chart.js';
 
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
-const { prepareWorldChanges, adventureGeography, planHybridBatchGeometry, populatePlannedRoutes } = await import('../src/multihog/world-map.js');
+const { prepareWorldChanges, adventureGeography, planHybridBatchGeometry, populatePlannedRoutes, worldRequest } = await import('../src/multihog/world-map.js');
+const { installWorld } = await import('../src/multihog/world-package.js');
+const { createProviderDispatcher } = await import('../src/multihog/provider-dispatch.js');
 const {
     buildAdventureEntitiesPayload,
     parseGeneratedAdventureEntities,
@@ -91,7 +95,7 @@ const { values: args } = parseArgs({
 
 import { reasoningCases } from './spatial-reasoning-cases.js';
 
-const SUITES = ['reasoning', 'reconciliation', 'worldbuild', 'focused', 'adventure', 'live', 'relay'];
+const SUITES = ['reasoning', 'reconciliation', 'worldbuild', 'focused', 'adventure', 'world-package', 'live', 'relay'];
 const DEFAULT_OPENROUTER_MODEL = 'mistralai/mistral-5-flash';
 const HEDGE_RE = /\b(not yet established|unnamed in (?:the )?lore|no wider (?:region|realm)|bounds (?:are )?not|yet to be determined|unspecified in lore|not specified in lore|to be decided|no lore|not defined in lore|left open in lore|unmapped in lore)\b/i;
 
@@ -100,6 +104,14 @@ const PROPOSE_SYSTEM = `${SPATIAL_AGENT}\n${SPATIAL_PROPOSAL}`;
 
 const CASES = {
     ...reasoningCases,
+    world_package_tidewall: {
+        suite: 'world-package', description: 'Short roads between distinct sites on a sinking coast',
+        records: { title: 'Tidewall', premise: 'Tidewall Post, Mirefin Shallows, the Sunken Bell and Gullrock Ledge form a loop of roads three to six km long. Two rival factions race to reclaim a drowned bell.' },
+    },
+    world_package_reef: {
+        suite: 'world-package', description: 'Several nearby landmarks with conflicting directional hints',
+        records: { title: 'Reef settlements', premise: 'Four sites hug the east side of a reef: Coral Ridge, Shoal Hollow, Sunken Ferry and Deepwhisper Shrine. All are within a short walk, but each has a different role in a feud over the fishing grounds.' },
+    },
     karrow: {
         suite: 'reconciliation',
         description: 'Legacy Karrow Ford (root town, root warrens, root barrows, subordinate buildings/mound)',
@@ -1184,7 +1196,7 @@ Options:
   --narrator-model <name>   Optional Stage 1 Narrator model override for --suite relay (falls back to --model)
   --agent-model <name>      Optional Lorebook Agent / worldbuild / live / adventure model override (falls back to --model)
   --or-provider <spec>      Optional OpenRouter provider routing JSON or comma-separated slugs (e.g. anthropic,google-vertex)
-  --suite <name>            reconciliation | worldbuild | focused | adventure | live | reasoning | relay | all (default: all)
+  --suite <name>            reconciliation | worldbuild | focused | adventure | world-package | live | reasoning | relay | all (default: all)
   --case <name>             ${Object.keys(CASES).join(' | ')} | all (default: all)
   --runs <n>                Runs per case (default: 1)
   --retries <n>             Retries on invalid tool/geography commit in live suite (default: 1)
@@ -1629,6 +1641,78 @@ function inspectAdventureMap(world, rows) {
         }
     }
     return { lines, warnings };
+}
+
+async function runWorldPackageCase(testCase, opts) {
+    const fixture = createAdventureFixture();
+    const { state, lore, chats, directories } = fixture;
+    try {
+        const profile = state.saveGenerationProfile({
+            name: 'World package harness', provider: 'custom',
+            config: { endpoint: (opts.baseUrl || 'http://127.0.0.1:8080/v1').replace(/\/$/, '') + '/chat/completions',
+                model: opts.model || 'dry-run', reasoning: { effort: opts.reasoningEffort },
+                ...(opts.maxTokens && { max_tokens: Number(opts.maxTokens) }) },
+            secretRefs: opts.apiKey ? { apiKey: 'api_key_custom' } : {},
+            mutationId: 'world-package-profile', expectedRevision: 0,
+        });
+        const provider = createProviderDispatcher({ directories, readSecret: () => opts.apiKey, logProviderTraffic: false });
+        const attempts = [];
+        for (let attempt = 1; attempt <= (opts.retries ?? 0) + 1; attempt++) {
+            const records = testCase.records;
+            const { runId } = state.queueUtilityRun({
+                callerId: 'map-studio', purpose: 'Map Studio', scope: 'global',
+                profileId: profile.id, expectedProfileRevision: profile.revision, mutationId: 'world-draft-' + attempt,
+                expectedGlobalRevision: state.getComponent('global', 'current', 'global-config').revision,
+                intent: { kind: 'map-studio', task: 'world', records, instructions: '' },
+            });
+            if (opts.dryRun) {
+                const { messages, tools } = state.getUtilityRun(runId);
+                return { messages, tools };
+            }
+            let reasoning = '';
+            const worker = new GenerationCoordinator(state, { chats, lore, directories, readSecret: () => opts.apiKey,
+                provider: {
+                    async* dispatch(...request) {
+                        for await (const event of provider.dispatch(...request)) {
+                            if (event.type === 'reasoning') reasoning += event.text;
+                            yield event;
+                        }
+                    },
+                },
+            });
+            await worker.waitForIdle();
+            const run = state.getUtilityRun(runId);
+            attempts.push({ status: run.status, output: run.output, reasoning });
+            try {
+                if (run.status !== 'succeeded') throw new Error(run.error?.message || run.status);
+                const world = buildGeneratedWorld(records, run.output.content);
+                const request = { ownerKey: 'harness', name: records.title, mutationId: 'install-' + attempt, world };
+                const installed = installWorld(chats, lore, request);
+                const repeated = installWorld(chats, lore, request);
+                const chart = await worldRequest({ repository: state, lore }, { chatId: repeated.chatId, action: 'gm' });
+                const { points } = markerLayout(chart.sites, '', chart.territories, null, chart.routes);
+                const markers = [...points.values()];
+                const distances = markers.flatMap((a, i) => markers.slice(i + 1).map(b => Math.hypot(a.x - b.x, a.y - b.y)));
+                const gap = Math.min(...distances);
+                const snapshot = { minimumMarkerGap: gap, territoryRadiusKm: chart.territories[0]?.radius,
+                    sites: chart.sites.map(({ label, x, y, state }) => ({ label, x, y, state })),
+                    routes: chart.routes.map(({ name, distance, from, to }) => ({ name, distance,
+                        from: points.get(from)?.site.label, to: points.get(to)?.site.label })) };
+                console.log(JSON.stringify({ attempt, snapshot }, null, 2));
+                if (repeated.chatId !== installed.chatId || points.size !== world.sites.length
+                    || chart.routes.length !== world.routes.length || gap < 45) {
+                    throw new Error('Expected one installed campaign, every site and road, and 45 SVG units between markers.');
+                }
+                return { ok: true, firstShot: attempt === 1, rounds: attempt, lookups: 0, attempts, snapshot };
+            } catch (error) {
+                attempts.at(-1).error = error.message;
+                console.log(`  Attempt ${attempt} rejected: ${error.message}\n${run.output?.content || '(no draft)'}`);
+            }
+        }
+        return { ok: false, firstShot: false, rounds: attempts.length, lookups: 0, attempts };
+    } finally {
+        fixture.close();
+    }
 }
 
 async function runAdventureCase(testCase, modelOpts) {
@@ -2973,6 +3057,8 @@ async function main() {
                 console.log(dryRunCapture.messages[1].content);
                 console.log('--- Tools ---');
                 console.log(JSON.stringify(dryRunCapture.tools, null, 2));
+            } else if (testCase.suite === 'world-package') {
+                console.log(JSON.stringify(await runWorldPackageCase(testCase, { dryRun: true }), null, 2));
             } else if (testCase.suite === 'adventure') {
                 const fixture = createAdventureFixture();
                 try {
@@ -3062,6 +3148,24 @@ async function main() {
     let retryRecovered = 0;
     for (const name of selected) {
         const testCase = CASES[name];
+        if (testCase.suite === 'world-package') {
+            for (let run = 1; run <= runs; run++) {
+                total++;
+                retryTracked++;
+                const result = await runWorldPackageCase(testCase, { ...commonModelOpts, model: effectiveAgentModel, retries });
+                if (result.ok) {
+                    passed++;
+                    if (result.firstShot) firstShotPassed++;
+                    else retryRecovered++;
+                }
+                console.log(`${result.ok ? 'PASS' : 'FAIL'} ${name} #${run} firstShot=${result.firstShot} attempts=${result.attempts.length} rounds=${result.rounds} lookups=${result.lookups}`);
+                if (args.cot) {
+                    for (const attempt of result.attempts) console.log(attempt.reasoning);
+                }
+                saved.push({ name, run, ...result });
+            }
+            continue;
+        }
         if (testCase.suite === 'relay') {
             for (let run = 1; run <= runs; run++) {
                 total++;

@@ -99,6 +99,8 @@ describe('World Progression inspected completion', () => {
             3: { comment: 'Old Ward', content: 'A canal-side ward.\n[MAP]private coordinates[/MAP]', extensions: { rpgCategory: 'LOC' } },
         } }, { scopeId: chat.chatId });
         oldReportId = reports()[0].id;
+        const ward = lore.catalog({ scopeId: chat.chatId }).find(row => row.label === 'Old Ward');
+        field('worldInstructions', { campaign: 'Coastal villages supply the abbey.', sites: { [ward.id]: { updater: 'Listen for bells.' } } });
         const profile = state.saveGenerationProfile({ name: 'Frozen World', provider: 'openai', config: { model: 'world-model' },
             secretRefs: { apiKey: 'api_key_openai' }, expectedRevision: 0, mutationId: 'profile' });
         queued = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
@@ -122,6 +124,8 @@ describe('World Progression inspected completion', () => {
         expect(request.profile.config.model).toBe('world-model');
         const prompt = request.messages[1].content;
         expect(prompt).toContain('Tagged prior report.');
+        expect(prompt).toContain('Coastal villages supply the abbey.');
+        expect(prompt).not.toContain('Listen for bells.');
         expect(prompt).not.toContain('Ordinary WORLD body');
         expect(prompt).not.toContain('Seed body');
         expect(prompt).not.toContain('private coordinates');

@@ -1,5 +1,6 @@
 import { modelCorrection } from './model-correction.js';
 import { CAMPAIGN_DATE_PATTERN, normalizeCalendarDates } from '../../public/scripts/multihog/calendar-date.js';
+import { withWorldInstructions } from './world-instructions.js';
 import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
@@ -422,7 +423,8 @@ async function runOccupancyPass({
             purpose: MAP_UPDATER_JOB_KIND, runId: run.id, jobId: job.id,
             profile, secrets, signal, messages: [
                 { role: 'system', content: systemPrompt },
-                { role: 'user', content: settings.useDdMmYyFormat ? normalizeCalendarDates(prompt) : prompt },
+                { role: 'user', content: withWorldInstructions(settings.useDdMmYyFormat ? normalizeCalendarDates(prompt) : prompt,
+                    settings, loadedContext.entryId, 'updater') },
             ],
         });
         const parsed = parseMapArchitectResponse(lastOutput);

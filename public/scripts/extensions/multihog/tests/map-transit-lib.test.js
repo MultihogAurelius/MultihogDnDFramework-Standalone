@@ -127,6 +127,8 @@ describe('map-transit-lib & DEPART_ASSET', () => {
 
         expect(applyDungeonMapTransaction(doc, makeTx({ route_id: 'missing-route' }), { transitContext: baseTransit() }).errors[0].code)
             .toBe('INVALID_ROUTE');
+        expect(applyDungeonMapTransaction(doc, makeTx({ to_site: 'Village' }), { transitContext: baseTransit() }).errors[0])
+            .toMatchObject({ code: 'INVALID_ROUTE_DESTINATION', path: 'map.operations[0].to_site', hint: expect.stringContaining('"LOC:2"') });
         expect(applyDungeonMapTransaction(doc, makeTx(), { transitContext: baseTransit({ mappedSiteIds: new Set(['LOC:1']) }) }).errors[0].code)
             .toBe('UNSUPPORTED_TRANSIT_DESTINATION');
         expect(applyDungeonMapTransaction(doc, makeTx({ travel_minutes: 0 }), { transitContext: baseTransit() }).errors[0].code)

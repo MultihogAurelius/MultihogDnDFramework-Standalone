@@ -45,6 +45,22 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
     });
     afterEach(() => { close(); fs.rmSync(root, { recursive: true, force: true }); });
 
+    test('a delay preserves custody and progress and cannot be applied twice to the same leg', () => {
+        const journey = { id: 'supply', entityId: 'wagon', fromSiteId: 'LOC:99', toSiteId: siteId,
+            status: 'in_transit', departedAtMinutes: 1740, arrivesAtMinutes: 1860, travelMinutes: 120,
+            payload: { carrier: { id: 'wagon' }, cargo: [{ id: 'food', count: 20 }] } };
+        field('map', 'mapEvolutionJourneys', [journey]);
+        const command = { type: 'delay-journey', id: 'supply', minutes: 1440, reason: 'Snowfall', expectedArrival: 1860 };
+        const input = request(command);
+        const result = state.commitEvolutionSandbox(input, lore);
+        expect(state.commitEvolutionSandbox(input, lore)).toEqual(result);
+        expect(() => state.commitEvolutionSandbox(request(command, 'repeat'), lore)).toThrow(/leg/);
+        expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionJourneys[0]).toMatchObject({
+            startProgress: 0.5, arrivesAtMinutes: 3300, departedAtMinutes: 1800, payload: journey.payload,
+            handoff: { observable: expect.stringContaining('Snowfall') },
+        });
+    });
+
     test('time edits are acknowledged, idempotent and preserve unrelated memo sections', () => {
         const input = request({ type: 'advance-time', minutes: 60 });
         const result = state.commitEvolutionSandbox(input, lore);
@@ -162,6 +178,7 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
     test('manual map fault rolls back all rows/history and an acknowledged replacement survives corrupt-primary recovery', async () => {
         const view = state.inspectManualMap({ chatId: chat.chatId, siteId });
         const document = structuredClone(view.document); document.areas[0].geometry = ['Recovered fountain.'];
+        document.roomPositions = { [document.areas[0].id]: { x: 180, y: 440 } };
         const input = { chatId: chat.chatId, siteId, expectedBookRevision: view.bookRevision, expectedRevisions: view.expectedRevisions,
             mutationId: 'recover-manual-map', command: { type: 'replace-map', document } };
         const before = lore.getBook('Human atlas');
@@ -170,6 +187,7 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         delete state.testHooks.beforeCommit;
         expect(lore.getBook('Human atlas')).toEqual(before); expect(lore.listHistory(chat.chatId)).toHaveLength(0);
         state.database.exec('ALTER TABLE map_sites DROP COLUMN player_memory_json');
+        state.database.exec('ALTER TABLE map_areas DROP COLUMN layout_y; ALTER TABLE map_areas DROP COLUMN layout_x');
         await maintainRecoveryBases(chats);
         close();
         open();
@@ -178,6 +196,7 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         recoverUserStateDatabase({ root, worlds: path.join(root, 'worlds'), chats: path.join(root, 'chats'),
             groupChats: path.join(root, 'group chats'), groups: path.join(root, 'groups') }); open();
         expect(state.commitEvolutionSandbox(input, lore)).toEqual(result);
+        expect(lore.getMap(siteId).document.roomPositions).toEqual(document.roomPositions);
         expect(lore.getMap(siteId).document.areas[0].geometry).toContain('Recovered fountain.');
         expect(projectDungeonMapForPlayer(lore.getMap(siteId).document).areas[0].geometry).toEqual(['Empty square.']);
         expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');

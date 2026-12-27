@@ -112,10 +112,11 @@ export function buildDungeonMapGraph(document, { playerFacing = true, currentLoc
                 id: area.id,
                 name: area.name,
                 knowledge: area.knowledge,
+                ...(map.roomPositions?.[area.id] ? { position: map.roomPositions[area.id] } : {}),
                 fog: fogged,
                 revealed: known.has(area.id),
                 current: area.id === currentAreaId,
-                entrance: map.areas[0]?.id === area.id,
+                entrance: !playerFacing && map.areas[0]?.id === area.id,
                 icons,
             };
         });
@@ -191,16 +192,33 @@ export function layoutDungeonMapGraph(graph, { compact = true, manageAssets = fa
     }
     const positioned = [];
     const byId = new Map();
+    let maxRight = padding;
     let maxBottom = padding;
+    const heightOf = node => {
+        const count = node.icons?.length || 0;
+        const extra = manageAssets ? Math.ceil(count / iconsPerRow) - 1 : 0;
+        return node.fog ? fogSize : count ? iconMetrics.height + extra * (iconMetrics.icon + MAP_ICON_GAP) : nodeHeight;
+    };
+    const pinned = nodes.filter(node => node.position).sort((a, b) => a.position.y - b.position.y);
     for (const [rank, layer] of [...layers.entries()].sort((a, b) => a[0] - b[0])) {
-        let y = padding;
+        let cursor = padding;
         layer.forEach((node) => {
             const width = node.fog ? fogSize : nodeWidth;
             const iconCount = node.icons?.length || 0;
             const hasIcons = !node.fog && iconCount > 0;
-            const extraRows = manageAssets && hasIcons ? Math.ceil(iconCount / iconsPerRow) - 1 : 0;
-            const height = node.fog ? fogSize : (hasIcons ? iconMetrics.height + extraRows * (iconMetrics.icon + MAP_ICON_GAP) : nodeHeight);
-            const x = padding + rank * (nodeWidth + rankGap) + (nodeWidth - width) / 2;
+            const height = heightOf(node);
+            const x = node.position?.x ?? padding + rank * (nodeWidth + rankGap) + (nodeWidth - width) / 2;
+            let y = node.position?.y ?? cursor;
+            if (!node.position) {
+                for (const fixed of pinned) {
+                    const point = fixed.position;
+                    if (point.y >= y + height + nodeGap) break;
+                    if (point.x < x + width + nodeGap && point.x + nodeWidth + nodeGap > x) {
+                        y = Math.max(y, point.y + heightOf(fixed) + nodeGap);
+                    }
+                }
+                cursor = y + height + nodeGap;
+            }
             const placed = {
                 ...node,
                 x,
@@ -215,10 +233,11 @@ export function layoutDungeonMapGraph(graph, { compact = true, manageAssets = fa
             positioned.push(placed);
             byId.set(node.id, placed);
             maxBottom = Math.max(maxBottom, y + height);
-            y += height + nodeGap;
+            maxRight = Math.max(maxRight, x + width);
         });
     }
-    const width = padding * 2 + (maxRank + 1) * nodeWidth + maxRank * rankGap;
+    const width = pinned.length ? maxRight + padding
+        : padding * 2 + (maxRank + 1) * nodeWidth + maxRank * rankGap;
     const height = Math.max(maxBottom + padding, padding * 2 + nodeHeight);
     const laidEdges = edges
         .map(edge => {
@@ -298,7 +317,9 @@ export function renderDungeonMapGraphSvg(graph, { compact = true, siteRoot = '',
         return `<line class="${stateClass}" x1="${edge.x1}" y1="${edge.y1}" x2="${edge.x2}" y2="${edge.y2}"><title>${title}</title></line>`;
     }).join('');
     const nodes = layout.nodes.map(node => {
-        const label = node.fog ? '?' : truncateLabel(node.name, compact ? 16 : 22);
+        const entrance = node.entrance && !graph.playerFacing && !node.fog;
+        const label = node.fog ? '?' : truncateLabel(node.name, (compact ? 16 : 22) - (entrance ? 2 : 0));
+        const flag = entrance ? '<tspan class="rt-map-entrance">⚑ </tspan>' : '';
         const path = !node.fog && siteRoot
             ? `${siteRoot} :: ${node.name}`
             : '';
@@ -309,7 +330,7 @@ export function renderDungeonMapGraphSvg(graph, { compact = true, siteRoot = '',
         const here = node.current
             ? (graph.currentInteriorName ? ` (in ${graph.currentInteriorName})` : ' (you are here)')
             : '';
-        if (!node.fog) attrs.push(`aria-label="${escapeXml(`${node.name}${here}`)}"`);
+        if (!node.fog) attrs.push(`aria-label="${escapeXml(`${node.name}${entrance ? ' (entrance)' : ''}${here}`)}"`);
         const shape = node.fog
             ? `<circle cx="${node.cx}" cy="${node.cy}" r="${node.width / 2}"></circle>`
             : `<rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="6"></rect>`;
@@ -318,7 +339,7 @@ export function renderDungeonMapGraphSvg(graph, { compact = true, siteRoot = '',
             ? ''
             : renderAreaAssetIconsSvg(node.icons, { cx: node.cx, y: node.iconY, compact, manageAssets });
         const control = manageAssets && !node.fog ? ` data-map-room-title role="button" tabindex="0" aria-label="Add asset to ${escapeXml(node.name)}"` : '';
-        return `<g ${attrs.join(' ')}>${shape}<text${control} x="${node.cx}" y="${textY}" text-anchor="middle" dominant-baseline="middle" font-size="${fontSize}">${escapeXml(label)}</text>${icons}</g>`;
+        return `<g ${attrs.join(' ')}>${shape}<text${control} x="${node.cx}" y="${textY}" text-anchor="middle" dominant-baseline="middle" font-size="${fontSize}">${flag}${escapeXml(label)}</text>${icons}</g>`;
     }).join('');
     return `<svg xmlns="http://www.w3.org/2000/svg" class="rt-dungeon-graph-svg" viewBox="0 0 ${layout.width} ${layout.height}" width="${layout.width}" height="${layout.height}" role="${manageAssets ? 'group' : 'img'}" draggable="false" aria-label="${escapeXml(graph.site || 'Site map')}">${edges}${nodes}</svg>`;
 }

@@ -1,3 +1,5 @@
+import { withWorldInstructions } from './world-instructions.js';
+import { GAMEPLAY_GLOBAL_PROMPT_DEFAULTS } from '../../public/scripts/multihog/gameplay-prompts.js';
 import { buildDicePayload, validateDiceIntent } from './dice-builder.js';
 import { MultihogStateError } from './errors.js';
 import { validatePreparationIntent, buildPreparationPayload } from './spell-preparation.js';
@@ -25,6 +27,24 @@ import {
 } from './adventure-generation.js';
 
 const definitions = {
+    'map-studio': {
+        purpose: 'Map Studio', scopes: ['global', 'campaign'], kind: 'map-studio', error: 'INVALID_STUDIO_INTENT',
+        validate(intent) {
+            if (!['expansion', 'audit', 'history', 'world'].includes(intent.task) || typeof intent.instructions !== 'string'
+                || intent.instructions.length > 8000 || !intent.records || typeof intent.records !== 'object'
+                || JSON.stringify(intent.records).length > 100000) {
+                throw new MultihogStateError('Choose a smaller selection or report.', 'INVALID_STUDIO_INTENT', 400);
+            }
+        },
+        build({ task, instructions, records }, settings) {
+            const request = JSON.stringify({ task, instructions, records });
+            const key = task === 'world' ? 'worldDraftSystemPrompt' : 'mapStudioSystemPrompt';
+            return { messages: [
+                { role: 'system', content: settings[key]?.trim() || GAMEPLAY_GLOBAL_PROMPT_DEFAULTS[key] },
+                { role: 'user', content: task === 'history' || task === 'world' ? request : withWorldInstructions(request, settings, records.siteId, 'architect') },
+            ], tools: [], policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true } };
+        },
+    },
     'dice-builder': { purpose: 'Dice Builder', scopes: ['global'], kind: 'dice-builder', error: 'INVALID_DICE_INTENT', validate: validateDiceIntent, build: buildDicePayload },
     'companion-turn': { purpose: 'Adventure Companion', scopes: ['global', 'campaign'], kind: 'companion-turn', tracker: 'campaign', companion: 'campaign',
         error: 'INVALID_COMPANION_INTENT', validate: validateCompanionIntent, build: buildCompanionPayload },

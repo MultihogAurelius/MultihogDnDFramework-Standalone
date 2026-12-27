@@ -141,7 +141,19 @@ ${recentStory || '(None — lookback is 0 or chat is empty.)'}
 This block may be empty. When present, it is global recent play — not pre-filtered to this site. Apply only facts that belong to THIS map: occupants who left, went elsewhere, joined the party away from here, died off-map, or other contradictions with CURRENT MAP. Ignore unrelated events on other maps. Map Updater runs only on the party's current map; Map Evolution runs on every due map and must reconcile stale ACTIVE occupancy when play says someone is gone. Do not restage events in the frozen bubble. When empty, evolve from the map, time window, backlog, threads, and World Reports only.`;
 }
 
-export function initialUserPrompt({ site, trigger, worldReports, digest, bubble, currentLocation, partyIsHere, onSitePreset = 'dynamic', timeWindow, backlog, threads, directInstruction = '', recentStory = '', curveball, outgoingRoutes = '' }) {
+function formatInboundJourneys(journeys) {
+    const lines = journeys.map(({ source, status, time, stock }) => {
+        const cargo = stock.map(item => `${item.name} ×${item.count}`).join(', ');
+        if (status === 'in_transit') return `- IN TRANSIT from ${source}; current ETA ${time}${cargo ? `; in carrier custody: ${cargo}` : ''}.`;
+        if (status === 'destroyed') return `- LOST en route from ${source}${cargo ? `; tracked cargo: ${cargo}` : ''}.`;
+        return `- ARRIVED from ${source} at ${time}${cargo ? `; cargo at landing: ${cargo}` : ''}. Consult the current map for remaining cargo and custody.`;
+    });
+    return `## INBOUND TRANSIT (AUTHORITATIVE)
+${lines.join('\n') || '(No inbound journeys in the retained record.)'}
+Standing schedules, expected shipments and reports do not establish arrivals. Never invent prior deliveries from mapped sites to fill a long window. A landed shipment is still in the carrier's custody until moved or transferred. For counted cargo, only TRANSFER_STOCK can credit a matching resident stockpile. Keep local consumption and independent production separate from deliveries. Use SET_ASSET with local_producer (an existing co-located creature or group ID) and a concrete cause only for goods actually made here from available materials in this window.`;
+}
+
+export function initialUserPrompt({ site, trigger, worldReports, digest, bubble, currentLocation, partyIsHere, onSitePreset = 'dynamic', timeWindow, backlog, threads, directInstruction = '', recentStory = '', curveball, outgoingRoutes = '', inboundJourneys = [] }) {
     const kind = normalizeMapSiteKind(site.document?.kind);
     const bubbleLine = bubble.area
         ? `${bubble.area.id} (${bubble.area.name})${bubble.combatActive ? ' — combat is active' : ''}`
@@ -164,6 +176,8 @@ ${currentLocation || 'Unknown'}
 
 ## CURRENT MAP
 ${formatDungeonMapForEvolution(site.document, partyIsHere ? currentLocation : '')}
+
+${formatInboundJourneys(inboundJourneys)}
 
 ${formatRecentStoryBlock(recentStory)}
 ${formatDirectInstructionBlock(instruction)}
@@ -204,6 +218,8 @@ ${currentLocation || 'Unknown'}
 
 ## CURRENT MAP
 ${formatDungeonMapForEvolution(site.document, partyIsHere ? currentLocation : '')}
+
+${formatInboundJourneys(inboundJourneys)}
 
 ${formatRecentStoryBlock(recentStory)}
 ${outgoingRoutes ? `

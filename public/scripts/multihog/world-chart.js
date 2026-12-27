@@ -50,10 +50,11 @@ function overlaps(a, b) {
     return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 
-function placeLabel(placed, candidates, width, size) {
+function placeLabel(placed, candidates, width, size, allowOverlap = true) {
     let best = null, bestScore = Infinity;
     for (const [cx, cy] of candidates) {
         const box = labelBox(cx, cy, width, size);
+        if (!allowOverlap && (box.left < 0 || box.right > 840 || box.top < 0 || box.bottom > 460)) continue;
         let area = 0;
         for (const other of placed) {
             if (overlaps(box, other)) {
@@ -70,6 +71,7 @@ function placeLabel(placed, candidates, width, size) {
             best = { x: cx, y: cy, box };
         }
     }
+    if (!allowOverlap) return null;
     placed.push(best.box);
     return { x: best.x, y: best.y };
 }
@@ -248,7 +250,10 @@ export function mountWorldChart(root, data, open) {
                 ...(count && !route.waypoints?.length ? { 'stroke-dasharray': '6 6' } : {}),
                 'stroke-linecap': 'round', 'stroke-opacity': count === 0 ? 0.95 : 0.85, class: 'mh-route-path' });
             draw(pathEl, 'title', {}, [route.name, formatDistance(route.distance), a.site.label + ' → ' + b.site.label].filter(Boolean).join(' · '));
-            roadLabels.push({ text: route.name + ' · ' + formatDistance(route.distance), mx: curve.mx, my: curve.my, nx: curve.nx, ny: curve.ny, length: curve.length });
+            if (curve.length) {
+                const { mx, my, nx, ny, length } = curve;
+                roadLabels.push({ text: route.name + ' · ' + formatDistance(route.distance), mx, my, nx, ny, length });
+            }
         }
         if (partyPoint) drawParty(layer, placed, partyPoint);
         for (const site of data.sites) {
@@ -274,23 +279,13 @@ export function mountWorldChart(root, data, open) {
             const candidates = [];
             for (const dy of [-20, 30, -34, 44, -52, 62]) candidates.push([x, y + dy]);
             for (const dx of [26, -26, 44, -44]) candidates.push([x + dx, y - 10], [x + dx, y + 18]);
-            const pos = placeLabel(placed, candidates, site.label.length * 8.2, 14);
-            draw(group, 'text', { x: pos.x, y: pos.y, 'text-anchor': 'middle', class: 'mh-site-label' }, site.label);
+            const label = draw(group, 'text', { 'text-anchor': 'middle', class: 'mh-site-label' }, site.label);
+            const size = Number.parseFloat(getComputedStyle(label).fontSize) || 18;
+            const pos = placeLabel(placed, candidates, label.getComputedTextLength() || site.label.length * size * 0.6, size);
+            label.setAttribute('x', pos.x);
+            label.setAttribute('y', pos.y);
         }
         if (trafficToggle?.checked) drawTraffic(layer, placed, roads, data.traffic, trafficCurves);
-        for (const { text, mx, my, nx, ny, length } of roadLabels) {
-            const tx = ny, ty = -nx;
-            // Nudge away from the midpoint along the normal vector instead of stamping dead-center.
-            const candidates = [[mx + nx * 14, my + ny * 14], [mx - nx * 14, my - ny * 14]];
-            for (const d of [26, -26, 42, -42, 60, -60]) candidates.push([mx + nx * d, my + ny * d + 4]);
-            for (const frac of [-0.22, 0.22]) {
-                const shift = frac * length;
-                candidates.push([mx + tx * shift + nx * 14, my + ty * shift + ny * 14]);
-            }
-            const pos = placeLabel(placed, candidates, text.length * 5.6, 10);
-            draw(layer, 'text', { x: pos.x, y: pos.y, 'text-anchor': 'middle', class: 'road' }, text);
-        }
-        syncRoadLabelVisibility();
         for (const { label, x, y, r } of circles) {
             const candidates = [
                 [x, y - r - 9], [x, y - r - 29], [x, y - r + 20],
@@ -300,6 +295,26 @@ export function mountWorldChart(root, data, open) {
             const pos = placeLabel(placed, candidates, label.length * 9.6, 16);
             draw(layer, 'text', { x: pos.x, y: pos.y, class: 'territory', 'text-anchor': 'middle' }, label);
         }
+        for (const { text, mx, my, nx, ny, length } of roadLabels) {
+            const tx = ny, ty = -nx;
+            // Nudge away from the midpoint along the normal vector instead of stamping dead-center.
+            const candidates = [[mx + nx * 14, my + ny * 14], [mx - nx * 14, my - ny * 14]];
+            for (const d of [26, -26, 42, -42, 60, -60]) candidates.push([mx + nx * d, my + ny * d + 4]);
+            for (const frac of [-0.22, 0.22]) {
+                const shift = frac * length;
+                candidates.push([mx + tx * shift + nx * 14, my + ty * shift + ny * 14]);
+            }
+            const label = draw(layer, 'text', { 'text-anchor': 'middle', class: 'road' }, text);
+            const size = Number.parseFloat(getComputedStyle(label).fontSize) || 14;
+            const pos = placeLabel(placed, candidates, label.getComputedTextLength() || text.length * size * 0.6, size, false);
+            if (!pos) {
+                label.remove();
+                continue;
+            }
+            label.setAttribute('x', pos.x);
+            label.setAttribute('y', pos.y);
+        }
+        syncRoadLabelVisibility();
     }
     select.onchange = reset;
     if (trafficToggle) trafficToggle.onchange = render;

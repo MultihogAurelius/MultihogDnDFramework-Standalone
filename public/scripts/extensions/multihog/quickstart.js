@@ -111,7 +111,7 @@ async function sendOutgoingChatMessage(text) {
  */
 export async function runQuickStart(genre, rootEl = null, selectedName = '', instructionText = '', prepare) {
     if (_quickStartRunning) {
-        toastr['info']('Quick Start is already running. Please wait.', 'Quick Start');
+        toastr.info('Quick Start is already running. Please wait.', 'Quick Start');
         return;
     }
 
@@ -218,13 +218,13 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
         } else {
             setQuickStartStatus(root, `Ready — ${charName} (${readyDetail}). Type your first action.`);
         }
-        toastr['success'](`Quick Start ready: ${charName} · ${readyDetail}`, 'Quick Start');
+        toastr.success(`Quick Start ready: ${charName} · ${readyDetail}`, 'Quick Start');
     } catch (err) {
         const msg = err?.message || String(err);
         console.error('[Quick Start]', err);
         setQuickStartStatus(root, 'Ready');
         if (!isServerGenerationFailureHandled(err)) {
-            toastr['error'](`Quick Start failed: ${msg}`, 'Quick Start', { timeOut: 8000 });
+            toastr.error(`Quick Start failed: ${msg}`, 'Quick Start', { timeOut: 8000 });
         }
     } finally {
         portraits?.endAutoGenerationHold?.(view?.refreshAll || null);
@@ -249,6 +249,28 @@ export async function bindAdventureWizard(rootEl) {
  */
 export function bindQuickStartEvents(rootEl) {
     if (!rootEl) return;
+    const doors = rootEl.querySelector('.rt-world-doors');
+    if (doors) doors.onclick = async event => {
+        const button = event.target.closest('[data-world]');
+        if (!button || button.disabled) return;
+        button.disabled = true;
+        try {
+            if (button.dataset.world === 'create') await (await import('../../multihog/world-packages.js')).openWorldPackages();
+            if (button.dataset.world === 'simulate') await (await import('./src/ui/panel/world-simulation.js')).openWorldSimulation();
+            if (button.dataset.world === 'play') {
+                await bindAdventureWizard(rootEl);
+                const toggle = rootEl.querySelector('#rt-aw-toggle');
+                if (!toggle) throw new Error('Adventure setup is unavailable in this view.');
+                if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+                toggle.focus({ preventScroll: true });
+                toggle.scrollIntoView({ block: 'start' });
+            }
+        } catch (error) {
+            globalThis.toastr?.error(error.message, 'World');
+        } finally {
+            button.disabled = false;
+        }
+    };
     if (rootEl.querySelector?.('#rt-adventure-wizard')) {
         void bindAdventureWizard(rootEl).catch(error => {
             console.error('[Create Adventure] Failed to initialize wizard:', error);

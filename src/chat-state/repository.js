@@ -716,7 +716,7 @@ export class ChatStateRepository {
     }
 
     createChat({ spatial = false, chatId: requestedChatId, kind, ownerKey, name, metadata = {}, messages = [], mutationId,
-        parentChatId = null, branchMessageId = null, preferenceSource }) {
+        parentChatId = null, branchMessageId = null, preferenceSource }, worldSeed = null) {
         const chatId = UUID_PATTERN.test(requestedChatId) ? requestedChatId : crypto.randomUUID();
         const requestMessages = Array.isArray(messages) ? messages : [];
         const prepared = requestMessages.map((payload, ordinal) => ({
@@ -727,7 +727,7 @@ export class ChatStateRepository {
         // Hash only client input. Server-allocated chat/message IDs must not cause a
         // byte-for-byte retry of the same create mutation to look different.
         const payload = { action: 'chat.create', chatId: UUID_PATTERN.test(requestedChatId) ? requestedChatId : null, kind, ownerKey, name, metadata,
-            messages: requestMessages, parentChatId, branchMessageId, preferenceSource };
+            messages: requestMessages, parentChatId, branchMessageId, preferenceSource, ...(worldSeed ? { world: worldSeed.world } : {}) };
         const response = this.#mutation({ mutationId, chatId, payload, apply: () => {
             const owner = this.#getOrCreateOwner(kind, ownerKey);
             const { components: preferences, globalUpdate } = preferenceSource === undefined
@@ -752,6 +752,7 @@ export class ChatStateRepository {
                     .run(chatId, json({ spatial: emptyWorld() }), now);
             }
             preferences['tracker-config'] = { trackerPatchEnabled: true };
+            const ids = worldSeed?.install(this.database, chatId, preferences);
             if (globalUpdate) this.#updateGlobalCatalogs(globalUpdate, mutationId, now);
             const componentRevisions = this.#initializeCampaignPreferences(chatId, preferences, mutationId, now);
             for (const item of prepared) insertMessage(this.database, chatId, item.messageId, item.ordinal, item.payload, now);
@@ -759,7 +760,7 @@ export class ChatStateRepository {
                 VALUES (?, ?, 1, ?) ON CONFLICT(owner_id) DO UPDATE SET current_chat_id = excluded.current_chat_id,
                 revision = chat_owner_state.revision + 1, updated_at = excluded.updated_at`).run(owner.id, chatId, now);
             return { chatId, multihogProgression, revision: 1, name: String(name || '').trim(), createdMessageIds: prepared.map(x => x.messageId),
-                ...(Object.keys(componentRevisions).length ? { componentRevisions } : {}) };
+                ...(Object.keys(componentRevisions).length ? { componentRevisions } : {}), ...(ids ? { ids, loreChanged: true } : {}) };
         } });
         this.#projectSafely(response.chatId);
         return { ...response, ...this.#loadResponseIdentity(response.chatId, response.revision) };
@@ -1474,7 +1475,7 @@ export class ChatStateRepository {
     }
 
     branchChat({ sourceChatId, throughMessageId, throughVariantId, name, mutationId, targetChatId, expectedRevision, loadToken,
-        branchMessagePayload }) {
+        branchMessagePayload, simulationCopy = false }) {
         const source = this.#chatRow(String(sourceChatId || ''));
         if (!Number.isInteger(expectedRevision)) {
             throw new ChatStateError('A source revision is required to create a branch.', 'REVISION_CONTRACT_REQUIRED', 428);
@@ -1485,7 +1486,7 @@ export class ChatStateRepository {
         const targetScopeId = targetId;
         const response = this.#mutation({ mutationId, chatId: targetId,
             payload: { action: 'chat.branch', sourceChatId, targetId, throughMessageId, throughVariantId, name, targetScopeId,
-                expectedRevision, branchMessagePayload }, apply: () => {
+                expectedRevision, branchMessagePayload, ...(simulationCopy === true && { simulationCopy }) }, apply: () => {
                 const liveSource = this.#chatRow(source.id);
                 if (Number(liveSource.revision) !== expectedRevision) {
                     throw new ChatRevisionConflictError(expectedRevision, Number(liveSource.revision));
@@ -1494,15 +1495,16 @@ export class ChatStateRepository {
                 const owner = this.database.prepare('SELECT * FROM chat_owners WHERE id = ?').get(source.owner_id);
                 const sourceMessages = this.database.prepare(`SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY ordinal`).all(source.id);
                 const boundary = throughMessageId ? sourceMessages.findIndex(row => row.message_id === throughMessageId) : sourceMessages.length - 1;
-                if (boundary < 0) throw new ChatStateError('Branch message not found.', 'MESSAGE_NOT_FOUND', 404);
+                const emptyWorld = simulationCopy === true && !sourceMessages.length && !throughMessageId && !throughVariantId && !branchMessagePayload;
+                if (boundary < 0 && !emptyWorld) throw new ChatStateError('Branch message not found.', 'MESSAGE_NOT_FOUND', 404);
                 const boundaryMessage = sourceMessages[boundary];
-                const selectedBoundary = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?').get(boundaryMessage.message_id);
+                const selectedBoundary = emptyWorld ? null : this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?').get(boundaryMessage.message_id);
                 const boundaryVariantId = throughVariantId || selectedBoundary?.variant_id;
-                const boundaryVariant = this.database.prepare(`SELECT v.payload_json, slot.swipe_id FROM multihog_message_variants v
+                const boundaryVariant = emptyWorld ? null : this.database.prepare(`SELECT v.payload_json, slot.swipe_id FROM multihog_message_variants v
                     JOIN multihog_variant_slots slot ON slot.variant_id = v.id WHERE v.id = ? AND v.chat_id = ? AND v.message_id = ?`)
                     .get(boundaryVariantId, source.id, boundaryMessage.message_id);
-                if (!boundaryVariant) throw new ChatStateError('Branch variant not found.', 'MESSAGE_VARIANT_NOT_FOUND', 404);
-                const boundaryPayload = boundaryVariantId === selectedBoundary?.variant_id
+                if (!emptyWorld && !boundaryVariant) throw new ChatStateError('Branch variant not found.', 'MESSAGE_VARIANT_NOT_FOUND', 404);
+                const boundaryPayload = emptyWorld ? null : boundaryVariantId === selectedBoundary?.variant_id
                     ? parse(boundaryMessage.payload_json, {}) : { ...parse(boundaryVariant.payload_json, {}),
                         swipes: parse(boundaryMessage.payload_json, {}).swipes,
                         swipe_info: parse(boundaryMessage.payload_json, {}).swipe_info, swipe_id: Number(boundaryVariant.swipe_id) };
@@ -1515,6 +1517,8 @@ export class ChatStateRepository {
                 const baseline = captureBranchBaseline(this.database, { chatId: source.id, boundary, boundaryVariantId, now });
                 const branchMetadata = { ...parse(source.metadata_json, {}),
                     main_chat_ref: { chatId: source.id, label: source.display_name } };
+                delete branchMetadata.simulation_source;
+                if (simulationCopy === true) branchMetadata.simulation_source = branchMetadata.main_chat_ref;
                 this.database.prepare(`INSERT INTO chats(id, owner_id, kind, display_name, normalized_name, metadata_json,
                     revision, parent_chat_id, branch_message_id, created_at, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`)
@@ -1536,11 +1540,11 @@ export class ChatStateRepository {
                 const componentRevisions = Object.fromEntries(this.database.prepare(`SELECT component_name FROM multihog_components
                     WHERE scope_type = 'campaign' AND scope_id = ?`).all(targetId).map(row => [row.component_name, 1]));
                 recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId: targetId, chatRevision: 1,
-                    componentRevisions, mutationId, payload: { parentChatId: source.id, branchMessageId: boundaryMessage.message_id }, now });
+                    componentRevisions, mutationId, payload: { parentChatId: source.id, branchMessageId: boundaryMessage?.message_id || null }, now });
                 recordLifecycleEvent(this.database, { type: 'lore:changed', chatId: targetId, chatRevision: 1,
                     mutationId, payload: { scopeId: targetScopeId, affectedIds: Object.values(clonedLore.entryMap).slice(0, 100),
                         affectedCount: Object.keys(clonedLore.entryMap).length, reason: 'branch' }, now });
-                return { chatId: targetId, revision: 1, parentChatId: source.id,
+                return { chatId: targetId, revision: 1, parentChatId: source.id, ...(simulationCopy === true && { kind: source.kind, name }),
                     lorebookScopeId: clonedLore.scopeId, bookIdMap: clonedLore.bookMap,
                     entryIdMap: clonedLore.entryMap, visualSubjectIdMap: clonedLore.subjectMap, rebuild, projection: { pending: true } };
             } });
@@ -1602,9 +1606,9 @@ export class ChatStateRepository {
             kind: 'state-tracker', intent: validateManualTrackerOptions(options) });
     }
 
-    queueEvolutionTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, options = {} }) {
+    queueEvolutionTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, agentProfileIds, options = {} }) {
         return this.#queueManualTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision,
-            kind: 'map-evolution', intent: validateManualEvolutionOptions(options) });
+            agentProfileIds, kind: 'map-evolution', intent: validateManualEvolutionOptions(options) });
     }
 
     queueLorebookTask({ chatId, expectedRevision, mutationId, loadToken, profileId, expectedProfileRevision, options = {} }) {
@@ -1826,8 +1830,11 @@ export class ChatStateRepository {
                 const planKey = kind === 'state-tracker' ? 'manualPlan'
                     : kind === 'map-evolution' ? 'manualEvolution' : kind === 'map-updater' ? 'manualUpdater'
                     : kind === 'world-progression' ? 'manualWorld' : kind === 'map-architect' ? 'manualArchitect' : 'manualLorebook';
+                // Simulation owns no message. The regional report reads the committed clock and
+                // can be retried independently without rerunning transit or advancing time again.
+                const paired = kind === 'map-evolution' && plan.simulation?.worldReport;
                 const chunks = kind === 'state-tracker' || (kind === 'lorebook-agent' && ['audit', 'world-import'].includes(intent.mode))
-                    ? plan.chunks.length : 1;
+                    ? plan.chunks.length : paired ? 2 : 1;
                 const components = Object.fromEntries(this.database.prepare(`SELECT component_name, revision, payload FROM multihog_components
                     WHERE (scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config')
                     OR (scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config')`).all(id)
@@ -1854,7 +1861,7 @@ export class ChatStateRepository {
                 const now = Date.now();
                 // Character setup belongs to the campaign even when a greeting already exists.
                 const characterSetup = kind === 'state-tracker' && intent.mode === 'character-setup';
-                const selected = characterSetup ? null : this.database.prepare(`SELECT s.variant_id FROM chat_messages m
+                const selected = characterSetup || plan.simulation ? null : this.database.prepare(`SELECT s.variant_id FROM chat_messages m
                     JOIN multihog_variant_selection s ON s.message_id = m.message_id
                     WHERE m.chat_id = ? AND coalesce(json_extract(m.payload_json, '$.is_user'), 0) = 0
                     AND coalesce(json_extract(m.payload_json, '$.is_system'), 0) = 0 ORDER BY m.ordinal DESC LIMIT 1`).get(id);
@@ -1862,7 +1869,9 @@ export class ChatStateRepository {
                 this.database.prepare(`INSERT INTO multihog_generation_runs(id, chat_id, selected_variant_id, status,
                     profile_snapshot_json, prompt_snapshot_json, input_revisions_json, mutation_id, created_at, updated_at)
                     VALUES (?, ?, ?, 'streaming', ?, ?, ?, ?, ?, ?)`).run(runId, id, selected?.variant_id || null,
-                    json(snapshot), json({ mode: 'manual', agentKind: kind, components, [planKey]: plan }),
+                    json(snapshot), json({ mode: 'manual', agentKind: kind, components, [planKey]: plan,
+                        ...(paired && { manualWorld: { mode: 'report', periodLabel: plan.timeAdvance.timeLabel,
+                            trackerRevision: plan.timeAdvance.expectedRevision + 1, instruction: plan.instruction } }) }),
                     json(inputRevisions), mutationId, now, now);
                 let predecessor = null;
                 for (let index = 0; index < chunks; index++) {
@@ -1873,7 +1882,7 @@ export class ChatStateRepository {
                     }
                     this.database.prepare(`INSERT INTO multihog_generation_jobs(id, run_id, chat_id, kind, required, status,
                         dependencies_json, input_revisions_json, payload_json, attempt_count, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, 1, 'queued', ?, ?, ?, 0, ?, ?)`).run(jobId, runId, id, kind,
+                        VALUES (?, ?, ?, ?, 1, 'queued', ?, ?, ?, 0, ?, ?)`).run(jobId, runId, id, paired && index === 1 ? 'world-progression' : kind,
                         json(predecessor ? [predecessor] : []), json(inputRevisions), json(payload), now, now);
                     predecessor = jobId;
                 }

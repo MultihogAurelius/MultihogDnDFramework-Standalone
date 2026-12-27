@@ -22,7 +22,7 @@ export function exactPatchSections(modules, customFields = []) {
 export function buildTrackerPatchInstruction(modules, customFields) {
     const sections = exactPatchSections(modules, customFields);
     if (!sections.size) return '';
-    return `### PATCHES FOR THIS TURN
+    return `### PATCHES FOR THIS TURN${sections.has('INVENTORY') ? '\nFor completed purchases add units received to the existing inventory total (8 held plus 24 bought becomes 32). Group payment and goods edits. An inquiry or refusal changes neither.' : ''}
 For confirmed changes to existing sections, use standalone [PATCH] blocks outside memo sections. This overrides block persistence. Allowed Section values: ${[...sections].join(', ')}.
 [PATCH]
 Action: EXACT

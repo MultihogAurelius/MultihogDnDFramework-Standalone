@@ -128,6 +128,10 @@ export function prepareEvolutionHistory(repository, { chatId, id, token, action 
         throw new MultihogStateError('Evolution history changed. Reload before restoring.', 'HISTORY_CONFLICT', 409);
     }
     const row = database.prepare('SELECT * FROM multihog_evolution_history WHERE id = ? AND chat_id = ?').get(id, chatId);
+    if (database.prepare(`SELECT 1 FROM multihog_generation_jobs m JOIN multihog_generation_jobs w ON w.run_id = m.run_id
+        WHERE m.id = ? AND m.chat_id = ? AND w.kind = 'world-progression' AND w.status = 'succeeded'`).get(id, chatId)) {
+        throw new MultihogStateError('This tick also produced a regional report. Reopen its baseline to rerun it.', 'HISTORY_CONFLICT', 409);
+    }
     const payload = readHistoryBlob(row.compressed_payload, row.raw_bytes, row.checksum);
     if (payload.version !== 1) throw new MultihogStateError('Unsupported Evolution history.', 'HISTORY_CORRUPT', 503);
     const outgoing = action === 'undo' ? 'after' : 'before', incoming = action === 'undo' ? 'before' : 'after';

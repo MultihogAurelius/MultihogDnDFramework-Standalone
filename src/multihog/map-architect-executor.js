@@ -1,5 +1,6 @@
 import { ensureMapLocation } from './world-map.js';
 import { SPATIAL_ARCHITECT } from '../../public/scripts/multihog/spatial-prompts.js';
+import { withWorldInstructions } from './world-instructions.js';
 import { generationSettings } from './generation-settings.js';
 /**
  * Server-owned CreateAreaMap: topology + assets via provider-dispatch, then
@@ -483,7 +484,7 @@ export async function executeManualArchitectJob(context) {
             const currentLocation = mapCurrentLocation ? findLatestDungeonLocation(messages) : '';
             renewLease(context);
             reportProgress('brief');
-            args = await inferArchitectBrief({ ...context, run }, { plan, story, references, lookback, currentLocation });
+            args = await inferArchitectBrief({ ...context, run }, { plan, story, references, lookback, currentLocation, settings });
             verify();
         }
         return await runCreateAreaMap(args, { ...context, run, reportProgress, completeMap: complete,
@@ -647,6 +648,10 @@ async function runCreateAreaMap(rawArgs, context) {
         threat: args.threat,
     };
 
+    const matches = loaded.catalog.filter(row => row.category === 'LOC' && !row.isSkeleton
+        && (row.path === args.site || row.label === args.site));
+    const guidanceId = context.targetEntryId || (matches.length === 1 ? matches[0].id : null);
+    const guided = prompt => withWorldInstructions(withArchitectReferences(prompt, context), settings, guidanceId, 'architect');
     let topologyPrompt = topologyUserPrompt(args, story, currentLocation, hostContext, entranceKnowledge, {
         lockedTurn1Canon: postTurnCreate,
         priorFailure: context.priorFailure || null,
@@ -662,7 +667,7 @@ async function runCreateAreaMap(rawArgs, context) {
                 purpose: 'map-architect:topology', runId: run.id, jobId: job.id,
                 profile, secrets, signal: context.signal, messages: [
                     { role: 'system', content: text(settings.mapArchitectTopologySystemPrompt) || DEFAULT_MAP_ARCHITECT_TOPOLOGY_SYSTEM_PROMPT },
-                    { role: 'user', content: withArchitectReferences(topologyPrompt, context) },
+                    { role: 'user', content: guided(topologyPrompt) },
                 ],
             }, { errorPrefix: 'MAP_ARCHITECT' });
         } catch (error) {
@@ -746,7 +751,7 @@ Return {"assets":[...]} for these locations only.`;
                     purpose: 'map-architect:placement', runId: run.id, jobId: job.id,
                     profile, secrets, signal: context.signal, messages: [
                         { role: 'system', content: placementSystem + placementRules + scope },
-                        { role: 'user', content: withArchitectReferences(placementPrompt, context) + batchContext },
+                        { role: 'user', content: guided(placementPrompt) + batchContext },
                     ],
                 }, { errorPrefix: 'MAP_ARCHITECT' });
             } catch (error) {

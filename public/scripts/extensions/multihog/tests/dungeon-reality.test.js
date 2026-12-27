@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SALT_BELOW } from '../../../multihog/world-package.js';
 import {
     applyDungeonMapTransaction,
     buildDungeonRealityInjection,
@@ -20,6 +21,7 @@ import {
     findLatestDungeonLocation,
     findStaleAreaPhraseInDetail,
     formatDungeonMapForNarrator,
+    projectDungeonMapForPlayer,
     formatDungeonMapForPlayer,
     formatDungeonMapForUpdater,
     formatDungeonMapForEvolution,
@@ -659,6 +661,65 @@ function assistant(mes, extra = {}) {
 }
 
 describe('Dungeon Reality persistence', () => {
+    it('requires physical cargo to credit tracked stock and allows consumption or local production', () => {
+        const document = SALT_BELOW.sites.find(site => site.id === 'hamlet').map;
+        const stock = result => result.document.assets.find(asset => asset.id === 'camping-supplies');
+        const apply = (operation, map = document, options = {}) => applyDungeonMapTransaction(map, {
+            operation_id: 'winter-stock',
+            operations: [{ evidence: 'EVOLVED', cause: 'Mara accounts for the provisions.', ...operation }],
+        }, { transitContext: { inboundStock: [{ kind: 'OBJECT', name: 'Camping supplies' }] }, ...options });
+        const count = { op: 'SET_ASSET', asset_id: 'camping-supplies' };
+        expect(apply({ ...count, count: 26 })).toMatchObject({ ok: false, errors: [{ code: 'TRACKED_STOCK_CREDIT' }] });
+        expect(apply({ op: 'ADD_ASSET', name: 'Camping supplies', kind: 'OBJECT', state: 'INTACT',
+            location: 'provisioner', knowledge: 'UNREVEALED', count: 20, distinct_from: ['camping-supplies'],
+        })).toMatchObject({ ok: false, errors: [{ code: 'TRACKED_STOCK_CREDIT' }] });
+        for (const change of [{ count: 10 }, { count: 10, actor: 'hound' }, { state: 'EXHAUSTED' },
+            { evidence: 'CONFIRMED', count: 10 }]) {
+            expect(apply({ ...count, ...change }, document, { transitContext: {} })).toMatchObject({
+                ok: false, errors: [{ code: 'INVALID_STOCK_DEBIT' }],
+            });
+        }
+        expect(formatDungeonMapForUpdater(document)).toContain('partyReserve=true');
+        expect(formatDungeonMapForEvolution(document)).toContain('partyReserve=true');
+        for (const change of [{ op: 'REMOVE_ASSET' }, { op: 'MOVE_ASSET', to: 'square' },
+            { op: 'TRANSFER_STOCK', to: 'shipment', expected_count: 12, quantity: 2 }]) {
+            expect(apply({ ...count, ...change })).toMatchObject({
+                ok: false, errors: [{ code: 'INVALID_STOCK_DEBIT' }],
+            });
+        }
+        const reveal = { ...count, evidence: 'CONFIRMED', knowledge: 'KNOWN' };
+        const playerStock = result => projectDungeonMapForPlayer(result.document).assets.find(row => row.id === count.asset_id);
+        expect(playerStock(apply(reveal))).not.toHaveProperty('count');
+        expect(playerStock(apply({ ...reveal, count: 12 })).count).toBe(12);
+        const producer = document.assets.find(asset => asset.name === 'Mara Venn').id;
+        expect(apply({ ...count, count: 10, actor: producer, cause: 'Mara used two bundles.' })).toMatchObject({
+            ok: false, errors: [{ code: 'INVALID_STOCK_DEBIT' }],
+        });
+        const ordinary = structuredClone(document);
+        delete stock({ document: ordinary }).partyReserve;
+        expect(stock(apply({ ...count, count: 10 }, ordinary)).count).toBe(10);
+        expect(stock(apply({ ...count, count: 14, local_producer: producer,
+            cause: 'Mara assembled two bundles from oil, bandages and dry fuel.' })).count).toBe(14);
+        expect(apply({ ...count, count: 14, local_producer: 'hound' })).toMatchObject({
+            ok: false, errors: [{ code: 'INVALID_LOCAL_PRODUCTION' }],
+        });
+        const transfer = { op: 'TRANSFER_STOCK', asset_id: 'shipment', to: 'camping-supplies', quantity: 20, expected_count: 20 };
+        expect(apply(transfer)).toMatchObject({ ok: false, errors: [{ code: 'INVALID_STOCK' }] });
+        const arrived = structuredClone(document);
+        arrived.assets.push({ ...stock({ document }), id: 'shipment', partyReserve: false, count: 20, location: 'gatehouse' });
+        expect(apply(transfer, arrived)).toMatchObject({ ok: false, errors: [{ code: 'INVALID_STOCK_DESTINATION' }] });
+        arrived.assets.at(-1).location = 'provisioner';
+        expect(apply(transfer, arrived, { frozenAreaIds: ['provisioner'] })).toMatchObject({
+            ok: false, errors: [{ code: 'PLAYER_BUBBLE_FROZEN' }],
+        });
+        const delivered = apply(transfer, arrived);
+        expect(stock(delivered).count).toBe(32);
+        expect(delivered.document.assets.at(-1)).toMatchObject({ id: 'shipment', state: 'EXHAUSTED' });
+        expect(apply(transfer, delivered.document)).toMatchObject({ ok: false, errors: [{ code: 'INVALID_STOCK' }] });
+        expect(apply({ ...count, count: 52 }, delivered.document)).toMatchObject({
+            ok: false, errors: [{ code: 'TRACKED_STOCK_CREDIT' }],
+        });
+    });
     it('extracts hidden blocks and binds them to the footer site root', () => {
         const text = `<div hidden>
 Dungeon Site: Crypt of Whispers
@@ -1301,7 +1362,9 @@ Area: Ossuary Behind Rotten Tapestry
         const schema = buildDungeonMapCommitSchema();
         expect(schema.additionalProperties).toBe(false);
         expect(schema.required).toEqual(['operation_id', 'operations']);
-        expect(schema.properties.operations.items.oneOf).toHaveLength(7);
+        const operations = schema.properties.operations.items.oneOf;
+        expect(operations.map(item => item.properties.op.enum[0])).toContain('TRANSFER_STOCK');
+        expect(operations).toHaveLength(8);
         expect(schema.properties.operations.items.oneOf.every(item => item.additionalProperties === false)).toBe(true);
         expect(schema.description).toContain('Do not include transient combat poses');
         const setAsset = schema.properties.operations.items.oneOf.find(item => item.properties.op.enum.includes('SET_ASSET'));

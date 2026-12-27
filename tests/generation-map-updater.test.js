@@ -402,6 +402,10 @@ describe('server-owned Map Updater execution', () => {
             map: { document: { ...structuredClone(arrivalDoc), site: departedSite } },
         }] });
         commit(MULTIHOG_COMPONENTS.MAP, [{ type: 'set', path: 'mapUpdaterLastSiteRoot', value: departedSite }], 'previous-site');
+        const exitId = lore.catalog({ scopeId: chat.chatId }).find(row => row.label === departedSite).id;
+        commit('campaign-config', [{ type: 'set', path: 'worldInstructions', value: { sites: {
+            [exitId]: { updater: 'Watch the vault.' }, [arrivalId]: { updater: 'Track echoes.', evolution: 'Villagers migrate.' },
+        } } }], 'instructions');
         const job = claimUpdater();
         const beforeMap = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP);
         const prompts = [];
@@ -427,6 +431,10 @@ describe('server-owned Map Updater execution', () => {
             .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(prompts).toHaveLength(2);
         expect(prompts[0]).toContain('SITE EXIT CLEANUP');
+        expect(prompts[0]).toContain('Watch the vault.');
+        expect(prompts[0]).not.toContain('Track echoes.');
+        expect(prompts[1]).toContain('Track echoes.');
+        expect(prompts[1]).not.toMatch(/Watch the vault\.|Villagers migrate\./);
         expect(prompts[1]).toContain('ossuary | Ossuary');
         expect(prompts[1]).not.toContain('A changed arrival map');
         expect(lore.getBook(`${PREFIX}_Locations`)).toEqual(edited);

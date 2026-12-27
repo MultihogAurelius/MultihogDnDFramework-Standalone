@@ -70,6 +70,7 @@ const COMPONENT_KEYS = Object.freeze({
     [MULTIHOG_COMPONENTS.COMPANION]: Object.freeze(['adventureCompanion']),
     [MULTIHOG_COMPONENTS.TRACKER_CONFIG]: Object.freeze(['trackerPatchEnabled']),
     [MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]: Object.freeze([
+        'worldInstructions',
         'syspromptSectionOrder', 'syspromptModules', 'cyoaConfig', 'narrativePacing', 'combatManual',
         'npcRelationshipBars', 'rngEnabled', 'customRng', 'diceFunctionTool', 'diceD100Mode', 'benchTriggerMode',
         'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100',

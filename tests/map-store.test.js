@@ -57,6 +57,23 @@ describe('relational map storage', () => {
         expect(stored).toMatchObject({ id, label: 'Abbey Undercroft', category: 'LOC' });
     });
 
+    test('backs up an existing map before adding nullable layout coordinates', () => {
+        const id = createLocation();
+        const before = repository.getMap(id).document;
+        repository.database.exec('ALTER TABLE map_areas DROP COLUMN layout_y; ALTER TABLE map_areas DROP COLUMN layout_x');
+        repository.close();
+        repository = new LorebookRepository(root);
+        const copy = new DatabaseSync(path.join(root, 'backups', 'user-state', 'pre-map-layout.sqlite3'), { readOnly: true });
+        try {
+            expect(copy.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+            expect(copy.prepare('PRAGMA table_info(map_areas)').all().map(row => row.name)).not.toContain('layout_x');
+            expect(copy.prepare('SELECT count(*) AS n FROM map_areas').get().n).toBe(before.areas.length);
+        } finally {
+            copy.close();
+        }
+        expect(repository.getMap(id).document).toEqual(before);
+    });
+
     test('backs up a pre-memory database before upgrading and keeps the original player view', () => {
         const id = createLocation();
         const before = repository.getMap(id).document;

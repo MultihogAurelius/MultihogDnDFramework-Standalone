@@ -1288,3 +1288,48 @@ body.rt-theme-light-active .rt-no-chat-btn-primary:focus-visible,
     border-color: rgba(37, 99, 235, 0.6);
     background: rgba(37, 99, 235, 0.2);
 }
+
+body.rt-theme-light-active .rt-dungeon-map-popup .rt-dungeon-graph-node[aria-pressed]:focus-visible > rect {
+    stroke: #075985;
+}
+body.rt-theme-light-active .rt-dungeon-map-popup .rt-studio-proposed-room > rect {
+    stroke: #814900;
+}
+body.rt-theme-light-active .rt-world-doors button[data-world="play"] { color: #065442; }
+body.rt-theme-light-active .rt-world-doors button[data-world="create"] { color: #814900; }
+body.rt-theme-light-active .rt-map-entrance { fill: #814900; }
+body.rt-theme-light-active .rt-studio-entrance strong,
+body.rt-theme-light-active .rt-map-studio button[data-action="entrance"] { color: #814900; }
+body.rt-theme-light-active .rt-world-package [data-review] { border-left-color: #167072; }
+body.rt-theme-light-active .rt-world-simulation button[data-action="stop"] { color: #8d2929; }
+body.rt-theme-light-active .rt-npc-manager-btn.rt-open-world-simulation,
+.rpg-tracker-panel.rt-theme-light .rt-npc-manager-btn.rt-open-world-simulation { color: #075985; }
+body.rt-theme-light-active .rt-world-simulation [data-chart].mh-world {
+    background: var(--studio-field);
+    color: var(--studio-ink);
+    color-scheme: light;
+    border-color: var(--studio-line);
+}
+body.rt-theme-light-active .rt-map-studio {
+    --studio-ink: #075985;
+    --studio-fill: rgba(14, 116, 144, 0.08);
+    --studio-line: rgba(3, 105, 161, 0.28);
+    --studio-hover: rgba(14, 116, 144, 0.18);
+    --studio-field: rgba(255, 255, 255, 0.75);
+}
+body.rt-theme-light-active .rt-map-studio button[data-action="save"] {
+    color: #115e59;
+    background: rgba(13, 148, 136, 0.16);
+}
+body.rt-theme-light-active .rt-map-studio button:is([data-action="unlink"], [data-action="remove"]) {
+    color: #991b1b;
+}
+body.rt-theme-light-active .rt-dungeon-map-view-btn.rt-world-guidance { background: rgba(14, 116, 144, 0.12); color: #115c74; }
+body.rt-theme-light-active .rt-dungeon-map-view-btn:is(:hover, :focus-visible):enabled,
+body.rt-theme-light-active .rt-dungeon-map-view-btn-active {
+    background: rgba(14, 116, 144, 0.14);
+    color: #075985;
+}
+
+body.rt-theme-light-active .rt-world-package button[data-action="generate"] { color: #115e59; background: rgba(13, 148, 136, 0.16); }
+body.rt-theme-light-active .rt-world-package button[data-action="generate"]:enabled:is(:hover, :focus-visible) { background: var(--studio-hover); border-color: currentColor; }

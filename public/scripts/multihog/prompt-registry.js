@@ -1091,6 +1091,26 @@ function buildStaticEntries() {
             originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Architect', selector: '#rpg_map_architect_system_prompt' },
         }),
         makeFieldEntry({
+            id: 'maps.worldInstructions', name: 'Standing world instructions', category: 'maps', subcategory: 'Map Architect',
+            purpose: 'Sets the priority of campaign and location guidance against established facts.',
+            whenSent: 'With nonblank guidance in World Progression, Map Architect, Map Updater, Map Evolution and Map Studio. The Narrator receives campaign guidance only.',
+            key: 'worldInstructionsPrompt', emptyMeansDefault: true,
+        }),
+        makeFieldEntry({
+            id: 'maps.worldDraft', name: 'Generate World', category: 'maps', subcategory: 'Map Architect',
+            purpose: 'Designs connected sites, compass placement hints, inhabitants, roads, factions and lore from a premise.',
+            whenSent: 'On Generate World in Create a World.',
+            key: 'worldDraftSystemPrompt',
+            originalLocation: { tabId: 'maparchitect', label: 'Create a World', selector: '.rt-world-package' },
+        }),
+        makeFieldEntry({
+            id: 'maps.studio', name: 'Map Studio assistant', category: 'maps', subcategory: 'Map Architect',
+            purpose: 'Reviews proposed expansions, site audits and recorded simulation changes.',
+            whenSent: 'On request in Map Studio or a simulation report.',
+            key: 'mapStudioSystemPrompt',
+            originalLocation: { tabId: 'maparchitect', label: 'Map Studio', selector: '.rt-map-studio' },
+        }),
+        makeFieldEntry({
             id: 'maps.architectPlacement',
             name: 'Map Architect: Content Placement (Stage 2)',
             category: 'maps',

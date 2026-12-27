@@ -122,6 +122,8 @@ export function ensureMapSchema(database) {
             name TEXT NOT NULL,
             knowledge TEXT NOT NULL CHECK (knowledge IN (${list(MAP_AREA_KNOWLEDGE)})),
             geometry_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(geometry_json)),
+            layout_x INTEGER,
+            layout_y INTEGER,
             PRIMARY KEY (entry_id, area_id),
             UNIQUE (entry_id, ordinal)
         ) STRICT;
@@ -186,8 +188,9 @@ export function readStoredMap(database, entryId) {
         if (!connections.has(row.from_area)) connections.set(row.from_area, []);
         connections.get(row.from_area).push({ to: row.to_area, state: row.state, detail: row.detail });
     }
-    const areas = database.prepare(`SELECT area_id, name, knowledge, geometry_json FROM map_areas
-        WHERE entry_id = ? ORDER BY ordinal`).all(entryId).map(row => ({
+    const rows = database.prepare(`SELECT area_id, name, knowledge, geometry_json, layout_x, layout_y FROM map_areas
+        WHERE entry_id = ? ORDER BY ordinal`).all(entryId);
+    const areas = rows.map(row => ({
         id: row.area_id,
         name: row.name,
         knowledge: row.knowledge,
@@ -224,6 +227,9 @@ export function readStoredMap(database, entryId) {
         }
     }
     const document = { version: Number(site.version), site: resolvedSite, kind: site.kind, areas, assets };
+    const positions = rows.filter(row => row.layout_x != null && row.layout_y != null);
+    if (positions.length) document.roomPositions = Object.fromEntries(positions.map(row =>
+        [row.area_id, { x: row.layout_x, y: row.layout_y }]));
     if (site.threat) document.threat = site.threat;
     if (site.player_memory_json) document.playerMemory = JSON.parse(site.player_memory_json);
     if (resolvedHostSite !== null) {
@@ -374,10 +380,10 @@ function replaceMapRows(database, entryId, document, operationIds, hosting = {})
     database.prepare('DELETE FROM map_connections WHERE entry_id = ?').run(entryId);
     database.prepare('DELETE FROM map_assets WHERE entry_id = ?').run(entryId);
     database.prepare('DELETE FROM map_areas WHERE entry_id = ?').run(entryId);
-    const insertArea = database.prepare(`INSERT INTO map_areas(entry_id, area_id, ordinal, name, knowledge, geometry_json)
-        VALUES (?, ?, ?, ?, ?, ?)`);
+    const insertArea = database.prepare(`INSERT INTO map_areas(entry_id, area_id, ordinal, name, knowledge, geometry_json, layout_x, layout_y)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
     document.areas.forEach((area, ordinal) => insertArea.run(entryId, area.id, ordinal, area.name, area.knowledge,
-        JSON.stringify(area.geometry || [])));
+        JSON.stringify(area.geometry || []), document.roomPositions?.[area.id]?.x ?? null, document.roomPositions?.[area.id]?.y ?? null));
     const insertConnection = database.prepare(`INSERT INTO map_connections(entry_id, from_area, ordinal, to_area, state, detail)
         VALUES (?, ?, ?, ?, ?, ?)`);
     for (const area of document.areas) {

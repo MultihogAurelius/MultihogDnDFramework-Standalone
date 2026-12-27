@@ -11,6 +11,7 @@ import { getChatStateRepository, getChatStateStatus } from '../chat-state/regist
 import { ChatStateError } from '../chat-state/errors.js';
 import { signalTurnCancellation } from '../multihog/registry.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
+import { installWorld } from '../multihog/world-package.js';
 
 import validateAvatarUrlMiddleware from '../middleware/validateFileName.js';
 import {
@@ -545,6 +546,10 @@ router.post('/list', (request, response) => {
 router.post('/create', (request, response) => {
     try {
         const owner = ownerFromBody(request.body);
+        if (request.body?.world !== undefined) {
+            const { root, worlds } = request.user.directories;
+            return response.json(installWorld(sqliteChats(request), getLorebookRepository(root, worlds), { ...request.body, ...owner }));
+        }
         return response.json(sqliteChats(request).createChat({
             chatId: request.body?.chatId,
             ...owner,

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { selectEvolutionCurveball } from '../../public/scripts/extensions/multihog/map-evolution-curveballs.js';
+import { withWorldInstructions } from './world-instructions.js';
 import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS, campaignComponentForKey } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
@@ -67,6 +68,7 @@ import {
     dueJourneysAt,
     formatOutgoingRoutesForEvolution,
     normalizeJourneysList,
+    countedJourneyStock,
 } from '../../public/scripts/extensions/multihog/map-transit-lib.js';
 
 export const MAP_EVOLUTION_JOB_KIND = 'map-evolution';
@@ -217,7 +219,7 @@ function appendToolExchange(messages, assistantText, toolCalls, toolResults) {
     ];
 }
 
-function promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, reports, digest, trigger, { outgoingRoutes = '', documentOverride = null } = {}) {
+function promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, reports, digest, trigger, { outgoingRoutes = '', inboundJourneys = [], documentOverride = null } = {}) {
     const activeDoc = documentOverride || site.document;
     const activeSite = documentOverride ? { ...site, document: documentOverride } : site;
     const partyIsHere = normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(
@@ -235,6 +237,7 @@ function promptFor(site, settings, messages, currentLocation, currentTime, lastL
         directInstruction: manual?.instruction || '',
         recentStory: formatMapEvolutionRecentStory(messages, settings, manual?.lookback),
         outgoingRoutes,
+        inboundJourneys,
     } };
 }
 
@@ -243,8 +246,11 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const rollEnRouteDie = typeof testHooks?.rollEnRouteDie === 'function' ? testHooks.rollEnRouteDie : secureRollDie;
     const rollClashDie = typeof testHooks?.rollClashDie === 'function' ? testHooks.rollClashDie : secureRollDie;
     const run = getJobGenerationRun(repository, job);
-    const manual = run.mode === 'manual' && run.promptSnapshot?.agentKind === MAP_EVOLUTION_JOB_KIND
+    const plan = run.mode === 'manual' && run.promptSnapshot?.agentKind === MAP_EVOLUTION_JOB_KIND
         ? run.promptSnapshot.manualEvolution : null;
+    // An event is context for ordinary elapsed time, not a direct command. Keep
+    // transit, report consumption, curveballs, and clash adjudication active.
+    const manual = plan?.simulation ? { ...plan, instruction: '' } : plan;
     const settings = runtimeSettings(repository, run);
     const documents = Object.fromEntries([MULTIHOG_COMPONENTS.MAP, MULTIHOG_COMPONENTS.SCHEDULER, MULTIHOG_COMPONENTS.TRACKER]
         .map(component => [component, repository.getComponent('campaign', run.chatId, component)]));
@@ -266,7 +272,13 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     if (!manual && (settings.mapEvolutionEnabled === false || settings.routerEnabled === false)) {
         return complete(repository, job, { changed: false, skipped: 'disabled' });
     }
+    if (manual?.simulation?.worldReport && !manual.siteIds.length) {
+        return complete(repository, job, { changed: false, sites: [], timeLabel: manual.timeAdvance.timeLabel },
+            [{ component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: manual.timeAdvance.expectedRevision,
+                operations: [{ type: 'set', path: 'currentMemo', value: manual.timeAdvance.memo }] }]);
+    }
     if (!isLocationMappingEnabled(settings)) {
+        if (manual?.simulation) throw new MultihogStateError('Enable location mapping to simulate mapped sites.', 'LOCATION_MAPPING_OFF', 409);
         return complete(repository, job, { changed: false, skipped: 'location_mapping_off' });
     }
     if (!lore) throw new MultihogStateError('Lorebook repository is unavailable.', 'LOREBOOK_REPOSITORY_UNAVAILABLE', 503);
@@ -361,6 +373,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 ...journey,
                 status: 'arrived',
                 arrivalOperationId: arrival.arrivalOperationId,
+                stockManifest: countedJourneyStock(journey.payload?.cargo),
                 payload: null,
             };
             journeys = journeys.map(item => item.id === journey.id ? nextJourney : item);
@@ -573,7 +586,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     const raw = await runResolveClashLoop({
                         request,
                         systemContent: DEFAULT_MAP_ENROUTE_SYSTEM_PROMPT,
-                        userPrompt,
+                        userPrompt: withWorldInstructions(userPrompt, settings),
                         tools: [RESOLVE_CLASH_TOOL],
                         clashDocument: roadside.document,
                         frozenAreaIds: [],
@@ -745,15 +758,25 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             mappedSiteIds,
             readEntryCore,
         });
+        const inbound = journeys.filter(journey => journey.toSiteId === key);
+        const inboundJourneys = inbound
+            .filter(journey => journey.status === 'in_transit' || journey.arrivesAtMinutes <= windowEndMinutes)
+            .map(journey => ({
+                source: sitesById.get(journey.fromSiteId)?.siteRoot || journey.fromSiteId,
+                status: journey.status,
+                time: journey.arrivesAtLabel || formatCampaignTime(repository.database, run.chatId, journey.arrivesAtMinutes),
+                stock: journey.status === 'in_transit' ? countedJourneyStock(journey.payload?.cargo) : journey.stockManifest || [],
+            }));
         const prompt = promptFor(site, settings, messages, currentLocation, windowEndTime, lastLabel, manual, pressures, digest.join('\n'), trigger, {
             outgoingRoutes,
+            inboundJourneys,
             documentOverride: docOverride,
         });
         // A retry of this generation must see the same opportunity, even after a worker restart.
         const elapsed = prompt.options.timeWindow.elapsedMinutes;
         const seed = createHash('sha256').update(JSON.stringify([run.id, key, windowEndMinutes])).digest();
         const curveball = manual?.instruction ? null : selectEvolutionCurveball(elapsed,
-            seed.readUInt32BE(0) / 2 ** 32, seed.readUInt32BE(4) / 2 ** 32, settings.mapEvolutionCurveballs);
+            seed.readUInt32BE(0) / 2 ** 32, seed.readUInt32BE(4) / 2 ** 32, manual?.simulation?.curveballs ?? settings.mapEvolutionCurveballs);
         prompt.options.curveball = curveball;
         const request = { purpose: MAP_EVOLUTION_JOB_KIND, runId: run.id, jobId: job.id, profile, secrets };
         let userPrompt = `EVOLVE THIS MAP\n${initialUserPrompt(prompt.options)}`;
@@ -766,10 +789,14 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             gateways,
             mappedSiteIds,
             activeJourneyEntityIds,
+            inboundStock: inboundJourneys.flatMap(journey => journey.stock),
         };
         const clashReceipts = [];
         const clashCache = new Map();
         const activeDocument = docOverride || site.document;
+        const event = manual?.simulation && plan.instruction && windowEndMinutes === currentMinutes
+            ? `\n\nWORLD EVENT THIS INTERVAL\n${plan.instruction}` : '';
+        const rejections = [];
         const tools = manual?.instruction ? undefined : [RESOLVE_CLASH_TOOL];
         const systemContent = selectMapEvolutionSystemPrompt(manual?.instruction,
             [
@@ -783,7 +810,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             const raw = await runResolveClashLoop({
                 request,
                 systemContent,
-                userPrompt,
+                userPrompt: withWorldInstructions(userPrompt + event, settings, site.entryId, 'evolution'),
                 tools,
                 clashDocument: activeDocument,
                 frozenAreaIds: prompt.bubble.frozenAreaIds,
@@ -830,6 +857,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             }
             if (committed.ok) break;
             const error = committed.errors?.[0];
+            if (manual?.simulation) rejections.push({ attempt: attempt + 1, code: error?.code, path: error?.path,
+                hint: String(error?.hint || '').slice(0, 512) });
             const exhausted = committed.retryable === false || attempt === 2;
             console.warn('[Multihog] Map Evolution validation rejected', {
                 jobId: job.id, attempt: attempt + 1, correcting: !exhausted,
@@ -922,6 +951,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         }
         repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });
         results.push({ siteRoot: site.siteRoot, entryId: site.entryId, trigger: manual ? 'manual' : trigger,
+            ...(manual?.simulation && { rejections, attempts: rejections.length + 1, elapsedMinutes: elapsed,
+                curveball: curveball?.category || null }),
             changed: !isEvolutionNoop(transaction) && !committed.alreadyApplied,
             operationId: committed.operationId || null,
             departed: finalDepartures.length,

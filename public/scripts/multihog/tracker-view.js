@@ -131,8 +131,9 @@ export function refreshRenderedView() {
             el.appendChild(createNoChatBanner({
                 variant: 'empty',
                 title: 'No chat open',
-                message: 'Open an existing chat or start a new chat to use the State Tracker, Create Adventure, and campaign settings. Global settings (General & UI, Connections & Models, Portraits) stay available anytime.',
-                buttonLabel: 'Start New Chat',
+                message: 'Open a campaign to use the State Tracker and campaign settings.',
+                buttonLabel: 'Play an Adventure',
+                worldActivities: true,
                 secondaryLabel: 'Global Settings',
                 onSecondary: () => openSettingsOverlay('connections'),
             }));

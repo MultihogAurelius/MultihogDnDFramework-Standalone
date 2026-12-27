@@ -3008,6 +3008,12 @@ registerEvolutionTaskController(createManualTaskController({
     flush: flushFirstPartyMultihogState,
     readConnection: () => readFirstPartyAgentConnection('map-evolution'),
     resolveProfile: settings => resolveNativeUtilityProfile({ settings, profileKey: 'manual-map-evolution' }),
+    resolveAgentProfiles: async intent => {
+        if (!intent.simulation?.worldReport) return null;
+        const settings = await readFirstPartyAgentConnection('world-progression');
+        const profile = await resolveNativeUtilityProfile({ settings, profileKey: 'manual-world-progression' });
+        return { 'world-progression': profile.id };
+    },
     refresh: refreshFirstPartyCampaign,
 }));
 

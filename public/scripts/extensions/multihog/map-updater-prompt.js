@@ -31,6 +31,7 @@ TIME MECHANICS
 OPERATIONS
 - Each operation is a flat object: {"op":"ADD_ASSET","name":"...","kind":"OBJECT","location":"area-or-container-id",...}. Use op, not type. Do not nest fields under asset.
 - location may be an area ID, or a legal container ID: BUILDING contains CREATURE/GROUP/OBJECT/LOOT/HAZARD/TRAP; CREATURE/GROUP contains carried OBJECT/LOOT. SET_ASSET never accepts location. MOVE_ASSET uses to (required) and from (optional current direct area or container) — never location. Routes remain area IDs.
+- For a confirmed purchase of counted OBJECT or LOOT stock use TRANSFER_STOCK with asset_id, expected_count (current stock), quantity (units purchased), to "$party", evidence CONFIRMED and cause. Use the same operation_id on retries. Never also SET_ASSET count for that transfer. The tracker handles party inventory. Leave stock unchanged for inquiries, refusals and failed purchases. Never infer earlier sales or off-screen allocations. Never move, rename, destroy or debit partyReserve stock except by confirmed TRANSFER_STOCK to "$party". When revealing stock omit count unless the exact balance was disclosed.
 - Existing but newly encountered entity: SET_ASSET or MOVE_ASSET, not ADD_ASSET.
 - Genuinely new narrator-established entity: ADD_ASSET. The extension generates its ID. People are CREATURE or GROUP, never kind NPC.
 

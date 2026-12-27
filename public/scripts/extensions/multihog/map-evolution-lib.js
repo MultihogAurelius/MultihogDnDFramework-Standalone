@@ -111,6 +111,7 @@ export function summarizeEvolutionDigest(siteRoot, transaction) {
         const why = summarizeOperationCause(operation);
         if (op === 'MOVE_ASSET') return `${operation.asset_id} moved to ${operation.to}${why}`;
         if (op === 'ADD_ASSET') return `added ${operation.name} in ${operation.location}${why}`;
+        if (op === 'TRANSFER_STOCK') return `${operation.asset_id} ×${operation.quantity} → ${operation.to}${why}`;
         if (op === 'SET_ASSET') return `${operation.asset_id} ${operation.state || 'updated'}${why}`;
         if (op === 'REMOVE_ASSET') return `${operation.asset_id} removed from map${why}`;
         if (op === 'DEPART_ASSET') return `${operation.asset_id} departed toward ${operation.to_site}${why}`;

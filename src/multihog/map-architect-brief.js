@@ -6,6 +6,7 @@ import {
     normalizeMapSiteThreat,
     splitLocationSegments,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { withWorldInstructions } from './world-instructions.js';
 import { collectModelText } from './model-text.js';
 import { generationProfileFor } from './generation-profile-selection.js';
 import { resolveProviderEndpoint, resolveGenerationSecrets, redactSecrets } from './provider-dispatch.js';
@@ -45,7 +46,7 @@ export function architectReferenceContext(lore, plan) {
 }
 
 /** Inference and creation share one required job; no intermediate browser round trip. */
-export async function inferArchitectBrief(context, { plan, story, references, lookback, currentLocation = '' }) {
+export async function inferArchitectBrief(context, { plan, story, references, lookback, currentLocation = '', settings = {} }) {
     const { run, job, provider, directories, readSecret, lore, signal } = context;
     const intent = plan.args;
     const mapCurrentLocation = intent.mode === 'current';
@@ -91,7 +92,8 @@ Do not include the site name in keywords. Output only the JSON object.`;
         const text = await collectModelText(provider, { purpose: 'map-architect:brief', runId: run.id, jobId: job.id, signal,
             profile: { ...profile, config: { ...profile.config, stream: true,
                 max_tokens: Math.min(20000, Math.max(1000, Number(profile.config?.max_tokens) || 4000)) } }, secrets,
-            messages: [{ role: 'system', content: briefSystem }, { role: 'user', content: user }] },
+            messages: [{ role: 'system', content: briefSystem },
+                { role: 'user', content: withWorldInstructions(user, settings, intent.siteId, 'architect') }] },
         { errorPrefix: 'MAP_ARCHITECT_BRIEF', maxOutputBytes: 64 * 1024 });
         const parsed = parseMapArchitectResponse(text).value;
         if (mapCurrentLocation && parsed?.site === null && Object.keys(parsed).length === 1) {

@@ -32,10 +32,15 @@ async function getOrCreateNarratorCard(name, signal) {
     return { avatar, created: true };
 }
 
-export async function openGameMasterCampaign(signal, title) {
+export async function ensureDefaultNarratorCard(signal) {
     const { avatar } = await getOrCreateNarratorCard(GAME_MASTER_CARD_NAME, signal);
     signal.throwIfAborted();
     await getCharacters();
+    return avatar;
+}
+
+export async function openGameMasterCampaign(signal, title) {
+    const avatar = await ensureDefaultNarratorCard(signal);
     return createNarratorCampaign(avatar, signal, title);
 }
 

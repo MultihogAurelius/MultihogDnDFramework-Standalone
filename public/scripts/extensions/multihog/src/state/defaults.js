@@ -1305,6 +1305,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         mapEvolutionDirectLookback: 10,
 
+        worldInstructions: { campaign: '', sites: {} },
         mapEvolutionCurveballs: structuredClone(MAP_EVOLUTION_CURVEBALL_DEFAULTS),
 
         mapArchitectDirectPrompt: '',

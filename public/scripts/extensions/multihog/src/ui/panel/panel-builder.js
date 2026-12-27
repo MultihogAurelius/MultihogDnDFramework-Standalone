@@ -213,6 +213,7 @@ async function promptAndRunLorebookAgentMap(siteRoot, locationContent, escapeHtm
     const html = `
         <div style="text-align:left;font-size:0.9em;line-height:1.4;">
             <p>Create a private map for <b>${escapeHtml(site)}</b> with Map Architect. The narrator is not involved.</p>
+            ${siteId ? '<button type="button" class="rt-dungeon-map-view-btn rt-world-guidance"><i class="fa-solid fa-book-open"></i> Instructions</button> Save private guidance even if you cancel generation.' : ''}
             <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;">
                 <label style="display:flex;gap:6px;align-items:center;"><input type="radio" name="rt-map-create-mode" value="auto" checked onchange="var a=document.getElementById('rt-map-create-auto');var m=document.getElementById('rt-map-create-manual');if(a)a.hidden=false;if(m)m.hidden=true"> Auto</label>
                 <label style="display:flex;gap:6px;align-items:center;"><input type="radio" name="rt-map-create-mode" value="manual" onchange="var a=document.getElementById('rt-map-create-auto');var m=document.getElementById('rt-map-create-manual');if(a)a.hidden=true;if(m)m.hidden=false"> Manual</label>
@@ -300,7 +301,17 @@ async function promptAndRunLorebookAgentMap(siteRoot, locationContent, escapeHtm
             }
             return true;
         },
-        onOpen: (popup) => { void populateMapCreationContextOptions(popup?.dlg, task); },
+        onOpen: (popup) => {
+            void populateMapCreationContextOptions(popup?.dlg, task);
+            popup?.dlg?.querySelector('.rt-world-guidance')?.addEventListener('click', async () => {
+                try {
+                    const { openWorldInstructions } = await import('../../../../../multihog/world-instructions.js');
+                    if (task.isCurrent()) await openWorldInstructions(siteId);
+                } catch (error) {
+                    globalThis.toastr?.error(error.message, 'Instructions');
+                }
+            });
+        },
     });
     if (!task.isCurrent()) return { ok: false, cancelled: true };
     if (!choice) return { ok: false, cancelled: true };
