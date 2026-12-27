@@ -15,7 +15,7 @@ import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js
 import { executeLorebookAgentJob } from '../src/multihog/lorebook-agent-executor.js';
 import { restContinuation } from '../public/scripts/multihog/spell-preparation.js';
 import { composeStateTrackerMessages, executeStateTrackerJob } from '../src/multihog/state-tracker-executor.js';
-import { migrateCombatDefaults, MultihogRepository } from '../src/multihog/repository.js';
+import { migrateCombatDefaults, migrateMapEvolutionDefaults, MultihogRepository } from '../src/multihog/repository.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
 import { readVariantEffect } from '../src/multihog/variant-effects.js';
@@ -102,6 +102,28 @@ describe('server-owned State Tracker execution', () => {
         await migrateCombatDefaults(app);
         expect(multihog.bootstrap().global.value).toMatchObject({ combatBatchSize: 7, isolateCombatContext: false });
         for (const id of ids) expect(multihog.getComponent('campaign', id, 'campaign-config').value.combatManual).toBe(false);
+    });
+
+    test('background map cadence migrates a custom interval once without resetting the current map cadence', async () => {
+        const choose = (revision, hours) => multihog.commitComponent({
+            scope: 'global', scopeId: 'current', component: 'global-config',
+            expectedRevision: revision, mutationId: randomUUID(), operations: [
+                { type: 'set', path: 'mapEvolutionIntervalHours', value: hours },
+                { type: 'set', path: 'mapEvolutionOnSiteIntervalHours', value: 2 },
+            ],
+        });
+        choose(0, 17);
+        await migrateMapEvolutionDefaults(app);
+        expect(multihog.bootstrap().global).toMatchObject({
+            revision: 2, value: { mapEvolutionIntervalHours: 5, mapEvolutionOnSiteIntervalHours: 2 },
+        });
+        choose(2, 9);
+        close();
+        open();
+        await migrateMapEvolutionDefaults(app);
+        expect(multihog.bootstrap().global).toMatchObject({
+            revision: 3, value: { mapEvolutionIntervalHours: 9, mapEvolutionOnSiteIntervalHours: 2 },
+        });
     });
 
     function queue(suffix = '') {

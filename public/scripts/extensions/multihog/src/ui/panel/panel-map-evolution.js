@@ -84,7 +84,7 @@ export function wireAgentMapEvolution({
 
         const intervalInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-interval'));
         if (intervalInp && document.activeElement !== intervalInp && !pending('mapEvolutionIntervalHours')) {
-            intervalInp.value = String(s.mapEvolutionIntervalHours ?? 8);
+            intervalInp.value = String(s.mapEvolutionIntervalHours ?? 5);
         }
         const onSiteInp = /** @type {HTMLInputElement|null} */ (agentPanel.querySelector('#rt-agent-map-evo-onsite-interval'));
         if (onSiteInp && document.activeElement !== onSiteInp && !pending('mapEvolutionOnSiteIntervalHours')) {
@@ -110,7 +110,7 @@ export function wireAgentMapEvolution({
     }
 
     const numericControls = [
-        ['interval', 'mapEvolutionIntervalHours', 'global-config', 1, 168, 8],
+        ['interval', 'mapEvolutionIntervalHours', 'global-config', 1, 168, 5],
         ['onsite-interval', 'mapEvolutionOnSiteIntervalHours', 'global-config', 0, 168, 1],
         ['onsite-minutes', 'mapEvolutionOnSiteIntervalMinutes', 'global-config', 0, 59, 0],
         ['tick-count', 'mapEvolutionTickCount', 'scheduler', 0, 50, 2],

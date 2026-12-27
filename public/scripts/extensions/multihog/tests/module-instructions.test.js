@@ -165,7 +165,7 @@ describe('explicitly hydrated fresh-install defaults', () => {
         expect(s.settingsVersion).toBe(FACTORY_SETTINGS_VERSION);
         expect(s.routerModules?.npc?.tag).toBe('NPC');
         expect(typeof s.routerModules?.npc?.instruction).toBe('string');
-        expect(s.mapEvolutionIntervalHours).toBe(8);
+        expect(s.mapEvolutionIntervalHours).toBe(5);
         expect(s.mapEvolutionOnSiteIntervalHours).toBe(1);
         expect(s.mapEvolutionOnSiteIntervalMinutes).toBe(0);
         expect(s.mapEvolutionOnSitePreset).toBe('dynamic');

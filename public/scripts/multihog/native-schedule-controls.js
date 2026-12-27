@@ -27,7 +27,7 @@ const controls = [
     ['rpg_world_progression_interval', 'worldProgressionIntervalHours', 'number', 1, Number.MAX_SAFE_INTEGER, 24],
     ['rpg_world_progression_locations_per_report', 'worldProgressionLocationsPerReport', 'number', 1, 12, 3],
     ['rpg_map_evolution_enabled', 'mapEvolutionEnabled', 'checkbox'],
-    ['rpg_map_evolution_interval_hours', 'mapEvolutionIntervalHours', 'number', 1, 168, 8],
+    ['rpg_map_evolution_interval_hours', 'mapEvolutionIntervalHours', 'number', 1, 168, 5],
     ['rpg_map_evolution_onsite_interval_hours', 'mapEvolutionOnSiteIntervalHours', 'number', 0, 168, 1],
     ['rpg_map_evolution_onsite_interval_minutes', 'mapEvolutionOnSiteIntervalMinutes', 'number', 0, 59, 0],
     ['rpg_map_evolution_tick_scope', 'mapEvolutionTickScope', 'select'],

@@ -22,7 +22,7 @@ export function inspectEvolutionSitePreferences(repository, { chatId } = {}) {
             sites: annotated.sites.map(site => ({ id: site.entryId, label: site.siteRoot, current: Boolean(site.current), bookRevision: site.bookRevision })),
             selectedIds: map.value.mapEvolutionSelectedSiteIds || [], intervals: scheduler.value.mapEvolutionIntervalHoursBySite || {},
             nextDueBySite: scheduler.value.mapEvolutionNextDueBySite || {},
-            policy: { mapEvolutionIntervalHours: global.value.mapEvolutionIntervalHours ?? 8,
+            policy: { mapEvolutionIntervalHours: global.value.mapEvolutionIntervalHours ?? 5,
                 mapEvolutionOnSiteIntervalHours: global.value.mapEvolutionOnSiteIntervalHours ?? 1,
                 mapEvolutionOnSiteIntervalMinutes: global.value.mapEvolutionOnSiteIntervalMinutes ?? 0 } };
         const result = { ...snapshot, token: hash(snapshot) };

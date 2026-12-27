@@ -210,7 +210,7 @@ export function setSiteEvolutionIntervalOverride(bySite, siteRoot, hours) {
  * only how often this site is due.
  */
 export function resolveSiteEvolutionIntervalHours(siteRoot, {
-    intervalHours = 8,
+    intervalHours = 5,
     onSiteIntervalHours = 1,
     onSiteIntervalMinutes = 0,
     intervalHoursBySite = {},
@@ -219,7 +219,7 @@ export function resolveSiteEvolutionIntervalHours(siteRoot, {
     const key = evolutionSiteId(siteRoot);
     const overrides = normalizeEvolutionIntervalOverrides(intervalHoursBySite);
     if (key && Object.prototype.hasOwnProperty.call(overrides, key)) return overrides[key];
-    const offSite = normalizeEvolutionIntervalHours(intervalHours, { allowNever: false, fallback: 8 });
+    const offSite = normalizeEvolutionIntervalHours(intervalHours, { allowNever: false, fallback: 5 });
     const rawOnSiteHours = Number(onSiteIntervalHours);
     const currentHours = Number.isFinite(rawOnSiteHours)
         ? Math.max(0, Math.min(MAP_EVOLUTION_INTERVAL_MAX_HOURS, Math.floor(rawOnSiteHours)))

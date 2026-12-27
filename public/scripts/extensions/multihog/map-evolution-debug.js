@@ -307,7 +307,7 @@ export async function debugSimulateTicks({
     if (!root) return { ok: false, error: 'Pick a mapped site.' };
     const count = Math.max(1, Math.min(20, Math.floor(Number(ticks) || 1)));
     const hours = Math.max(1, Math.floor(Number(hoursPerTick) || Number(readStateComponent('global-config',
-        { fields: ['mapEvolutionIntervalHours'] }).value.mapEvolutionIntervalHours) || 8));
+        { fields: ['mapEvolutionIntervalHours'] }).value.mapEvolutionIntervalHours) || 5));
     return runSandboxEvolution(stopSignal => runSimulateTicks({ siteId: root, count, hours, onTick, stopSignal }));
 }
 

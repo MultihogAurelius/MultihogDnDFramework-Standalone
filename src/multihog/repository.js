@@ -342,17 +342,28 @@ function applyOperations(current, operations) {
 
 // Run before starting the generation coordinator. Missing fields inherit the new defaults.
 export async function migrateCombatDefaults(app) {
-    const marker = 'turn-by-turn-combat-v1';
-    if (app.getMetadata(marker)) return;
-    const db = app.database;
-    const candidates = db.prepare(`SELECT * FROM multihog_components WHERE
+    await migrateStoredDefaults(app, 'turn-by-turn-combat-v1', `
         (component_name = 'global-config' AND (json_type(payload, '$.combatBatchSize') IS NOT NULL
             OR json_type(payload, '$.isolateCombatContext') IS NOT NULL))
-        OR (component_name = 'campaign-config' AND json_type(payload, '$.combatManual') IS NOT NULL)`);
+        OR (component_name = 'campaign-config' AND json_type(payload, '$.combatManual') IS NOT NULL)`,
+    config => config.scope === GLOBAL_SCOPE ? { combatBatchSize: 1, isolateCombatContext: true } : { combatManual: true });
+}
+
+export async function migrateMapEvolutionDefaults(app) {
+    await migrateStoredDefaults(app, 'map-evolution-background-five-hours-v1', `
+        scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config'
+            AND json_type(payload, '$.mapEvolutionIntervalHours') IS NOT NULL`,
+    () => ({ mapEvolutionIntervalHours: 5 }));
+}
+
+async function migrateStoredDefaults(app, marker, where, defaultsFor) {
+    if (app.getMetadata(marker)) return;
+    const db = app.database;
+    const candidates = db.prepare(`SELECT * FROM multihog_components WHERE ${where}`);
     const changes = [];
     for (const row of candidates.iterate()) {
         const config = componentRow(row);
-        const defaults = config.scope === GLOBAL_SCOPE ? { combatBatchSize: 1, isolateCombatContext: true } : { combatManual: true };
+        const defaults = defaultsFor(config);
         if (Object.entries(defaults).some(([key, value]) => config.value[key] !== value)) {
             changes.push({ ...config, payload: serialize({ ...config.value, ...defaults }) });
         }
@@ -360,11 +371,15 @@ export async function migrateCombatDefaults(app) {
     if (changes.length) await createDatabaseBackup(app);
     db.exec('BEGIN IMMEDIATE');
     try {
+        if (app.getMetadata(marker)) {
+            db.exec('COMMIT');
+            return;
+        }
         const update = db.prepare(`UPDATE multihog_components SET payload = ?, checksum = ?, revision = revision + 1,
             mutation_id = ?, updated_at = ? WHERE scope_type = ? AND scope_id = ? AND component_name = ? AND revision = ?`);
         for (const { payload, scope, scopeId, component, revision } of changes) {
             const result = update.run(payload, checksum(payload), crypto.randomUUID(), Date.now(), scope, scopeId, component, revision);
-            if (!result.changes) throw new Error('Combat preferences changed during migration.');
+            if (!result.changes) throw new Error(`Stored preferences changed during migration ${marker}.`);
         }
         app.setMetadata(marker, '1');
         db.exec('COMMIT');

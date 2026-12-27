@@ -1223,7 +1223,7 @@ describe('Map Evolution', () => {
             onSiteIntervalHours: 0,
             onSiteIntervalMinutes: 0,
         })).toBe(0);
-        expect(resolveSiteEvolutionIntervalHours('LOC:9', { currentSiteId: 'LOC:8' })).toBe(8);
+        expect(resolveSiteEvolutionIntervalHours('LOC:9', { currentSiteId: 'LOC:8' })).toBe(5);
     });
 
     it('picks due maps from per-site intervals while leaving others waiting', () => {
@@ -1339,7 +1339,7 @@ describe('Map Evolution', () => {
         expect(settingsMarkup).toContain('id="rpg_map_evolution_onsite_preset"');
         expect(settingsMarkup).toContain('High Dynamism — tactical and soon discoverable');
         expect(settingsMarkup).toContain('Standard — same behavior as background maps');
-        expect(defaultsSource).toContain('mapEvolutionIntervalHours: 8');
+        expect(defaultsSource).toContain('mapEvolutionIntervalHours: 5');
         expect(defaultsSource).toContain('mapEvolutionConnectionSource: "default"');
         expect(defaultsSource).not.toContain('mapEvolutionConnectionSeeded');
         expect(defaultsSource).toContain('mapEvolutionOnSiteIntervalHours: 1');

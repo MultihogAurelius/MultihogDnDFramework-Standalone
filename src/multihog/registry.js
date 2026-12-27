@@ -6,7 +6,7 @@ import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { MultihogStateError } from './errors.js';
 import { GenerationCoordinator } from './generation-coordinator.js';
 import { createProviderDispatcher } from './provider-dispatch.js';
-import { migrateCombatDefaults, MultihogRepository } from './repository.js';
+import { migrateCombatDefaults, migrateMapEvolutionDefaults, MultihogRepository } from './repository.js';
 import { getAppStateRepository } from '../app-state/registry.js';
 import { assertUserStateAvailable } from '../user-state/initialization.js';
 
@@ -20,7 +20,9 @@ export async function initializeMultihog() {
     for (const handle of await getAllUserHandles()) {
         const directories = getUserDirectories(handle);
         try {
-            await migrateCombatDefaults(getAppStateRepository(directories.root));
+            const app = getAppStateRepository(directories.root);
+            await migrateCombatDefaults(app);
+            await migrateMapEvolutionDefaults(app);
             initializeMultihogRoot(directories.root, { directories, readSecret, getNarratorRecallProvider });
             console.log(`[Multihog] First-party runtime ready for ${handle}.`);
         } catch (error) {

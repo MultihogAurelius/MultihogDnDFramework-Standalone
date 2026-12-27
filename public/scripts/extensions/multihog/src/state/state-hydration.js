@@ -57,7 +57,7 @@ function normalizeCurrentSettings(settings) {
     if (!Array.isArray(settings.mapEvolutionSelectedSiteIds)) settings.mapEvolutionSelectedSiteIds = [];
     if (!Array.isArray(settings.mapEvolutionJourneys)) settings.mapEvolutionJourneys = [];
 
-    settings.mapEvolutionIntervalHours = clampInteger(settings.mapEvolutionIntervalHours, 8, 1, 168);
+    settings.mapEvolutionIntervalHours = clampInteger(settings.mapEvolutionIntervalHours, 5, 1, 168);
     settings.mapEvolutionOnSiteIntervalHours = clampInteger(settings.mapEvolutionOnSiteIntervalHours, 1, 0, 168);
     settings.mapEvolutionOnSiteIntervalMinutes = clampInteger(settings.mapEvolutionOnSiteIntervalMinutes, 0, 0, 59);
     settings.mapEvolutionOnSitePreset = settings.mapEvolutionOnSitePreset === 'standard' ? 'standard' : 'dynamic';
