@@ -10,9 +10,9 @@
 
 Before hardcoding a gameplay decision, ask whether a smarter model could handle it better tomorrow without a code change. If so, leave it to the model.
 
-**Use the CLI dyno for runtime verification.** The only permitted browser check is to load the page and read the console for startup errors. This check is optional. Never interact with the UI, manually or through automation. Do not click buttons, type, scroll, navigate through workflows, take screenshots, or inspect layouts. A clean console establishes only that no startup errors were observed.
+**Use the CLI dyno only for simulation-layer runtime verification.** Use it to examine world state evolution, simulation depth, causal behavior, and agent behavior over time. Do not use dynos to test UI elements, workflows, layout, or interaction feel. The only permitted browser check is to load the page and read the console for startup errors. This check is optional. Never interact with the UI, manually or through automation. Do not click buttons, type, scroll, navigate through workflows, take screenshots, or inspect layouts. A clean console establishes only that no startup errors were observed.
 
-Ask the user on a case-by-case basis whether they want a feature tested in the CLI dyno. When they opt in, use the dyno to reproduce player-visible problems. Extend the harness when a repeatable scenario is missing. If local inference is unavailable, run dry runs and offline checks. Report anything these checks cannot verify, including visual appearance and interaction feel. Keep running the automated validation suites below.
+Ask the user on a case-by-case basis whether they want a simulation feature tested in the CLI dyno. When they opt in, use it to reproduce simulation behaviors and assess whether the world develops coherent, persistent, and sufficiently deep outcomes. Extend the harness when a repeatable simulation scenario is missing. If local inference is unavailable, run dry runs and offline checks. Keep running the automated validation suites below.
 
 ## Where to work
 
@@ -89,19 +89,19 @@ Use Node.js `>=24.19 <25` per the root `package.json`. Run these commands from t
 
 Before committing, check that intended tests pass, run `git diff --check`, and inspect `git status --short` for accidental databases, backups, projections, user data, or framework exports. Verify that no retired persistence authority or filename-based chat identity has returned.
 
-## Live Agent Telemetry Harnesses (Local Dyno)
+## Simulation Telemetry Harnesses (Local Dyno)
 
-Use headless CLI harnesses in `scripts/test-*-prompt.js`. Extend the existing harness for the area (e.g. `scripts/test-spatial-prompt.js`) and keep offline contract/mock tests in `tests/`.
+Use headless CLI harnesses in `scripts/test-*-prompt.js` only to evaluate behavior in the simulation layer: how the world changes over time, whether agents behave coherently, and whether causes produce durable and inspectable consequences. Extend the existing harness for the simulation area (e.g. `scripts/test-spatial-prompt.js`) and keep offline contract/mock tests in `tests/`. UI controls, screens, layout, and other presentation behavior are outside dyno scope.
 
 ### Development loop
 
-1. Define the player-visible outcome and capture a baseline before tuning. Use the smallest simulation that can expose the failure.
-   - **Component** — Exercise one agent against seeded state.
-   - **Relay** — Feed one production stage's untouched output into the next. Inspect both sides of each handoff.
-   - **Campaign** — Carry committed state forward, rebuild production context, and check what the next Narrator turn actually knows and lets the player do.
-2. Trace the first divergence through context, model output, tool calls, validation, persistence, and subsequent reads. A successful write can still produce broken gameplay. Treat suspicious metrics such as zero lookups as hypotheses until a scenario demonstrates a consequence.
+1. Define the simulation behavior to evaluate and capture a baseline before tuning. Use the smallest simulation that can expose the failure.
+   - **Component** — Exercise one simulation agent against seeded world state and inspect its decisions and resulting state changes.
+   - **Relay** — Feed one production simulation stage's untouched output into the next. Inspect whether causes and state survive each handoff.
+   - **World / campaign** — Advance committed world state across multiple steps, rebuild production context, and check whether events, relationships, and consequences persist and shape later behavior. This must not depend on UI interaction or a player action when the behavior under test is autonomous simulation.
+2. Trace the first divergence through simulation context, model output, tool calls, validation, persistence, and subsequent state reads. A successful write can still produce shallow, incoherent, or non-durable world behavior. Treat suspicious metrics such as zero lookups as hypotheses until a scenario demonstrates a simulation consequence.
 3. Change the smallest responsible component. Rerun the same cases with the same model and settings, including previously passing cases. Repeat variable outcomes before claiming an improvement.
-4. Report gameplay outcomes separately from tool acceptance and retry recovery. Keep revealing scenarios in the dyno and capture deterministic failures in offline regression tests. Continue running the applicable validation suites above.
+4. Report world and agent behavior separately from tool acceptance and retry recovery. Keep simulation-revealing scenarios in the dyno and capture deterministic failures in offline regression tests. Continue running the applicable validation suites above.
 
 ### 1. Local Endpoint & Runtime
 - **Spend local tokens freely.** Optimize for useful evidence and complete responses. Omit output token caps by default on every local dyno call, including Narrator, helper, tool and retry rounds. Only set a cap when explicitly requested or deliberately testing truncation. Never shorten scenarios, cut reasoning effort or skip repeat runs to save local tokens. Respect the model's context window and slot count. This applies to local inference only.
@@ -116,13 +116,13 @@ Use headless CLI harnesses in `scripts/test-*-prompt.js`. Extend the existing ha
 - **Isolated DB:** Spin up a fresh temporary SQLite database (in `os.tmpdir()`) per scenario using the real repository classes, and clean it up on exit. Never touch live user/dev databases.
 
 ### 3. Adversarial Scenario Design
-Every live suite must test four failure classes—not just happy paths:
+Every live simulation suite must test four failure classes—not just happy paths:
 1. **Baseline happy path:** Standard valid input to confirm end-to-end wiring.
-2. **Invariant & boundary traps:** Inputs engineered to trip real validators (impossible geometry, out-of-bounds values, malformed references, conflicting state).
-3. **Restraint / negative tests:** Inputs where the correct action is *not* creating an entity, *not* mutating a field, or leaving status unchanged (catches hallucinated/spurious writes).
-4. **Multi-turn carry-over:** At least one 2+ turn sequence verifying persistence, state upgrades (e.g., rumor -> discovered), and idempotency (no duplicate records).
+2. **Invariant & boundary traps:** Simulation conditions engineered to trip real validators or expose broken dynamics (impossible geometry, out-of-bounds values, malformed references, conflicting state).
+3. **Restraint / negative tests:** Conditions where the correct simulation outcome is *not* creating an entity, *not* mutating a field, or leaving status unchanged (catches hallucinated or spurious world changes).
+4. **Multi-step carry-over:** At least one 2+ step sequence verifying world-state persistence, meaningful state progression (e.g., rumor -> discovered), and idempotency (no duplicate records).
 
 ### 4. Telemetry & Anti-Cope Reporting
 - **No retry laundering:** Report `firstShot` pass rate separately from retry-recovered passes. Always print the exact Attempt-1 rejection error and rejected tool call, even when Attempt 2 succeeds—silent retries hide prompt rot.
-- **Concrete metrics per scenario:** Print `firstShot`, `attempts`, `rounds`, read/lookup tool usage (did the model inspect state before writing?), and the final DB state diff against expected invariants.
-- **No test-rigging:** Never weaken production validators or soften scenarios just to make a run look green. A failing scenario is the entire point of the dyno—surface the exact gap in the prompt, schema, or validator.
+- **Concrete metrics per scenario:** Print `firstShot`, `attempts`, `rounds`, relevant state-read/lookup usage, and the final DB state diff against expected simulation behavior and invariants. Include observations of behavior quality or depth that the state diff alone cannot establish.
+- **No test-rigging:** Never weaken production validators or soften simulation scenarios just to make a run look green. A failing scenario is the point of the dyno—surface the exact gap in simulation context, behavior, persistence, prompt, schema, or validator.

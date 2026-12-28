@@ -1,5 +1,35 @@
 import { defaultDistanceUnit, distanceUnitChoices } from './distance-units.js';
 
+export function createGeographyDraft({ locations, territories = [], sites = [], routes = [] }) {
+    return {
+        locations: locations.map(({ id, label, parentId, tier, provisional }) => ({ id, label, parentId, tier, provisional: Boolean(provisional) })),
+        territories: territories.map(({ id, radius, state }) => ({ id, radius, unit: 'km', ...(state && { state }) })),
+        sites: sites.map(({ id, state, learned }) => ({ id, state, learned })),
+        routes: structuredClone(routes),
+        transfers: [],
+    };
+}
+
+export function parseGeographyDraft(answer, chart) {
+    const text = answer?.trim();
+    const draft = JSON.parse(text?.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i)?.[1] ?? text);
+    if (!draft || !['locations', 'territories', 'sites', 'routes'].every(key => Array.isArray(draft[key]))
+        || (draft.conflicts !== undefined && !Array.isArray(draft.conflicts))) {
+        throw new Error('AI did not return a complete geography draft.');
+    }
+    // The author confirms this draft through the same preview and commit flow as manual edits.
+    const territories = new Map((chart.territories || []).map(row => [row.id, row]));
+    const sites = new Set((chart.sites || []).map(row => row.id));
+    for (const row of draft.territories) {
+        const current = territories.get(row?.id);
+        if (current && (row.placement || row.radius !== current.radius || (row.unit && row.unit !== 'km'))) row.correct = true;
+    }
+    for (const row of draft.sites) {
+        if (row?.placement && sites.has(row.id)) row.correct = true;
+    }
+    return draft;
+}
+
 /** Draft only. All calculations, validation and ID allocation happen on the server. */
 export function mountReview(root, draft, catalog, change) {
     const locations = draft.locations ||= [];

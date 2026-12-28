@@ -73,15 +73,14 @@ it('opens adventure setup and keeps it open on repeated clicks', async () => {
     expect(toggle.focus).toHaveBeenCalled();
 });
 
-it('offers branching only for campaigns with a clock and runs only on copies', () => {
+it('runs in the current campaign when the clock and map data are ready', () => {
     const ready = { loaded: true, mapCount: 2, clockReady: true };
     for (const change of [{ loaded: false }, { mapCount: null }, { mapCount: 0, clockReady: false }, { clockReady: false }]) {
         const entry = simulationEntry({ ...ready, ...change });
-        expect(entry.branch || entry.run).toBeFalsy();
+        expect(entry.run).toBeFalsy();
         expect(entry.guidance).toBeTruthy();
     }
-    expect(simulationEntry({ ...ready, mapCount: 0 }).branch).toBe(true);
-    expect(simulationEntry({ ...ready, mapCount: 0, copy: true }).run).toBe(true);
-    expect(simulationEntry(ready).branch).toBe(true);
-    expect(simulationEntry({ ...ready, copy: true }).run).toBe(true);
+    expect(simulationEntry({ ...ready, mapCount: 0 }).run).toBe(true);
+    expect(simulationEntry(ready)).toMatchObject({ run: true, exportable: true });
+    expect(simulationEntry({ ...ready, clockReady: false }).exportable).toBe(true);
 });

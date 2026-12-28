@@ -1,38 +1,40 @@
 import { ChatStateError } from '../chat-state/errors.js';
 import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { serializeQuestsToText } from '../../public/scripts/extensions/multihog/memo-processor.js';
-import { validateWorldPackage } from '../../public/scripts/multihog/world-package.js';
+import { packageChart, validateWorldPackage } from '../../public/scripts/multihog/world-package.js';
 
 function seedWorld(view, chatId, world, preferences) {
     const book = 'World ' + chatId;
     if (view.getBookRevision(book) || view.getScopeState(chatId).revision || view.listScopeBooks(chatId).length) {
         throw new ChatStateError('This world identity is already in use.', 'WORLD_SCOPE_CONFLICT', 409);
     }
+    const { territories } = packageChart(world);
     const records = [...world.sites, ...world.lore];
-    const lookup = new Map(records.map((row, i) => [row.id, { row, ref: '$created:' + (i + 1) }]));
+    const lookup = new Map(records.map((row, i) => [row.id, { row, ref: '$created:' + (i + territories.length) }]));
     const ref = id => lookup.get(id).ref;
-    const region = world.territory || world.title;
-    const operations = [{ op: 'create', category: 'LOC', book, label: region, keys: [region],
-        extensions: { locationTier: 'T1' }, fields: { Overview: world.premise } }];
+    const operations = territories.map(({ label }) => ({ op: 'create', category: 'LOC', book, label, keys: [label],
+        extensions: { locationTier: 'T1' }, fields: { Overview: world.premise } }));
     for (const record of records) {
         const links = world.relationships.filter(edge => edge.from === record.id)
             .map(edge => lookup.get(edge.to).row.name + ' — ' + edge.text);
         const description = record.text || record.premise || record.name;
         operations.push({ op: 'create', category: record.category || 'LOC', book, label: record.name, keys: [record.name],
             fields: { Overview: description, ...(links.length ? { Relationships: links.join('\n') } : {}) },
-            ...(!record.category ? { parentId: '$created:0', extensions: { locationTier: 'T2' } } : {}),
+            ...(!record.category ? { parentId: '$created:' + (record.region || 0), extensions: { locationTier: 'T2' } } : {}),
             ...(record.map ? { map: { document: record.map, operationIds: [] } } : {}) });
     }
     const geography = {
-        territories: [{ id: '$created:0', radius: world.territoryRadiusKm ?? Math.max(30, ...world.sites.map(s => s.km || 0)), unit: 'km', state: 'visited' }],
-        sites: world.sites.map(site => ({ id: ref(site.id), state: site.state, placement: { relativeTo: '$created:0',
+        territories: territories.map(({ radius, x }, index) => ({ id: '$created:' + index, radius, unit: 'km',
+            state: index ? 'located' : 'visited',
+            ...(index ? { placement: { relativeTo: '$created:0', distance: x, bearing: 90, unit: 'km' } } : {}) })),
+        sites: world.sites.map(site => ({ id: ref(site.id), state: site.state, placement: { relativeTo: '$created:' + (site.region || 0),
             ...(site.km ? { distance: site.km, unit: 'km', bearing: site.bearing } : {}) } })),
         routes: world.routes.map(({ from, to, km, ...route }) => ({ ...route, from: ref(from), to: ref(to), distance: km, unit: 'km' })),
     };
     const installed = view.commitEntries({ scopeId: chatId, chatId, mutationId: 'seed:' + chatId,
         expectedScopeRevision: 0, expectedBookRevisions: { [book]: 0 }, operations, geography, activateWorld: true, manualWorld: true,
         scopeState: { campaignBooks: [book], activeRouterKeys: ['$created:0', ...world.sites.filter(site => site.state === 'visited').map(site => ref(site.id))] } });
-    const ids = Object.fromEntries(records.map((row, index) => [row.id, installed.created[index + 1].id]));
+    const ids = Object.fromEntries(records.map((row, index) => [row.id, installed.created[index + territories.length].id]));
     const config = preferences['campaign-config'] ||= {};
     config.syspromptModules = { ...buildDefaultSettings().syspromptModules, ...config.syspromptModules,
         world_maps: true, dungeon_reality_and_hidden_mapping: true };

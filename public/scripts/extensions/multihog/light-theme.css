@@ -994,40 +994,43 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-tag 
     outline: none;
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview {
+.rpg-tracker-panel.rt-theme-light .rt-aw-world-choice .rt-aw-btn { color: #754609; }
+.rpg-tracker-panel.rt-theme-light .rt-aw-world-choice .rt-aw-btn:is(:hover, :focus-visible) { background: rgba(130, 88, 190, 0.18); border-color: currentColor; }
+
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview {
     background: #eef4f3;
     border-color: rgba(110, 90, 160, 0.3);
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools :is(button, select),
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section button {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools :is(button, select),
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-atlas section button {
     background: rgba(120, 80, 220, 0.12);
     color: #2f2050;
     border-color: rgba(110, 80, 180, 0.42);
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools :is(button, select):hover,
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools :is(button, select):focus-visible,
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section button:hover,
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section button:focus-visible {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools :is(button, select):hover,
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools :is(button, select):focus-visible,
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-atlas section button:hover,
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-atlas section button:focus-visible {
     background: rgba(120, 80, 220, 0.22);
     border-color: rgba(110, 80, 180, 0.72);
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools select {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools select {
     color-scheme: light;
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools select option {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools select option {
     background: #ffffff;
     color: #2f2050;
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools label {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools label {
     color: #2f2050;
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section p {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-atlas section p {
     background: rgba(255, 255, 255, 0.65);
     border-color: rgba(110, 90, 160, 0.22);
     color: #222e30;
@@ -1317,6 +1320,7 @@ body.rt-theme-light-active .rt-map-studio {
     --studio-hover: rgba(14, 116, 144, 0.18);
     --studio-field: rgba(255, 255, 255, 0.75);
 }
+body.rt-theme-light-active .rt-world-simulation button[data-action="commit-map"],
 body.rt-theme-light-active .rt-map-studio button[data-action="save"] {
     color: #115e59;
     background: rgba(13, 148, 136, 0.16);
@@ -1331,5 +1335,7 @@ body.rt-theme-light-active .rt-dungeon-map-view-btn-active {
     color: #075985;
 }
 
+body.rt-theme-light-active .rt-world-package button[data-action="reset"] { color: #92400e; background: rgba(180, 110, 30, 0.12); }
+body.rt-theme-light-active .rt-world-package button[data-action="reset"]:enabled:is(:hover, :focus-visible) { background: var(--studio-hover); border-color: currentColor; }
 body.rt-theme-light-active .rt-world-package button[data-action="generate"] { color: #115e59; background: rgba(13, 148, 136, 0.16); }
 body.rt-theme-light-active .rt-world-package button[data-action="generate"]:enabled:is(:hover, :focus-visible) { background: var(--studio-hover); border-color: currentColor; }

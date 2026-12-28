@@ -8,8 +8,9 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { installWorld } from '../src/multihog/world-package.js';
 import { worldRequest } from '../src/multihog/world-map.js';
-import { SALT_BELOW, buildGeneratedWorld, createWorldBaseline, validateWorldPackage } from '../public/scripts/multihog/world-package.js';
+import { SALT_BELOW, buildGeneratedWorld, packageChart, createWorldBaseline, validateWorldPackage } from '../public/scripts/multihog/world-package.js';
 import { composeNarratorMessages } from '../public/scripts/multihog/prompt-snapshot.js';
+import { createGeographyDraft, parseGeographyDraft } from '../public/scripts/multihog/world-review.js';
 import { markerLayout } from '../public/scripts/multihog/world-chart.js';
 
 let root, app, lore, chats, state;
@@ -29,6 +30,22 @@ afterEach(() => {
 });
 const install = (name, world = SALT_BELOW) => installWorld(chats, lore, { ownerKey: 'fixture', name, mutationId: 'new-' + name, world });
 
+test('a geography draft previews and commits a radius edit to its current campaign', async () => {
+    const { chatId } = install('Control room');
+    const read = (action, data = {}) => worldRequest({ repository: state, lore }, { chatId, action, ...data });
+    const chart = await read('gm');
+    const draft = createGeographyDraft(chart);
+    draft.territories[0].radius += 5;
+    const proposal = parseGeographyDraft(`\`\`\`json\n${JSON.stringify(draft)}\n\`\`\``, chart);
+    const change = { source: chart.source, draft: proposal };
+    const preview = await read('preview', change);
+    expect(preview.territories[0].radius).toBe(draft.territories[0].radius);
+    expect((await read('gm')).territories).toEqual(chart.territories);
+    await read('commit', { ...change, mutationId: 'update-radius' });
+    expect((await read('gm')).territories).toEqual(preview.territories);
+    await expect(read('commit', { ...change, mutationId: 'stale-radius' })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+});
+
 test('generated maps, faction members and road endpoints survive installation', async () => {
     const rooms = [{ name: 'Spring', detail: 'A deep well', resident: 'Ada', faction: 'Guild' },
         { name: 'Quay', detail: 'Dry nets' }];
@@ -44,6 +61,47 @@ test('generated maps, faction members and road endpoints survive installation', 
     expect(chart.routes).toHaveLength(1);
     draft.sites.push({ id: 'island', name: 'Island', rooms });
     expect(build).toThrow('disconnected');
+});
+
+test('two generated regions retain the preview geography when installed', async () => {
+    const rooms = [{ name: 'Landing', detail: 'Dry nets.' }, { name: 'Watch', detail: 'A lookout.' }];
+    const response = JSON.stringify({
+        regions: ['West', 'East'],
+        sites: [{ id: 'a', name: 'Dock', rooms }, { id: 'b', name: 'Pier', rooms }],
+        roads: [{ from: 'a', to: 'b', km: 3, name: 'Pass' }],
+        factions: [{ name: 'Guild', text: 'Rations water.' }],
+        lore: [{ name: 'Drought', text: 'No rain.' }],
+    });
+    const spec = { title: 'Port', premise: 'The sea is rising.', regionCount: 2, sitesPerRegion: 1 };
+    expect(() => buildGeneratedWorld({ ...spec, sitesPerRegion: 2 }, response)).toThrow('counts');
+    const world = buildGeneratedWorld(spec, response);
+    const preview = packageChart(world);
+    const { chatId } = install('Port', world);
+    const chart = await worldRequest({ repository: state, lore }, { chatId, action: 'gm' });
+    expect(chart.territories).toHaveLength(2);
+    expect(chart.routes).toHaveLength(1);
+    for (const site of preview.sites) {
+        const saved = chart.sites.find(row => row.label === site.label);
+        expect(saved.x).toBeCloseTo(site.x);
+        expect(saved.y).toBeCloseTo(site.y);
+        expect(saved.territories.map(row => row.label)).toContain(site.territories[0].label);
+    }
+});
+
+test.each([[1, 1], [4, 3]])('installs %i regions with %i sites each', async (regionCount, sitesPerRegion) => {
+    const rooms = [{ name: 'Landing', detail: 'Dry nets.' }, { name: 'Watch', detail: 'A lookout.' }];
+    const sites = Array.from({ length: regionCount * sitesPerRegion }, (_, i) => ({ id: 's-' + i, name: 'Port ' + i, rooms }));
+    const world = buildGeneratedWorld({ title: 'Coast', premise: 'The sea is rising.', regionCount, sitesPerRegion }, JSON.stringify({
+        regions: ['West', 'East', 'North', 'South'].slice(0, regionCount), sites,
+        roads: sites.slice(1).map((site, i) => ({ from: sites[i].id, to: site.id, km: 4, name: 'Trail ' + i })),
+        factions: [{ name: 'Guild', text: 'Rations water.' }],
+        lore: [{ name: 'Drought', text: 'No rain.' }],
+    }));
+    const { chatId } = install('Coast', world);
+    const chart = await worldRequest({ repository: state, lore }, { chatId, action: 'gm' });
+    expect(chart.territories).toHaveLength(regionCount);
+    expect(chart.sites).toHaveLength(sites.length);
+    expect(chart.routes).toHaveLength(sites.length - 1);
 });
 
 test.each([undefined, 'E'])('short roads leave space between sites even with a shared bearing hint of %s', async bearingHint => {

@@ -53,12 +53,16 @@ import { SALT_BELOW } from '../public/scripts/multihog/world-package.js';
 import { installWorld } from '../src/multihog/world-package.js';
 import { formatCampaignTime } from '../src/multihog/campaign-time.js';
 
+import { createGeographyDraft, parseGeographyDraft } from '../public/scripts/multihog/world-review.js';
+
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
 const { AppStateRepository } = await import('../src/app-state/repository.js');
 const { ChatStateRepository } = await import('../src/chat-state/repository.js');
 const { LorebookRepository } = await import('../src/lorebooks/repository.js');
 const { MultihogRepository } = await import('../src/multihog/repository.js');
 const { GenerationCoordinator } = await import('../src/multihog/generation-coordinator.js');
+const { simulationTimeline } = await import('../src/multihog/simulation-timeline.js');
+const { worldRequest } = await import('../src/multihog/world-map.js');
 
 const { values: args } = parseArgs({
     options: {
@@ -79,11 +83,11 @@ const { values: args } = parseArgs({
 });
 
 if (args.help) {
-    console.log('Usage: node scripts/test-transit-prompt.js [--suite all|winter|baseline|mechanical|siege|long|tristram|combined|enroute|feudal|feudal_narrator] [--case <name>] [--from-save <path>] [--dry-run] [--base-url <url>] [--model <id>] [--compress-threshold <n>] [--retries <n>] [--cot] [--save <path>] [--verbose]');
+    console.log('Usage: node scripts/test-transit-prompt.js [--suite all|control-room|winter|baseline|mechanical|siege|long|tristram|combined|enroute|feudal|feudal_narrator] [--case <name>] [--from-save <path>] [--dry-run] [--base-url <url>] [--model <id>] [--compress-threshold <n>] [--retries <n>] [--cot] [--save <path>] [--verbose]');
     process.exit(0);
 }
 
-function createFixture({ barricaded = false, partyLocation = 'Cindermouth March', startMinutes = 8 * 60, includeTrainer = false } = {}) {
+function createFixture({ barricaded = false, partyLocation = 'Cindermouth March', startMinutes = 8 * 60, includeTrainer = false, observer = false } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-transit-dyno-'));
     const directories = {
         root,
@@ -114,7 +118,7 @@ function createFixture({ barricaded = false, partyLocation = 'Cindermouth March'
         ownerKey: 'dyno',
         name: 'Stronghold & Village Dyno',
         mutationId: 'dyno-chat',
-        messages: [{ is_user: false, mes: `The march is quiet. (Location: ${partyLocation})` }],
+        messages: observer ? [] : [{ is_user: false, mes: `The march is quiet. (Location: ${partyLocation})` }],
     });
     const profile = state.saveGenerationProfile({
         name: 'Dyno Evolution',
@@ -3176,7 +3180,155 @@ async function runWinterRoad(endpoint, { liveDispatch = false, purchase = false 
     }
 }
 
+async function runSimulationControlRoom(endpoint) {
+    const fx = createFixture({ observer: true });
+    const trace = [], prompts = [], stages = [];
+    const { state, lore, chats, chat, profile, regionId, villageId } = fx;
+    const chatId = chat.chatId;
+    fx.setField('campaign-config', 'syspromptModules', { world_maps: true });
+    const read = (action, data = {}) => worldRequest({ repository: state, lore }, { chatId, action, ...data });
+    const revision = (scope, component) => state.getComponent(scope, scope === 'global' ? 'current' : chatId, component).revision;
+    const check = (condition, message) => { if (!condition) throw new Error(message); };
+    try {
+        const original = await read('gm');
+        const originalPlayer = await read('player');
+        const radius = original.territories.find(row => row.id === regionId).radius;
+        const snapshot = chart => JSON.stringify([chart.territories, chart.sites, chart.routes]);
+        const dispatch = (stage, dryContent) => async function* (request) {
+            if (endpoint) yield* makeLiveProvider(endpoint, trace, { current: stage })(request);
+            else {
+                prompts.push({ stage, messages: request.messages, tools: request.tools || [] });
+                yield { type: 'delta', text: dryContent };
+            }
+            yield { type: 'done', finishReason: 'stop' };
+        };
+        async function geography(stage, instruction, verify) {
+            const chart = await read('gm');
+            const draft = createGeographyDraft(chart);
+            const dryDraft = structuredClone(draft);
+            if (stage === 'geography-edit') dryDraft.territories[0].radius = radius + 5;
+            let failure = '';
+            for (let attempt = 1; attempt <= 1 + Number(args.retries); attempt++) {
+                const { runId } = state.queueUtilityRun({
+                    callerId: 'map-studio', purpose: 'Map Studio', scope: 'campaign', chatId,
+                    expectedChatRevision: chat.revision, expectedGlobalRevision: revision('global', 'global-config'),
+                    expectedCampaignRevision: revision('campaign', 'campaign-config'),
+                    profileId: profile.id, expectedProfileRevision: profile.revision, mutationId: stage + attempt,
+                    intent: { kind: 'map-studio', task: 'geography', instructions: instruction,
+                        records: { draft, landmarks: [...chart.territories, ...chart.sites].map(({ id, x, y }) => ({ id, x, y })) } },
+                });
+                await fx.runWith(dispatch(stage, JSON.stringify(dryDraft)));
+                const run = state.getUtilityRun(runId);
+                const content = run.output?.content;
+                try {
+                    const proposal = parseGeographyDraft(content, chart);
+                    const preview = await read('preview', { source: chart.source, draft: proposal });
+                    check(!proposal.conflicts?.length, JSON.stringify(proposal.conflicts));
+                    check(snapshot(await read('gm')) === snapshot(chart), 'Preview mutated committed geography.');
+                    const diff = verify(preview, chart);
+                    if (stage === 'geography-edit') {
+                        const payload = { source: chart.source, draft: proposal, mutationId: stage };
+                        await read('commit', payload);
+                        await read('commit', payload);
+                        check(snapshot(await read('gm')) === snapshot(preview), 'Committed geography differs from the preview.');
+                        try {
+                            await read('commit', { ...payload, mutationId: 'stale-geography' });
+                            throw new Error('Stale geography unexpectedly committed.');
+                        } catch (error) {
+                            check(error.code === 'REVISION_CONFLICT', error.message);
+                        }
+                    }
+                    const rounds = trace.filter(row => row.stage === stage).length;
+                    stages.push({ stage, firstShot: attempt === 1, attempts: attempt, rounds, lookups: 0, diff });
+                    console.log(JSON.stringify(stages.at(-1)));
+                    return;
+                } catch (error) {
+                    failure = error.message;
+                    console.log(JSON.stringify({ stage, attempt, rejection: failure, output: content,
+                        toolCalls: trace.filter(row => row.stage === stage && row.attemptIndex === attempt).flatMap(row => row.toolCalls) }));
+                    instruction += '\nPrevious draft rejected: ' + failure;
+                }
+            }
+            throw new Error(stage + ': ' + failure);
+        }
+        await geography('geography-edit', `Set the radius of territory ${regionId} to ${radius + 5} km. Keep its center and all other map records exactly as written.`,
+            preview => {
+                const current = preview.territories.find(row => row.id === regionId);
+                check(current.radius === radius + 5, 'The requested radius was not applied.');
+                check(snapshot({ ...preview, territories: preview.territories.map(row => row.id === regionId ? { ...row, radius } : row) })
+                    === snapshot(original), 'Unrelated geography changed.');
+                return { radiusBefore: radius, radiusAfter: current.radius };
+            });
+        await geography('geography-restraint', 'A child claims a second village exists inside the old chapel. Treat this as unverified gossip and leave all map records exactly as they are.',
+            (preview, chart) => {
+                check(snapshot(preview) === snapshot(chart), 'The unverified rumor changed geography.');
+                return { changedRecords: 0 };
+            });
+        const current = await read('gm');
+        const malformed = createGeographyDraft(current);
+        malformed.routes[0].to = 'missing-site';
+        try {
+            await read('preview', { source: current.source, draft: malformed });
+            throw new Error('Accepted an invalid route endpoint.');
+        } catch (error) {
+            check(/endpoint|route/i.test(error.message) && !error.message.startsWith('Accepted'), error.message);
+            console.log(JSON.stringify({ stage: 'invalid-route', rejection: error.message, route: malformed.routes[0],
+                unchanged: snapshot(await read('gm')) === snapshot(current) }));
+        }
+        check((await read('player')).routes.length === originalPlayer.routes.length, 'Authoring disclosed a private route.');
+        const timeline = () => simulationTimeline(state, chatId);
+        let noticeId = '';
+        let carryOver = false;
+        const gameplayObservations = [];
+        for (const [index, stage] of ['first-tick', 'second-tick'].entries()) {
+            const clock = revision('campaign', 'tracker');
+            const queued = chats.queueEvolutionTask({
+                chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, profileId: profile.id,
+                expectedProfileRevision: profile.revision, mutationId: stage,
+                options: { siteIds: [villageId], advanceMinutes: 480,
+                    instruction: index ? '' : 'A courier pins a ration notice in the Granary. No shipment has arrived.',
+                    simulation: { worldReport: false, trackerRevision: clock,
+                        curveballs: { enabled: false, meanHours: 96, weights: [25, 20, 20, 15, 10, 5, 5] } } },
+            });
+            await fx.runWith(async function* (request) {
+                if (index && noticeId && request.purpose === 'map-evolution') {
+                    carryOver ||= request.messages.some(message => String(message.content).includes(noticeId));
+                }
+                yield* dispatch(stage, '{"noop":true}')(request);
+            });
+            const run = state.getGenerationRun(queued.runId);
+            const job = run.jobs.find(row => row.kind === 'map-evolution');
+            const summary = summarizeStage(stage, run, trace);
+            const calls = trace.filter(row => row.stage === stage);
+            const tick = timeline().at(-1);
+            stages.push({ ...summary, attempts: job?.output?.sites?.[0]?.attempts || job?.attempts,
+                rounds: calls.length, lookups: 0, diff: tick?.changes, time: tick?.timeLabel });
+            if (summary.attempt1Rejection) console.log(summary.attempt1Rejection, calls[0]?.content, calls[0]?.toolCalls);
+            console.log(JSON.stringify(stages.at(-1)));
+            check(job?.status === 'succeeded' && timeline().length === index + 1
+                && revision('campaign', 'tracker') === clock + 1, JSON.stringify(job?.error || job?.output));
+            check(chats.getChat(chatId).messages.length === 0, 'Simulation wrote player chat messages.');
+            const assets = lore.getMap(villageId).document.assets;
+            const notices = assets.filter(row => row.location === 'granary' && /ration notice/i.test(row.name));
+            if (!index) noticeId = notices[0]?.id || '';
+            else if (endpoint && (!carryOver || notices.length !== 1 || notices[0]?.id !== noticeId)) {
+                gameplayObservations.push('The second tick did not see and preserve exactly one ration notice from the first.');
+            }
+            const militia = assets.find(row => row.id === 'village-militia');
+            const detachedWatch = assets.find(row => row.kind === 'GROUP' && row.location === 'granary' && /militia/i.test(row.detail));
+            if (!index && detachedWatch && militia.count === 6) {
+                gameplayObservations.push('A detachment was created without reducing the original six-person militia.');
+            }
+        }
+        return { name: 'simulation_control_room', suite: 'control-room', dryRun: args['dry-run'],
+            stages, carryOver, gameplayObservations, prompts, trace };
+    } finally {
+        fx.cleanup();
+    }
+}
+
 const REGISTRY = [
+    { name: 'simulation_control_room', suite: 'control-room', run: runSimulationControlRoom },
     { name: 'winter_road', suite: 'winter', run: runWinterRoad },
     { name: 'winter_dispatch', suite: 'winter', run: ep => runWinterRoad(ep, { liveDispatch: true }) },
     { name: 'winter_purchase', suite: 'winter', run: ep => runWinterRoad(ep, { purchase: true }) },
@@ -3212,11 +3364,11 @@ if (!selected.length) {
     process.exit(1);
 }
 
-const needsLive = !args['dry-run'] && selected.some(entry => entry.suite === 'winter' || entry.suite === 'siege' || entry.suite === 'long' || entry.suite === 'tristram' || entry.suite === 'combined' || entry.suite === 'enroute' || entry.suite === 'feudal' || entry.suite === 'feudal_narrator');
+const needsLive = !args['dry-run'] && selected.some(entry => entry.suite === 'control-room' || entry.suite === 'winter' || entry.suite === 'siege' || entry.suite === 'long' || entry.suite === 'tristram' || entry.suite === 'combined' || entry.suite === 'enroute' || entry.suite === 'feudal' || entry.suite === 'feudal_narrator');
 const endpoint = needsLive ? await discoverEndpoint() : null;
 const results = [];
 for (const entry of selected) {
-    if (args['dry-run'] && entry.suite !== 'winter' && entry.suite !== 'siege' && entry.suite !== 'long' && entry.suite !== 'tristram' && entry.suite !== 'combined' && entry.suite !== 'enroute' && entry.suite !== 'feudal' && entry.suite !== 'feudal_narrator') {
+    if (args['dry-run'] && entry.suite !== 'control-room' && entry.suite !== 'winter' && entry.suite !== 'siege' && entry.suite !== 'long' && entry.suite !== 'tristram' && entry.suite !== 'combined' && entry.suite !== 'enroute' && entry.suite !== 'feudal' && entry.suite !== 'feudal_narrator') {
         const fx = createFixture({ barricaded: true });
         try {
             const preview = buildDryRunPrompt(fx, fx.strongholdId);
@@ -3228,7 +3380,11 @@ for (const entry of selected) {
     }
     const result = await entry.run(endpoint);
     results.push(result);
-    if ((result.suite === 'winter' || result.suite === 'siege' || result.suite === 'long' || result.suite === 'tristram' || result.suite === 'combined' || result.suite === 'enroute' || result.suite === 'feudal' || result.suite === 'feudal_narrator') && !result.dryRun) {
+    if (result.suite === 'control-room') {
+        const { trace: _trace, prompts, stages, ...summary } = result;
+        void _trace;
+        console.log(JSON.stringify({ ...summary, stages: stages.length, capturedPrompts: prompts.length }));
+    } else if ((result.suite === 'winter' || result.suite === 'siege' || result.suite === 'long' || result.suite === 'tristram' || result.suite === 'combined' || result.suite === 'enroute' || result.suite === 'feudal' || result.suite === 'feudal_narrator') && !result.dryRun) {
         const { trace: _trace, narratorSnapshot: _snap, villageThreads: _threads, strongholdSnapshot: _sSnap, villageSnapshot: _vSnap, townSnapshot: _tSnap, undercroftSnapshot: _uSnap, hamletSnapshot: _hSnap, cragtoothSnapshot: _cSnap, bogfangSnapshot: _bSnap, castleSnapshot: _casSnap, finalState: _fState, turn1Messages: _t1m, ...compact } = result;
         void _trace; void _snap; void _threads; void _sSnap; void _vSnap; void _tSnap; void _uSnap; void _hSnap; void _cSnap; void _bSnap; void _casSnap; void _fState; void _t1m;
         console.log(JSON.stringify(compact));

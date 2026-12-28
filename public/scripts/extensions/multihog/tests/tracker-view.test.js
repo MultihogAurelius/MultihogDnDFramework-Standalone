@@ -144,7 +144,7 @@ it('shows campaign and world activities when the chat closes with campaign-speci
     const [[banner]] = renderHost.appendChild.mock.calls;
     const actions = banner.appendChild.mock.calls.map(([child]) => child).find(child => child.className === 'rt-no-chat-actions');
     const activityLabels = actions.insertBefore.mock.calls.map(([button]) => button.append.mock.calls[0][1].textContent);
-    expect(activityLabels).toEqual(['Create a World', 'Simulate a World']);
+    expect(activityLabels).toEqual(['Create or Manage Worlds', 'Simulate a World']);
     const [[playButton]] = actions.appendChild.mock.calls;
     expect(playButton.appendChild.mock.calls.at(-1)[0].textContent).toBe('Play an Adventure');
     expect(fixture.bind).not.toHaveBeenCalled();

@@ -1098,10 +1098,10 @@ function buildStaticEntries() {
         }),
         makeFieldEntry({
             id: 'maps.worldDraft', name: 'Generate World', category: 'maps', subcategory: 'Map Architect',
-            purpose: 'Designs connected sites, compass placement hints, inhabitants, roads, factions and lore from a premise.',
-            whenSent: 'On Generate World in Create a World.',
+            purpose: 'Designs named regions, connected sites, placement hints, inhabitants, roads, factions and lore from the premise, counts and map guidance.',
+            whenSent: 'On Generate World or Regenerate World in Create or Manage Worlds.',
             key: 'worldDraftSystemPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Create a World', selector: '.rt-world-package' },
+            originalLocation: { tabId: 'maparchitect', label: 'Create or Manage Worlds', selector: '.rt-world-package' },
         }),
         makeFieldEntry({
             id: 'maps.studio', name: 'Map Studio assistant', category: 'maps', subcategory: 'Map Architect',

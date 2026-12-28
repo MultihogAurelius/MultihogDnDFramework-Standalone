@@ -3325,21 +3325,17 @@ a.rt-discord-btn:hover {
     opacity: 0.5;
 }
 
-.rt-aw-worldmap-fields {
+.rt-aw-world-choice {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: end;
     gap: 8px;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
 }
 
-.rt-aw-worldmap-fields.is-disabled {
-    opacity: 0.45;
-    filter: grayscale(0.5);
-    pointer-events: none;
-}
+.rt-aw-world-choice label { flex: 1 1 240px; min-width: 0; }
+.rt-aw-world-choice select { width: 100%; margin: 4px 0 0; }
+.rt-aw-world-choice .rt-aw-btn { color: #ffe095; border-radius: 999px; }
+.rt-aw-world-choice .rt-aw-btn:is(:hover, :focus-visible) { background: rgba(120, 80, 220, 0.44); border-color: currentColor; }
 
 .rt-aw-field-label,
 .rt-aw-label {
@@ -7240,7 +7236,26 @@ textarea.rt-cr-input {
 .rt-world-package .rt-studio-bar, .rt-world-package [data-action="save"] { margin-top: 10px; }
 .rt-world-package textarea { width: 100%; }
 .popup.rt-world-simulation-dialog { width: min(1120px, 90dvw); }
-.rt-world-simulation button[hidden] { display: none; }
+.rt-simulation-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 16px;
+}
+@media (max-width: 760px) {
+    .rt-simulation-layout { grid-template-columns: minmax(0, 1fr); }
+}
+.rt-world-simulation [data-map-form] {
+    display: grid;
+    gap: 8px;
+    max-height: 48dvh;
+    overflow: auto;
+}
+.rt-world-simulation button[data-action="commit-map"] {
+    color: #99f6e4;
+    background: rgba(13, 148, 136, 0.28);
+}
+.rt-world-simulation [hidden] { display: none; }
 .rt-world-simulation button[data-action="stop"] { color: #fecaca; }
 .rt-world-simulation .rt-simulation-check {
     display: flex;
@@ -15546,7 +15561,9 @@ html.rt-cyoa-active #send_textarea::placeholder {
     background: rgba(37, 99, 235, 0.2);
 }
 
-.rt-world-package button[hidden], .rt-world-package [data-preview][hidden] { display: none; }
+.rt-world-package :is(button, [data-editor], [data-preview])[hidden] { display: none; }
 .rt-world-package [data-preview] { margin-top: 16px; }
+.rt-world-package button[data-action="reset"] { color: #fcd98a; background: rgba(180, 110, 30, 0.18); }
+.rt-world-package button[data-action="reset"]:enabled:is(:hover, :focus-visible) { background: var(--studio-hover); border-color: currentColor; }
 .rt-world-package button[data-action="generate"] { color: #99f6e4; background: rgba(13, 148, 136, 0.28); }
 .rt-world-package button[data-action="generate"]:enabled:is(:hover, :focus-visible) { background: var(--studio-hover); border-color: currentColor; }

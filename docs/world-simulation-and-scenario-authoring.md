@@ -14,7 +14,7 @@ Give three activities equal prominence at the front door.
 
 | Entry point | What someone can do |
 | --- | --- |
-| **Create a World** | Generate a setting, handcraft a location, define how it behaves and share it. |
+| **Create or Manage Worlds** | Generate a setting, handcraft a location, define how it behaves, share it or switch to a saved world. |
 | **Simulate a World** | Advance time, inspect changes, introduce events and compare possible histories. |
 | **Play an Adventure** | Enter a new or evolved world as a character and act on what they discover. |
 
@@ -85,7 +85,7 @@ That last sentence gives the author a concrete question to investigate. Inspect 
 
 Make elapsed time a valid input to server orchestration. Offer an hour, day, week, custom duration and continuous running with a stop control. A simulation should work without an occupied site, a character, a synthetic player message or a Narrator response.
 
-Show a world map alongside a dated feed filterable by location, faction and subject. Let observers introduce an event in ordinary language and inspect the resulting changes. Keep an omniscient view behind explicit spoiler controls. Entering play should restore character-scoped knowledge, including in the Narrator's context.
+**Simulate a World** opens the current campaign's author map alongside tick controls and a dated feed filterable by location, faction and subject. Authors can introduce an event in ordinary language and inspect the resulting changes. Geography edits, including AI drafts, use a validated preview before commit. Simulation ticks and confirmed edits target the current campaign. **Enter Play** closes the author view. The player map and Narrator continue to use character-scoped knowledge.
 
 For cross-site events, establish which stage owns each change and when other stages can see it. A caravan delayed at a pass cannot also deliver goods on its original schedule. Check for double processing when a run stops, resumes or hands control back to play. Preserve the existing rules around the party's frozen area when a party is present.
 

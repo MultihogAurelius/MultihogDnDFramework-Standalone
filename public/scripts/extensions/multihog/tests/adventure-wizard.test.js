@@ -898,7 +898,7 @@ describe('Create Adventure routing, call estimates, and world-context isolation'
         expect(h.deps.generateEntityBatch).toHaveBeenCalledTimes(4);
     });
 
-    it('exposes Fill for Me controls and enforces max 4 T1 regions and max 3 T2 sites per region in markup and constants', async () => {
+    it('keeps Fill for Me in adventure setup and moves the tier limits to Create a World', async () => {
         const { readFileSync } = await import('node:fs');
         const { ADVENTURE_WORLD_TIER_LIMITS } = await import('../adventure-wizard-prompts.js');
         expect(ADVENTURE_WORLD_TIER_LIMITS).toEqual({ MAX_T1: 4, MAX_T2_PER_T1: 3 });
@@ -917,7 +917,12 @@ describe('Create Adventure routing, call estimates, and world-context isolation'
         expect(renderer).toContain('Fill All for Me');
         expect(renderer).toContain('id="rt-aw-autofill-run-page"');
         expect(renderer.indexOf('id="rt-aw-autofill-run"')).toBeLessThan(renderer.indexOf('id="rt-aw-autofill-run-page"'));
-        expect(renderer).toMatch(/id="rt-aw-count-t1"[^>]*max="4"/);
-        expect(renderer).toMatch(/id="rt-aw-count-t2-per-t1"[^>]*max="3"/);
+        expect(renderer).toContain('id="rt-aw-world"');
+        expect(renderer).toContain('id="rt-aw-create-world"');
+        expect(renderer).not.toContain('data-aw-pane="worldmap"');
+        expect(renderer).not.toContain('id="rt-aw-count-loc"');
+        const creator = readFileSync(new URL('../../../multihog/world-packages.js', import.meta.url), 'utf8');
+        expect(creator).toMatch(/data-regions[^>]*max="4"/);
+        expect(creator).toMatch(/data-sites[^>]*max="3"/);
     });
 });

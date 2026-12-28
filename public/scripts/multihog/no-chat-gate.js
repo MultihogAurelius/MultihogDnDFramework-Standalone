@@ -103,7 +103,7 @@ export function createNoChatBanner({
 
     if (worldActivities) {
         const entries = [
-            ['Create a World', 'fa-globe', () => import('./world-packages.js').then(module => module.openWorldPackages())],
+            ['Create or Manage Worlds', 'fa-globe', () => import('./world-packages.js').then(module => module.openWorldPackages())],
             ['Simulate a World', 'fa-clock', () => import('../extensions/multihog/src/ui/panel/world-simulation.js').then(module => module.openWorldSimulation())],
         ];
         for (const [title, iconClass, open] of entries) {
@@ -116,9 +116,13 @@ export function createNoChatBanner({
             button.append(icon, doc.createTextNode(title));
             button.addEventListener('click', async () => {
                 button.disabled = true;
-                try { await open(); }
-                catch (error) { globalThis.toastr?.error?.(error.message, 'World'); }
-                finally { button.disabled = false; }
+                try {
+                    await open();
+                } catch (error) {
+                    globalThis.toastr?.error?.(error.message, 'World');
+                } finally {
+                    button.disabled = false;
+                }
             });
             actions.insertBefore(button, primary);
         }

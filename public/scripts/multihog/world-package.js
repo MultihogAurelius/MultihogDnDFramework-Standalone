@@ -1,6 +1,6 @@
 import { exportMapTemplate, importMapTemplate } from '../extensions/multihog/map-studio.js';
 import { parseInWorldTime } from '../extensions/multihog/memo-processor.js';
-import { placeSitesInTerritory } from './site-placement.js';
+import { bearingToRadians, placeSitesInTerritory } from './site-placement.js';
 
 const room = (id, name, geometry, edges, knowledge = 'UNREVEALED') => ({
     id, name, geometry: [geometry], knowledge,
@@ -78,7 +78,7 @@ export function validateWorldPackage(input) {
     const json = JSON.stringify(input);
     check(json && json.length <= 1500000, 'World packages are limited to 1.5 million characters.');
     const world = JSON.parse(json);
-    fields(world, ['format', 'version', 'title', 'author', 'release', 'premise', 'territory', 'territoryRadiusKm', 'time', 'campaign', 'settings',
+    fields(world, ['format', 'version', 'title', 'author', 'release', 'premise', 'regions', 'territory', 'territoryRadiusKm', 'time', 'campaign', 'settings',
         'sites', 'routes', 'lore', 'relationships', 'quests', 'archetypes', 'cover', 'artwork']);
     check(world.format === 'multihog-world' && world.version === 1, 'Expected multihog-world version 1.');
     text(world.title, 120);
@@ -93,6 +93,11 @@ export function validateWorldPackage(input) {
     fields(world.settings ??= {}, ['intervalHours']);
     const hours = world.settings.intervalHours ??= 8;
     check(Number.isInteger(hours) && hours >= 1 && hours <= 720, 'Choose an interval of 1–720 hours.');
+    if (world.regions !== undefined) {
+        const names = list(world.regions, 4);
+        check(names.length && new Set(names).size === names.length, 'Give each region a distinct name.');
+        for (const name of names) text(name, 120);
+    }
     const ids = new Set(), sites = new Map();
     function entity(row) {
         text(row.name, 120);
@@ -100,8 +105,10 @@ export function validateWorldPackage(input) {
         ids.add(row.id);
     }
     for (const site of list(world.sites ??= [])) {
-        fields(site, ['id', 'name', 'state', 'bearing', 'km', 'premise', 'architect', 'updater', 'evolution', 'map']);
+        fields(site, ['id', 'name', 'region', 'state', 'bearing', 'km', 'premise', 'architect', 'updater', 'evolution', 'map']);
         entity(site);
+        check(site.region === undefined || (Number.isInteger(site.region) && site.region >= 0 && site.region < (world.regions?.length || 1)),
+            'Unknown site region.');
         sites.set(site.id, site);
         for (const field of ['premise', 'architect', 'updater', 'evolution']) text(site[field], 8000, true);
         check(['visited', 'located', 'known', 'hidden'].includes(site.state ??= 'hidden'), 'Invalid site knowledge.');
@@ -194,9 +201,14 @@ export function createWorldBaseline({ title, premise, time, maps, chart, instruc
 }
 
 /** Convert compact AI descriptions into the same validated package used by imports. */
-export function buildGeneratedWorld({ title, premise, time }, response) {
+export function buildGeneratedWorld({ title, premise, time, regionCount, sitesPerRegion }, response) {
     const draft = JSON.parse(response.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
-    check(list(draft.sites).length >= 2 && list(draft.roads).length && list(draft.factions).length && list(draft.lore).length,
+    if (regionCount) {
+        check(list(draft.regions, 4).length === regionCount && list(draft.sites).length === regionCount * sitesPerRegion,
+            'The draft does not match your region and site counts. Try generating again.');
+    }
+    const single = regionCount === 1 && sitesPerRegion === 1;
+    check(list(draft.sites).length >= (single ? 1 : 2) && (list(draft.roads).length || single) && list(draft.factions).length && list(draft.lore).length,
         'The draft needs connected sites, roads, factions and lore. Try generating again.');
     const sites = draft.sites.map(({ id, name, premise, evolution, rooms }, index) => {
         check(list(rooms, 24).length >= 2, 'Each site needs at least two rooms.');
@@ -216,7 +228,7 @@ export function buildGeneratedWorld({ title, premise, time }, response) {
             if (i + 1 < rooms.length) exits.push('room-' + (i + 2));
             return room(location, name, [detail], exits, !index && !i ? 'VISITED' : 'UNREVEALED');
         });
-        return { id, name, premise, evolution, state: index ? 'located' : 'visited',
+        return { id, name, premise, evolution, ...(regionCount ? { region: Math.floor(index / sitesPerRegion) } : {}), state: index ? 'located' : 'visited',
             map: { version: 3, kind: 'SETTLEMENT', site: name, areas, assets } };
     });
     const routes = draft.roads.map(({ name, from, to, km }) => ({
@@ -225,7 +237,7 @@ export function buildGeneratedWorld({ title, premise, time }, response) {
     const entries = (rows, category) => rows.map(({ name, text }, i) => ({
         id: 'entry-' + category.toLowerCase() + '-' + i, name, text, category,
     }));
-    const world = validateWorldPackage({ format: 'multihog-world', version: 1, title, premise, time, campaign: draft.campaign,
+    const world = validateWorldPackage({ format: 'multihog-world', version: 1, title, premise, time, campaign: draft.campaign, regions: regionCount ? draft.regions : undefined,
         sites, routes, lore: [...entries(draft.factions, 'FACTION'), ...entries(draft.lore, 'WI')] });
     const reached = new Set([sites[0].id]);
     for (const id of reached) {
@@ -247,9 +259,12 @@ export function buildGeneratedWorld({ title, premise, time }, response) {
 
     // Fit the whole region to the tightest road, leaving room for detours.
     const outermost = Math.max(...Object.values(positions).map(({ x, y }) => Math.hypot(x, y)));
-    const scale = Math.min(10000 / outermost, ...routes.map(({ from, to, km }) => {
+    // Region centers and site offsets must shrink together for short inter-region roads.
+    const spacing = outermost * 3;
+    const offsets = new Map(sites.map(site => [site.id, (site.region || 0) * spacing]));
+    const scale = Math.min(10000 / outermost, ...(single ? [1] : []), ...routes.map(({ from, to, km }) => {
         const a = positions[from], b = positions[to];
-        return 0.8 * (km / Math.hypot(a.x - b.x, a.y - b.y));
+        return 0.8 * (km / Math.hypot(a.x + offsets.get(from) - b.x - offsets.get(to), a.y - b.y));
     }));
     check(scale > 0, 'Generated road distances are too small to place the sites.');
     world.territoryRadiusKm = Math.min(12000, outermost * scale * 1.2);
@@ -259,4 +274,18 @@ export function buildGeneratedWorld({ title, premise, time }, response) {
         site.bearing = (Math.atan2(x, y) * 180 / Math.PI + 360) % 360;
     }
     return world;
+}
+
+export function packageChart(world) {
+    const radius = world.territoryRadiusKm ?? Math.max(30, ...world.sites.map(s => s.km || 0));
+    const territories = (world.regions || [world.territory || world.title]).map((label, index) => ({
+        id: 'region-' + index, label, radius, x: index * radius * 2.5, y: 0,
+    }));
+    const sites = world.sites.map(site => {
+        const region = territories[site.region || 0];
+        const angle = bearingToRadians(site.bearing, 0);
+        return { id: site.id, label: site.name, state: site.state, territories: [region],
+            x: region.x + (site.km || 0) * Math.sin(angle), y: (site.km || 0) * Math.cos(angle) };
+    });
+    return { territories, sites, routes: world.routes.map(route => ({ ...route, distance: route.km })) };
 }

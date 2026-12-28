@@ -1,4 +1,4 @@
-import { mountReview } from './world-review.js';
+import { createGeographyDraft, mountReview } from './world-review.js';
 import { generateUuid } from './uuid.js';
 import { getRequestHeaders } from '../../script.js';
 import { multihogFetch } from './api-fetch.js';
@@ -350,12 +350,8 @@ export function openWorldMap({ initialTab = 'player' } = {}) {
             const actions = document.createElement('div');
             actions.className = 'mh-tools';
             main.append(actions);
-            button(actions, 'Edit geography', () => review(data.source, {
-                locations: data.locations.map(({ id, label, parentId, tier, provisional }) => ({ id, label, parentId, tier, provisional: Boolean(provisional) })),
-                territories: data.territories.map(({ id, radius, state }) => ({ id, radius, unit: 'km', ...(state ? { state } : {}) })),
-                sites: data.sites.map(({ id, state, learned }) => ({ id, state, learned })),
-                routes: data.routes, transfers: [],
-            }, true, data.locations.map(row => ({ ...row, position: positions.get(row.id) })), 'gm'));
+            button(actions, 'Edit geography', () => review(data.source, createGeographyDraft(data), true,
+                data.locations.map(row => ({ ...row, position: positions.get(row.id) })), 'gm'));
             button(actions, 'Delete world map', async () => {
                 if (!globalThis.confirm?.('Delete the current world map? Territory circles, site positions, and routes will be cleared. Your location lore entries and local maps will be kept so you can rebuild the world map with the Lorebook Agent.')) return;
                 await request('delete', { source: data.source, mutationId: generateUuid() });

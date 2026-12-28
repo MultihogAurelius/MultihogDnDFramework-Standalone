@@ -2191,7 +2191,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 </div>
 
                 <nav class="rt-map-studio rt-world-doors" aria-label="World activities">
-                    <button type="button" data-world="create"><i class="fa-solid fa-globe" aria-hidden="true"></i>Create a World</button>
+                    <button type="button" data-world="create"><i class="fa-solid fa-globe" aria-hidden="true"></i>Create or Manage Worlds</button>
                     <button type="button" data-world="simulate"><i class="fa-solid fa-clock" aria-hidden="true"></i>Simulate a World</button>
                     <button type="button" data-world="play"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i>Play an Adventure</button>
                 </nav>
@@ -2199,7 +2199,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     <button type="button" class="rt-aw-header-toggle" id="rt-aw-toggle" aria-expanded="false" aria-controls="rt-aw-body">
                         <span class="rt-aw-header-copy">
                             <span class="rt-aw-title">🗺️ Create Adventure</span>
-                            <small class="rt-aw-subtitle">Generate a connected world, optionally import existing material, optionally create your character, and begin with a narrated opening.</small>
+                            <small class="rt-aw-subtitle">Choose a world, create your character and begin with a narrated opening.</small>
                         </span>
                         <span class="rt-aw-chevron" aria-hidden="true">&#9656;</span>
                     </button>
@@ -2226,14 +2226,18 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         </div>
 
                         <div class="rt-aw-tabs" role="tablist" aria-label="Create Adventure sections">
-                            <button type="button" class="rt-aw-tab-btn is-active" data-aw-tab="world" role="tab" aria-selected="true">World Themes</button>
-                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="worldmap" role="tab" aria-selected="false">World Map</button>
+                            <button type="button" class="rt-aw-tab-btn is-active" data-aw-tab="world" role="tab" aria-selected="true">World</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="character" role="tab" aria-selected="false">Character</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="adventure" role="tab" aria-selected="false">Opener</button>
                             <button type="button" class="rt-aw-tab-btn" data-aw-tab="review" role="tab" aria-selected="false">Review</button>
                         </div>
 
                         <div class="rt-aw-pane" data-aw-pane="world">
+                            <div class="rt-aw-world-choice">
+                                <label>Adventure world<select id="rt-aw-world" class="text_pole"></select></label>
+                                <button type="button" class="rt-aw-btn" id="rt-aw-create-world"><i class="fa-solid fa-globe"></i> Create or Manage Worlds</button>
+                            </div>
+                            <small class="rt-aw-muted">Choosing a world opens its campaign. Your adventure continues there using its map and lore.</small>
                             <div class="rt-aw-field-label">Genre</div>
                             <div class="rt-aw-btn-group" role="group" aria-label="Create Adventure genre">
                                 <button type="button" class="rt-aw-genre-btn is-selected" data-genre="fantasy" aria-pressed="true">⚔️ Fantasy</button>
@@ -2258,7 +2262,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
                             <label class="rt-aw-label" for="rt-aw-premise">
                                 <span>Premise (optional)</span>
-                                <small>Creative foundation for the world — e.g. tone, era, central tensions.</small>
+                                <small>Set the tone and central tensions for this adventure.</small>
                             </label>
                             <textarea id="rt-aw-premise" class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="e.g. A low-fantasy frontier kingdom suffering from a succession crisis. Magic is rare, dangerous and religiously persecuted."></textarea>
 
@@ -2269,13 +2273,9 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
                             <div class="rt-aw-counts-header">
                                 <span class="rt-aw-field-label">Additional Entities to Generate</span>
-                                <small class="rt-aw-muted">Defaults to 0 when importing. Set all to 0 to skip world generation.</small>
+                                <small class="rt-aw-muted">Defaults to 0 when importing. Set both to 0 to use existing characters and factions.</small>
                             </div>
                             <div class="rt-aw-counts-grid">
-                                <label class="rt-aw-count-field" id="rt-aw-count-loc-wrap" for="rt-aw-count-loc">
-                                    <span>Locations</span>
-                                    <input type="number" id="rt-aw-count-loc" class="text_pole" min="0" max="20" step="1" value="4" />
-                                </label>
                                 <label class="rt-aw-count-field" for="rt-aw-count-fac">
                                     <span>Factions</span>
                                     <input type="number" id="rt-aw-count-fac" class="text_pole" min="0" max="20" step="1" value="2" />
@@ -2285,12 +2285,11 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                     <input type="number" id="rt-aw-count-npc" class="text_pole" min="0" max="20" step="1" value="6" />
                                 </label>
                             </div>
-                            <small class="rt-aw-muted" id="rt-aw-world-loc-delegated" style="display:none;">Locations are managed in the <b>World Map</b> tab.</small>
 
                             <label class="rt-aw-label" for="rt-aw-world-instructions">
                                 <span>World Instructions (optional)</span>
                             </label>
-                            <textarea id="rt-aw-world-instructions" class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="Optional constraints or themes for generated locations, factions, and NPCs."></textarea>
+                            <textarea id="rt-aw-world-instructions" class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="Optional constraints or themes for additional factions and NPCs."></textarea>
 
                             <label class="rt-aw-check-row" for="rt-aw-economy-anchor">
                                 <input type="checkbox" id="rt-aw-economy-anchor" checked />
@@ -2298,47 +2297,6 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 <i class="fa-solid fa-circle-question rt-aw-help-icon" tabindex="0" role="img" aria-label="Note about Economy Anchor" title="Generates a compact 3-line currency and price scale for the setting so starting gear, wealth, bounties, and merchant prices stay consistent."></i>
                                 <small class="rt-aw-muted">Calibrates currency, gear values, and payouts to the world.</small>
                             </label>
-                        </div>
-
-                        <div class="rt-aw-pane" data-aw-pane="worldmap" style="display:none;">
-                            <label class="rt-aw-check-row" for="rt-aw-worldmap-toggle">
-                                <input type="checkbox" id="rt-aw-worldmap-toggle" />
-                                <span>Enable World Maps</span>
-                                <small class="rt-aw-muted">Tiered regions (T1) and sites (T2) with routes and spatial tools. On by default.</small>
-                            </label>
-                            <fieldset id="rt-aw-worldmap-fields" class="rt-aw-worldmap-fields is-disabled" disabled>
-                                <div class="rt-aw-counts-header">
-                                    <span class="rt-aw-field-label">Tiered Locations to Generate</span>
-                                    <small class="rt-aw-muted">Defaults to 0 when importing. Set both to 0 to skip location generation.</small>
-                                </div>
-                                <div class="rt-aw-counts-grid">
-                                    <label class="rt-aw-count-field" id="rt-aw-count-t1-wrap" for="rt-aw-count-t1">
-                                        <span>Regions (T1)</span>
-                                        <input type="number" id="rt-aw-count-t1" class="text_pole" min="0" max="4" step="1" value="2" />
-                                    </label>
-                                    <label class="rt-aw-count-field" id="rt-aw-count-t2-wrap" for="rt-aw-count-t2-per-t1">
-                                        <span>Sites per Region (T2)</span>
-                                        <input type="number" id="rt-aw-count-t2-per-t1" class="text_pole" min="0" max="3" step="1" value="2" />
-                                    </label>
-                                </div>
-                                <small class="rt-aw-muted" id="rt-aw-world-tier-summary"></small>
-                                <label class="rt-aw-label" for="rt-aw-worldmap-flavor" style="margin-top:8px;">
-                                    <span>World Map Flavor &amp; Lore (optional)</span>
-                                    <small>Guides the biomes, mood, geography, and naming of generated T1 regions, T2 sites, and routes.</small>
-                                </label>
-                                <textarea id="rt-aw-worldmap-flavor" class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="e.g. Fog-drenched fjords, sunken salt-marshes, and iron-poor hill shires fighting over a few dry river crossings."></textarea>
-                                <div class="rt-aw-btn-group" style="margin-top:8px;">
-                                    <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-generate-worldmap-only">🗺️ Generate World Map Only</button>
-                                    <button type="button" class="rt-aw-btn" id="rt-aw-refresh-worldmap-preview">🔄 Refresh Preview</button>
-                                    <button type="button" class="rt-aw-btn" id="rt-aw-open-worldmap-viewer" disabled>⛶ Open Full Viewer</button>
-                                    <button type="button" class="rt-aw-btn rt-aw-btn-danger" id="rt-aw-delete-worldmap">🗑️ Delete World Map</button>
-                                </div>
-                                <small class="rt-aw-muted" id="rt-aw-worldmap-status" style="display:block; margin-top:6px;"></small>
-                                <div id="rt-aw-worldmap-preview" class="rt-aw-worldmap-preview" style="display:none;"></div>
-                                <small class="rt-aw-muted" style="display:block; margin-top:6px;">
-                                    Creates broad T1 regions and T2 sites placed on the world map automatically. T3 localities (districts, buildings, rooms) are created during play or by the Map Architect.
-                                </small>
-                            </fieldset>
                         </div>
 
                         <div class="rt-aw-pane" data-aw-pane="character" style="display:none;">
@@ -2495,7 +2453,6 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                             <div id="rt-aw-status" class="rt-aw-status" role="status">Configure your adventure and click Generate &amp; Play.</div>
                             <div class="rt-aw-btn-group rt-aw-primary-actions">
                                 <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-generate-play">🗺️ Generate &amp; Play</button>
-                                <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-finish-existing-map" style="display:none;" title="Reuse the active world map and generate the remaining factions, NPCs, economy anchor, scenario, character, and opening.">✨ Finish Using Existing Map</button>
                                 <button type="button" class="rt-aw-btn rt-aw-btn-danger" id="rt-aw-cancel" style="display:none;">Cancel</button>
                             </div>
                         </div>

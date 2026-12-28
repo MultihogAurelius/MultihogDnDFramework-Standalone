@@ -1,13 +1,12 @@
-export function simulationEntry({ loaded, mapCount, clockReady, copy }) {
-    if (!loaded) return { guidance: 'Create a blank world or open an existing campaign.' };
-    if (mapCount == null) return { guidance: 'Map information is unavailable. Reopen Simulate a World to retry.' };
-    if (!mapCount && !clockReady) return { guidance: 'Create a world from a blank premise or open an existing campaign.' };
-    if (!mapCount) return copy
-        ? { guidance: 'This copy has no maps yet. Advance time with regional reports.', run: true }
-        : { guidance: 'This world has no maps yet. Simulate regional events in a separate chat. The original stays unchanged.', branch: true };
-    if (!clockReady) return { guidance: 'Set the starting time in the Evolution Sandbox before simulating this campaign.', exportable: true };
-    if (copy) return { guidance: 'You are in a separate simulation chat. Running time here leaves the original campaign unchanged.', run: true, exportable: true };
-    return { guidance: 'Start a simulation in a separate chat using the current campaign’s maps, history and clock. The original stays unchanged. You choose when to advance time.', branch: true, exportable: true };
+export function simulationEntry({ loaded, mapCount, clockReady }) {
+    if (!loaded) return { guidance: 'Create a world or open an existing campaign.' };
+    if (mapCount == null) return { guidance: 'Local map information is unavailable. Reopen Simulate a World to retry.' };
+    return {
+        guidance: !clockReady ? 'Set the starting time to run simulation ticks.'
+            : mapCount === 0 ? 'This campaign has no local maps. Ticks can produce regional reports.' : '',
+        run: clockReady,
+        exportable: mapCount > 0,
+    };
 }
 
 /** Duration in hours, including a final short tick. A continuous run never

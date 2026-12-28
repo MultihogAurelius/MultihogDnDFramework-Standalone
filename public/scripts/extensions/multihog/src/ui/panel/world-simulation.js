@@ -1,15 +1,17 @@
 import { chat_metadata, getCurrentChatName, getRequestHeaders } from '../../../../../../script.js';
-import { branchSqliteChat, getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
+import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
 import { submitEvolutionTask } from '../../../../../chat-submission-service.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../../../popup.js';
 import { multihogFetchJson } from '../../../../../multihog/api-fetch.js';
 import { readCampaignMaps } from '../../../../../multihog/campaign-lore-views.js';
 import { askStudio } from '../../../../../multihog/studio-assistant.js';
+import { generateUuid } from '../../../../../multihog/uuid.js';
+import { createGeographyDraft, mountReview, parseGeographyDraft } from '../../../../../multihog/world-review.js';
 import { mountWorldChart } from '../../../../../multihog/world-chart.js';
 import { createWorldBaseline } from '../../../../../multihog/world-package.js';
-import { openWorldChat, openWorldPackages } from '../../../../../multihog/world-packages.js';
+import { openWorldPackages } from '../../../../../multihog/world-packages.js';
 import { getCampaignComponentRevision, flushStateSaves, readStateComponent } from '../../state/sqlite-state-store.js';
-import { currentCampaignTimeMinutes, currentCampaignTimeLabel, delayJourney } from '../../../map-evolution-debug.js';
+import { currentCampaignTimeMinutes, currentCampaignTimeLabel, delayJourney, setCampaignTimeLabel } from '../../../map-evolution-debug.js';
 import { readEvolutionCurveballSettings } from '../../../map-evolution-curveballs.js';
 import { simulationEntry, filterTimeline, runSimulation, simulationSchedule } from '../../../world-simulation.js';
 
@@ -30,9 +32,9 @@ function changeDetails(change) {
     const detail = document.createElement('details');
     const summary = document.createElement('summary');
     const pre = document.createElement('pre');
-    const value = (row, field) => row?.[field] == null ? '—' : JSON.stringify(row[field]);
-    summary.textContent = `${change.name} · ${change.kind} · ${change.site}`;
-    pre.textContent = change.fields.map(field => `${field}: ${value(change.before, field)} → ${value(change.after, field)}`).join('\n');
+    const value = (row, field) => row?.[field] == null ? 'â€”' : JSON.stringify(row[field]);
+    summary.textContent = `${change.name} Â· ${change.kind} Â· ${change.site}`;
+    pre.textContent = change.fields.map(field => `${field}: ${value(change.before, field)} â†’ ${value(change.after, field)}`).join('\n');
     detail.append(summary, pre);
     return detail;
 }
@@ -45,32 +47,61 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         <p data-world></p>
         <p data-guidance></p>
         <div class="rt-studio-bar">
-            ${button('create', 'globe', 'Create a World')}${button('copy', 'copy', 'Copy Campaign for Simulation')}
-            ${button('source', 'arrow-left', 'Return to Source')}${button('export', 'download', 'Export Baseline')}
+            ${button('create', 'globe', 'Create or Manage Worlds')}
+            ${button('export', 'download', 'Export Baseline')}
             ${button('play', 'person-walking', 'Enter Play')}
         </div>
+        <p role="status" aria-live="polite"></p>
         <div data-simulation hidden>
-            <section data-settings>
-                <div class="rt-studio-bar">
-                    <label>Scope<select data-scope></select></label>
-                    <label>Duration (hours)<input type="number" data-duration value="24" min="1" max="876000"></label>
-                    <label>Tick interval (hours)<input type="number" data-step value="8" min="1" max="876000"></label>
-                </div>
-                <div class="rt-studio-bar">
-                    <label class="rt-simulation-check"><input type="checkbox" data-continuous> Run until stopped</label>
-                    <label class="rt-simulation-check"><input type="checkbox" data-report checked> Regional reports</label>
-                    <label class="rt-simulation-check"><input type="checkbox" data-curveballs checked> Curveballs</label>
-                </div>
-                <label>Event for the next tick<textarea data-event rows="2" maxlength="8000" placeholder="Early snow closes the mountain pass"></textarea></label>
-            </section>
-            <div class="rt-studio-bar">
-                ${button('save', 'play', 'Run Simulation')}${button('stop', 'stop', 'Stop After Tick')}
-                <output data-schedule></output>
+            <div class="rt-simulation-layout">
+                <section>
+                    <h4>World map</h4>
+                    <p>Author view · includes undiscovered geography.</p>
+                    <div class="mh-world" data-chart></div>
+                    <div class="rt-studio-bar">
+                        ${button('edit-map', 'pen-to-square', 'Edit Geography')}
+                        ${button('local-map', 'map-location-dot', 'Open Site Map')}
+                    </div>
+                    <label>Local site<select data-local-site></select></label>
+                    <section data-map-editor hidden>
+                        <label>Describe a map change<textarea data-map-instruction rows="2" maxlength="7000"></textarea></label>
+                        <div class="rt-studio-bar">
+                            ${button('draft-map', 'wand-magic-sparkles', 'Draft With AI')}
+                            ${button('preview-map', 'eye', 'Preview Changes')}
+                            ${button('commit-map', 'check', 'Apply to Campaign')}
+                            ${button('cancel-map', 'xmark', 'Discard Draft')}
+                        </div>
+                        <div class="mh-world-form" data-map-form></div>
+                    </section>
+                </section>
+                <section>
+                    <h4>Simulation</h4>
+                    <div class="rt-studio-bar" data-start-clock hidden>
+                        <label>Starting time<input data-start-time placeholder="Day 1, 08:00"></label>
+                        ${button('start-clock', 'clock', 'Set Starting Time')}
+                    </div>
+                    <section data-settings>
+                        <div class="rt-studio-bar">
+                            <label>Scope<select data-scope></select></label>
+                            <label>Duration (hours)<input type="number" data-duration value="24" min="1" max="876000"></label>
+                            <label>Tick interval (hours)<input type="number" data-step value="8" min="1" max="876000"></label>
+                        </div>
+                        <div class="rt-studio-bar">
+                            <label class="rt-simulation-check"><input type="checkbox" data-continuous> Run until stopped</label>
+                            <label class="rt-simulation-check"><input type="checkbox" data-report checked> Regional reports</label>
+                            <label class="rt-simulation-check"><input type="checkbox" data-curveballs checked> Curveballs</label>
+                        </div>
+                        <label>Event for the next tick<textarea data-event rows="2" maxlength="8000" placeholder="Early snow closes the mountain pass"></textarea></label>
+                    </section>
+                    <div class="rt-studio-bar">
+                        ${button('save', 'play', 'Run Simulation')}${button('stop', 'stop', 'Stop After Tick')}
+                        <output data-schedule></output>
+                    </div>
+                </section>
             </div>
-            <label class="rt-simulation-check"><input type="checkbox" data-reveal> Reveal author view and spoilers</label>
-            <div data-author hidden>
+            <div data-author>
                 <div class="rt-studio-fields">
-                    <section><h4>World map</h4><div class="mh-world" data-chart></div>
+                    <section><h4>Journeys</h4>
                         <div class="rt-studio-bar"><label>In-transit route<select data-journey></select></label>
                             <label>Delay (hours)<input data-delay type="number" min="1" max="8760" value="24"></label></div>
                         <label>Reason for delay<input data-reason maxlength="500"></label>
@@ -93,43 +124,64 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
                     ${button('advice', 'lightbulb', 'Request Advice')}</div>
                 <div data-account></div>
             </div>
-        </div>
-        <p role="status" aria-live="polite"></p>`;
+        </div>`;
     const field = key => host.querySelector(`[data-${key}]`);
     const action = key => host.querySelector(`[data-action="${key}"]`);
     const status = host.querySelector('[role=status]');
     let active = getChatIdentity(), signal = getChatViewSignal();
     let mapCount = null;
-    let sites = [], records = [], comparison = [], busy = false, running = false, stop = null;
+    let chart = null, geography = null, sites = [], records = [], comparison = [], busy = false, running = false, stop = null;
     const dialog = new Popup(host, POPUP_TYPE.TEXT, '', { wide: true, large: true, leftAlign: true,
         allowVerticalScrolling: true, okButton: 'Close', onClosing: () => !busy });
     dialog.dlg.classList.add('rt-world-simulation-dialog');
     const loaded = () => active.state === 'loaded' && !signal.aborted && getChatIdentity().chatId === active.chatId;
-    const source = () => loaded() ? chat_metadata.simulation_source : null;
-    const capture = () => { mapCount = null; active = getChatIdentity(); signal = getChatViewSignal(); };
+    function capture() {
+        const next = getChatIdentity();
+        if (next.chatId !== active.chatId || signal.aborted) {
+            mapCount = null;
+            chart = null;
+            sites = [];
+            records = [];
+            comparison = [];
+            closeGeography();
+            field('account').replaceChildren();
+            paintChart(null);
+            paintTimeline();
+        }
+        active = next;
+        signal = getChatViewSignal();
+    }
     const schedule = () => simulationSchedule(Number(field('duration').value), Number(field('step').value), field('continuous').checked);
     const assertActive = () => { if (!loaded()) throw new Error('The active world changed.'); };
     const report = text => { status.textContent = text; };
 
     function sync() {
-        const isCopy = Boolean(source());
-        const entry = simulationEntry({ loaded: loaded(), mapCount, copy: isCopy,
-            clockReady: loaded() && currentCampaignTimeMinutes() >= 0 });
-        field('world').textContent = loaded() && (mapCount || entry.branch || entry.run)
-            ? [getCurrentChatName(), mapCount === 1 ? '1 map' : mapCount + ' maps', currentCampaignTimeLabel()].filter(Boolean).join(' · ')
+        const clockReady = loaded() && currentCampaignTimeMinutes() >= 0;
+        const entry = simulationEntry({ loaded: loaded(), mapCount, clockReady });
+        field('world').textContent = loaded() && mapCount != null
+            ? [getCurrentChatName(), mapCount === 1 ? '1 map' : mapCount + ' maps', currentCampaignTimeLabel()].filter(Boolean).join(' Â· ')
             : '';
         field('guidance').textContent = entry.guidance;
-        action('create').hidden = Boolean(entry.exportable || entry.run);
+        action('create').hidden = loaded() && Boolean(mapCount || chart?.active || entry.run);
         field('report').disabled = mapCount === 0;
         if (mapCount === 0) field('report').checked = true;
-        action('copy').hidden = !entry.branch;
-        action('source').hidden = !isCopy;
         action('export').hidden = !entry.exportable;
-        action('play').hidden = !isCopy;
-        field('simulation').hidden = !entry.run;
+        action('play').hidden = !loaded();
+        field('simulation').hidden = !loaded();
+        field('map-editor').inert = busy;
+
         field('settings').inert = busy;
+        field('start-clock').hidden = clockReady;
+        field('start-time').disabled = busy;
         try { field('schedule').textContent = schedule().label; } catch (error) { field('schedule').textContent = error.message; }
         for (const control of host.querySelectorAll('button[data-action]')) control.disabled = busy;
+        action('save').disabled = busy || !entry.run || Boolean(geography);
+        action('delay').disabled = busy || Boolean(geography) || !field('journey').value;
+        action('edit-map').disabled = busy || !chart?.source || chart.disabled || Boolean(geography);
+        action('local-map').disabled = busy || !field('local-site').value || Boolean(geography);
+        action('commit-map').disabled = busy || !geography?.approved;
+        action('export').disabled = busy || Boolean(geography);
+        action('start-clock').disabled = busy || Boolean(geography);
         action('stop').disabled = !running || stop.signal.aborted;
     }
 
@@ -144,7 +196,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         feed.replaceChildren();
         for (const tick of ticks) {
             const heading = document.createElement('h5');
-            heading.textContent = `${tick.timeLabel} · ${tick.status || (tick.changes.length ? 'Committed' : 'No matching changes')}`;
+            heading.textContent = `${tick.timeLabel} Â· ${tick.status || (tick.changes.length ? 'Committed' : 'No matching changes')}`;
             feed.append(heading, ...tick.changes.map(changeDetails));
             if (tick.regional) {
                 const regional = document.createElement('details');
@@ -167,64 +219,131 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
             for (const tick of comparable) {
                 const heading = document.createElement('h5');
                 const changes = selected ? tick.changes.filter(change => change.site === selected.siteRoot) : tick.changes;
-                heading.textContent = `${tick.timeLabel} · ${tick.status || (changes.length ? 'Committed' : 'No matching changes')}`;
+                heading.textContent = `${tick.timeLabel} Â· ${tick.status || (changes.length ? 'Committed' : 'No matching changes')}`;
                 other.append(heading, ...changes.map(changeDetails));
             }
             if (!comparable.length) other.textContent = 'This branch has no recorded ticks.';
         }
     }
 
+    function paintChart(data) {
+        const container = field('chart');
+        if (!data?.active && !data?.sites) {
+            container.textContent = data?.error || (data?.disabled
+                ? 'Enable World Maps in Components to edit overland geography.'
+                : 'No overland chart yet. Local maps are available below.');
+            return;
+        }
+        mountWorldChart(container, data, site => {
+            const local = sites.some(row => row.entryId === site.id) ? site.id : '';
+            field('site').value = local;
+            field('local-site').value = local;
+            paintTimeline();
+            sync();
+        });
+    }
+
     async function refreshAuthor() {
         assertActive();
-        const [{ sites: mapped }, timeline, chart, branches] = await Promise.all([
-            readCampaignMaps(), readWorld('evolution/timeline', { chatId: active.chatId }, signal),
-            readWorld('maps/world', { chatId: active.chatId, action: 'gm' }, signal).catch(error => ({ error: error.message })),
-            readWorld('evolution/branches', { chatId: active.chatId }, signal),
+        const [mapped, world] = await Promise.all([
+            readCampaignMaps().catch(error => ({ sites: [], error: error.message })),
+            readWorld('maps/world', { chatId: active.chatId, action: 'gm' }, signal)
+                .catch(error => ({ error: error.message })),
         ]);
         assertActive();
-        if (!field('reveal').checked) return;
-        sites = mapped;
-        records = timeline;
-        choices(field('site'), sites.map(row => [row.entryId, row.siteRoot]), 'All sites');
-        choices(field('tick'), records.map(row => [row.id, row.timeLabel || row.id]).reverse(), 'All ticks');
-        choices(field('branch'), branches.map(row => [row.id, row.name]), 'Choose a branch');
+        sites = mapped.sites;
+        mapCount = mapped.error ? null : sites.length;
+        chart = world;
+        const options = sites.map(row => [row.entryId, row.siteRoot]);
+        choices(field('scope'), options, sites.length ? 'All mapped sites' : 'Region only');
+        choices(field('site'), options, 'All sites');
+        choices(field('local-site'), options, 'Select a site');
+        if (!geography) paintChart(chart);
         const { value } = readStateComponent('map', { fields: ['mapEvolutionJourneys'] });
         choices(field('journey'), (value.mapEvolutionJourneys || []).filter(row => row.status === 'in_transit' && row.connectionKind === 'route')
             .map(row => [row.id, `${row.payload?.carrier?.name || 'Traveler'} · ${row.arrivesAtLabel}`]), 'Select a journey');
-        if (!chart.active) field('chart').textContent = chart.error || 'This world has no chart available.';
-        else mountWorldChart(field('chart'), chart, site => {
-            field('site').value = sites.some(row => row.entryId === site.id) ? site.id : '';
-            paintTimeline();
-        });
+        if (mapped.error) report(mapped.error);
+        const [timeline, branches] = await Promise.all([
+            readWorld('evolution/timeline', { chatId: active.chatId }, signal),
+            readWorld('evolution/branches', { chatId: active.chatId }, signal),
+        ]);
+        assertActive();
+        records = timeline;
+        choices(field('tick'), records.map(row => [row.id, row.timeLabel || row.id]).reverse(), 'All ticks');
+        choices(field('branch'), branches.map(row => [row.id, row.name]), 'Choose a branch');
         paintTimeline();
     }
 
-    async function refreshScope(wanted) {
-        assertActive();
-        const { sites: mapped } = await readCampaignMaps();
-        assertActive();
-        mapCount = mapped.length;
-        choices(field('scope'), mapped.map(row => [row.entryId, row.siteRoot]), mapped.length ? 'All mapped sites' : 'Region only');
-        if (wanted && mapped.some(row => row.entryId === wanted)) field('scope').value = wanted;
-        if (field('reveal').checked) await refreshAuthor();
+    function closeGeography() {
+        geography = null;
+        field('map-editor').hidden = true;
+        field('map-form').replaceChildren();
+        field('map-instruction').value = '';
     }
 
-    async function copyWorld() {
+    function editGeography() {
+        const { locations, territories = [], sites: points = [], source } = chart;
+        const positions = new Map([...territories, ...points].map(point => [point.id, point]));
+        geography = {
+            source,
+            catalog: locations.map(row => ({ ...row, position: positions.get(row.id) })),
+            draft: createGeographyDraft(chart),
+            approved: null,
+        };
+        drawGeographyForm();
+        field('map-editor').hidden = false;
+    }
+
+    function drawGeographyForm() {
+        mountReview(field('map-form'), geography.draft, geography.catalog, () => {
+            if (geography.approved) {
+                geography.approved = null;
+                paintChart(chart);
+            }
+            report('Preview the revised draft before applying it.');
+            sync();
+        });
+    }
+
+    async function previewGeography(draft) {
         assertActive();
-        await flushStateSaves();
+        const { source } = geography;
+        geography.approved = null;
+        const preview = await readWorld('maps/world', { chatId: active.chatId, action: 'preview', source, draft }, signal);
         assertActive();
-        const name = `${getCurrentChatName().slice(0, 130)} · Simulation ${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`;
-        const copied = await branchSqliteChat({ name, headers: getRequestHeaders(), simulationCopy: true });
+        return preview;
+    }
+
+    async function proposeGeography() {
+        const instruction = field('map-instruction').value.trim();
+        if (!instruction) throw new Error('Describe the geography change you want to make.');
+        report('Drafting geography changes…');
+        const answer = await askStudio('geography', {
+            draft: geography.draft,
+            landmarks: geography.catalog.filter(row => row.position).map(({ id, position: { x, y } }) => ({ id, x, y })),
+        }, instruction);
         assertActive();
-        const priorScope = field('scope').value || siteId;
-        await openWorldChat(copied);
-        capture();
-        await refreshScope(copied.entryIdMap?.[priorScope]);
+        const draft = parseGeographyDraft(answer, chart);
+        const submitted = JSON.stringify(draft);
+        const preview = await previewGeography(draft);
+        geography.draft = draft;
+        drawGeographyForm();
+        approvePreview(JSON.stringify(draft) === submitted ? preview : await previewGeography(draft));
+    }
+
+    function approvePreview(preview) {
+        paintChart(preview);
+        if (geography.draft.conflicts?.length) {
+            report(geography.draft.conflicts.join(' '));
+            return;
+        }
+        geography.approved = { source: geography.source, draft: structuredClone(geography.draft), mutationId: generateUuid() };
+        report('Draft preview · review the map before applying changes to this campaign.');
     }
 
     async function simulate() {
         assertActive();
-        if (!source()) throw new Error('Create a simulation copy first.');
+        if (!simulationEntry({ loaded: true, mapCount, clockReady: currentCampaignTimeMinutes() >= 0 }).run) throw new Error('The campaign clock or maps are unavailable.');
         const target = active.chatId;
         const selected = field('scope').value;
         const worldReport = field('report').checked;
@@ -248,9 +367,9 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
             afterTick: async (count, output) => {
                 field('event').value = '';
                 sync();
-                report(`Tick ${count} committed · ${output.timeLabel}`);
+                report(`Tick ${count} committed Â· ${output.timeLabel}`);
                 if (field('reveal').checked) {
-                    try { await refreshAuthor(); } catch (error) { report(`Tick ${count} committed · ${output.timeLabel}. ${error.message}`); }
+                    try { await refreshAuthor(); } catch (error) { report(`Tick ${count} committed Â· ${output.timeLabel}. ${error.message}`); }
                 }
             } });
         report(`${stop.signal.aborted ? 'Stopped' : 'Completed'} after ${ticks} tick${ticks === 1 ? '' : 's'}.`);
@@ -281,13 +400,11 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         if (maps.length !== selected.size) throw new Error('A selected map was removed. Select the sites again.');
         const instructions = readStateComponent('campaign-config', { fields: ['worldInstructions'] }).value.worldInstructions;
         const intervalHours = readStateComponent('global-config', { fields: ['mapEvolutionIntervalHours'] }).value.mapEvolutionIntervalHours;
-        const title = getCurrentChatName().slice(0, 100) + ' · Baseline';
+        const title = getCurrentChatName().slice(0, 100) + ' Â· Baseline';
         const premise = chat_metadata.multihogScenario?.context || `Starting state for ${getCurrentChatName()}.`;
-        await openWorldPackages(createWorldBaseline({ title, premise, time: currentCampaignTimeLabel(), maps, chart, instructions, intervalHours }), { inSimulation: true });
+        await openWorldPackages(createWorldBaseline({ title, premise, time: currentCampaignTimeLabel(), maps, chart, instructions, intervalHours }));
         capture();
-        field('reveal').checked = false;
-        field('author').hidden = true;
-        await refreshScope();
+        if (loaded()) await refreshAuthor();
     }
 
     async function writeAccount(kind) {
@@ -311,7 +428,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
             && row.text.trim() && Array.isArray(row.citations) && row.citations.length && row.citations.every(id => ids.has(id)))) {
             throw new Error('The response included a claim without a valid citation to a recorded change.');
         }
-        if (!field('reveal').checked) return;
+        assertActive();
         const heading = document.createElement('h4');
         heading.textContent = kind === 'advice' ? 'AI author advice' : 'AI account';
         const body = document.createElement('ul');
@@ -324,11 +441,6 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     }
 
     host.onchange = async ({ target }) => {
-        if (target === field('reveal')) {
-            field('author').hidden = !target.checked;
-            if (!target.checked) field('account').replaceChildren();
-            else try { await refreshAuthor(); } catch (error) { report(error.message); }
-        }
         if (target === field('branch')) {
             const id = target.value;
             comparison = [];
@@ -350,24 +462,50 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         sync();
         try {
             if (task === 'create') {
-                await openWorldPackages(undefined, { inSimulation: true });
+                await openWorldPackages();
                 capture();
-                if (loaded()) await refreshScope();
-            } else if (task === 'copy') await copyWorld();
-            else if (task === 'source') {
+                if (loaded()) await refreshAuthor();
+            } else if (task === 'edit-map') {
                 assertActive();
-                const baseline = source();
-                await openWorldChat({ chatId: baseline.chatId, name: baseline.label });
-                capture();
-                field('reveal').checked = false;
-                field('author').hidden = true;
-                field('account').replaceChildren();
-                await refreshScope();
+                editGeography();
+            } else if (task === 'cancel-map') {
+                closeGeography();
+                paintChart(chart);
+                report('Draft discarded.');
+                await refreshAuthor();
+            } else if (task === 'preview-map') {
+                approvePreview(await previewGeography(geography.draft));
+            } else if (task === 'draft-map') {
+                await proposeGeography();
+            } else if (task === 'commit-map') {
+                assertActive();
+                try {
+                    await readWorld('maps/world', { chatId: active.chatId, action: 'commit', ...geography.approved }, signal);
+                } catch (error) {
+                    if (error.status === 409 || error.code === 'REVISION_CONFLICT') {
+                        geography.approved = null;
+                        throw new Error('The campaign map changed. Discard this draft and reopen Edit Geography.');
+                    }
+                    throw error;
+                }
+                closeGeography();
+                report('Geography saved to this campaign.');
+                await refreshAuthor();
+            } else if (task === 'local-map') {
+                assertActive();
+                const site = sites.find(row => row.entryId === field('local-site').value);
+                const { openDungeonMapReadablePopup } = await import('./dungeon-map-panel.js');
+                assertActive();
+                await openDungeonMapReadablePopup(site.document, { siteId: site.entryId, siteLabel: site.siteRoot });
+                await refreshAuthor();
             } else if (task === 'play') {
-                field('reveal').checked = false;
-                field('author').hidden = true;
                 busy = false;
                 await dialog.completeAffirmative();
+            } else if (task === 'start-clock') {
+                assertActive();
+                const result = await setCampaignTimeLabel(field('start-time').value);
+                if (!result.ok) throw new Error(result.error);
+                report('Campaign clock set.');
             } else if (task === 'save') await simulate();
             else if (task === 'export') await exportBaseline();
             else if (task === 'delay') {
@@ -378,7 +516,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
             } else await writeAccount(task);
         } catch (error) {
             report(error.message);
-            if (field('reveal').checked && loaded()) await refreshAuthor().catch(() => {});
+            if (loaded() && !geography) await refreshAuthor().catch(() => {});
         } finally {
             busy = false;
             running = false;
@@ -387,7 +525,11 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     };
     sync();
     if (loaded()) {
-        try { await refreshScope(siteId); } catch (error) { report(error.message); }
+        try { await refreshAuthor(); } catch (error) { report(error.message); }
+        if (sites.some(row => row.entryId === siteId)) {
+            for (const key of ['scope', 'site', 'local-site']) field(key).value = siteId;
+            paintTimeline();
+        }
     }
     sync();
     await dialog.show();
