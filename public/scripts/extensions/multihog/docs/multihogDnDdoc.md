@@ -884,7 +884,7 @@ In new **The Salt Below** worlds, the provisioner saves camping supplies for the
 
 Generated regions space their sites using the draft's compass hints and fit the map to the stated road lengths. Route labels appear where they fit, and the Routes list includes the names and distances. To reposition sites in a saved campaign, open **World Map → GM → Edit geography**.
 
-**Play an Adventure** opens the Create Adventure wizard. Review the setup before launching.
+Open **Create Adventure** directly from the welcome screen and review the setup before launching.
 
 **Simulate a World** opens the current campaign's world map and simulation controls. It's available from the tracker, Campaign Records, the map inspector, and Evolution Sandbox. The chart is an author view and includes undiscovered geography. Without an open campaign, use **Create or Manage Worlds** or open an existing campaign.
 

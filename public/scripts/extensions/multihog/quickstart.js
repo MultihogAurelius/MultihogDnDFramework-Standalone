@@ -257,14 +257,6 @@ export function bindQuickStartEvents(rootEl) {
         try {
             if (button.dataset.world === 'create') await (await import('../../multihog/world-packages.js')).openWorldPackages();
             if (button.dataset.world === 'simulate') await (await import('./src/ui/panel/world-simulation.js')).openWorldSimulation();
-            if (button.dataset.world === 'play') {
-                await bindAdventureWizard(rootEl);
-                const toggle = rootEl.querySelector('#rt-aw-toggle');
-                if (!toggle) throw new Error('Adventure setup is unavailable in this view.');
-                if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
-                toggle.focus({ preventScroll: true });
-                toggle.scrollIntoView({ block: 'start' });
-            }
         } catch (error) {
             globalThis.toastr?.error(error.message, 'World');
         } finally {

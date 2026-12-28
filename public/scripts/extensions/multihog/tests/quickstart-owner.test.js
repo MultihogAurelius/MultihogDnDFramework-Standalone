@@ -15,6 +15,7 @@ vi.mock('../character-creator.js', () => ({ getArchetypesForGenre: () => ['Fight
     generatePersonaBio: f.bio, addPlayerCardToLorebookAgent: f.card }));
 vi.mock('../../../chat-submission-service.js', () => ({ submitUserMessage: f.send }));
 vi.mock('../adventure-wizard.js', () => ({ bindAdventureWizardEvents: vi.fn() }));
+import { bindAdventureWizardEvents } from '../adventure-wizard.js';
 import { simulationEntry } from '../world-simulation.js';
 import { bindQuickStartEvents, runQuickStart } from '../quickstart.js';
 beforeEach(() => {
@@ -58,19 +59,11 @@ it('the no-starter preference completes setup without submitting a chat message'
     expect(f.card).toHaveBeenCalledOnce(); expect(f.send).not.toHaveBeenCalled(); expect(toastr.success).toHaveBeenCalledOnce();
 });
 
-it('opens adventure setup and keeps it open on repeated clicks', async () => {
-    const doors = {};
-    let open = false;
-    const toggle = { getAttribute: () => String(open), click: () => { open = !open; }, focus: vi.fn(), scrollIntoView: vi.fn() };
-    const nodes = { '.rt-world-doors': doors, '#rt-adventure-wizard': {}, '#rt-aw-toggle': toggle };
-    bindQuickStartEvents({ querySelector: key => nodes[key] });
-    const button = { dataset: { world: 'play' } };
-    for (let i = 0; i < 2; i++) {
-        await doors.onclick({ target: { closest: () => button } });
-        expect(open).toBe(true);
-        expect(button.disabled).toBe(false);
-    }
-    expect(toggle.focus).toHaveBeenCalled();
+it('binds Create Adventure when onboarding renders the wizard', async () => {
+    const wizard = {};
+    const panel = { querySelector: selector => selector === '#rt-adventure-wizard' ? wizard : null };
+    bindQuickStartEvents(panel);
+    await vi.waitFor(() => expect(bindAdventureWizardEvents).toHaveBeenCalledExactlyOnceWith(panel));
 });
 
 it('runs in the current campaign when the clock and map data are ready', () => {

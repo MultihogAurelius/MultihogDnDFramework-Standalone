@@ -10,13 +10,13 @@ This is a product direction and development plan. The proposed screens, package 
 
 Someone spends a month of game time clearing a road, returns to the village and finds grain for sale again. From the character's perspective, the Narrator could have improvised that detail. From the simulation perspective, the author can inspect when the road reopened, which caravan arrived and what the provisioner received. Both views should describe the same events.
 
-Give three activities equal prominence at the front door.
+The welcome screen offers three activities. The two world actions sit above the **Create Adventure** wizard, which opens directly from its heading. The welcome markup lives in `public/scripts/extensions/multihog/renderer.js`, and `tests/quickstart-owner.test.js` in the extension verifies that onboarding binds the wizard on render.
 
 | Entry point | What someone can do |
 | --- | --- |
 | **Create or Manage Worlds** | Generate a setting, handcraft a location, define how it behaves, share it or switch to a saved world. |
 | **Simulate a World** | Advance time, inspect changes, introduce events and compare possible histories. |
-| **Play an Adventure** | Enter a new or evolved world as a character and act on what they discover. |
+| **Create Adventure** | Enter a new or evolved world as a character and act on what they discover. |
 
 A creator can spend an entire session balancing a settlement without creating a character. A spectator can follow a succession crisis for its own sake. Either can enter the world later. A player can manage that same settlement through ordinary language.
 

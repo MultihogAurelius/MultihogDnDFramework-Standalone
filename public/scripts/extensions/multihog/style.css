@@ -7202,7 +7202,6 @@ textarea.rt-cr-input {
 
 .rt-world-doors { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
 .rt-world-doors button { flex: 1 0 auto; justify-content: center; }
-.rt-world-doors button[data-world="play"] { color: #b7f7dc; }
 .rt-world-doors button[data-world="create"] { color: #fcd98a; }
 .rt-map-studio [data-assist] { margin-top: 12px; }
 .rt-map-studio [data-assist] summary { cursor: pointer; color: var(--studio-ink); }

@@ -1305,7 +1305,6 @@ body.rt-theme-light-active .rt-dungeon-map-popup .rt-dungeon-graph-node[aria-pre
 body.rt-theme-light-active .rt-dungeon-map-popup .rt-studio-proposed-room > rect {
     stroke: #814900;
 }
-body.rt-theme-light-active .rt-world-doors button[data-world="play"] { color: #065442; }
 body.rt-theme-light-active .rt-world-doors button[data-world="create"] { color: #814900; }
 body.rt-theme-light-active .rt-map-entrance { fill: #814900; }
 body.rt-theme-light-active .rt-studio-entrance strong,

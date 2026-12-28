@@ -2193,7 +2193,6 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 <nav class="rt-map-studio rt-world-doors" aria-label="World activities">
                     <button type="button" data-world="create"><i class="fa-solid fa-globe" aria-hidden="true"></i>Create or Manage Worlds</button>
                     <button type="button" data-world="simulate"><i class="fa-solid fa-clock" aria-hidden="true"></i>Simulate a World</button>
-                    <button type="button" data-world="play"><i class="fa-solid fa-dice-d20" aria-hidden="true"></i>Play an Adventure</button>
                 </nav>
                 <div class="rt-adventure-wizard" id="rt-adventure-wizard">
                     <button type="button" class="rt-aw-header-toggle" id="rt-aw-toggle" aria-expanded="false" aria-controls="rt-aw-body">
