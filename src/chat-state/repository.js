@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { MultihogRepository } from '../multihog/repository.js';
 import { MultihogStateError } from '../multihog/errors.js';
 import { commitAwards } from '../multihog/progression.js';
@@ -52,6 +53,7 @@ import { inspectNpcDestination, resolveCampaignNpcTarget } from '../multihog/npc
 import { registerVisualSubject } from '../multihog/visual-subjects.js';
 import { NPC_CARD_DEFAULTS, validNpcCardValue } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { narratorDefaultsForCampaign, validNarratorDefaults } from '../../public/scripts/multihog/narrator-defaults.js';
+import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { prepareNewCampaignCartridgePreferences } from '../multihog/cartridge-load.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -609,14 +611,21 @@ export class ChatStateRepository {
         if (!mutationId) throw new ChatStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
         this.redo.reconcileCommittedLedger(this.database);
         const requestChecksum = checksum(payload);
-        const prior = this.#receipt(mutationId, requestChecksum);
-        if (prior) return prior;
-        const sequence = this.redo.reserveSequence();
         this.database.exec('BEGIN IMMEDIATE');
         const sessions = RECOVERY_TABLES.map(table => ({ table, session: this.database.createSession({ table }) }));
         let response;
+        let sequence;
         let committed = false;
         try {
+            // Recheck under the write lock. A concurrent request may have
+            // committed the same mutation after the caller's first read.
+            const prior = this.#receipt(mutationId, requestChecksum);
+            if (prior) {
+                this.database.exec('COMMIT');
+                committed = true;
+                return prior;
+            }
+            sequence = this.redo.reserveSequence();
             response = apply(sequence);
             if (CHAT_COMMIT_ACTIONS.has(payload.action) && response?.chatId && Number.isInteger(response.revision)) {
                 const operationTypes = Array.isArray(payload.operations)
@@ -732,7 +741,10 @@ export class ChatStateRepository {
 
     #assertFreshChatForInstall({ chatId, ownerId, expectedRevision, loadToken }) {
         const row = this.#chatRow(chatId);
-        if (row.owner_id !== ownerId || row.deleted_at !== null || row.parent_chat_id || row.branch_message_id) {
+        if (row.owner_id !== ownerId || row.deleted_at !== null || row.parent_chat_id || row.branch_message_id
+            || Number(row.revision) !== 1) {
+            // A later rename or other mutation makes the chat no longer untouched,
+            // even if its current messages and campaign components are empty.
             throw new ChatStateError('The selected chat is not an eligible fresh chat.', 'CHAT_NOT_UNTOUCHED', 409);
         }
         this.#verifyLoadToken(loadToken, chatId, expectedRevision);
@@ -764,15 +776,21 @@ export class ChatStateRepository {
             throw new ChatStateError('The selected chat already contains campaign state.', 'CHAT_NOT_UNTOUCHED', 409);
         }
         const components = this.#freshCampaignPreferences(chatId);
-        const schedulerDefaults = new Set(['use24hTime', 'useDdMmYyFormat', 'initialDate', 'initialTime',
-            'mapEvolutionTickScope', 'mapEvolutionTickCount', 'mapEvolutionTickRandomize']);
+        const defaults = buildDefaultSettings();
+        const schedulerDefaults = Object.fromEntries(['use24hTime', 'useDdMmYyFormat', 'initialDate', 'initialTime',
+            'mapEvolutionTickScope', 'mapEvolutionTickCount', 'mapEvolutionTickRandomize'].map(key => [key, defaults[key]]));
+        const campaignDefaults = [{}, narratorDefaultsForCampaign({}),
+            narratorDefaultsForCampaign({ syspromptModules: defaults.syspromptModules })];
         for (const [name, value] of Object.entries(components)) {
             const keys = Object.keys(value);
-            const valid = name === 'campaign-config' ? validNarratorDefaults(value)
-                : name === 'tracker' ? keys.every(key => key === 'npcRelationshipMax')
+            const valid = name === 'campaign-config'
+                ? validNarratorDefaults(value) && campaignDefaults.some(candidate => isDeepStrictEqual(value, candidate))
+                : name === 'tracker' ? keys.every(key => key === 'npcRelationshipMax'
+                    && isDeepStrictEqual(value[key], NPC_CARD_DEFAULTS.npcRelationshipMax))
                     : name === 'tracker-config' ? keys.every(key => key === 'trackerPatchEnabled' && typeof value[key] === 'boolean')
-                        : name === 'scheduler' ? keys.every(key => schedulerDefaults.has(key))
-                            : keys.length === 0;
+                        : name === 'scheduler' ? keys.every(key => Object.hasOwn(schedulerDefaults, key)
+                            && isDeepStrictEqual(value[key], schedulerDefaults[key]))
+                            : false;
             if (!valid) throw new ChatStateError('The selected chat contains non-default campaign state.', 'CHAT_NOT_UNTOUCHED', 409);
         }
         return { row, components };
@@ -799,7 +817,7 @@ export class ChatStateRepository {
         const worldRequest = worldSeed?.request || (worldSeed?.world ? { world: worldSeed.world } : {});
         const payload = { action: 'chat.create', chatId: UUID_PATTERN.test(requestedChatId) ? requestedChatId : null, kind, ownerKey, name, metadata,
             messages: requestMessages, parentChatId, branchMessageId, preferenceSource,
-            ...(reuseChatId ? { reuseChatId, expectedChatRevision: worldSeed.expectedChatRevision } : {}),
+            ...(reuseChatId ? { reuseChatId, expectedChatRevision: worldSeed.expectedChatRevision, loadToken: worldSeed.loadToken } : {}),
             ...(worldSeed ? worldRequest : {}) };
         const response = this.#mutation({ mutationId, chatId, payload, apply: () => {
             const owner = this.#getOrCreateOwner(kind, ownerKey);

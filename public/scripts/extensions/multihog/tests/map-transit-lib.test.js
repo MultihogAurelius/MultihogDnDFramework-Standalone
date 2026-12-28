@@ -10,6 +10,7 @@ import {
     buildJourneyFromDeparture,
     dueJourneysAt,
     formatOutgoingRoutesForEvolution,
+    normalizeJourney,
     stripPrivateMarkers,
     summarizeGatewayBoundary,
 } from '../map-transit-lib.js';
@@ -80,6 +81,33 @@ describe('map-transit-lib & DEPART_ASSET', () => {
             assets: [{ id: 'raiders', kind: 'GROUP', name: 'Raiders', location: 'a', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 8, entity_id: 'ent-fixed-1' }],
         });
         expect(doc.assets[0].entity_id).toBe('ent-fixed-1');
+    });
+
+    it('preserves journey passengers, delays, pending metadata, and exactly-once passenger arrival', () => {
+        const raw = {
+            id: 'journey-passengers', status: 'in_transit', fromSiteId: 'LOC:1', toSiteId: 'LOC:2', entityId: 'carrier-entity',
+            departedAtMinutes: 0, travelMinutes: 60, arrivesAtMinutes: 60, entryAreaId: 'square',
+            payload: {
+                carrier: { id: 'carrier', entity_id: 'carrier-entity', kind: 'GROUP', name: 'Caravan', location: 'stronghold-gate' },
+                cargo: [],
+                passengers: [{ id: 'passenger', entity_id: 'passenger-entity', kind: 'CREATURE', name: 'Passenger', location: 'carrier' }],
+                customManifest: { preserved: true },
+            },
+            delayMinutes: 45,
+            pending: { customField: { keep: 'verbatim' } },
+        };
+        const normalized = normalizeJourney(raw);
+        expect(normalized.payload.passengers).toEqual(raw.payload.passengers);
+        expect(normalized.payload.customManifest).toEqual({ preserved: true });
+        expect(normalized.delayMinutes).toBe(45);
+        expect(normalized.pending).toEqual(raw.pending);
+        const landed = applyJourneyArrivalToDocument(villageDoc(), normalized, { currentTime: 'Day 1, 09:00' });
+        expect(landed.ok).toBe(true);
+        expect(landed.document.assets.filter(asset => asset.entity_id === 'passenger-entity')).toHaveLength(1);
+        expect(landed.document.assets.find(asset => asset.entity_id === 'passenger-entity').location).toBe('square');
+        const retry = applyJourneyArrivalToDocument(landed.document, normalized, { currentTime: 'Day 1, 09:00' });
+        expect(retry.alreadyApplied).toBe(true);
+        expect(retry.document.assets.filter(asset => asset.entity_id === 'passenger-entity')).toHaveLength(1);
     });
 
     it('departs a GROUP with recursively contained cargo and assigns entity_id', () => {

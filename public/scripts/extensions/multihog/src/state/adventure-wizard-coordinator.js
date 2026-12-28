@@ -24,6 +24,25 @@ function isUncertainWriteError(error) {
     return false;
 }
 
+function entityFingerprint(entity) {
+    return JSON.stringify({
+        category: String(entity?.category || '').toUpperCase(),
+        label: String(entity?.label || '').trim(),
+        keys: Array.isArray(entity?.keys) ? [...entity.keys].sort() : null,
+        fields: Array.isArray(entity?.fields)
+            ? entity.fields.map(field => [String(field?.key || ''), String(field?.value || '')]).sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]))
+            : null,
+        content: typeof entity?.content === 'string' ? entity.content : null,
+    });
+}
+
+function matchesCreatedEntity(expected, actual) {
+    // A catalog row is sufficient evidence only when all durable identity fields
+    // are present; labels alone can collide with an unrelated concurrent write.
+    if (!actual || !Array.isArray(actual.keys) || !Array.isArray(actual.fields) || typeof actual.content !== 'string') return false;
+    return entityFingerprint(expected) === entityFingerprint(actual);
+}
+
 function isNonRetriableError(error) {
     if (isAbortError(error)) return true;
     const code = String(error?.code || '');
@@ -204,12 +223,20 @@ export function createAdventureWizardCoordinator(deps) {
             const live = await assertScopeSafe(signal);
             const beforeIds = new Set((scopeBefore.entries || []).map(e => e.id));
             const newlyCreated = (live.entries || []).filter(e => !beforeIds.has(e.id));
-            const expectedLabels = new Set(entities.map(e => e.label.toLowerCase()));
-            const matched = newlyCreated.filter(e => expectedLabels.has(String(e.label || '').toLowerCase()));
-            if (matched.length === entities.length) {
+            const unmatched = new Set(newlyCreated.keys());
+            const created = [];
+            if (newlyCreated.length === entities.length) {
+                for (const entity of entities) {
+                    const index = newlyCreated.findIndex((row, rowIndex) => unmatched.has(rowIndex) && matchesCreatedEntity(entity, row));
+                    if (index < 0) break;
+                    unmatched.delete(index);
+                    created.push(newlyCreated[index]);
+                }
+            }
+            if (created.length === entities.length && unmatched.size === 0) {
                 return {
                     ok: true,
-                    created: matched.map(row => ({
+                    created: created.map(row => ({
                         id: row.id,
                         category: row.category,
                         label: row.label,
@@ -220,7 +247,8 @@ export function createAdventureWizardCoordinator(deps) {
                     bookRevisions: live.bookRevisions,
                 };
             }
-            // Retry once with the exact same mutationId (server receipt makes it idempotent if it had landed).
+            // The server receipt is authoritative. Never infer success from a
+            // label, count, or unrelated catalog change.
             return commitEntities({
                 scopeId: scopeBefore.scopeId,
                 expectedScopeRevision: scopeBefore.scopeRevision,
@@ -244,10 +272,9 @@ export function createAdventureWizardCoordinator(deps) {
             });
         } catch (error) {
             if (!isUncertainWriteError(error)) throw error;
-            const live = await assertScopeSafe(signal);
-            if (live.scopeRevision > scopeBefore.scopeRevision) {
-                return { ok: true, updatedIds: updates.map(u => u.id), scopeRevision: live.scopeRevision };
-            }
+            await assertScopeSafe(signal);
+            // A scope revision can come from any writer. Only the exact mutation
+            // receipt can establish that this integration committed.
             return commitIntegration({
                 scopeId: scopeBefore.scopeId,
                 expectedScopeRevision: scopeBefore.scopeRevision,
@@ -329,11 +356,17 @@ export function createAdventureWizardCoordinator(deps) {
         assertSafe(signal);
         if (!state.session) {
             setOperation(config.libraryWorld ? 'Launching the selected saved world…' : 'Preparing campaign…');
-            if (config.libraryWorld && prepareLibraryWorld) await prepareLibraryWorld(config.libraryWorld, signal);
+            const launched = config.libraryWorld && prepareLibraryWorld
+                ? await prepareLibraryWorld(config.libraryWorld, signal)
+                : null;
             assertSafe(signal);
-            const session = await ensureSession({ genre: config.genre, prepare: config.prepare, libraryWorld: config.libraryWorld });
+            const expectedChatId = launched?.chatId || null;
+            const session = await ensureSession({ genre: config.genre, prepare: config.prepare, libraryWorld: config.libraryWorld, expectedChatId });
             if (signal.aborted) {
                 throw new DOMException('Create Adventure was cancelled.', 'AbortError');
+            }
+            if (expectedChatId && session.chatId !== expectedChatId) {
+                throw Object.assign(new Error('The launched world chat changed during setup.'), { code: 'CHAT_CHANGED' });
             }
             session.assertCurrent();
             await flushState();

@@ -11,23 +11,26 @@ let campaignAwaitingName;
 const detached = () => Object.assign(new Error('The chat changed during character setup.'), { code: 'CHARACTER_SETUP_DETACHED' });
 
 /** Do not continue character onboarding after a failed, cancelled or detached committed task. */
-export function captureCharacterSetupSession() {
+export function captureCharacterSetupSession(expectedChatId = null) {
     const identity = getChatIdentity();
     const signal = getChatViewSignal();
     if (identity.state !== 'loaded' || !identity.chatId) throw new Error('Load a campaign before creating a character.');
+    if (expectedChatId && identity.chatId !== expectedChatId) throw detached();
     const assertCurrent = () => {
         const current = getChatIdentity();
-        if (signal.aborted || current.state !== 'loaded' || current.chatId !== identity.chatId) throw detached();
+        if (signal.aborted || current.state !== 'loaded' || current.chatId !== identity.chatId
+            || (expectedChatId && current.chatId !== expectedChatId)) throw detached();
     };
     return { chatId: identity.chatId, assertCurrent };
 }
 
 /** Only an explicitly empty chat view can open a fresh campaign. */
-export async function ensureCharacterSetupSession({ genre, prepare } = {}) {
+export async function ensureCharacterSetupSession({ genre, prepare, expectedChatId = null } = {}) {
     if (openingCampaign) throw new Error('A campaign is already opening for character setup.');
     const target = getChatIdentity(), signal = getChatViewSignal();
+    if (expectedChatId && (target.state !== 'loaded' || target.chatId !== expectedChatId)) throw detached();
     if (target.state !== 'unloaded' || target.chatId) {
-        const session = captureCharacterSetupSession();
+        const session = captureCharacterSetupSession(expectedChatId);
         if (prepare) {
             await flushStateSaves();
             session.assertCurrent();

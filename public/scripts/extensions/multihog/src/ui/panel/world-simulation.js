@@ -4,6 +4,7 @@ import { submitEvolutionTask } from '../../../../../chat-submission-service.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../../../popup.js';
 import { multihogFetchJson } from '../../../../../multihog/api-fetch.js';
 import { readCampaignMaps } from '../../../../../multihog/campaign-lore-views.js';
+import { readCampaignLoreContext } from '../../../../../multihog/lore-catalog.js';
 import { askStudio } from '../../../../../multihog/studio-assistant.js';
 import { generateUuid } from '../../../../../multihog/uuid.js';
 import { createMutationEnvelopeStore } from '../../../../../multihog/mutation-envelope.js';
@@ -369,9 +370,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
                 field('event').value = '';
                 sync();
                 report(`Tick ${count} committed Â· ${output.timeLabel}`);
-                if (field('reveal').checked) {
-                    try { await refreshAuthor(); } catch (error) { report(`Tick ${count} committed Â· ${output.timeLabel}. ${error.message}`); }
-                }
+                try { await refreshAuthor(); } catch (error) { report(`Tick ${count} committed Â· ${output.timeLabel}. ${error.message}`); }
             } });
         report(`${stop.signal.aborted ? 'Stopped' : 'Completed'} after ${ticks} tick${ticks === 1 ? '' : 's'}.`);
     }
@@ -381,6 +380,15 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         await flushStateSaves();
         capture();
         assertActive();
+        const exportTarget = { chatId: active.chatId, revision: active.revision, loadToken: active.loadToken };
+        const exportSignal = signal;
+        const assertExportTarget = () => {
+            const identity = getChatIdentity();
+            if (exportSignal.aborted || identity.state !== 'loaded' || identity.chatId !== exportTarget.chatId
+                || identity.revision !== exportTarget.revision || identity.loadToken !== exportTarget.loadToken) {
+                throw new Error('The active world changed during export.');
+            }
+        };
         const form = document.createElement('div');
         form.className = 'rt-map-studio';
         form.innerHTML = '<h3>Export World As…</h3>'
@@ -390,22 +398,55 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         form.querySelector('[data-export-name]').value = `${getCurrentChatName().slice(0, 100)} · World`;
         const result = await new Popup(form, POPUP_TYPE.CONFIRM, '', { okButton: 'Export World', leftAlign: true }).show();
         if (result !== POPUP_RESULT.AFFIRMATIVE) return;
+        assertExportTarget();
         const name = form.querySelector('[data-export-name]').value.trim();
         if (!name) throw new Error('Enter a world name.');
         const [{ inspectAdventureScopeState }, { exportCampaignWorldAs, requireWorldExportReceipt }] = await Promise.all([
             import('../../../../../multihog/adventure-wizard-client.js'),
             import('../../../../../multihog/world-library-client.js'),
         ]);
-        const scope = await inspectAdventureScopeState();
+        assertExportTarget();
         capture();
         assertActive();
-        const componentRevisions = Object.fromEntries(['campaign-config', 'scheduler', 'map', 'tracker'].map(component => [
-            component, getCampaignComponentRevision(active.chatId, component),
-        ]));
-        const globalRevision = readStateComponent('global-config', { fields: [] }).revision;
-        const candidate = { chatId: active.chatId, expectedChatRevision: active.revision, loadToken: active.loadToken,
-            expectedScopeRevision: scope.scopeRevision, expectedGlobalRevision: globalRevision,
-            componentRevisions, bookRevisions: scope.bookRevisions, name };
+        const scopeContext = readCampaignLoreContext();
+        if (!scopeContext || scopeContext.chatId !== active.chatId) throw new Error('Load a campaign before exporting.');
+        // Pin every authority the export candidate binds before the asynchronous
+        // scope inspection so a navigation, scope retarget or revision change
+        // during the inspection can never mix campaigns into one candidate.
+        const pinned = {
+            chatId: active.chatId,
+            revision: active.revision,
+            loadToken: active.loadToken,
+            signal,
+            scopeId: scopeContext.scopeId,
+            componentRevisions: Object.fromEntries(['campaign-config', 'scheduler', 'map', 'tracker'].map(component => [
+                component, getCampaignComponentRevision(active.chatId, component),
+            ])),
+            globalRevision: readStateComponent('global-config', { fields: [] }).revision,
+        };
+        const scope = await inspectAdventureScopeState();
+        capture();
+        const identity = getChatIdentity();
+        const scopeAfter = readCampaignLoreContext();
+        if (pinned.signal.aborted || identity.state !== 'loaded' || identity.chatId !== pinned.chatId
+            || identity.revision !== pinned.revision || identity.loadToken !== pinned.loadToken) {
+            throw new Error('The active world changed during export inspection.');
+        }
+        if (!scopeAfter || scopeAfter.chatId !== pinned.chatId || scopeAfter.scopeId !== pinned.scopeId
+            || scope.chatId !== pinned.chatId || scope.scopeId !== pinned.scopeId) {
+            throw new Error('The campaign lore scope changed during export inspection.');
+        }
+        for (const [component, revision] of Object.entries(pinned.componentRevisions)) {
+            if (getCampaignComponentRevision(pinned.chatId, component) !== revision) {
+                throw new Error('The campaign state changed during export inspection.');
+            }
+        }
+        if (readStateComponent('global-config', { fields: [] }).revision !== pinned.globalRevision) {
+            throw new Error('The campaign state changed during export inspection.');
+        }
+        const candidate = { chatId: pinned.chatId, expectedChatRevision: pinned.revision, loadToken: pinned.loadToken,
+            expectedScopeRevision: scope.scopeRevision, expectedGlobalRevision: pinned.globalRevision,
+            componentRevisions: pinned.componentRevisions, bookRevisions: scope.bookRevisions, name };
         const key = `${active.chatId}:${JSON.stringify(candidate)}`;
         const args = campaignExportMutations.get(key, () => candidate);
         try {

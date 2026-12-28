@@ -1,6 +1,8 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test } from '@jest/globals';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
@@ -58,8 +60,14 @@ test('an independent world runs a production tick without any chat row or player
     expect(result.run.status).toBe('finalized');
     expect(result.run.chatId).toBeNull();
     expect(result.run.jobs[0].output.skipped).toBe('no_maps');
+    expect(JSON.stringify(result.run)).not.toContain('leaseToken');
+    expect(JSON.stringify(result.run)).not.toContain('lease_token');
     expect(runtime.get(simulation.worldId).revision).toBe(simulation.revision + 1);
     expect(state.database.prepare('SELECT count(*) AS count FROM chats').get().count).toBe(0);
+    for (const table of ['campaign_history', 'campaign_redo']) {
+        expect(state.database.prepare(`SELECT count(*) AS count FROM ${table} WHERE campaign_key = ?`).get(simulation.worldId).count).toBe(0);
+    }
+    expect(state.database.prepare('SELECT count(*) AS count FROM multihog_lifecycle_events WHERE chat_id = ?').get(simulation.worldId).count).toBe(0);
 
     const exported = exportIndependentWorld({ app, repository: state, worldId: simulation.worldId,
         title: 'Evolved independent', mutationId: 'export', expected: { worldRevision: simulation.revision + 1 } });
@@ -98,12 +106,74 @@ test('a mapped world tick uses the production executor without player or chat co
     expect(requests[0].tools).toBeUndefined();
     expect(chats.getChat(source.chatId).messages).toEqual([]);
     expect(state.database.prepare('SELECT count(*) AS count FROM chat_messages').get().count).toBe(0);
+    expect(state.database.prepare('SELECT count(*) AS count FROM lore_change_sets WHERE scope_id = ?').get(simulation.worldId).count).toBe(0);
+    expect(state.database.prepare('SELECT count(*) AS count FROM multihog_lifecycle_events WHERE chat_id = ?').get(simulation.worldId).count).toBe(0);
     expect(lore.getMap(map.entryId).document.areas[0].geometry).toContain('A world-only change.');
     expect(runtime.timeline(simulation.worldId)[0].payload.after.maps.length).toBeGreaterThan(0);
     const evolved = exportIndependentWorld({ app, repository: state, worldId: simulation.worldId,
         title: 'Evolved mapped', mutationId: 'mapped-export-evolved', expected: { worldRevision: simulation.revision + 1 } });
     const restored = evolved.world.locations.find(location => location.map?.document.site === map.document.site);
     expect(restored.map.document.areas[0].geometry).toContain('A world-only change.');
+});
+
+test('a disabled scheduled world does not call the provider or advance its map', async () => {
+    const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Disabled source', mutationId: 'disabled-source', world: SALT_BELOW });
+    const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Disabled world', mutationId: 'disabled-export' });
+    const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'disabled-start' });
+    const scheduler = state.getStoredComponent('campaign', simulation.worldId, 'scheduler');
+    const payload = JSON.stringify({ ...scheduler.value, mapEvolutionEnabled: false });
+    state.database.prepare(`UPDATE multihog_components SET revision = revision + 1, payload = ?, checksum = ?, updated_at = ?
+        WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'scheduler'`)
+        .run(payload, createHash('sha256').update(payload).digest('hex'), Date.now(), simulation.worldId);
+    runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+        expectedScheduleRevision: 0, mutationId: 'disabled-schedule', enabled: true, advanceMinutes: 60, intervalMs: 1000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {} });
+    state.database.prepare('UPDATE multihog_world_schedules SET next_run_at = 0 WHERE world_id = ?').run(simulation.worldId);
+    runtime.queueDueSchedule(simulation.worldId);
+    let calls = 0;
+    const provider = { async *dispatch() { calls += 1; throw new Error('disabled schedule called provider'); } };
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId,
+        coordinator: { provider, directories, readSecret: () => 'fixture' } });
+    expect(result.run.status).toBe('finalized');
+    expect(result.run.jobs[0].output.skipped).toBe('disabled');
+    expect(calls).toBe(0);
+});
+
+test('scheduled world ticks honor due sites and tick count', async () => {
+    const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Cadence source', mutationId: 'cadence-source', world: SALT_BELOW });
+    const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Cadence world', mutationId: 'cadence-export' });
+    const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'cadence-start' });
+    const maps = lore.listMaps({ scopeId: simulation.worldId });
+    expect(maps).toHaveLength(2);
+    const [first, second] = maps;
+    const scheduler = state.getStoredComponent('campaign', simulation.worldId, 'scheduler');
+    const payload = JSON.stringify({ ...scheduler.value, mapEvolutionEnabled: true, mapEvolutionTickScope: 'all',
+        mapEvolutionTickCount: 1, mapEvolutionTickRandomize: false,
+        mapEvolutionNextDueBySite: { [first.entryId]: 0, [second.entryId]: 100000 },
+        mapEvolutionLastFiredBySite: {}, mapEvolutionIntervalHoursBySite: {} });
+    state.database.prepare(`UPDATE multihog_components SET revision = revision + 1, payload = ?, checksum = ?, updated_at = ?
+        WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'scheduler'`)
+        .run(payload, createHash('sha256').update(payload).digest('hex'), Date.now(), simulation.worldId);
+    runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+        expectedScheduleRevision: 0, mutationId: 'cadence-schedule', enabled: true, advanceMinutes: 60, intervalMs: 1000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {} });
+    state.database.prepare('UPDATE multihog_world_schedules SET next_run_at = 0 WHERE world_id = ?').run(simulation.worldId);
+    runtime.queueDueSchedule(simulation.worldId);
+    const area = lore.getMap(first.entryId).document.areas[0];
+    const secondBefore = lore.getMap(second.entryId).document;
+    let calls = 0;
+    const provider = { async *dispatch() {
+        calls += 1;
+        yield { type: 'delta', text: JSON.stringify({ operation_id: `cadence-${calls}`, operations: [{
+            op: 'SET_AREA', area_id: area.id, geometry_append: [`cadence ${calls}`], evidence: 'EVOLVED', cause: 'Scheduled cadence test.',
+        }] }) };
+    } };
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId,
+        coordinator: { provider, directories, readSecret: () => 'fixture' } });
+    expect(calls).toBe(1);
+    expect(result.run.status).toBe('finalized');
+    expect(lore.getMap(first.entryId).document.areas[0].geometry).toContain('cadence 1');
+    expect(lore.getMap(second.entryId).document).toEqual(secondBefore);
 });
 
 test('stale ticks and exact retries preserve the independent revision contract', async () => {
@@ -116,6 +186,96 @@ test('stale ticks and exact retries preserve the independent revision contract',
     await runWorldSimulationTick({ runtime, worldId: simulation.worldId, coordinator: { provider } });
     expect(() => runtime.queueTick({ ...input, mutationId: 'stale-tick' })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
     expect(runtime.timeline(simulation.worldId)).toHaveLength(1);
+});
+
+test('queued world ticks reject changed input revisions before execution', async () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'input-revision-start' });
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'input-revision-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 } });
+    const before = runtime.get(simulation.worldId);
+    const scheduler = state.getStoredComponent('campaign', simulation.worldId, 'scheduler');
+    const payload = JSON.stringify({ ...scheduler.value, mapEvolutionTickCount: 99 });
+    state.database.prepare(`UPDATE multihog_components SET revision = revision + 1, payload = ?, checksum = ?, updated_at = ?
+        WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'scheduler'`)
+        .run(payload, createHash('sha256').update(payload).digest('hex'), Date.now(), simulation.worldId);
+    let calls = 0;
+    const provider = { async *dispatch() { calls += 1; } };
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId, coordinator: { provider } });
+    expect(result.run.error).toEqual(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    expect(calls).toBe(0);
+    expect(runtime.get(simulation.worldId).clock).toEqual(before.clock);
+});
+
+test('queued world ticks reject input changes that arrive during provider execution', async () => {
+    const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Completion race source', mutationId: 'completion-race-source', world: SALT_BELOW });
+    const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Completion race', mutationId: 'completion-race-export' });
+    const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'completion-race-start' });
+    const [map] = lore.listMaps({ scopeId: simulation.worldId });
+    const area = lore.getMap(map.entryId).document.areas[0];
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'completion-race-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { siteIds: [map.entryId], advanceMinutes: 60 } });
+    let mutated = false;
+    const provider = { async *dispatch() {
+        if (!mutated) {
+            mutated = true;
+            const config = state.getStoredComponent('campaign', simulation.worldId, 'campaign-config');
+            const payload = JSON.stringify(config.value);
+            state.database.prepare(`UPDATE multihog_components SET revision = revision + 1, payload = ?, checksum = ?, updated_at = ?
+                WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`)
+                .run(payload, createHash('sha256').update(payload).digest('hex'), Date.now(), simulation.worldId);
+        }
+        yield { type: 'delta', text: JSON.stringify({ operation_id: 'completion-race', operations: [{
+            op: 'SET_AREA', area_id: area.id, geometry_append: ['must not commit after input changed'],
+            evidence: 'EVOLVED', cause: 'Completion race regression.',
+        }] }) };
+    } };
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId,
+        coordinator: { provider, directories, readSecret: () => 'fixture' } });
+    expect(mutated).toBe(true);
+    expect(result.run.status).toBe('failed');
+    expect(result.run.error).toEqual(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    expect(JSON.stringify(lore.getMap(map.entryId).document)).not.toContain('must not commit after input changed');
+    expect(runtime.get(simulation.worldId).revision).toBe(simulation.revision);
+});
+
+test('run status reads are snapshot-consistent across connections', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'snapshot-start' });
+    const queued = runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'snapshot-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 } });
+    const secondDatabase = new DatabaseSync(state.databasePath, { enableForeignKeyConstraints: true, timeout: 5000 });
+    const originalPrepare = state.database.prepare.bind(state.database);
+    let injected = false;
+    state.database.prepare = sql => {
+        const statement = originalPrepare(sql);
+        if (injected || !String(sql).includes('SELECT * FROM multihog_world_generation_runs WHERE id = ?')) return statement;
+        return new Proxy(statement, {
+            get(target, property) {
+                if (property !== 'get') {
+                    const value = Reflect.get(target, property, target);
+                    return typeof value === 'function' ? value.bind(target) : value;
+                }
+                return (...args) => {
+                    const row = target.get(...args);
+                    if (row && !injected) {
+                        injected = true;
+                        secondDatabase.exec('BEGIN IMMEDIATE');
+                        secondDatabase.prepare('UPDATE multihog_world_generation_runs SET status = ? WHERE id = ?').run('finalized', queued.runId);
+                        secondDatabase.prepare('UPDATE multihog_world_generation_jobs SET status = ? WHERE id = ?').run('succeeded', queued.jobId);
+                        secondDatabase.exec('COMMIT');
+                    }
+                    return row;
+                };
+            },
+        });
+    };
+    try {
+        const view = runtime.getGenerationRun(queued.runId);
+        const pair = [view.status, view.jobs[0].status];
+        expect([[ 'streaming', 'queued' ], [ 'finalized', 'succeeded' ]]).toContainEqual(pair);
+    } finally {
+        state.database.prepare = originalPrepare;
+        secondDatabase.close();
+    }
 });
 
 test('an expired world job lease resumes the same run without duplicate work', async () => {
@@ -133,6 +293,45 @@ test('an expired world job lease resumes the same run without duplicate work', a
     expect(result.run.status).toBe('finalized');
     expect(state.database.prepare('SELECT count(*) AS count FROM multihog_world_generation_runs WHERE world_id = ?').get(simulation.worldId).count).toBe(1);
     expect(state.database.prepare('SELECT count(*) AS count FROM multihog_world_generation_jobs WHERE world_id = ?').get(simulation.worldId).count).toBe(1);
+});
+
+test('a stale concurrent claim cannot receive the same job lease', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'claim-race-start' });
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'claim-race-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 } });
+    const secondDatabase = new DatabaseSync(state.databasePath, { enableForeignKeyConstraints: true, timeout: 5000 });
+    try {
+        secondDatabase.exec('PRAGMA busy_timeout = 5000');
+        const originalPrepare = secondDatabase.prepare.bind(secondDatabase);
+        let injected = false;
+        secondDatabase.prepare = sql => {
+            const statement = originalPrepare(sql);
+            if (injected || !String(sql).includes('SELECT id, attempt_count FROM multihog_world_generation_jobs')) return statement;
+            return new Proxy(statement, {
+                get(target, property) {
+                    if (property !== 'get') {
+                        const value = Reflect.get(target, property, target);
+                        return typeof value === 'function' ? value.bind(target) : value;
+                    }
+                    return (...args) => {
+                        const candidate = target.get(...args);
+                        if (candidate && !injected) {
+                            injected = true;
+                            // The first connection commits while the second connection
+                            // still holds its stale queued-candidate snapshot.
+                            runtime.claimNextJob(simulation.worldId);
+                        }
+                        return candidate;
+                    };
+                },
+            });
+        };
+        const secondRuntime = new WorldSimulationRuntime({ database: secondDatabase,
+            repository: { database: secondDatabase, userRoot: root, testHooks: {} }, lore, app, userRoot: root });
+        expect(secondRuntime.claimNextJob(simulation.worldId)).toBeNull();
+    } finally {
+        secondDatabase.close();
+    }
 });
 
 test('independent world mode rejects player chronicles without changing the map', async () => {
@@ -201,12 +400,15 @@ test('an independent mid-journey tick arrives once and exports without author ch
         fromSiteId: route.from, toSiteId: route.to, connectionKind: 'route', routeId: route.id, distanceKm: route.distance,
         entryAreaId: route.fromAreaId, departedAtMinutes, departedAtLabel: '07:00, Day 3',
         travelMinutes: arrivesAtMinutes - departedAtMinutes, arrivesAtMinutes, arrivesAtLabel: '11:00, Day 3',
+        delayMinutes: 15, pending: { customField: { keep: 'verbatim' } },
         startProgress: 0.5, entityId: 'caravan-entity', checkedJourneyIds: ['checked-crossing'],
         payload: {
             carrier: { id: 'carrier-caravan', entity_id: 'caravan-entity', kind: 'GROUP', name: 'Salt caravan', location: route.fromAreaId,
                 state: 'ACTIVE', knowledge: 'KNOWN', count: 2, detail: 'World-owned carrier.' },
             cargo: [{ id: 'cargo-caravan', entity_id: 'cargo-entity-caravan', kind: 'OBJECT', name: 'Salt cargo', location: 'carrier-caravan',
                 state: 'INTACT', knowledge: 'KNOWN', count: 20, detail: 'Sealed cargo.' }],
+            passengers: [{ id: 'passenger-caravan', entity_id: 'passenger-entity-caravan', kind: 'CREATURE', name: 'Passenger', location: 'carrier-caravan',
+                state: 'ACTIVE', knowledge: 'KNOWN', detail: 'World-owned passenger.' }],
         },
         handoff: { observable: 'Salt caravan is on the road.', actorIntent: 'Deliver cargo.', sourceThreadIds: ['private-thread'] },
     }], 'journey-state');
@@ -226,12 +428,78 @@ test('an independent mid-journey tick arrives once and exports without author ch
         .flatMap(map => lore.getMap(map.entryId).document.assets)
         .filter(asset => asset.entity_id === 'caravan-entity');
     expect(arrivedAssets).toHaveLength(1);
+    const arrivedPassengers = lore.listMaps({ scopeId: simulation.worldId })
+        .flatMap(map => lore.getMap(map.entryId).document.assets)
+        .filter(asset => asset.entity_id === 'passenger-entity-caravan');
+    expect(arrivedPassengers).toHaveLength(1);
     const current = runtime.get(simulation.worldId);
     const evolved = exportIndependentWorld({ app, repository: state, worldId: simulation.worldId,
         title: 'Evolved journey', mutationId: 'journey-evolved-export', expected: { worldRevision: current.revision } });
     expect(JSON.stringify(evolved.world)).not.toContain('private-thread');
     expect(JSON.stringify(evolved.world)).not.toContain('Private player note');
-    expect(evolved.world.simulation.map.mapEvolutionJourneys.find(journey => journey.id === 'caravan').status).toBe('arrived');
+    const exportedJourney = evolved.world.simulation.map.mapEvolutionJourneys.find(journey => journey.id === 'caravan');
+    expect(exportedJourney.status).toBe('arrived');
+    expect(exportedJourney.delayMinutes).toBe(15);
+    expect(exportedJourney.pending).toEqual({ customField: { keep: 'verbatim' } });
+});
+
+test('a due claim rejects a concurrent schedule revision change', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'schedule-revision-start' });
+    runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+        expectedScheduleRevision: 0, mutationId: 'schedule-revision-enable', enabled: true, advanceMinutes: 60, intervalMs: 1000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {} });
+    state.database.prepare('UPDATE multihog_world_schedules SET next_run_at = 0 WHERE world_id = ?').run(simulation.worldId);
+    const secondDatabase = new DatabaseSync(state.databasePath, { enableForeignKeyConstraints: true, timeout: 5000 });
+    const originalExec = state.database.exec.bind(state.database);
+    let injected = false;
+    state.database.exec = sql => {
+        if (!injected && sql === 'BEGIN IMMEDIATE') {
+            injected = true;
+            secondDatabase.prepare(`UPDATE multihog_world_schedules SET revision = revision + 1, options_json = ?
+                WHERE world_id = ?`).run(JSON.stringify({ instruction: 'changed by another writer' }), simulation.worldId);
+        }
+        return originalExec(sql);
+    };
+    try {
+        expect(() => runtime.queueDueSchedule(simulation.worldId)).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(state.database.prepare('SELECT count(*) AS count FROM multihog_world_generation_runs WHERE world_id = ?')
+            .get(simulation.worldId).count).toBe(0);
+    } finally {
+        state.database.exec = originalExec;
+        secondDatabase.close();
+    }
+});
+
+test('an old failed tick does not disable a newer schedule revision', async () => {
+    const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Stale failure source', mutationId: 'stale-failure-source', world: SALT_BELOW });
+    const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Stale failure world', mutationId: 'stale-failure-export' });
+    const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'stale-failure-start' });
+    const [dueMap] = lore.listMaps({ scopeId: simulation.worldId });
+    const scheduler = state.getStoredComponent('campaign', simulation.worldId, 'scheduler');
+    const schedulerPayload = JSON.stringify({ ...scheduler.value, mapEvolutionNextDueBySite: { [dueMap.entryId]: 0 } });
+    state.database.prepare(`UPDATE multihog_components SET revision = revision + 1, payload = ?, checksum = ?, updated_at = ?
+        WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'scheduler'`)
+        .run(schedulerPayload, createHash('sha256').update(schedulerPayload).digest('hex'), Date.now(), simulation.worldId);
+    runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+        expectedScheduleRevision: 0, mutationId: 'stale-failure-enable', enabled: true, advanceMinutes: 60, intervalMs: 1000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {} });
+    state.database.prepare('UPDATE multihog_world_schedules SET next_run_at = 0 WHERE world_id = ?').run(simulation.worldId);
+    runtime.queueDueSchedule(simulation.worldId);
+    const before = runtime.getSchedule(simulation.worldId);
+    let changed = false, newer;
+    const provider = { async *dispatch() {
+        if (!changed) {
+            changed = true;
+            newer = runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+                expectedScheduleRevision: before.revision, mutationId: 'newer-schedule', enabled: true, advanceMinutes: 60, intervalMs: 2000,
+                profileId: 'profile', expectedProfileRevision: 1, options: { instruction: 'newer schedule' } });
+        }
+        throw new Error('old provider failed');
+    } };
+    await runWorldSimulationTick({ runtime, worldId: simulation.worldId,
+        coordinator: { provider, directories, readSecret: () => 'fixture' } });
+    expect(newer).toBeTruthy();
+    expect(runtime.getSchedule(simulation.worldId)).toEqual(expect.objectContaining({ enabled: true, revision: newer.revision }));
 });
 
 test('continuous schedules resume durable jobs after restart and advance later ticks', async () => {
@@ -381,6 +649,25 @@ test('interrupted claims fail terminally at the bounded retry limit', () => {
     expect(runtime.getGenerationRun(queued.runId).status).toBe('failed');
     expect(runtime.get(simulation.worldId).status).toBe('failed');
     expect(runtime.getSchedule(simulation.worldId).enabled).toBe(false);
+});
+
+test('independent world UUIDs cannot use chat history or generic scope APIs', () => {
+    installWorld(chats, lore, { ownerKey: 'fixture', name: 'Ownership source', mutationId: 'ownership-source', world: SALT_BELOW });
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'ownership-world' });
+    const worldId = simulation.worldId;
+    const before = lore.getScopeState(worldId);
+    for (const read of [() => state.listTrackerHistory(worldId), () => state.listEvolutionHistory(worldId)]) {
+        expect(read).toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
+    }
+    expect(() => state.changeTrackerHistory({ chatId: worldId, expectedRevision: runtime.get(worldId).componentRevisions.tracker,
+        mutationId: 'world-history-forbidden', token: 'invalid', action: 'clear' }))
+        .toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
+    expect(() => lore.deleteScope(worldId)).toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
+    expect(() => lore.saveScopeState({ scopeId: worldId, mutationId: 'world-scope-forbidden', expectedRevision: before.revision, state: {} }))
+        .toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
+    expect(() => lore.commitEntries({ scopeId: worldId, mutationId: 'world-entry-forbidden', operations: [] }))
+        .toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
+    expect(lore.getScopeState(worldId)).toEqual(before);
 });
 
 test('chat-only writes and independent scope retargeting are rejected', () => {

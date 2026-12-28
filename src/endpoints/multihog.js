@@ -11,7 +11,7 @@ import { readNativeGenerationProfile } from '../multihog/native-profile-capture.
 import { getLorebookRepository } from '../lorebooks/registry.js';
 import { getAppStateRepository } from '../app-state/registry.js';
 import {
-    deleteWorldLibrary, duplicateWorldLibrary, exportCampaignWorld, exportIndependentWorld, importWorldLibrary, launchWorldLibrary,
+    createWorldLibrary, deleteWorldLibrary, duplicateWorldLibrary, exportCampaignWorld, exportIndependentWorld, importWorldLibrary, launchWorldLibrary,
     listWorldLibrary, previewWorldLibrary, renameWorldLibrary,
 } from '../multihog/world-library.js';
 import { commitAdventureBatch, requestWorldMap, abortImageGeneration, abortUtilityGeneration, commitRuntimePower, getMultihogRepository, getMultihogStatus, getMultihogCoordinator, getMultihogWorldRuntime } from '../multihog/registry.js';
@@ -19,7 +19,6 @@ import { createWorldSimulationRuntime, NATIVE_WORLD_PROFILE_ID } from '../multih
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
 import { runWorldSimulationTick } from '../multihog/world-simulation-worker.js';
 import { listArchitectCharacterCards } from '../multihog/map-architect-character-references.js';
-import { createBlankWorldLibrary } from '../multihog/world-library-create.js';
 
 export const router = express.Router();
 
@@ -114,9 +113,6 @@ router.post('/worlds/preview', (request, response) => {
 router.post('/worlds/export', (request, response) => {
     try {
         const body = request.body || {};
-        getChatStateRepository(request.user.directories).validateLoadedChat({
-            chatId: body.chatId, expectedRevision: body.expectedChatRevision, loadToken: body.loadToken,
-        });
         response.json(exportCampaignWorld({
             app: getAppStateRepository(request.user.directories.root), repository: repositoryFor(request),
             chatId: body.chatId, title: body.name || body.title, mutationId: body.mutationId,
@@ -125,6 +121,9 @@ router.post('/worlds/export', (request, response) => {
                 globalRevision: body.expectedGlobalRevision,
                 componentRevisions: body.componentRevisions, bookRevisions: body.bookRevisions,
             },
+            validateSource: () => getChatStateRepository(request.user.directories).validateLoadedChat({
+                chatId: body.chatId, expectedRevision: body.expectedChatRevision, loadToken: body.loadToken,
+            }),
         }));
     } catch (error) { sendError(response, error); }
 });
@@ -132,9 +131,10 @@ router.post('/worlds/export', (request, response) => {
 router.post('/worlds/create', (request, response) => {
     try {
         const body = request.body || {};
-        const world = createBlankWorldLibrary(body);
-        response.json(importWorldLibrary(getAppStateRepository(request.user.directories.root), world,
-            { title: body.title, mutationId: body.mutationId }));
+        response.json(createWorldLibrary(getAppStateRepository(request.user.directories.root), {
+            title: body.title, mutationId: body.mutationId, premise: body.premise, time: body.time,
+            regionCount: body.regionCount, sitesPerRegion: body.sitesPerRegion, mapFlavor: body.mapFlavor, lore: body.lore,
+        }));
     } catch (error) { sendError(response, error); }
 });
 

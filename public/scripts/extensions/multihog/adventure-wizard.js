@@ -102,7 +102,7 @@ function populateArchetypeSelect(select, genre) {
 function buildLiveCoordinator(rootEl, onStateChange) {
     let adventureWorldLauncher = null;
     return createAdventureWizardCoordinator({
-        ensureSession: ({ genre, prepare }) => ensureCharacterSetupSession({ genre, prepare }),
+        ensureSession: ({ genre, prepare, expectedChatId }) => ensureCharacterSetupSession({ genre, prepare, expectedChatId }),
         prepareLibraryWorld: async (world, signal) => {
             const { characters, this_chid } = await import('../../script.js');
             let avatar = characters[this_chid]?.avatar || '';
@@ -123,9 +123,10 @@ function buildLiveCoordinator(rootEl, onStateChange) {
                     worldId: world.worldId, revision: world.revision, name: `${title} Adventure`,
                     ownerKey: avatar.replace(/\.png$/i, ''), avatar, signal,
                 });
-                patchOnboardingDraft('adventureWizard', { chatId: launched.chatId });
+                patchOnboardingDraft('adventureWizard', { chatId: launched.chatId, launchedChatId: '' });
+                return launched;
             } catch (error) {
-                if (error?.launched?.chatId) patchOnboardingDraft('adventureWizard', { chatId: error.launched.chatId });
+                if (error?.launched?.chatId) patchOnboardingDraft('adventureWizard', { launchedChatId: error.launched.chatId });
                 throw error;
             }
         },
@@ -292,7 +293,7 @@ export function bindAdventureWizardEvents(rootEl) {
         if (worldPreviewHost) worldPreviewHost.textContent = text;
     }
     async function selectWorldDraft() {
-        if (!picker) return;
+        if (!picker || !section.isConnected) return;
         const world = campaigns.get(picker.value) || null;
         worldSelection = world ? { worldId: world.id, revision: Number(world.revision), title: world.title } : null;
         const requestedSelection = worldSelection;
@@ -300,6 +301,8 @@ export function bindAdventureWizardEvents(rootEl) {
         worldPreviewController?.abort();
         const previewController = new AbortController();
         worldPreviewController = previewController;
+        const isActive = () => section.isConnected && !previewController.signal.aborted;
+        if (!isActive()) return;
         if (!world) {
             paintWorldPreview('No saved world selected. A new adventure will not import the currently open campaign.');
             saveWizardDraft();
@@ -309,30 +312,36 @@ export function bindAdventureWizardEvents(rootEl) {
         try {
             const { previewSavedWorld, isCurrentWorldPreview } = await import('../../multihog/world-library-client.js');
             const result = await previewSavedWorld(world.id, world.revision, { signal: previewController.signal });
-            if (!isCurrentWorldPreview({ selection: requestedSelection, requestId: serial,
+            if (!isActive() || !isCurrentWorldPreview({ selection: requestedSelection, requestId: serial,
                 currentSelection: worldSelection, currentRequestId: worldPreviewSerial })) return;
             const summary = result.package;
             const locations = Array.isArray(summary.locations) ? summary.locations.length : 0;
             const routes = Array.isArray(summary.geography?.routes) ? summary.geography.routes.length : 0;
             paintWorldPreview(`${summary.title} · ${summary.id} · revision ${result.revision} · ${locations} locations · ${routes} routes. Read-only preview; launch explicitly to install a copy.`);
         } catch (error) {
-            if (serial === worldPreviewSerial && !previewController.signal.aborted) paintWorldPreview(error.message);
+            if (isActive() && serial === worldPreviewSerial) paintWorldPreview(error.message);
         }
-        if (serial !== worldPreviewSerial
+        if (!isActive()
+            || serial !== worldPreviewSerial
             || (requestedSelection?.worldId || '') !== (worldSelection?.worldId || '')
             || Number(requestedSelection?.revision || 0) !== Number(worldSelection?.revision || 0)) return;
         saveWizardDraft();
     }
     async function populateWorlds() {
-        if (!picker) return;
+        if (!picker || !section.isConnected) return;
         const serial = ++worldListSerial;
+        const selectionSerial = worldPreviewSerial;
         worldListController?.abort();
         const controller = new AbortController();
         worldListController = controller;
+        const isCurrent = () => serial === worldListSerial
+            && !controller.signal.aborted
+            && section.isConnected
+            && selectionSerial === worldPreviewSerial;
         try {
             const { listSavedWorlds } = await import('../../multihog/world-library-client.js');
             const worlds = await listSavedWorlds({ signal: controller.signal });
-            if (serial !== worldListSerial || controller.signal.aborted || !section.isConnected) return;
+            if (!isCurrent()) return;
             campaigns.clear();
             picker.replaceChildren(new Option('New adventure without a saved world', ''));
             for (const world of worlds) {
@@ -350,7 +359,7 @@ export function bindAdventureWizardEvents(rootEl) {
             paintWorldPreview(worldSelection ? `Saved world ${worldSelection.worldId} selected at revision ${worldSelection.revision}.` : 'No saved world selected.');
             saveWizardDraft();
         } catch (error) {
-            if (serial === worldListSerial && !controller.signal.aborted && section.isConnected) toastr.error(error.message);
+            if (isCurrent()) toastr.error(error.message);
         } finally {
             if (worldListController === controller) worldListController = null;
         }
@@ -516,6 +525,7 @@ export function bindAdventureWizardEvents(rootEl) {
     function saveWizardDraft() {
         patchOnboardingDraft('adventureWizard', {
             chatId: getChatIdentity()?.chatId || '',
+            launchedChatId: readOnboardingDraft('adventureWizard')?.launchedChatId || '',
             worldId: worldSelection?.worldId || '',
             worldRevision: worldSelection?.revision || 0,
             open: section.classList.contains('is-open'),
@@ -1357,6 +1367,7 @@ export function bindAdventureWizardEvents(rootEl) {
     const rawSavedDraft = readOnboardingDraft('adventureWizard');
     const currentChatId = getChatIdentity()?.chatId || '';
     const savedDraft = rawSavedDraft && rawSavedDraft.chatId && rawSavedDraft.chatId !== currentChatId
+        && !rawSavedDraft.launchedChatId
         ? (clearOnboardingDraft('adventureWizard'), null)
         : rawSavedDraft;
     if (savedDraft) {

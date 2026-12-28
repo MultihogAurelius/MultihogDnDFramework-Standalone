@@ -6,6 +6,7 @@ import { captureEvolutionLeaves } from './evolution-history.js';
 import { seedLibraryWorld } from './world-library-install.js';
 import { getWorldLibrary } from './world-library.js';
 import { MultihogRevisionConflictError, MultihogStateError } from './errors.js';
+import { assertIndependentInputRevisions } from './world-input-revisions.js';
 import { NATIVE_WORLD_PROFILE_ID, readNativeGenerationProfile } from './native-profile-capture.js';
 import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
 
@@ -38,6 +39,19 @@ function requiredRevision(value, label = 'world') {
         throw new MultihogStateError(`A current ${label} revision is required.`, 'REVISION_CONTRACT_REQUIRED', 428);
     }
     return value;
+}
+
+function readSnapshot(database, callback) {
+    const own = !database.isTransaction;
+    if (own) database.exec('BEGIN');
+    try {
+        const result = callback();
+        if (own) database.exec('COMMIT');
+        return result;
+    } catch (error) {
+        if (own && database.isTransaction) database.exec('ROLLBACK');
+        throw error;
+    }
 }
 
 function worldRow(database, worldId) {
@@ -94,8 +108,14 @@ function jobView(row, worldId) {
         output: parse(row.output_json, null), attempts: Number(row.attempt_count),
         nextAttemptAt: row.next_attempt_at == null ? null : Number(row.next_attempt_at),
         error: parse(row.error_json, null), completedAt: row.completed_at == null ? null : Number(row.completed_at),
-        leaseToken: row.lease_token,
     };
+}
+
+function disableScheduleForJob(database, job, now) {
+    const expected = parse(job.input_revisions_json, {}).scheduleRevision;
+    if (expected == null) return;
+    database.prepare(`UPDATE multihog_world_schedules SET enabled = 0, revision = revision + 1, updated_at = ?
+        WHERE world_id = ? AND enabled = 1 AND revision = ?`).run(now, job.world_id, Number(expected));
 }
 
 function scheduleView(row) {
@@ -202,59 +222,65 @@ export class WorldSimulationRuntime {
     }
 
     list() {
-        return this.database.prepare('SELECT * FROM multihog_world_simulations ORDER BY created_at DESC').all().map(row => ({
+        return readSnapshot(this.database, () => this.database.prepare('SELECT * FROM multihog_world_simulations ORDER BY created_at DESC').all().map(row => ({
             simulationId: row.id, worldId: row.id, libraryWorldId: row.library_world_id,
             libraryRevision: Number(row.library_revision), title: row.title, revision: Number(row.revision),
             status: row.status, chatId: null,
             schedule: scheduleView(this.database.prepare('SELECT * FROM multihog_world_schedules WHERE world_id = ?').get(row.id)),
-        }));
+        })));
     }
 
     get(worldId, { expectedRevision } = {}) {
-        const row = worldRow(this.database, worldId);
-        if (expectedRevision !== undefined) {
-            requiredRevision(expectedRevision);
-            if (Number(row.revision) !== Number(expectedRevision)) {
-                throw new MultihogRevisionConflictError(Number(expectedRevision), Number(row.revision), 'The independent world changed.');
+        return readSnapshot(this.database, () => {
+            const row = worldRow(this.database, worldId);
+            if (expectedRevision !== undefined) {
+                requiredRevision(expectedRevision);
+                if (Number(row.revision) !== Number(expectedRevision)) {
+                    throw new MultihogRevisionConflictError(Number(expectedRevision), Number(row.revision), 'The independent world changed.');
+                }
             }
-        }
-        const tracker = this.repository.getStoredComponent('campaign', row.id, 'tracker');
-        const map = this.repository.getStoredComponent('campaign', row.id, 'map');
-        const active = this.database.prepare(`SELECT * FROM multihog_world_generation_runs
+            const tracker = this.repository.getStoredComponent('campaign', row.id, 'tracker');
+            const map = this.repository.getStoredComponent('campaign', row.id, 'map');
+            const active = this.database.prepare(`SELECT * FROM multihog_world_generation_runs
             WHERE world_id = ? AND status IN ('queued', 'streaming') ORDER BY created_at DESC LIMIT 1`).get(row.id);
-        const clock = clockFromTracker(tracker.value);
-        const config = this.repository.getStoredComponent('campaign', row.id, 'campaign-config');
-        const global = this.repository.getStoredComponent('global', 'current', 'global-config');
-        const scopeId = String(config.value.lorebookScopeId || row.id);
-        const scopeRevision = Number(this.database.prepare('SELECT revision FROM scope_state WHERE scope_id = ?').get(scopeId)?.revision || 0);
-        const bookRevisions = Object.fromEntries(this.database.prepare(`SELECT b.name, b.revision FROM scope_books s
+            const clock = clockFromTracker(tracker.value);
+            const config = this.repository.getStoredComponent('campaign', row.id, 'campaign-config');
+            const global = this.repository.getStoredComponent('global', 'current', 'global-config');
+            const scopeId = String(config.value.lorebookScopeId || row.id);
+            const scopeRevision = Number(this.database.prepare('SELECT revision FROM scope_state WHERE scope_id = ?').get(scopeId)?.revision || 0);
+            const bookRevisions = Object.fromEntries(this.database.prepare(`SELECT b.name, b.revision FROM scope_books s
             JOIN lorebooks b ON b.id = s.lorebook_id WHERE s.scope_id = ? ORDER BY b.id`).all(scopeId)
-            .map(book => [book.name, Number(book.revision)]));
-        return {
-            simulationId: row.id, worldId: row.id, libraryWorldId: row.library_world_id,
-            libraryRevision: Number(row.library_revision), title: row.title, revision: Number(row.revision), status: row.status,
-            chatId: null, clock, scopeRevision, globalRevision: global.revision, bookRevisions,
-            journeys: Array.isArray(map.value.mapEvolutionJourneys) ? map.value.mapEvolutionJourneys : [],
-            componentRevisions: Object.fromEntries(['tracker', 'scheduler', 'map', 'campaign-config'].map(component => [
-                component, this.repository.getStoredComponent('campaign', row.id, component).revision,
-            ])),
-            activeRun: active ? runView(this.database, active) : null,
-            schedule: this.getSchedule(row.id),
-        };
+                .map(book => [book.name, Number(book.revision)]));
+            return {
+                simulationId: row.id, worldId: row.id, libraryWorldId: row.library_world_id,
+                libraryRevision: Number(row.library_revision), title: row.title, revision: Number(row.revision), status: row.status,
+                chatId: null, clock, scopeRevision, globalRevision: global.revision, bookRevisions,
+                journeys: Array.isArray(map.value.mapEvolutionJourneys) ? map.value.mapEvolutionJourneys : [],
+                componentRevisions: Object.fromEntries(['tracker', 'scheduler', 'map', 'campaign-config'].map(component => [
+                    component, this.repository.getStoredComponent('campaign', row.id, component).revision,
+                ])),
+                activeRun: active ? runView(this.database, active) : null,
+                schedule: this.getSchedule(row.id),
+            };
+        });
     }
 
     getSchedule(worldId) {
-        const id = requiredWorldId(worldId);
-        worldRow(this.database, id);
-        return scheduleView(this.database.prepare('SELECT * FROM multihog_world_schedules WHERE world_id = ?').get(id));
+        return readSnapshot(this.database, () => {
+            const id = requiredWorldId(worldId);
+            worldRow(this.database, id);
+            return scheduleView(this.database.prepare('SELECT * FROM multihog_world_schedules WHERE world_id = ?').get(id));
+        });
     }
 
     getGenerationRun(runId) {
-        const row = this.database.prepare('SELECT * FROM multihog_world_generation_runs WHERE id = ?').get(String(runId || ''));
-        return runView(this.database, row);
+        return readSnapshot(this.database, () => {
+            const row = this.database.prepare('SELECT * FROM multihog_world_generation_runs WHERE id = ?').get(String(runId || ''));
+            return runView(this.database, row);
+        });
     }
 
-    #enqueueTick({ id, expectedRevision, profileId, expectedProfileRevision, intent, mutationId }) {
+    #enqueueTick({ id, expectedRevision, profileId, expectedProfileRevision, intent, mutationId, scheduleRevision = undefined, scheduled = false }) {
         const world = worldRow(this.database, id);
         if (Number(world.revision) !== Number(expectedRevision)) {
             throw new MultihogRevisionConflictError(Number(expectedRevision), Number(world.revision));
@@ -274,12 +300,18 @@ export class WorldSimulationRuntime {
         }
         const profile = this.#profile(profileId, expectedProfileRevision);
         const plan = composeManualEvolutionPlan(this.database, id, intent, { allowEmpty: true });
+        const scheduledPlan = scheduled ? { ...plan, scheduled: true, scheduledSiteIds: intent.siteIds } : plan;
+        if (scheduleRevision === undefined) {
+            const schedule = this.database.prepare('SELECT revision FROM multihog_world_schedules WHERE world_id = ?').get(id);
+            scheduleRevision = schedule ? Number(schedule.revision) : null;
+        }
         const revisions = inputRevisions(this.database, id, expectedProfileRevision);
+        if (scheduleRevision != null) revisions.revisions.scheduleRevision = Number(scheduleRevision);
         const runId = crypto.randomUUID(), jobId = crypto.randomUUID(), now = Date.now();
         this.database.prepare(`INSERT INTO multihog_world_generation_runs(
             id, world_id, status, profile_snapshot_json, prompt_snapshot_json, input_revisions_json, mutation_id, created_at, updated_at
         ) VALUES (?, ?, 'streaming', ?, ?, ?, ?, ?, ?)`).run(runId, id, json(profile),
-            json({ mode: 'manual', agentKind: 'map-evolution', components: componentSnapshots(this.database, id), manualEvolution: plan }),
+            json({ mode: 'manual', agentKind: 'map-evolution', components: componentSnapshots(this.database, id), manualEvolution: scheduledPlan }),
             json(revisions.revisions), mutationId, now, now);
         this.database.prepare(`INSERT INTO multihog_world_generation_jobs(
             id, run_id, world_id, kind, required, status, dependencies_json, input_revisions_json, payload_json, attempt_count, created_at, updated_at
@@ -316,6 +348,9 @@ export class WorldSimulationRuntime {
             expectedScheduleRevision: revision, expectedWorldRevision: Number(world.revision), nextRunAt }, () => {
             const current = this.database.prepare('SELECT * FROM multihog_world_schedules WHERE world_id = ?').get(id);
             const currentWorld = worldRow(this.database, id);
+            if (current && Number(current.revision) !== revision) {
+                throw new MultihogRevisionConflictError(revision, Number(current.revision), 'The independent world schedule changed before claim.');
+            }
             if (!current || !current.enabled || Number(current.next_run_at) !== nextRunAt
                 || nextRunAt > now || Number(currentWorld.revision) !== Number(world.revision)) return null;
             const active = this.database.prepare(`SELECT id FROM multihog_world_generation_runs
@@ -331,7 +366,8 @@ export class WorldSimulationRuntime {
             const intent = validateManualEvolutionOptions({ ...parse(current.options_json, {}),
                 advanceMinutes: Number(current.advance_minutes), simulation: undefined });
             const tick = this.#enqueueTick({ id, expectedRevision: Number(currentWorld.revision),
-                profileId: current.profile_id, expectedProfileRevision: Number(current.profile_revision), intent, mutationId });
+                profileId: current.profile_id, expectedProfileRevision: Number(current.profile_revision), intent, mutationId,
+                scheduleRevision: Number(claim.revision), scheduled: true });
             return { claim, tick };
         });
         return result?.tick || null;
@@ -426,15 +462,17 @@ export class WorldSimulationRuntime {
                         WHERE id = ?`).run(json(error), failedAt, job.run_id);
                     this.database.prepare('UPDATE multihog_world_simulations SET status = \'failed\', updated_at = ? WHERE id = ?')
                         .run(failedAt, worldId);
-                    this.database.prepare(`UPDATE multihog_world_schedules SET enabled = 0, revision = revision + 1, updated_at = ?
-                        WHERE world_id = ? AND enabled = 1`).run(failedAt, worldId);
+                    disableScheduleForJob(this.database, job, failedAt);
                     return { failed: true, jobId: job.id, runId: job.run_id };
                 });
             return null;
         }
         const attempt = Number(candidate.attempt_count) + 1;
         const leaseToken = crypto.randomUUID();
-        const result = this.#mutation(`world-claim:${candidate.id}:${attempt}`,
+        // A lease is a capability, not a replayable response. A fresh internal
+        // mutation ID forces the transaction's eligibility recheck instead of
+        // returning the first caller's lease to a stale concurrent claimant.
+        const result = this.#mutation(`world-claim:${candidate.id}:${attempt}:${crypto.randomUUID()}`,
             { action: 'world.simulation.claim', jobId: candidate.id, attempt }, () => {
                 const job = this.database.prepare('SELECT * FROM multihog_world_generation_jobs WHERE id = ?').get(candidate.id);
                 if (!job || job.world_id !== id || Number(job.attempt_count) + 1 !== attempt) return null;
@@ -478,8 +516,7 @@ export class WorldSimulationRuntime {
                 const worldId = job.world_id, run = this.database.prepare('SELECT * FROM multihog_world_generation_runs WHERE id = ?').get(job.run_id);
                 if (!run) throw new MultihogStateError('World simulation run not found.', 'WORLD_SIMULATION_RUN_NOT_FOUND', 404);
                 if (error) {
-                    this.database.prepare(`UPDATE multihog_world_schedules SET enabled = 0, revision = revision + 1, updated_at = ?
-                        WHERE world_id = ? AND enabled = 1`).run(now, worldId);
+                    disableScheduleForJob(this.database, job, now);
                     this.database.prepare(`UPDATE multihog_world_generation_jobs SET status = 'failed', error_json = ?, lease_token = NULL,
                     lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE id = ?`).run(json(error), now, now, id);
                     this.database.prepare('UPDATE multihog_world_generation_runs SET status = \'failed\', error_json = ?, updated_at = ? WHERE id = ?')
@@ -487,6 +524,9 @@ export class WorldSimulationRuntime {
                     this.database.prepare('UPDATE multihog_world_simulations SET status = \'failed\', updated_at = ? WHERE id = ?').run(now, worldId);
                     return runView(this.database, this.database.prepare('SELECT * FROM multihog_world_generation_runs WHERE id = ?').get(run.id));
                 }
+                // The executor checked at entry, but input may have changed while the provider ran.
+                // Recheck under this transaction's write lock before any component or lore mutation.
+                assertIndependentInputRevisions(this, runView(this.database, run), job);
                 const before = (componentWrites.length || loreWrite) ? captureEvolutionLeaves(this.repository, worldId, componentWrites, loreWrite?.operations) : null;
                 for (const write of componentWrites) {
                     const actual = this.repository.getComponent('campaign', worldId, write.component).revision;
@@ -497,6 +537,7 @@ export class WorldSimulationRuntime {
                     loreResult = loreRepository.withTransaction(this.database, view => view.commitEntries({
                         scopeId: worldId, chatId: null, mutationId: `world-lore:${id}`, operations: loreWrite.operations,
                         expectedScopeRevision: loreWrite.expectedScopeRevision, expectedBookRevisions: loreWrite.expectedBookRevisions || {},
+                        allowIndependentWorld: true,
                     }));
                 }
                 const componentRevisions = {};

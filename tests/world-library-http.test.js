@@ -309,6 +309,35 @@ test('World library HTTP routes manage saved worlds with revision and mutation c
     }
 });
 
+test('an exact export retry replays after the source chat changes', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'world-library-http-retry-'));
+    const directories = makeDirectories(root);
+    let server;
+    try {
+        const { chats, lore } = initializeUser(root, directories);
+        const source = installWorld(chats, lore, {
+            ownerKey: 'fixture', name: 'Retry source', mutationId: 'retry-source', world: SALT_BELOW,
+        });
+        server = await startServer(() => directories);
+        const post = postTo(server);
+        const identity = chats.getLoadIdentity(source.chatId);
+        const request = { chatId: source.chatId, expectedChatRevision: identity.revision, loadToken: identity.loadToken,
+            name: 'Retry world', mutationId: 'export-retry-after-change' };
+        const first = await post('worlds/export', request);
+        expect(first.status).toBe(200);
+        const current = chats.getLoadIdentity(source.chatId);
+        chats.renameChat({ chatId: source.chatId, name: 'Source renamed', expectedRevision: current.revision,
+            loadToken: current.loadToken, mutationId: 'rename-retry-source' });
+        const retry = await post('worlds/export', request);
+        expect(retry.status).toBe(200);
+        expect(retry.body).toEqual({ ...first.body, idempotent: true });
+        expect((await post('worlds/list', {})).body.worlds).toHaveLength(1);
+    } finally {
+        await stopServer(server, [root]);
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test('World library HTTP routes isolate saved worlds per user', async () => {
     const rootA = fs.mkdtempSync(path.join(os.tmpdir(), 'world-library-http-a-'));
     const rootB = fs.mkdtempSync(path.join(os.tmpdir(), 'world-library-http-b-'));
@@ -399,8 +428,13 @@ test('world creation and independent simulation routes do not require a chat', a
         state.database.prepare(`INSERT INTO multihog_generation_profiles(
             id, name, provider, config_json, secret_refs_json, revision, created_at, updated_at
         ) VALUES ('http-profile', 'HTTP', 'openai', '{}', '{}', 1, 1, 1)`).run();
-        const created = await post('worlds/create', { title: 'HTTP independent', premise: 'Author only.', time: 'Day 1, 08:00', mutationId: 'create-http' });
+        const createRequest = { title: 'HTTP independent', premise: 'Author only.', time: 'Day 1, 08:00', mutationId: 'create-http' };
+        const created = await post('worlds/create', createRequest);
         expect(created.status).toBe(200);
+        const createdRetry = await post('worlds/create', createRequest);
+        expect(createdRetry.status).toBe(200);
+        expect(createdRetry.body).toEqual({ ...created.body, idempotent: true });
+        expect((await post('worlds/list', {})).body.worlds).toHaveLength(1);
         expect(created.body.world.format).toBe('multihog-world-library');
         const started = await post('worlds/simulation/start', { libraryWorldId: created.body.world.id,
             expectedLibraryRevision: created.body.world.revision, mutationId: 'start-http' });

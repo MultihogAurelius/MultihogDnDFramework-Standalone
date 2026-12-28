@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
+import { parseWorldLibraryClock } from '../../public/scripts/multihog/world-library-package.js';
 import { validateWorldLibraryPackage } from '../../public/scripts/multihog/world-library-package.js';
 import { MultihogStateError } from './errors.js';
 
@@ -42,8 +42,8 @@ export function createBlankWorldLibrary({ title, premise = '', time = 'Day 1, 08
     const authorContext = [description, flavor && `Map flavor: ${flavor}`, loreNotes && `Author lore: ${loreNotes}`]
         .filter(Boolean).join('\n\n');
     const clockLabel = requiredText(time, 'Starting time', 80);
-    const clockMinutes = parseInWorldTime(clockLabel);
-    if (!Number.isSafeInteger(clockMinutes) || clockMinutes < 0 || /[\r\n[\]]/.test(clockLabel)) {
+    const clockMinutes = parseWorldLibraryClock(clockLabel);
+    if (clockMinutes === null) {
         throw new MultihogStateError('Choose a valid starting time.', 'INVALID_WORLD_CREATE', 400);
     }
     const regions = count(regionCount, 1, 4), sites = count(sitesPerRegion, 1, 8);

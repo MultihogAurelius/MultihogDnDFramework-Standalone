@@ -66,6 +66,13 @@ describe('campaign-bound character setup', () => {
         await expect(runCharacterSetupInstruction('Create')).rejects.toThrow(expect.objectContaining({ code: 'CHARACTER_SETUP_DETACHED' }));
         expect(state.run).not.toHaveBeenCalled();
     });
+    it('never flushes a different loaded chat when an explicit world target is required', async () => {
+        state.identity = { state: 'loaded', chatId: 'other-campaign' };
+        await expect(ensureCharacterSetupSession({ genre: 'fantasy', expectedChatId: 'world-chat' }))
+            .rejects.toMatchObject({ code: 'CHARACTER_SETUP_DETACHED' });
+        expect(state.flush).not.toHaveBeenCalled();
+        expect(state.open).not.toHaveBeenCalled();
+    });
     it('reuses an open campaign and leaves its title alone', async () => {
         await runCharacterSetupInstruction('Create', { genre: 'fantasy', characterName: 'Sera' });
         expect(state.open).not.toHaveBeenCalled();

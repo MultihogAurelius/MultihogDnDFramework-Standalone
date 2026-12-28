@@ -206,6 +206,8 @@ export function seedLibraryWorld(database, lore, chatId, input, preferences) {
         mutationId: `seed-library:${chatId}`,
         expectedScopeRevision: 0,
         expectedBookRevisions: { [book]: 0 },
+        allowDuplicateLabels: true,
+        allowIndependentWorld: true,
         operations,
         scopeState: { campaignBooks: [book] },
     });

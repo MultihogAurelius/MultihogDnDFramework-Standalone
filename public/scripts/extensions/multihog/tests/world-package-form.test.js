@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { listLegacyAdventureWorlds, openLegacyWorldPackages, listAdventureWorlds as listSavedAdventureWorlds } from '../../../multihog/world-packages.js';
+import { listLegacyAdventureWorlds, openLegacyWorldPackages, listAdventureWorlds as listSavedAdventureWorlds, openWorldChat } from '../../../multihog/world-packages.js';
 import { multihogFetchJson } from '../../../multihog/api-fetch.js';
 import { askStudio } from '../../../multihog/studio-assistant.js';
 import { mountWorldChart } from '../../../multihog/world-chart.js';
@@ -162,5 +162,19 @@ it('switches between a draft and saved worlds, and activates the selected UUID w
     } finally {
         launchWorld.chatId = 'created';
         vi.unstubAllGlobals();
+    }
+});
+
+it('adopts the canonical identity returned by the fenced core chat opener', async () => {
+    launchWorld.chatId = 'requested-chat';
+    launchWorld.open.mockImplementationOnce(async () => {
+        launchWorld.chatId = 'canonical-chat';
+        return { state: 'loaded', chatId: 'canonical-chat', name: 'Port' };
+    });
+    try {
+        const opened = await openWorldChat({ chatId: 'requested-chat', name: 'Port', avatar: 'GM.png' }, { forceReload: true });
+        expect(opened).toMatchObject({ state: 'loaded', chatId: 'canonical-chat' });
+    } finally {
+        launchWorld.chatId = 'created';
     }
 });

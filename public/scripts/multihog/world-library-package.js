@@ -1,4 +1,6 @@
 import { validateWorldPackage } from './world-package.js';
+import { parseInWorldTime } from '../extensions/multihog/memo-processor.js';
+import { CALENDAR_DATE_PATTERN } from './calendar-date.js';
 import {
     canAssetKindBeContainedBy, MAP_AREA_KNOWLEDGE, MAP_ASSET_KINDS, MAP_ASSET_KNOWLEDGE,
     MAP_ASSET_STATES, MAP_CONNECTION_STATES, MAP_SITE_KINDS, MAP_SITE_THREATS,
@@ -16,6 +18,38 @@ const TEXT_KEYS = new Set([
     'architect', 'updater', 'evolution', 'campaign', 'cause', 'summary', 'observable', 'actorIntent',
     'hostSite', 'hostBrief', 'comment', 'value', 'objective', 'description',
 ]);
+
+const CLOCK_TIME_SOURCE = String.raw`\d{1,2}:\d{2}(?:\s*(?:AM|PM))?`;
+const CLOCK_DAY_SOURCE = String.raw`Day\s*\d+`;
+const CLOCK_LABEL_PATTERN = new RegExp(`^(?:${CLOCK_TIME_SOURCE}(?:\\s*,?\\s*(?:${CLOCK_DAY_SOURCE}|${CALENDAR_DATE_PATTERN}))?|(?:${CLOCK_DAY_SOURCE}|${CALENDAR_DATE_PATTERN})(?:\\s*,?\\s*${CLOCK_TIME_SOURCE})?)$`, 'i');
+
+/**
+ * Parse only a complete clock value, rather than accepting prose which merely
+ * contains a date or time. The library stores both the label and its absolute
+ * minute value, so callers also compare the two during validation.
+ */
+export function parseWorldLibraryClock(value) {
+    if (typeof value !== 'string') return null;
+    const label = value.trim();
+    if (!label || label.length > 80 || /[\r\n[\]]/.test(label) || !CLOCK_LABEL_PATTERN.test(label)) return null;
+    const time = label.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+    if (time) {
+        const hour = Number(time[1]), minute = Number(time[2]), meridiem = time[3]?.toUpperCase();
+        if (minute > 59 || (meridiem ? hour < 1 || hour > 12 : hour > 23)) return null;
+    }
+    const day = label.match(/\bDay\s*(\d+)\b/i);
+    if (day && Number(day[1]) < 1) return null;
+    const minutes = parseInWorldTime(label);
+    return Number.isSafeInteger(minutes) && minutes >= 0 ? minutes : null;
+}
+
+function boundaryKey(key) {
+    return String(key).replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^a-z0-9]/gi, '').toLowerCase();
+}
+
+function boundarySet(values) {
+    return new Set([...values].map(boundaryKey));
+}
 
 function check(condition, message) {
     if (!condition) throw new TypeError(message);
@@ -164,8 +198,18 @@ function journey(value) {
     for (const key of ['departedAtMinutes', 'travelMinutes', 'arrivesAtMinutes']) {
         check(Number.isSafeInteger(value[key]) && value[key] >= 0, `Journey ${key} must be a non-negative integer.`);
     }
+    check(value.travelMinutes > 0, 'Journey travel time must be positive.');
+    check(value.arrivesAtMinutes === value.departedAtMinutes + value.travelMinutes,
+        'Journey arrival must equal departure plus travel time.');
+    if (value.delayMinutes !== undefined) check(Number.isSafeInteger(value.delayMinutes) && value.delayMinutes >= 0,
+        'Journey delay must be a non-negative integer.');
     check(value.status === undefined || ['in_transit', 'arrived', 'destroyed'].includes(value.status), 'Invalid journey status.');
     if (value.payload != null) object(value.payload, 'Journey payload must be an object or null.');
+    if (value.status === undefined || value.status === 'in_transit') {
+        object(value.payload, 'An in-transit journey requires a payload.');
+        object(value.payload.carrier, 'An in-transit journey requires a carrier.');
+        text(value.payload.carrier.id, 'Journey carrier needs an ID.', { maximum: 256 });
+    }
     const checked = value.checkedJourneyIds ?? [];
     list(checked, 'Invalid checked journey list.', 50);
     for (const id of checked) text(id, 'Invalid checked journey ID.', { maximum: 256 });
@@ -175,9 +219,10 @@ function geography(value, locationKeys) {
     object(value, 'World geography is required.');
     text(value.worldId, 'Geography needs a world ID.', { maximum: 128 });
     check(typeof value.initialized === 'boolean', 'Geography initialized must be boolean.');
-    object(value.territories ??= {}, 'Territories must be an object.');
-    object(value.sites ??= {}, 'Sites must be an object.');
-    list(value.routes ??= [], 'Routes must be an array.', 4096);
+    for (const key of ['territories', 'sites', 'routes']) check(Object.hasOwn(value, key), `World geography requires ${key}.`);
+    object(value.territories, 'Territories must be an object.');
+    object(value.sites, 'Sites must be an object.');
+    list(value.routes, 'Routes must be an array.', 4096);
     for (const key of Object.keys(value.territories)) check(locationKeys.has(key), `Unknown territory ${key}.`);
     for (const key of Object.keys(value.sites)) check(locationKeys.has(key), `Unknown site ${key}.`);
     const routes = new Set();
@@ -227,6 +272,7 @@ const FORBIDDEN_LIBRARY_KEYS = new Set([
     'currentMemo', 'partyTravel', 'quests', 'messages', 'chatMessages', 'narrator', 'model', 'apiKey', 'executionLogs', 'sourceThreadIds',
     'rpgWorldProgression', 'rpgSkeleton', 'multihogStableId',
 ]);
+const FORBIDDEN_LIBRARY_KEYS_BOUNDARY = boundarySet(FORBIDDEN_LIBRARY_KEYS);
 
 function assertCleanLibraryBoundary(value, path = 'world') {
     if (Array.isArray(value)) {
@@ -238,7 +284,7 @@ function assertCleanLibraryBoundary(value, path = 'world') {
         unsafeReference('World library contains party or player state.', { path });
     }
     for (const [key, item] of Object.entries(value)) {
-        if (FORBIDDEN_LIBRARY_KEYS.has(key)) {
+        if (FORBIDDEN_LIBRARY_KEYS_BOUNDARY.has(boundaryKey(key))) {
             unsafeReference(`World library contains excluded ${key} state.`, { path: `${path}.${key}` });
         }
         assertCleanLibraryBoundary(item, `${path}.${key}`);
@@ -301,6 +347,9 @@ function validateWorldReferences(world, locations) {
     }
     for (const item of world.simulation.map.mapEvolutionJourneys || []) {
         const from = locations.get(item.fromSiteId), to = locations.get(item.toSiteId);
+        if ((item.status === undefined || item.status === 'in_transit') && !to?.map) {
+            check(false, `Journey ${item.id} has an in-transit destination without a local map.`);
+        }
         const allowedAreas = new Set();
         const allowedAssets = new Set();
         const addMap = location => {
@@ -337,10 +386,15 @@ function simulation(value, locationKeys, routeIds) {
     object(value, 'World simulation state is required.');
     for (const key of Object.keys(value)) check(['clock', 'scheduler', 'map', 'campaignConfig'].includes(key),
         `Unsupported world simulation field ${key}.`);
+    for (const component of ['clock', 'scheduler', 'map', 'campaignConfig']) {
+        check(Object.hasOwn(value, component), `World simulation requires ${component} state.`);
+    }
     object(value.clock, 'World clock is required.');
     text(value.clock.label, 'World clock needs a label.', { maximum: 80 });
     check(Number.isSafeInteger(value.clock.minutes) && value.clock.minutes >= 0, 'World clock minutes must be non-negative.');
-    for (const component of ['scheduler', 'map', 'campaignConfig']) object(value[component] ??= {}, `Invalid ${component} state.`);
+    check(parseWorldLibraryClock(value.clock.label) === value.clock.minutes,
+        'World clock label and absolute minutes must agree.');
+    for (const component of ['scheduler', 'map', 'campaignConfig']) object(value[component], `Invalid ${component} state.`);
     for (const key of Object.keys(value.scheduler)) check(LIBRARY_SCHEDULER_FIELDS.has(key),
         `Unsupported world scheduler field ${key}.`);
     if (value.scheduler.mapEvolutionTickScope === 'active') {
@@ -354,7 +408,29 @@ function simulation(value, locationKeys, routeIds) {
         for (const key of Object.keys(value.campaignConfig.syspromptModules)) check(LIBRARY_SYS_PROMPT_MODULES.has(key),
             `Unsupported world prompt module ${key}.`);
     }
-    list(value.map.mapEvolutionJourneys ??= [], 'Invalid journey state.', 512);
+    for (const key of ['mapEvolutionJourneys', 'mapEvolutionSelectedSiteIds']) {
+        check(Object.hasOwn(value.map, key), `World map state requires ${key}.`);
+    }
+    list(value.map.mapEvolutionJourneys, 'Invalid journey state.', 512);
+    list(value.map.mapEvolutionSelectedSiteIds, 'Invalid selected-site state.', 4096);
+    for (const id of value.map.mapEvolutionSelectedSiteIds) {
+        text(id, 'Invalid selected site ID.', { maximum: 256 });
+        check(locationKeys.has(id), `Selected site ${id} is not a world location.`);
+    }
+    for (const field of ['mapEvolutionLastFiredBySite', 'mapEvolutionNextDueBySite', 'mapEvolutionIntervalHoursBySite']) {
+        const records = value.scheduler[field];
+        if (records === undefined) continue;
+        object(records, `Invalid ${field} state.`);
+        for (const id of Object.keys(records)) check(locationKeys.has(id), `${field} references unknown site ${id}.`);
+    }
+    const instructions = value.campaignConfig.worldInstructions;
+    if (instructions !== undefined) {
+        object(instructions, 'World instructions must be an object.');
+        if (instructions.sites !== undefined) {
+            object(instructions.sites, 'World instruction sites must be an object.');
+            for (const id of Object.keys(instructions.sites)) check(locationKeys.has(id), `World instructions reference unknown site ${id}.`);
+        }
+    }
     for (const item of value.map.mapEvolutionJourneys) {
         journey(item);
         check(locationKeys.has(item.fromSiteId) && locationKeys.has(item.toSiteId), `Journey ${item.id} has an unknown endpoint.`);
@@ -454,17 +530,28 @@ const PARTY_KEYS = new Set(['party', 'partyId', 'player', 'playerId', 'playerCha
 const DISCOVERY_KEYS = new Set(['playerMemory', 'playerKnowledge', 'learned', 'discovery', 'discoveredAt', 'discoveryProgress']);
 const CAMPAIGN_KEYS = new Set(['currentMemo', 'partyTravel', 'quests', 'messages', 'chatMessages', 'narrator',
     'model', 'apiKey', 'executionLogs', 'sourceThreadIds']);
+const PARTY_KEYS_BOUNDARY = boundarySet(PARTY_KEYS);
+const DISCOVERY_KEYS_BOUNDARY = boundarySet(DISCOVERY_KEYS);
+const CAMPAIGN_KEYS_BOUNDARY = boundarySet(CAMPAIGN_KEYS);
+
+function boundaryValue(value, key) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+    for (const [candidate, item] of Object.entries(value)) if (boundaryKey(candidate) === key) return item;
+    return undefined;
+}
 
 function partyRecord(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
     return value.id === 'party' || value.entityId === 'party' || value.entity_id === 'party'
-        || String(value.kind || '').toUpperCase() === 'PARTY' || value.player === true || value.isPlayer === true
-        || Boolean(value.partyId || value.playerId || value.playerCharacter || value.protagonist);
+        || String(value.kind || '').toUpperCase() === 'PARTY'
+        || boundaryValue(value, 'player') === true || boundaryValue(value, 'isplayer') === true
+        || Boolean(boundaryValue(value, 'partyid') || boundaryValue(value, 'playerid')
+            || boundaryValue(value, 'playercharacter') || boundaryValue(value, 'protagonist'));
 }
 
 function hasPartyReference(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-    return Object.entries(value).some(([key, item]) => PARTY_KEYS.has(key) && item !== false && item != null && item !== '')
+    return Object.entries(value).some(([key, item]) => PARTY_KEYS_BOUNDARY.has(boundaryKey(key)) && item !== false && item != null && item !== '')
         || partyRecord(value);
 }
 
@@ -472,14 +559,17 @@ function containsPartyState(value) {
     if (partyRecord(value)) return true;
     if (Array.isArray(value)) return value.some(containsPartyState);
     if (!value || typeof value !== 'object') return false;
-    return Object.entries(value).some(([key, item]) => (PARTY_KEYS.has(key) && item !== false && item != null && item !== '')
+    return Object.entries(value).some(([key, item]) => (PARTY_KEYS_BOUNDARY.has(boundaryKey(key)) && item !== false && item != null && item !== '')
         || containsPartyState(item));
 }
 
-function partyLocation(value, sourceChatId) {
+function partyLocation(value, sourceChatId, locationIds = new Set(), partyAssetIds = new Set()) {
     const label = String(value ?? '').trim().toLowerCase();
-    return !label || ['party', '[party]', '[open]', 'player', 'player party'].includes(label)
-        || (sourceChatId && String(value) === String(sourceChatId));
+    if (sourceChatId && String(value) === String(sourceChatId)) return true;
+    // IDs are identifiers, not display labels. A world-owned area or asset
+    // named "player" is valid and must never be treated as the player party.
+    if (locationIds.has(value) && !partyAssetIds.has(value)) return false;
+    return !label || ['party', '[party]', '[open]', 'player', 'player party'].includes(label);
 }
 
 function unsafeReference(message, details) {
@@ -494,7 +584,9 @@ function stripParty(value, { campaign = false } = {}) {
     if (!value || typeof value !== 'object') return value;
     const result = {};
     for (const [key, item] of Object.entries(value)) {
-        if (PARTY_KEYS.has(key) || DISCOVERY_KEYS.has(key) || (campaign && CAMPAIGN_KEYS.has(key))) continue;
+        const normalized = boundaryKey(key);
+        if (PARTY_KEYS_BOUNDARY.has(normalized) || DISCOVERY_KEYS_BOUNDARY.has(normalized)
+            || (campaign && CAMPAIGN_KEYS_BOUNDARY.has(normalized))) continue;
         result[key] = stripParty(item, { campaign });
     }
     return result;
@@ -524,7 +616,7 @@ function sanitizeMap(document, sourceChatId) {
         const source = originalAssets.get(asset.id) || asset;
         if (partyRecord(source)) continue;
         const escorted = hasPartyReference(source);
-        const partyPosition = partyLocation(source.location, sourceChatId);
+        const partyPosition = partyLocation(source.location, sourceChatId, locationIds, partyAssetIds);
         if ((escorted || partyPosition) && source.location != null) {
             const currentIsWorldLocation = !partyPosition && locationIds.has(source.location) && !partyAssetIds.has(source.location);
             const fallback = currentIsWorldLocation ? source.location : source.last_location;

@@ -9,7 +9,9 @@ const DEFINITIVE_CODES = new Set([
 /** A lost response may have committed; a 4xx response or explicit contract error did not authorize a retry. */
 export function isDefinitiveMutationError(error) {
     const status = Number(error?.status || 0);
-    return (status >= 400 && status < 500) || DEFINITIVE_CODES.has(String(error?.code || ''));
+    if (DEFINITIVE_CODES.has(String(error?.code || ''))) return true;
+    // A timeout does not prove that the server did not commit the mutation.
+    return status >= 400 && status < 500 && status !== 408;
 }
 
 /** Retain complete request arguments, including the mutation ID, until the operation is acknowledged. */

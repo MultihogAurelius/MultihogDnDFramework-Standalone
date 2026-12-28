@@ -4,7 +4,7 @@ import {
     advanceWorldSimulation, exportWorldSimulation, getWorldSimulationStatus, getWorldSimulationTimeline,
     listWorldSimulations, listWorldSimulationProfiles, setWorldSimulationSchedule, startWorldSimulation, requireWorldExportReceipt,
 } from './world-library-client.js';
-import { createMutationEnvelopeStore } from './mutation-envelope.js';
+import { createMutationEnvelopeStore, isDefinitiveMutationError } from './mutation-envelope.js';
 
 const simulationMutations = createMutationEnvelopeStore();
 
@@ -41,6 +41,8 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     const interval = host.querySelector('[data-interval]');
     let library = { worldId, revision }, simulation = null, current = null, busy = false, refreshing = false;
     let exported = null, adventureLauncher = null;
+    // One unresolved export/launch operation per action; see operationFence below.
+    const operationFences = new Map();
     let closed = false, refreshSerial = 0, profileSerial = 0;
     const lifetime = new AbortController();
     function invalidatePanel() {
@@ -125,11 +127,32 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         refreshSerial++;
         refreshing = false;
     }
-    async function exportCurrent(name) {
-        const candidate = { worldId: simulation.worldId, expectedWorldRevision: current.revision,
+    function exportCandidate(name) {
+        return { worldId: simulation.worldId, expectedWorldRevision: current.revision,
             expectedScopeRevision: current.scopeRevision, expectedGlobalRevision: current.globalRevision,
             componentRevisions: current.componentRevisions, bookRevisions: current.bookRevisions, name };
-        const key = `export:${simulation.worldId}:${JSON.stringify(candidate)}`;
+    }
+    function exportKey(candidate) {
+        return `export:${simulation.worldId}:${JSON.stringify(candidate)}`;
+    }
+    /** One unresolved export/launch operation per action. While it is unresolved, a retry with the
+     *  same name reuses the pinned candidate and key so the retained mutation envelope — and therefore
+     *  its mutation ID — is replayed exactly, and a completed export receipt is reused instead of
+     *  re-exporting a new world. The fence is released by a successful operation, a definitive export
+     *  rejection, a different name, or a successful state-changing action, so a genuinely new user
+     *  action can start a new operation. */
+    function operationFence(action, name) {
+        let fence = operationFences.get(action);
+        if (!fence || fence.name !== name) {
+            const candidate = exportCandidate(name);
+            fence = { name, candidate, key: exportKey(candidate), receipt: null };
+            operationFences.set(action, fence);
+        }
+        return fence;
+    }
+    async function exportCurrent(name, fence = null) {
+        const candidate = fence ? fence.candidate : exportCandidate(name);
+        const key = fence ? fence.key : exportKey(candidate);
         const args = simulationMutations.get(key, () => candidate);
         try {
             const result = requireWorldExportReceipt(await exportWorldSimulation({ ...args, signal: lifetime.signal }));
@@ -178,6 +201,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                     simulationMutations.fail(key, error);
                     throw error;
                 }
+                operationFences.clear();
                 report('Independent runtime started.');
                 await refresh();
             } else if (action === 'advance') {
@@ -197,6 +221,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                     simulationMutations.fail(key, error);
                     throw error;
                 }
+                operationFences.clear();
                 report(`Tick committed: ${result.result?.run?.jobs?.[0]?.output?.timeLabel || 'world advanced'}.`);
                 await refresh();
             } else if (action === 'continuous') {
@@ -219,6 +244,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                     simulationMutations.fail(key, error);
                     throw error;
                 }
+                operationFences.clear();
                 if (!closed) {
                     current = { ...current, schedule: result.schedule };
                     simulation = { ...simulation, schedule: result.schedule };
@@ -241,6 +267,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                     simulationMutations.fail(key, error);
                     throw error;
                 }
+                operationFences.clear();
                 if (!closed) {
                     current = { ...current, schedule: result.schedule };
                     simulation = { ...simulation, schedule: result.schedule };
@@ -253,7 +280,18 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             } else if (action === 'launch') {
                 const name = globalThis.prompt('Name the evolved library world', `${simulation.title} · evolved`);
                 if (name === null) return;
-                const launchedWorld = await exportCurrent(name);
+                const fence = operationFence('launch', name);
+                let launchedWorld = fence.receipt;
+                if (!launchedWorld) {
+                    try {
+                        launchedWorld = await exportCurrent(name, fence);
+                        fence.receipt = launchedWorld;
+                    } catch (error) {
+                        // A definitive export rejection did not commit; the next click may start fresh.
+                        if (isDefinitiveMutationError(error)) operationFences.delete('launch');
+                        throw error;
+                    }
+                }
                 const { characters, this_chid } = await import('../../script.js');
                 let avatar = characters[this_chid]?.avatar || '';
                 if (!avatar) {
@@ -266,15 +304,24 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 await adventureLauncher.launch({ worldId: launchedWorld.world.id,
                     revision: launchedWorld.world.revision, name: `${launchedWorld.world.title} Adventure`,
                     ownerKey: avatar.replace(/\.png$/i, ''), avatar, signal: lifetime.signal });
+                operationFences.delete('launch');
                 exported = launchedWorld;
                 report(`Launched an independent adventure from ${launchedWorld.world.title}. Opening narration remains a separate step.`);
                 if (!closed) onChanged();
             } else if (action === 'export') {
                 const name = globalThis.prompt('Name the evolved library world', `${simulation.title} · evolved`);
                 if (name === null) return;
-                exported = await exportCurrent(name);
-                report(`Saved evolved world ${exported.world.id} at revision ${exported.world.revision}.`);
-                if (!closed) onChanged();
+                const fence = operationFence('export', name);
+                try {
+                    exported = await exportCurrent(name, fence);
+                    operationFences.delete('export');
+                    report(`Saved evolved world ${exported.world.id} at revision ${exported.world.revision}.`);
+                    if (!closed) onChanged();
+                } catch (error) {
+                    // A definitive export rejection did not commit; the next click may start fresh.
+                    if (isDefinitiveMutationError(error)) operationFences.delete('export');
+                    throw error;
+                }
             }
         } catch (error) { report(error.message); } finally { busy = false; render(); }
     });

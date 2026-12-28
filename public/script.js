@@ -1700,6 +1700,15 @@ export function cancelDebouncedChatSave() {
  * @param {boolean} [options.clearData=false] Optionally clear the chat array's contents.
  */
 export async function clearChat({ clearData = false } = {}) {
+    if (clearData && (pendingChatSave || pendingMetadataSave)) {
+        const pendingChatIds = new Set([pendingChatSave, pendingMetadataSave].filter(Boolean).map(item => item.chatId));
+        await flushPendingChatSaves();
+        const current = getChatIdentity();
+        if (pendingChatSave || pendingMetadataSave || current.state !== 'loaded'
+            || [...pendingChatIds].some(chatId => current.chatId !== chatId)) {
+            throw new Error('The current chat has unsaved changes. Wait for the save to finish or review the conflict before changing chats.');
+        }
+    }
     invalidateChatView();
     cancelDebouncedChatSave();
     cancelDebouncedMetadataSave();
@@ -8063,6 +8072,7 @@ export async function openCharacterChat(file_name, chatId = '', { signal } = {})
     $('#selected_chat_pole').val(file_name);
     await createOrEditCharacter();
     assertView();
+    return getChatIdentity();
 }
 
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////

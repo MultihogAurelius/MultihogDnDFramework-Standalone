@@ -272,7 +272,7 @@ export async function saveSqliteChatMetadata({ metadata, headers, identity = get
 }
 
 export async function saveSqliteChatSnapshot({ messages, metadata, headers, allowClear = false, signal = getChatViewSignal(), reviewRewind }) {
-    const identity = getChatIdentity();
+    const identity = { ...getChatIdentity() };
     if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {
         const error = new Error('Chat save rejected because no successfully loaded SQLite revision is active.');
         error.code = 'LOAD_TOKEN_REQUIRED';
@@ -282,30 +282,44 @@ export async function saveSqliteChatSnapshot({ messages, metadata, headers, allo
     const snapshotMessages = JSON.parse(JSON.stringify(omitStreamingPlaceholders(messages)));
     const snapshotMetadata = metadata === undefined ? undefined : JSON.parse(JSON.stringify(metadata));
     return enqueue(identity.chatId, async () => {
-        const live = getChatIdentity();
-        if (signal.aborted || live.chatId !== identity.chatId || live.state !== 'loaded') {
-            throw new Error('The active chat changed before its save began.');
-        }
+        const assertCurrent = () => {
+            const live = getChatIdentity();
+            if (signal.aborted || live.chatId !== identity.chatId || live.state !== 'loaded') {
+                throw new Error('The active chat changed before its save began.');
+            }
+            if (live.revision !== identity.revision || live.loadToken !== identity.loadToken) {
+                throw Object.assign(new Error('Reload the changed chat before applying this captured snapshot.'), {
+                    code: 'REVISION_CONFLICT', status: 409,
+                });
+            }
+        };
+        assertCurrent();
         const header = { chat_metadata: snapshotMetadata, user_name: 'unused', character_name: 'unused' };
         async function sendSnapshot(keepRewindConflicts) {
+            assertCurrent();
             const mutationId = generateUuid();
             const body = {
                 keepRewindConflicts,
-                chatId: live.chatId,
-                expectedRevision: live.revision,
-                loadToken: live.loadToken,
+                chatId: identity.chatId,
+                expectedRevision: identity.revision,
+                loadToken: identity.loadToken,
                 mutationId,
                 chat: [header, ...snapshotMessages],
                 clearConfirmation: allowClear ? 'CLEAR_CHAT' : undefined,
             };
-            await outboxWrite({ mutationId, url: '/api/chats/save', body, chatId: live.chatId, createdAt: Date.now() });
+            await outboxWrite({ mutationId, url: '/api/chats/save', body, chatId: identity.chatId, createdAt: Date.now() });
+            assertCurrent();
             try {
                 const result = await post('/api/chats/save', body, headers);
-                if (result.chatId !== live.chatId || result.revision !== live.revision + 1 || typeof result.loadToken !== 'string' || !result.loadToken) {
+                if (result.chatId !== identity.chatId || result.revision !== identity.revision + 1 || typeof result.loadToken !== 'string' || !result.loadToken) {
                     throw new Error('Invalid chat save acknowledgement. Reload before editing.');
                 }
                 await outboxDelete(mutationId);
-                if (!signal.aborted && current.chatId === live.chatId && current.state === 'loaded') setLoadedChatIdentity({ ...live, ...result });
+                const active = getChatIdentity();
+                if (!signal.aborted && active.chatId === identity.chatId && active.state === 'loaded'
+                    && active.revision === identity.revision && active.loadToken === identity.loadToken) {
+                    setLoadedChatIdentity({ ...identity, ...result });
+                }
                 return result;
             } catch (error) {
                 if (error.status === 409 && error.code === 'CHAT_REWIND_CONFLICT') {
@@ -315,12 +329,13 @@ export async function saveSqliteChatSnapshot({ messages, metadata, headers, allo
                     if (!keepRewindConflicts && reviewRewind && token && fields?.length && !signal.aborted) {
                         if (!await reviewRewind(fields)) return { cancelled: true };
                         const active = getChatIdentity();
-                        if (signal.aborted || active.state !== 'loaded' || active.chatId !== live.chatId || active.revision !== live.revision) {
+                        if (signal.aborted || active.state !== 'loaded' || active.chatId !== identity.chatId
+                            || active.revision !== identity.revision || active.loadToken !== identity.loadToken) {
                             throw new Error('The active chat changed during rewind review.');
                         }
                         return sendSnapshot(token);
                     }
-                } else if (error.status === 409 && !signal.aborted && current.chatId === live.chatId) {
+                } else if (error.status === 409 && !signal.aborted && current.chatId === identity.chatId) {
                     current = { ...current, state: 'conflict', conflict: error };
                 }
                 throw error;

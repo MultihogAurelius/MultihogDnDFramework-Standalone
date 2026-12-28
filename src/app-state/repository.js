@@ -700,7 +700,7 @@ export class AppStateRepository {
             if (recovery) recovery.commit(sequence, mutationId, resultChecksum);
             return { ...response, checksum: resultChecksum };
         } catch (error) {
-            this.database.exec('ROLLBACK');
+            if (this.database.isTransaction) this.database.exec('ROLLBACK');
             throw error;
         } finally {
             for (const item of sessions) {

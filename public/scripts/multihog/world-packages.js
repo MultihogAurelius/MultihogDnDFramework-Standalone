@@ -57,12 +57,14 @@ export async function openWorldChat({ chatId, name, avatar = characters[this_chi
     if (!avatar || characters[this_chid]?.avatar !== avatar) throw new Error('Could not open the selected narrator.');
     if (!forceReload && getChatIdentity().state === 'loaded' && getChatIdentity().chatId === chatId) return;
     signal?.throwIfAborted();
-    if (signal) await openCharacterChat(name, chatId, { signal });
-    else await openCharacterChat(name, chatId);
+    const opened = signal ? await openCharacterChat(name, chatId, { signal }) : await openCharacterChat(name, chatId);
     signal?.throwIfAborted();
-    if (getChatIdentity().state !== 'loaded' || getChatIdentity().chatId !== chatId) {
+    const current = getChatIdentity();
+    const openedChatId = opened?.chatId || chatId;
+    if (current.state !== 'loaded' || current.chatId !== openedChatId || (opened?.state && opened.state !== 'loaded')) {
         throw new Error('The saved world could not be opened. Select it from the chat list.');
     }
+    return current;
 }
 
 function downloadWorld(world) {

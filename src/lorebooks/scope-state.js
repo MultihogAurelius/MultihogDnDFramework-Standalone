@@ -2,11 +2,15 @@ import { LORE_SCOPE_STATE_KEYS } from '../../public/scripts/multihog/schema-regi
 
 const ID = /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/;
 const KNOWN_KEYS = new Set(LORE_SCOPE_STATE_KEYS);
+// Unknown fields are preserved for forward compatibility, but prompt-injection
+// payloads are never valid canonical lore scope state.
+const NON_PERSISTENT_KEYS = new Set(['injectedPrompt']);
 
 export function sanitizeScopeState(state) {
     const source = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
     const clean = {};
     for (const [key, value] of Object.entries(source)) {
+        if (NON_PERSISTENT_KEYS.has(key)) continue;
         if (!KNOWN_KEYS.has(key)) {
             if (value !== undefined) clean[key] = structuredClone(value);
             continue;

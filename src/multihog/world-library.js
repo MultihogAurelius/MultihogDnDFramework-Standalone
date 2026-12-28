@@ -3,17 +3,19 @@ import { DOCUMENT_TYPES } from '../app-state/document-types.js';
 import { locationRows } from '../lorebooks/spatial-world.js';
 import { snapshotEntryRow } from '../lorebooks/entry-snapshot.js';
 import { mapStoreDivergence } from '../lorebooks/map-store.js';
-import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
+import { extractCurrentTimeStr } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import {
     WORLD_LIBRARY_FORMAT,
     WORLD_LIBRARY_VERSION,
     validateWorldLibraryPackage,
     validateWorldTransfer,
     sanitizeWorldLibraryPackage,
+    parseWorldLibraryClock,
     worldLibrarySummary,
 } from '../../public/scripts/multihog/world-library-package.js';
 import { MultihogStateError, MultihogRevisionConflictError } from './errors.js';
 import { installLibraryWorld } from './world-library-install.js';
+import { createBlankWorldLibrary } from './world-library-create.js';
 
 const TYPE = DOCUMENT_TYPES.WORLD_LIBRARY;
 const WORLD_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -335,17 +337,34 @@ export function captureCampaignWorld({ repository, chatId = null, scopeId: reque
         if (!spatial || typeof spatial !== 'object') throw failure('This campaign has no active world map to export.', 'WORLD_MAP_REQUIRED', 409);
         const currentMemo = String(tracker.value.currentMemo || '');
         const timeBlock = currentMemo.match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i)?.[1] || '';
-        const clockLabel = extractCurrentTimeStr(timeBlock);
-        const clockMinutes = parseInWorldTime(clockLabel);
-        if (!clockLabel || !Number.isFinite(clockMinutes)) throw failure('Set a valid campaign clock before exporting the world.', 'WORLD_CLOCK_REQUIRED', 409);
+        const timeLines = timeBlock.split('\n').map(line => line.trim()).filter(Boolean);
+        const clockLines = timeLines.filter(line => !/^last\s+rest:/i.test(line));
+        const clockLabel = clockLines.length === 1 ? extractCurrentTimeStr(timeBlock) : '';
+        const clockMinutes = parseWorldLibraryClock(clockLabel);
+        if (clockMinutes === null) throw failure('Set a valid campaign clock before exporting the world.', 'WORLD_CLOCK_REQUIRED', 409);
         const journeys = Array.isArray(map.value.mapEvolutionJourneys) ? map.value.mapEvolutionJourneys : [];
+        const capturedMap = pick(map.value, MAP_FIELDS);
+        // These two collections have explicit empty defaults in state hydration.
+        // Materialize them at the capture boundary so the saved package is
+        // complete without inventing any non-default simulation state.
+        for (const field of MAP_FIELDS) if (!Object.hasOwn(capturedMap, field)) capturedMap[field] = [];
         assertSafeSimulationState({ database, scopeId, scheduler, map, tracker });
         const entries = fullRows(database, scopeId);
         const locations = selectWorldLocations(entries, spatial, config.value.worldInstructions, journeys,
             map.value.mapEvolutionSelectedSiteIds, scheduler.value);
         const books = database.prepare(`SELECT b.name, b.revision FROM scope_books s JOIN lorebooks b ON b.id=s.lorebook_id
             WHERE s.scope_id=? ORDER BY b.id`).all(scopeId);
-        for (const book of books) checkRevision(expected.bookRevisions?.[book.name], book.revision, `Lorebook ${book.name}`);
+        const actualBookRevisions = Object.fromEntries(books.map(book => [book.name, Number(book.revision)]));
+        if (expected.bookRevisions !== undefined) {
+            const names = new Set([...Object.keys(expected.bookRevisions), ...Object.keys(actualBookRevisions)]);
+            for (const name of names) {
+                const expectedHas = Object.hasOwn(expected.bookRevisions, name), actualHas = Object.hasOwn(actualBookRevisions, name);
+                if (!expectedHas || !actualHas || Number(expected.bookRevisions[name]) !== Number(actualBookRevisions[name])) {
+                    throw new MultihogRevisionConflictError(expectedHas ? Number(expected.bookRevisions[name]) : 0,
+                        actualHas ? Number(actualBookRevisions[name]) : 0, `Lorebook ${name} changed during the world export.`);
+                }
+            }
+        }
         return {
             chatId: worldScope ? null : chatId,
             scopeId,
@@ -363,7 +382,7 @@ export function captureCampaignWorld({ repository, chatId = null, scopeId: reque
             simulation: {
                 clock: { label: clockLabel, minutes: clockMinutes },
                 scheduler: { ...pick(global.value, GLOBAL_WORLD_FIELDS), ...pick(scheduler.value, SCHEDULER_FIELDS) },
-                map: pick(map.value, MAP_FIELDS),
+                map: capturedMap,
                 campaignConfig: {
                     ...(config.value.worldInstructions ? { worldInstructions: structuredClone(config.value.worldInstructions) } : {}),
                     ...(config.value.mapEvolutionCurveballs !== undefined ? { mapEvolutionCurveballs: structuredClone(config.value.mapEvolutionCurveballs) } : {}),
@@ -430,7 +449,7 @@ function saveWorldOperation(app, { mutationId, request, prepare }) {
     } });
 }
 
-export function exportCampaignWorld({ app, repository, chatId, title, mutationId, expected = {} }) {
+export function exportCampaignWorld({ app, repository, chatId, title, mutationId, expected = {}, validateSource = null }) {
     validateExpectedRevisions(expected);
     requiredMutationId(mutationId);
     const nextTitle = requiredTitle(title);
@@ -438,6 +457,10 @@ export function exportCampaignWorld({ app, repository, chatId, title, mutationId
         mutationId,
         request: { action: 'world.export', chatId, title: nextTitle, expected },
         prepare: () => {
+            // The document receipt is checked before this callback. Validate
+            // only new exports, so an exact retry remains replayable after the
+            // source chat has advanced or been renamed.
+            validateSource?.();
             const captured = captureCampaignWorld({ repository, chatId, expected, database: app.database });
             return { title: nextTitle, source: captured, sourceChatId: chatId,
                 responseExtra: { source: captured.source } };
@@ -478,6 +501,24 @@ export function exportIndependentWorld({ app, repository, worldId, title, mutati
     });
 }
 
+export function createWorldLibrary(app, {
+    title, mutationId, premise = '', time = 'Day 1, 08:00', regionCount = 1, sitesPerRegion = 1, mapFlavor = '', lore = '',
+} = {}) {
+    requiredMutationId(mutationId);
+    const nextTitle = requiredTitle(title);
+    const options = { premise, time, regionCount, sitesPerRegion, mapFlavor, lore };
+    return saveWorldOperation(app, {
+        mutationId,
+        request: { action: 'world.create', title: nextTitle, options },
+        prepare: () => {
+            // Generate identities only after the stable mutation receipt has
+            // had its chance to replay a previously committed creation.
+            const world = createBlankWorldLibrary({ title: nextTitle, ...options });
+            return { title: nextTitle, source: world, sanitize: false };
+        },
+    });
+}
+
 export function importWorldLibrary(app, input, { title, mutationId } = {}) {
     requiredMutationId(mutationId);
     const nextTitle = title === undefined ? null : requiredTitle(title);
@@ -496,7 +537,7 @@ export function importWorldLibrary(app, input, { title, mutationId } = {}) {
             if (transfer.kind !== 'library') {
                 throw failure(transfer.compatibility.message, 'SCENARIO_V1_COMPATIBILITY_REQUIRED', 400, transfer.compatibility);
             }
-            return { title: nextTitle || transfer.world.title, source: transfer.world };
+            return { title: nextTitle || transfer.world.title, source: transfer.world, sanitize: false };
         },
     });
 }

@@ -37,13 +37,18 @@ export function createAdventureWorldLauncher({ openChat, fetchImpl } = {}) {
     }
 
     return {
-        async launch({ worldId, revision, name, ownerKey, avatar = '', signal } = {}) {
+        async launch({ worldId, revision, name, ownerKey, avatar = '', chatId, reuseFreshChat = false,
+            expectedChatRevision, loadToken, signal } = {}) {
             if (!worldId || !Number.isInteger(revision) || revision < 1) throw new Error('Select a saved world revision first.');
             if (!ownerKey) throw new Error('Choose a Narrator before launching the adventure.');
+            if (reuseFreshChat && !chatId) throw new Error('Choose the fresh chat to reuse before launching the adventure.');
+            signal?.throwIfAborted();
             const campaignName = String(name || 'Adventure').trim().slice(0, 200);
-            const key = JSON.stringify([worldId, revision, campaignName, ownerKey]);
+            const key = JSON.stringify([worldId, revision, campaignName, ownerKey, chatId || null, reuseFreshChat]);
             const existing = flights.get(key);
-            if (existing && activeKey === key && existing.generation === generation) return existing.promise;
+            if (existing && activeKey === key && existing.generation === generation && !existing.controller.signal.aborted) {
+                return existing.promise;
+            }
             if (activeKey !== key) {
                 for (const flight of flights.values()) flight.controller.abort();
                 generation++;
@@ -57,7 +62,8 @@ export function createAdventureWorldLauncher({ openChat, fetchImpl } = {}) {
             const flightSignal = controller.signal;
             let request = pending.get(key);
             if (!request) {
-                request = { key, chatId: generateUuid(), mutationId: generateUuid(), created: null };
+                request = { key, chatId: chatId || generateUuid(), mutationId: generateUuid(), created: null,
+                    reuseFreshChat, expectedChatRevision, loadToken };
                 pending.set(key, request);
             }
             const promise = (async () => {
@@ -66,22 +72,36 @@ export function createAdventureWorldLauncher({ openChat, fetchImpl } = {}) {
                     if (!request.created) {
                         const launched = await launchSavedWorld({
                             worldId, expectedWorldRevision: revision, name: campaignName, ownerKey,
-                            chatId: request.chatId, mutationId: request.mutationId, signal: flightSignal, fetchImpl,
+                            chatId: request.chatId, mutationId: request.mutationId,
+                            reuseFreshChat: request.reuseFreshChat,
+                            ...(request.reuseFreshChat ? {
+                                expectedChatRevision: request.expectedChatRevision, loadToken: request.loadToken,
+                            } : {}),
+                            signal: flightSignal, fetchImpl,
                         });
                         request.created = launched;
                     }
                     assertCurrent(key, expectedGeneration, flightSignal);
-                    await openInstalled(request.created, avatar, { key, expectedGeneration, signal: flightSignal });
+                    const opened = await openInstalled(request.created, avatar, { key, expectedGeneration, signal: flightSignal });
                     assertCurrent(key, expectedGeneration, flightSignal);
                     const identity = getChatIdentity();
-                    if (identity.state !== 'loaded' || identity.chatId !== request.created.chatId) {
+                    const openedChatId = opened?.chatId || request.created.chatId;
+                    if (identity.state !== 'loaded' || identity.chatId !== openedChatId || (opened?.state && opened.state !== 'loaded')) {
                         throw Object.assign(new Error('The adventure was installed but its chat could not be opened. Use the chat list to open it.'), {
                             code: 'WORLD_LAUNCH_OPEN_FAILED', launched: request.created,
                         });
                     }
-                    return request.created;
+                    return identity.chatId === request.created.chatId ? request.created : {
+                        ...request.created, chatId: identity.chatId, revision: identity.revision, loadToken: identity.loadToken,
+                    };
                 } catch (error) {
                     if (!request.created && isDefinitiveMutationError(error)) pending.delete(key);
+                    const cancelled = error?.name === 'AbortError' || error?.code === 'ABORTED';
+                    if (request.created && !cancelled && !error?.launched && error && typeof error === 'object') {
+                        // Preserve the installed identity for draft recovery and
+                        // retry. Cancellation/supersession must not retarget it.
+                        error.launched = request.created;
+                    }
                     throw error;
                 }
             })();

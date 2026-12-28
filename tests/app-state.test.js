@@ -6,6 +6,8 @@ import { createDatabaseBackup, restoreDatabaseBackup, verifyDatabaseFile } from 
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../src/app-state/document-types.js';
 import { MutationReuseError, RevisionConflictError } from '../src/app-state/errors.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
+import { UserStateRedoLog } from '../src/chat-state/redo-log.js';
+import { registerRecoveryLog, unregisterRecoveryLog } from '../src/user-state/recovery-log-registry.js';
 
 describe('race-proof application state', () => {
     let directory;
@@ -67,6 +69,31 @@ describe('race-proof application state', () => {
             mutationId: 'rollback',
         })).toThrow('injected');
         expect(repository.getDocument(DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, 'chat-a')).toBeNull();
+    });
+
+    test('preserves the original post-commit recovery failure and replays deletion', () => {
+        const recovery = new UserStateRedoLog(directory);
+        registerRecoveryLog(directory, recovery);
+        const request = { type: DOCUMENT_TYPES.MULTIHOG_CAMPAIGN, key: 'delete-recovery', expectedRevision: 1,
+            mutationId: 'delete-recovery-mutation' };
+        try {
+            repository.commitDocument({ type: request.type, key: request.key, value: { memo: 'committed' },
+                expectedRevision: 0, mutationId: 'delete-seed' });
+            const commit = recovery.commit.bind(recovery);
+            let fail = true;
+            recovery.commit = (...args) => {
+                if (fail) {
+                    fail = false;
+                    throw new Error('post-commit recovery failure');
+                }
+                return commit(...args);
+            };
+            expect(() => repository.deleteDocument(request)).toThrow('post-commit recovery failure');
+            expect(repository.getDocument(request.type, request.key)).toBeNull();
+            expect(repository.deleteDocument(request)).toMatchObject({ deleted: true, idempotent: true });
+        } finally {
+            unregisterRecoveryLog(directory, recovery);
+        }
     });
 
     test('stores only ten checksum-deduplicated memo/map history steps outside campaign JSON', () => {

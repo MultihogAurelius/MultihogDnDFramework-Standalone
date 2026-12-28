@@ -8,6 +8,8 @@ The per-user SQLite document store, versioned library package, snapshot capture,
 
 The saved-world manager, campaign **Export World As…**, saved-only adventure picker, read-only draft selection, and explicit launch are wired. The adventure picker holds only a world UUID and revision until launch; it does not open a chat or change the Narrator while browsing. Launch installs an independent copy and leaves opening narration as a separate explicit step. Export requests carry revision fingerprints, and independent capture requires an explicit world-owned campaign configuration rather than accepting a missing or shared scope owner.
 
+**Audit hardening shipped:** export confirmation pins the chat UUID, revision, load token, and view signal through the popup and import awaits; scope inspection separately pins the lore scope and component/global revisions. Navigation, retargeting, or revision changes at those guarded boundaries reject the export before a request is sent. Launch/export retries reuse the original mutation identity while its receipt is retained, and destructive chat navigation flushes pending saves or refuses to proceed. Canonical lore scope writes preserve forward-compatible unknown fields but never persist the reserved `injectedPrompt` payload.
+
 Independent simulation uses separate world tables and a world-owned scope/clock, never a hidden chat. Manual ticks and durable continuous schedules run through the production Map Evolution executor with no chat rows, messages, player bubble, or Narrator turn. The server scheduler resumes durable jobs after restart-style recovery and preserves revision-checked schedule state. Due schedule claims and their job creation commit in one transaction, and schedule rows are included in recovery tracking. Native acknowledged connections can be used without creating a saved generation profile; its reserved fallback ID cannot be shadowed by a saved profile.
 
 World creation supports region/site counts plus optional map-flavor and lore notes. Evolved worlds can be exported and explicitly launched as adventures. The old chat-based scenario editor remains only as an explicitly named legacy compatibility path; the public picker functions use saved library entries exclusively.
@@ -110,7 +112,7 @@ Launch reuses an eligible untouched fresh chat when one is explicitly supplied. 
 Run the focused offline suites from the repository root:
 
 ```bash
-npm --prefix tests run test:unit -- --runTestsByPath world-library.test.js world-library-roundtrip.test.js world-library-http.test.js world-library-create.test.js world-package.test.js map-store.test.js app-state.test.js chat-state.test.js world-simulation.test.js chat-navigation-lifecycle.test.js --runInBand
+npm --prefix tests run test:unit -- --runTestsByPath world-library.test.js world-library-roundtrip.test.js world-library-http.test.js world-library-create.test.js world-library-fuzz.test.js world-library-boundary.test.js world-package.test.js map-store.test.js app-state.test.js chat-state.test.js world-simulation.test.js chat-navigation-lifecycle.test.js deferred-chat-save.test.js world-simulation-controller.test.js lorebooks.test.js --runInBand
 npm --prefix public/scripts/extensions/multihog test -- --run
 ```
 
@@ -120,6 +122,10 @@ The independent-runtime suite additionally covers zero chat rows/messages, mappe
 
 ### Remaining validation and scope
 
+- **Receipt retention needs a policy decision.** App-state receipts are bounded to seven days or 500 entries, chat receipts to seven days or 1,000 entries, and generation receipts use the same bounded policy. Exact retry replay is guaranteed only while the original receipt remains; replay after pruning can instead allocate a new identity or return not-found.
+- **Unmapped active journeys need a product decision.** The current validator deliberately rejects an active in-transit journey whose destination has no local map. That fail-closed behavior is stricter than the contract's allowance for unplaced or unmapped world locations and travelers absent from endpoint maps; supporting such journeys requires an explicit ownership/reference policy.
+- **Scheduler recovery remains a follow-up.** Registry initialization can fall back without a scheduler after transient lore initialization failure, worlds are claimed sequentially, persistent queue errors lack durable backoff, and scheduler stop does not await its running loop before repository close.
+- **Metadata-only queued writes and deletion refresh remain review items.** Full message snapshots are pinned against stale identities, but metadata-only writes retain their existing successive-revision behavior. Library deletion refresh can also leave stale panel state until the next explicit refresh.
 - No production CLI dyno or browser/UI validation has been run; these offline suites do not claim live interaction or live-model behavior. Use the dyno only with the required simulation opt-in.
 - Blank-world creation is a deterministic seed with optional map-flavor and lore notes, not an AI world-generation wizard.
 - Independent mode intentionally suppresses player chronicles, World Report stamping, and player/party operations. It evolves world-owned Map Evolution state only.

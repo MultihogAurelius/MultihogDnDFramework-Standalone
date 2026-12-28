@@ -13,6 +13,9 @@ it('retains the exact mutation envelope after an uncertain response', () => {
     expect(store.has('world')).toBe(true);
     store.fail('world', { status: 500 });
     expect(store.has('world')).toBe(true);
+    store.fail('world', { status: 408 });
+    expect(store.has('world')).toBe(true);
+    expect(isDefinitiveMutationError({ status: 408 })).toBe(false);
     store.acknowledge('world');
     expect(store.has('world')).toBe(false);
 });

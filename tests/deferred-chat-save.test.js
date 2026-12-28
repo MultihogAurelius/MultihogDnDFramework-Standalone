@@ -171,3 +171,45 @@ test('concurrent flushPendingChatSaves awaits the in-flight save without double-
     await Promise.all([first, waiter]);
     expect(f.saveChat).toHaveBeenCalledTimes(1);
 });
+
+function clearChatFixture(flushBehavior) {
+    const clearStart = source.indexOf('export async function clearChat(');
+    const clearBody = source.slice(clearStart, source.indexOf('\n}', clearStart) + 2).replace('export ', '');
+    const events = [];
+    const identity = { state: 'loaded', chatId: 'campaign-sc', revision: 5, loadToken: 'rev-5' };
+    const chat = [{ message_id: 'm1', mes: 'unsaved' }];
+    const jq = () => ({ length: 0, children: () => ({ remove() {} }), remove() {}, trigger() { return this; } });
+    const deps = {
+        initialPending: { chatId: identity.chatId, signal: { aborted: false } }, flushBehavior, events, identity, chat,
+        getChatIdentity: () => identity, invalidateChatView: () => events.push('invalidate'), cancelDebouncedChatSave() {}, cancelDebouncedMetadataSave() {},
+        closeMessageEditor() {}, extension_prompts: {}, is_delete_mode: false, chatElement: { children: () => ({ remove() {} }) },
+        $: jq, console: { debug() {}, log() {} },
+    };
+    const harness = new Function(...Object.keys(deps), `
+        let pendingChatSave = initialPending;
+        let pendingMetadataSave = null;
+        async function flushPendingChatSaves() {
+            events.push('flush');
+            if (flushBehavior === 'complete') pendingChatSave = null;
+        }
+        ${clearBody}
+        return { clearChat, getState: () => ({ pendingChatSave }) };
+    `)(...Object.values(deps));
+    return { ...harness, events, chat };
+}
+
+test('clearData flushes a pending save before invalidating the chat view', async () => {
+    const f = clearChatFixture('complete');
+    await f.clearChat({ clearData: true });
+    expect(f.events).toEqual(['flush', 'invalidate']);
+    expect(f.getState().pendingChatSave).toBeNull();
+    expect(f.chat).toHaveLength(0);
+});
+
+test('clearData refuses to discard a pending save that cannot be flushed', async () => {
+    const f = clearChatFixture('pending');
+    await expect(f.clearChat({ clearData: true })).rejects.toThrow('unsaved');
+    expect(f.events).not.toContain('invalidate');
+    expect(f.chat).toHaveLength(1);
+    expect(f.getState().pendingChatSave).not.toBeNull();
+});

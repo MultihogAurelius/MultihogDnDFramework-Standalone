@@ -33,6 +33,7 @@ import { selectMapEvolutionSystemPrompt } from '../../public/scripts/extensions/
 import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { prepareDungeonMapTransaction } from './dungeon-map-context.js';
 import { MultihogStateError } from './errors.js';
+import { assertIndependentInputRevisions } from './world-input-revisions.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
 import { initialUserPrompt, correctionPrompt, EVOLUTION_AUTHORITY_CONTRACT } from '../../public/scripts/extensions/multihog/map-evolution-prompt-builder.js';
@@ -247,11 +248,14 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const rollEnRouteDie = typeof testHooks?.rollEnRouteDie === 'function' ? testHooks.rollEnRouteDie : secureRollDie;
     const rollClashDie = typeof testHooks?.rollClashDie === 'function' ? testHooks.rollClashDie : secureRollDie;
     const run = getJobGenerationRun(repository, job);
+    assertIndependentInputRevisions(repository, run, job);
     const plan = run.mode === 'manual' && run.promptSnapshot?.agentKind === MAP_EVOLUTION_JOB_KIND
         ? run.promptSnapshot.manualEvolution : null;
     // An event is context for ordinary elapsed time, not a direct command. Keep
     // transit, report consumption, curveballs, and clash adjudication active.
     const manual = plan?.simulation ? { ...plan, instruction: '' } : plan;
+    const scheduled = Boolean(plan?.scheduled);
+    const requestedSiteIds = scheduled ? plan?.scheduledSiteIds : plan?.siteIds;
     const settings = runtimeSettings(repository, run);
     const documents = Object.fromEntries([MULTIHOG_COMPONENTS.MAP, MULTIHOG_COMPONENTS.SCHEDULER, MULTIHOG_COMPONENTS.TRACKER]
         .map(component => [component, repository.getComponent('campaign', run.worldId || run.chatId, component)]));
@@ -270,7 +274,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         else stateOperations.push({ type: 'set', path, value });
     };
     const expectedBookRevisions = {};
-    if (!manual && (settings.mapEvolutionEnabled === false || settings.routerEnabled === false)) {
+    if ((!manual || scheduled) && (settings.mapEvolutionEnabled === false || settings.routerEnabled === false)) {
         return complete(repository, job, { changed: false, skipped: 'disabled' });
     }
     if (manual?.simulation?.worldReport && !manual.siteIds.length) {
@@ -431,12 +435,12 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         arrivedSiteIds.add(site.entryId);
     };
     const intervalHoursFor = evolutionIntervalHoursForSettings(settings, worldMode ? '' : pickActiveSiteForLocation(sites, currentLocation)?.entryId || '');
-    if (worldMode) settings.mapEvolutionTickScope = 'all';
-    const selection = manual ? { baseline: [], due: sites.filter(site => manual.siteIds.includes(site.entryId)) } : pickSitesForEvolutionTick(sites, {
+    if (worldMode && !scheduled) settings.mapEvolutionTickScope = 'all';
+    const selection = manual && !scheduled ? { baseline: [], due: sites.filter(site => manual.siteIds.includes(site.entryId)) } : pickSitesForEvolutionTick(sites, {
         scope: settings.mapEvolutionTickScope,
         count: settings.mapEvolutionTickCount,
         randomize: settings.mapEvolutionTickRandomize !== false,
-        selectedSiteIds: settings.mapEvolutionSelectedSiteIds,
+        selectedSiteIds: scheduled && Array.isArray(requestedSiteIds) ? requestedSiteIds : settings.mapEvolutionSelectedSiteIds,
         currentRoot,
         currentMinutes,
         intervalHoursFor,
@@ -552,7 +556,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     };
     // Phase 0.5: Resolve mid-transit overland crossings chronologically before landing due arrivals.
     if (!manual?.instruction && worldRoutes.length) {
-        const allowedSiteIds = manual?.siteIds?.length ? new Set(manual.siteIds) : null;
+        const allowedSiteIds = requestedSiteIds?.length ? new Set(requestedSiteIds) : null;
         const siteLabels = {};
         for (const row of locRows) {
             if (row?.id && row?.label) siteLabels[row.id] = row.label;
@@ -675,7 +679,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         }
     }
     // Phase 1: Land due arrivals deterministically (no pre-arrival LLM pass).
-    const dueArrivals = dueJourneysAt(journeys, currentMinutes, manual ? { siteIds: manual.siteIds } : {})
+    const dueArrivals = dueJourneysAt(journeys, currentMinutes, manual ? { siteIds: requestedSiteIds || undefined } : {})
         .filter(journey => journey.id !== heldId && sitesById.has(journey.toSiteId));
     const arrivalsBySite = new Map();
     for (const journey of dueArrivals) {

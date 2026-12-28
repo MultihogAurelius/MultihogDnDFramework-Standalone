@@ -569,4 +569,30 @@ describe('SQLite lorebook repository', () => {
             fs.rmSync(legacyRoot, { recursive: true, force: true });
         }
     });
+
+    test('replays an identical create mutation across connections without recovery', () => {
+        const second = new LorebookRepository(root, { importExisting: false });
+        try {
+            const request = { scopeId: 'global', mutationId: 'lore-race-no-recovery', operations: [
+                { op: 'create', book: 'No recovery race', category: 'NPC', label: 'Only once', keys: ['Only once'], content: '' },
+            ] };
+            let first;
+            const originalExec = second.database.exec.bind(second.database);
+            let injected = false;
+            second.database.exec = sql => {
+                if (!injected && sql === 'BEGIN IMMEDIATE') {
+                    injected = true;
+                    first = repository.commitEntries(request);
+                }
+                return originalExec(sql);
+            };
+            const secondResult = second.commitEntries(request);
+            expect(first.idempotent).toBe(false);
+            expect(secondResult.idempotent).toBe(true);
+            expect(secondResult.created).toEqual(first.created);
+            expect(repository.database.prepare('SELECT 1 FROM entries WHERE label = ?').all('Only once')).toHaveLength(1);
+        } finally {
+            second.close();
+        }
+    });
 });

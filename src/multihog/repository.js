@@ -579,6 +579,7 @@ export class MultihogRepository {
     }
 
     listTrackerHistory(chatId) {
+        this.#assertChatScope(chatId);
         const tracker = this.getComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER);
         const undo = historyRows(this.database, chatId);
         const redo = historyRows(this.database, chatId, true);
@@ -643,6 +644,7 @@ export class MultihogRepository {
     }
 
     listEvolutionHistory(chatId) {
+        this.#assertChatScope(chatId);
         return { chatId, history: listEvolutionHistory(this.database, chatId),
             expectedRevisions: Object.fromEntries(EVOLUTION_SANDBOX_COMPONENTS.map(component =>
                 [component, this.getComponent(CAMPAIGN_SCOPE, chatId, component).revision])) };
@@ -938,7 +940,18 @@ export class MultihogRepository {
         } });
     }
 
+    #assertChatScope(chatId) {
+        const id = String(chatId || '');
+        const chat = this.database.prepare('SELECT 1 FROM chats WHERE id = ?').get(id);
+        const world = this.database.prepare('SELECT 1 FROM multihog_world_simulations WHERE id = ?').get(id);
+        if (!chat && world) {
+            throw new MultihogStateError('Independent world scopes require their world-owned writers.',
+                'WORLD_SCOPE_OWNERSHIP_REQUIRED', 409, { scopeId: id });
+        }
+    }
+
     #assertCampaignIdle(chatId) {
+        this.#assertChatScope(chatId);
         assertNoCompanionRun(this.database, chatId);
         if (this.database.prepare(`SELECT 1 FROM multihog_generation_runs WHERE chat_id = ?
             AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed') LIMIT 1`).get(chatId)
@@ -1581,6 +1594,9 @@ export class MultihogRepository {
 
     static #writeComponent(database, quota, { scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null, actorBindingsOverride = null,
         benchRequests = [], reconcileLevelUp = false, trackerProgressionRunId = null }, now, levelUpMessage = null) {
+        const chat = scope === CAMPAIGN_SCOPE ? database.prepare('SELECT revision FROM chats WHERE id = ?').get(scopeId) : null;
+        const independentWorld = scope === CAMPAIGN_SCOPE && !chat
+            && database.prepare('SELECT 1 FROM multihog_world_simulations WHERE id = ?').get(scopeId);
         if (variantId && scope !== CAMPAIGN_SCOPE) {
             throw new MultihogStateError('A message variant can own only campaign state.',
                 'VARIANT_TARGET_CONFLICT', 409, { variantId, scope });
@@ -1814,7 +1830,7 @@ export class MultihogRepository {
                 }
             }
         }
-        if (writesMemo) updateBenchTimers(database, scopeId, priorValue, value, now, benchRequests, variantId);
+        if (writesMemo && !independentWorld) updateBenchTimers(database, scopeId, priorValue, value, now, benchRequests, variantId);
         const payload = serialize(value);
         const bytes = Buffer.byteLength(payload);
         if (bytes > MAX_COMPONENT_BYTES) {
@@ -1823,7 +1839,7 @@ export class MultihogRepository {
         const payloadChecksum = checksum(payload);
         const revision = actualRevision + 1;
         let undoAvailable = false;
-        if (scope === CAMPAIGN_SCOPE && component === MULTIHOG_COMPONENTS.TRACKER
+        if (!independentWorld && scope === CAMPAIGN_SCOPE && component === MULTIHOG_COMPONENTS.TRACKER
             && priorValue.currentMemo !== undefined && value.currentMemo !== priorValue.currentMemo) {
             undoAvailable = recordTrackerHistory(database, scopeId, priorValue.currentMemo, now, quota);
         }
@@ -1838,9 +1854,7 @@ export class MultihogRepository {
         const revisions = { [component]: revision };
         const variant = variantId ? database.prepare(`SELECT message_id, source_run_id
             FROM multihog_message_variants WHERE id = ?`).get(variantId) : null;
-        const chat = scope === CAMPAIGN_SCOPE
-            ? database.prepare('SELECT revision FROM chats WHERE id = ?').get(scopeId) : null;
-        recordLifecycleEvent(database, {
+        if (!independentWorld) recordLifecycleEvent(database, {
             type: eventType, chatId: scope === CAMPAIGN_SCOPE ? scopeId : null,
             chatRevision: chat ? Number(chat.revision) : null, variantId: variantId || null,
             messageId: variant?.message_id || null, generationId: variant?.source_run_id || null,

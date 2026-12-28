@@ -71,6 +71,83 @@ it('does not open an older flight after a newer world launch', async () => {
     expect(state.identity).toEqual({ state: 'loaded', chatId: 'chat-b' });
 });
 
+it('coalesces concurrent double-fire into one installation and one chat opening', async () => {
+    state.launch.mockResolvedValue({ chatId: 'chat-a', name: 'Adventure' });
+    const launcher = createAdventureWorldLauncher({ openChat: state.open });
+    const input = { worldId: 'world-a', revision: 3, name: 'Adventure', ownerKey: 'GM' };
+    const [first, second] = await Promise.all([launcher.launch(input), launcher.launch(input)]);
+    expect(first).toEqual(second);
+    expect(state.launch).toHaveBeenCalledTimes(1);
+    expect(state.open).toHaveBeenCalledTimes(1);
+});
+
+it('does not open a chat when cancellation resolves after a late launch response', async () => {
+    let resolveLaunch;
+    state.launch.mockImplementationOnce(() => new Promise(resolve => { resolveLaunch = resolve; }));
+    const launcher = createAdventureWorldLauncher({ openChat: state.open });
+    const controller = new AbortController();
+    const input = { worldId: 'world-a', revision: 3, name: 'Adventure', ownerKey: 'GM', signal: controller.signal };
+    const pending = launcher.launch(input);
+    await vi.waitFor(() => expect(state.launch).toHaveBeenCalledTimes(1));
+    controller.abort();
+    resolveLaunch({ chatId: 'chat-a', name: 'Adventure' });
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(state.open).not.toHaveBeenCalled();
+    expect(state.identity).toEqual({ state: 'unloaded', chatId: '' });
+});
+
+it('retains the installed chat when opening fails so retry cannot duplicate it', async () => {
+    state.launch.mockResolvedValue({ chatId: 'chat-a', name: 'Adventure' });
+    state.open.mockRejectedValueOnce(new Error('opening failed'));
+    const launcher = createAdventureWorldLauncher({ openChat: state.open });
+    const input = { worldId: 'world-a', revision: 3, name: 'Adventure', ownerKey: 'GM' };
+    await expect(launcher.launch(input)).rejects.toMatchObject({ launched: { chatId: 'chat-a' } });
+    state.open.mockImplementationOnce(async created => { state.identity = { state: 'loaded', chatId: created.chatId }; });
+    await expect(launcher.launch(input)).resolves.toEqual({ chatId: 'chat-a', name: 'Adventure' });
+    expect(state.launch).toHaveBeenCalledTimes(1);
+});
+
+it('does not return an aborted same-key flight to a retry', async () => {
+    const launcher = createAdventureWorldLauncher({ openChat: state.open });
+    const input = { worldId: 'world-a', revision: 3, name: 'Adventure', ownerKey: 'GM' };
+    const controller = new AbortController();
+    state.launch.mockImplementationOnce(({ signal }) => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+    }));
+    const first = launcher.launch({ ...input, signal: controller.signal });
+    await vi.waitFor(() => expect(state.launch).toHaveBeenCalledTimes(1));
+    const firstRejection = expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    state.launch.mockResolvedValueOnce({ chatId: 'chat-a-retry', name: 'Adventure' });
+    const retry = launcher.launch(input);
+    await firstRejection;
+    await expect(retry).resolves.toEqual({ chatId: 'chat-a-retry', name: 'Adventure' });
+    expect(state.launch).toHaveBeenCalledTimes(2);
+    expect(state.open).toHaveBeenCalledTimes(1);
+});
+
+it('forwards an explicit fresh-chat reuse contract', async () => {
+    state.launch.mockResolvedValue({ chatId: 'fresh-chat', name: 'Adventure' });
+    const launcher = createAdventureWorldLauncher({ openChat: state.open });
+    await launcher.launch({ worldId: 'world-a', revision: 3, name: 'Adventure', ownerKey: 'GM',
+        chatId: 'fresh-chat', reuseFreshChat: true, expectedChatRevision: 1, loadToken: 'fresh-token' });
+    expect(state.launch).toHaveBeenCalledWith(expect.objectContaining({
+        chatId: 'fresh-chat', reuseFreshChat: true, expectedChatRevision: 1, loadToken: 'fresh-token',
+    }));
+});
+
+it('adopts a canonical chat identity returned by the fenced opener', async () => {
+    state.launch.mockResolvedValue({ chatId: 'requested-chat', name: 'Adventure' });
+    state.open.mockImplementationOnce(async () => {
+        state.identity = { state: 'loaded', chatId: 'canonical-chat', name: 'Adventure' };
+        return state.identity;
+    });
+    const launcher = createAdventureWorldLauncher({ openChat: state.open });
+    const opened = await launcher.launch({ worldId: 'world-a', revision: 3, name: 'Adventure', ownerKey: 'GM' });
+    expect(opened).toMatchObject({ chatId: 'canonical-chat' });
+    expect(state.identity.chatId).toBe('canonical-chat');
+});
+
 it('aborts an in-flight chat opening when a newer launch fails', async () => {
     const launcher = createAdventureWorldLauncher({ openChat: state.open });
     const a = { worldId: 'world-a', revision: 3, name: 'Adventure A', ownerKey: 'GM' };

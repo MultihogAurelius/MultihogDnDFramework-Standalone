@@ -9,7 +9,7 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { installWorld } from '../src/multihog/world-package.js';
 import {
-    deleteWorldLibrary, duplicateWorldLibrary, exportCampaignWorld, getWorldLibrary, importWorldLibrary,
+    captureCampaignWorld, deleteWorldLibrary, duplicateWorldLibrary, exportCampaignWorld, getWorldLibrary, importWorldLibrary,
     launchWorldLibrary, listWorldLibrary, renameWorldLibrary,
 } from '../src/multihog/world-library.js';
 import { SALT_BELOW } from '../public/scripts/multihog/world-package.js';
@@ -47,7 +47,7 @@ function launch(saved, name = 'Launched', options = {}) {
         ownerKey: 'fixture', name, mutationId: `launch-${name}`, ...options });
 }
 
-function setPartyEscortedAsset(source, assetId, { location = 'party', lastLocation = null } = {}) {
+function setPartyEscortedAsset(source, assetId, { location = 'party', lastLocation = null, escort = true } = {}) {
     const row = state.database.prepare(`SELECT m.entry_id, m.document_json, a.extra_json
         FROM map_sites m JOIN entries e ON e.id=m.entry_id JOIN map_assets a ON a.entry_id=m.entry_id
         WHERE e.public_id=? AND a.asset_id=?`).get(source.ids.hamlet, assetId);
@@ -58,9 +58,12 @@ function setPartyEscortedAsset(source, assetId, { location = 'party', lastLocati
         rawAsset.location = location;
         if (lastLocation) rawAsset.last_location = lastLocation;
         else delete rawAsset.last_location;
-        rawAsset.escort = { chatId: source.chatId };
+        if (escort) rawAsset.escort = { chatId: source.chatId };
+        else delete rawAsset.escort;
     }
-    const extra = { ...JSON.parse(row.extra_json || '{}'), escort: { chatId: source.chatId } };
+    const extra = { ...JSON.parse(row.extra_json || '{}') };
+    if (escort) extra.escort = { chatId: source.chatId };
+    else delete extra.escort;
     if (lastLocation) extra.last_location = lastLocation;
     else delete extra.last_location;
     state.database.prepare('UPDATE map_assets SET location=?, extra_json=? WHERE entry_id=? AND asset_id=?')
@@ -131,6 +134,19 @@ test('an exact launch retry returns the original receipt after the fresh chat wa
     expect(chats.listChats({})).toHaveLength(2);
 });
 
+test('launch retry binds the fresh-chat load token into the mutation identity', () => {
+    const saved = exportSource(install());
+    const fresh = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Token target', mutationId: 'token-fresh' });
+    const options = { reuseChatId: fresh.chatId, expectedChatRevision: fresh.revision, loadToken: fresh.loadToken };
+    launch(saved, 'Token launch', options);
+    for (const loadToken of ['wrong-token', undefined]) {
+        const retry = { ...options, loadToken };
+        if (loadToken === undefined) delete retry.loadToken;
+        expect(() => launch(saved, 'Token launch', retry)).toThrow(expect.objectContaining({ code: 'MUTATION_ID_REUSE' }));
+    }
+    expect(chats.listChats({})).toHaveLength(2);
+});
+
 test('launch reuses only an eligible fresh chat and rechecks revision and population state', () => {
     const saved = exportSource(install());
     const fresh = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Fresh draft', mutationId: 'fresh-draft' });
@@ -148,6 +164,83 @@ test('launch reuses only an eligible fresh chat and rechecks revision and popula
     const other = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Other fresh', mutationId: 'other-fresh' });
     expect(() => launch(saved, 'Stale target', { reuseChatId: other.chatId,
         expectedChatRevision: other.revision + 1, loadToken: other.loadToken })).toThrow(expect.objectContaining({ code: 'LOAD_TOKEN_REQUIRED' }));
+});
+
+test('concurrent identical launches replay one receipt across repository connections', () => {
+    const saved = exportSource(install());
+    const secondChats = new ChatStateRepository(directories, { reconcileProjections: false });
+    let first;
+    try {
+        // Keep the independent recovery sequence from masking the receipt race.
+        secondChats.redo.nextSequence = 1000000;
+        const request = { worldId: saved.world.id, expectedWorldRevision: saved.world.revision,
+            ownerKey: 'fixture', name: 'Concurrent launch', mutationId: 'launch-concurrent-race' };
+        const originalExec = secondChats.database.exec.bind(secondChats.database);
+        let injected = false;
+        secondChats.database.exec = sql => {
+            if (!injected && sql === 'BEGIN IMMEDIATE') {
+                injected = true;
+                // The second caller has already checked its receipt in the
+                // old implementation. Commit the first request before it
+                // takes the write lock; the fixed implementation rechecks
+                // the receipt only after this lock is acquired.
+                first = launchWorldLibrary({ app, chats, lore, ...request });
+            }
+            return originalExec(sql);
+        };
+        const second = launchWorldLibrary({ app, chats: secondChats, lore, ...request });
+        expect(second.chatId).toBe(first.chatId);
+        expect(second.revision).toBe(first.revision);
+        expect(chats.listChats({})).toHaveLength(2);
+    } finally {
+        secondChats.close();
+    }
+});
+
+test('launch does not reuse a fresh chat after a prior rename', () => {
+    const saved = exportSource(install());
+    const fresh = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Fresh before rename', mutationId: 'fresh-before-rename' });
+    const initial = chats.getLoadIdentity(fresh.chatId);
+    chats.renameChat({ chatId: fresh.chatId, name: 'Renamed before launch', expectedRevision: initial.revision,
+        loadToken: initial.loadToken, mutationId: 'rename-fresh-before-launch' });
+    const renamed = chats.getLoadIdentity(fresh.chatId);
+    expect(() => launch(saved, 'Must allocate instead', { reuseChatId: fresh.chatId,
+        expectedChatRevision: renamed.revision, loadToken: renamed.loadToken }))
+        .toThrow(expect.objectContaining({ code: 'CHAT_NOT_UNTOUCHED' }));
+    expect(chats.listChats({})).toHaveLength(2);
+});
+
+test('launch rejects schema-valid non-default campaign state without messages', () => {
+    const saved = exportSource(install());
+    for (const [component, value] of [
+        ['scheduler', { mapEvolutionTickCount: 99 }],
+        ['campaign-config', { narrativePacing: 'high_agency' }],
+    ]) {
+        const fresh = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: `Nondefault ${component}`,
+            mutationId: `nondefault-fresh-${component}` });
+        const payload = JSON.stringify(value);
+        state.database.prepare(`INSERT INTO multihog_components(scope_type, scope_id, component_name, revision, payload, checksum, mutation_id, updated_at)
+            VALUES ('campaign', ?, ?, 1, ?, ?, 'nondefault-injection', ?)`)
+            .run(fresh.chatId, component, payload, crypto.createHash('sha256').update(payload).digest('hex'), Date.now());
+        expect(() => launch(saved, `Nondefault ${component}`, { reuseChatId: fresh.chatId,
+            expectedChatRevision: fresh.revision, loadToken: fresh.loadToken }))
+            .toThrow(expect.objectContaining({ code: 'CHAT_NOT_UNTOUCHED' }));
+    }
+    expect(chats.listChats({})).toHaveLength(3);
+});
+
+test('export rejects a stale book fingerprint after the book set changes', () => {
+    const source = install('Fingerprint source');
+    const fingerprint = captureCampaignWorld({ repository: state, chatId: source.chatId, database: state.database }).source.bookRevisions;
+    const scopeRevision = lore.getScopeState(source.chatId).revision;
+    lore.commitEntries({ scopeId: source.chatId, mutationId: 'fingerprint-add-book', operations: [
+        { op: 'create', book: 'Fingerprint extra', category: 'WI', label: 'Extra', keys: [], content: '' },
+    ] });
+    expect(lore.getScopeState(source.chatId).revision).toBe(scopeRevision);
+    expect(() => exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Stale books',
+        mutationId: 'stale-book-export', expected: { bookRevisions: fingerprint } }))
+        .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    expect(listWorldLibrary(app)).toHaveLength(0);
 });
 
 test('export rejects a campaign scope retargeted to another campaign', () => {
@@ -186,6 +279,16 @@ test('escorted inhabitants detach only to a verified world location or abort unc
     expect(() => exportSource(unsafeSource, 'Must not save')).toThrow(expect.objectContaining({ code: 'UNSAFE_WORLD_REFERENCE' }));
     expect(listWorldLibrary(app)).toHaveLength(before);
     expect(lore.getMap(unsafeSource.ids.hamlet).document.assets.find(asset => asset.id === 'mara').location).toBe('party');
+});
+
+test('party-located assets without an escort marker still detach only to a verified world location', () => {
+    const source = install('Party location source');
+    setPartyEscortedAsset(source, 'mara', { lastLocation: 'provisioner', escort: false });
+    const saved = exportSource(source, 'Party location detached');
+    const exportedAsset = saved.world.locations.find(location => location.key === source.ids.hamlet)
+        .map.document.assets.find(asset => asset.id === 'mara');
+    expect(exportedAsset.location).toBe('provisioner');
+    expect(exportedAsset.escort).toBeUndefined();
 });
 
 test('export rejects raw map and relational row divergence', () => {
