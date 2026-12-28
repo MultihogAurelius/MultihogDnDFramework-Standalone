@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { buildDefaultSettings } from '../public/scripts/extensions/multihog/src/state/defaults.js';
 import { composeLorebookAgentPrompt } from '../src/multihog/lorebook-agent-prompt.js';
+import { LOCATION_OVERVIEW_REVIEW } from '../public/scripts/multihog/location-overview-prompt.js';
 
 function compose(overrides = {}, manual = false) {
     return composeLorebookAgentPrompt({ settings: Object.assign(buildDefaultSettings(), overrides), manual,
@@ -8,6 +9,12 @@ function compose(overrides = {}, manual = false) {
 }
 
 describe('committed Lorebook Agent prompt composer', () => {
+    test('only advertises permanent location edits when the operation is available', () => {
+        const settings = buildDefaultSettings();
+        expect(compose().system).not.toContain(LOCATION_OVERVIEW_REVIEW);
+        expect(composeLorebookAgentPrompt({ settings, categories: ['LOC'], locationFields: true }).system)
+            .toContain(LOCATION_OVERVIEW_REVIEW);
+    });
     test('summary rules apply to WI, Events & Threads rules apply to EVENT, and SITUATION is excluded', () => {
         const settings = buildDefaultSettings();
         settings.routerSystemPromptTemplate = 'Append Day X to every chronicle.';

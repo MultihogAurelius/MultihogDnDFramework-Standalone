@@ -371,6 +371,51 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(lore.readEntries([id])[0].renderedCore).toContain('Species: Human');
     });
 
+    test('narrated fire can append a chronicle and patch an inspected Overview, with a stale proposal rejected', async () => {
+        commit(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, [
+            { type: 'set', path: 'enabled', value: true },
+            { type: 'set', path: 'routerEnabled', value: true },
+            { type: 'set', path: 'routerRunEvery', value: 1 },
+        ], 'enable-overview-review');
+        lore.replaceBook('Places', { entries: {} }, { scopeId: chat.chatId });
+        const { created: [{ id }] } = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'old-ward', operations: [
+            { op: 'create', category: 'LOC', book: 'Places', label: 'Old Ward', extensions: { locationTier: 'T1', retain: true },
+                fields: { Overview: 'A crowded old ward.', Secrets: 'A hidden tunnel.' }, content: '[Day 1] Festival opened.' },
+        ] });
+        const foreign = lore.replaceBook('Other Places', { entries: { 0: { uid: 0, comment: 'Other Ward', fields: { Overview: 'Leave alone.' },
+            extensions: { rpgCategory: 'LOC', locationTier: 'T1' } } } }, { scopeId: 'foreign-scope' });
+        const foreignId = foreign.data.entries[0].extensions.multihogStableId;
+        const { job } = claimLoreCompletion('lorebook-agent', 'The fire has left the ward a roofless ruin.');
+        const args = { repository: multihog, chats, lore, job, directories, readSecret: () => SECRET };
+        const proposal = { id, field: 'Overview', content: 'A roofless ruin with a covered north stair.', reason: 'The fire destroyed the roofs.' };
+        const chronicle = '[Day 2] The fire destroyed the ward.';
+        const dispatch = (target, overview, editConcurrently = false) => ({ async *dispatch(input) {
+            if (input.messages.length === 2) {
+                expect(input.messages[1].content).toContain('roofless ruin');
+                yield { type: 'tool_call', name: 'read_entry', arguments: JSON.stringify({ id: target }) };
+                return;
+            }
+            expect(input.messages.at(-1).content).toContain(overview);
+            if (editConcurrently) lore.commitEntries({ scopeId: chat.chatId, mutationId: 'author-overview', operations: [
+                { op: 'setFields', id, patch: { Overview: 'A crowded old ward with a covered north stair.' } },
+            ] });
+            yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({
+                location_fields: [proposal], update: [{ id, content: chronicle }],
+            }) };
+        } });
+        await expect(executeLorebookAgentJob({ ...args, provider: dispatch(foreignId) }))
+            .rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+        await expect(executeLorebookAgentJob({ ...args, provider: dispatch(id, 'A crowded old ward.', true) }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(lore.readEntries([id])[0].entry.content).toBe('[Day 1] Festival opened.');
+        expect(lore.readEntries([id])[0].fields[0].value).toBe('A crowded old ward with a covered north stair.');
+        await executeLorebookAgentJob({ ...args, provider: dispatch(id, 'A crowded old ward with a covered north stair.') });
+        expect(lore.readEntries([id])[0]).toMatchObject({
+            fields: [{ key: 'Overview', value: proposal.content }, { key: 'Secrets', value: 'A hidden tunnel.' }],
+            entry: { content: '[Day 1] Festival opened.\n' + chronicle, extensions: { retain: true } },
+        });
+    });
+
     test('automatic core updates honor custom Mutable toggles on NPC and PC sections', async () => {
         commit(MULTIHOG_COMPONENTS.TRACKER, [
             { type: 'set', path: 'playerCharacter', value: { name: 'Hero', bio: 'Species: Human\nBody: Old PC look\nWorn Equipment: Old cloak\nPersonality: Shy' } },

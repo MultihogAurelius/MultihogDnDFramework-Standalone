@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
@@ -9,6 +10,7 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { executeMapEvolutionJob } from '../src/multihog/map-evolution-executor.js';
+import { executeLorebookAgentJob } from '../src/multihog/lorebook-agent-executor.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { WORLD_REPORT_METADATA_KEY } from '../public/scripts/extensions/multihog/world-progression-lib.js';
@@ -64,6 +66,114 @@ describe('durable manual Map Evolution', () => {
     } }; }
     function worker(capture) { return new GenerationCoordinator(state, { chats, lore, directories,
         readSecret: () => 'fixture-secret', provider: provider(capture) }); }
+
+    test('autonomous Overview reviews carry committed damage and rebuilding forward without a chat turn or PC', async () => {
+        chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Observer', mutationId: 'observer-overviews' });
+        field('tracker', 'currentMemo', '[TIME]\nCurrent Time: 06:00 AM, Day 2\n[/TIME]');
+        lore.replaceBook('Lantern atlas', { entries: {} }, { scopeId: chat.chatId });
+        const chronicle = '[Day 1] The keeper opened the inn.';
+        const oldOverview = 'A bustling taproom beside the east gate. A vaulted cellar lies beneath it.';
+        const { created: [parent, inn] } = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'inn-lore', operations: [
+            { op: 'create', category: 'LOC', book: 'Lantern atlas', label: 'Karrow Vale', fields: { Overview: 'A valley of farming towns.' },
+                extensions: { locationTier: 'T1' } },
+            { op: 'create', category: 'LOC', book: 'Lantern atlas', label: 'Lantern Inn', parentId: '$created:0', content: chronicle,
+                fields: { Overview: oldOverview, Secrets: 'A tunnel below the cellar.' }, keys: ['Lantern Inn'],
+                extensions: { locationTier: 'T2', custom: { keep: true } } },
+        ] });
+        siteId = inn.id;
+        const initialMap = { version: 3, site: 'Lantern Inn', kind: 'SETTLEMENT', areas: [
+            { id: 'taproom', name: 'Taproom', knowledge: 'KNOWN', geometry: ['Oak roof above a busy taproom.'], connections: [] },
+        ], assets: [] };
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'inn-map', operations: [{ op: 'setMap', id: siteId, document: initialMap }] });
+        const read = () => lore.readEntries([siteId])[0];
+        const original = read();
+        const parentOriginal = lore.readEntries([parent.id])[0];
+        const ruin = 'The Lantern Inn is a roofless stone shell beside the east gate. Its vaulted cellar remains intact.';
+        const rebuilt = 'The Lantern Inn has a restored taproom beside the east gate. Its vaulted cellar remains intact.';
+        const edit = (content, reason) => ({ location_fields: [{ id: siteId, field: 'Overview', content, reason }] });
+        const cases = [
+            ['partial-fire', 'A contained kitchen fire singed a beam.', oldOverview, null],
+            ['unverified-report', null, oldOverview, null],
+            ['canceled-demolition', null, oldOverview, null],
+            ['transient-event', null, oldOverview, null],
+            ['confirmed-fire', 'The fire destroyed the roof and taproom. The stone shell and vaulted cellar survive.', oldOverview,
+                edit(ruin, 'The fire destroyed the roof and taproom.')],
+            ['quiet-after-fire', null, ruin, null],
+            ['rebuilding', 'The taproom and its roof have been rebuilt over the original vaulted cellar.', ruin,
+                edit(rebuilt, 'Rebuilding restored the taproom and roof.')],
+        ];
+        let lastRun;
+        for (const [name, outcome, expectedOverview, action] of cases) {
+            const input = { ...request({ lookback: 0 }), mutationId: name };
+            const queued = chats.queueEvolutionTask(input);
+            const job = state.claimNextJob({ kinds: ['map-evolution'] });
+            await executeMapEvolutionJob({ repository: state, chats, lore, job, directories, readSecret: () => 'fixture',
+                provider: { async *dispatch() {
+                    yield { type: 'delta', text: JSON.stringify(outcome ? { operation_id: name, operations: [{
+                        op: 'SET_AREA', area_id: 'taproom', geometry_append: [outcome], evidence: 'EVOLVED', cause: outcome,
+                    }] } : { noop: true }) };
+                } } });
+            expect(read().fields[0].value).toBe(expectedOverview);
+            expect(chats.queueEvolutionTask(input).runId).toBe(queued.runId);
+            let review = state.claimNextJob({ kinds: ['lorebook-agent'] });
+            if (outcome) {
+                expect(review.payload.locationReview.targetIds).toEqual([siteId, parent.id]);
+                const committedMap = lore.getMap(siteId).document;
+                if (name === 'confirmed-fire') {
+                    const rejected = await executeLorebookAgentJob({ repository: state, lore, job: review, directories,
+                        readSecret: () => 'fixture', provider: { async *dispatch() {
+                            yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify(edit('[MAP]forged[/MAP]', 'A forged edit.')) };
+                        } } }).catch(error => error);
+                    expect(rejected.code).toBe('LOREBOOK_AGENT_INVALID_ACTION');
+                    const pending = state.completeJob({ jobId: review.id, leaseToken: review.leaseToken,
+                        error: { code: rejected.code, message: rejected.message }, rejectedCall: rejected.rejectedCall });
+                    expect(pending.jobs.find(row => row.id === review.id).status).toBe('waiting_retry');
+                    expect(lore.getMap(siteId).document).toEqual(committedMap);
+                    expect(read().fields[0].value).toBe(oldOverview);
+                    state.retryGeneration(queued.runId);
+                    review = state.claimNextJob({ kinds: ['lorebook-agent'] });
+                    expect(review.attempts).toBe(2);
+                }
+                await executeLorebookAgentJob({ repository: state, lore, job: review, directories, readSecret: () => 'fixture',
+                    provider: { async *dispatch(req) {
+                        expect(req.tools.map(tool => tool.function.name)).toEqual(['commit']);
+                        expect(Object.keys(req.tools[0].function.parameters.properties)).toEqual(['location_fields']);
+                        expect(req.messages[1].content).toContain(outcome);
+                        expect(req.messages[1].content).toContain(expectedOverview);
+                        expect(req.messages[1].content).toContain(chronicle);
+                        expect(req.messages[1].content).toContain(parentOriginal.fields[0].value);
+                        expect(req.messages[1].content).not.toContain('LINKED PLAYER CHARACTER');
+                        expect(req.messages[1].content).not.toContain('A tunnel below the cellar.');
+                        yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify(action || {}) };
+                    } } });
+                expect(lore.getMap(siteId).document).toEqual(committedMap);
+                expect(state.getGenerationRun(queued.runId).jobs.filter(job => job.kind === 'lorebook-agent')).toHaveLength(1);
+            } else {
+                expect(review).toBeNull();
+            }
+            lastRun = state.getGenerationRun(queued.runId);
+            expect(lastRun.status).toBe('finalized');
+            expect({ ...read().entry, fields: original.fields }).toEqual(original.entry);
+            expect(read().fields).toEqual([{ key: 'Overview', value: action?.location_fields[0].content || expectedOverview }, original.fields[1]]);
+            expect(lore.readEntries([parent.id])[0]).toEqual(parentOriginal);
+        }
+        const review = lastRun.jobs.find(job => job.kind === 'lorebook-agent');
+        expect(review.payload.locationReview.changes).toBeUndefined();
+        const row = state.database.prepare('SELECT * FROM lore_change_sets WHERE mutation_id = ?').get(`job-lore:${review.id}`);
+        const history = JSON.parse(zlib.gunzipSync(row.compressed_payload).toString('utf8'));
+        expect(history.overviewReviews).toEqual([{ id: siteId, reason: 'Rebuilding restored the taproom and roof.',
+            source: { kind: 'map-evolution', jobId: review.payload.locationReview.sourceId } }]);
+        const revert = action => {
+            const view = state.listEvolutionHistory(chat.chatId);
+            state.changeEvolutionHistory({ chatId: chat.chatId, ...view.history[0],
+                expectedRevisions: view.expectedRevisions, action, mutationId: `${action}-rebuild` }, lore);
+        };
+        revert('undo');
+        expect(read().fields[0].value).toBe(ruin);
+        revert('redo');
+        expect(read().fields[0].value).toBe(rebuilt);
+        expect(chats.getChat(chat.chatId).messages).toEqual([]);
+    });
     test('an empty campaign can branch twice, simulate multiple ticks and hand each committed clock to regional progression', async () => {
         chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Observer', mutationId: 'observer' });
         field('tracker', 'currentMemo', '[TIME]\nCurrent Time: 06:00 AM, Day 2\n[/TIME]');

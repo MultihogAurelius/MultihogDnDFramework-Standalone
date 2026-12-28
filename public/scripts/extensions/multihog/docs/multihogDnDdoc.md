@@ -700,7 +700,9 @@ The chat also formats recognized skill, attack, damage and custom RNG results as
 
 ## The Lorebook Agent
 
-The agent is instructed to date temporary facts using the campaign calendar or day count. For example, a closure announced as “today only” on Day 6 should be recorded as “closed through the end of Day 6.” The GM checks whether the notice still applies. An expired notice alone doesn’t confirm that repairs are complete. Existing entries are not automatically rewritten.
+The agent dates temporary facts using the campaign calendar or day count. For example, a closure announced as “today only” on Day 6 should be recorded as “closed through the end of Day 6.” The GM checks whether the notice still applies. An expired notice alone doesn’t confirm that repairs are complete.
+
+A confirmed, lasting change can update the **Overview** of an existing territory, site, or locality. If the Lantern Inn burns down, its Overview can describe the ruin while the dated account stays in its chronicle. Map Evolution can trigger the same review in a simulation with no player character. A rumor, a brief closure, or a fire contained to one room can leave the Overview intact. If a review fails, the map change is already saved and the generation job shows the pending review.
 
 If the State Tracker is the mechanical accountant, the Lorebook Agent (LA) is the librarian for macroscopic narrative memory. It is intended to pair with a summarizer (such as the built-in **Summaryception** extension) that keeps a rough arc; LA fills gaps with timestamped, keyworded entries drawn from recent narrative.
 

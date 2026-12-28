@@ -27,6 +27,7 @@ Keep authoritative execution on the server. Have browser controllers submit inte
 - Trace Narrator inputs through `src/multihog/prompt-sources.js` and server composition through the shared `public/scripts/multihog/prompt-snapshot.js`.
 - Keep the Multihog Prompt Library in 1:1 sync with Multihog prompts in the same change, including edits and removals. Preserve native SillyTavern Prompt Manager settings and ordering when composing messages.
 - Native World Info evaluates selected and linked unscoped books for the Narrator. Keep campaign-scoped Multihog lore separate so it cannot enter the prompt a second time through World Info.
+- Consult [permanent Location Overview updates](docs/lorebook-permanent-location-updates.md) when changing Lorebook Agent field permissions, Map Evolution reviews, or the Lantern Inn dyno.
 
 ## Storage and writes
 

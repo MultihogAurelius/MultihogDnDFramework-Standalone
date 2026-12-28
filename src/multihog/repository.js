@@ -1,4 +1,6 @@
 import { validateWorldInstructions } from './world-instructions.js';
+import { locationReviewTargets, mapOverviewChanges } from './location-overview.js';
+import { visibleLorebookCatalog } from './lorebook-agent-context.js';
 import { isBaseSectionEnabled, isWorldMapsEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { compileCustomRng } from '../../public/scripts/multihog/custom-rng.js';
 import { keywordHits } from './lore-keywords.js';
@@ -166,6 +168,15 @@ function clone(value) {
 
 function parse(value, fallback = null) {
     try { return JSON.parse(value); } catch { return fallback; }
+}
+
+function publicJobPayload(json) {
+    const payload = parse(json, {});
+    if (payload?.locationReview) {
+        const { sourceId, targetIds } = payload.locationReview;
+        payload.locationReview = { sourceId, targetIds };
+    }
+    return payload;
 }
 
 function profileRow(row) {
@@ -2810,7 +2821,8 @@ export class MultihogRepository {
             WHERE run_id = ? ORDER BY created_at, id`).all(run.id).map(row => ({
             id: row.id, runId: row.run_id, chatId: row.chat_id, kind: row.kind,
             required: Boolean(row.required), status: row.status, dependencies: parse(row.dependencies_json, []),
-            inputRevisions: parse(row.input_revisions_json, {}), payload: parse(row.payload_json, {}),
+            inputRevisions: parse(row.input_revisions_json, {}),
+            payload: publicJobPayload(row.payload_json),
             output: parse(row.output_json, null), attempts: Number(row.attempt_count),
             nextAttemptAt: row.next_attempt_at == null ? null : Number(row.next_attempt_at),
             error: publicJobError(row.error_json), completedAt: row.completed_at == null ? null : Number(row.completed_at),
@@ -3251,6 +3263,7 @@ export class MultihogRepository {
         if (!expired && !ready.get(now, ...(selectedKinds || []))) return null;
         // Keep retry text local to the worker, out of mutation receipts and public job views.
         let rejectedCall;
+        let workerPayload;
         const result = commitGenerationMutation(this, {
             mutationId: `job-claim:${crypto.randomUUID()}`,
             request: { action: 'job.claim', kinds: selectedKinds, leaseMs }, apply: () => {
@@ -3273,10 +3286,11 @@ export class MultihogRepository {
                         .run(now, row.run_id);
                 }
                 rejectedCall = parse(row.error_json, null)?.rejectedCall;
+                workerPayload = parse(row.payload_json, {});
                 return { id: row.id, runId: row.run_id, leaseToken };
             } });
         return result ? { ...this.getGenerationRun(result.runId).jobs.find(job => job.id === result.id),
-            leaseToken: result.leaseToken, rejectedCall } : null;
+            payload: workerPayload, leaseToken: result.leaseToken, rejectedCall } : null;
     }
 
     #failJobWithinTransaction(job, error, now, rejectedCall) {
@@ -3462,7 +3476,12 @@ export class MultihogRepository {
                             }
                         }
                     }
-                    const evolutionBefore = job.kind === 'map-evolution' && run.mode === 'manual'
+                    const locationReview = parse(job.payload_json, {}).locationReview;
+                    const evolutionHistoryId = run.promptSnapshot?.manualEvolution?.historyGroupId || locationReview?.sourceId || job.id;
+                    const appendToEvolutionHistory = locationReview && loreWrite?.operations?.length
+                        && this.database.prepare('SELECT 1 FROM multihog_evolution_history WHERE id = ? AND chat_id = ?')
+                            .get(evolutionHistoryId, job.chat_id);
+                    const evolutionBefore = run.mode === 'manual' && (job.kind === 'map-evolution' || appendToEvolutionHistory)
                         ? captureEvolutionLeaves(this, job.chat_id, componentWrites, loreWrite?.operations) : null;
                     let loreResult;
                     const beforeMaps = new Map();
@@ -3478,17 +3497,21 @@ export class MultihogRepository {
                         if (!Array.isArray(loreWrite.operations)) {
                             throw new MultihogStateError('Atomic lore operations must be an array.', 'INVALID_JOB_LORE_WRITE', 400);
                         }
-                        const scopedEntry = this.database.prepare(`SELECT (SELECT count(*) FROM scope_books other
+                        const scopedEntry = this.database.prepare(`SELECT e.revision, (SELECT count(*) FROM scope_books other
                             WHERE other.lorebook_id = e.lorebook_id) AS scope_count FROM entries e JOIN scope_books s
                             ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? AND e.public_id = ? COLLATE NOCASE`);
                         for (const operation of loreWrite.operations) {
                             const ids = [operation?.id, operation?.survivorId, ...(operation?.targetIds || [])].filter(Boolean);
                             for (const id of ids) {
                                 const row = scopedEntry.get(scopeId, id);
-                                if (!row || (requiresExclusiveLore
+                                if (!row || ((requiresExclusiveLore || operation.overviewReview)
                                     && Number(row.scope_count) !== 1)) {
                                     throw new MultihogStateError('An agent cannot mutate lore outside its exclusive queued scope.',
                                         'JOB_LORE_SCOPE_CONFLICT', 409, { id });
+                                }
+                                if (operation.overviewReview && Number(row.revision) !== operation.overviewReview.expectedRevision) {
+                                    throw new MultihogRevisionConflictError(operation.overviewReview.expectedRevision, Number(row.revision),
+                                        'A Location Overview changed during review. Reload its current text before proposing an edit.');
                                 }
                             }
                             if (operation?.op === 'create') {
@@ -3595,7 +3618,6 @@ export class MultihogRepository {
                     if (componentRevisions[MULTIHOG_COMPONENTS.TRACKER] && run.promptSnapshot?.manualPlan?.options?.mode === 'character-setup') {
                         this.#recordRunLifecycle(job.run_id, 'character:setup', `character-setup:${job.id}`, {}, now);
                     }
-                    const evolutionHistoryId = run.promptSnapshot?.manualEvolution?.historyGroupId || job.id;
                     const evolutionUndoAvailable = evolutionBefore ? recordEvolutionHistory(this, { id: evolutionHistoryId, chatId: job.chat_id,
                         writes: componentWrites, loreOperations: loreWrite?.operations, before: evolutionBefore, now,
                         variantId: effectTarget.selectedVariantId,
@@ -3633,6 +3655,9 @@ export class MultihogRepository {
                     const committedOutput = commitSummary
                         ? { ...(baseCommittedOutput && typeof baseCommittedOutput === 'object' ? baseCommittedOutput : {}), commitSummary }
                         : baseCommittedOutput;
+                    if (job.kind === 'map-evolution' && output?.changed && afterMaps.size) {
+                        this.#queueLocationReview(job, commitScopeId, loreRepository, beforeMaps, afterMaps, now);
+                    }
                     this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                     error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
                     WHERE id = ?`).run(serialize(committedOutput), now, now, job.id);
@@ -3661,6 +3686,32 @@ export class MultihogRepository {
             } });
         if (loreWrite && loreRepository) loreRepository.reconcileProjections();
         return this.getGenerationRun(result.runId);
+    }
+
+    #queueLocationReview(job, scopeId, lore, beforeMaps, afterMaps, now) {
+        const changes = mapOverviewChanges(beforeMaps, afterMaps);
+        if (!changes.length) return;
+        const hosted = this.database.prepare(`SELECT child.public_id AS id, parent.public_id AS hostEntryId, m.host_area_id AS hostAreaId
+            FROM entries parent JOIN map_sites m ON m.host_entry_id = parent.id
+            JOIN entries child ON child.id = m.entry_id WHERE parent.public_id = ?`);
+        const catalog = visibleLorebookCatalog(lore.catalog({ scopeId }));
+        const targets = locationReviewTargets(catalog, changes, changes.flatMap(change => hosted.all(change.id)));
+        const targetIds = lore.readEntries(targets).filter(row => row.fields.some(field => field.key.toLowerCase() === 'overview'))
+            .map(row => row.id);
+        if (!targetIds.length) return;
+        const reviewId = `location-review:${job.id}`;
+        const payload = { ...parse(job.payload_json, {}), locationReview: { sourceId: job.id, scopeId, targetIds, changes } };
+        this.database.prepare(`INSERT INTO multihog_generation_jobs(id, run_id, chat_id, kind, required, status,
+            dependencies_json, input_revisions_json, payload_json, attempt_count, created_at, updated_at)
+            VALUES (?, ?, ?, 'lorebook-agent', 1, 'queued', ?, ?, ?, 0, ?, ?)
+            ON CONFLICT(id) DO NOTHING`)
+            .run(reviewId, job.run_id, job.chat_id, serialize([job.id]), job.input_revisions_json, serialize(payload), now, now);
+        this.database.prepare(`UPDATE multihog_generation_jobs
+            SET dependencies_json = json_insert(dependencies_json, '$[#]', ?), updated_at = ?
+            WHERE run_id = ? AND kind IN ('lorebook-agent', 'world-progression') AND id <> ? AND status = 'queued'
+            AND EXISTS (SELECT 1 FROM json_each(dependencies_json) WHERE value = ?)
+            AND NOT EXISTS (SELECT 1 FROM json_each(dependencies_json) WHERE value = ?)`)
+            .run(reviewId, now, job.run_id, reviewId, job.id, reviewId);
     }
 
     /** Seal the first roll plan under the owning lease before dispatching to a model. */

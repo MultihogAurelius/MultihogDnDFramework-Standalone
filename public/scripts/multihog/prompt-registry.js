@@ -1,5 +1,6 @@
 import * as spatialPrompts from './spatial-prompts.js';
 import { LORE_TIME_WRITER, LORE_TIME_READER } from './lore-time-prompts.js';
+import { LOCATION_OVERVIEW_AUTONOMOUS, LOCATION_OVERVIEW_REVIEW } from './location-overview-prompt.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
 import {
     buildCyoaModeBlock,
@@ -1053,6 +1054,19 @@ function buildStaticEntries() {
             originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
         }),
     );
+
+    for (const [id, name, prompt] of [
+        ['LOCATION_OVERVIEW_REVIEW', 'Lorebook Agent: Permanent Location Overview', LOCATION_OVERVIEW_REVIEW],
+        ['LOCATION_OVERVIEW_AUTONOMOUS', 'Lorebook Agent: Map Evolution review', LOCATION_OVERVIEW_AUTONOMOUS],
+    ]) {
+        entries.push(makeReadonlyEntry({
+            id: 'readonly.' + id, name, category: 'lorebook', subcategory: 'Runtime Fragments',
+            purpose: 'Review permanent location descriptions after confirmed changes.',
+            whenSent: 'When the corresponding Overview review tool is available.',
+            readonlyReason: 'Bound to the server location-field write contract.',
+            getText: () => prompt,
+        }));
+    }
 
     for (const [name, prompt] of Object.entries({ LORE_TIME_WRITER, LORE_TIME_READER })) {
         entries.push(makeReadonlyEntry({

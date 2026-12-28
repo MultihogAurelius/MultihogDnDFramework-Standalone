@@ -1,5 +1,6 @@
 import { SPATIAL_AGENT } from '../../public/scripts/multihog/spatial-prompts.js';
 import { LORE_TIME_WRITER } from '../../public/scripts/multihog/lore-time-prompts.js';
+import { LOCATION_OVERVIEW_REVIEW } from '../../public/scripts/multihog/location-overview-prompt.js';
 import { expandLorebookPromptTemplate, upgradeLegacyLorebookAgentPrompt }
     from '../../public/scripts/extensions/multihog/src/state/lorebook-prompt-templates.js';
 import {
@@ -17,7 +18,7 @@ import { DEFAULT_MODULES, MODULE_DISPLAY_LABEL }
     from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
 
 /** Compose from the queued configuration and inspected campaign, never the visible browser chat. */
-export function composeLorebookAgentPrompt({ settings, manual, categories, npcBook, locationBook, spatial }) {
+export function composeLorebookAgentPrompt({ settings, manual, categories, npcBook, locationBook, spatial, locationFields = false }) {
     const memo = String(settings.currentMemo || '');
     const combat = memo.match(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/i)?.[0] || '';
     const party = extractPartyBlock(memo) || '';
@@ -109,6 +110,7 @@ Call commit exactly once when finished, as the sole action of its round. Empty c
 Native tools are preferred. Text-only output must use Action: toolname({"arg":"value"}).
 ## AVAILABLE RECORD CATEGORIES
 ${categories.join(', ') || 'None. Do not create entries.'}`,
+        locationFields && LOCATION_OVERVIEW_REVIEW,
         categories.includes('WI') && [
             '## SUMMARY RULES (override older timestamp, append and category instructions for WI)',
             'WI (Lore): one durable fact or concept with independent relevance, such as a quota rule or contract. Explain how it works. Keep facts specific to one NPC, location or faction with that owner.',

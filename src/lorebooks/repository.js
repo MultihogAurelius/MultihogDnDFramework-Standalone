@@ -1393,6 +1393,10 @@ export class LorebookRepository {
                 after: { entries: afterEntries, books: afterBooks, scopeState: this.getScopeState(scope).value,
                     scopeBooks: this.#scopeBookNames(scope) },
             };
+            const overviewReviews = operations.filter(operation => operation.op === 'setFields' && operation.overviewReview);
+            if (this.#transactionDatabase && overviewReviews.length) {
+                changeSet.overviewReviews = overviewReviews.map(({ id, overviewReview: { reason, source } }) => ({ id, reason, source }));
+            }
             if (variantId) {
                 recordLoreEffect(this.database, {
                     variantId, chatId: chatId || scope, scopeId: scope,

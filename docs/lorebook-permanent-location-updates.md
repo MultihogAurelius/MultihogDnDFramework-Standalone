@@ -1,6 +1,6 @@
 # Stage 2 — Lorebook Agent updates to permanent location fields
 
-**Branch** — Develop on `feature/granular-map-editor` after the [Stage 1 travel port](visual-travel.md). The [Stage 3 world architecture](living-world-library.md) will reuse these permanent fields.
+**Implemented on `feature/granular-map-editor`** after the [Stage 1 travel port](visual-travel.md). The [Stage 3 world architecture](living-world-library.md) will reuse these permanent fields.
 
 ## What should survive a fire?
 
@@ -20,13 +20,13 @@ Ask whether the existing permanent description would materially mislead someone 
 
 Consider each affected T1–T3 location separately. Losing one building may invalidate the building's description while leaving the town and territory descriptions accurate. Retain unaffected facts, author detail and established secrets. Keep dates, player exploits and causal storytelling in the campaign chronicle. A dated line alone never authorizes a change.
 
-## Implementation
+## Shipped behavior
 
-1. Trace the existing record, append and core paths in `src/multihog/lorebook-agent-{prompt,executor}.js` and `lorebook-core-updates.js`. Inventory the permanent fields actually supported for each LOC tier. Start with `Overview`. Document any other location fields before allowing edits. Leave NPC and PC permissions unchanged.
-2. Provide the agent with the scoped location ID, current permanent text, relevant established facts and committed changes. For autonomous Map Evolution, pass the affected locations and concrete outcomes to the same decision path after commit, even without a chat message or Narrator turn. Reuse existing scheduling and deduplicate by source event and target. Avoid a full-world review on every tick.
-3. Give the agent an explicit, optional field edit with target, field, proposed text and reason tied to the source outcome. Bind it server-side to the revision read. Keep append, rewrite and consolidation unable to change permanent fields. Update the tool schema, instructions and Prompt Library together.
-4. Validate scope, identity, tier, field, revision and text boundaries on the server. Reject unknown or ambiguous targets, conflicting duplicate edits and embedded map or section delimiters. Preserve other fields, chronicle, hierarchy, links, map JSON and unknown metadata. Use the existing component writer. Never let a late response overwrite an author's newer edit.
-5. Record the before/after text and cause in bounded author history. Keep it separate from player knowledge. If review fails, preserve the committed map change, surface the outstanding review and retry against fresh state. Do not have the lore writer repair geometry or invent a resolution to conflicting evidence.
+- T1 Territory, T2 Site and T3 Locality all support edits to an existing structured `Overview`. Campaigns can store arbitrary additional fields, which are outside this operation's permissions. NPC and PC field tools keep their existing permissions. Append, rewrite and consolidation retain their chronicle contracts.
+- [The executor](../src/multihog/lorebook-agent-executor.js) offers `commit.location_fields` on narrative passes with evidence. Read the scoped location with `read_entry` before proposing an edit. Each item takes the exact compact ID, field `Overview`, replacement prose and a reason tied to the outcome. The [shared prompt](../public/scripts/multihog/location-overview-prompt.js) appears in the Prompt Library.
+- [Generation job completion](../src/multihog/repository.js) durably queues one Lorebook Agent review alongside a successful Map Evolution write with material map differences. The job starts after the source commit. It receives the changed map owners, related locations and ancestry, their latest Overviews and chronicles, and bounded differences from the committed map. It can run without narration or a player character. Quiet ticks with no map changes produce no review.
+- [Overview validation](../src/multihog/location-overview.js) and the existing scoped field writer enforce scope, identity, tier, text boundaries and the inspected entry, book and scope revisions. Identical proposals coalesce. A conflicting proposal fails the whole write. The writer patches only the existing field and preserves its casing and position. Review cannot change the map, hierarchy, other fields or player discovery.
+- The bounded lore change set retains the before and after fields with the reason and source job. Manual Evolution undo and redo also carry the affected Overview. A failed review is visible in the generation run and leaves the map commit intact. The job retries with current lore. A changed source map requires inspection of the current outcome before applying any stale evidence.
 
 ## Acceptance
 
@@ -35,14 +35,12 @@ Consider each affected T1–T3 location separately. Losing one building may inva
 - Exercise the production prompt and writer with disposable SQLite state. Reload the location and verify the next agent context uses the updated Overview. Repeat with an autonomous change and no player character.
 - Add offline coverage alongside `tests/lorebook-agent-prompt.test.js` and `tests/lorebook-agent-context.test.js`. Run applicable automated suites and lint before handoff.
 
-## Required handoff to a new chat
+## Verification
 
-After implementation and offline checks, stop and explicitly prompt the user to open a **new Codex chat** for the Stage 2 simulation dyno. Do not run the dyno in the implementation chat. Give the user the branch, revision, scenario names, test results and this plan. Suggested handoff message follows.
+Run `node scripts/test-spatial-prompt.js --dry-run --case overview_lantern_inn` to print the production prompt and tool schema. Run `node scripts/test-spatial-prompt.js --case overview_lantern_inn --runs 2` for repeated live reviews over the same committed Map Evolution sequence. The case uses disposable SQLite state and reports the exact Overview before and after each tick, first-shot acceptance, rejected actions and observable preservation. Quiet ticks have zero model attempts.
 
-> Please open a new Codex chat and ask it to run the Stage 2 Lorebook Agent dyno on `feature/granular-map-editor` using `docs/lorebook-permanent-location-updates.md`. Check both significant transformations and cases where permanent lore should stay untouched.
+Run `npm --prefix tests run test:unit -- --runTestsByPath lorebook-agent-prompt.test.js lorebook-agent-context.test.js generation-modeled-agents.test.js manual-evolution.test.js lorebook-mutation-policy.test.js lorebook-cleanup.test.js` for the offline executor, writer, and prompt checks.
 
-In that new chat, use the production simulation path and disposable databases. Capture a baseline before tuning. Repeat comparable cases with the same model and settings. Pair a burned-down inn with a contained kitchen fire, an unverified report and a canceled demolition. Carry the ruin through later quiet ticks and rebuilding. Inspect the exact permanent text, unchanged surrounding fields, dated history and next agent context at each step.
+## Follow-up
 
-Report unjustified edits and missed changes separately from tool acceptance, first-shot outcomes and retry recovery. A perfectly valid write can still be the wrong decision. If inference is unavailable, record dry-run and offline results and leave judgment verification pending.
-
-The [world export](living-world-library.md) copies committed permanent fields verbatim. It never runs a second summarizer over campaign history.
+The [Stage 3 world export](living-world-library.md) is separate. Its export contract calls for copying committed permanent fields verbatim.

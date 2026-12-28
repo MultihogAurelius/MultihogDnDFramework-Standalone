@@ -35,6 +35,8 @@ import { normalizeFieldsInput } from '../lorebooks/entity-fields.js';
 import { leafLocationName, normalizeLocationTier, validLocationTier } from '../lorebooks/location-tree.js';
 import { isReservedLocationMarker } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { emptyWorld } from '../lorebooks/spatial-world.js';
+import { isTieredLocation, LOCATION_FIELDS_TOOL, overviewMapVersion, prepareLocationOverviews } from './location-overview.js';
+import { LOCATION_OVERVIEW_AUTONOMOUS, LOCATION_OVERVIEW_REVIEW } from '../../public/scripts/multihog/location-overview-prompt.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -82,7 +84,7 @@ function categoryBook(category, settings, catalog, scopeBooks, lore) {
     }
 }
 
-function toolDefinitions(categories, settings, manual) {
+function toolDefinitions(categories, settings, manual, locationFields) {
     const {
         npcCoreFields,
         pcCoreFields,
@@ -133,6 +135,7 @@ function toolDefinitions(categories, settings, manual) {
             parameters: {
                 type: 'object',
                 properties: {
+                    ...(locationFields ? { location_fields: LOCATION_FIELDS_TOOL } : {}),
                     record: { type: 'array', description: 'One item per new entity. Each item must supply nonempty fields or chronicle content.',
                         items: { type: 'object', properties: {
                             label: { type: 'string' }, keys: { type: 'array', maxItems: 6, items: { type: 'string' } },
@@ -255,6 +258,7 @@ function validateCommit(args, operations) {
         sites: ['id', 'placement', 'state', 'learned'], routes: ['id', 'from', 'to', 'name', 'distance', 'unit', 'known', 'learned', 'bends'],
         consolidate: ['targets', 'survivor', 'content'],
         appearance: ['id', 'content'], equipment: ['id', 'content'], core: ['id', 'field', 'content'],
+        location_fields: ['id', 'field', 'content', 'reason'],
         rel: ['id', 'field', 'delta'],
         activate: null, deactivate: null, delete_ids: null,
     };
@@ -266,7 +270,9 @@ function validateCommit(args, operations) {
         for (const [index, item] of items.entries()) {
             const path = `${key}[${index}]`;
             const shape = shapes[key];
-            if (['territories', 'sites', 'routes'].includes(key) && !operations.includes(key)) invalid(path, 'Spatial operations unavailable.');
+            if (['territories', 'sites', 'routes', 'location_fields'].includes(key) && !operations.includes(key)) {
+                invalid(path, `${key} is unavailable on this pass.`);
+            }
             if (!shape) {
                 if (typeof item !== 'string' || !item) invalid(path, `${path} must be a catalog ID string, for example "NPC:12".`);
                 continue;
@@ -314,11 +320,12 @@ function validateCommit(args, operations) {
                 } else if (typeof value !== 'string') invalid(fieldPath, `${fieldPath} must be a string.`);
             }
             if (['territories', 'sites', 'routes'].includes(key)) continue;
-            const required = key === 'record' ? ['label', 'category']
-                : key === 'consolidate' ? ['survivor', 'content', 'targets']
-                    : key === 'rel' ? ['id', 'field', 'delta']
-                        : key === 'core' ? ['id', 'field', 'content']
-                            : key === 'rename' ? ['id'] : ['id', 'content'];
+            const required = key === 'location_fields' ? shapes.location_fields
+                : key === 'record' ? ['label', 'category']
+                    : key === 'consolidate' ? ['survivor', 'content', 'targets']
+                        : key === 'rel' ? ['id', 'field', 'delta']
+                            : key === 'core' ? ['id', 'field', 'content']
+                                : key === 'rename' ? ['id'] : ['id', 'content'];
             if (key === 'record' && !Object.hasOwn(item, 'content') && !Object.hasOwn(item, 'fields')) {
                 invalid(path, `${path} requires nonempty fields or chronicle content.`);
             }
@@ -615,6 +622,7 @@ function watermarkWrite(scheduler, messages, automatic) {
 /** Run one scheduled, server-owned Lorebook Agent pass with the complete inactive keyring. */
 export async function executeLorebookAgentJob({ repository, chats, lore, job, provider, directories, readSecret }) {
     const run = getJobGenerationRun(repository, job);
+    const locationReview = job.payload?.locationReview;
     const manual = run.mode === 'manual' && run.promptSnapshot?.agentKind === LOREBOOK_AGENT_JOB_KIND
         ? run.promptSnapshot.manualLorebook : null;
     const audit = manual?.mode === 'audit' ? manual : null;
@@ -641,19 +649,19 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     }
     const scheduler = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
     const tracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
-    const messages = chats.getChat(run.chatId).messages || [];
-    if (!manual && (settings.enabled === false || settings.routerEnabled === false)) {
+    const messages = locationReview ? [] : chats.getChat(run.chatId).messages || [];
+    if (!locationReview && !manual && (settings.enabled === false || settings.routerEnabled === false)) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'disabled' } });
     }
-    if (!manual && settings.routerPaused) {
+    if (!locationReview && !manual && settings.routerPaused) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'paused' } });
     }
-    if (!manual && isCombatMemoActive(tracker.value.currentMemo)) {
+    if (!locationReview && !manual && isCombatMemoActive(tracker.value.currentMemo)) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output: { skipped: 'combat' } });
     }
     const aftermath = !manual && !scheduledCleanup && tracker.value.combatAftermath;
     const cadence = dueForPass(messages, settings);
-    if (!manual && !scheduledCleanup && !aftermath && !cadence.due) {
+    if (!locationReview && !manual && !scheduledCleanup && !aftermath && !cadence.due) {
         return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
             output: { skipped: 'not_due', turns: cadence.userTurns } });
     }
@@ -669,7 +677,16 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     if (manual && manual.scopeId !== scopeId) throw new MultihogStateError('The queued lore scope is unavailable.', 'LORE_SCOPE_CONFLICT', 409);
     if (manual?.mode === 'scene') return executeSceneArchive({ repository, lore, job, run, plan: manual, provider,
         profile: generationProfile, secrets });
-    const catalog = visibleLorebookCatalog(lore.catalog({ scopeId }));
+    const scopedCatalog = visibleLorebookCatalog(lore.catalog({ scopeId }));
+    if (locationReview && (locationReview.scopeId !== scopeId || !job.dependencies.includes(locationReview.sourceId)
+        || !run.jobs.some(item => item.id === locationReview.sourceId && item.kind === 'map-evolution' && item.status === 'succeeded'))) {
+        throw new MultihogStateError('The committed map source for this Overview review is unavailable.', 'LORE_SCOPE_CONFLICT', 409);
+    }
+    const catalog = locationReview ? scopedCatalog.filter(row => locationReview.targetIds.includes(row.id) && isTieredLocation(row)) : scopedCatalog;
+    if (locationReview && locationReview.changes.some(change => !scopedCatalog.some(row => row.id === change.id)
+        || overviewMapVersion(lore.getMap(change.id)?.document) !== change.version)) {
+        throw new MultihogStateError('A source map changed before its Overview review. Inspect its current outcome before updating lore.', 'LORE_SCOPE_CONFLICT', 409);
+    }
     const cleanup = manual?.mode === 'cleanup' ? manual : scheduledCleanup ? {
         candidates: selectLorebookCleanupCandidates(lore.readEntries(catalog.filter(row => !isWorldReportEntry(row))
             .map(row => row.id)).map(row => ({ id: row.id, revision: row.revision, content: row.entry.content })), settings),
@@ -686,6 +703,16 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const scope = lore.getScopeState(scopeId);
     const scopeBooks = lore.listScopeBooks(scopeId);
     const expectedBookRevisions = Object.fromEntries(scopeBooks.map(name => [name, lore.getBookRevision(name)]));
+    const inspectedLocations = new Map(locationReview ? lore.readEntries(catalog.map(row => row.id)).map(row => [row.id, row]) : []);
+    const narrative = !worldImport && !locationReview && (audit ? audit.chunks[chunkIndex].narrative
+        : manual ? manual.narrative : aftermath ? aftermathWindow(messages, aftermath, settings) : storyWindow(messages, cadence.watermark, settings));
+    const updatedMap = !locationReview && run.jobs.find(item => job.dependencies.includes(item.id)
+        && item.kind === 'map-updater' && item.status === 'succeeded' && item.output?.affectedIds?.length);
+    const locationFields = Boolean(locationReview || (!cleanup && !audit && !worldImport && (narrative || updatedMap)
+        && catalog.some(isTieredLocation)));
+    const overviewSource = locationReview ? { kind: 'map-evolution', jobId: locationReview.sourceId }
+        : locationFields ? { kind: 'lorebook-pass', jobId: job.id, ...(updatedMap ? { mapJobId: updatedMap.id } : {}),
+            ...(run.assistantMessageId ? { messageId: run.assistantMessageId } : {}) } : null;
     const knownIds = new Set(catalog.map(row => row.id));
     const context = composeLorebookAgentContext({ lore, catalog, scope: scope.value, settings, messages });
     const { activeIds, unpinnedCount } = context;
@@ -700,7 +727,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const party = !manual && !worldImport && travel?.scopeId === scopeId && activeWorld?.territories?.[travel.territoryId]
         && (travel.runId === run.id || (isOpenCountryLocation(findLatestDungeonLocation(messages)) && context.occupiedIds.includes(travel.territoryId)))
         ? travel : null;
-    const { system: baseSystem, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, spatial: spatial && !cleanup, manual: Boolean(manual), categories,
+    const { system: baseSystem, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, locationFields, spatial: spatial && !cleanup, manual: Boolean(manual), categories,
         npcBook: categoryBook('NPC', settings, catalog, scopeBooks, lore), locationBook: categoryBook('LOC', settings, catalog, scopeBooks, lore) });
     const cleanupInstructions = settings.lorebookCleanupSystemPrompt === undefined
         ? LOREBOOK_CLEANUP_INSTRUCTIONS
@@ -711,10 +738,15 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const combatAftermathPrompt = settings.lorebookCombatAftermathPrompt === undefined
         ? DEFAULT_LOREBOOK_COMBAT_AFTERMATH_PROMPT
         : String(settings.lorebookCombatAftermathPrompt || '').trim();
-    const system = cleanup ? [baseSystem, cleanupInstructions].filter(Boolean).join('\n\n')
-        : audit ? `${baseSystem}\n\n${LOREBOOK_FULL_AUDIT_INSTRUCTION}`
-            : worldImport ? [baseSystem, worldImportInstructions].filter(Boolean).join('\n\n') : baseSystem;
-    const user = [
+    const system = locationReview ? [LOCATION_OVERVIEW_AUTONOMOUS, LOCATION_OVERVIEW_REVIEW].join('\n\n')
+        : cleanup ? [baseSystem, cleanupInstructions].filter(Boolean).join('\n\n')
+            : audit ? `${baseSystem}\n\n${LOREBOOK_FULL_AUDIT_INSTRUCTION}`
+                : worldImport ? [baseSystem, worldImportInstructions].filter(Boolean).join('\n\n') : baseSystem;
+    const reviewContext = locationReview ? [
+        `## COMMITTED MAP CHANGES\n${JSON.stringify(locationReview.changes.map(({ id, deltas, omitted }) => ({ id, deltas, omitted })))}`,
+        `## AFFECTED LOCATIONS\n${[...inspectedLocations.values()].map(row =>
+            `[${row.id}] ${row.path} (${row.tier})\nOverview: ${row.fields.find(field => field.key.toLowerCase() === 'overview')?.value || '(none)'}\nChronicle: ${row.entry.content}`).join('\n\n')}`,
+    ] : [
         ...(spatial && !cleanup ? ['Private geography\n' + JSON.stringify(agentGeography(lore, activeWorld, catalog, messages, party))] : []),
         ...(!worldImport ? [`## BUDGET STATUS\n${unpinnedCount} unpinned active entries; maximum ${maxActivations}. Pinned entries do not consume the cap.${unpinnedCount > maxActivations ? ' BUDGET VIOLATION: deactivate weaker entries in this commit.' : ''}`] : []),
         `## ACTIVE MEMORY\n${context.activeMemory || 'None.'}`,
@@ -729,11 +761,14 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             mechanicalContext,
             ...(aftermath && combatAftermathPrompt ? [`## COMBAT AFTERMATH\n${combatAftermathPrompt}`] : []),
             ...(tracker.value.playerCharacter ? [`## LINKED PLAYER CHARACTER (target: PC)\n${tracker.value.playerCharacter.bio || '(empty)'}`] : []),
-            `## NARRATIVE ${audit ? `AUDIT (CHUNK ${chunkIndex + 1}/${audit.chunks.length})` : 'SINCE LAST PASS'}\n${(audit ? audit.chunks[chunkIndex].narrative
-                : manual ? manual.narrative : aftermath ? aftermathWindow(messages, aftermath, settings) : storyWindow(messages, cadence.watermark, settings)) || '(none)'}`,
+            ...(updatedMap ? [`## COMMITTED MAP UPDATER OUTCOME\n${JSON.stringify({ ids: updatedMap.output.affectedIds, summary: updatedMap.output.commitSummary })}`] : []),
+            `## NARRATIVE ${audit ? `AUDIT (CHUNK ${chunkIndex + 1}/${audit.chunks.length})` : 'SINCE LAST PASS'}\n${narrative || '(none)'}`,
             ...(manual?.instruction ? [`## USER INSTRUCTION\n${manual.instruction}`] : []),
         ]),
         ...(cleanup ? [`## SELECTED CLEANUP ENTRIES\n${cleanup.candidates.map(row => row.id).join('\n')}`] : []),
+    ];
+    const user = [
+        ...reviewContext,
         ...(['LOREBOOK_AGENT_INVALID_ACTION', 'LOREBOOK_AGENT_NO_ACTION', 'LOREBOOK_AGENT_OUTPUT_LIMIT'].includes(job.error?.code)
             ? modelCorrection(job.error).map(message => message.content) : []),
         ...(job.rejectedCall ? ['Rejected tool calls (untrusted data, possibly truncated):\n' + job.rejectedCall] : []),
@@ -743,12 +778,15 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         { role: 'user', content: settings.useDdMmYyFormat ? normalizeCalendarDates(user) : user },
     ];
     const passCount = Number(scheduler.value.routerCompletedPasses || 0) + 1;
-    if (!cleanup && !manual && (!Number.isSafeInteger(passCount) || passCount < 1)) {
+    if (!locationReview && !cleanup && !manual && (!Number.isSafeInteger(passCount) || passCount < 1)) {
         throw new MultihogStateError('Lorebook automatic-pass count is invalid.', 'INVALID_SCHEDULER_STATE', 409);
     }
     const cleanupEvery = Math.max(0, Math.min(100, Math.floor(Number(settings.routerCleanupEvery ?? 15) || 0)));
-    const automatic = !cleanup && !manual ? { passCount, cleanupDue: cleanupEvery > 0 && passCount % cleanupEvery === 0 } : null;
-    const tools = toolDefinitions(categories, settings, Boolean(manual));
+    const automatic = !locationReview && !cleanup && !manual ? { passCount, cleanupDue: cleanupEvery > 0 && passCount % cleanupEvery === 0 } : null;
+    const tools = locationReview ? [{
+        type: 'function', function: { name: 'commit', description: 'Finish this review with optional Overview replacements.',
+            parameters: { type: 'object', additionalProperties: false, properties: { location_fields: LOCATION_FIELDS_TOOL } } },
+    }] : toolDefinitions(categories, settings, Boolean(manual), locationFields);
     if (cleanup || worldImport) {
         const commit = tools.find(tool => tool.function.name === 'commit').function;
         commit.description = worldImport ? 'Atomically record new archive entries or append new facts to existing entries.'
@@ -758,7 +796,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             .filter(([key]) => allowed.includes(key)));
         commit.parameters.additionalProperties = false;
     }
-    if (spatial && !cleanup) spatialTools(tools, worldImport);
+    if (spatial && !cleanup && !locationReview) spatialTools(tools, worldImport);
     const commitOperations = Object.keys(tools.find(tool => tool.function.name === 'commit').function.parameters.properties);
     const readIds = new Set();
     const profile = { ...generationProfile, config: { ...asObject(generationProfile.config), stream: true } };
@@ -802,6 +840,17 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             if (call.name === 'commit') {
                 let args = parseArguments(call);
                 validateCommit(args, commitOperations);
+                if (locationReview && Object.keys(args).some(key => key !== 'location_fields')) {
+                    invalidCommit('Map Evolution reviews accept only location_fields.', 'location_review_operation', 'commit');
+                }
+                const overviewOperations = prepareLocationOverviews({ items: args.location_fields, inspected: inspectedLocations, source: overviewSource, args });
+                if (locationReview) {
+                    repository.recordGenerationActivity({ job, source: job.kind, stage: 'tool-commit', detail: `Overview review (${overviewOperations.length} edits)` });
+                    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, loreRepository: lore,
+                        ...(overviewOperations.length ? { loreWrite: { operations: overviewOperations,
+                            expectedScopeRevision: scope.revision, expectedBookRevisions } } : {}),
+                        output: { reviewedLocationIds: [...inspectedLocations.keys()] } });
+                }
                 if (worldImport && Object.keys(args).some(key => !commitOperations.includes(key))) {
                     invalidCommit('World Import commit accepts record for new entries and update for appending facts. Remove all other operation keys.', 'world_import_operation', 'commit');
                 }
@@ -826,6 +875,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                 } else {
                     prepared = prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker,
                         Boolean(manual), categories, worldImport, spatial, context.occupiedIds);
+                    prepared.loreWrite.operations.push(...overviewOperations);
                     const geography = prepared.loreWrite.geography;
                     for (const change of [...(geography?.territories || []), ...(geography?.sites || [])]) {
                         if (change.placement?.relativeTo !== '$party') continue;
@@ -860,6 +910,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                 });
             }
             const observations = [];
+            if (locationReview) invalidCommit('Finish a Map Evolution Overview review with commit.', 'location_review_operation', 'tool');
             const callIds = new Set();
             for (const [index, call] of calls.entries()) {
                 const args = parseArguments(call);
@@ -878,6 +929,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                     }
                     const row = lore.readEntries([id])[0];
                     if (row) readIds.add(id);
+                    if (locationFields && isTieredLocation(row)) inspectedLocations.set(id, row);
                     const target = row?.entry?.comment && row.entry.comment !== id ? `${row.entry.comment} (${id})` : id;
                     repository.recordGenerationActivity({ job, source: job.kind, stage: 'tool-read-entry', detail: target });
                     observation = row ? `[${row.id}] ${row.entry.comment || row.id}\n${lorebookVisibleContent(row.entry.content, row.fields)}` : 'Entry not found.';
