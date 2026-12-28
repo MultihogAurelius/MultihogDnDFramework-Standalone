@@ -7269,6 +7269,7 @@ textarea.rt-cr-input {
     overflow-wrap: anywhere;
 }
 .rt-world-simulation [data-author] { margin-top: 12px; }
+.rt-world-simulation .rt-studio-bar { margin-top: 8px; }
 .rt-world-simulation [data-chart].mh-world {
     box-sizing: border-box;
     width: 100%;
