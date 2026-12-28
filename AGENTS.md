@@ -78,6 +78,12 @@ An older, delayed, failed, or misdirected save must never overwrite a newer chat
 - Match new or moved buttons to their surrounding siblings instead of using stock SillyTavern button classes/styles (e.g. `menu_button` or unstyled `<button>`) inside Multihog UI elements or inventing standalone styles. Explicitly set `font-size`, `font-weight`, `line-height`, `padding`, `border-radius`, icon usage, and hover/focus states (do not leave them inheriting SillyTavern's default button typography), keep distinct accents within the same translucent pill treatment, and update both `style.css` and `light-theme.css`.
 - Update [the player guide](public/scripts/extensions/multihog/docs/multihogDnDdoc.md) in the same change whenever adding, changing, or removing a feature.
 
+## Agent documentation
+
+- Before changing a feature, read its linked documentation and check `docs/` for relevant plans.
+- When implementing a plan, update its original file in `docs/` in the same change. Describe the behavior that shipped, where the code lives, which constraints matter and how to verify it. Clearly separate unfinished proposals from implemented behavior.
+- Add a descriptive relative Markdown link to that document in the relevant section of this `AGENTS.md`, with a short note explaining when to consult it. Keep the link and document current as the feature changes. Leave completed plans in place so existing references keep working.
+
 ## Validation
 
 Use Node.js `>=24.19 <25` per the root `package.json`. Run these commands from the repository root.
