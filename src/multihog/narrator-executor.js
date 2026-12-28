@@ -15,7 +15,7 @@ import { createNarratorStartCombatTool, executeJoinCombatTool } from './combat-i
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { START_COMBAT_TOOL_NAME } from '../../public/scripts/multihog/combat-tool-contract.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
-import { executeTravel, survey, SURVEY_TOOL, TRAVEL_TOOL } from './party-travel.js';
+import { attachJourney, executeTravel, survey, SURVEY_TOOL, TRAVEL_TOOL } from './party-travel.js';
 import { TRAVEL_NARRATION_READY, TRAVEL_NARRATION_RETRY } from '../../public/scripts/multihog/spatial-prompts.js';
 import { BENCH_TOOL_NAME } from '../../public/scripts/multihog/bench-contract.js';
 import { normalizeBenchRequest } from './bench-timers.js';
@@ -834,6 +834,7 @@ export async function executeNarratorJob({
     invoke('beforeFinalize');
     signal?.throwIfAborted();
     const finalizedPayload = assistantPayload(run, finalDraftPayload);
+    attachJourney(repository, run, finalizedPayload);
     const combatSlices = combatDone && Array.isArray(rawSlices) && rawSlices.length
         ? reconcileFinalCombatSlices(rawSlices, rawFinalMes, finalizedPayload.mes, run.promptSnapshot)
         : undefined;

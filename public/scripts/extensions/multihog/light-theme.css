@@ -1,5 +1,12 @@
 /* Light palette for Multihog panels and floating popups. */
 
+body.rt-theme-light-active .mh-journey {
+    --journey-accent: #754609;
+    color: #342915;
+    border-color: #93662a66;
+    background: #fff7e6eb;
+}
+
 /* --------------------------------------------------------------------------
  * 1. 令牌
  * ------------------------------------------------------------------------ */

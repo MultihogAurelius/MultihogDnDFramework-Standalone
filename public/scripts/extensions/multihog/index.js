@@ -1,3 +1,4 @@
+import { renderJourney } from './journey-card.js';
 import { applyChatSetup } from './src/state/chat-setup.js';
 import { multihogFetch } from '../../multihog/api-fetch.js';
 import { Popup } from '../../popup.js';
@@ -1915,6 +1916,7 @@ export const multihogReady = (async function init() {
         }
 
         registerMessageRenderHandler(({ messageElement, message, streaming, generationUpdate }) => {
+            renderJourney(messageElement, message, generationUpdate, streaming);
             if (generationUpdate) setCyoaGenerating(Boolean(streaming));
             updateCyoaStyle();
             if (!streaming) bindLevelUpChoicesIn(messageElement, message);

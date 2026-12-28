@@ -26,7 +26,7 @@ import {
 } from './errors.js';
 import { ensureMultihogSchema } from './schema.js';
 import { captureBenchReturns, expectedBenchReturnAt, overdueBenchNames, updateBenchTimers } from './bench-timers.js';
-import { travelContext, travelSummary } from './party-travel.js';
+import { attachJourney, travelContext, travelSummary } from './party-travel.js';
 import { BENCH_TOOL, BENCH_TRIGGER_MODES, benchTriggerMode } from '../../public/scripts/multihog/bench-contract.js';
 import { EVOLUTION_SANDBOX_COMPONENTS, inspectEditableMap, prepareEvolutionSandbox } from './evolution-sandbox.js';
 import { inspectWorldHistory, prepareWorldHistoryPurge, worldHistoryToken } from './world-history.js';
@@ -4130,6 +4130,7 @@ export class MultihogRepository {
             throw new MultihogStateError('The chat changed during Narrator generation.', 'REVISION_CONFLICT', 409);
         }
         payload.extra = { ...payload.extra, streaming: false };
+        attachJourney(this, run, payload);
         payload.gen_finished = now;
         const { variantId } = commitNarratorMessage(this.database, {
             runId: run.id, chat, messageId: run.assistantMessageId, mode: draft.mode, payload,

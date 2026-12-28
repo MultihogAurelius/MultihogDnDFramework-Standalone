@@ -74,7 +74,7 @@ export function travelContext(database, scopeId, world, messages, tracker) {
         if (!road || relativePosition(position, pathFor(road).pointAt(roadProgress(leg))).distance > 1e-8) leg = null;
     }
     return { scopeId, territoryId: area.id, territory: area.label, circle: { ...xy(circle), radius: circle.radius },
-        siteId: site?.id, position: xy(position), destinations, routes, leg, now: time.now,
+        siteId: site?.id, siteName: site?.label, position: xy(position), destinations, routes, leg, now: time.now,
         departure: site ? null : previous?.departure, exposure: previous?.exposure || 0, contact: leg?.routeId ? previous?.contact : null };
 }
 
@@ -350,7 +350,35 @@ export function advanceTravel(ctx, args, journeys, events, die = sides => random
     }
     return { scopeId, territoryId, territory: ctx.territory, position: point, leg: next, exposure, contact,
         ...(departure && !next?.routeId && location === '[OPEN]' && { departure }),
+        distanceOnRoad: road && { id: road.id, endKm: roadProgress(leg) * road.distance },
         elapsed, movedKm, event, now: now + elapsed, location };
+}
+
+// Only project the movement committed by this reply. The GM summary includes private traffic.
+export function attachJourney(repository, run, payload) {
+    const ctx = run.promptSnapshot?.travel;
+    if (!ctx) return;
+    const travel = repository.getComponent('campaign', run.chatId, 'tracker').value.partyTravel;
+    if (travel?.runId !== run.id || !(travel.movedKm > 0)) return;
+    const road = ctx.routes.find(r => r.id === travel.distanceOnRoad?.id);
+    const previous = ctx.routes.find(r => r.id === ctx.leg?.routeId);
+    const open = 'Open country · ' + ctx.territory;
+    const marker = (route, distance) => route.name + ' · ' + km(distance) + ' km from ' + route.labels[0];
+    const start = ctx.siteName || (previous ? marker(previous, roadProgress(ctx.leg) * previous.distance) : open);
+    const joined = ctx.routes.find(r => r.id === travel.leg?.routeId);
+    const stop = travel.location !== '[OPEN]' ? travel.location
+        : road ? marker(road, travel.distanceOnRoad.endKm)
+            : joined ? marker(joined, roadProgress(travel.leg) * joined.distance) : open;
+    const displacement = relativePosition(ctx.position, travel.position);
+    payload.extra.journey = {
+        runId: run.id, start, stop, minutes: travel.elapsed, km: travel.movedKm,
+        route: road?.name, bearing: displacement.distance > 1e-9 ? displacement.bearing : undefined,
+        remainingKm: travel.leg ? travel.leg.distance * (1 - travel.leg.progress) : 0,
+        toward: travel.leg?.destination,
+        encounter: travel.contact && (stripPrivateMarkers(travel.contact.observable) || 'Travellers'),
+        approach: travel.contact && stripPrivateMarkers(travel.contact.approach),
+        event: Boolean(travel.event),
+    };
 }
 
 export function executeTravel(args, { repository, job, run, toolCall, lore, travelDie }) {

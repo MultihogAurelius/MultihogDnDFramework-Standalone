@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { reasoningCases } from '../scripts/spatial-reasoning-cases.js';
 import { expect, test } from '@jest/globals';
-import { advanceTravel, pinTravelSite, survey, travelSummary } from '../src/multihog/party-travel.js';
+import { advanceTravel, attachJourney, pinTravelSite, survey, travelSummary } from '../src/multihog/party-travel.js';
 import { projectPartyMarker } from '../src/multihog/world-map.js';
 import { markerLayout, chartRoad } from '../public/scripts/multihog/world-chart.js';
 import { replaceTravelClock } from '../src/multihog/tracker-status-duration.js';
@@ -229,4 +229,28 @@ test('clock edits preserve rest, annotations and line endings, reject ambiguous 
     const memo = '[TIME]\r\nLast Rest: Day 1, 08:00\r\n  Time: Day 1, 08:00 (winter)\r\n[/TIME]';
     expect(replaceTravelClock(memo, 'Day 2, 09:00 AM')).toBe(memo.replace('Time: Day 1, 08:00', 'Time: Day 2, 09:00 AM'));
     expect(() => replaceTravelClock(memo + '\n' + memo, 'Day 2, 09:00 AM')).toThrow();
+});
+
+test('reply cards follow committed stops, ignore missed crossings and never project GM data', () => {
+    const project = (context, travel, id = 'run') => {
+        const payload = { extra: {} };
+        const repository = { getComponent: () => ({ value: { partyTravel: { ...travel, runId: id } } }) };
+        attachJourney(repository, { id: 'run', promptSnapshot: { travel: context } }, payload);
+        return JSON.parse(JSON.stringify(payload.extra)).journey;
+    };
+    const from = { ...ctx, siteName: 'Ford' };
+    const hit = advanceTravel(from, start, [npc], true, () => 1);
+    const card = project(from, hit);
+    expect(card).toMatchObject({ start: 'Ford', stop: 'Road · 8 km from Ford', encounter: '8 riders', minutes: 120, remainingKm: 12 });
+    expect(JSON.stringify(card)).not.toMatch(/lancers|Hidden|Secret|journeyId|position|checked/);
+    expect(project(from, hit, 'stale')).toBeUndefined();
+    const onward = resume(hit);
+    const arrival = advanceTravel(onward, { advance_minutes: 300 }, [npc], false);
+    expect(project(onward, arrival)).toMatchObject({ start: card.stop, stop: 'Keep', remainingKm: 0, minutes: 180 });
+    expect(project(from, advanceTravel(from, start, [npc], false, () => 100)).encounter).toBeUndefined();
+    const wild = advanceTravel({ ...from, exposure: 170 }, { bearing: 'NW', distance_km: 3, advance_minutes: 30 }, [], true, () => 20);
+    const view = project(from, wild);
+    expect(view).toMatchObject({ stop: 'Open country · March', bearing: 'NW', minutes: 10, event: true });
+    expect(view.route).toBeUndefined();
+    expect(JSON.stringify(view)).not.toContain('favorable');
 });

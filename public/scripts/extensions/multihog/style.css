@@ -14189,6 +14189,48 @@ dialog.popup.rt-help-popup {
     color: var(--roll-accent);
 }
 
+.mh-journey {
+    --journey-accent: #ecc885;
+    margin: .5em 0 .85em;
+    padding: .6em .9em;
+    border: 1px solid #d5ac634d;
+    border-radius: .8em;
+    background: #19171280;
+    color: #eee7dc;
+    font-size: .92em;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.mh-journey > summary {
+    cursor: pointer;
+    color: var(--journey-accent);
+    font-weight: 600;
+}
+.mh-journey > summary:is(:hover, :focus-visible) { text-decoration: underline; }
+.mh-journey > :is(div, strong) {
+    display: block;
+    position: relative;
+    padding-left: 1.25em;
+}
+.mh-journey > div { margin-top: .55em; padding-bottom: .45em; }
+.mh-journey > div::after {
+    content: "";
+    position: absolute;
+    inset: .75em auto -.75em .32em;
+    border-left: 2px solid var(--journey-accent);
+}
+.mh-journey > :is(div, strong)::before {
+    content: "";
+    position: absolute;
+    inset: .38em auto auto 0;
+    width: .75em;
+    height: .75em;
+    border-radius: 50%;
+    background: var(--journey-accent);
+}
+.mh-journey > p { margin: .35em 0 0 1.25em; color: var(--journey-accent); }
+.mh-journey > small { display: block; margin-left: 1.5em; }
+
 /* ── Centralized Prompt Library ─────────────────────────────────────────── */
 /* Inline XP award badges */
 .mes_text .mh-xp-award {
