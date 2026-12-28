@@ -123,7 +123,7 @@ it.each(['#rt-adventure-wizard.is-open', '.rt-quickstart button.is-busy'])('pres
     expect(fixture.bind).toHaveBeenCalledOnce();
 });
 
-it('shows campaign and world activities when the chat closes with campaign-specific onboarding mounted', () => {
+it('offers only Start New Chat when the chat closes with campaign-specific onboarding mounted', () => {
     fixture.renderedActive = true;
     fixture.activeChatId = '';
     fixture.view.chatId = null;
@@ -143,9 +143,9 @@ it('shows campaign and world activities when the chat closes with campaign-speci
     expect(renderHost.appendChild).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ className: 'rt-no-chat-empty' }));
     const [[banner]] = renderHost.appendChild.mock.calls;
     const actions = banner.appendChild.mock.calls.map(([child]) => child).find(child => child.className === 'rt-no-chat-actions');
-    const activityLabels = actions.insertBefore.mock.calls.map(([button]) => button.append.mock.calls[0][1].textContent);
-    expect(activityLabels).toEqual(['Create or Manage Worlds', 'Simulate a World']);
-    const [[playButton]] = actions.appendChild.mock.calls;
-    expect(playButton.appendChild.mock.calls.at(-1)[0].textContent).toBe('Play an Adventure');
+    expect(actions.insertBefore).not.toHaveBeenCalled();
+    expect(actions.appendChild).toHaveBeenCalledOnce();
+    const [[startButton]] = actions.appendChild.mock.calls;
+    expect(startButton.appendChild.mock.calls.at(-1)[0].textContent).toBe('Start New Chat');
     expect(fixture.bind).not.toHaveBeenCalled();
 });

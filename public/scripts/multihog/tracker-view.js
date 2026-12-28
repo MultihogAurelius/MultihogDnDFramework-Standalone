@@ -8,7 +8,6 @@ import { readPanelUi } from './panel-ui-state.js';
 import { buildCombatDisplayMemo } from '../extensions/multihog/src/state/combat-persistence.js';
 import { getActiveChatId } from '../extensions/multihog/state-manager.js';
 import { createNoChatBanner } from './no-chat-gate.js';
-import { openSettingsOverlay } from '../extensions/multihog/src/ui/settings-overlay.js';
 import { loadCollapsed, loadDetached, isOnboardingMemo, renderTabModeView, renderMemoAsCards, renderQuestLog, getTimeOfDayInfo } from '../extensions/multihog/renderer.js';
 import { captureXpGainAnimationState, playXpGainAnimation } from '../extensions/multihog/src/ui/panel/xp-gain-animation.js';
 import { captureBarChangeAnimationState, playBarChangeAnimations } from '../extensions/multihog/src/ui/panel/bar-change-animation.js';
@@ -137,11 +136,7 @@ export function refreshRenderedView() {
             el.appendChild(createNoChatBanner({
                 variant: 'empty',
                 title: 'No chat open',
-                message: 'Open a campaign to use the State Tracker and campaign settings.',
-                buttonLabel: 'Play an Adventure',
-                worldActivities: true,
-                secondaryLabel: 'Global Settings',
-                onSecondary: () => openSettingsOverlay('connections'),
+                message: 'Start a new chat to continue.',
             }));
             const footerTime = document.getElementById('rt-footer-time');
             if (footerTime) footerTime.style.display = 'none';

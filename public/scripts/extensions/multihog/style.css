@@ -15333,6 +15333,10 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .mh-atlas section { max-height:50vh; overflow:auto; font-size:14px; }
 .mh-atlas section button { display:block; margin:6px 0; }
 .mh-atlas svg { width:100%; background-color:#17282e; background-image:radial-gradient(#91b7b02f 1px, transparent 1px); background-size:20px 20px; border-radius:9px; touch-action:none; cursor:grab; }
+.mh-atlas > svg,
+.mh-atlas > svg text { -webkit-user-select:none; user-select:none; }
+.mh-atlas > svg:focus:not(:focus-visible),
+.mh-atlas > svg g[role=button]:focus:not(:focus-visible) { outline:none; }
 .mh-atlas text { font:18px Georgia,serif; fill:#f9f2d9; paint-order:stroke; stroke:#17282e; stroke-width:4px; }
 .mh-atlas text.territory { font:italic 16px Georgia,serif; fill:#a6e3d6; letter-spacing:1px; }
 .mh-atlas text.road { font:14px sans-serif; fill:#e7c986; }
@@ -15483,6 +15487,10 @@ html.rt-cyoa-active #send_textarea::placeholder {
 
 .rt-no-chat-empty .rt-no-chat-icon {
     font-size: 28px;
+}
+
+.rt-no-chat-empty .rt-no-chat-copy {
+    flex: 0 1 auto;
 }
 
 .rt-no-chat-copy {

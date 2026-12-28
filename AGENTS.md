@@ -70,6 +70,7 @@ An older, delayed, failed, or misdirected save must never overwrite a newer chat
 
 ## Working practices
 
+- When presenting options or asking the user to choose, always give a clear recommendation and briefly explain why.
 - Preserve unrelated worktree changes. Keep commits focused. Push only to `origin` when explicitly requested. Treat `upstream` and `framework` as read-only.
 - For standalone framework ports, inspect each commit with `git show` and port manually. Its history is unrelated and its persistence is obsolete. Never merge or cherry-pick directly. Advance `refs/framework/synced` only after reviewing and porting or intentionally rejecting every intervening commit.
 - Never run the destructive user reset without explicit user request and the required confirmation.

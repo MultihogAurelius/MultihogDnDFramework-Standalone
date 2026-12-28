@@ -41,7 +41,6 @@ export function createNoChatBanner({
     message = 'These settings are saved per chat/campaign. Start a new chat or open an existing chat first. Global settings (General & UI, Connections & Models, Portraits) stay available anytime.',
     buttonLabel = 'Start New Chat',
     secondaryLabel = '',
-    worldActivities = false,
     onBeforeStart,
     onSecondary,
 } = {}) {
@@ -100,33 +99,6 @@ export function createNoChatBanner({
             });
     });
     actions.appendChild(primary);
-
-    if (worldActivities) {
-        const entries = [
-            ['Create or Manage Worlds', 'fa-globe', () => import('./world-packages.js').then(module => module.openWorldPackages())],
-            ['Simulate a World', 'fa-clock', () => import('../extensions/multihog/src/ui/panel/world-simulation.js').then(module => module.openWorldSimulation())],
-        ];
-        for (const [title, iconClass, open] of entries) {
-            const button = doc.createElement('button');
-            button.type = 'button';
-            button.className = 'rt-no-chat-btn';
-            const icon = doc.createElement('i');
-            icon.className = 'fa-solid ' + iconClass;
-            icon.setAttribute('aria-hidden', 'true');
-            button.append(icon, doc.createTextNode(title));
-            button.addEventListener('click', async () => {
-                button.disabled = true;
-                try {
-                    await open();
-                } catch (error) {
-                    globalThis.toastr?.error?.(error.message, 'World');
-                } finally {
-                    button.disabled = false;
-                }
-            });
-            actions.insertBefore(button, primary);
-        }
-    }
 
     if (secondaryLabel && typeof onSecondary === 'function') {
         const secondary = doc.createElement('button');
