@@ -801,6 +801,8 @@ The Adventure Companion cannot flip the Components checkbox or open Visuals/Map 
 
 ### World Maps and location tiers
 
+Choose **Metric** or **Imperial** in the World Map. The selection applies in this browser and to new Narrator requests from it. Imperial uses miles for roads, territory radii and travel progress, and feet for direct offsets shorter than a tenth of a mile. Saved geography and travel calculations use kilometers.
+
 When someone gives you usable directions, the Lorebook Agent should record the route right away. A shortcut or transit line can connect two places even if another road already joins them. Hearing a rumor about a destination alone doesn’t reveal how to get there.
 
 At a site, the GM can see up to eight known routes from your location and up to eight connecting routes one stop farther out. This helps the GM plan journeys through a junction and use details you’ve learned, such as landmarks, departure times and service disruptions.

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { reasoningCases } from '../scripts/spatial-reasoning-cases.js';
 import { expect, test } from '@jest/globals';
+import { presentTravelDistances } from '../public/scripts/multihog/spatial-presentation.js';
 import { advanceTravel, attachJourney, pinTravelSite, survey, travelSummary } from '../src/multihog/party-travel.js';
 import { projectPartyMarker } from '../src/multihog/world-map.js';
 import { markerLayout, chartRoad } from '../public/scripts/multihog/world-chart.js';
@@ -36,7 +37,11 @@ const npc = {
 
 test('survey and a direct approach use the same named anchor without leaking world coordinates', () => {
     const before = structuredClone(ctx);
-    expect(survey(ctx, { toward: 'Beacon' }).sites).toEqual([{ name: 'Beacon', bearing: 'NW', directKm: 10 }]);
+    const report = survey(ctx, { toward: 'Beacon' });
+    expect(presentTravelDistances(report, 'imperial').sites).toEqual([
+        { name: 'Beacon', bearing: 'NW', directDistance: { value: 6.21371, unit: 'mi' } },
+    ]);
+    expect(presentTravelDistances(report, 'metric').sites).toEqual([{ name: 'Beacon', bearing: 'NW', directKm: 10 }]);
     expect(survey(ctx, { toward: 'Unknown' })).toMatch(/located/);
     expect(ctx).toEqual(before);
     const first = advanceTravel(ctx, { toward: 'Beacon', speed_kmh: 5, advance_minutes: 120 });

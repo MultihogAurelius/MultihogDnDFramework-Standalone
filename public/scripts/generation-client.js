@@ -1,3 +1,4 @@
+import { getDistanceUnits } from './multihog/distance-units.js';
 import { generateUuid } from './multihog/uuid.js';
 import { getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from './chat-state-client.js';
 import { listGenerationProfiles } from './multihog/generation-profile-client.js';
@@ -901,6 +902,7 @@ export async function startServerGeneration({
             userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { ...attachments, source } },
         }),
     };
+    if (getDistanceUnits() === 'imperial') body.mapDistanceMode = 'imperial';
     await flushNativeSettingsSource();
     callerSignal?.throwIfAborted();
     const queueSignal = callerSignal ? AbortSignal.any([signal, callerSignal]) : signal;

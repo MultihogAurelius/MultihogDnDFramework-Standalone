@@ -3122,6 +3122,7 @@ export class MultihogRepository {
                     mode: queuedPrompt.mode || 'append',
                     targetMessageId: queuedPrompt.targetMessageId || null,
                     ...(queuedPrompt.narratorName ? { narratorName: queuedPrompt.narratorName } : {}),
+                    ...(queuedPrompt.mapDistanceMode === 'imperial' ? { mapDistanceMode: 'imperial' } : {}),
                     ...(queuedPrompt.skipWIAN ? { skipWIAN: true } : {}),
                     ...(Array.isArray(queuedPrompt.extensionPrompts) && queuedPrompt.extensionPrompts.length ? { extensionPrompts: queuedPrompt.extensionPrompts } : {}),
                     ...(queuedPrompt.instruction ? { instruction: queuedPrompt.instruction } : {}),

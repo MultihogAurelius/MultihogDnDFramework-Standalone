@@ -16,6 +16,7 @@ import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.j
 import { START_COMBAT_TOOL_NAME } from '../../public/scripts/multihog/combat-tool-contract.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { attachJourney, executeTravel, survey, SURVEY_TOOL, TRAVEL_TOOL } from './party-travel.js';
+import { presentTravelDistances } from '../../public/scripts/multihog/spatial-presentation.js';
 import { TRAVEL_NARRATION_READY, TRAVEL_NARRATION_RETRY } from '../../public/scripts/multihog/spatial-prompts.js';
 import { BENCH_TOOL_NAME } from '../../public/scripts/multihog/bench-contract.js';
 import { normalizeBenchRequest } from './bench-timers.js';
@@ -136,7 +137,8 @@ function parseToolArguments(raw) {
     try { return JSON.parse(raw); } catch { return { raw: String(raw) }; }
 }
 
-function appendToolMessages(messages, call, result) {
+function appendToolMessages(messages, call, result, mapDistanceMode) {
+    if (call.name === 'travel' || call.name === 'survey') result = presentTravelDistances(result, mapDistanceMode);
     return [
         ...messages,
         {
@@ -305,7 +307,7 @@ export async function executeNarratorJob({
             restNarration = stored.result.narration;
             continue;
         }
-        messages = appendToolMessages(messages, stored.call, stored.result);
+        messages = appendToolMessages(messages, stored.call, stored.result, run.promptSnapshot.mapDistanceMode);
         if (stored.call.name === START_COMBAT_TOOL_NAME || stored.call.name === 'join_combat') continue;
         if (!seenInvocationIds.has(stored.call.id)) {
             missingStoredInvocations.push(toInvocation({
@@ -782,7 +784,7 @@ export async function executeNarratorJob({
                     } else toolError = true;
                 }
                 reportProgress(toolError ? 'tool-failed' : 'tool-finished');
-                messages = appendToolMessages(messages, call, result);
+                messages = appendToolMessages(messages, call, result, run.promptSnapshot.mapDistanceMode);
                 roundInvocations.push(toInvocation({
                     call,
                     result,

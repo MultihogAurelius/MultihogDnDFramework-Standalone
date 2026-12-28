@@ -1,3 +1,4 @@
+import { presentSpatialScene } from './spatial-presentation.js';
 import { SPATIAL_NARRATOR } from './spatial-prompts.js';
 import { LORE_TIME_READER } from './lore-time-prompts.js';
 import { customQueue } from './custom-rng.js';
@@ -678,7 +679,7 @@ export function composePromptContributions(snapshot, options = {}) {
             : '';
         add('footer-reminder', [footerReminder(settings, source, memo), restPause].filter(Boolean).join('\n'));
     }
-    add('maps', [formatMaps(source, settings), source.spatialScene && SPATIAL_NARRATOR + '\n' + JSON.stringify(source.spatialScene), source.spatialScene && LORE_TIME_READER].filter(Boolean).join('\n\n'));
+    add('maps', [formatMaps(source, settings), source.spatialScene && SPATIAL_NARRATOR + '\n' + JSON.stringify(presentSpatialScene(source.spatialScene, source.mapDistanceMode)), source.spatialScene && LORE_TIME_READER].filter(Boolean).join('\n\n'));
     if (!source.skipWIAN && (isLorebookAgentRuntimeActive(settings) || loreEntries(source).length)) {
         const loreText = formatLore(source, settings);
         const loreDepthExtra = Number(settings.loreInjectionPosition) === 4 ? {

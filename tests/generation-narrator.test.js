@@ -431,7 +431,7 @@ describe('server-owned Narrator execution', () => {
         const profile = multihog.saveGenerationProfile({ name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
             secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'target-profile' });
         const request = { chatId: chat.chatId, expectedRevision: seeded.revision, loadToken: seeded.loadToken,
-            mutationId: 'target-queue', mode, targetMessageId: target.message_id, profileId: profile.id, instruction: 'Keep the reply brief.', continuationPrefix, skipWIAN: true };
+            mutationId: 'target-queue', mode, targetMessageId: target.message_id, profileId: profile.id, instruction: 'Keep the reply brief.', continuationPrefix, skipWIAN: true, mapDistanceMode: 'imperial' };
         const queued = chats.queueGeneration(request);
         expect(chats.queueGeneration(request).runId).toBe(queued.runId);
         expect(() => chats.queueGeneration({ ...request, instruction: 'Different instruction.' })).toThrow();
@@ -447,6 +447,7 @@ describe('server-owned Narrator execution', () => {
         expect(after.at(-1).mes).toBe(mode === 'continue' ? prefix + ' open.' : ' open.');
         expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBeTruthy();
         expect(multihog.getGenerationRun(queued.runId).promptSnapshot.skipWIAN).toBe(true);
+        expect(multihog.getGenerationRun(queued.runId).promptSnapshot.mapDistanceMode).toBe('imperial');
         if (mode === 'continue') {
             expect(after.at(-1)).toMatchObject({ message_id: target.message_id, swipe_id: 1,
                 swipes: ['The gate is', prefix + ' open.'], unknown: { retained: true }, extra: { custom: 'keep' } });

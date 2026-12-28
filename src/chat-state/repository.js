@@ -1924,7 +1924,7 @@ export class ChatStateRepository {
 
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
         userMessageId: requestedUserMessageId, mode = 'append', targetMessageId = null,
-        profileId = null, agentProfileIds = {}, instruction, continuationPrefix, skipWIAN, combatPrefetch, speakerAvatar, extensionPrompts }, companion = null) {
+        profileId = null, agentProfileIds = {}, instruction, continuationPrefix, skipWIAN, combatPrefetch, speakerAvatar, extensionPrompts, mapDistanceMode }, companion = null) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !['append', 'swipe', 'continue', 'reply'].includes(mode)
             || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
@@ -1972,11 +1972,12 @@ export class ChatStateRepository {
         }
         const extensionPromptsOption = sanitizedExtensionPrompts.length ? { extensionPrompts: sanitizedExtensionPrompts } : {};
         const prefixOption = continuationPrefix === undefined ? {} : { continuationPrefix };
+        const mapDistanceOption = mapDistanceMode === 'imperial' ? { mapDistanceMode } : {};
         instruction = instruction?.trim();
         const payload = { action: 'generation.queue', chatId: id, expectedRevision, mode, targetMessageId,
             userMessage: mode === 'append' ? userMessage : null,
             userMessageId: requestedUserMessageId ?? null, profileId, agentProfileIds,
-            ...prefixOption, ...worldInfoOption, ...combatPrefetchOption, ...extensionPromptsOption,
+            ...prefixOption, ...worldInfoOption, ...combatPrefetchOption, ...extensionPromptsOption, ...mapDistanceOption,
             ...(speakerAvatar !== undefined ? { speakerAvatar } : {}),
             ...(instruction ? { instruction } : {}),
             ...(companion ? { companionRunId: companion.runId } : {}) };
@@ -2090,7 +2091,7 @@ export class ChatStateRepository {
                 mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions, narratorName,
                 ...(groupSpeaker ? { groupSpeaker } : {}),
                 ...(groupVariantName ? { groupVariantName } : {}),
-                ...prefixOption, ...worldInfoOption, ...combatPrefetchOption, ...extensionPromptsOption, ...(instruction ? { instruction } : {}) };
+                ...prefixOption, ...worldInfoOption, ...combatPrefetchOption, ...extensionPromptsOption, ...mapDistanceOption, ...(instruction ? { instruction } : {}) };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,
                 prompt_snapshot_json, input_revisions_json, draft_id, mutation_id, created_at, updated_at
