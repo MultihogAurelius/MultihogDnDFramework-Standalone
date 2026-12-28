@@ -1,0 +1,620 @@
+import { validateWorldPackage } from './world-package.js';
+import {
+    canAssetKindBeContainedBy, MAP_AREA_KNOWLEDGE, MAP_ASSET_KINDS, MAP_ASSET_KNOWLEDGE,
+    MAP_ASSET_STATES, MAP_CONNECTION_STATES, MAP_SITE_KINDS, MAP_SITE_THREATS,
+    normalizeDungeonMapDocument,
+} from '../extensions/multihog/dungeon-reality.js';
+
+export const WORLD_LIBRARY_FORMAT = 'multihog-world-library';
+export const WORLD_LIBRARY_VERSION = 1;
+export const WORLD_LIBRARY_DOCUMENT_TYPE = 'multihog-world-library';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_PACKAGE_CHARS = 8_000_000;
+const TEXT_KEYS = new Set([
+    'label', 'name', 'title', 'detail', 'geometry', 'content', 'text', 'overview', 'premise',
+    'architect', 'updater', 'evolution', 'campaign', 'cause', 'summary', 'observable', 'actorIntent',
+    'hostSite', 'hostBrief', 'comment', 'value', 'objective', 'description',
+]);
+
+function check(condition, message) {
+    if (!condition) throw new TypeError(message);
+}
+
+function object(value, message = 'Expected a JSON object.') {
+    check(value && typeof value === 'object' && !Array.isArray(value), message);
+    return value;
+}
+
+function list(value, message = 'Expected a JSON array.', maximum = 4096) {
+    check(Array.isArray(value) && value.length <= maximum, message);
+    return value;
+}
+
+function text(value, message, { empty = false, maximum = 8000 } = {}) {
+    check(typeof value === 'string' && (empty || value.trim().length > 0) && value.length <= maximum, message);
+    return value;
+}
+
+function plainFields(value, message) {
+    list(value, message, 256);
+    const keys = new Set();
+    for (const field of value) {
+        object(field, 'Each permanent field must be an object.');
+        text(field.key, 'Invalid permanent field key.', { maximum: 128 });
+        check(!/[\r\n:]/.test(field.key), 'Permanent field keys cannot contain newlines or colons.');
+        check(!keys.has(field.key.toLowerCase()), 'Duplicate permanent field key.');
+        keys.add(field.key.toLowerCase());
+        check(typeof field.value === 'string', 'Permanent field values must be strings.');
+    }
+}
+
+function keywords(value, message) {
+    object(value, message);
+    for (const key of ['primary', 'secondary']) {
+        list(value[key] ?? [], 'Invalid entry keywords.');
+        for (const keyword of value[key] ?? []) text(keyword, 'Keywords must be strings.', { maximum: 512 });
+    }
+}
+
+function mapDocument(value) {
+    object(value, 'A map document is required.');
+    list(value.areas, 'A map needs an areas array.', 4096);
+    list(value.assets, 'A map needs an assets array.', 8192);
+    if (value.version !== undefined) check(value.version === 3, 'World library maps must use map format version 3.');
+    if (value.site !== undefined) text(value.site, 'Invalid map site.', { maximum: 512 });
+    if (value.kind !== undefined) check(MAP_SITE_KINDS.includes(value.kind), 'Invalid map site kind.');
+    if (value.threat !== undefined) check(MAP_SITE_THREATS.includes(value.threat), 'Invalid map threat.');
+    const areas = new Set(), assets = new Set(), assetsById = new Map();
+    for (const area of value.areas) {
+        object(area, 'Each map area must be an object.');
+        text(area.id, 'Each map area needs an ID.', { maximum: 128 });
+        check(!areas.has(area.id), 'Duplicate map area ID.');
+        areas.add(area.id);
+        if (area.knowledge !== undefined) check(MAP_AREA_KNOWLEDGE.includes(area.knowledge), 'Invalid map area knowledge.');
+        if (area.geometry !== undefined) {
+            list(area.geometry, 'Invalid map area geometry.');
+            for (const fact of area.geometry) text(fact, 'Map geometry facts must be strings.', { maximum: 12000 });
+        }
+        list(area.connections ?? [], 'Invalid map connections.', 1024);
+        for (const connection of area.connections ?? []) {
+            object(connection, 'Each map connection must be an object.');
+            text(connection.to, 'A map connection needs a target.', { maximum: 128 });
+            if (connection.state !== undefined) check(MAP_CONNECTION_STATES.includes(connection.state), 'Invalid map connection state.');
+            if (connection.detail !== undefined) text(connection.detail, 'Invalid map connection detail.', { empty: true, maximum: 12000 });
+        }
+    }
+    for (const asset of value.assets) {
+        object(asset, 'Each map asset must be an object.');
+        text(asset.id, 'Each map asset needs an ID.', { maximum: 128 });
+        check(!assets.has(asset.id), 'Duplicate map asset ID.');
+        assets.add(asset.id);
+        assetsById.set(asset.id, asset);
+        if (asset.kind !== undefined) check(MAP_ASSET_KINDS.includes(asset.kind), 'Invalid map asset kind.');
+        if (asset.state !== undefined) check(MAP_ASSET_STATES.includes(asset.state), 'Invalid map asset state.');
+        if (asset.knowledge !== undefined) check(MAP_ASSET_KNOWLEDGE.includes(asset.knowledge), 'Invalid map asset knowledge.');
+        if (asset.location != null) text(asset.location, 'Invalid asset location.', { maximum: 128 });
+        if (asset.last_location != null) text(asset.last_location, 'Invalid asset last location.', { maximum: 128 });
+        if (asset.route !== undefined) {
+            list(asset.route, 'Invalid asset route.', 1024);
+            for (const ref of asset.route) text(ref, 'Asset route references must be area IDs.', { maximum: 128 });
+        }
+        if (asset.count !== undefined) check(Number.isInteger(asset.count) && asset.count >= 1 && asset.count <= 99,
+            'Invalid map asset count.');
+    }
+    for (const area of value.areas) {
+        for (const connection of area.connections ?? []) {
+            check(areas.has(connection.to), `Map connection ${area.id} references missing area ${connection.to}.`);
+        }
+    }
+    for (const asset of value.assets) {
+        if (asset.location != null && !areas.has(asset.location)) {
+            const container = assetsById.get(asset.location);
+            check(container && canAssetKindBeContainedBy(asset.kind || 'OTHER', container.kind || 'OTHER'),
+                `Asset ${asset.id} references a missing or incompatible container ${asset.location}.`);
+        }
+        if (asset.last_location != null) check(areas.has(asset.last_location) || assets.has(asset.last_location),
+            `Asset ${asset.id} references missing last location ${asset.last_location}.`);
+        for (const ref of asset.route || []) check(areas.has(ref), `Asset ${asset.id} route references missing area ${ref}.`);
+    }
+    if (value.roomPositions !== undefined) {
+        object(value.roomPositions, 'Invalid map room positions.');
+        for (const [id, point] of Object.entries(value.roomPositions)) {
+            object(point, 'Invalid map room position.');
+            check(areas.has(id) && Number.isInteger(point.x) && Number.isInteger(point.y),
+                `Map room position ${id} is invalid.`);
+        }
+    }
+    // Normalization is useful for legacy input, but a library restore must not
+    // silently rename IDs, drop references, or move an asset to another room.
+    const normalized = normalizeDungeonMapDocument(value, value.site);
+    check(normalized.areas.length === value.areas.length && normalized.assets.length === value.assets.length,
+        'Map topology changed during validation.');
+    for (const [index, area] of value.areas.entries()) {
+        const actual = normalized.areas[index];
+        check(actual.id === area.id, `Map area ${area.id} has a noncanonical ID.`);
+        const connections = area.connections || [];
+        check(actual.connections.length === connections.length, `Map area ${area.id} has invalid or duplicate connections.`);
+        for (const [connectionIndex, connection] of connections.entries()) {
+            const expected = typeof connection === 'string' ? connection : connection.to;
+            check(actual.connections[connectionIndex]?.to === expected,
+                `Map connection ${area.id} -> ${expected} is not canonical.`);
+        }
+    }
+    for (const [index, asset] of value.assets.entries()) {
+        const actual = normalized.assets[index];
+        check(actual.id === asset.id, `Map asset ${asset.id} has a noncanonical ID.`);
+        check((actual.location ?? null) === (asset.location ?? null),
+            `Map asset ${asset.id} has an invalid or noncanonical location.`);
+    }
+    if (value.roomPositions !== undefined) {
+        for (const [id, point] of Object.entries(value.roomPositions)) {
+            const actual = normalized.roomPositions?.[id];
+            check(actual?.x === point.x && actual?.y === point.y, `Map room position ${id} would be discarded.`);
+        }
+    }
+}
+
+function journey(value) {
+    object(value, 'Each journey must be an object.');
+    for (const key of ['id', 'fromSiteId', 'toSiteId', 'entityId']) {
+        text(value[key], `Journey ${key} is required.`, { maximum: 256 });
+    }
+    check(value.fromSiteId !== value.toSiteId, 'A journey needs different endpoints.');
+    for (const key of ['departedAtMinutes', 'travelMinutes', 'arrivesAtMinutes']) {
+        check(Number.isSafeInteger(value[key]) && value[key] >= 0, `Journey ${key} must be a non-negative integer.`);
+    }
+    check(value.status === undefined || ['in_transit', 'arrived', 'destroyed'].includes(value.status), 'Invalid journey status.');
+    if (value.payload != null) object(value.payload, 'Journey payload must be an object or null.');
+    const checked = value.checkedJourneyIds ?? [];
+    list(checked, 'Invalid checked journey list.', 50);
+    for (const id of checked) text(id, 'Invalid checked journey ID.', { maximum: 256 });
+}
+
+function geography(value, locationKeys) {
+    object(value, 'World geography is required.');
+    text(value.worldId, 'Geography needs a world ID.', { maximum: 128 });
+    check(typeof value.initialized === 'boolean', 'Geography initialized must be boolean.');
+    object(value.territories ??= {}, 'Territories must be an object.');
+    object(value.sites ??= {}, 'Sites must be an object.');
+    list(value.routes ??= [], 'Routes must be an array.', 4096);
+    for (const key of Object.keys(value.territories)) check(locationKeys.has(key), `Unknown territory ${key}.`);
+    for (const key of Object.keys(value.sites)) check(locationKeys.has(key), `Unknown site ${key}.`);
+    const routes = new Set();
+    for (const route of value.routes) {
+        object(route, 'Each route must be an object.');
+        text(route.id, 'Each route needs an ID.', { maximum: 256 });
+        check(!routes.has(route.id), 'Duplicate route ID.');
+        routes.add(route.id);
+        check(locationKeys.has(route.from) && locationKeys.has(route.to), `Route ${route.id} has an unknown endpoint.`);
+        check(value.sites[route.from] && value.sites[route.to] && route.from !== route.to, `Route ${route.id} needs two placed sites.`);
+        text(route.name, `Route ${route.id} needs a name.`, { maximum: 1000 });
+        check(Number.isFinite(route.distance) && route.distance > 0, `Route ${route.id} needs a positive distance.`);
+        list(route.bends ?? [], 'Invalid route bends.', 16);
+    }
+    const visit = (key, seen = new Set()) => {
+        if (!key) return;
+        check(locationKeys.has(key), `Unknown placement anchor ${key}.`);
+        check(!seen.has(key), 'Circular placement anchor.');
+        seen.add(key);
+        const record = value.sites[key] || value.territories[key];
+        const parent = record?.placement?.relativeTo;
+        if (parent) visit(parent, seen);
+    };
+    for (const key of [...Object.keys(value.territories), ...Object.keys(value.sites)]) visit(key);
+    for (const key of Object.keys(value.sites)) {
+        const placement = value.sites[key]?.placement;
+        if (placement?.routeId !== undefined) check(routes.has(placement.routeId), `Unknown placement route ${placement.routeId}.`);
+    }
+    return routes;
+}
+
+const LIBRARY_SCHEDULER_FIELDS = new Set([
+    'mapEvolutionEnabled', 'mapEvolutionIntervalHours', 'mapEvolutionOnSiteIntervalHours',
+    'mapEvolutionOnSiteIntervalMinutes', 'mapEvolutionOnSitePreset', 'mapEvolutionTickScope',
+    'mapEvolutionTickCount', 'mapEvolutionTickRandomize', 'mapEvolutionLastFiredBySite',
+    'mapEvolutionNextDueBySite', 'mapEvolutionIntervalHoursBySite', 'use24hTime',
+    'useDdMmYyFormat', 'initialDate', 'initialTime',
+]);
+const LIBRARY_MAP_FIELDS = new Set(['mapEvolutionJourneys', 'mapEvolutionSelectedSiteIds']);
+const LIBRARY_CAMPAIGN_CONFIG_FIELDS = new Set(['worldInstructions', 'mapEvolutionCurveballs', 'syspromptModules']);
+const LIBRARY_SYS_PROMPT_MODULES = new Set(['world_maps', 'dungeon_reality_and_hidden_mapping']);
+
+const FORBIDDEN_LIBRARY_KEYS = new Set([
+    'party', 'partyId', 'player', 'playerId', 'playerCharacter', 'protagonist', 'chatId', 'ownerChatId', 'escort', 'escorting',
+    'playerMemory', 'playerKnowledge', 'learned', 'discovery', 'discoveredAt', 'discoveryProgress',
+    'chronicle', 'chronicles', 'chronicleReports', 'playerChronicles', 'worldReportApplications', 'mapEvolutionWorldReportApplications',
+    'currentMemo', 'partyTravel', 'quests', 'messages', 'chatMessages', 'narrator', 'model', 'apiKey', 'executionLogs', 'sourceThreadIds',
+    'rpgWorldProgression', 'rpgSkeleton', 'multihogStableId',
+]);
+
+function assertCleanLibraryBoundary(value, path = 'world') {
+    if (Array.isArray(value)) {
+        for (const [index, item] of value.entries()) assertCleanLibraryBoundary(item, `${path}[${index}]`);
+        return;
+    }
+    if (!value || typeof value !== 'object') return;
+    if (partyRecord(value)) {
+        unsafeReference('World library contains party or player state.', { path });
+    }
+    for (const [key, item] of Object.entries(value)) {
+        if (FORBIDDEN_LIBRARY_KEYS.has(key)) {
+            unsafeReference(`World library contains excluded ${key} state.`, { path: `${path}.${key}` });
+        }
+        assertCleanLibraryBoundary(item, `${path}.${key}`);
+    }
+}
+
+function locationAreas(location) {
+    return new Set((location?.map?.document?.areas || []).map(area => area.id));
+}
+
+function locationAssets(location) {
+    return new Set((location?.map?.document?.assets || []).map(asset => asset.id));
+}
+
+function validateWorldReferences(world, locations) {
+    const tiers = new Map();
+    for (const location of locations.values()) {
+        const tier = location.extra?.extensions?.locationTier;
+        check(['T1', 'T2', 'T3'].includes(tier), `Location ${location.key} needs a canonical T1–T3 tier.`);
+        tiers.set(location.key, tier);
+    }
+    for (const location of locations.values()) {
+        const tier = tiers.get(location.key);
+        const parent = location.parentKey == null ? null : locations.get(location.parentKey);
+        if (tier === 'T1') check(!parent || tiers.get(parent.key) === 'T1', `T1 location ${location.key} has an invalid parent.`);
+        if (tier === 'T2') check(parent && tiers.get(parent.key) === 'T1', `T2 location ${location.key} needs a T1 parent.`);
+        if (tier === 'T3') check(parent && ['T2', 'T3'].includes(tiers.get(parent.key)), `T3 location ${location.key} needs a T2 or T3 parent.`);
+    }
+    const visiting = new Set(), visited = new Set();
+    const visit = key => {
+        if (visited.has(key)) return;
+        check(!visiting.has(key), `Circular location or map-host reference at ${key}.`);
+        const location = locations.get(key);
+        check(location, `Missing location ${key}.`);
+        visiting.add(key);
+        if (location.parentKey) visit(location.parentKey);
+        if (location.map?.hostKey) visit(location.map.hostKey);
+        visiting.delete(key);
+        visited.add(key);
+    };
+    for (const key of locations.keys()) visit(key);
+    for (const location of locations.values()) {
+        if (!location.map) continue;
+        if (location.map.hostKey) {
+            const host = locations.get(location.map.hostKey);
+            check(host?.map, `Map host ${location.map.hostKey} has no local map.`);
+            if (location.map.hostAreaId) check(locationAreas(host).has(location.map.hostAreaId),
+                `Map ${location.key} references missing host area ${location.map.hostAreaId}.`);
+        }
+        if (location.map.hostAreaId != null) text(location.map.hostAreaId, 'Invalid map host area.', { maximum: 128 });
+    }
+    for (const route of world.geography.routes || []) {
+        for (const side of ['from', 'to']) {
+            const areaId = route[`${side}AreaId`];
+            if (!areaId) continue;
+            const endpoint = locations.get(route[side]);
+            check(endpoint?.map && locationAreas(endpoint).has(areaId),
+                `Route ${route.id} references missing ${side} area ${areaId}.`);
+        }
+    }
+    for (const item of world.simulation.map.mapEvolutionJourneys || []) {
+        const from = locations.get(item.fromSiteId), to = locations.get(item.toSiteId);
+        const allowedAreas = new Set();
+        const allowedAssets = new Set();
+        const addMap = location => {
+            for (const id of locationAreas(location)) allowedAreas.add(id);
+            for (const id of locationAssets(location)) allowedAssets.add(id);
+        };
+        addMap(from);
+        if (item.connectionKind === 'gateway' || item.status !== 'in_transit') addMap(to);
+        if (item.entryAreaId) check(allowedAreas.has(item.entryAreaId),
+            `Journey ${item.id} references missing entry area ${item.entryAreaId}.`);
+        const payloadAssets = [];
+        const payloadIds = new Set();
+        const collect = value => {
+            if (Array.isArray(value)) { for (const item of value) collect(item); return; }
+            if (!value || typeof value !== 'object') return;
+            if (value.id) payloadIds.add(value.id);
+            if (value.id || value.name || value.kind) payloadAssets.push(value);
+            collect(value.cargo);
+            collect(value.passengers);
+        };
+        collect(item.payload?.carrier);
+        collect(item.payload?.cargo);
+        collect(item.payload?.passengers);
+        for (const asset of payloadAssets) {
+            if (asset.location == null) continue;
+            text(asset.location, `Journey ${item.id} has an invalid payload location.`, { maximum: 128 });
+            check(payloadIds.has(asset.location) || allowedAreas.has(asset.location) || allowedAssets.has(asset.location),
+                `Journey ${item.id} payload ${asset.id || asset.name || '(unnamed)'} references a missing location.`);
+        }
+    }
+}
+
+function simulation(value, locationKeys, routeIds) {
+    object(value, 'World simulation state is required.');
+    for (const key of Object.keys(value)) check(['clock', 'scheduler', 'map', 'campaignConfig'].includes(key),
+        `Unsupported world simulation field ${key}.`);
+    object(value.clock, 'World clock is required.');
+    text(value.clock.label, 'World clock needs a label.', { maximum: 80 });
+    check(Number.isSafeInteger(value.clock.minutes) && value.clock.minutes >= 0, 'World clock minutes must be non-negative.');
+    for (const component of ['scheduler', 'map', 'campaignConfig']) object(value[component] ??= {}, `Invalid ${component} state.`);
+    for (const key of Object.keys(value.scheduler)) check(LIBRARY_SCHEDULER_FIELDS.has(key),
+        `Unsupported world scheduler field ${key}.`);
+    if (value.scheduler.mapEvolutionTickScope === 'active') {
+        unsafeReference('An active-site evolution scope depends on a loaded chat.', { field: 'mapEvolutionTickScope' });
+    }
+    for (const key of Object.keys(value.map)) check(LIBRARY_MAP_FIELDS.has(key), `Unsupported world map state field ${key}.`);
+    for (const key of Object.keys(value.campaignConfig)) check(LIBRARY_CAMPAIGN_CONFIG_FIELDS.has(key),
+        `Unsupported world campaign configuration field ${key}.`);
+    if (value.campaignConfig.syspromptModules != null) {
+        object(value.campaignConfig.syspromptModules, 'World prompt modules must be an object.');
+        for (const key of Object.keys(value.campaignConfig.syspromptModules)) check(LIBRARY_SYS_PROMPT_MODULES.has(key),
+            `Unsupported world prompt module ${key}.`);
+    }
+    list(value.map.mapEvolutionJourneys ??= [], 'Invalid journey state.', 512);
+    for (const item of value.map.mapEvolutionJourneys) {
+        journey(item);
+        check(locationKeys.has(item.fromSiteId) && locationKeys.has(item.toSiteId), `Journey ${item.id} has an unknown endpoint.`);
+        if (item.connectionKind !== 'gateway') check(routeIds.has(item.routeId), `Journey ${item.id} has an unknown route.`);
+        else check(typeof item.routeId === 'string' && item.routeId.startsWith('gateway:'), `Journey ${item.id} has an invalid gateway.`);
+    }
+    check(!Object.hasOwn(value, 'tracker') && !Object.hasOwn(value, 'messages') && !Object.hasOwn(value, 'quests'),
+        'Campaign, party, message and quest state cannot be stored in a world library.');
+}
+
+/** Validate a complete, authoritative world-library transfer without normalizing its contents. */
+export function validateWorldLibraryPackage(input) {
+    const serialized = JSON.stringify(input);
+    check(serialized && serialized.length <= MAX_PACKAGE_CHARS, 'World library packages are limited to 8 million characters.');
+    const world = JSON.parse(serialized);
+    object(world, 'Expected a world library package.');
+    assertCleanLibraryBoundary(world);
+    const allowed = ['format', 'version', 'id', 'revision', 'title', 'createdAt', 'updatedAt', 'geography', 'locations', 'simulation'];
+    for (const key of Object.keys(world)) check(allowed.includes(key), `Unsupported world library field ${key}.`);
+    check(world.format === WORLD_LIBRARY_FORMAT && world.version === WORLD_LIBRARY_VERSION,
+        `Expected ${WORLD_LIBRARY_FORMAT} version ${WORLD_LIBRARY_VERSION}.`);
+    check(UUID.test(world.id), 'World library ID must be a UUID.');
+    check(Number.isSafeInteger(world.revision) && world.revision > 0, 'World library revision must be positive.');
+    text(world.title, 'World title is required.', { maximum: 120 });
+    for (const key of ['createdAt', 'updatedAt']) check(Number.isSafeInteger(world[key]) && world[key] >= 0, `Invalid ${key}.`);
+    list(world.locations, 'World locations must be an array.');
+    const locations = new Map();
+    for (const location of world.locations) {
+        object(location, 'Each location must be an object.');
+        const allowedLocation = ['key', 'category', 'role', 'label', 'parentKey', 'keywords', 'fields', 'extra', 'map'];
+        for (const key of Object.keys(location)) check(allowedLocation.includes(key), `Unsupported location field ${key}.`);
+        text(location.key, 'Each location needs a source key.', { maximum: 128 });
+        check(!locations.has(location.key), `Duplicate location key ${location.key}.`);
+        check(location.category === 'LOC', 'World library locations must be LOC entries.');
+        text(location.label, 'Each location needs a label.', { maximum: 512 });
+        check(location.parentKey === undefined || location.parentKey === null || typeof location.parentKey === 'string',
+            'Invalid location parent key.');
+        keywords(location.keywords ??= { primary: [], secondary: [] }, 'Invalid location keywords.');
+        plainFields(location.fields ??= [], 'Invalid permanent fields.');
+        object(location.extra ??= {}, 'Invalid location extensions.');
+        for (const key of ['uid', 'comment', 'content', 'key', 'keysecondary', 'fields', 'id', 'publicId',
+            'idPrefix', 'book', 'role', 'category', 'parentId', 'parent', 'map', 'mapDocument', 'revision']) {
+            check(!Object.hasOwn(location.extra, key), `Location extra contains reserved field ${key}.`);
+        }
+        if (location.map != null) {
+            object(location.map, 'Invalid stored map.');
+            mapDocument(location.map.document);
+            list(location.map.operationIds ??= [], 'Invalid map operation ledger.', 100);
+            check(location.map.hostKey === undefined || location.map.hostKey === null || typeof location.map.hostKey === 'string',
+                'Invalid map host key.');
+        }
+        locations.set(location.key, location);
+    }
+    for (const location of locations.values()) {
+        if (location.parentKey != null) check(locations.has(location.parentKey), `Missing parent ${location.parentKey}.`);
+        if (location.map?.hostKey != null) check(locations.has(location.map.hostKey), `Missing map host ${location.map.hostKey}.`);
+    }
+    const routeIds = geography(world.geography, new Set(locations.keys()));
+    simulation(world.simulation, new Set(locations.keys()), routeIds);
+    validateWorldReferences(world, locations);
+    return world;
+}
+
+/**
+ * Legacy scenario packages remain readable, but never enter the full-fidelity
+ * library path implicitly. Callers must choose the compatibility installation explicitly.
+ */
+export function validateWorldTransfer(input) {
+    if (input?.format === WORLD_LIBRARY_FORMAT) return { kind: 'library', world: validateWorldLibraryPackage(input) };
+    if (input?.format === 'multihog-world' && input?.version === 1) {
+        return { kind: 'scenario-v1', world: validateWorldPackage(input), compatibility: {
+            simulationState: 'missing', message: 'Version 1 scenario packages do not contain full Map Evolution or journey state.',
+        } };
+    }
+    throw new TypeError('Expected a world library package or a version 1 multihog-world scenario package.');
+}
+
+/** Remap structured source keys while leaving prose and permanent field values verbatim. */
+export function remapWorldLibraryReferences(value, mapping, { inText = false } = {}) {
+    if (typeof value === 'string') {
+        if (!inText && mapping.has(value)) return mapping.get(value);
+        return value;
+    }
+    if (Array.isArray(value)) return value.map(item => remapWorldLibraryReferences(item, mapping, { inText }));
+    if (!value || typeof value !== 'object') return value;
+    const result = {};
+    for (const [key, item] of Object.entries(value)) {
+        const nextKey = !inText && mapping.has(key) ? mapping.get(key) : key;
+        const textContext = inText || TEXT_KEYS.has(key.toLowerCase());
+        result[nextKey] = remapWorldLibraryReferences(item, mapping, { inText: textContext });
+    }
+    return result;
+}
+
+const PARTY_KEYS = new Set(['party', 'partyId', 'player', 'playerId', 'playerCharacter', 'protagonist',
+    'chatId', 'ownerChatId', 'escort', 'escorting']);
+const DISCOVERY_KEYS = new Set(['playerMemory', 'playerKnowledge', 'learned', 'discovery', 'discoveredAt', 'discoveryProgress']);
+const CAMPAIGN_KEYS = new Set(['currentMemo', 'partyTravel', 'quests', 'messages', 'chatMessages', 'narrator',
+    'model', 'apiKey', 'executionLogs', 'sourceThreadIds']);
+
+function partyRecord(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    return value.id === 'party' || value.entityId === 'party' || value.entity_id === 'party'
+        || String(value.kind || '').toUpperCase() === 'PARTY' || value.player === true || value.isPlayer === true
+        || Boolean(value.partyId || value.playerId || value.playerCharacter || value.protagonist);
+}
+
+function hasPartyReference(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    return Object.entries(value).some(([key, item]) => PARTY_KEYS.has(key) && item !== false && item != null && item !== '')
+        || partyRecord(value);
+}
+
+function containsPartyState(value) {
+    if (partyRecord(value)) return true;
+    if (Array.isArray(value)) return value.some(containsPartyState);
+    if (!value || typeof value !== 'object') return false;
+    return Object.entries(value).some(([key, item]) => (PARTY_KEYS.has(key) && item !== false && item != null && item !== '')
+        || containsPartyState(item));
+}
+
+function partyLocation(value, sourceChatId) {
+    const label = String(value ?? '').trim().toLowerCase();
+    return !label || ['party', '[party]', '[open]', 'player', 'player party'].includes(label)
+        || (sourceChatId && String(value) === String(sourceChatId));
+}
+
+function unsafeReference(message, details) {
+    const error = new TypeError(message);
+    error.code = 'UNSAFE_WORLD_REFERENCE';
+    error.details = details;
+    throw error;
+}
+
+function stripParty(value, { campaign = false } = {}) {
+    if (Array.isArray(value)) return value.map(item => stripParty(item, { campaign }));
+    if (!value || typeof value !== 'object') return value;
+    const result = {};
+    for (const [key, item] of Object.entries(value)) {
+        if (PARTY_KEYS.has(key) || DISCOVERY_KEYS.has(key) || (campaign && CAMPAIGN_KEYS.has(key))) continue;
+        result[key] = stripParty(item, { campaign });
+    }
+    return result;
+}
+
+function resetKnowledge(value) {
+    if (Array.isArray(value)) {
+        for (const item of value) resetKnowledge(item);
+        return value;
+    }
+    if (!value || typeof value !== 'object') return value;
+    if (typeof value.knowledge === 'string' && (value.kind || value.id || value.name)) value.knowledge = 'UNREVEALED';
+    for (const item of Object.values(value)) resetKnowledge(item);
+    return value;
+}
+
+function sanitizeMap(document, sourceChatId) {
+    const original = structuredClone(document);
+    const result = stripParty(structuredClone(document), { campaign: true });
+    delete result.playerMemory;
+    const areaIds = new Set((result.areas || []).map(area => area.id));
+    const originalAssets = new Map((original.assets || []).map(asset => [asset.id, asset]));
+    const partyAssetIds = new Set((original.assets || []).filter(partyRecord).map(asset => asset.id));
+    const locationIds = new Set([...areaIds, ...(original.assets || []).map(asset => asset.id)]);
+    for (const area of result.areas || []) area.knowledge = 'UNREVEALED';
+    for (const asset of result.assets || []) {
+        const source = originalAssets.get(asset.id) || asset;
+        if (partyRecord(source)) continue;
+        const escorted = hasPartyReference(source);
+        const partyPosition = partyLocation(source.location, sourceChatId);
+        if ((escorted || partyPosition) && source.location != null) {
+            const currentIsWorldLocation = !partyPosition && locationIds.has(source.location) && !partyAssetIds.has(source.location);
+            const fallback = currentIsWorldLocation ? source.location : source.last_location;
+            if (!locationIds.has(fallback) || partyAssetIds.has(fallback)) {
+                unsafeReference(`Cannot detach world asset ${asset.id || asset.name || '(unnamed)'} without a world-owned location.`,
+                    { assetId: asset.id || null, location: source.location });
+            }
+            asset.location = fallback;
+        } else if (escorted && source.location == null && !['REMOVED', 'LEFT'].includes(String(source.state || '').toUpperCase())) {
+            unsafeReference(`Cannot detach world asset ${asset.id || asset.name || '(unnamed)'} without a world-owned location.`,
+                { assetId: asset.id || null, location: source.location });
+        }
+        asset.knowledge = 'UNREVEALED';
+    }
+    result.assets = (result.assets || []).filter(asset => !partyAssetIds.has(asset.id));
+    const remainingIds = new Set([...areaIds, ...result.assets.map(asset => asset.id)]);
+    for (const asset of result.assets) {
+        if (asset.location != null && (!remainingIds.has(asset.location) || partyAssetIds.has(asset.location))) {
+            unsafeReference(`World asset ${asset.id} references a party or missing location.`,
+                { assetId: asset.id, location: asset.location });
+        }
+    }
+    return resetKnowledge(result);
+}
+
+function sanitizeGeography(geography) {
+    const result = stripParty(structuredClone(geography));
+    for (const record of [...Object.values(result.territories || {}), ...Object.values(result.sites || {})]) {
+        if (partyRecord(record)) unsafeReference('A party record cannot be a world geography record.', { record: record.id || null });
+        if (record && typeof record === 'object') record.state = 'hidden';
+    }
+    for (const route of result.routes || []) {
+        route.known = false;
+        delete route.learned;
+    }
+    return result;
+}
+
+function sanitizeSimulation(simulation) {
+    const original = structuredClone(simulation);
+    const result = stripParty(structuredClone(simulation), { campaign: true });
+    const journeys = [];
+    const originalJourneys = original.map?.mapEvolutionJourneys || [];
+    for (const [index, journey] of (result.map?.mapEvolutionJourneys || []).entries()) {
+        const source = originalJourneys[index] || journey;
+        if (containsPartyState(source.payload) || partyRecord(source)) {
+            if (source.status === 'in_transit' || source.payload?.carrier || source.payload?.cargo) {
+                unsafeReference(`Journey ${source.id || index} depends on party or player state.`, { journeyId: source.id || null });
+            }
+            continue;
+        }
+        resetKnowledge(journey.payload);
+        journeys.push(journey);
+    }
+    if (result.map) result.map.mapEvolutionJourneys = journeys;
+    if (result.campaignConfig) {
+        delete result.campaignConfig.lorebookScopeId;
+        if (result.campaignConfig.syspromptModules) {
+            result.campaignConfig.syspromptModules = Object.fromEntries(
+                ['world_maps', 'dungeon_reality_and_hidden_mapping']
+                    .filter(key => result.campaignConfig.syspromptModules[key] !== undefined)
+                    .map(key => [key, result.campaignConfig.syspromptModules[key]]),
+            );
+        }
+    }
+    return result;
+}
+
+/** Apply the library boundary's player/party exclusion policy to an exported or imported package. */
+export function sanitizeWorldLibraryPackage(input, { sourceChatId = '' } = {}) {
+    const world = structuredClone(input);
+    world.geography = sanitizeGeography(world.geography);
+    world.simulation = sanitizeSimulation(world.simulation);
+    for (const location of world.locations || []) {
+        location.extra = stripParty(location.extra || {});
+        if (location.extra.extensions) delete location.extra.extensions.multihogStableId;
+        if (location.map) location.map.document = sanitizeMap(location.map.document, sourceChatId);
+    }
+    return world;
+}
+
+export function worldLibrarySummary(world) {
+    return {
+        id: world.id,
+        title: world.title,
+        revision: world.revision,
+        locations: world.locations.length,
+        maps: world.locations.filter(location => location.map).length,
+        routes: world.geography.routes.length,
+        journeys: world.simulation.map.mapEvolutionJourneys.length,
+        clock: world.simulation.clock.label,
+    };
+}

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { listAdventureWorlds, openWorldPackages } from '../../../multihog/world-packages.js';
+import { listLegacyAdventureWorlds, openLegacyWorldPackages, listAdventureWorlds as listSavedAdventureWorlds } from '../../../multihog/world-packages.js';
 import { multihogFetchJson } from '../../../multihog/api-fetch.js';
 import { askStudio } from '../../../multihog/studio-assistant.js';
 import { mountWorldChart } from '../../../multihog/world-chart.js';
@@ -10,7 +10,8 @@ vi.mock('../../../multihog/world-chart.js', () => ({ mountWorldChart: vi.fn() })
 vi.mock('../src/ui/panel/world-simulation.js', () => ({ openWorldSimulation: launchWorld.simulation }));
 vi.mock('../../../multihog/studio-assistant.js', () => ({ askStudio: vi.fn() }));
 vi.mock('../../../../script.js', () => ({ characters: [{ name: 'GM', avatar: 'GM.png' }], this_chid: 0,
-    isChatSaving: false, isGenerating: () => false, getRequestHeaders: () => ({}), openCharacterChat: launchWorld.open }));
+    isChatSaving: false, isGenerating: () => false, getRequestHeaders: () => ({}), openCharacterChat: launchWorld.open,
+    saveChatConditional: vi.fn() }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatViewSignal: () => new AbortController().signal,
     createSqliteChat: launchWorld.create, getChatIdentity: () => ({ state: 'loaded', chatId: launchWorld.chatId }) }));
 vi.mock('../../../popup.js', () => ({ POPUP_TYPE: { TEXT: 1 }, Popup: class {
@@ -24,9 +25,17 @@ it('lists same-name campaigns by immutable identity and skips unavailable narrat
         { chatId: 'second', name: 'Port', owner: { key: 'GM' } },
         { chatId: 'missing', name: 'Port', owner: { key: 'Missing' } },
     ] });
-    const worlds = await listAdventureWorlds();
+    const worlds = await listLegacyAdventureWorlds();
     expect(worlds.map(world => world.chatId)).toEqual(['first', 'second']);
     expect(worlds[0].label).not.toEqual(worlds[1].label);
+});
+
+it('lists only saved library worlds without chat identity or chat navigation', async () => {
+    multihogFetchJson.mockResolvedValueOnce({ worlds: [{ id: 'world-a', title: 'Port', revision: 2 }] });
+    const worlds = await listSavedAdventureWorlds();
+    expect(multihogFetchJson).toHaveBeenCalledWith('/api/multihog/worlds/list', expect.anything(), expect.any(Function));
+    expect(multihogFetchJson.mock.calls.some(call => call[0] === '/api/chats/list')).toBe(false);
+    expect(worlds).toEqual([expect.objectContaining({ worldId: 'world-a', chatId: null, revision: 2 })]);
 });
 
 function mockForm() {
@@ -49,7 +58,7 @@ it('only previews loaded or successfully generated content and retires stale dra
     field('[data-time]').defaultValue = 'Day 1, 08:00';
     try {
         multihogFetchJson.mockResolvedValueOnce({ chats: [] });
-        const dialog = openWorldPackages();
+        const dialog = openLegacyWorldPackages();
         const edit = (key, value) => {
             const target = field('[data-' + key + ']');
             target.value = value;
@@ -118,7 +127,7 @@ it('switches between a draft and saved worlds, and activates the selected UUID w
     ] });
     launchWorld.open.mockImplementationOnce(async (_name, chatId) => { launchWorld.chatId = chatId; });
     try {
-        const dialog = openWorldPackages();
+        const dialog = openLegacyWorldPackages();
         const select = field('[data-world]');
         await vi.waitFor(() => expect(select.options.map(option => option.value)).toEqual(['first', 'second', 'missing']));
         expect(select.options[2].disabled).toBe(true);

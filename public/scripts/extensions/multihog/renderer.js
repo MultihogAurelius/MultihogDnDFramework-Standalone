@@ -2236,7 +2236,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 <label>Adventure world<select id="rt-aw-world" class="text_pole"></select></label>
                                 <button type="button" class="rt-aw-btn" id="rt-aw-create-world"><i class="fa-solid fa-globe"></i> Create or Manage Worlds</button>
                             </div>
-                            <small class="rt-aw-muted">Choosing a world opens its campaign. Your adventure continues there using its map and lore.</small>
+                            <small class="rt-aw-muted">Choose a saved world for a read-only preview. Launching explicitly installs an independent copy for your adventure.</small>
                             <div class="rt-aw-field-label">Genre</div>
                             <div class="rt-aw-btn-group" role="group" aria-label="Create Adventure genre">
                                 <button type="button" class="rt-aw-genre-btn is-selected" data-genre="fantasy" aria-pressed="true">⚔️ Fantasy</button>

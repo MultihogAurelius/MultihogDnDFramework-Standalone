@@ -1,4 +1,4 @@
-import { characters, getRequestHeaders, isChatSaving, isGenerating, openCharacterChat, selectCharacterById, this_chid } from '../../script.js';
+import { characters, getRequestHeaders, isChatSaving, isGenerating, openCharacterChat, saveChatConditional, selectCharacterById, this_chid } from '../../script.js';
 import { createSqliteChat, getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { Popup, POPUP_TYPE } from '../popup.js';
 import { multihogFetchJson } from './api-fetch.js';
@@ -6,7 +6,8 @@ import { generateUuid } from './uuid.js';
 import { mountWorldChart } from './world-chart.js';
 import { SALT_BELOW, packageChart, buildGeneratedWorld, validateWorldPackage } from './world-package.js';
 
-export async function listAdventureWorlds({ includeUnavailable = false } = {}) {
+/** @deprecated Chat-based scenario compatibility only. Use listAdventureWorlds for the saved-world picker. */
+export async function listLegacyAdventureWorlds({ includeUnavailable = false } = {}) {
     const { chats } = await multihogFetchJson('/api/chats/list', {
         method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ kind: 'character', allOwners: true }),
         signal: getChatViewSignal(),
@@ -25,16 +26,40 @@ export async function listAdventureWorlds({ includeUnavailable = false } = {}) {
     return worlds;
 }
 
-export async function openWorldChat({ chatId, name, avatar = characters[this_chid]?.avatar }) {
+/** Saved-library picker contract: no chats are listed, opened, or used as world identity. */
+export async function listAdventureWorlds() {
+    const { listSavedWorlds } = await import('./world-library-client.js');
+    const worlds = await listSavedWorlds();
+    return worlds.map(world => ({ ...world, worldId: world.id, chatId: null, name: world.title,
+        label: `${world.title} · ${world.id.slice(0, 8)} · rev ${world.revision}` }));
+}
+
+/** The public world manager never navigates to a chat during selection or preview. */
+export async function openWorldPackages(_initialWorld = null, { onChanged } = {}) {
+    const { openWorldLibraryManager } = await import('./world-library-manager.js');
+    return openWorldLibraryManager({ onChanged });
+}
+
+export async function openWorldChat({ chatId, name, avatar = characters[this_chid]?.avatar }, { forceReload = false, signal } = {}) {
     if (!chatId || !name || isGenerating() || isChatSaving) throw new Error('Wait for the current chat to finish saving.');
+    signal?.throwIfAborted();
+    const identity = getChatIdentity();
+    if (!forceReload && identity.state === 'loaded' && identity.chatId === chatId && characters[this_chid]?.avatar === avatar) return;
+    if (identity.state === 'loaded') await saveChatConditional?.({ throwOnError: true });
+    signal?.throwIfAborted();
+    if (isGenerating() || isChatSaving) throw new Error('Wait for the current chat to finish saving.');
     if (characters[this_chid]?.avatar !== avatar) {
         const index = characters.findIndex(row => row.avatar === avatar);
         if (index < 0) throw new Error('The selected narrator is no longer available.');
-        await selectCharacterById(index, { switchMenu: false });
+        await selectCharacterById(index, { switchMenu: false, signal });
+        signal?.throwIfAborted();
     }
     if (!avatar || characters[this_chid]?.avatar !== avatar) throw new Error('Could not open the selected narrator.');
-    if (getChatIdentity().state === 'loaded' && getChatIdentity().chatId === chatId) return;
-    await openCharacterChat(name, chatId);
+    if (!forceReload && getChatIdentity().state === 'loaded' && getChatIdentity().chatId === chatId) return;
+    signal?.throwIfAborted();
+    if (signal) await openCharacterChat(name, chatId, { signal });
+    else await openCharacterChat(name, chatId);
+    signal?.throwIfAborted();
     if (getChatIdentity().state !== 'loaded' || getChatIdentity().chatId !== chatId) {
         throw new Error('The saved world could not be opened. Select it from the chat list.');
     }
@@ -48,7 +73,8 @@ function downloadWorld(world) {
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
 }
 
-export async function openWorldPackages(initialWorld, { adventure = false } = {}) {
+/** @deprecated Legacy multihog-world v1 scenario editor. Use openWorldPackages for the saved-library manager. */
+export async function openLegacyWorldPackages(initialWorld, { adventure = false } = {}) {
     const signal = getChatViewSignal();
     const host = document.createElement('div');
     host.className = 'rt-map-studio rt-world-package';
@@ -279,7 +305,7 @@ export async function openWorldPackages(initialWorld, { adventure = false } = {}
     };
     if (initialWorld) load(initialWorld);
     else refresh();
-    listAdventureWorlds({ includeUnavailable: true }).then(list => {
+    listLegacyAdventureWorlds({ includeUnavailable: true }).then(list => {
         for (const world of list) {
             worlds.set(world.chatId, world);
             const option = new Option(world.label, world.chatId);

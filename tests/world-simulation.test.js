@@ -1,0 +1,415 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, expect, test } from '@jest/globals';
+import { AppStateRepository } from '../src/app-state/repository.js';
+import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { setConfigFilePath } from '../src/util.js';
+import { MultihogRepository } from '../src/multihog/repository.js';
+import { createBlankWorldLibrary } from '../src/multihog/world-library-create.js';
+import { exportCampaignWorld, exportIndependentWorld, getWorldLibrary, importWorldLibrary } from '../src/multihog/world-library.js';
+import { installWorld } from '../src/multihog/world-package.js';
+import { SALT_BELOW } from '../public/scripts/multihog/world-package.js';
+import { WorldSimulationRuntime, NATIVE_WORLD_PROFILE_ID } from '../src/multihog/world-simulation.js';
+import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
+import { runWorldSimulationTick } from '../src/multihog/world-simulation-worker.js';
+import { WorldSimulationScheduler } from '../src/multihog/world-simulation-scheduler.js';
+
+setConfigFilePath(path.resolve('../default/config.yaml'));
+
+let root, directories, app, chats, lore, state, runtime, saved;
+
+beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'world-simulation-'));
+    directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
+        groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
+    for (const directory of Object.values(directories)) fs.mkdirSync(directory, { recursive: true });
+    app = new AppStateRepository(root);
+    chats = new ChatStateRepository(directories, { reconcileProjections: false });
+    lore = new LorebookRepository(root);
+    state = new MultihogRepository(root);
+    saved = importWorldLibrary(app, createBlankWorldLibrary({ title: 'Independent', premise: 'No player here.' }), { mutationId: 'import' });
+    runtime = new WorldSimulationRuntime({ database: state.database, repository: state, lore, app, userRoot: root });
+    state.database.prepare(`INSERT INTO multihog_generation_profiles(
+        id, name, provider, config_json, secret_refs_json, revision, created_at, updated_at
+    ) VALUES ('profile', 'Test', 'openai', '{}', '{}', 1, 1, 1)`).run();
+});
+
+afterEach(() => {
+    for (const repository of [state, chats, lore, app]) repository?.close();
+    fs.rmSync(root, { recursive: true, force: true });
+});
+
+const provider = { async *dispatch() { throw new Error('The no-map tick must not call a model.'); } };
+
+test('an independent world runs a production tick without any chat row or player message', async () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'start' });
+    expect(simulation.chatId).toBeNull();
+    expect(state.database.prepare('SELECT count(*) AS count FROM chats').get().count).toBe(0);
+    expect(state.database.prepare('SELECT count(*) AS count FROM chat_messages').get().count).toBe(0);
+    expect(runtime.get(simulation.worldId).clock.label).toBe('Day 1, 08:00');
+    expect(runtime.get(simulation.worldId).globalRevision).toBe(state.getStoredComponent('global', 'current', 'global-config').revision);
+
+    const queued = runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision,
+        mutationId: 'tick', profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 } });
+    expect(queued.chatId).toBeNull();
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId, coordinator: { provider } });
+    expect(result.run.status).toBe('finalized');
+    expect(result.run.chatId).toBeNull();
+    expect(result.run.jobs[0].output.skipped).toBe('no_maps');
+    expect(runtime.get(simulation.worldId).revision).toBe(simulation.revision + 1);
+    expect(state.database.prepare('SELECT count(*) AS count FROM chats').get().count).toBe(0);
+
+    const exported = exportIndependentWorld({ app, repository: state, worldId: simulation.worldId,
+        title: 'Evolved independent', mutationId: 'export', expected: { worldRevision: simulation.revision + 1 } });
+    expect(exported.world.title).toBe('Evolved independent');
+    expect(exported.world.simulation.clock.label).toBe('Day 1, 09:00 AM');
+    expect(exported.world.simulation).not.toHaveProperty('messages');
+    expect(exported.world.locations.every(location => !location.extra.player)).toBe(true);
+});
+
+test('a mapped world tick uses the production executor without player or chat context', async () => {
+    const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Source', mutationId: 'source', world: SALT_BELOW });
+    const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Mapped', mutationId: 'mapped-export' });
+    const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'mapped-start' });
+    const [map] = lore.listMaps({ scopeId: simulation.worldId });
+    expect(map).toBeTruthy();
+    const requests = [];
+    const area = lore.getMap(map.entryId).document.areas[0];
+    const mappedProvider = { async *dispatch(request) {
+        requests.push(request);
+        yield { type: 'delta', text: JSON.stringify({ operation_id: 'independent-tick', operations: [{
+            op: 'SET_AREA', area_id: area.id, geometry_append: ['A world-only change.'],
+            evidence: 'EVOLVED', cause: 'The independent author simulation advanced this map.',
+        }] }) };
+    } };
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'mapped-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { siteIds: [map.entryId], advanceMinutes: 60 } });
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId,
+        coordinator: { provider: mappedProvider, directories, readSecret: () => 'fixture' } });
+    expect(result.run.status).toBe('finalized');
+    expect(result.run.chatId).toBeNull();
+    expect(requests.length).toBeGreaterThan(0);
+    const prompt = requests[0].messages.find(message => message.role === 'user')?.content || '';
+    expect(prompt).toContain('AUTHOR MODE');
+    expect(prompt).not.toContain('PLAYER BUBBLE');
+    expect(prompt).not.toContain('RECENT STORY');
+    expect(requests[0].tools).toBeUndefined();
+    expect(chats.getChat(source.chatId).messages).toEqual([]);
+    expect(state.database.prepare('SELECT count(*) AS count FROM chat_messages').get().count).toBe(0);
+    expect(lore.getMap(map.entryId).document.areas[0].geometry).toContain('A world-only change.');
+    expect(runtime.timeline(simulation.worldId)[0].payload.after.maps.length).toBeGreaterThan(0);
+    const evolved = exportIndependentWorld({ app, repository: state, worldId: simulation.worldId,
+        title: 'Evolved mapped', mutationId: 'mapped-export-evolved', expected: { worldRevision: simulation.revision + 1 } });
+    const restored = evolved.world.locations.find(location => location.map?.document.site === map.document.site);
+    expect(restored.map.document.areas[0].geometry).toContain('A world-only change.');
+});
+
+test('stale ticks and exact retries preserve the independent revision contract', async () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'start-retry' });
+    const input = { worldId: simulation.worldId, expectedRevision: simulation.revision,
+        mutationId: 'tick-retry', profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 } };
+    const first = runtime.queueTick(input);
+    const replay = runtime.queueTick(input);
+    expect(replay.runId).toBe(first.runId);
+    await runWorldSimulationTick({ runtime, worldId: simulation.worldId, coordinator: { provider } });
+    expect(() => runtime.queueTick({ ...input, mutationId: 'stale-tick' })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    expect(runtime.timeline(simulation.worldId)).toHaveLength(1);
+});
+
+test('an expired world job lease resumes the same run without duplicate work', async () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'lease-start' });
+    const input = { worldId: simulation.worldId, expectedRevision: simulation.revision,
+        mutationId: 'lease-tick', profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 } };
+    const queued = runtime.queueTick(input);
+    const claimed = runtime.claimNextJob(simulation.worldId);
+    expect(claimed.id).toBe(queued.jobId);
+    state.database.prepare('UPDATE multihog_world_generation_jobs SET lease_expires_at = 0 WHERE id = ?').run(claimed.id);
+
+    const resumed = runtime.queueTick({ ...input, mutationId: 'lease-resume' });
+    expect(resumed).toEqual(expect.objectContaining({ runId: queued.runId, jobId: queued.jobId, resumed: true }));
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId, coordinator: { provider } });
+    expect(result.run.status).toBe('finalized');
+    expect(state.database.prepare('SELECT count(*) AS count FROM multihog_world_generation_runs WHERE world_id = ?').get(simulation.worldId).count).toBe(1);
+    expect(state.database.prepare('SELECT count(*) AS count FROM multihog_world_generation_jobs WHERE world_id = ?').get(simulation.worldId).count).toBe(1);
+});
+
+test('independent world mode rejects player chronicles without changing the map', async () => {
+    const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Chronicle source', mutationId: 'chronicle-source', world: SALT_BELOW });
+    const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Chronicle world', mutationId: 'chronicle-export' });
+    const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'chronicle-start' });
+    const [map] = lore.listMaps({ scopeId: simulation.worldId });
+    const area = lore.getMap(map.entryId).document.areas[0];
+    const before = lore.getMap(map.entryId).document;
+    const playerProvider = { async *dispatch() {
+        yield { type: 'delta', text: JSON.stringify({ operation_id: 'player-chronicle', operations: [{
+            op: 'SET_AREA', area_id: area.id, geometry_append: ['A world-only change.'], evidence: 'EVOLVED',
+            cause: 'World author change.',
+        }], chronicles: [{ area_id: area.id, text: 'The player saw this.' }] }) };
+    } };
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'chronicle-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { siteIds: [map.entryId], advanceMinutes: 60 } });
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId,
+        coordinator: { provider: playerProvider, directories, readSecret: () => 'fixture' } });
+    expect(result.run.status).toBe('failed');
+    expect(result.run.error.code).toBe('WORLD_PLAYER_STATE_UNSUPPORTED');
+    expect(lore.getMap(map.entryId).document).toEqual(before);
+    expect(state.database.prepare('SELECT count(*) AS count FROM chat_messages').get().count).toBe(0);
+});
+
+test('runtime copies and the saved library remain independent', async () => {
+    const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Isolation source', mutationId: 'isolation-source', world: SALT_BELOW });
+    const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Isolation world', mutationId: 'isolation-export' });
+    const first = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'isolation-first' });
+    const second = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'isolation-second' });
+    const [firstMap] = lore.listMaps({ scopeId: first.worldId });
+    const [secondMap] = lore.listMaps({ scopeId: second.worldId });
+    const firstArea = lore.getMap(firstMap.entryId).document.areas[0];
+    const secondBefore = lore.getMap(secondMap.entryId).document;
+    const branchProvider = { async *dispatch() {
+        yield { type: 'delta', text: JSON.stringify({ operation_id: 'independent-branch', operations: [{
+            op: 'SET_AREA', area_id: firstArea.id, geometry_append: ['Independent branch only.'], evidence: 'EVOLVED',
+            cause: 'Only the first runtime should change.',
+        }] }) };
+    } };
+    runtime.queueTick({ worldId: first.worldId, expectedRevision: first.revision, mutationId: 'isolation-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { siteIds: [firstMap.entryId], advanceMinutes: 60 } });
+    const result = await runWorldSimulationTick({ runtime, worldId: first.worldId,
+        coordinator: { provider: branchProvider, directories, readSecret: () => 'fixture' } });
+    expect(result.run.status).toBe('finalized');
+    expect(lore.getMap(firstMap.entryId).document.areas[0].geometry).toContain('Independent branch only.');
+    expect(lore.getMap(secondMap.entryId).document).toEqual(secondBefore);
+    const stored = getWorldLibrary(app, library.world.id);
+    expect(stored.world.revision).toBe(library.world.revision);
+    expect(JSON.stringify(stored.world)).not.toContain('Independent branch only.');
+});
+
+test('an independent mid-journey tick arrives once and exports without author chronicles', async () => {
+    const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Journey source', mutationId: 'journey-source', world: SALT_BELOW });
+    const route = structuredClone(lore.getScopeState(source.chatId).value.spatial.routes[0]);
+    const setField = (component, path, value, mutationId) => state.commitComponent({
+        scope: 'campaign', scopeId: source.chatId, component,
+        expectedRevision: state.getComponent('campaign', source.chatId, component).revision,
+        mutationId, operations: [{ type: 'set', path, value }],
+    });
+    setField('tracker', 'currentMemo', '[TIME]\nCurrent Time: 09:00, Day 3\n[/TIME]\nPrivate player note.', 'journey-clock');
+    const departedAtMinutes = 2 * 1440 + 7 * 60;
+    const arrivesAtMinutes = 2 * 1440 + 11 * 60;
+    setField('map', 'mapEvolutionJourneys', [{
+        id: 'caravan', status: 'in_transit', departureOperationId: 'depart-caravan', arrivalOperationId: '',
+        fromSiteId: route.from, toSiteId: route.to, connectionKind: 'route', routeId: route.id, distanceKm: route.distance,
+        entryAreaId: route.fromAreaId, departedAtMinutes, departedAtLabel: '07:00, Day 3',
+        travelMinutes: arrivesAtMinutes - departedAtMinutes, arrivesAtMinutes, arrivesAtLabel: '11:00, Day 3',
+        startProgress: 0.5, entityId: 'caravan-entity', checkedJourneyIds: ['checked-crossing'],
+        payload: {
+            carrier: { id: 'carrier-caravan', entity_id: 'caravan-entity', kind: 'GROUP', name: 'Salt caravan', location: route.fromAreaId,
+                state: 'ACTIVE', knowledge: 'KNOWN', count: 2, detail: 'World-owned carrier.' },
+            cargo: [{ id: 'cargo-caravan', entity_id: 'cargo-entity-caravan', kind: 'OBJECT', name: 'Salt cargo', location: 'carrier-caravan',
+                state: 'INTACT', knowledge: 'KNOWN', count: 20, detail: 'Sealed cargo.' }],
+        },
+        handoff: { observable: 'Salt caravan is on the road.', actorIntent: 'Deliver cargo.', sourceThreadIds: ['private-thread'] },
+    }], 'journey-state');
+    const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Journey world', mutationId: 'journey-export' });
+    const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'journey-start' });
+    expect(runtime.get(simulation.worldId).clock.label).toBe('09:00, Day 3');
+    const destinationSiteId = runtime.get(simulation.worldId).journeys.find(journey => journey.id === 'caravan').toSiteId;
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'journey-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 120, siteIds: [destinationSiteId] } });
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId, coordinator: { provider } });
+    expect(result.run.status).toBe('finalized');
+    expect(result.run.jobs[0].output.arrivals).toHaveLength(1);
+    const arrived = runtime.get(simulation.worldId).journeys.find(journey => journey.id === 'caravan');
+    expect(arrived.status).toBe('arrived');
+    expect(arrived.payload).toBeNull();
+    const arrivedAssets = lore.listMaps({ scopeId: simulation.worldId })
+        .flatMap(map => lore.getMap(map.entryId).document.assets)
+        .filter(asset => asset.entity_id === 'caravan-entity');
+    expect(arrivedAssets).toHaveLength(1);
+    const current = runtime.get(simulation.worldId);
+    const evolved = exportIndependentWorld({ app, repository: state, worldId: simulation.worldId,
+        title: 'Evolved journey', mutationId: 'journey-evolved-export', expected: { worldRevision: current.revision } });
+    expect(JSON.stringify(evolved.world)).not.toContain('private-thread');
+    expect(JSON.stringify(evolved.world)).not.toContain('Private player note');
+    expect(evolved.world.simulation.map.mapEvolutionJourneys.find(journey => journey.id === 'caravan').status).toBe('arrived');
+});
+
+test('continuous schedules resume durable jobs after restart and advance later ticks', async () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'schedule-start' });
+    const schedule = runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+        expectedScheduleRevision: 0, mutationId: 'schedule-enable', enabled: true, advanceMinutes: 60, intervalMs: 1000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {} });
+    expect(schedule).toEqual(expect.objectContaining({ enabled: true, revision: 1, advanceMinutes: 60 }));
+    state.database.prepare('UPDATE multihog_world_schedules SET next_run_at = 0 WHERE world_id = ?').run(simulation.worldId);
+    const scheduled = runtime.queueDueSchedule(simulation.worldId);
+    expect(scheduled).toEqual(expect.objectContaining({ status: 'queued', chatId: null }));
+    expect(runtime.getSchedule(simulation.worldId)).toEqual(expect.objectContaining({ enabled: true, revision: 2 }));
+
+    const scheduler = new WorldSimulationScheduler({ runtime, coordinator: { provider } });
+    await scheduler.runDue();
+    expect(runtime.timeline(simulation.worldId)).toHaveLength(1);
+    expect(runtime.get(simulation.worldId).status).toBe('ready');
+
+    state.database.prepare('UPDATE multihog_world_schedules SET next_run_at = 0 WHERE world_id = ?').run(simulation.worldId);
+    await scheduler.runDue();
+    expect(runtime.timeline(simulation.worldId)).toHaveLength(2);
+    expect(runtime.get(simulation.worldId).clock.label).toBe('Day 1, 10:00 AM');
+    expect(state.database.prepare('SELECT count(*) AS count FROM chats').get().count).toBe(0);
+    expect(() => runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+        expectedScheduleRevision: 0, mutationId: 'schedule-stale', enabled: false, advanceMinutes: 60, intervalMs: 1000 }))
+        .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    scheduler.stop();
+});
+
+test('a scheduled claim and its job roll back together before commit', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'atomic-schedule-start' });
+    runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+        expectedScheduleRevision: 0, mutationId: 'atomic-schedule-enable', enabled: true, advanceMinutes: 60, intervalMs: 1000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {} });
+    state.database.prepare('UPDATE multihog_world_schedules SET next_run_at = 0 WHERE world_id = ?').run(simulation.worldId);
+    const now = Date.now();
+    runtime.testHooks.beforeCommit = () => { throw new Error('injected schedule commit failure'); };
+    expect(() => runtime.queueDueSchedule(simulation.worldId, now)).toThrow('injected schedule commit failure');
+    delete runtime.testHooks.beforeCommit;
+    expect(runtime.getSchedule(simulation.worldId)).toEqual(expect.objectContaining({ enabled: true, revision: 1, nextRunAt: 0 }));
+    expect(state.database.prepare('SELECT count(*) AS count FROM multihog_world_generation_runs WHERE world_id = ?').get(simulation.worldId).count).toBe(0);
+    const queued = runtime.queueDueSchedule(simulation.worldId, now);
+    expect(queued).toEqual(expect.objectContaining({ worldId: simulation.worldId, chatId: null, status: 'queued' }));
+    expect(runtime.getSchedule(simulation.worldId)).toEqual(expect.objectContaining({ enabled: true, revision: 2 }));
+    expect(state.database.prepare('SELECT count(*) AS count FROM multihog_world_generation_runs WHERE world_id = ?').get(simulation.worldId).count).toBe(1);
+});
+
+test('the native fallback profile ID cannot be shadowed by a saved profile', () => {
+    expect(() => state.saveGenerationProfile({ id: NATIVE_WORLD_PROFILE_ID, name: 'Reserved', provider: 'openai',
+        config: {}, secretRefs: {}, expectedRevision: 0, mutationId: 'reserved-native-profile' }))
+        .toThrow(expect.objectContaining({ code: 'RESERVED_PROFILE_ID' }));
+    expect(state.database.prepare('SELECT 1 FROM multihog_generation_profiles WHERE id = ?').get(NATIVE_WORLD_PROFILE_ID)).toBeUndefined();
+});
+
+test('the acknowledged native connection can run an independent tick without a saved profile', async () => {
+    const previous = app.getDocument('native-settings', 'current');
+    const native = app.commitDocument({ type: 'native-settings', key: 'current', expectedRevision: previous?.revision || 0,
+        mutationId: 'native-world-profile', value: { main_api: 'openai', oai_settings: {
+            chat_completion_source: 'openrouter', openrouter_model: 'test-model', reasoning_effort: 'high',
+            openrouter_providers: ['fixture'], openrouter_allow_fallbacks: false,
+        }, api_key_openai: 'SECRET_SENTINEL', unrelated: 'UNRELATED_SENTINEL' } });
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'native-start' });
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'native-tick',
+        profileId: NATIVE_WORLD_PROFILE_ID, expectedProfileRevision: native.revision, options: { advanceMinutes: 60 } });
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId, coordinator: { provider } });
+    expect(result.run.status).toBe('finalized');
+    expect(result.run.profile).toEqual(expect.objectContaining({ id: NATIVE_WORLD_PROFILE_ID, native: true,
+        nativeSettingsRevision: native.revision }));
+    expect(JSON.stringify(result.run.profile)).not.toContain('SECRET_SENTINEL');
+    expect(JSON.stringify(result.run.profile)).not.toContain('UNRELATED_SENTINEL');
+});
+
+test('independent export rejects an active tick instead of capturing a moving world', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'active-export-start' });
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'active-export-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 } });
+    expect(() => exportIndependentWorld({ app, repository: state, worldId: simulation.worldId,
+        title: 'Too early', mutationId: 'active-export', expected: { worldRevision: simulation.revision } }))
+        .toThrow(expect.objectContaining({ code: 'WORLD_SIMULATION_IN_PROGRESS' }));
+});
+
+test('a failed tick durably stops its continuous schedule', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'failure-start' });
+    runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+        expectedScheduleRevision: 0, mutationId: 'failure-schedule', enabled: true, advanceMinutes: 60, intervalMs: 1000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {} });
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'failure-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 } });
+    const job = runtime.claimNextJob(simulation.worldId);
+    runtime.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: { code: 'TEST_FAILURE', message: 'Stop the schedule.' } });
+    expect(runtime.get(simulation.worldId).status).toBe('failed');
+    expect(runtime.getSchedule(simulation.worldId)).toEqual(expect.objectContaining({ enabled: false, revision: 2 }));
+    const current = runtime.get(simulation.worldId);
+    const reenabled = runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: current.revision,
+        expectedScheduleRevision: current.schedule.revision, mutationId: 'failure-reenable', enabled: true,
+        advanceMinutes: 60, intervalMs: 1000, profileId: 'profile', expectedProfileRevision: 1, options: {} });
+    expect(reenabled.enabled).toBe(true);
+    expect(runtime.get(simulation.worldId).status).toBe('ready');
+});
+
+test('exact tick replay is bound to its original run instead of a later job', async () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'replay-start' });
+    const firstInput = { worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'replay-first',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 } };
+    const first = runtime.queueTick(firstInput);
+    await runWorldSimulationTick({ runtime, worldId: simulation.worldId, coordinator: { provider } });
+    const second = runtime.queueTick({ ...firstInput, expectedRevision: simulation.revision + 1, mutationId: 'replay-second' });
+    await expect(runWorldSimulationTick({ runtime, worldId: simulation.worldId,
+        jobId: first.jobId, runId: second.runId, coordinator: { provider } })).rejects.toThrow(expect.objectContaining({ code: 'WORLD_SIMULATION_RUN_MISMATCH' }));
+    const runOnly = await runWorldSimulationTick({ runtime, worldId: simulation.worldId, runId: first.runId, coordinator: { provider } });
+    expect(runOnly.run).toEqual(expect.objectContaining({ id: first.runId, status: 'finalized' }));
+    const replay = runtime.queueTick(firstInput);
+    expect(replay.runId).toBe(first.runId);
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId,
+        jobId: replay.jobId, runId: replay.runId, coordinator: { provider } });
+    expect(result.run).toEqual(expect.objectContaining({ id: first.runId, status: 'finalized' }));
+    expect(state.database.prepare('SELECT status FROM multihog_world_generation_jobs WHERE id = ?').get(second.jobId).status).toBe('queued');
+});
+
+test('a due schedule does not consume an unrelated active tick', async () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'contended-start' });
+    runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+        expectedScheduleRevision: 0, mutationId: 'contended-schedule', enabled: true, advanceMinutes: 60, intervalMs: 1000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {} });
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'contended-manual',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 } });
+    state.database.prepare('UPDATE multihog_world_schedules SET next_run_at = 0 WHERE world_id = ?').run(simulation.worldId);
+    expect(() => runtime.queueDueSchedule(simulation.worldId)).toThrow(expect.objectContaining({ code: 'WORLD_SIMULATION_IN_PROGRESS' }));
+    expect(runtime.getSchedule(simulation.worldId).revision).toBe(1);
+    await runWorldSimulationTick({ runtime, worldId: simulation.worldId, coordinator: { provider } });
+    expect(runtime.queueDueSchedule(simulation.worldId)).toEqual(expect.objectContaining({ status: 'queued', chatId: null }));
+    expect(runtime.getSchedule(simulation.worldId).revision).toBe(2);
+});
+
+test('interrupted claims fail terminally at the bounded retry limit', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'exhausted-start' });
+    runtime.setSchedule({ worldId: simulation.worldId, expectedWorldRevision: simulation.revision,
+        expectedScheduleRevision: 0, mutationId: 'exhausted-schedule', enabled: true, advanceMinutes: 60, intervalMs: 1000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {} });
+    const queued = runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'exhausted-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 } });
+    runtime.claimNextJob(simulation.worldId);
+    state.database.prepare('UPDATE multihog_world_generation_jobs SET attempt_count = 4, lease_expires_at = 0 WHERE id = ?').run(queued.jobId);
+    expect(() => runtime.claimNextJob(simulation.worldId)).not.toThrow();
+    expect(state.database.prepare('SELECT status, error_json FROM multihog_world_generation_jobs WHERE id = ?').get(queued.jobId))
+        .toEqual(expect.objectContaining({ status: 'failed' }));
+    expect(runtime.getGenerationRun(queued.runId).status).toBe('failed');
+    expect(runtime.get(simulation.worldId).status).toBe('failed');
+    expect(runtime.getSchedule(simulation.worldId).enabled).toBe(false);
+});
+
+test('chat-only writes and independent scope retargeting are rejected', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'scope-start' });
+    expect(() => state.commitComponent({ scope: 'campaign', scopeId: simulation.worldId, component: 'tracker', expectedRevision: 1,
+        mutationId: 'chat-only-world-write', operations: [{ type: 'set', path: 'currentMemo', value: '' }] }))
+        .toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
+    const config = state.getComponent('campaign', simulation.worldId, 'campaign-config');
+    expect(() => state.applyWorldComponentWrite({ scope: 'campaign', scopeId: simulation.worldId, component: 'campaign-config',
+        expectedRevision: config.revision, mutationId: 'scope-retarget', operations: [{ type: 'set', path: 'lorebookScopeId', value: 'other-scope' }] }))
+        .toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
+    const owner = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Scope owner', messages: [], mutationId: 'scope-owner' });
+    const ownerConfig = state.getComponent('campaign', owner.chatId, 'campaign-config');
+    expect(() => state.commitComponent({ scope: 'campaign', scopeId: owner.chatId, component: 'campaign-config',
+        expectedRevision: ownerConfig.revision, mutationId: 'owner-retargets-world', operations: [
+            { type: 'set', path: 'lorebookScopeId', value: simulation.worldId },
+        ] })).toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
+    expect(() => state.clearTracker({ chatId: simulation.worldId, expectedRevision: 1, mutationId: 'clear-world-tracker' }))
+        .toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
+    const expectedRevisions = Object.fromEntries(Object.values(MULTIHOG_COMPONENTS).map(component => [component, 0]));
+    expect(() => state.resetConfiguration({ chatId: simulation.worldId, expectedRevisions, mutationId: 'reset-world-configuration' }))
+        .toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
+});
+
+test('independent export requires an explicit world-owned campaign configuration', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'missing-config-start' });
+    state.database.prepare(`DELETE FROM multihog_components
+        WHERE scope_type='campaign' AND scope_id=? AND component_name='campaign-config'`).run(simulation.worldId);
+    expect(() => exportIndependentWorld({ app, repository: state, worldId: simulation.worldId,
+        title: 'Missing owner', mutationId: 'missing-config-export', expected: { worldRevision: simulation.revision } }))
+        .toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
+});

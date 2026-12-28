@@ -98,6 +98,7 @@ export function prepareDungeonMapTransaction({
     observationAllowed = true,
     transitContext = null,
     documentOverride = null,
+    authorOnly = false,
 }) {
     if (!context?.entryId) {
         return {
@@ -141,6 +142,7 @@ export function prepareDungeonMapTransaction({
         currentTime,
         frozenAreaIds,
         observationAllowed,
+        authorOnly,
         ...(transitContext ? { transitContext } : {}),
     });
     if (!applied.ok) return applied;

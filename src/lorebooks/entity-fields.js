@@ -151,6 +151,30 @@ export function writeEntryFields(database, entryId, fields) {
     return normalized;
 }
 
+/**
+ * Restore permanent fields without trimming or otherwise rewriting their values.
+ * Used only at the world-library installation boundary, where the transfer
+ * contract requires verbatim structured text. Keys retain the normal safety rules.
+ */
+export function writeEntryFieldsVerbatim(database, entryId, fields) {
+    if (!Array.isArray(fields) || fields.length > 256) throw new TypeError('Expected at most 256 permanent fields.');
+    const seen = new Set();
+    const normalized = fields.map(field => {
+        if (!field || typeof field !== 'object' || Array.isArray(field)) throw new TypeError('Each entry field must be an object.');
+        const key = String(field.key || '');
+        if (!key || key.length > 128 || /[\r\n:]/.test(key) || seen.has(key.toLowerCase())) {
+            throw new TypeError(`Invalid or duplicate entry field key "${key}".`);
+        }
+        if (typeof field.value !== 'string') throw new TypeError('Permanent field values must be strings.');
+        seen.add(key.toLowerCase());
+        return { key, value: field.value };
+    });
+    database.prepare('DELETE FROM entry_fields WHERE entry_id = ?').run(entryId);
+    const insert = database.prepare('INSERT INTO entry_fields(entry_id, ordinal, key, value) VALUES (?, ?, ?, ?)');
+    normalized.forEach((field, ordinal) => insert.run(entryId, ordinal, field.key, field.value));
+    return normalized;
+}
+
 export function patchEntryFields(database, entryId, patch) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
         throw new TypeError('Field patch must be a plain object keyed by field name.');

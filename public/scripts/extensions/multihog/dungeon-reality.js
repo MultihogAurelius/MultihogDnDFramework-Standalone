@@ -561,7 +561,10 @@ export function normalizeDungeonMapDocument(raw, siteFallback = '') {
             id,
             kind: enumValue(coerceAssetKind(asset?.kind), ASSET_KINDS, 'OTHER'),
             name,
-            location: state === 'REMOVED' && asset?.location == null ? null : String(asset?.location || '').trim(),
+            // An explicit null is authoritative: the asset is unplaced. Never
+            // invent the first room as a destination during a fidelity restore.
+            location: Object.hasOwn(asset || {}, 'location') && asset.location == null
+                ? null : String(asset?.location || '').trim(),
             state,
             knowledge: enumValue(asset?.knowledge, ASSET_KNOWLEDGE, 'UNREVEALED'),
             detail: String(asset?.detail || asset?.description || '').trim(),
@@ -2199,7 +2202,11 @@ function resolveMapAsset(document, ref) {
     const normalized = normalizeDungeonLabel(received);
     const exactNames = document.assets.filter(asset => normalizeDungeonLabel(asset.name) === normalized);
     if (exactNames.length === 1) return { asset: exactNames[0], candidates: exactNames };
-    return { asset: null, candidates: exactNames };
+    const normalizedIds = normalized
+        ? document.assets.filter(asset => normalizeDungeonLabel(asset.id) === normalized)
+        : [];
+    if (normalizedIds.length === 1) return { asset: normalizedIds[0], candidates: normalizedIds };
+    return { asset: null, candidates: [...exactNames, ...normalizedIds] };
 }
 
 export function canAssetKindBeContainedBy(childKind, parentKind) {
@@ -2337,14 +2344,21 @@ function addOrUpdateConnection(area, to, state, detail) {
     }
 }
 
+function authorOnlyPartyAsset(asset) {
+    return Boolean(asset && (asset.id === 'party' || asset.entity_id === 'party' || asset.entityId === 'party'
+        || String(asset.kind || '').toUpperCase() === 'PARTY' || asset.player === true || asset.isPlayer === true
+        || asset.partyId != null || asset.playerId != null || asset.playerCharacter != null || asset.protagonist != null));
+}
+
 /**
  * Validate and apply a Lorebook Agent map transaction to a cloned document.
  * No caller-owned object is changed when validation fails.
  * @param {object} document
  * @param {object} transaction
- * @param {{ frozenAreaIds?: string[], currentTime?: string, observationAllowed?: boolean }} [options]
+ * @param {{ frozenAreaIds?: string[], currentTime?: string, observationAllowed?: boolean, authorOnly?: boolean }} [options]
  */
 export function applyDungeonMapTransaction(document, transaction, options = {}) {
+    const authorOnly = options?.authorOnly === true;
     const frozenAreaIds = Array.isArray(options?.frozenAreaIds) ? options.frozenAreaIds : [];
     const currentTime = String(options?.currentTime || '').trim();
     const current = normalizeDungeonMapDocument(clone(document), document?.site);
@@ -2366,6 +2380,10 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
     }
     if (transaction.chronicles != null && !Array.isArray(transaction.chronicles)) {
         errors.push(mapError('INVALID_CHRONICLES', 'map.chronicles', transaction.chronicles, 'Chronicles must be an array. Omit it for unobserved off-screen changes.'));
+    }
+    if (authorOnly && Array.isArray(transaction.chronicles) && transaction.chronicles.length) {
+        errors.push(mapError('WORLD_PLAYER_STATE_UNSUPPORTED', 'map.chronicles', transaction.chronicles,
+            'Independent world simulation has no player and cannot create player-observable chronicles.'));
     }
     if (errors.length) return { ok: false, retryable: true, errors };
 
@@ -2397,6 +2415,19 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
         const shape = validateOperationShape(operation, index, errors);
         if (!shape) continue;
         const { op, evidence, path } = shape;
+        if (authorOnly) {
+            const partyReference = ['to', 'from', 'location', 'asset_id', 'area_id', 'to_site']
+                .some(field => operation[field] === '$party')
+                || operation.partyReserve === true || operation.player === true || operation.isPlayer === true
+                || operation.partyId != null || operation.playerId != null || operation.playerCharacter != null;
+            const knowledgeViolation = operation.knowledge != null
+                && (op === 'SET_AREA' || operation.knowledge !== 'UNREVEALED');
+            if (partyReference || operation.observed === true || knowledgeViolation) {
+                errors.push(mapError('WORLD_PLAYER_STATE_UNSUPPORTED', path, operation,
+                    'Independent world simulation can change only world-owned state, never player, party, observation, or discovery state.'));
+                continue;
+            }
+        }
         // Evolution/autonomous reactions never disclose themselves. Explicit
         // false handles backstage narrator facts; old CONFIRMED ops stay compatible.
         if (options.observationAllowed !== false && evidence !== 'EVOLVED' && evidence !== 'AUTONOMOUS'
@@ -2424,6 +2455,11 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             const source = working.assets.find(row => row.id === operation.asset_id);
             const target = working.assets.find(row => row.id === operation.to);
             const party = operation.to === '$party';
+            if (authorOnly && (party || source?.partyReserve || authorOnlyPartyAsset(source))) {
+                errors.push(mapError('WORLD_PLAYER_STATE_UNSUPPORTED', path, operation,
+                    'Independent world simulation cannot transfer party-reserved stock or player assets.'));
+                continue;
+            }
             const quantity = operation.quantity;
             const available = row => ['OBJECT', 'LOOT'].includes(row?.kind) && ['ACTIVE', 'INTACT', 'AVAILABLE'].includes(row.state)
                 && Number.isInteger(row.count);
@@ -2614,6 +2650,11 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                 continue;
             }
             const asset = assetResult.asset;
+            if (authorOnly && authorOnlyPartyAsset(asset)) {
+                errors.push(mapError('WORLD_PLAYER_STATE_UNSUPPORTED', `${path}.asset_id`, operation.asset_id,
+                    'Independent world simulation cannot mutate a player or party asset.'));
+                continue;
+            }
             if (asset.partyReserve && (op !== 'SET_ASSET'
                 || (operation.state != null && coerceAssetState(operation.state) !== asset.state)
                 || (operation.name != null && operation.name !== asset.name)
@@ -2819,6 +2860,11 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             const carrier = resolved.asset;
             if (!carrier) {
                 errors.push(mapError('ASSET_NOT_FOUND', `${path}.asset_id`, operation.asset_id, 'Use an exact existing asset ID on this map.', { allowed: working.assets.map(item => item.id), candidates: resolved.candidates.map(item => item.id) }));
+                continue;
+            }
+            if (authorOnly && authorOnlyPartyAsset(carrier)) {
+                errors.push(mapError('WORLD_PLAYER_STATE_UNSUPPORTED', `${path}.asset_id`, operation.asset_id,
+                    'Independent world simulation cannot depart a player or party asset.'));
                 continue;
             }
             if (!['CREATURE', 'GROUP'].includes(carrier.kind)) {

@@ -1130,6 +1130,16 @@ The frameworkâ€™s backbone is still **time + memo + optional lore/world lay
 
 ---
 
+## World library status
+
+Use **Create or Manage Worlds** to create, import, preview, rename, duplicate, export, or delete explicitly saved worlds. The library lists saved worlds only; it never fills itself with campaign chats. From a campaign World Map, **Export World As…** preserves absolute world time, geography, permanent location fields, complete local maps, and the simulation state needed to continue journeys. The export is checked against the current committed revisions; reload and review if the world changed before retrying. Chronicle bodies, messages, party/protagonist state, player discovery, quests, memo, unrelated lore, and Narrator/model settings stay behind. If an escorted inhabitant cannot be detached to a safe world-owned location, export stops instead of inventing a destination.
+
+The Create Adventure picker now browses saved worlds read-only. Selecting, switching, or cancelling a world does not open a chat or change the Narrator. **Launch** explicitly installs an independent copy; opening narration is a separate step. Blank-world creation supports region/site counts and optional map-flavor and lore notes.
+
+**Simulate a World** opens the saved-library manager, where each world has **Simulate**. Independent simulations have their own world UUID, clock, and author timeline—no chat, player message, or active character is required. **Advance world** runs one tick; **Run continuously** starts a durable server schedule, and **Stop continuous** preserves the current world. The acknowledged native connection can be used instead of a saved generation profile. **Export evolved world** saves the current state, and **Export & launch adventure** uses the same explicit installation path.
+
+---
+
 ## Slash Commands (summary)
 
 | Command | Purpose |

@@ -65,6 +65,7 @@ function hasImportSource(importInput) {
 export function createAdventureWizardCoordinator(deps) {
     const {
         ensureSession,
+        prepareLibraryWorld = null,
         flushState,
         applyConfiguration,
         saveGenre,
@@ -278,6 +279,7 @@ export function createAdventureWizardCoordinator(deps) {
             premise: config.premise || '',
             startingCircumstances: config.startingCircumstances || '',
             extraInstructions: config.adventureInstructions || '',
+            libraryWorld: config.libraryWorld ? { ...config.libraryWorld } : null,
             importedIds: state.importedIds,
             generatedIds: state.generatedEntities.map(e => e.id),
         });
@@ -324,9 +326,12 @@ export function createAdventureWizardCoordinator(deps) {
     }
 
     async function ensureTargetSession(config, signal) {
+        assertSafe(signal);
         if (!state.session) {
-            setOperation('Preparing campaign…');
-            const session = await ensureSession({ genre: config.genre, prepare: config.prepare });
+            setOperation(config.libraryWorld ? 'Launching the selected saved world…' : 'Preparing campaign…');
+            if (config.libraryWorld && prepareLibraryWorld) await prepareLibraryWorld(config.libraryWorld, signal);
+            assertSafe(signal);
+            const session = await ensureSession({ genre: config.genre, prepare: config.prepare, libraryWorld: config.libraryWorld });
             if (signal.aborted) {
                 throw new DOMException('Create Adventure was cancelled.', 'AbortError');
             }
@@ -763,6 +768,12 @@ export function createAdventureWizardCoordinator(deps) {
                 return { ok: true, paused: true, checkpoint: 'post-character', state: snapshot() };
             }
 
+            if (config.deferOpening && stopAfter !== 'opening') {
+                state.phase = 'checkpoint-character';
+                state.currentOperation = 'World installed — review the adventure, then choose Begin Opening when you are ready.';
+                return { ok: true, paused: true, checkpoint: 'post-character', state: snapshot() };
+            }
+
             currentStage = 'opening';
             await runStage8Opening(config, signal);
 
@@ -796,6 +807,23 @@ export function createAdventureWizardCoordinator(deps) {
     return {
         getState: snapshot,
         isRunning: () => state.running,
+        reset: () => {
+            if (state.running) return false;
+            abortController?.abort();
+            abortController = null;
+            Object.assign(state, {
+                running: false, startedAt: null, finishedAt: null, currentOperation: '', phase: 'idle',
+                chatId: null, scopeId: null, session: null, importDone: false, importFingerprint: '',
+                importedIds: [], importArtwork: null, generatedEntities: [], generatedCounts: { LOC: 0, FAC: 0, NPC: 0 },
+                requestedCounts: { LOC: 4, FAC: 2, NPC: 6 }, entitiesDone: false, integrationDone: false,
+                integratedEntityCount: 0, economyDone: false, economyAnchor: '', scenario: null,
+                scenarioFingerprint: '', scenarioStale: false, character: null, characterFingerprint: '',
+                characterStale: false, openingDone: false, failedStage: null, lastError: null,
+            });
+            rolledArchetypes.clear();
+            notify();
+            return true;
+        },
         cancel,
         noteUpstreamChange,
         updateScenarioDraft,

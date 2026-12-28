@@ -1,4 +1,4 @@
-import { chat_metadata, getCurrentChatName, getRequestHeaders } from '../../../../../../script.js';
+import { getCurrentChatName, getRequestHeaders } from '../../../../../../script.js';
 import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
 import { submitEvolutionTask } from '../../../../../chat-submission-service.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../../../popup.js';
@@ -6,10 +6,11 @@ import { multihogFetchJson } from '../../../../../multihog/api-fetch.js';
 import { readCampaignMaps } from '../../../../../multihog/campaign-lore-views.js';
 import { askStudio } from '../../../../../multihog/studio-assistant.js';
 import { generateUuid } from '../../../../../multihog/uuid.js';
+import { createMutationEnvelopeStore } from '../../../../../multihog/mutation-envelope.js';
+
+const campaignExportMutations = createMutationEnvelopeStore();
 import { createGeographyDraft, mountReview, parseGeographyDraft } from '../../../../../multihog/world-review.js';
 import { mountWorldChart } from '../../../../../multihog/world-chart.js';
-import { createWorldBaseline } from '../../../../../multihog/world-package.js';
-import { openWorldPackages } from '../../../../../multihog/world-packages.js';
 import { getCampaignComponentRevision, flushStateSaves, readStateComponent } from '../../state/sqlite-state-store.js';
 import { currentCampaignTimeMinutes, currentCampaignTimeLabel, delayJourney, setCampaignTimeLabel } from '../../../map-evolution-debug.js';
 import { readEvolutionCurveballSettings } from '../../../map-evolution-curveballs.js';
@@ -48,7 +49,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         <p data-guidance></p>
         <div class="rt-studio-bar">
             ${button('create', 'globe', 'Create or Manage Worlds')}
-            ${button('export', 'download', 'Export Baseline')}
+            ${button('export', 'download', 'Export World As…')}
             ${button('play', 'person-walking', 'Enter Play')}
         </div>
         <p role="status" aria-live="polite"></p>
@@ -378,33 +379,46 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     async function exportBaseline() {
         assertActive();
         await flushStateSaves();
+        capture();
         assertActive();
-        const { sites: mapped } = await readCampaignMaps();
-        assertActive();
-        if (!mapped.length) throw new Error('This world has no mapped sites to export.');
         const form = document.createElement('div');
         form.className = 'rt-map-studio';
-        form.innerHTML = '<h3>Export a new baseline</h3><p>The package includes selected current maps, routes between them and author instructions. It may contain spoilers.</p>' +
-            '<label>Sites<select multiple></select></label>';
-        const select = form.querySelector('select');
-        for (const row of mapped) select.add(new Option(row.siteRoot, row.entryId, false, field('scope').value === row.entryId));
-        if (await new Popup(form, POPUP_TYPE.CONFIRM, '', { okButton: 'Review Baseline', leftAlign: true }).show() !== POPUP_RESULT.AFFIRMATIVE) return;
-        assertActive();
-        const selected = new Set([...select.selectedOptions].map(option => option.value));
-        if (!selected.size) throw new Error('Select at least one site to export.');
-        const [{ sites: current }, chart] = await Promise.all([readCampaignMaps(), readWorld('maps/world', {
-            chatId: active.chatId, action: 'gm',
-        }, signal)]);
-        assertActive();
-        const maps = current.filter(row => selected.has(row.entryId));
-        if (maps.length !== selected.size) throw new Error('A selected map was removed. Select the sites again.');
-        const instructions = readStateComponent('campaign-config', { fields: ['worldInstructions'] }).value.worldInstructions;
-        const intervalHours = readStateComponent('global-config', { fields: ['mapEvolutionIntervalHours'] }).value.mapEvolutionIntervalHours;
-        const title = getCurrentChatName().slice(0, 100) + ' Â· Baseline';
-        const premise = chat_metadata.multihogScenario?.context || `Starting state for ${getCurrentChatName()}.`;
-        await openWorldPackages(createWorldBaseline({ title, premise, time: currentCampaignTimeLabel(), maps, chart, instructions, intervalHours }));
+        form.innerHTML = '<h3>Export World As…</h3>'
+            + '<p>Save an independent library copy of the complete world map, local maps, permanent location lore and world-owned simulation state.</p>'
+            + '<p>Messages, protagonist and party state, player knowledge, quests, memo, Narrator settings and execution history stay behind. Absolute world time is preserved.</p>'
+            + '<label>World name<input data-export-name maxlength="120"></label><p data-export-status role="status"></p>';
+        form.querySelector('[data-export-name]').value = `${getCurrentChatName().slice(0, 100)} · World`;
+        const result = await new Popup(form, POPUP_TYPE.CONFIRM, '', { okButton: 'Export World', leftAlign: true }).show();
+        if (result !== POPUP_RESULT.AFFIRMATIVE) return;
+        const name = form.querySelector('[data-export-name]').value.trim();
+        if (!name) throw new Error('Enter a world name.');
+        const [{ inspectAdventureScopeState }, { exportCampaignWorldAs, requireWorldExportReceipt }] = await Promise.all([
+            import('../../../../../multihog/adventure-wizard-client.js'),
+            import('../../../../../multihog/world-library-client.js'),
+        ]);
+        const scope = await inspectAdventureScopeState();
         capture();
-        if (loaded()) await refreshAuthor();
+        assertActive();
+        const componentRevisions = Object.fromEntries(['campaign-config', 'scheduler', 'map', 'tracker'].map(component => [
+            component, getCampaignComponentRevision(active.chatId, component),
+        ]));
+        const globalRevision = readStateComponent('global-config', { fields: [] }).revision;
+        const candidate = { chatId: active.chatId, expectedChatRevision: active.revision, loadToken: active.loadToken,
+            expectedScopeRevision: scope.scopeRevision, expectedGlobalRevision: globalRevision,
+            componentRevisions, bookRevisions: scope.bookRevisions, name };
+        const key = `${active.chatId}:${JSON.stringify(candidate)}`;
+        const args = campaignExportMutations.get(key, () => candidate);
+        try {
+            const saved = requireWorldExportReceipt(await exportCampaignWorldAs({ ...args, signal }));
+            campaignExportMutations.acknowledge(key);
+            assertActive();
+            report(`Saved “${saved.world.title}” as library world ${saved.world.id}.`);
+            capture();
+            if (loaded()) await refreshAuthor();
+        } catch (error) {
+            campaignExportMutations.fail(key, error);
+            throw error;
+        }
     }
 
     async function writeAccount(kind) {
@@ -462,7 +476,8 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         sync();
         try {
             if (task === 'create') {
-                await openWorldPackages();
+                const { openWorldLibraryManager } = await import('../../../../../multihog/world-library-manager.js');
+                await openWorldLibraryManager();
                 capture();
                 if (loaded()) await refreshAuthor();
             } else if (task === 'edit-map') {

@@ -334,6 +334,84 @@ export function ensureMultihogSchema(database) {
             mutation_id TEXT NOT NULL UNIQUE,
             created_at INTEGER NOT NULL
         ) STRICT;
+
+        -- Independent author worlds have no chats row, player message, or load token.
+        -- Their scope ID is the runtime world UUID, never a campaign/chat identity.
+        CREATE TABLE IF NOT EXISTS multihog_world_simulations (
+            id TEXT PRIMARY KEY,
+            library_world_id TEXT NOT NULL,
+            library_revision INTEGER NOT NULL CHECK (library_revision > 0),
+            title TEXT NOT NULL,
+            revision INTEGER NOT NULL CHECK (revision > 0),
+            status TEXT NOT NULL CHECK (status IN ('ready', 'running', 'failed')),
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_world_simulations_library
+            ON multihog_world_simulations(library_world_id, created_at);
+        CREATE TABLE IF NOT EXISTS multihog_world_schedules (
+            world_id TEXT PRIMARY KEY REFERENCES multihog_world_simulations(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL CHECK (revision >= 0),
+            enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+            advance_minutes INTEGER NOT NULL CHECK (advance_minutes > 0),
+            interval_ms INTEGER NOT NULL CHECK (interval_ms > 0),
+            profile_id TEXT NOT NULL,
+            profile_revision INTEGER NOT NULL CHECK (profile_revision >= 0),
+            options_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(options_json)),
+            next_run_at INTEGER NOT NULL,
+            mutation_id TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS multihog_world_generation_runs (
+            id TEXT PRIMARY KEY,
+            world_id TEXT NOT NULL REFERENCES multihog_world_simulations(id) ON DELETE CASCADE,
+            status TEXT NOT NULL CHECK (status IN ('queued', 'streaming', 'finalized', 'failed', 'aborted')),
+            profile_snapshot_json TEXT NOT NULL CHECK (json_valid(profile_snapshot_json)),
+            prompt_snapshot_json TEXT NOT NULL CHECK (json_valid(prompt_snapshot_json)),
+            input_revisions_json TEXT NOT NULL CHECK (json_valid(input_revisions_json)),
+            mutation_id TEXT NOT NULL UNIQUE,
+            error_json TEXT CHECK (error_json IS NULL OR json_valid(error_json)),
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            finalized_at INTEGER
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_world_runs_world
+            ON multihog_world_generation_runs(world_id, created_at DESC);
+        CREATE TABLE IF NOT EXISTS multihog_world_generation_jobs (
+            id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL REFERENCES multihog_world_generation_runs(id) ON DELETE CASCADE,
+            world_id TEXT NOT NULL REFERENCES multihog_world_simulations(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,
+            required INTEGER NOT NULL DEFAULT 1 CHECK (required IN (0, 1)),
+            status TEXT NOT NULL CHECK (status IN (
+                'queued', 'running', 'waiting_retry', 'succeeded', 'failed', 'waived', 'cancelled'
+            )),
+            dependencies_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(dependencies_json)),
+            input_revisions_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(input_revisions_json)),
+            payload_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(payload_json)),
+            output_json TEXT CHECK (output_json IS NULL OR json_valid(output_json)),
+            attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0 AND attempt_count <= 4),
+            next_attempt_at INTEGER,
+            lease_token TEXT,
+            lease_expires_at INTEGER,
+            error_json TEXT CHECK (error_json IS NULL OR json_valid(error_json)),
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            completed_at INTEGER
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_world_jobs_ready
+            ON multihog_world_generation_jobs(world_id, status, next_attempt_at, created_at);
+        CREATE TABLE IF NOT EXISTS multihog_world_evolution_history (
+            id TEXT PRIMARY KEY,
+            world_id TEXT NOT NULL REFERENCES multihog_world_simulations(id) ON DELETE CASCADE,
+            run_id TEXT,
+            compressed_payload BLOB NOT NULL,
+            checksum TEXT NOT NULL,
+            raw_bytes INTEGER NOT NULL CHECK (raw_bytes >= 0),
+            created_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_world_history_world
+            ON multihog_world_evolution_history(world_id, created_at DESC);
     `);
     const timerColumns = new Set(database.prepare('PRAGMA table_info(multihog_bench_timers)').all().map(row => row.name));
     if (!timerColumns.has('original_return_at')) {

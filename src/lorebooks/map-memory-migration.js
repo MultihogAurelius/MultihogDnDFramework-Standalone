@@ -9,7 +9,9 @@ export function migrateMapMemory(database, userRoot) {
     const columns = database.prepare('PRAGMA table_info(map_sites)').all();
     const memory = columns.length && !columns.some(column => column.name === 'player_memory_json');
     const areas = database.prepare('PRAGMA table_info(map_areas)').all();
-    const layout = areas.length && !areas.some(column => column.name === 'layout_x');
+    const missingX = areas.length && !areas.some(column => column.name === 'layout_x');
+    const missingY = areas.length && !areas.some(column => column.name === 'layout_y');
+    const layout = missingX || missingY;
     if (!memory && !layout) return;
 
     const directory = path.join(userRoot, 'backups', 'user-state');
@@ -29,10 +31,8 @@ export function migrateMapMemory(database, userRoot) {
 
     database.exec('BEGIN IMMEDIATE');
     try {
-        if (layout) {
-            database.exec('ALTER TABLE map_areas ADD COLUMN layout_x INTEGER');
-            database.exec('ALTER TABLE map_areas ADD COLUMN layout_y INTEGER');
-        }
+        if (missingX) database.exec('ALTER TABLE map_areas ADD COLUMN layout_x INTEGER');
+        if (missingY) database.exec('ALTER TABLE map_areas ADD COLUMN layout_y INTEGER');
         if (memory) database.exec('ALTER TABLE map_sites ADD COLUMN player_memory_json TEXT CHECK (player_memory_json IS NULL OR json_valid(player_memory_json))');
         database.exec('COMMIT');
     } catch (error) {

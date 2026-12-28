@@ -4,7 +4,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { LorebookRepository } from '../src/lorebooks/repository.js';
-import { readStoredMap, upgradeEmbeddedMaps, writeStoredMap } from '../src/lorebooks/map-store.js';
+import { mapStoreDivergence, readStoredMap, upgradeEmbeddedMaps, writeStoredMap } from '../src/lorebooks/map-store.js';
 import { normalizeDungeonMapDocument, applyDungeonMapTransaction, projectDungeonMapForPlayer } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import { changeLoreHistory } from './lore-history-intent.js';
 
@@ -229,6 +229,121 @@ describe('relational map storage', () => {
         expect(repository.database.prepare('SELECT count(*) n FROM map_sites').get().n).toBe(1);
         // Running it again changes nothing.
         expect(upgradeEmbeddedMaps(repository.database)).toEqual({ upgraded: 0, issues: [] });
+    });
+
+    test('raw map envelopes retain unknown fields for generated, noncanonical and colliding IDs', () => {
+        const id = createLocation('Raw envelope', null);
+        const raw = {
+            version: 3, site: 'Raw envelope', kind: 'DUNGEON', extensionDocument: { keep: true },
+            areas: [
+                { name: 'North Room', features: ['north'], extensionArea: 'generated',
+                    connections: [{ to: 'missing', extensionConnection: 'discard-invalid' },
+                        { to: 'South Room', extensionConnection: 'keep-valid' }] },
+                { id: 'South Room', name: 'South Room', connections: [] },
+                { id: 'same id', name: 'First', extensionArea: 'first-collision' },
+                { id: 'same id', name: 'Second', extensionArea: 'second-collision' },
+            ],
+            assets: [
+                { id: 'child', name: 'Child', kind: 'OBJECT', location: 'House.ID', extensionAsset: 'child' },
+                { id: 'House.ID', name: 'House', kind: 'BUILDING', location: 'north-room', extensionAsset: 'house' },
+            ],
+        };
+        commit([{ op: 'setMap', id, document: raw }]);
+        const stored = repository.getMap(id).document;
+        expect(stored.extensionDocument).toEqual({ keep: true });
+        expect(stored.areas[0].extensionArea).toBe('generated');
+        expect(stored.areas[0].features).toEqual(['north']);
+        expect(stored.areas[0].connections).toHaveLength(1);
+        expect(stored.areas[0].connections[0]).toMatchObject({ to: 'south-room', extensionConnection: 'keep-valid' });
+        expect(stored.areas[2].extensionArea).toBe('first-collision');
+        expect(stored.areas[3].extensionArea).toBe('second-collision');
+        expect(stored.assets[0].location).toBe('house-id');
+        expect(stored.assets[0].extensionAsset).toBe('child');
+        expect(stored.assets[1].extensionAsset).toBe('house');
+        expect(mapStoreDivergence(repository.database, repository.database.prepare('SELECT id FROM entries WHERE public_id=?').get(id).id)).toEqual([]);
+    });
+
+    test('explicit unplaced asset locations remain null through storage round trips', () => {
+        const id = createLocation('Unplaced assets', null);
+        const document = {
+            version: 3, site: 'Unplaced assets', kind: 'DUNGEON',
+            areas: [{ id: 'room', name: 'Room', knowledge: 'UNREVEALED', geometry: [], connections: [] }],
+            assets: [
+                { id: 'departed', name: 'Departed', kind: 'CREATURE', location: null, state: 'LEFT', knowledge: 'UNREVEALED', detail: '' },
+                { id: 'removed', name: 'Removed', kind: 'OBJECT', location: null, state: 'REMOVED', knowledge: 'UNREVEALED', detail: '' },
+            ],
+        };
+        commit([{ op: 'setMap', id, document }]);
+        const stored = repository.getMap(id).document;
+        expect(stored.assets.map(asset => asset.location)).toEqual([null, null]);
+        expect(mapStoreDivergence(repository.database, repository.database.prepare('SELECT id FROM entries WHERE public_id=?').get(id).id)).toEqual([]);
+    });
+
+    test('forward asset references and canonical normalized IDs resolve without reordering records', () => {
+        const id = createLocation('Forward references', null);
+        const document = {
+            version: 3, site: 'Forward references', kind: 'DUNGEON',
+            areas: [{ id: 'room', name: 'Room', knowledge: 'KNOWN', geometry: [], connections: [] }],
+            assets: [
+                { id: 'child', name: 'Child', kind: 'OBJECT', location: 'House.ID', state: 'ACTIVE', knowledge: 'KNOWN', detail: '' },
+                { id: 'House.ID', name: 'House', kind: 'BUILDING', location: 'room', state: 'ACTIVE', knowledge: 'KNOWN', detail: '' },
+                { id: 'canonical-child', name: 'Canonical child', kind: 'OBJECT', location: 'house-id', state: 'ACTIVE', knowledge: 'KNOWN', detail: '' },
+            ],
+        };
+        commit([{ op: 'setMap', id, document }]);
+        const stored = repository.getMap(id).document;
+        expect(stored.assets.map(asset => asset.id)).toEqual(['child', 'house-id', 'canonical-child']);
+        expect(stored.assets[0].location).toBe('house-id');
+        expect(stored.assets[2].location).toBe('house-id');
+    });
+
+    test('startup upgrade handles extension-only legacy maps and leaves malformed embedded maps untouched', () => {
+        repository.replaceBook('Legacy_Locations', { entries: {} });
+        const bookId = repository.database.prepare("SELECT id FROM lorebooks WHERE name='Legacy_Locations'").get().id;
+        const insert = repository.database.prepare(`INSERT INTO entries(public_id, id_prefix, lorebook_id, uid, category, role,
+            label, normalized_label, content, search_keywords, search_fields, extra_json, revision, created_at, updated_at)
+            VALUES (?, 'LOC', ?, ?, 'LOC', 'lore', ?, ?, ?, '', '', ?, 1, 0, 0)`);
+        const extensionMap = {
+            site: 'Legacy Extension', kind: 'DUNGEON', extensionDocument: 'keep-extension',
+            areas: [{ id: 'reliquary', name: 'Reliquary', knowledge: 'UNREVEALED', geometry: ['Cold stairs.'], extensionArea: 'keep-area', connections: [] }],
+            assets: [],
+        };
+        insert.run('legacy-extension', bookId, 0, 'Legacy Extension', 'legacy extension', 'A chronicle.',
+            JSON.stringify({ extensions: { multihogDungeonMap: extensionMap,
+                multihogDungeonMapOperationIds: ['legacy-op'], otherExtension: 'keep' } }));
+        insert.run('legacy-malformed', bookId, 1, 'Legacy Malformed', 'legacy malformed',
+            'Before\n[MAP]\n{ not valid JSON }\n[/MAP]\nAfter', JSON.stringify({ extensions: { rpgCategory: 'LOC' } }));
+        repository.close();
+        repository = new LorebookRepository(root, { importExisting: false });
+        const mapped = repository.getMap('legacy-extension');
+        expect(mapped.document.site).toBe('Legacy Extension');
+        expect(mapped.document.extensionDocument).toBe('keep-extension');
+        expect(mapped.document.areas[0].extensionArea).toBe('keep-area');
+        expect(mapped.operationIds).toEqual(['legacy-op']);
+        const [entry] = repository.readEntries(['legacy-extension']);
+        expect(entry.entry.content).toBe('A chronicle.');
+        expect(entry.entry.extensions.multihogDungeonMap).toBeUndefined();
+        expect(entry.entry.extensions.multihogDungeonMapOperationIds).toBeUndefined();
+        expect(entry.entry.extensions.otherExtension).toBe('keep');
+        expect(repository.getMap('legacy-malformed')).toBeNull();
+        expect(repository.readEntries(['legacy-malformed'])[0].entry.content).toContain('{ not valid JSON }');
+        const issues = JSON.parse(repository.database.prepare("SELECT value FROM lorebook_metadata WHERE key='map-upgrade-issues'").get().value);
+        expect(issues).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'legacy-malformed' })]));
+    });
+
+    test.each(['layout_x', 'layout_y'])('backs up and restores a database missing only %s', column => {
+        const id = createLocation(`Missing ${column}`);
+        const before = repository.getMap(id).document;
+        repository.database.exec(`ALTER TABLE map_areas DROP COLUMN ${column}`);
+        repository.close();
+        repository = new LorebookRepository(root);
+        const columns = repository.database.prepare('PRAGMA table_info(map_areas)').all().map(row => row.name);
+        expect(columns).toContain('layout_x');
+        expect(columns).toContain('layout_y');
+        expect(repository.getMap(id).document).toEqual(before);
+        const copy = new DatabaseSync(path.join(root, 'backups', 'user-state', 'pre-map-layout.sqlite3'), { readOnly: true });
+        try { expect(copy.prepare('PRAGMA quick_check').get().quick_check).toBe('ok'); }
+        finally { copy.close(); }
     });
 
     test('setMap without explicit hosting preserves existing host_entry_id and host_area_id', () => {

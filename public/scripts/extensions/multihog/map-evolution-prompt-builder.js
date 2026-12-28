@@ -153,7 +153,7 @@ ${lines.join('\n') || '(No inbound journeys in the retained record.)'}
 Standing schedules, expected shipments and reports do not establish arrivals. Never invent prior deliveries from mapped sites to fill a long window. A landed shipment is still in the carrier's custody until moved or transferred. For counted cargo, only TRANSFER_STOCK can credit a matching resident stockpile. Keep local consumption and independent production separate from deliveries. Use SET_ASSET with local_producer (an existing co-located creature or group ID) and a concrete cause only for goods actually made here from available materials in this window.`;
 }
 
-export function initialUserPrompt({ site, trigger, worldReports, digest, bubble, currentLocation, partyIsHere, onSitePreset = 'dynamic', timeWindow, backlog, threads, directInstruction = '', recentStory = '', curveball, outgoingRoutes = '', inboundJourneys = [] }) {
+export function initialUserPrompt({ site, trigger, worldReports, digest, bubble, currentLocation, partyIsHere, authorOnly = false, onSitePreset = 'dynamic', timeWindow, backlog, threads, directInstruction = '', recentStory = '', curveball, outgoingRoutes = '', inboundJourneys = [] }) {
     const kind = normalizeMapSiteKind(site.document?.kind);
     const bubbleLine = bubble.area
         ? `${bubble.area.id} (${bubble.area.name})${bubble.combatActive ? ' — combat is active' : ''}`
@@ -167,19 +167,14 @@ export function initialUserPrompt({ site, trigger, worldReports, digest, bubble,
 Exact site root: ${site.siteRoot}
 Kind: ${kind}
 
-## PLAYER BUBBLE (FROZEN)
-${partyIsHere ? bubbleLine : '(Party is not inside this site. No freeze.)'}
-Do not MOVE, ADD, SET, or REMOVE assets in the frozen area. Do not SET_CONNECTION or SET_AREA on it.
-
-## CURRENT LOCATION
-${currentLocation || 'Unknown'}
+${authorOnly ? '## AUTHOR MODE\nNo player, party, current location, combat bubble, or recent chat is present in this simulation.' : `## PLAYER BUBBLE (FROZEN)\n${partyIsHere ? bubbleLine : '(Party is not inside this site. No freeze.)'}\nDo not MOVE, ADD, SET, or REMOVE assets in the frozen area. Do not SET_CONNECTION or SET_AREA on it.\n\n## CURRENT LOCATION\n${currentLocation || 'Unknown'}`}
 
 ## CURRENT MAP
-${formatDungeonMapForEvolution(site.document, partyIsHere ? currentLocation : '')}
+${formatDungeonMapForEvolution(site.document, authorOnly ? '' : partyIsHere ? currentLocation : '')}
 
 ${formatInboundJourneys(inboundJourneys)}
 
-${formatRecentStoryBlock(recentStory)}
+${authorOnly ? '' : formatRecentStoryBlock(recentStory)}
 ${formatDirectInstructionBlock(instruction)}
 Output only the required JSON object. Apply only the direct instruction. Prefer {"noop":true} when the instruction cannot be applied safely.`;
     }
@@ -209,19 +204,14 @@ ${formatEvolutionThreads(threads || { open: [], entries: [] })}
 
 Skip live threads whose actors are dormant. Close completed observations and spent threads on the same subject with thread_status "resolved". A [PRIVATE INTENT: ...] tag on an arrival thread is known only to the arriving group, never to local defenders unless observed.
 
-## PLAYER BUBBLE (FROZEN)
-${partyIsHere ? bubbleLine : '(Party is not inside this site. No freeze.)'}
-Do not MOVE, ADD, SET, or REMOVE assets in the frozen area. Do not SET_CONNECTION or SET_AREA on it.
-
-## CURRENT LOCATION
-${currentLocation || 'Unknown'}
+${authorOnly ? '## AUTHOR MODE\nNo player, party, current location, combat bubble, or recent chat is present in this simulation.' : `## PLAYER BUBBLE (FROZEN)\n${partyIsHere ? bubbleLine : '(Party is not inside this site. No freeze.)'}\nDo not MOVE, ADD, SET, or REMOVE assets in the frozen area. Do not SET_CONNECTION or SET_AREA on it.\n\n## CURRENT LOCATION\n${currentLocation || 'Unknown'}`}
 
 ## CURRENT MAP
-${formatDungeonMapForEvolution(site.document, partyIsHere ? currentLocation : '')}
+${formatDungeonMapForEvolution(site.document, authorOnly ? '' : partyIsHere ? currentLocation : '')}
 
 ${formatInboundJourneys(inboundJourneys)}
 
-${formatRecentStoryBlock(recentStory)}
+${authorOnly ? '' : formatRecentStoryBlock(recentStory)}
 ${outgoingRoutes ? `
 ## OUTGOING ROUTES
 ${outgoingRoutes}

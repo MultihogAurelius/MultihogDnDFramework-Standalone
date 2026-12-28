@@ -1038,7 +1038,8 @@ export function resultCheckStatus() {
  * @param {boolean} [options.switchMenu=true] Whether to switch the right menu to the character edit menu if the character is already selected.
  * @returns {Promise<void>} A promise that resolves when the character is switched.
  */
-export async function selectCharacterById(id, { switchMenu = true } = {}) {
+export async function selectCharacterById(id, { switchMenu = true, signal } = {}) {
+    signal?.throwIfAborted();
     if (characters[id] === undefined) {
         return;
     }
@@ -1055,10 +1056,12 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
     if (selected_group || String(this_chid) !== String(id)) {
         //if clicked on a different character from what was currently selected
         if (!is_send_press) {
+            signal?.throwIfAborted();
             setCharacterId(undefined);
             setCharacterName('');
             resetSelectedGroup();
             await clearChat({ clearData: true });
+            signal?.throwIfAborted();
             cancelTtsPlay();
             this_edit_mes_id = undefined;
             selected_button = 'character_edit';
@@ -7766,19 +7769,33 @@ export async function unshallowCharacter(characterId) {
     await getOneCharacter(avatar);
 }
 
-export async function getChat() {
+export async function getChat({ signal, viewSignal: suppliedViewSignal } = {}) {
+    signal?.throwIfAborted();
     const requestedName = characters[this_chid]?.chat || '';
     const priorIdentity = getChatIdentity();
     const requestedId = priorIdentity.name === requestedName ? priorIdentity.chatId : '';
-    beginChatLoad(requestedName, requestedId);
+    if (!suppliedViewSignal) beginChatLoad(requestedName, requestedId);
+    let viewSignal = suppliedViewSignal || getChatViewSignal();
+    const isStale = () => viewSignal.aborted || getChatViewSignal() !== viewSignal || Boolean(signal?.aborted);
+    const assertCurrent = () => {
+        signal?.throwIfAborted();
+        if (viewSignal.aborted || getChatViewSignal() !== viewSignal) {
+            throw Object.assign(new Error('The chat view changed during loading.'), { name: 'AbortError', code: 'ABORTED' });
+        }
+    };
+    assertCurrent();
     try {
         await unshallowCharacter(this_chid);
+        assertCurrent();
         await appStateClient.guardChatChange(requestedId || requestedName);
+        assertCurrent();
 
+        const signals = [viewSignal, ...(signal ? [signal] : [])];
         const response = await fetch('/api/chats/get', {
             method: 'POST',
             headers: getRequestHeaders(),
             cache: 'no-cache',
+            signal: signals.length === 1 ? signals[0] : AbortSignal.any(signals),
             body: JSON.stringify({
                 ch_name: characters[this_chid].name,
                 file_name: characters[this_chid].chat,
@@ -7786,15 +7803,18 @@ export async function getChat() {
                 chatId: requestedId || undefined,
             }),
         });
+        assertCurrent();
 
         if (!response.ok) {
             const detail = await response.json().catch(() => ({}));
+            assertCurrent();
             const error = new Error(detail.error || 'Chat could not be loaded');
             error.code = detail.code;
             throw error;
         }
 
         const data = await response.json();
+        assertCurrent();
         if (Array.isArray(data) && data.length > 0) {
             /** @type {ChatHeader} */
             const chatHeader = data.shift();
@@ -7813,24 +7833,36 @@ export async function getChat() {
             revision: Number(response.headers.get('X-Chat-Revision') || storage.revision),
             loadToken: response.headers.get('X-Chat-Load-Token'),
         });
+        // setLoadedChatIdentity may establish a replacement view for a canonical ID.
+        viewSignal = getChatViewSignal();
         await selectSqliteChat({ headers: getRequestHeaders() });
+        assertCurrent();
         await getChatResult();
+        assertCurrent();
         eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid],
             chatId: getCurrentChatId(), name: getCurrentChatName(), revision: getChatIdentity().revision } });
 
         // Focus on the textarea if not already focused on a visible text input
         delay(debounce_timeout.short).then(() => {
+            if (isStale()) return;
             if ($(document.activeElement).is('input:visible, textarea:visible')) {
                 return;
             }
             $('#send_textarea').trigger('click').trigger('focus');
         });
+        assertCurrent();
+        return viewSignal;
     } catch (error) {
+        if (isStale()) {
+            if (signal) throw error;
+            return;
+        }
         failChatLoad(error);
         chat.splice(0, chat.length);
         chat_metadata = {};
         console.error('Chat load failed; no save will be attempted.', error);
         toastr.error(t`The chat could not be loaded. Nothing was written.`, t`Chat Load Failed`);
+        if (suppliedViewSignal) throw error;
     }
 }
 
@@ -7994,16 +8026,43 @@ function getFirstMessage() {
     return message;
 }
 
-export async function openCharacterChat(file_name, chatId = '') {
+export async function openCharacterChat(file_name, chatId = '', { signal } = {}) {
+    const characterId = this_chid;
+    const parentViewSignal = getChatViewSignal();
+    const assertParent = () => {
+        signal?.throwIfAborted();
+        if (this_chid !== characterId || parentViewSignal.aborted || getChatViewSignal() !== parentViewSignal) {
+            throw Object.assign(new Error('The chat view changed before opening.'), { name: 'AbortError', code: 'ABORTED' });
+        }
+    };
+    assertParent();
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
+    assertParent();
     await appStateClient.guardChatChange(chatId || file_name);
+    assertParent();
     await clearChat({ clearData: true });
-    characters[this_chid].chat = file_name;
+    signal?.throwIfAborted();
+    const clearedView = getChatViewSignal();
+    if (this_chid !== characterId || clearedView.aborted || getChatViewSignal() !== clearedView) {
+        throw Object.assign(new Error('The chat view changed while clearing.'), { name: 'AbortError', code: 'ABORTED' });
+    }
+    characters[characterId].chat = file_name;
     chat_metadata = {};
     beginChatLoad(file_name, chatId);
-    await getChat();
+    let viewSignal = getChatViewSignal();
+    const assertView = () => {
+        signal?.throwIfAborted();
+        if (this_chid !== characterId || viewSignal.aborted || getChatViewSignal() !== viewSignal) {
+            throw Object.assign(new Error('The chat view changed during opening.'), { name: 'AbortError', code: 'ABORTED' });
+        }
+    };
+    assertView();
+    const loadedViewSignal = await getChat({ signal, viewSignal });
+    if (loadedViewSignal) viewSignal = loadedViewSignal;
+    assertView();
     $('#selected_chat_pole').val(file_name);
     await createOrEditCharacter();
+    assertView();
 }
 
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////

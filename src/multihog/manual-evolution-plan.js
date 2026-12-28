@@ -31,7 +31,7 @@ export function validateManualEvolutionOptions(value = {}) {
 }
 
 /** Resolve only immutable scoped entry IDs. */
-export function composeManualEvolutionPlan(database, chatId, intent) {
+export function composeManualEvolutionPlan(database, chatId, intent, { allowEmpty = false } = {}) {
     const config = database.prepare(`SELECT payload FROM multihog_components
         WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);
     const scopeId = String((config ? JSON.parse(config.payload).lorebookScopeId : '') || chatId);
@@ -42,7 +42,7 @@ export function composeManualEvolutionPlan(database, chatId, intent) {
         throw new ChatStateError('A requested map is missing or outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
     }
     const siteIds = intent.siteIds || [...available];
-    if (!siteIds.length && !intent.simulation?.worldReport) throw new ChatStateError('This campaign has no mapped sites.', 'MAP_SITE_REQUIRED', 409);
+    if (!siteIds.length && !allowEmpty && !intent.simulation?.worldReport) throw new ChatStateError('This campaign has no mapped sites.', 'MAP_SITE_REQUIRED', 409);
     if (siteIds.length > 64) throw new ChatStateError('Select at most 64 mapped sites per pass.', 'MAP_SITE_LIMIT', 400);
     let timeAdvance = null;
     if (intent.advanceMinutes) {

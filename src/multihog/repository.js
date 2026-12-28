@@ -8,7 +8,7 @@ import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.j
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { cancelExpiredProviderAccounting, recordProviderAccounting, readProviderAccounting } from './provider-accounting-store.js';
-import { readNativeGenerationProfile } from './native-profile-capture.js';
+import { NATIVE_WORLD_PROFILE_ID, readNativeGenerationProfile } from './native-profile-capture.js';
 import { reconcileMemoActorBindings, memoHistoryValue, memoHistoryText, decodeMemoHistory, prepareMemoActorRename, validateMemoActorBindings } from './memo-actors.js';
 import { appendCompanionTranscript, assertNoCompanionRun, finishCompanionRun, saveCompanionProgress } from './companion-run.js';
 import { releaseAbortedNarratorToolEffects } from './narrator-tool-store.js';
@@ -442,7 +442,7 @@ export class MultihogRepository {
         if (failures.length) throw new MultihogStateError(`SQLite quick_check failed: ${serialize(failures)}`, 'DATABASE_CORRUPT', 503);
     }
 
-    #assertTarget(scope, scopeId, component, { includeRecycled = false } = {}) {
+    #assertTarget(scope, scopeId, component, { includeRecycled = false, database = this.database, allowIndependentWorld = false } = {}) {
         if (!validComponent(scope, component)) {
             throw new MultihogStateError('Invalid Multihog component target.', 'INVALID_COMPONENT', 400);
         }
@@ -451,8 +451,34 @@ export class MultihogRepository {
         }
         if (scope === CAMPAIGN_SCOPE) {
             if (!scopeId) throw new MultihogStateError('chatId is required.', 'CHAT_ID_REQUIRED', 400);
-            const chat = this.database.prepare('SELECT deleted_at FROM chats WHERE id = ?').get(scopeId);
-            if (!chat || (!includeRecycled && chat.deleted_at !== null)) throw new MultihogStateError('Chat not found.', 'CHAT_NOT_FOUND', 404);
+            const chat = database.prepare('SELECT deleted_at FROM chats WHERE id = ?').get(scopeId);
+            const world = chat ? null : database.prepare('SELECT 1 FROM multihog_world_simulations WHERE id = ?').get(scopeId);
+            if (world && !allowIndependentWorld) {
+                throw new MultihogStateError('Independent world scopes require their world-owned writers.',
+                    'WORLD_SCOPE_OWNERSHIP_REQUIRED', 409, { scopeId });
+            }
+            if ((!chat && !world) || (chat && !includeRecycled && chat.deleted_at !== null)) {
+                throw new MultihogStateError('Chat or independent world scope not found.', 'CHAT_NOT_FOUND', 404);
+            }
+        }
+    }
+
+    #assertScopeAssignment(ownerScopeId, nextScopeId) {
+        if (nextScopeId === ownerScopeId) return;
+        if (typeof nextScopeId !== 'string' || !nextScopeId) {
+            throw new MultihogStateError('A lore scope owner must be a non-empty string.', 'INVALID_SCOPE', 400);
+        }
+        const chat = this.database.prepare('SELECT 1 FROM chats WHERE id = ?').get(nextScopeId);
+        const world = this.database.prepare('SELECT 1 FROM multihog_world_simulations WHERE id = ?').get(nextScopeId);
+        const owners = this.database.prepare(`SELECT scope_id, payload FROM multihog_components
+            WHERE scope_type = 'campaign' AND component_name = 'campaign-config'`).all()
+            .filter(row => {
+                try { return String(JSON.parse(row.payload || '{}').lorebookScopeId || row.scope_id) === nextScopeId; }
+                catch { return false; }
+            });
+        if (chat || world || owners.some(row => String(row.scope_id) !== String(ownerScopeId))) {
+            throw new MultihogStateError('A lore scope cannot be assigned to another owner.',
+                'WORLD_SCOPE_OWNERSHIP_REQUIRED', 409, { scopeId: nextScopeId });
         }
     }
 
@@ -494,9 +520,9 @@ export class MultihogRepository {
     }
 
     /** Canonical payload for transactions/effects, never a generated display view. */
-    getStoredComponent(scope, scopeId, component) {
-        this.#assertTarget(scope, scopeId, component);
-        return componentRow(this.database.prepare(`SELECT * FROM multihog_components
+    getStoredComponent(scope, scopeId, component, { database = this.database, includeRecycled = false } = {}) {
+        this.#assertTarget(scope, scopeId, component, { database, includeRecycled, allowIndependentWorld: true });
+        return componentRow(database.prepare(`SELECT * FROM multihog_components
             WHERE scope_type = ? AND scope_id = ? AND component_name = ?`).get(scope, scopeId, component)) || {
             scope, scopeId, component, revision: 0, value: {}, checksum: checksum('{}'), mutationId: null, updatedAt: 0,
         };
@@ -889,6 +915,7 @@ export class MultihogRepository {
             throw new MultihogStateError('Tracker revision and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         return commitGenerationMutation(this, { mutationId, request: { action: 'tracker-clear', chatId, expectedRevision }, apply: () => {
+            this.#assertTarget(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER, { allowIndependentWorld: false });
             const current = this.getStoredComponent(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.TRACKER);
             if (current.revision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, current.revision);
             this.#assertCampaignIdle(chatId);
@@ -1440,7 +1467,10 @@ export class MultihogRepository {
             throw new MultihogStateError('All component revisions and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         return commitGenerationMutation(this, { mutationId, request: { action: 'configuration-reset', chatId, expectedRevisions }, apply: () => {
-            if (chatId) this.#assertCampaignIdle(chatId);
+            if (chatId) {
+                this.#assertTarget(CAMPAIGN_SCOPE, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, { allowIndependentWorld: false });
+                this.#assertCampaignIdle(chatId);
+            }
             const now = Date.now();
             const revisions = {};
             for (const target of targets) {
@@ -1472,8 +1502,36 @@ export class MultihogRepository {
     /** Apply validated owning-field writes inside the caller's synchronous transaction. */
     #applyComponentWrite(write, now, options) {
         this.#assertTarget(write.scope, write.scopeId, write.component, options);
+        if (write.scope === CAMPAIGN_SCOPE && write.component === MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG) {
+            for (const operation of write.operations || []) {
+                if (pathParts(operation.path)[0] === 'lorebookScopeId' && operation.type !== 'delete') {
+                    this.#assertScopeAssignment(write.scopeId, operation.value);
+                }
+            }
+        }
         const response = MultihogRepository.#writeComponent(this.database, this.memoHistoryRetentionBytes, write, now);
         return [MULTIHOG_COMPONENTS.VISUAL, MULTIHOG_COMPONENTS.TRACKER].includes(write.component) ? this.#componentView(response) : response;
+    }
+
+    /** Internal worker entrypoint for an independent, non-chat world scope. */
+    applyWorldComponentWrite(write, now = Date.now()) {
+        const scopeId = String(write?.scopeId || '');
+        if (!this.database.prepare('SELECT 1 FROM multihog_world_simulations WHERE id = ?').get(scopeId)) {
+            throw new MultihogStateError('Independent world scope not found.', 'WORLD_SCOPE_NOT_FOUND', 404);
+        }
+        if (write.scope === CAMPAIGN_SCOPE) {
+            const config = this.getStoredComponent(CAMPAIGN_SCOPE, scopeId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+            if (String(config.value.lorebookScopeId || scopeId) !== scopeId) {
+                throw new MultihogStateError('The independent world scope was retargeted.',
+                    'WORLD_SCOPE_OWNERSHIP_REQUIRED', 409, { scopeId: config.value.lorebookScopeId });
+            }
+            if (write.component === MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG && (write.operations || [])
+                .some(operation => pathParts(operation.path)[0] === 'lorebookScopeId')) {
+                throw new MultihogStateError('Independent world lore scope ownership is immutable.',
+                    'WORLD_SCOPE_OWNERSHIP_REQUIRED', 409, { scopeId });
+            }
+        }
+        return this.#applyComponentWrite(write, now, { allowIndependentWorld: true });
     }
 
     static currentLevelUpPrompt(database, chatId, targetLevel) {
@@ -2011,7 +2069,7 @@ export class MultihogRepository {
     }
 
     commitComponent({ scope, scopeId, component, expectedRevision, mutationId, operations, variantId = null, restRunId }) {
-        this.#assertTarget(scope, scopeId, component);
+        this.#assertTarget(scope, scopeId, component, { allowIndependentWorld: false });
         if (component === MULTIHOG_COMPONENTS.GLOBAL_CONFIG && Array.isArray(operations)
             && operations.some(operation => ['routerModules', 'routerCustomTags'].includes(pathParts(operation.path)[0]))) {
             throw new MultihogStateError('Lore category definitions require inspected owning operations.', 'LORE_DEFINITION_INTENT_REQUIRED', 410);
@@ -2250,6 +2308,9 @@ export class MultihogRepository {
             || !secretRefs || typeof secretRefs !== 'object' || Array.isArray(secretRefs)
             || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
             throw new MultihogStateError('A profile name, provider, and expectedRevision are required.', 'INVALID_PROFILE', 400);
+        }
+        if (id === NATIVE_WORLD_PROFILE_ID) {
+            throw new MultihogStateError('The native connection profile ID is reserved.', 'RESERVED_PROFILE_ID', 400);
         }
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
         if (nativeSettingsRevision !== undefined && (!Number.isSafeInteger(nativeSettingsRevision) || nativeSettingsRevision < 1)) {

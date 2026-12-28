@@ -926,3 +926,50 @@ describe('Create Adventure routing, call estimates, and world-context isolation'
         expect(creator).toMatch(/data-sites[^>]*max="3"/);
     });
 });
+
+describe('saved-library adventure launch', () => {
+    it('installs once on explicit launch and leaves opening narration as a separate checkpoint', async () => {
+        const h = makeHarness({ prepareLibraryWorld: vi.fn(async () => {}) });
+        const config = { genre: 'fantasy', counts: { LOC: 0, FAC: 0, NPC: 0 },
+            libraryWorld: { worldId: 'world-a', revision: 2 }, deferOpening: true };
+        const launched = await h.coordinator.runFull(config);
+        expect(launched.paused).toBe(true);
+        expect(launched.state.phase).toBe('checkpoint-character');
+        expect(h.deps.prepareLibraryWorld).toHaveBeenCalledTimes(1);
+        expect(h.deps.startOpening).not.toHaveBeenCalled();
+        const opened = await h.coordinator.continueFromCheckpoint(config);
+        expect(opened.completed).toBe(true);
+        expect(h.deps.prepareLibraryWorld).toHaveBeenCalledTimes(1);
+        expect(h.deps.startOpening).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not start session setup when saved-world preparation is cancelled', async () => {
+        let releasePreparation;
+        const h = makeHarness({
+            prepareLibraryWorld: vi.fn(() => new Promise(resolve => { releasePreparation = resolve; })),
+        });
+        const running = h.coordinator.runFull({ genre: 'fantasy', counts: { LOC: 0, FAC: 0, NPC: 0 },
+            libraryWorld: { worldId: 'world-a', revision: 2 }, deferOpening: true });
+        await vi.waitFor(() => expect(h.deps.prepareLibraryWorld).toHaveBeenCalledTimes(1));
+        h.coordinator.cancel();
+        releasePreparation();
+        const result = await running;
+        expect(result.cancelled).toBe(true);
+        expect(h.deps.ensureSession).not.toHaveBeenCalled();
+    });
+
+    it('reset clears the installed chat, scope, session and checkpoint state', async () => {
+        const h = makeHarness({ prepareLibraryWorld: vi.fn(async () => {}) });
+        const config = { genre: 'fantasy', counts: { LOC: 0, FAC: 0, NPC: 0 },
+            libraryWorld: { worldId: 'world-a', revision: 2 }, deferOpening: true };
+        await h.coordinator.runFull(config);
+        expect(h.coordinator.getState()).toEqual(expect.objectContaining({ chatId: 'chat-1', scopeId: 'scope-1', phase: 'checkpoint-character' }));
+        expect(h.coordinator.reset()).toBe(true);
+        expect(h.coordinator.getState()).toEqual(expect.objectContaining({
+            chatId: null, scopeId: null, phase: 'idle', scenario: null, character: null, openingDone: false,
+        }));
+        await h.coordinator.runFull(config);
+        expect(h.deps.prepareLibraryWorld).toHaveBeenCalledTimes(2);
+        expect(h.deps.ensureSession).toHaveBeenCalledTimes(2);
+    });
+});

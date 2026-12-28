@@ -9,7 +9,17 @@ import { openEventStream, startPreviewFrames, writeEvent } from '../multihog/gen
 import { readConnectionCatalog } from '../multihog/connection-catalog.js';
 import { readNativeGenerationProfile } from '../multihog/native-profile-capture.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
-import { commitAdventureBatch, requestWorldMap, abortImageGeneration, abortUtilityGeneration, commitRuntimePower, getMultihogRepository, getMultihogStatus } from '../multihog/registry.js';
+import { getAppStateRepository } from '../app-state/registry.js';
+import {
+    deleteWorldLibrary, duplicateWorldLibrary, exportCampaignWorld, exportIndependentWorld, importWorldLibrary, launchWorldLibrary,
+    listWorldLibrary, previewWorldLibrary, renameWorldLibrary,
+} from '../multihog/world-library.js';
+import { commitAdventureBatch, requestWorldMap, abortImageGeneration, abortUtilityGeneration, commitRuntimePower, getMultihogRepository, getMultihogStatus, getMultihogCoordinator, getMultihogWorldRuntime } from '../multihog/registry.js';
+import { createWorldSimulationRuntime, NATIVE_WORLD_PROFILE_ID } from '../multihog/world-simulation.js';
+import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
+import { runWorldSimulationTick } from '../multihog/world-simulation-worker.js';
+import { listArchitectCharacterCards } from '../multihog/map-architect-character-references.js';
+import { createBlankWorldLibrary } from '../multihog/world-library-create.js';
 
 export const router = express.Router();
 
@@ -17,15 +27,63 @@ function repositoryFor(request) {
     return getMultihogRepository(request.user.directories.root);
 }
 
-function sendError(response, error) {
-    const status = error instanceof MultihogStateError ? error.status : Number(error?.status || 500);
-    if (status >= 500) console.error('[Multihog]', error);
-    response.status(status).json({
-        error: error.message,
-        code: error.code || 'MULTIHOG_ERROR',
-        details: error.details,
+function simulationRuntimeFor(request) {
+    const root = request.user.directories.root;
+    const repository = repositoryFor(request);
+    const registered = getMultihogWorldRuntime(root);
+    if (registered) return registered;
+    return createWorldSimulationRuntime({
+        database: repository.database, repository, userRoot: root,
+        lore: getLorebookRepository(root, request.user.directories.worlds),
+        app: getAppStateRepository(root),
     });
 }
+
+function libraryOwner(body = {}, { directories, chats } = {}) {
+    if (body.kind === 'group' || body.is_group || body.groupId || body.group_id) {
+        throw new MultihogStateError('Group chats are unsupported.', 'GROUP_CHAT_UNSUPPORTED', 400);
+    }
+    const ownerKey = String(body.ownerKey || body.avatar_url || '').replace(/\.png$/i, '');
+    if (!ownerKey || ownerKey.length > 255 || /[/\\\x00]/.test(ownerKey)) {
+        throw new MultihogStateError('Choose a valid Narrator owner.', 'INVALID_NARRATOR_OWNER', 400);
+    }
+    if (chats?.resolveOwner('character', ownerKey)) return ownerKey;
+    const { cards } = listArchitectCharacterCards(directories);
+    if (!cards.some(card => card.externalKey === ownerKey)) {
+        throw new MultihogStateError('The selected Narrator is not available.', 'INVALID_NARRATOR_OWNER', 400);
+    }
+    return ownerKey;
+}
+
+function sendError(response, error) {
+    let status = error instanceof MultihogStateError ? error.status : Number(error?.status || 0);
+    let code = error.code || 'MULTIHOG_ERROR';
+    let message = error.message;
+    if (!status && error?.code === 'UNSAFE_WORLD_REFERENCE') {
+        status = 409;
+        code = error.code;
+    } else if (!status && error instanceof TypeError) {
+        status = 400;
+        code = 'INVALID_REQUEST';
+    } else if (!status) {
+        status = 500;
+    }
+    if (status >= 500) {
+        console.error('[Multihog]', error);
+        code = 'MULTIHOG_ERROR';
+        message = 'Internal server error';
+    }
+    response.set('Cache-Control', 'no-store').status(status).json({
+        error: message,
+        code,
+        details: status >= 500 ? undefined : error.details,
+    });
+}
+
+router.use('/worlds', (_request, response, next) => {
+    response.set('Cache-Control', 'no-store');
+    next();
+});
 
 router.get('/status', (request, response) => {
     response.json(getMultihogStatus(request.user.directories.root));
@@ -37,6 +95,216 @@ router.post('/bootstrap', (request, response) => {
     } catch (error) {
         sendError(response, error);
     }
+});
+
+router.post('/worlds/list', (request, response) => {
+    try {
+        response.set('Cache-Control', 'no-store').json({ worlds: listWorldLibrary(getAppStateRepository(request.user.directories.root)) });
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/preview', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.set('Cache-Control', 'no-store').json(previewWorldLibrary(getAppStateRepository(request.user.directories.root),
+            body.worldId, { expectedRevision: body.expectedRevision }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/export', (request, response) => {
+    try {
+        const body = request.body || {};
+        getChatStateRepository(request.user.directories).validateLoadedChat({
+            chatId: body.chatId, expectedRevision: body.expectedChatRevision, loadToken: body.loadToken,
+        });
+        response.json(exportCampaignWorld({
+            app: getAppStateRepository(request.user.directories.root), repository: repositoryFor(request),
+            chatId: body.chatId, title: body.name || body.title, mutationId: body.mutationId,
+            expected: {
+                chatRevision: body.expectedChatRevision, scopeRevision: body.expectedScopeRevision,
+                globalRevision: body.expectedGlobalRevision,
+                componentRevisions: body.componentRevisions, bookRevisions: body.bookRevisions,
+            },
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/create', (request, response) => {
+    try {
+        const body = request.body || {};
+        const world = createBlankWorldLibrary(body);
+        response.json(importWorldLibrary(getAppStateRepository(request.user.directories.root), world,
+            { title: body.title, mutationId: body.mutationId }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/import', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.json(importWorldLibrary(getAppStateRepository(request.user.directories.root),
+            body.package || body.world || (body.format ? body : null), { title: body.name || body.title, mutationId: body.mutationId }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/simulation/start', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.json(simulationRuntimeFor(request).create({
+            libraryWorldId: body.libraryWorldId || body.worldId,
+            expectedLibraryRevision: body.expectedLibraryRevision ?? body.expectedWorldRevision,
+            mutationId: body.mutationId,
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/simulation/list', (request, response) => {
+    try { response.json({ simulations: simulationRuntimeFor(request).list() }); }
+    catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/simulation/status', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.json(simulationRuntimeFor(request).get(body.worldId || body.simulationId,
+            { expectedRevision: body.expectedRevision }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/simulation/profiles', (request, response) => {
+    try {
+        const repository = repositoryFor(request);
+        const profiles = repository.listGenerationProfiles();
+        let native = null;
+        try {
+            const app = getAppStateRepository(request.user.directories.root);
+            const document = app.getDocument(DOCUMENT_TYPES.NATIVE_SETTINGS, SINGLETON_DOCUMENT_KEY);
+            if (document) {
+                const captured = readNativeGenerationProfile(repository, { expectedRevision: Number(document.revision) });
+                native = { id: NATIVE_WORLD_PROFILE_ID, name: 'Native connection', provider: captured.provider,
+                    config: captured.config, secretRefs: captured.secretRefs, revision: Number(document.revision), native: true };
+            }
+        } catch { /* A native fallback is optional when native settings are unavailable. */ }
+        response.json({ profiles: [...profiles, ...(native && !profiles.some(profile => profile.id === NATIVE_WORLD_PROFILE_ID) ? [native] : [])] });
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/simulation/schedule/status', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.json({ schedule: simulationRuntimeFor(request).getSchedule(body.worldId || body.simulationId) });
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/simulation/schedule', (request, response) => {
+    try {
+        const body = request.body || {};
+        const schedule = simulationRuntimeFor(request).setSchedule({
+            worldId: body.worldId || body.simulationId,
+            expectedWorldRevision: body.expectedWorldRevision ?? body.expectedRevision,
+            expectedScheduleRevision: body.expectedScheduleRevision,
+            mutationId: body.mutationId,
+            enabled: body.enabled,
+            advanceMinutes: body.advanceMinutes,
+            intervalMs: body.intervalMs,
+            profileId: body.profileId,
+            expectedProfileRevision: body.expectedProfileRevision,
+            options: body.options || {},
+        });
+        response.json({ schedule });
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/simulation/tick', async (request, response) => {
+    try {
+        const body = request.body || {};
+        const runtime = simulationRuntimeFor(request);
+        const worldId = body.worldId || body.simulationId;
+        const queued = runtime.queueTick({
+            worldId, expectedRevision: body.expectedRevision, mutationId: body.mutationId,
+            profileId: body.profileId, expectedProfileRevision: body.expectedProfileRevision, options: body.options || {},
+        });
+        const result = await runWorldSimulationTick({
+            runtime, coordinator: getMultihogCoordinator(request.user.directories.root), worldId,
+            jobId: queued.jobId, runId: queued.runId,
+        });
+        const run = result.run || runtime.getGenerationRun(queued.runId);
+        response.json({ ...queued, result: { ...result, run } });
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/simulation/timeline', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.json({ timeline: simulationRuntimeFor(request).timeline(body.worldId || body.simulationId, {
+            limit: body.limit, includePayload: body.includePayload === true,
+        }) });
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/simulation/export', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.json(exportIndependentWorld({
+            app: getAppStateRepository(request.user.directories.root), repository: repositoryFor(request),
+            worldId: body.worldId || body.simulationId, title: body.name || body.title, mutationId: body.mutationId,
+            expected: {
+                worldRevision: body.expectedWorldRevision ?? body.expectedRevision,
+                scopeRevision: body.expectedScopeRevision, globalRevision: body.expectedGlobalRevision,
+                componentRevisions: body.componentRevisions, bookRevisions: body.bookRevisions,
+            },
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/launch', (request, response) => {
+    try {
+        const body = request.body || {};
+        if (body.reuseFreshChat !== undefined && typeof body.reuseFreshChat !== 'boolean') {
+            throw new MultihogStateError('reuseFreshChat must be a boolean.', 'INVALID_WORLD_TARGET', 400);
+        }
+        const reuseFreshChat = body.reuseFreshChat === true;
+        if (reuseFreshChat && !body.chatId) {
+            throw new MultihogStateError('reuseFreshChat requires the fresh chat UUID.', 'INVALID_WORLD_TARGET', 400);
+        }
+        const chats = getChatStateRepository(request.user.directories);
+        response.json(launchWorldLibrary({
+            app: getAppStateRepository(request.user.directories.root),
+            chats,
+            lore: getLorebookRepository(request.user.directories.root, request.user.directories.worlds),
+            worldId: body.worldId, expectedWorldRevision: body.expectedWorldRevision,
+            ownerKey: libraryOwner(body, { directories: request.user.directories, chats }), name: body.name, mutationId: body.mutationId,
+            ...(reuseFreshChat ? {
+                reuseChatId: body.chatId, expectedChatRevision: body.expectedChatRevision, loadToken: body.loadToken,
+            } : { chatId: body.chatId }),
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/rename', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.json(renameWorldLibrary(getAppStateRepository(request.user.directories.root), body.worldId, {
+            title: body.name || body.title, expectedRevision: body.expectedRevision, mutationId: body.mutationId,
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/duplicate', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.json(duplicateWorldLibrary(getAppStateRepository(request.user.directories.root), body.worldId, {
+            title: body.name || body.title, expectedRevision: body.expectedRevision, mutationId: body.mutationId,
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/worlds/delete', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.json(deleteWorldLibrary(getAppStateRepository(request.user.directories.root), body.worldId, {
+            expectedRevision: body.expectedRevision, mutationId: body.mutationId,
+        }));
+    } catch (error) { sendError(response, error); }
 });
 
 router.post('/tracker/clear', (request, response) => {

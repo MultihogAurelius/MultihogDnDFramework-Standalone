@@ -2,6 +2,16 @@
 
 **Sequence** — Follow [visual travel](visual-travel.md) and [permanent location updates](lorebook-permanent-location-updates.md). This plan covers the world boundary, storage, export, creation, simulation and adventure launch together.
 
+## Status — shipped world library and independent simulation
+
+The per-user SQLite document store, versioned library package, snapshot capture, strict import validation, identity-remapping installer, revision/mutation receipts, fresh-chat reuse checks, launch rollback/retry handling, and `/api/multihog/worlds/*` routes are implemented. Offline Jest coverage includes full-map round trips, absolute-time journeys, migration/raw-map preservation, HTTP isolation, concurrent retries, rollback recovery, independent runtime isolation, lease recovery, and scheduler recovery.
+
+The saved-world manager, campaign **Export World As…**, saved-only adventure picker, read-only draft selection, and explicit launch are wired. The adventure picker holds only a world UUID and revision until launch; it does not open a chat or change the Narrator while browsing. Launch installs an independent copy and leaves opening narration as a separate explicit step. Export requests carry revision fingerprints, and independent capture requires an explicit world-owned campaign configuration rather than accepting a missing or shared scope owner.
+
+Independent simulation uses separate world tables and a world-owned scope/clock, never a hidden chat. Manual ticks and durable continuous schedules run through the production Map Evolution executor with no chat rows, messages, player bubble, or Narrator turn. The server scheduler resumes durable jobs after restart-style recovery and preserves revision-checked schedule state. Due schedule claims and their job creation commit in one transaction, and schedule rows are included in recovery tracking. Native acknowledged connections can be used without creating a saved generation profile; its reserved fallback ID cannot be shadowed by a saved profile.
+
+World creation supports region/site counts plus optional map-flavor and lore notes. Evolved worlds can be exported and explicitly launched as adventures. The old chat-based scenario editor remains only as an explicitly named legacy compatibility path; the public picker functions use saved library entries exclusively.
+
 ## The contract
 
 A saved world is a deliberately named, reusable copy of the world map, its local maps, associated permanent location lore and the Map Evolution state required to continue from that moment. It has its own immutable world UUID and revision. A campaign can supply the data without becoming the world's identity.
@@ -38,13 +48,18 @@ Seed two overlapping territories, a T3 interior, a burned inn, a hidden road and
 - Exercise a concurrent tick, revision conflict, failed installation, interrupted projection and repeated import request. Confirm consistent reads, rollback before commit and reconciliation after commit. Confirm edits to one copy leave the other unchanged.
 - Extend `tests/world-package.test.js` and `tests/map-transit.test.js` alongside repository, migration, projection and recovery coverage. Use disposable databases. A successful JSON parse alone establishes no simulation continuity.
 
-## Decisions to confirm before implementation
+## Confirmed decisions
 
-Preserving absolute world time is the proposed default. Resetting to Day 1 would require rebasing every time-dependent record. Also settle how to detach an ordinary world inhabitant currently escorting the previous party. Preserve the inhabitant without importing the old party or fabricating a new destination.
+These decisions are implemented in the storage/API foundation and must not be reopened implicitly:
+
+1. **Preserve absolute world time.** Exported worlds keep their clock, journey timestamps, delays, and evolution cadence; they are not reset to Day 1 or rebased.
+2. **Detach escorting inhabitants safely.** An ordinary inhabitant stays at its last authoritative world-owned location, with only party/escort references removed. If no safe world location exists, export stops and identifies the affected record; the old party is never imported and no destination is invented.
+3. **Reuse only an eligible untouched fresh chat.** Eligibility is verified by the server, including pre-existing campaign state, and rechecked at commit. Zero messages alone is insufficient; otherwise launch allocates a new chat.
+4. **Storage/API first, interaction review second.** Do not wire the new manager, picker, adventure wizard, themes, or simulation controls until the interaction design has been reviewed.
 
 ## Workflows
 
-Today `listAdventureWorlds()` in `public/scripts/multihog/world-packages.js` calls `/api/chats/list` across owners. The picker in `public/scripts/extensions/multihog/adventure-wizard.js` uses chat UUIDs and calls `openWorldChat()` on change. Choosing a world can therefore replace both the active chat and Narrator before the user has started anything.
+The public `listAdventureWorlds()` and `openWorldPackages()` functions in `public/scripts/multihog/world-packages.js` now use only saved library records and the library manager. The old chat-based scenario editor remains available only as `listLegacyAdventureWorlds()` / `openLegacyWorldPackages()` for explicit v1 compatibility; it is not used by the adventure picker or welcome-screen entry points.
 
 **Selecting a world changes only the draft selection.** It must be safe to browse, switch worlds, cancel and return to the same chat with the same Narrator, messages and unsaved character choices.
 
@@ -86,6 +101,27 @@ Keep the source world, a running simulation and an adventure distinguishable by 
 - Simulate without a chat, export mid-journey, then start an adventure. The caravan continues on schedule. No old protagonist or Day X account enters the new prompt.
 - Cover deletion during review, stale revisions, duplicate launch requests and failed opening generation with offline Vitest and Jest tests. Use the CLI dyno only for simulation behavior with user opt-in.
 
-### Launch decision
+### Launch decision — implemented policy
 
-The no-chat entry point can already create a fresh chat. Decide whether launch should reuse that untouched chat or allocate a new one. Reusing an eligible empty chat avoids leaving an extra blank chat. Define eligibility server-side, including pre-existing campaign state, and recheck it at commit. A message count of zero alone is insufficient.
+Launch reuses an eligible untouched fresh chat when one is explicitly supplied. The server checks owner, revision, load token, server-created progression provenance, and the absence of messages, drafts, jobs, lore, scope, campaign state, and non-default components at commit. A populated or otherwise ineligible target fails with `CHAT_NOT_UNTOUCHED`; launch then requires an explicit new-chat allocation rather than silently overwriting it. Exact retries replay the original installation receipt, including after the library entry is deleted.
+
+## Verification
+
+Run the focused offline suites from the repository root:
+
+```bash
+npm --prefix tests run test:unit -- --runTestsByPath world-library.test.js world-library-roundtrip.test.js world-library-http.test.js world-library-create.test.js world-package.test.js map-store.test.js app-state.test.js chat-state.test.js world-simulation.test.js chat-navigation-lifecycle.test.js --runInBand
+npm --prefix public/scripts/extensions/multihog test -- --run
+```
+
+The round-trip suite seeds overlapping territories, a T3 interior, a burned inn, a hidden road, duplicate place names, an unrelated campaign, and two timed journeys. It closes and reopens the databases, compares complete restored geography, map documents, permanent fields and simulation state modulo deliberate ID remapping, advances both copies to arrival, retries the arrival, and checks independent edits. The HTTP suite covers library routes, per-user isolation, cache headers, malformed requests, exact/changed retries, fresh-chat reuse, deletion, concurrent identical requests, creation, schedule start/stop, and chat-free simulation ticks.
+
+The independent-runtime suite additionally covers zero chat rows/messages, mapped author-only ticks, player-chronicle rejection, expired leases, independent copies, mid-journey arrival/export, explicit world-scope ownership (including a missing campaign configuration), native profile fallback, and continuous schedule recovery with a fresh scheduler instance. The navigation lifecycle tests cover late chat responses, stale failure cleanup, and abort-before-clear. The Vitest suite covers the saved-library client, launcher retries and cancellation, adventure checkpoints/reset, and the saved-only public picker.
+
+### Remaining validation and scope
+
+- No production CLI dyno or browser/UI validation has been run; these offline suites do not claim live interaction or live-model behavior. Use the dyno only with the required simulation opt-in.
+- Blank-world creation is a deterministic seed with optional map-flavor and lore notes, not an AI world-generation wizard.
+- Independent mode intentionally suppresses player chronicles, World Report stamping, and player/party operations. It evolves world-owned Map Evolution state only.
+- HTTP timelines return bounded metadata/output by default. Full before/after payloads are opt-in and capped; direct runtime inspection remains available to authors and tests.
+- Opening narration after installation remains a separate explicit step. Closing the independent simulation panel does not stop a continuous server schedule; **Stop continuous** preserves the current world.

@@ -14,7 +14,7 @@ import { renameBookList, renameBookMetadata, renameEntryBookReferences } from '.
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
 import { assertNoCompanionRun } from '../multihog/companion-run.js';
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from './scope-state.js';
-import { deleteStoredMap, editStoredMapAsset, ensureMapSchema, hasStoredMap, MAP_TABLES, mappedEntryRowIds, readStoredMap, splitEmbeddedMap, upgradeEmbeddedMaps, writeStoredMap } from './map-store.js';
+import { deleteStoredMap, editStoredMapAsset, ensureMapSchema, hasStoredMap, MAP_TABLES, mappedEntryRowIds, readStoredMap, splitEmbeddedMap, upgradeEmbeddedMaps, writeStoredMap, mapFromLegacyExtension } from './map-store.js';
 import {
     ensureEntityFieldsSchema,
     ENTITY_FIELDS_TABLES,
@@ -252,7 +252,8 @@ export class LorebookRepository {
 
     /** Existing `[MAP]` text becomes rows exactly once; unparsable maps are reported, never dropped. */
     #upgradeEmbeddedMapsAtomically() {
-        if (!this.database.prepare("SELECT 1 FROM entries WHERE category = 'LOC' AND content LIKE '%[MAP]%[/MAP]%' LIMIT 1").get()) return;
+        if (!this.database.prepare(`SELECT 1 FROM entries WHERE category = 'LOC' AND
+            (content LIKE '%[MAP]%[/MAP]%' OR extra_json LIKE '%multihogDungeonMap%') LIMIT 1`).get()) return;
         this.database.exec('BEGIN IMMEDIATE');
         try {
             upgradeEmbeddedMaps(this.database);
@@ -2130,9 +2131,22 @@ export class LorebookRepository {
 
     /** Moves a complete embedded map out of imported Location text; ordinary text is untouched. */
     #splitImportedMap(parts, rawEntry, category) {
-        if (normalizePrefix(categoryForEntry(rawEntry, category)) !== 'LOC' || !MAP_SECTION_HINT.test(parts.content)) return null;
-        const split = splitEmbeddedMap(parts.content, parts.label, parts.extra);
-        if (!split.map) return null;
+        if (normalizePrefix(categoryForEntry(rawEntry, category)) !== 'LOC') return null;
+        parts.extra ||= {};
+        let split = null;
+        if (MAP_SECTION_HINT.test(parts.content)) {
+            split = splitEmbeddedMap(parts.content, parts.label, parts.extra);
+        } else if (parts.extra?.extensions?.multihogDungeonMap) {
+            const document = mapFromLegacyExtension(parts.extra.extensions.multihogDungeonMap, parts.label);
+            if (!document) return null;
+            const extra = structuredClone(parts.extra);
+            const operationIds = Array.isArray(extra.extensions.multihogDungeonMapOperationIds)
+                ? extra.extensions.multihogDungeonMapOperationIds : [];
+            delete extra.extensions.multihogDungeonMap;
+            delete extra.extensions.multihogDungeonMapOperationIds;
+            split = { content: parts.content, extra, map: { document, operationIds } };
+        }
+        if (!split?.map) return null;
         parts.content = split.content;
         parts.extra = split.extra;
         return split.map;

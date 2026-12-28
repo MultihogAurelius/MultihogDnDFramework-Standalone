@@ -24,7 +24,7 @@ export function generationSettings(repository, run, stateComponents) {
         if ([MULTIHOG_COMPONENTS.GLOBAL_CONFIG, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG].includes(component)) {
             throw new TypeError('Live configuration cannot be read by a queued generation.');
         }
-        return repository.getComponent('campaign', run.chatId, component).value;
+        return repository.getComponent('campaign', run.worldId || run.chatId, component).value;
     });
     // Detach nested values: prompt preparation may normalize settings in memory.
     const settings = Object.assign(buildDefaultSettings(), structuredClone(Object.assign({}, ...configuration, ...state)));

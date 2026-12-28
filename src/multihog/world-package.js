@@ -2,6 +2,8 @@ import { ChatStateError } from '../chat-state/errors.js';
 import { buildDefaultSettings } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { serializeQuestsToText } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { packageChart, validateWorldPackage } from '../../public/scripts/multihog/world-package.js';
+import { WORLD_LIBRARY_FORMAT } from '../../public/scripts/multihog/world-library-package.js';
+import { installLibraryWorld } from './world-library-install.js';
 
 function seedWorld(view, chatId, world, preferences) {
     const book = 'World ' + chatId;
@@ -55,7 +57,7 @@ function seedWorld(view, chatId, world, preferences) {
 }
 
 /** All writes share chat.create's receipt, rollback, recovery sessions and fresh UUID. */
-export function installWorld(chats, lore, { kind = 'character', ownerKey, name, mutationId, chatId, world: input }) {
+function installScenarioWorld(chats, lore, { kind = 'character', ownerKey, name, mutationId, chatId, world: input }) {
     let world;
     try {
         world = validateWorldPackage(input);
@@ -72,4 +74,10 @@ export function installWorld(chats, lore, { kind = 'character', ownerKey, name, 
     });
     try { lore.reconcileProjections(); } catch { /* The committed world remains authoritative. Dirty flags trigger reconciliation. */ }
     return created;
+}
+
+/** Full library worlds use the independent installer; legacy scenario packages keep their existing path. */
+export function installWorld(chats, lore, options) {
+    if (options?.world?.format === WORLD_LIBRARY_FORMAT) return installLibraryWorld(chats, lore, options);
+    return installScenarioWorld(chats, lore, options);
 }

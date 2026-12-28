@@ -21,6 +21,8 @@ const TABLES = Object.freeze([
     'entries', 'entry_keywords', 'lorebooks', 'scope_state', 'scope_books', 'lore_change_sets', ...MAP_TABLES, ...ENTITY_FIELDS_TABLES,
     'mutation_receipts', 'projection_tombstones',
     'multihog_generation_receipts', 'user_commit_ledger',
+    'multihog_world_simulations', 'multihog_world_schedules', 'multihog_world_generation_runs',
+    'multihog_world_generation_jobs', 'multihog_world_evolution_history',
 ]);
 const MAX_RECEIPTS = 1_000;
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
