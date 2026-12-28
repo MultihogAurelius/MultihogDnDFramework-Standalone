@@ -14189,6 +14189,9 @@ dialog.popup.rt-help-popup {
     color: var(--roll-accent);
 }
 
+#chat .mh-hold-draft-choices .mes_text :is(choices, .rt-cyoa-choices, button),
+#chat .mes_text .mh-journey-wait { display: none !important; }
+
 .mh-journey {
     --journey-accent: #ecc885;
     margin: .5em 0 .85em;
@@ -14201,12 +14204,10 @@ dialog.popup.rt-help-popup {
     line-height: 1.5;
     overflow-wrap: anywhere;
 }
-.mh-journey > summary {
-    cursor: pointer;
+.mh-journey > header {
     color: var(--journey-accent);
     font-weight: 600;
 }
-.mh-journey > summary:is(:hover, :focus-visible) { text-decoration: underline; }
 .mh-journey > :is(div, strong) {
     display: block;
     position: relative;

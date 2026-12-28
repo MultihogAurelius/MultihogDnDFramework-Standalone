@@ -1,4 +1,4 @@
-import { renderJourney } from './journey-card.js';
+import { presentJourney, renderJourney } from './journey-card.js';
 import { applyChatSetup } from './src/state/chat-setup.js';
 import { multihogFetch } from '../../multihog/api-fetch.js';
 import { Popup } from '../../popup.js';
@@ -1916,22 +1916,30 @@ export const multihogReady = (async function init() {
         }
 
         registerMessageRenderHandler(({ messageElement, message, streaming, generationUpdate }) => {
-            renderJourney(messageElement, message, generationUpdate, streaming);
+            const holdDraftChoices = Boolean(generationUpdate && streaming && power_user.smooth_streaming);
+            messageElement?.classList?.toggle('mh-hold-draft-choices', holdDraftChoices);
             if (generationUpdate) setCyoaGenerating(Boolean(streaming));
             updateCyoaStyle();
             if (!streaming) bindLevelUpChoicesIn(messageElement, message);
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
+            const journey = renderJourney(messageElement, message, generationUpdate, streaming);
             decorateChatXpAwards(messageElement?.querySelector?.('.mes_text'), message);
-            if (generationUpdate && messageElement?.querySelectorAll) {
-                if (power_user.smooth_streaming && !document.documentElement.classList.contains('rt-smooth-streaming-skipped')) {
-                    applyRevealIn(messageElement, 'choices',
-                        Array.from(messageElement.querySelectorAll('.mes_text .rt-cyoa-choices, .mes_text choices')),
-                        { staggerSelector: 'button', staggerMs: 140 });
+            const resumeJourney = journey && messageElement.dataset.journeyPresentation === journey.dataset.runId;
+            if ((generationUpdate || resumeJourney) && messageElement?.querySelectorAll) {
+                // Drafts can reach the choice tags before the committed journey metadata arrives.
+                if (holdDraftChoices) {
+                    delete messageElement.dataset.rtRevealchoices;
+                } else if (power_user.smooth_streaming && !document.documentElement.classList.contains('rt-smooth-streaming-skipped')) {
+                    const choices = Array.from(messageElement.querySelectorAll('.mes_text .rt-cyoa-choices, .mes_text choices, .mes_text button[data-cyoa-bound]:not(.rt-cyoa-choices *, choices *)'));
+                    presentJourney(journey, choices, () => applyRevealIn(messageElement, 'choices', choices,
+                        { staggerSelector: 'button', staggerMs: 140 }));
                 } else {
                     if (messageElement.dataset) delete messageElement.dataset.rtRevealchoices;
                     messageElement.querySelectorAll('.mes_text .rt-cyoa-choices.rt-reveal-in, .mes_text choices.rt-reveal-in')
                         .forEach(el => el.classList.remove('rt-reveal-in'));
                 }
+            }
+            if (generationUpdate && messageElement?.querySelectorAll) {
                 messageElement.querySelectorAll('.mes_text .mh-skill-roll').forEach((roll, idx) => {
                     applyRevealIn(messageElement, 'roll' + idx, [roll]);
                 });
