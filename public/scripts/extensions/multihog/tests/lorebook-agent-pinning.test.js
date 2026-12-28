@@ -67,8 +67,7 @@ describe('router.js pin enforcement', () => {
             .toMatch(/const deactivated = new Set\(\(args\.deactivate \|\| \[\]\).*\.filter\(id => !pinned\.has\(id\)\)/);
     });
 
-    it('budget accounting excludes the location-owned active map root', () => {
-        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-context.js', import.meta.url), 'utf8')).toContain('activeIds.filter(id => !pinned.has(id) && id !== currentSite?.entryId).length');
+    it('includes activation budget status in the server prompt', () => {
         expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-executor.js', import.meta.url), 'utf8')).toContain('unpinned active entries; maximum');
     });
 

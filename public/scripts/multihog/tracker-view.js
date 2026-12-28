@@ -7,7 +7,7 @@ import { getTrackerHistoryIndex } from './tracker-history-selection.js';
 import { readPanelUi } from './panel-ui-state.js';
 import { buildCombatDisplayMemo } from '../extensions/multihog/src/state/combat-persistence.js';
 import { getActiveChatId } from '../extensions/multihog/state-manager.js';
-import { isChatLoaded, createNoChatBanner } from './no-chat-gate.js';
+import { createNoChatBanner } from './no-chat-gate.js';
 import { openSettingsOverlay } from '../extensions/multihog/src/ui/settings-overlay.js';
 import { loadCollapsed, loadDetached, isOnboardingMemo, renderTabModeView, renderMemoAsCards, renderQuestLog, getTimeOfDayInfo } from '../extensions/multihog/renderer.js';
 import { captureXpGainAnimationState, playXpGainAnimation } from '../extensions/multihog/src/ui/panel/xp-gain-animation.js';
@@ -125,7 +125,13 @@ export function refreshRenderedView() {
 
     const el = document.getElementById('rpg-tracker-render');
     if (el) {
-        if (!isChatLoaded()) {
+        const onboarding = isOnboardingMemo(memo);
+        const existingOnboarding = onboarding ? el.querySelector('.rt-empty') : null;
+        const previousOnboardingKey = el.dataset?.onboardingChatKey;
+        const preserveGlobalFlow = previousOnboardingKey === 'global'
+            && Boolean(existingOnboarding?.querySelector('#rt-adventure-wizard.is-open, .rt-quickstart button.is-busy'));
+        if (!view.chatId) {
+            if (preserveGlobalFlow) return;
             delete el.dataset?.onboardingChatKey;
             el.innerHTML = '';
             el.appendChild(createNoChatBanner({
@@ -144,15 +150,10 @@ export function refreshRenderedView() {
         const xpAnimationHost = el;
         const capturedXp = captureXpGainAnimationState(xpAnimationHost, xpAnimationContext);
         const capturedBars = captureBarChangeAnimationState(el, xpAnimationContext);
-        const onboarding = isOnboardingMemo(memo);
         const questsEnabled = s.syspromptModules?.quests !== false && !onboarding;
-        const onboardingChatKey = String(getActiveChatId() || 'global');
-        const existingOnboarding = onboarding ? el.querySelector?.('.rt-empty') : null;
-        const previousOnboardingKey = el.dataset?.onboardingChatKey || '';
-        const activeOnboardingFlow = Boolean(existingOnboarding?.querySelector?.('#rt-adventure-wizard.is-open, .rt-quickstart button.is-busy'));
+        const onboardingChatKey = view.chatId;
         const preserveOnboardingDom = Boolean(existingOnboarding) && (
-            previousOnboardingKey === onboardingChatKey
-            || (previousOnboardingKey === 'global' && activeOnboardingFlow)
+            previousOnboardingKey === onboardingChatKey || preserveGlobalFlow
         );
 
         if (!preserveOnboardingDom) {

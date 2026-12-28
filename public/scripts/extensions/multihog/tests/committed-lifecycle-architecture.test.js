@@ -14,8 +14,10 @@ describe('first-party committed lifecycle boundary', () => {
     });
     it('does not subscribe Multihog to ambiguous extension chat/generation/prompt events', () => {
         const entry = read('../index.js');
-        expect(entry.includes('eventSource.on(')).toBe(false);
-        expect(entry.includes('event_types.')).toBe(false);
+        const subscriptions = entry.matchAll(/\beventSource\s*\.\s*(?:on|once|makeFirst|makeLast)\s*\(\s*([^,\n]+)/g);
+        for (const [, event] of subscriptions) {
+            expect(event.trim()).toMatch(/^event_types\s*\.\s*MESSAGE_DELETED$/);
+        }
         expect(entry.includes('onChatRenamedMigrate')).toBe(false);
         expect(entry.includes('handleRelationshipSwipeChange')).toBe(false);
         expect(entry.includes('createLifecycleFeed(')).toBe(true);

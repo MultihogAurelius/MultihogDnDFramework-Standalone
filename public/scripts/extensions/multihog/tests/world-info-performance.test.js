@@ -24,6 +24,5 @@ describe('Persistent Maps world-info performance guards', () => {
         expect(router).not.toContain('fetchRouterArchiveBooks');
         expect(router).not.toContain('worldInfoCache');
         expect(router).not.toContain('updateWorldInfoList');
-        expect(readFileSync(new URL('../../../../../src/multihog/lorebook-agent-context.js', import.meta.url), 'utf8')).toContain('const rows = lore.readEntries(activeIds)');
     });
 });

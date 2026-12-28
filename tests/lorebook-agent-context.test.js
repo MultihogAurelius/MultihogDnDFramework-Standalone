@@ -154,11 +154,13 @@ describe('committed Lorebook Agent context', () => {
         const scope = { activeRouterKeys: ['NPC:1', 'LOC:11'], keywordActivatedKeys: ['LOC:12'] };
         const settings = { enabled: true, syspromptModules: { world_maps: worldMaps } };
         const messages = [{ is_user: false, mes: 'You enter the inn.\n\n(Location: Ashvale, Millbrook, Old Inn)' }];
-        return { treeCatalog, result: composeLorebookAgentContext({ lore, catalog: treeCatalog, scope, settings, messages }) };
+        return { lore, treeCatalog, result: composeLorebookAgentContext({ lore, catalog: treeCatalog, scope, settings, messages }) };
     };
 
     test('current spatial ancestry is auto-active and exempt from the slot cap when World Maps is enabled', () => {
-        const { treeCatalog, result } = runAncestryCase(true);
+        const { lore, treeCatalog, result } = runAncestryCase(true);
+        expect(lore.readEntries).toHaveBeenCalledTimes(1);
+        expect(lore.readEntries).toHaveBeenCalledWith(['NPC:1', 'LOC:11', 'LOC:12', 'LOC:10']);
         expect(result.occupiedIds).toEqual(['LOC:12', 'LOC:11', 'LOC:10']);
         expect(result.activeIds).toEqual(['NPC:1', 'LOC:11', 'LOC:12', 'LOC:10']);
         expect(result.unpinnedCount).toBe(1);

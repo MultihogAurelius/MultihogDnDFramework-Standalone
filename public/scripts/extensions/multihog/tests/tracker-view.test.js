@@ -29,7 +29,18 @@ beforeEach(() => {
         'rpg-tracker-nav-back': {}, 'rpg-tracker-nav-fwd': {}, 'rpg-tracker-count': {}, 'rpg-tracker-delta-content': {} };
     fixture.committed.mockImplementation((textarea, text) => { textarea.value = text; });
     vi.stubGlobal('HTMLElement', class {});
-    vi.stubGlobal('document', { getElementById: key => nodes[key], querySelectorAll: () => [] });
+    vi.stubGlobal('document', {
+        getElementById: key => nodes[key],
+        querySelectorAll: () => [],
+        createElement: () => ({
+            setAttribute: vi.fn(),
+            appendChild: vi.fn(),
+            append: vi.fn(),
+            insertBefore: vi.fn(),
+            addEventListener: vi.fn(),
+        }),
+        createTextNode: text => ({ textContent: text }),
+    });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -70,12 +81,12 @@ it('expands macros only in returned display text and preserves input on unavaila
     expect(substituteDisplayMacros(stored)).toBe(stored);
 });
 
-it('preserves mounted onboarding Create Adventure and Instant Action DOM on same-chat or active-wizard refresh', () => {
+it.each(['#rt-adventure-wizard.is-open', '.rt-quickstart button.is-busy'])('preserves mounted onboarding during chat creation for %s', selector => {
     fixture.renderedActive = true;
     fixture.activeChatId = '';
     fixture.view = { chatId: null, tracker: { currentMemo: '' }, config: {}, history: { index: -1, memos: [], stale: false } };
-    let wizardOpen = true;
-    let mountedEmpty = { querySelector: sel => (wizardOpen && sel.includes('#rt-adventure-wizard.is-open') ? {} : null) };
+    let flowActive = true;
+    const mountedEmpty = { querySelector: sel => (flowActive && sel.includes(selector) ? {} : null) };
     let innerHtmlWrites = 0;
     let currentHtml = '<div class="rt-empty">user draft</div>';
     const renderHost = {
@@ -87,22 +98,54 @@ it('preserves mounted onboarding Create Adventure and Instant Action DOM on same
     };
     nodes['rpg-tracker-render'] = renderHost;
 
-    // Same-chat refresh (e.g. toggling portrait settings) must not wipe onboarding DOM.
+    // Refresh while there is no loaded chat.
     refreshRenderedView();
     expect(innerHtmlWrites).toBe(0);
     expect(renderHost.innerHTML).toBe('<div class="rt-empty">user draft</div>');
     expect(fixture.bind).not.toHaveBeenCalled();
 
-    // Transitioning from global welcome into a newly created empty chat while Create Adventure is open preserves DOM.
+    // Adopt the mounted flow when its empty chat finishes loading.
     fixture.activeChatId = 'chat-new';
+    fixture.view.chatId = 'chat-new';
     refreshRenderedView();
     expect(innerHtmlWrites).toBe(0);
     expect(renderHost.dataset.onboardingChatKey).toBe('chat-new');
 
-    // Switching to another chat when no wizard is active re-renders normally.
-    wizardOpen = false;
+    // Same-chat refreshes preserve drafts even after the flow is idle.
+    flowActive = false;
+    refreshRenderedView();
+    expect(innerHtmlWrites).toBe(0);
+
     fixture.activeChatId = 'chat-other';
+    fixture.view.chatId = 'chat-other';
     refreshRenderedView();
     expect(innerHtmlWrites).toBe(1);
     expect(fixture.bind).toHaveBeenCalledOnce();
+});
+
+it('shows campaign and world activities when the chat closes with campaign-specific onboarding mounted', () => {
+    fixture.renderedActive = true;
+    fixture.activeChatId = '';
+    fixture.view.chatId = null;
+    fixture.view.tracker.currentMemo = '';
+    const renderHost = {
+        dataset: { onboardingChatKey: 'chat-a' },
+        innerHTML: '<div class="rt-empty">campaign draft</div>',
+        querySelector: () => ({ querySelector: () => ({}) }),
+        appendChild: vi.fn(),
+    };
+    nodes['rpg-tracker-render'] = renderHost;
+
+    refreshRenderedView();
+
+    expect(renderHost.innerHTML).toBe('');
+    expect(renderHost.dataset.onboardingChatKey).toBeUndefined();
+    expect(renderHost.appendChild).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ className: 'rt-no-chat-empty' }));
+    const [[banner]] = renderHost.appendChild.mock.calls;
+    const actions = banner.appendChild.mock.calls.map(([child]) => child).find(child => child.className === 'rt-no-chat-actions');
+    const activityLabels = actions.insertBefore.mock.calls.map(([button]) => button.append.mock.calls[0][1].textContent);
+    expect(activityLabels).toEqual(['Create a World', 'Simulate a World']);
+    const [[playButton]] = actions.appendChild.mock.calls;
+    expect(playButton.appendChild.mock.calls.at(-1)[0].textContent).toBe('Play an Adventure');
+    expect(fixture.bind).not.toHaveBeenCalled();
 });

@@ -137,7 +137,9 @@ Under **AI Response Configuration**, **Extra Request Parameters (JSON)** lets yo
 
 ### Starting Options: Create Adventure, Instant Action, Character Creator & Other Ways to Begin
 
-Campaign-scoped settings and setup flows (the State Tracker, **Create Adventure**, **Game Settings**, **State Tracker** modules, **Customization**, **Lorebook Agent**, **Persistent Local Maps**, **World Progression**, and **Adventure Companion**) require an open chat. When no chat is loaded, those views are grayed out with a **Start New Chat** button (which starts a new chat for your selected narrator/character, or creates/opens the default Game Master card if none is selected). Global settings (**General & UI**, **Connections & Models**, and **Portraits**) remain available anytime.
+Campaign-scoped settings and setup flows require an open chat. When no chat is loaded, the tracker offers **Play an Adventure**, **Create a World**, and **Simulate a World**. **Play an Adventure** starts a chat for the selected narrator or character, or opens the default Game Master card. Global settings (**General & UI**, **Connections & Models**, and **Portraits**) remain available anytime.
+
+If **Create Adventure** is already open or **Instant Action** is running as a new chat opens, the tracker keeps the in-progress setup visible through the transition.
 
 Once a character exists in the tracker memo on an empty chat, the four setup option cards are replaced by a **Character created!** screen. Type `Begin` or a beginning scenario directly in chat to start, or click **Choose Scenario** to use or save a reusable scenario. Click **Raw View** (or the **≡** button in the tracker header) to edit the character sheet manually, or use **Delete Character & Empty Memo** to clear the tracker memo (and optionally remove a linked PC Card) and return to the setup options.
 
