@@ -6,6 +6,7 @@ import {
     startWorldSimulation, requireWorldExportReceipt,
 } from './world-library-client.js';
 import { worldLibraryChart } from './world-library-package.js';
+import { setSelectedSavedWorld } from './selected-world-state.js';
 import { createChronicleReader } from './chronicle-reader.js';
 import { mountWorldChart } from './world-chart.js';
 import { simulationEventText, activeJourneyLabel, appendSimulationActivity, createSimulationReplay, openChronicleDetails, replayable } from './simulation-replay.js';
@@ -538,6 +539,11 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                     ownerKey: avatar.replace(/\.png$/i, ''), avatar, signal: lifetime.signal });
                 operationFences.delete('launch');
                 exported = launchedWorld;
+                setSelectedSavedWorld({
+                    worldId: launchedWorld.world.id,
+                    revision: Number(launchedWorld.world.revision),
+                    title: launchedWorld.world.title,
+                });
                 report(`Launched an independent adventure from “${launchedWorld.world.title}”. Close this window to open it; opening narration remains a separate step.`);
                 if (!closed) onChanged();
             } else if (action === 'export') {

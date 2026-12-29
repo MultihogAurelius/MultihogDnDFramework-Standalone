@@ -3,7 +3,7 @@ import { refreshPromptConfigurationViews } from '../../multihog/prompt-configura
 import { readCreatorPreferences, readCharacterCreationMemo, readCharacterCreationConfiguration } from '../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../multihog/character-creator-editor.js';
 import { ensureCharacterSetupSession } from '../../multihog/character-setup-client.js';
-import { formatFriendlyWorldLabel, setSelectedSavedWorld } from '../../multihog/selected-world-state.js';
+import { formatFriendlyWorldLabel, getSelectedSavedWorld, setSelectedSavedWorld } from '../../multihog/selected-world-state.js';
 import { refreshAgentManifestNow } from '../../multihog/agent-view-refresh.js';
 import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
 import { attachCardArtwork, createWorldImportControls, executeWorldImport } from '../../multihog/world-import-client.js';
@@ -372,8 +372,9 @@ export function bindAdventureWizardEvents(rootEl) {
                 campaigns.set(world.id, world);
                 picker.add(new Option(formatFriendlyWorldLabel(world, worlds), world.id));
             }
-            if (worldSelection && campaigns.has(worldSelection.worldId)) {
-                const current = campaigns.get(worldSelection.worldId);
+            const preferred = getSelectedSavedWorld() || worldSelection;
+            if (preferred && campaigns.has(preferred.worldId)) {
+                const current = campaigns.get(preferred.worldId);
                 worldSelection = { worldId: current.id, revision: Number(current.revision), title: current.title };
                 picker.value = current.id;
             } else {
