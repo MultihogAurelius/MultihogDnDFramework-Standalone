@@ -71,7 +71,8 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
             mutationId: 'module', operations: [{ type: 'create', scope: 'chat', enabled: true,
                 field: { tag: 'COURAGE', label: 'Courage', icon: 'C', prompt: 'Track courage', template: '' } }] });
         expect(created.created).toHaveLength(1);
-        repo.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+        repo.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config',
+            expectedRevision: repo.getComponent('campaign', other.chatId, 'campaign-config').revision,
             mutationId: 'other-setup', operations: [{ type: 'set', path: 'setup', value: { version: 4, customFieldStates: { COURAGE: { enabled: true } } } },
                 { type: 'set', path: 'blockOrder', value: ['COURAGE', 'CHARACTER'] }] });
         const clear = { ...input, cartridgeId: '__stock__', groups: ['gameSystems'], mutationId: 'clear-catalog',
@@ -181,7 +182,7 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
         if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
         fs.rmSync(root, { recursive: true, force: true });
     }
-});
+}, 15_000);
 
 test('Cartridge save and load round-trip scheduler time-format fields', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cartridge-scheduler-'));

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { describe, expect, jest, test } from '@jest/globals';
-import { generationSettings } from '../src/multihog/generation-settings.js';
+import { generationSettings, liveTrackerPauseState } from '../src/multihog/generation-settings.js';
 
 describe('queued generation configuration', () => {
     test('uses frozen configuration and fresh owning state without reading live settings', () => {
@@ -40,6 +40,17 @@ describe('queued generation configuration', () => {
         expect(() => generationSettings(repository, { promptSnapshot: { components: {} } }, ['campaign-config']))
             .toThrow('Live configuration cannot be read');
         expect(repository.getComponent).not.toHaveBeenCalled();
+    });
+
+    test('world_maps defaults to false when omitted from campaign-config and true when explicitly enabled; liveTrackerPauseState exposes only pause flags', () => {
+        const sparse = generationSettings({ getComponent: jest.fn() }, { chatId: 'c', promptSnapshot: { components: {} } }, []);
+        expect(sparse.syspromptModules.world_maps).toBe(false);
+        const enabled = generationSettings({ getComponent: jest.fn() }, { chatId: 'c', promptSnapshot: { components: {
+            'campaign-config': { value: { syspromptModules: { world_maps: true } } },
+        } } }, []);
+        expect(enabled.syspromptModules.world_maps).toBe(true);
+        const live = liveTrackerPauseState({ getComponent: () => ({ value: { enabled: false, paused: true, systemPromptTemplate: 'secret' } }) });
+        expect(live).toEqual({ enabled: false, paused: true });
     });
 
     test.each(['state-tracker', 'map-updater', 'map-evolution', 'map-architect', 'lorebook-agent', 'world-progression'])

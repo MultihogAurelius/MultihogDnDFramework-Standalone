@@ -27,11 +27,26 @@ export function generationSettings(repository, run, stateComponents) {
         return repository.getComponent('campaign', run.worldId || run.chatId, component).value;
     });
     // Detach nested values: prompt preparation may normalize settings in memory.
-    const settings = Object.assign(buildDefaultSettings(), structuredClone(Object.assign({}, ...configuration, ...state)));
+    const factory = buildDefaultSettings();
+    const defaultSyspromptModules = factory.syspromptModules;
+    const campaignConfig = snapshot[MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]?.value ?? {};
+    const settings = Object.assign(factory, structuredClone(Object.assign({}, ...configuration, ...state)));
+    // Match narrator-options / spatial-world: omitted world_maps stays off for legacy/sparse campaigns.
+    settings.syspromptModules = {
+        ...defaultSyspromptModules,
+        ...(settings.syspromptModules || {}),
+        world_maps: campaignConfig.syspromptModules?.world_maps === true,
+    };
     // Older global snapshots may still contain the retired cross-chat toggle.
     settings.trackerPatchEnabled = snapshot[MULTIHOG_COMPONENTS.TRACKER_CONFIG]?.value?.trackerPatchEnabled === true;
     const storedModules = settings.routerModules || {};
     settings.routerModules = {};
     for (const [id, defaults] of Object.entries(DEFAULT_MODULES)) settings.routerModules[id] = { ...structuredClone(defaults), ...storedModules[id] };
     return settings;
+}
+
+/** Live pause/disable fence only; never exposes prompt policy or other configuration. */
+export function liveTrackerPauseState(repository) {
+    const value = repository.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG).value;
+    return { enabled: value?.enabled !== false, paused: Boolean(value?.paused) };
 }

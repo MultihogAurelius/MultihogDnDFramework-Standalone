@@ -265,6 +265,9 @@ describe('server-owned CreateAreaMap tool', () => {
 
     test('reconciliation reads the saved agent profile and leaves its model proposal uncommitted', async () => {
         seedExistingMap();
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'syspromptModules', value: { world_maps: true } },
+        ], 'enable-world-maps-propose');
         const { profileId } = manualRequest();
         multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
             expectedRevision: multihog.getStoredComponent('global', 'current', 'global-config').revision,
@@ -291,6 +294,9 @@ describe('server-owned CreateAreaMap tool', () => {
 
     test('reconciliation preview is temporary, stale confirmation fails, successful retry preserves map and lore', async () => {
         seedExistingMap();
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'syspromptModules', value: { world_maps: true } },
+        ], 'enable-world-maps-preview');
         const coordinator = worker();
         const send = body => coordinator.worldMap({ chatId: chat.chatId, ...body });
         const { source, locations } = await send({ action: 'gm' });

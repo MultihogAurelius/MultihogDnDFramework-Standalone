@@ -4,7 +4,7 @@ import { extractMemoSection, foldLegacyPlayerXp, isProgressionOnly, parseXpBlock
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { modelCorrection } from './model-correction.js';
 import { normalizeCalendarDates } from '../../public/scripts/multihog/calendar-date.js';
-import { generationSettings } from './generation-settings.js';
+import { generationSettings, liveTrackerPauseState } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { hydrateRuntimeView } from '../../public/scripts/extensions/multihog/src/state/state-hydration.js';
@@ -92,7 +92,7 @@ function trackerCadenceDue(repository, run, settings) {
 // that was already queued or is still awaiting the provider.
 function trackerSkipReason(repository, run, settings) {
     if (run.mode === 'manual') return null;
-    const live = repository.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG).value;
+    const live = liveTrackerPauseState(repository);
     if (settings.enabled === false || live.enabled === false) return 'disabled';
     if (settings.paused || live.paused) return 'paused';
     return null;

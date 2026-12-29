@@ -297,7 +297,18 @@ describe('durable manual Map Updater', () => {
                 async *dispatch(input) {
                     captured.push(input);
                     const promptText = input.messages.map(m => String(m.content || '')).join('\n');
-                    if (input.purpose === 'map-updater:classify') {
+                    if (input.purpose === 'lorebook-agent') {
+                        yield {
+                            type: 'delta',
+                            text: JSON.stringify({
+                                locations: [
+                                    { label: 'Northern Lands', tier: 'T1' },
+                                    { label: 'Ashen Cistern', tier: 'T2', parentId: '$record:0' },
+                                ],
+                                sites: [{ id: '$record:1' }],
+                            }),
+                        };
+                    } else if (input.purpose === 'map-updater:classify') {
                         yield {
                             type: 'delta',
                             text: JSON.stringify({
@@ -382,7 +393,18 @@ describe('durable manual Map Updater', () => {
                         model: input.profile?.config?.model,
                     });
                     const promptText = input.messages.map(m => String(m.content || '')).join('\n');
-                    if (input.purpose === 'map-updater:classify') {
+                    if (input.purpose === 'lorebook-agent') {
+                        yield {
+                            type: 'delta',
+                            text: JSON.stringify({
+                                locations: [
+                                    { label: 'Northern Lands', tier: 'T1' },
+                                    { label: siteName, tier: 'T2', parentId: '$record:0' },
+                                ],
+                                sites: [{ id: '$record:1' }],
+                            }),
+                        };
+                    } else if (input.purpose === 'map-updater:classify') {
                         yield {
                             type: 'delta',
                             text: JSON.stringify({ action: 'CREATE_MAP', site: siteName, kind: 'DUNGEON', attachTo: null, include: [] }),

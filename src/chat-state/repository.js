@@ -863,6 +863,13 @@ export class ChatStateRepository {
             if (spatial) {
                 this.database.prepare('INSERT INTO scope_state(scope_id,state_json,revision,updated_at) VALUES (?,?,1,?)')
                     .run(chatId, json({ spatial: emptyWorld() }), now);
+                preferences['campaign-config'] = {
+                    ...(preferences['campaign-config'] || {}),
+                    syspromptModules: {
+                        ...(preferences['campaign-config']?.syspromptModules || {}),
+                        world_maps: true,
+                    },
+                };
             }
             preferences['tracker-config'] = { trackerPatchEnabled: true };
             const ids = worldSeed?.install(this.database, chatId, preferences);

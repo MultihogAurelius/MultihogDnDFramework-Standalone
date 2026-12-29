@@ -35,7 +35,7 @@ test('no-chat CYOA behavior seeds new chats and appearance remains shared', () =
     expect(globalView().value).toMatchObject({ cyoaVisualConfig: { buttonColor: '#112233' }, narratorDefaults: { cyoaConfig: { useXmlTag: false } } });
     expect(campaignView().revision).toBe(0);
     const next = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'New CYOA', mutationId: 'new-cyoa' });
-    expect(state.getStoredComponent('campaign', next.chatId, 'campaign-config').value).toEqual({ cyoaConfig: { useXmlTag: false } });
+    expect(state.getStoredComponent('campaign', next.chatId, 'campaign-config').value).toEqual({ cyoaConfig: { useXmlTag: false }, syspromptModules: { world_maps: true } });
 });
 
 test('CYOA settings update only owning leaves and reset to sparse defaults without changing presets', () => {
