@@ -39,13 +39,14 @@ import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from '../../public/scripts/extensio
 import { selectMapUpdaterSystemPrompt } from '../../public/scripts/extensions/multihog/map-updater-direct-prompt.js';
 import {
     BUILDING_POPULATION_MIN_LOOKBACK_TURNS,
-    extractPartyMemberNames,
+    extractPlayerBubbleNames,
     formatPartyRosterForMapUpdater,
     isPartyMemberAssetName,
     resolveMapUpdaterStoryWindow,
     validateBuildingPopulationTransaction,
     validatePartyMemberRemovalTransaction,
 } from '../../public/scripts/extensions/multihog/map-updater-lib.js';
+import { extractCharNameFromMemo } from '../../public/scripts/extensions/multihog/src/state/player-identity.js';
 import {
     extractCurrentTimeStr,
     formatAgentChatLogFromIndex,
@@ -151,23 +152,25 @@ function kindRule(kind) {
 
 function partyRosterSection(memo, { directPass = false } = {}) {
     const roster = formatPartyRosterForMapUpdater(memo);
-    if (!roster) return '';
+    const player = extractCharNameFromMemo(memo);
+    if (!roster && !player) return '';
+    const playerLine = player ? `Player character (from the memo [CHARACTER] sheet — never a map asset): ${player}\n` : '';
     if (directPass) {
         return `
-## PARTY NAMES (REFERENCE ONLY)
-Never ADD_ASSET these people. Do not perform unrelated PARTY cleanup unless the DIRECT INSTRUCTION asks for it.
-${roster}
+## PLAYER & PARTY NAMES (REFERENCE ONLY)
+Never ADD_ASSET the player character or any listed party member. Do not perform unrelated PARTY cleanup unless the DIRECT INSTRUCTION asks for it.
+${playerLine}${roster}
 `;
     }
     return `
-## PARTY (must not exist as assets)
-These names are the active party. Never ADD_ASSET them. If the CURRENT MAP already contains a matching CREATURE, REMOVE_ASSET that exact asset now: PARTY members travel in the player bubble and cannot remain durable map occupancy. This invariant applies to CREATURE only, not GROUP.
-${roster}
+## PLAYER & PARTY (must not exist as assets)
+Never ADD_ASSET the player character or any listed party member: they travel in the player bubble and cannot remain durable map occupancy. If the CURRENT MAP already contains a matching CREATURE, REMOVE_ASSET that exact asset now. This invariant applies to CREATURE only, not GROUP.
+${playerLine}${roster}
 `;
 }
 
 function rejectPartyMemberAssets(transaction, memo) {
-    const partyNames = extractPartyMemberNames(memo);
+    const partyNames = extractPlayerBubbleNames(memo);
     if (!partyNames.length || !transaction || typeof transaction !== 'object') return [];
     const ops = Array.isArray(transaction.operations) ? transaction.operations : [];
     return ops.flatMap((operation, index) => {
@@ -177,7 +180,7 @@ function rejectPartyMemberAssets(transaction, memo) {
         return [{
             code: 'PARTY_MEMBER_NOT_AN_ASSET',
             path: `operations[${index}].name`,
-            hint: `"${name}" is a [PARTY] member. Do not ADD_ASSET the player or party.`,
+            hint: `"${name}" is the player character or a [PARTY] member. Do not ADD_ASSET the player or party.`,
         }];
     });
 }

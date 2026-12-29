@@ -3,6 +3,8 @@
  * treats companions as map assets.
  */
 
+import { extractCharNameFromMemo } from './src/state/player-identity.js';
+
 const PARTY_FIELD_LINE = /^(Combat|Gear|Proficiencies|Attr|Saves|Skills|Traits|Feats|Abilities|Spells|HD|Status)\s*:/i;
 const PARTY_HP_HEADER = /:\s*[+-]?[\d,]+(?:\/[\d,]+)?\s*HP\b/i;
 
@@ -199,6 +201,20 @@ export function formatPartyRosterForMapUpdater(memo) {
     return formatPartyNamesBlock(extractPartyMemberNames(extractMemoSection(memo, 'PARTY')));
 }
 
+/**
+ * Every name that must never exist as a map asset: [PARTY] companions plus the
+ * [CHARACTER] player sheet. The player is protected even when a [PARTY] section
+ * exists, because extractPartyMemberNames reads only [PARTY] in that case.
+ */
+export function extractPlayerBubbleNames(memo) {
+    const names = extractPartyMemberNames(memo);
+    const player = extractCharNameFromMemo(memo);
+    if (player && !names.some(name => String(name).trim().toLowerCase() === player.toLowerCase())) {
+        names.push(player);
+    }
+    return names;
+}
+
 export function isPartyMemberAssetName(assetName, partyNames) {
     const asset = String(assetName || '').trim().toLowerCase();
     if (!asset) return false;
@@ -212,12 +228,13 @@ export function isPartyMemberAssetName(assetName, partyNames) {
 }
 
 /**
- * PARTY members live in the player bubble, never as durable map occupancy.
+ * Player-bubble names (the [CHARACTER] player plus [PARTY] members) live in the
+ * player bubble, never as durable map occupancy.
  * Require every matching CREATURE already on the map to be explicitly removed.
  * GROUP assets are intentionally outside this invariant.
  */
 export function validatePartyMemberRemovalTransaction(transaction, document, memo) {
-    const partyNames = extractPartyMemberNames(memo);
+    const partyNames = extractPlayerBubbleNames(memo);
     if (!partyNames.length) return [];
 
     const matchingAssets = (Array.isArray(document?.assets) ? document.assets : []).filter(asset =>
@@ -236,7 +253,7 @@ export function validatePartyMemberRemovalTransaction(transaction, document, mem
         return [{
             code: 'PARTY_CREATURE_MUST_BE_REMOVED',
             path: 'operations',
-            hint: `"${asset?.name || assetId}" is now an active [PARTY] member but still exists as CREATURE asset "${assetId}". Include REMOVE_ASSET with asset_id "${assetId}"; PARTY members are not map assets.`,
+            hint: `"${asset?.name || assetId}" is the player character or an active [PARTY] member but still exists as CREATURE asset "${assetId}". Include REMOVE_ASSET with asset_id "${assetId}"; player-bubble characters are not map assets.`,
         }];
     });
 }

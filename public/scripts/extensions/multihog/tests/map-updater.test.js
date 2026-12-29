@@ -6,6 +6,7 @@ import { DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT, selectMapUpdaterSystemPrompt 
 import { validateBuildingPopulationTransaction, validatePartyMemberRemovalTransaction } from '../map-updater-lib.js';
 import {
     extractPartyMemberNames,
+    extractPlayerBubbleNames,
     formatPartyRosterForMapUpdater,
     isPartyMemberAssetName,
     partyNameFromHeader,
@@ -340,8 +341,8 @@ describe('Map Updater', () => {
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('"op":"REMOVE_ASSET"');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('"area_id":"shrine-quarter"');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Never write {"type":"ADD_ASSET","asset":{...}}');
-        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Never ADD_ASSET the player or anyone listed in the supplied [PARTY] names');
-        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('If an existing CREATURE asset matches a supplied [PARTY] name, REMOVE_ASSET');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Never ADD_ASSET the player character or anyone listed in the supplied PLAYER & PARTY roster');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('If an existing CREATURE asset matches the player character or a supplied [PARTY] name, REMOVE_ASSET');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Never ADD_ASSET six identical ghouls');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('TIME MECHANICS');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('set duration to ""');
@@ -411,5 +412,51 @@ Status: Healthy
         expect(isPartyMemberAssetName('Seraphina', ['Seraphina', 'Kael'])).toBe(true);
         expect(isPartyMemberAssetName('Seraphina Nightshade', ['Seraphina'])).toBe(true);
         expect(isPartyMemberAssetName('Odran', ['Seraphina'])).toBe(false);
+    });
+
+    it('protects the [CHARACTER] player alongside [PARTY] names in every memo shape', () => {
+        const playerOnly = '[CHARACTER]\nRambo (Rim Marine): 23/23 HP\nStatus: Healthy\n[/CHARACTER]';
+        expect(extractPlayerBubbleNames(playerOnly)).toEqual(['Rambo']);
+
+        const both = '[CHARACTER]\nRambo (Rim Marine): 23/23 HP\nStatus: Healthy\n[/CHARACTER]\n'
+            + '[PARTY]\nSeraphina: 42/42 HP\nStatus: Healthy\n[/PARTY]';
+        // [PARTY] present: extractPartyMemberNames reads only [PARTY], so the
+        // player must come from the [CHARACTER] sheet explicitly.
+        expect(extractPartyMemberNames(both)).toEqual(['Seraphina']);
+        expect(extractPlayerBubbleNames(both)).toEqual(['Seraphina', 'Rambo']);
+
+        const playerAlsoListed = '[CHARACTER]\nRambo (Rim Marine): 23/23 HP\n[/CHARACTER]\n'
+            + '[PARTY]\nRambo: 23/23 HP\nStatus: Healthy\n[/PARTY]';
+        expect(extractPlayerBubbleNames(playerAlsoListed)).toEqual(['Rambo']);
+
+        expect(extractPlayerBubbleNames('')).toEqual([]);
+    });
+
+    it('requires the [CHARACTER] player CREATURE to be removed like a [PARTY] member', () => {
+        const map = {
+            assets: [
+                { id: 'rambo', kind: 'CREATURE', name: 'Rambo' },
+                { id: 'resident', kind: 'CREATURE', name: 'Odran' },
+                { id: 'rambo-patrol', kind: 'GROUP', name: 'Rambo Patrol' },
+            ],
+        };
+        const memo = '[CHARACTER]\nRambo (Rim Marine): 23/23 HP\nStatus: Healthy\n[/CHARACTER]\n'
+            + '[PARTY]\nSeraphina: 42/42 HP\nStatus: Healthy\n[/PARTY]';
+
+        const issues = validatePartyMemberRemovalTransaction({ noop: true }, map, memo);
+        expect(issues).toHaveLength(1);
+        expect(issues[0].code).toBe('PARTY_CREATURE_MUST_BE_REMOVED');
+        expect(issues[0].hint).toContain('rambo');
+        expect(issues[0].hint).toContain('player character');
+
+        expect(validatePartyMemberRemovalTransaction({
+            operations: [{ op: 'REMOVE_ASSET', asset_id: 'rambo' }],
+        }, map, memo)).toEqual([]);
+    });
+
+    it('tells the model the player character comes from the [CHARACTER] sheet', () => {
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain("[CHARACTER] sheet");
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('player character or a supplied [PARTY] name');
+        expect(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT).toContain("[CHARACTER] sheet");
     });
 });

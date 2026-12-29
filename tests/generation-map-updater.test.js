@@ -221,6 +221,26 @@ describe('server-owned Map Updater execution', () => {
         expect(mapDocument().assets).toEqual([expect.objectContaining({ name: 'Aline\'s House', notEntered: true })]);
     });
 
+    test('names the [CHARACTER] player and [PARTY] companions as never-assets in the review prompt', async () => {
+        seedLocationsBook();
+        commit(MULTIHOG_COMPONENTS.TRACKER, [{
+            type: 'set',
+            path: 'currentMemo',
+            value: '[CHARACTER]\nRambo (Rim Marine): 23/23 HP\nStatus: Healthy\n[/CHARACTER]\n'
+                + '[PARTY]\nSeraphina: 42/42 HP\nStatus: Healthy\n[/PARTY]',
+        }], 'seed-player-memo');
+        const job = claimUpdater();
+        const capture = {};
+        await executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: JSON.stringify(OCCUPANCY) }], capture) });
+        const request = occupancyRequest(capture);
+        const prompt = (request.messages || []).map(message => String(message.content || '')).join('\n');
+        expect(prompt).toContain('PLAYER & PARTY (must not exist as assets)');
+        expect(prompt).toContain('Player character (from the memo [CHARACTER] sheet');
+        expect(prompt).toContain('Rambo');
+        expect(prompt).toContain('- Seraphina');
+    });
+
     test('reads arbitrary scoped book names and ignores a matching prefix book owned by another scope', async () => {
         seedLocationsBook('The River Atlas');
         seedLocationsBook(`${PREFIX}_Locations`, 'foreign-scope');
