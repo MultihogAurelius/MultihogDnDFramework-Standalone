@@ -933,3 +933,185 @@ export function scenarioPackageToLibraryWorld(scenarioPackage, { id, worldId, no
         },
     });
 }
+
+export const DIABLO_BOOTLEG_TITLE = 'The Cathedral of Ash (Diablo Bootleg)';
+
+/**
+ * Build a validated multihog-world-library package inspired by Diablo:
+ * one village (Tristram) with two nested dungeon sublevels below it (3 mapped levels total,
+ * matching the server's MAX_HOSTED_MAP_DEPTH limit).
+ */
+export function buildDiabloBootlegWorld({ id, worldId, title = DIABLO_BOOTLEG_TITLE, now = Date.now() } = {}) {
+    const cleanTitle = String(title || DIABLO_BOOTLEG_TITLE).trim();
+    const room = (roomId, name, geometry, edges, knowledge = 'UNREVEALED') => ({
+        id: roomId,
+        name,
+        geometry: [geometry],
+        knowledge,
+        connections: edges.map(to => typeof to === 'string' ? { to, state: 'OPEN', detail: '' } : to),
+    });
+    const lock = (to, detail) => ({ to, state: 'LOCKED', detail });
+    const makeLocation = ({ key, label, parentKey, tier, overview, mapDoc, hostKey = null, hostAreaId = null }) => ({
+        key,
+        category: 'LOC',
+        role: 'lore',
+        label,
+        parentKey,
+        keywords: { primary: [label], secondary: [] },
+        fields: [{ key: 'Overview', value: clampInstructionText(overview) }],
+        extra: { extensions: { locationTier: tier } },
+        map: mapDoc
+            ? { document: normalizeDungeonMapDocument(mapDoc, label), operationIds: [], hostKey, hostAreaId }
+            : null,
+    });
+
+    const locations = [
+        makeLocation({
+            key: 'khanduras',
+            label: 'Khanduras',
+            parentKey: null,
+            tier: 'T1',
+            overview: 'A quiet kingdom shadowed by a blackened cathedral above the old village of Tristram. Beneath its nave, two nested depths descend toward fire and ruin.',
+        }),
+        makeLocation({
+            key: 'tristram',
+            label: 'Tristram',
+            parentKey: 'khanduras',
+            tier: 'T2',
+            overview: 'A weathered village huddled around a dry square and stone bridge beneath the cathedral hill. Townsfolk shelter survivors, mend iron, sell supplies, and refuse to enter the cellar stairs after dusk.',
+            mapDoc: {
+                version: 3,
+                kind: 'SETTLEMENT',
+                site: 'Tristram',
+                areas: [
+                    room('square', 'Village Square', 'Cracked flagstones surround a dry stone well and the notice post.', ['smith', 'chapel', 'inn', 'cathedral-steps'], 'VISITED'),
+                    room('smith', 'Griswold’s Smithy', 'Open hearth smoke drifts over anvil, tongs, and racks of iron blades.', ['square'], 'DISCOVERED'),
+                    room('chapel', 'Pepin’s Chapel', 'Herbal drying racks and splinted pallets line a small whitewashed hall.', ['square'], 'DISCOVERED'),
+                    room('inn', 'Rising Sun Tavern', 'A warm common room with shuttered windows and sturdy oak tables.', ['square'], 'DISCOVERED'),
+                    room('cathedral-steps', 'Cathedral Approach', 'Mossy stone steps climb past iron gates to the gaping doorway descending below.', ['square'], 'DISCOVERED'),
+                ],
+                assets: [
+                    { id: 'cain', kind: 'CREATURE', name: 'Deckard Cain', location: 'square', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Aging scholar who reads cursed relics and remembers the old monastery’s seals.' },
+                    { id: 'griswold', kind: 'CREATURE', name: 'Griswold', location: 'smith', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Broad-shouldered blacksmith who repairs iron gear and sells honest weapons.' },
+                    { id: 'pepin', kind: 'CREATURE', name: 'Pepin', location: 'chapel', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Kindly healer brewing bitter tonics and tending wounds from the depths.' },
+                    { id: 'ogden', kind: 'CREATURE', name: 'Ogden', location: 'inn', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Tavernkeeper hoarding dry grain, tallow candles, and rumors from frightened travelers.' },
+                    { id: 'wirt', kind: 'CREATURE', name: 'Wirt', location: 'cathedral-steps', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Peg-legged young smuggler hawking questionable curios beside the broken fence.' },
+                    { id: 'supplies', kind: 'OBJECT', name: 'Village provisions', location: 'inn', state: 'INTACT', knowledge: 'KNOWN', count: 16, detail: 'Torches, lamp oil, clean bandages, and dry rations kept for delvers.' },
+                ],
+            },
+        }),
+        makeLocation({
+            key: 'cathedral',
+            label: 'Depth 1 — Cathedral & Catacombs',
+            parentKey: 'tristram',
+            tier: 'T3',
+            hostKey: 'tristram',
+            hostAreaId: 'cathedral-steps',
+            overview: 'Upper dungeon sublevel beneath Tristram: desecrated nave, butcher’s chamber, royal tomb, and bone-lined catacombs leading down toward molten rock.',
+            mapDoc: {
+                version: 3,
+                kind: 'DUNGEON',
+                site: 'Depth 1 — Cathedral & Catacombs',
+                areas: [
+                    room('nave', 'Desecrated Nave', 'Ash and wax coat toppled oak pews beneath cracked stained glass.', ['vestry', lock('butcher-lair', 'Heavy oak door smeared with dried blood and hung with butcher hooks.'), 'skeleton-tomb', 'catacombs']),
+                    room('vestry', 'Ruined Vestry', 'Torn vestments and overturned reliquaries litter the dust.', ['nave']),
+                    room('butcher-lair', 'The Butcher’s Chamber', 'Iron hooks rattle over a stone slab slick with fresh gore.', [lock('nave', 'Heavy oak door barred from within.')]),
+                    room('skeleton-tomb', 'Tomb of the Old King', 'A crownless sarcophagus stands ringed by toppled braziers.', ['nave']),
+                    room('catacombs', 'Bone-Lined Catacombs', 'Low brick arches packed with yellowed skulls wind past blind alcoves.', ['nave', 'library', 'hell-stair']),
+                    room('library', 'Sunken Library', 'Rotting grimoires and brass astrolabes circle a cracked lectern.', ['catacombs']),
+                    room('hell-stair', 'Fissure to the Depths', 'Warm sulfurous air rises up obsidian-ribbed steps descending into volcanic dark.', ['catacombs']),
+                ],
+                assets: [
+                    { id: 'butcher', kind: 'CREATURE', name: 'The Butcher', location: 'butcher-lair', state: 'ACTIVE', knowledge: 'UNREVEALED', is_champion: true, detail: 'Champion: hulking aproned demon wielding a blood-caked cleaver.' },
+                    { id: 'skeleton-king', kind: 'CREATURE', name: 'King Leoric', location: 'skeleton-tomb', state: 'DORMANT', knowledge: 'UNREVEALED', is_champion: true, detail: 'Champion: towering skeletal monarch crowned in rusted iron.' },
+                    { id: 'fallen-pack', kind: 'CREATURE', name: 'Fallen Ones', location: 'vestry', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 6, detail: 'Small crimson-skinned scavengers that shriek and scatter when one falls.' },
+                    { id: 'risen-dead', kind: 'CREATURE', name: 'Risen Dead', location: 'nave', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 5, detail: 'Slow, shambling corpses raised from the cathedral graveyard.' },
+                    { id: 'goatmen', kind: 'CREATURE', name: 'Goatmen Warband', location: 'catacombs', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 5, detail: 'Horned raiders armed with crude halberds and round shields.' },
+                    { id: 'bone-archers', kind: 'CREATURE', name: 'Skeleton Archers', location: 'catacombs', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 4, detail: 'Disciplined dead archers firing from behind bone pillars.' },
+                    { id: 'grimoire', kind: 'OBJECT', name: 'Bound Grimoire', location: 'library', state: 'INTACT', knowledge: 'UNREVEALED', detail: 'An ash-edged volume describing seals holding back the deeper dark.' },
+                ],
+            },
+        }),
+        makeLocation({
+            key: 'hell',
+            label: 'Depth 2 — Caves & Hellscape',
+            parentKey: 'cathedral',
+            tier: 'T3',
+            hostKey: 'cathedral',
+            hostAreaId: 'hell-stair',
+            overview: 'Deepest dungeon sublevel: molten basalt bridges, cursed anvil forge, blood aisles, ritual levers, and the inner sanctum of the Lord of Terror.',
+            mapDoc: {
+                version: 3,
+                kind: 'DUNGEON',
+                site: 'Depth 2 — Caves & Hellscape',
+                areas: [
+                    room('magma-throat', 'Magma Throat', 'Blistering updrafts wash across stepping stones above glowing cracks.', ['lava-bridge']),
+                    room('lava-bridge', 'Bridge of Cinders', 'A narrow stone arch spans a slow river of molten slag.', ['magma-throat', 'anvil-forge', 'blood-aisle']),
+                    room('anvil-forge', 'Anvil of Fury', 'A blackened iron anvil rests intact amid cold slag and hammered chains.', ['lava-bridge']),
+                    room('blood-aisle', 'Blood Aisle', 'Chained braziers burn crimson along a causeway toward the seal chambers.', ['lava-bridge', 'lever-chambers', lock('inner-sanctum', 'Iron vault doors locked by two ritual levers in the flanking chambers.')]),
+                    room('lever-chambers', 'Archbishop’s Reliquary', 'Shattered altars and crimson banners surround the seal levers.', ['blood-aisle']),
+                    room('inner-sanctum', 'Inner Sanctum', 'A cavernous pentagram of molten glass anchors the Lord of Terror’s throne.', [lock('blood-aisle', 'Iron vault doors controlled from the reliquary levers.')]),
+                ],
+                assets: [
+                    { id: 'viper-priests', kind: 'CREATURE', name: 'Viper Priests', location: 'lava-bridge', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 4, detail: 'Scaled cultists wielding jagged spears and fire-warding charms.' },
+                    { id: 'lava-maw', kind: 'CREATURE', name: 'Lava Maw Pack', location: 'magma-throat', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 3, detail: 'Magma-crusted beasts emerging from glowing vents.' },
+                    { id: 'anvil', kind: 'OBJECT', name: 'Anvil of Fury', location: 'anvil-forge', state: 'INTACT', knowledge: 'UNREVEALED', detail: 'Cursed forge-block capable of tempering demonic iron.' },
+                    { id: 'lazarus', kind: 'CREATURE', name: 'Archbishop Lazarus', location: 'lever-chambers', state: 'ACTIVE', knowledge: 'UNREVEALED', is_champion: true, detail: 'Champion: fallen prelate in tattered scarlet robes channeling hellfire.' },
+                    { id: 'lord-of-terror', kind: 'CREATURE', name: 'The Lord of Terror', location: 'inner-sanctum', state: 'DORMANT', knowledge: 'UNREVEALED', is_champion: true, detail: 'Champion: towering horned sovereign of fear bound until the sanctum seals break.' },
+                    { id: 'blood-knights', kind: 'CREATURE', name: 'Blood Knights', location: 'blood-aisle', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 4, detail: 'Armored demonic sentinels guarding the inner vault.' },
+                    { id: 'advocates', kind: 'CREATURE', name: 'Crimson Advocates', location: 'lever-chambers', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 3, detail: 'Robed spellcasters tending the dark ritual seals.' },
+                ],
+            },
+        }),
+    ];
+
+    const clockLabel = 'Day 1, 08:00';
+    const clockMinutes = parseWorldLibraryClock(clockLabel);
+    check(clockMinutes !== null, 'Invalid starting time.');
+
+    return validateWorldLibraryPackage({
+        format: WORLD_LIBRARY_FORMAT,
+        version: WORLD_LIBRARY_VERSION,
+        id: id || generateUuid(),
+        revision: 1,
+        title: cleanTitle,
+        createdAt: now,
+        updatedAt: now,
+        geography: {
+            worldId: worldId || generateUuid(),
+            initialized: true,
+            territories: {
+                khanduras: { x: 0, y: 0, radius: 10, unit: 'km', state: 'visited' },
+            },
+            sites: {
+                tristram: { x: 0, y: 0, state: 'visited' },
+            },
+            routes: [],
+        },
+        locations,
+        simulation: {
+            clock: { label: clockLabel, minutes: clockMinutes },
+            scheduler: {
+                mapEvolutionEnabled: true,
+                mapEvolutionIntervalHours: 8,
+                mapEvolutionTickScope: 'all',
+                mapEvolutionTickCount: 1,
+            },
+            map: {
+                mapEvolutionJourneys: [],
+                mapEvolutionSelectedSiteIds: [],
+            },
+            campaignConfig: {
+                worldInstructions: {
+                    campaign: 'Only Tristram is safe for rest and resupply. Two nested dungeon sublevels descend beneath the cathedral steps: Cathedral & Catacombs, and Caves & Hellscape (3 mapped levels total, the maximum nesting depth). Keep cleared doors, broken seals, deaths, and looted relics permanent. Threats move upward only along open stairs and gates.',
+                    sites: {
+                        tristram: { premise: 'Last safe refuge above the burning dark.', evolution: 'Townsfolk hold the village and refuse to descend without armed escorts. Track village provisions strictly.' },
+                        cathedral: { premise: 'Upper dungeon sublevel beneath Tristram: cathedral and catacombs.', evolution: 'The Butcher hunts intruders once his door opens. King Leoric wakes only if his tomb is disturbed. Goatmen and skeleton archers reinforce contested halls using only surviving fighters.' },
+                        hell: { premise: 'Deepest dungeon sublevel: molten caves and seat of the Lord of Terror.', evolution: 'Viper priests guard the bridge; the inner sanctum stays locked until the reliquary levers break its seals. Only then may the Lord of Terror stir.' },
+                    },
+                },
+                syspromptModules: { world_maps: true, dungeon_reality_and_hidden_mapping: true },
+            },
+        },
+    });
+}

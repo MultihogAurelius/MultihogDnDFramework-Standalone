@@ -10,7 +10,7 @@ import { installWorld } from '../src/multihog/world-package.js';
 import { createBlankWorldLibrary } from '../src/multihog/world-library-create.js';
 import { exportCampaignWorld, importWorldLibrary, launchWorldLibrary, listWorldLibrary } from '../src/multihog/world-library.js';
 import { SALT_BELOW } from '../public/scripts/multihog/world-package.js';
-import { validateWorldLibraryPackage } from '../public/scripts/multihog/world-library-package.js';
+import { buildDiabloBootlegWorld, validateWorldLibraryPackage } from '../public/scripts/multihog/world-library-package.js';
 import { applyJourneyArrivalToDocument, dueJourneysAt } from '../public/scripts/extensions/multihog/map-transit-lib.js';
 
 let root, directories, app, lore, chats, state;
@@ -454,4 +454,28 @@ test('import rejects malformed journey cargo and passengers atomically', () => {
     expect(importWorldLibrary(app, withDestEntry, { mutationId: 'accept-route-dest-entry-area' })
         .world.simulation.map.mapEvolutionJourneys[0].entryAreaId).toBe(validDestOnlyArea);
     expect(listWorldLibrary(app)).toHaveLength(before + 1);
+});
+
+test('Diablo bootleg starter world imports, launches, and preserves both nested dungeon sublevels', () => {
+    const diablo = buildDiabloBootlegWorld();
+    const imported = importWorldLibrary(app, diablo, { mutationId: 'import-diablo-bootleg' });
+    const launched = launchWorldLibrary({
+        app,
+        chats,
+        lore,
+        worldId: imported.world.id,
+        expectedWorldRevision: imported.world.revision,
+        ownerKey: 'fixture',
+        name: 'Tristram Run',
+        mutationId: 'launch-diablo-bootleg',
+    });
+    const entries = lore.catalog({ scopeId: launched.chatId });
+    const byLabel = new Map(entries.map(entry => [entry.label, entry]));
+    expect(byLabel.get('Tristram')).toBeTruthy();
+    const depth1 = lore.getMap(byLabel.get('Depth 1 — Cathedral & Catacombs').id);
+    const depth2 = lore.getMap(byLabel.get('Depth 2 — Caves & Hellscape').id);
+    expect(depth1.hostEntryId).toBe(byLabel.get('Tristram').id);
+    expect(depth1.hostAreaId).toBe('cathedral-steps');
+    expect(depth2.hostEntryId).toBe(byLabel.get('Depth 1 — Cathedral & Catacombs').id);
+    expect(depth2.hostAreaId).toBe('hell-stair');
 });

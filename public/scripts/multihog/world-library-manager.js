@@ -4,7 +4,12 @@ import {
     createSavedWorld, deleteSavedWorld, downloadSavedWorldPackage, duplicateSavedWorld, importSavedWorld,
     listSavedWorlds, listWorldSimulations, previewSavedWorld, readSavedWorldFile, renameSavedWorld, savedWorldPreviewSummary,
 } from './world-library-client.js';
-import { scenarioPackageToLibraryWorld, worldLibraryChart } from './world-library-package.js';
+import {
+    buildDiabloBootlegWorld,
+    DIABLO_BOOTLEG_TITLE,
+    scenarioPackageToLibraryWorld,
+    worldLibraryChart,
+} from './world-library-package.js';
 import { buildGeneratedWorld, SALT_BELOW, validateWorldPackage } from './world-package.js';
 import { mountWorldChart } from './world-chart.js';
 import { createMutationEnvelopeStore } from './mutation-envelope.js';
@@ -100,11 +105,14 @@ function activeSimulationRow(sim) {
 }
 
 /** Add the bundled starter world directly into the library. */
-async function saveStarterWorld(title) {
-    const customTitle = String(title || SALT_BELOW.title).trim();
+async function saveStarterWorld(title, kind = 'salt') {
+    const defaultTitle = kind === 'diablo' ? DIABLO_BOOTLEG_TITLE : SALT_BELOW.title;
+    const customTitle = String(title || defaultTitle).trim();
     if (!customTitle) throw new Error('Enter a world name.');
-    const pkg = scenarioPackageToLibraryWorld({ ...SALT_BELOW, title: customTitle });
-    const mutationKey = `starter:${JSON.stringify([customTitle])}`;
+    const pkg = kind === 'diablo'
+        ? buildDiabloBootlegWorld({ title: customTitle })
+        : scenarioPackageToLibraryWorld({ ...SALT_BELOW, title: customTitle });
+    const mutationKey = `starter:${JSON.stringify([kind, customTitle])}`;
     const args = libraryMutations.get(mutationKey, () => ({ package: pkg, name: customTitle }));
     try {
         const result = await importSavedWorld(args.package, { name: args.name, mutationId: args.mutationId });
@@ -160,6 +168,11 @@ async function openCreateWorldDialog() {
                 <button type="button" class="rt-world-library-button is-primary" data-create-action="starter-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>
             </div>
             <div class="mh-world rt-world-library-chart" data-starter-chart hidden></div>
+            <p class="rt-world-library-help"><strong>The Cathedral of Ash (Diablo Bootleg)</strong> — Tristram village with two nested dungeon sublevels below it (Cathedral &amp; Catacombs, Caves &amp; Hellscape — the maximum 3 mapped levels).</p>
+            <div class="rt-world-library-toolbar">
+                <label>World name<input data-diablo-name maxlength="120" value="The Cathedral of Ash (Diablo Bootleg)"></label>
+                <button type="button" class="rt-world-library-button is-primary" data-create-action="diablo-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>
+            </div>
         </section>
 
         <section data-create-pane="blank" hidden>
@@ -321,14 +334,15 @@ async function openCreateWorldDialog() {
             return;
         }
 
-        if (action === 'starter-save') {
-            const name = q('[data-starter-name]').value.trim();
+        if (action === 'starter-save' || action === 'diablo-save') {
+            const kind = action === 'diablo-save' ? 'diablo' : 'salt';
+            const name = q(kind === 'diablo' ? '[data-diablo-name]' : '[data-starter-name]').value.trim();
             if (!name) { report('Enter a world name.'); return; }
             busy = true;
             form.inert = true;
             report('Adding starter world…');
             try {
-                await saveStarterWorld(name);
+                await saveStarterWorld(name, kind);
                 created = true;
                 busy = false;
                 await dialog.completeAffirmative();
@@ -438,6 +452,7 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             const emptyActions = element('div', 'rt-world-library-toolbar');
             emptyActions.append(
                 actionButton('Load Starter: The Salt Below (Darkest Dungeon Bootleg)', 'quick-starter', { icon: 'anchor', variant: 'is-primary' }),
+                actionButton('Load Starter: The Cathedral of Ash (Diablo Bootleg)', 'quick-diablo', { icon: 'skull' }),
                 actionButton('Create world', 'create', { icon: 'plus' }),
                 actionButton('Import world file', 'import', { icon: 'upload' }),
             );
@@ -594,13 +609,15 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
         }
         if (action === 'close-preview') { closePreview(); return; }
         if (action === 'import') { file.click(); return; }
-        if (action === 'quick-starter') {
+        if (action === 'quick-starter' || action === 'quick-diablo') {
+            const kind = action === 'quick-diablo' ? 'diablo' : 'salt';
+            const title = kind === 'diablo' ? DIABLO_BOOTLEG_TITLE : SALT_BELOW.title;
             busy = true;
             host.inert = true;
-            report(`Adding ${SALT_BELOW.title}…`);
+            report(`Adding ${title}…`);
             try {
-                await saveStarterWorld(SALT_BELOW.title);
-                report(`Added ${SALT_BELOW.title} to your library.`);
+                await saveStarterWorld(title, kind);
+                report(`Added ${title} to your library.`);
                 await refresh();
             } catch (error) {
                 report(error.message);

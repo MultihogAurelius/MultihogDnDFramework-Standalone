@@ -12,6 +12,8 @@ vi.mock('../src/ui/settings-popup.js', () => ({ applySettingsThemeToPopup: () =>
 vi.mock('../../../multihog/studio-assistant.js', () => ({ askStudio: vi.fn() }));
 
 import {
+    buildDiabloBootlegWorld,
+    DIABLO_BOOTLEG_TITLE,
     scenarioPackageToLibraryWorld,
     validateWorldLibraryPackage,
     worldLibraryChart,
@@ -53,6 +55,22 @@ describe('world library package chart and scenario conversion', () => {
         expect(chart.routes).toHaveLength(SALT_BELOW.routes.length);
         expect(packageChart(SALT_BELOW).territories[0].radius).toBe(20);
         expect(SALT_BELOW.routes.filter(route => route.from !== 'breach' && route.to !== 'breach').every(route => route.km <= 20)).toBe(true);
+    });
+
+    it('builds the Diablo bootleg starter world with two nested T3 dungeon sublevels (max 3 mapped levels)', () => {
+        const pkg = buildDiabloBootlegWorld({
+            id: '33333333-3333-4333-8333-333333333333',
+            worldId: '44444444-4444-4444-8444-444444444444',
+            now: 1700000000000,
+        });
+        expect(() => validateWorldLibraryPackage(pkg)).not.toThrow();
+        expect(pkg.title).toBe(DIABLO_BOOTLEG_TITLE);
+        const byKey = new Map(pkg.locations.map(loc => [loc.key, loc]));
+        expect(byKey.get('khanduras').extra.extensions.locationTier).toBe('T1');
+        expect(byKey.get('tristram').extra.extensions.locationTier).toBe('T2');
+        expect(byKey.get('cathedral').map).toMatchObject({ hostKey: 'tristram', hostAreaId: 'cathedral-steps' });
+        expect(byKey.get('hell').map).toMatchObject({ hostKey: 'cathedral', hostAreaId: 'hell-stair' });
+        expect(pkg.locations.filter(loc => loc.extra.extensions.locationTier === 'T3')).toHaveLength(2);
     });
 
     it('converts AI-generated world drafts into valid multihog-world-library packages', () => {
