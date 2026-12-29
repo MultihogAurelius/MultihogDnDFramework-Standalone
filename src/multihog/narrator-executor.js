@@ -19,7 +19,7 @@ import { attachJourney, executeTravel, survey, SURVEY_TOOL, TRAVEL_TOOL } from '
 import { presentTravelDistances } from '../../public/scripts/multihog/spatial-presentation.js';
 import { stripCyoaChoiceBlocks } from '../../public/scripts/extensions/multihog/src/state/present-now.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
-import { extractFooterLocation, findLatestDungeonLocation, mappedRoomRepair, pickActiveSiteForLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { findLatestDungeonLocation, inspectMappedRoomFooter, pickActiveSiteForLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { MAPPED_ROOM_REPAIR, TRAVEL_NARRATION_READY, TRAVEL_NARRATION_RETRY } from '../../public/scripts/multihog/spatial-prompts.js';
 import { BENCH_TOOL_NAME } from '../../public/scripts/multihog/bench-contract.js';
 import { normalizeBenchRequest } from './bench-timers.js';
@@ -134,17 +134,25 @@ function assistantPayload(run, draftPayload) {
     };
 }
 
-async function correctMappedRoom(reply, snapshot, provider, request) {
-    if (!snapshot.lore?.maps || !isLocationMappingEnabled(mergeSnapshotSettings(snapshot))) return;
+async function correctMappedRoom(reply, snapshot, provider, request, observe) {
+    if (!snapshot.lore?.maps || !isLocationMappingEnabled(mergeSnapshotSettings(snapshot))) {
+        observe?.({ decision: 'mapping-unavailable' });
+        return;
+    }
+    const inspection = inspectMappedRoomFooter(snapshot.lore.maps, reply.mes);
+    observe?.(inspection);
+    if (inspection.decision === 'ambiguous-site') {
+        throw new MultihogStateError('The Location field matches more than one hosted map. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
+    }
     const previousLocation = () => findLatestDungeonLocation((snapshot.chat?.messages || []).map(row => row.payload || row));
-    if (!extractFooterLocation(reply.mes)) {
+    if (inspection.decision === 'no-usable-field') {
         const previousSite = pickActiveSiteForLocation(Object.values(snapshot.lore.maps), previousLocation());
         if (['DUNGEON', 'INTERIOR'].includes(previousSite?.document?.kind)) {
             throw new MultihogStateError('The reply has no usable Location field after a mapped room. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
         }
         return;
     }
-    const repair = mappedRoomRepair(snapshot.lore.maps, reply.mes);
+    const { repair } = inspection;
     if (!repair) return;
     const { start, end, path, rooms } = repair;
     const setRoom = room => {
@@ -165,18 +173,20 @@ async function correctMappedRoom(reply, snapshot, provider, request) {
     for (let attempt = 0; attempt < 2; attempt++) {
         request.signal?.throwIfAborted();
         let answer = '';
-        let invalid = false;
+        let rejection;
         try {
             for await (const event of provider.dispatch({ ...request, purpose: 'narrator:location', messages, tools: [] })) {
                 if (event.type === 'delta') answer += event.text || '';
-                if (event.type === 'tool_call' || event.finishReason === 'length') invalid = true;
+                if (event.type === 'tool_call') rejection = 'correction-tool-call';
+                if (event.finishReason === 'length') rejection = 'correction-output-truncated';
             }
         } catch {
             request.signal?.throwIfAborted();
-            invalid = true;
+            rejection = 'correction-provider-interruption';
         }
         const room = answer.trim();
-        if (!invalid && rooms.includes(room)) return setRoom(room);
+        if (!rejection && rooms.includes(room)) return setRoom(room);
+        observe?.({ decision: 'correction-rejected', attempt: attempt + 1, reason: rejection ?? 'not-an-exact-room' });
         messages.push(...modelCorrection({ message: 'Return just one exact listed room name.' }));
     }
     throw new MultihogStateError('Could not confirm the occupied room after two Location corrections. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
@@ -908,7 +918,7 @@ export async function executeNarratorJob({
     const finalizedPayload = assistantPayload(run, finalDraftPayload);
     await correctMappedRoom(finalizedPayload, run.promptSnapshot, provider, {
         runId: run.id, jobId: job.id, profile: narratorProfile, secrets, signal,
-    });
+    }, testHooks.onLocationValidation);
     signal?.throwIfAborted();
     attachJourney(repository, run, finalizedPayload);
     const combatSlices = combatDone && Array.isArray(rawSlices) && rawSlices.length

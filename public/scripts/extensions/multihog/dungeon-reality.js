@@ -3752,7 +3752,8 @@ function pickActiveSiteMatch(sites, currentLocation) {
         });
         const named = candidates.filter(candidate => candidate.childNamed);
         const matches = named.length ? named : candidates;
-        if (matches.length !== 1) break;
+        if (matches.length > 1) return { ...active, ambiguous: true };
+        if (!matches.length) break;
         active = matches[0];
     }
     return active;
@@ -3762,15 +3763,20 @@ export function pickActiveSiteForLocation(sites, currentLocation) {
     return pickActiveSiteMatch(sites, currentLocation)?.site || null;
 }
 
-/** Return a constrained repair only for a recognized room-scale destination. */
-export function mappedRoomRepair(sites, message) {
+/** Inspect the footer before any inference or draft changes. */
+export function inspectMappedRoomFooter(sites, message) {
     const field = findFooterLocationField(message);
     const location = field?.location;
-    if (!location || isOpenCountryLocation(location)) return null;
+    if (!location) return { decision: 'no-usable-field' };
+    if (isOpenCountryLocation(location)) return { decision: 'open-country' };
     const match = pickActiveSiteMatch(Object.values(sites), location);
+    if (match?.ambiguous) return { decision: 'ambiguous-site' };
     const site = match?.site;
     const map = site?.document;
-    if (!['DUNGEON', 'INTERIOR'].includes(map?.kind) || !map?.areas?.length) return null;
+    if (!site) return { decision: 'unrecognized-site' };
+    if (!['DUNGEON', 'INTERIOR'].includes(map?.kind) || !map?.areas?.length) {
+        return { decision: 'outside-room-scope', siteId: site.entryId };
+    }
 
     const parts = splitLocationSegments(location);
     const path = splitLocationSegments(site.siteRoot);
@@ -3786,8 +3792,17 @@ export function mappedRoomRepair(sites, message) {
         && /(?:::|[,/>›»→])$/.test(location.slice(0, -room.length).trimEnd()));
     const namedRoom = exactRooms.length === 1 ? exactRooms[0] : matchingRooms.length === 1 ? matchingRooms[0] : null;
     if (exactRooms.length === 1 && path.every((part, index) => parts[match.start + index] === part)
-        && match.endIndex === match.start + path.length - 1) return null;
-    return { start: field.start, end: field.end, path: [...prefix, ...path], rooms, namedRoom };
+        && match.endIndex === match.start + path.length - 1) return { decision: 'accepted', siteId: site.entryId };
+    return {
+        decision: namedRoom ? 'canonicalized' : 'correction-required',
+        siteId: site.entryId,
+        repair: { start: field.start, end: field.end, path: [...prefix, ...path], rooms, namedRoom },
+    };
+}
+
+/** Return a constrained repair only for a recognized room-scale destination. */
+export function mappedRoomRepair(sites, message) {
+    return inspectMappedRoomFooter(sites, message).repair ?? null;
 }
 
 /** Resolve the stored site active under the current footer hierarchy. */

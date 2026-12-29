@@ -927,7 +927,7 @@ Repeated `CreateAreaMap` calls do not replace an already attached room graph. Ev
 
 For a nested dungeon, use the full path and current room in Location, e.g. `Khanduras, Tristram, Cathedral Approach, Depth 1 — Cathedral & Catacombs, Desecrated Nave`. Multihog can follow successive gateways when each named child identifies a unique map on its parent. It restores omitted gateway names and normalizes case or punctuation when the exact room identity is clear. The map title alone does not establish a room.
 
-If Location names a gateway and the exact room beyond it, Multihog can restore the child map title when the gateway leads to one matching room and the host has no competing room or building.
+If Location names a gateway and the exact room beyond it, Multihog can restore the child map title when the gateway leads to one matching room and the host has no competing room or building. If several child maps match, the reply stays in the draft until the location is resolved.
 
 The Map Updater and Map Evolution use the selected map's identity to distinguish the occupied site from nearby or similarly named maps. Only the occupied map gets the party's frozen area during Evolution.
 

@@ -261,7 +261,7 @@ describe('post-turn Map Agent architecture', () => {
             profileId: profile.id,
         });
         const coordinator = new GenerationCoordinator(multihog, {
-            chats, lore, directories, readSecret, provider, tools: extras.tools,
+            chats, lore, directories, readSecret, provider, tools: extras.tools, testHooks: extras.testHooks,
         });
         return { queued, done: coordinator.waitForIdle() };
     }
@@ -774,6 +774,7 @@ describe('post-turn Map Agent architecture', () => {
         const narration = location => `Earlier scene. ${'x'.repeat(1800)}\nYou stand on the landing.\n<choices>1. Look around.</choices>\n***(Status: 85/85 HP) | (XP: 48,000/64,000) | (Location: ${location})***\n***Level 9 | 08:27 AM, Day 1***`;
         const original = narration([map.site, room].filter(Boolean).join(', '));
         const requests = [];
+        const validation = [];
         let corrections = 0;
         const provider = {
             async* dispatch(request) {
@@ -790,11 +791,17 @@ describe('post-turn Map Agent architecture', () => {
                 yield { type: 'done', finishReason: 'stop' };
             },
         };
-        const { queued, done } = runTurnWithProvider('Look around.', provider);
+        const { queued, done } = runTurnWithProvider('Look around.', provider, {
+            testHooks: { onLocationValidation: event => validation.push(event) },
+        });
         await done;
         expect(requests.filter(r => r.purpose === 'narrator')).toHaveLength(1);
         expect(blob(requests.find(r => r.purpose === 'narrator'))).toContain('[MAPPED_SITES');
         expect(corrections).toBe(calls);
+        expect(validation[0].decision).toBe(calls ? 'correction-required' : 'accepted');
+        expect(validation.slice(1)).toEqual(Array.from({ length: Math.max(0, calls - Number(success)) }, (_, index) => ({
+            decision: 'correction-rejected', attempt: index + 1, reason: 'not-an-exact-room',
+        })));
         for (const request of requests.filter(r => r.purpose === 'narrator:location')) {
             expect(request.tools).toEqual([]);
             expect(blob(request)).toContain('Outer Hall');

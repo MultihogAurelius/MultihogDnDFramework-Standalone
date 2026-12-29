@@ -1,5 +1,5 @@
 import { loadDungeonMapContext } from '../src/multihog/dungeon-map-context.js';
-import { buildMappedSitesInjection, extractFooterLocation, mappedRoomRepair, pickActiveSiteForLocation } from '../public/scripts/extensions/multihog/dungeon-reality.js';
+import { buildMappedSitesInjection, extractFooterLocation, inspectMappedRoomFooter, mappedRoomRepair, pickActiveSiteForLocation } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -556,6 +556,17 @@ test('a same-named host building keeps a title-omitted footer on the host map', 
     const location = 'Marches, Red Keep, Steps, Entrance Hall';
     expect(pickActiveSiteForLocation([host, child], location)).toBe(host);
     expect(mappedRoomRepair([host, child], '(Location: ' + location + ')')).toBeNull();
+});
+
+test('a shared room name at a shared gateway leaves the omitted child identity ambiguous', () => {
+    const host = { siteRoot: 'Marches :: Red Keep', document: { kind: 'SETTLEMENT', areas: [{ name: 'Steps' }] } };
+    const children = ['Crypt', 'Ossuary'].map(name => ({
+        siteRoot: 'Marches :: Red Keep :: Steps :: ' + name,
+        document: { kind: 'INTERIOR', areas: [{ name: 'Entrance Hall' }] },
+    }));
+    const footer = location => '(Location: Marches, Red Keep, Steps, ' + location + ')';
+    expect(inspectMappedRoomFooter([host, ...children], footer('Entrance Hall')).decision).toBe('ambiguous-site');
+    expect(inspectMappedRoomFooter([host, ...children], footer('Crypt, Entrance Hall')).decision).toBe('accepted');
 });
 
 test.each(['Nave, East Transept', 'Vestry / Sacristy', 'Library (Lower Level)'])(
