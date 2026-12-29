@@ -10,7 +10,7 @@ Both author panels offer location prose, a separate multi-entity log, and [map e
 | 2. Evidence | Bounded activity per committed job, independent arrival recovery and grouped campaign undo/redo | Preserve intermediate actions and richer clash outcomes where final differences lose information. Verify longer histories and identity changes. |
 | 3. History views | Searchable multi-select history across retained steps, including renamed travelers and encounters. | Longer server-side history, linked event navigation and historical site inspection. |
 | 4. Replay | Concurrent travelers and site cues on the full map, recorded anchors, captioned stops, seeking, speed, traveler selection and independent tick queuing | Confirm visual readability in play. Add battle cards and richer clash animation. |
-| 5. Visualization Agent | On-demand prose and optional captions in one Map Studio request, with a dedicated connection selection and opt-in writing of the latest visible tick. | Durable queue and stored accounts. |
+| 5. Visualization Agent | On-demand prose and optional captions in one Map Studio request, with a dedicated connection selection and opt-in writing of the latest visible tick. | [Persistent Chronicles and historical context](#persistent-chronicles-and-historical-context), a 20,000-token input ceiling and a controlled 5k/10k/20k comparison. Unattended writing can follow separately. |
 | 6. Ordinary play | Author replay only | Opt-in activity filtered by what the character has learned. |
 
 ## Implemented author Chronicle and replay
@@ -233,15 +233,51 @@ Map small, locally defined icon, palette, effect and prominence choices to acces
 
 Extend `chronicle-reader.test.js`, `world-library-ux.test.js`, `world-simulation-panel.test.js`, `world-simulation.test.js` and `manual-evolution.test.js` with deterministic fixtures for these cases. Compare Evolution messages, tools, receipts and committed facts with interpretation enabled and disabled. A contributor play session should verify that someone can describe the gate repair and walkout from playback alone, without scrolling down to the Chronicle.
 
-#### Later work on durable accounts and scheduling
+#### Persistent Chronicles and historical context
 
-The first map pass can use the existing panel cache. Closing and reopening currently loses generated prose. Keep durable storage and unattended inference separate from the no-travel acceptance gate.
+**Next Stage 5 work, proposed for both author panels.** Save each validated account once, reopen it without inference and give the next installment enough history to explain why today's developments matter. No model-facing lookup tools or extra retrieval rounds in this phase. The server selects the relevant evidence and supplies it upfront. Keep automatic writing opt-in.
+
+Today `chronicleRequest` takes up to six same-place records from the immediately preceding step and drops all prior records above 95,000 serialized characters. The utility intent separately limits records to 100,000 characters. These limits cannot tell us whether the model has room for a week of history. A quiet step can already hide the start of a strike. The existing cache also loses the account when the panel closes.
+
+**Persistence and reuse**
+
+1. Extend the existing server-owned Chronicle utility path. Submit the target world UUID or immutable chat UUID, active scope, source job and requested selection. Resolve the committed activity on the server and verify it belongs to that user, branch, variant and audience. Recheck eligibility and evidence revision when publishing. Never promote browser-supplied prose or records to authoritative evidence.
+2. Store the validated per-place prose, captions, visual cues, source event IDs, coverage and generation metadata in the user's SQLite database. Record the source revision, historical inputs used, prompt and format versions, model and measured input size. Preserve the mapping from request-local references to durable events. Reuse existing storage if it supports independent retention and indexed reads. Back up and verify before any migration.
+3. Keep one current result per owner, scope, branch or variant, audience, tick, evidence revision and selection. Deduplicate concurrent requests and retries. Prefer a complete account when filtering. A partial account cannot replace the complete one. A prompt or model change alone must not trigger a rewrite. Explicit regeneration replaces the prior result only after successful validation and a revision-checked commit.
+4. On timeline load, hydrate the reader and replay from saved results. Keep the panel cache as an optimization. Undo hides affected accounts, redo restores matching ones, and discarded branches, stale revisions and deleted owners cannot leak into subsequent requests. Invalidate dependent context when its evidence is invalidated. Bound storage by count and bytes, prune with corresponding evidence, and report gaps. Do not rely on the five detailed undo blobs for long-term continuity.
+5. Prior prose is an interpretation. Committed evidence wins every disagreement. Keep past material dated and separate from numbered current sources. Only current evidence can justify a new claim of change, marker or caption. An ongoing dispute may provide context without becoming a fresh walkout. Never feed Chronicle output back into simulation or narration.
+
+**Input budget**
+
+Use **20,000 tokens as the hard upper bound per Chronicle request**, including the final system prompt, formatting, message framing, current evidence and background. This ceiling applies only to input. Add no reasoning or output cap. Respect a smaller model context window and leave room for generation. Use the selected model's tokenizer where available, otherwise a conservative upper bound with a documented margin. Recount after serialization. Keep transport limits independently enforced.
+
+| Priority | Include | Packing rule |
+| --- | --- | --- |
+| 1 | Prompt, output contract and complete current evidence | Reserve first. Preserve before/after values, reasons, participants and exact times. |
+| 2 | Recent committed facts for the same places, journeys and entities | Start with the preceding relevant step. Target roughly 4,000–6,000 tokens at the 20k ceiling when useful. Preserve linked facts such as a departure several quiet ticks before an arrival. |
+| 3 | Earlier validated location accounts | Fill remaining space with relevant installments, newest first for selection, then present the selected history chronologically. Use stable IDs across moves and renames. |
+
+These are flexible allocations. Never pad a short request. Exclude the target tick and all later history from background, even when writing an old tick today. Exclude unrelated sites, other scopes, failed attempts, superseded versions and duplicate filtered accounts. Keep whole passages and event groups. Trim low-priority history first and signal gaps. If current evidence alone exceeds a limit, split at place or event boundaries without separating the sides of an encounter. Report any indivisible oversized group and retain its factual display. Do not silently drop it.
+
+**Empirical comparison at 5k, 10k and 20k**
+
+Run the comparison before settling the default history depth. The same saved fixtures can exercise the request builder before persistence ships. Repeat through real save, restart and reload once persistence is implemented. No quality result is claimed yet.
+
+1. Freeze identical committed histories and prior accounts for all three arms. Include the current six-record behavior as a baseline. Use the same model, tokenizer, prompt, sampling settings, current evidence, selection and packing order. Vary only the total input ceiling between **5,000**, **10,000** and **20,000** tokens. Record actual use and remaining headroom. Include histories long enough to make all three selections different. Report short histories and split requests separately.
+2. Test the Salt Port repair and renewed strike, a merchant returning after twelve days, a recurring problem separated by quiet steps, two same-named crews, a misleading prior account contradicted by current evidence, and a quiet tick that should produce no new cue. Write an older installment after later events exist to test for hindsight. Include both independent and campaign histories.
+3. Run at least three paired repetitions per case, rotating budget order. Use the production Chronicle prompt, parser and cue validator against disposable data. Keep retries separate from first attempts. Record actual input, reasoning and output tokens where available, latency, request count, rejected references, unsupported claims, omitted developments and repeated historical events presented as new. Do not use the CLI simulation dyno for UI or readability checks.
+4. Blind the budget labels for human comparison. Score whether each passage stands alone, connects supported causes across time, distinguishes recurring people, avoids repetition and gives the current development appropriate weight. Check caption accuracy separately from prose quality. A syntactically valid response alone earns no credit for coherence.
+5. Publish per-case results and examples of regressions here. Favor the smallest budget that preserves the best observed continuity and factual accuracy at acceptable latency. Retain the 20k ceiling. If results are inconclusive, repeat the ambiguous cases before changing the default. Do not introduce lookup tools as part of this experiment.
+
+**Exit check.** After more than five ticks, close the panel and restart the server. Reopening the same tick must restore its prose, evidence links and replay captions with zero provider calls. The next request must include eligible older context within budget. Repeat after undo, redo, branch changes, failed regeneration and pruning.
+
+#### Later work on unattended writing
 
 - Use persisted pending status on the derived record or an existing compatible server job queue. Claim after commit with a bounded lease, retry count and backoff. Deduplicate by owner, source step, evidence revision, audience and prompt version. Cancel obsolete work after undo, pruning or opt-out. Recheck all keys before publishing. Failed output leaves the factual rendering intact.
 - Prefer gameplay and simulation requests. A low-priority call already running on a single inference slot can still delay the next request. On shared single-slot or unknown capacity use on-demand or idle-only dispatch with cancellation where supported. Recommend a separate endpoint for uninterrupted continuous playback. Do not promise zero resource contention. Measure queue delays and token usage.
 - Supply only allowlisted committed excerpts, changed values, event-time labels, participant references and existing explanations necessary for this batch. Treat text as untrusted evidence. Exclude rejected attempts, private reasoning, unrelated maps, transcripts and full character sheets. Split oversized input at event boundaries and signal omissions. Never silently omit the other side of a clash.
 
-**Exit check for durable accounts.** Replay after restart reuses the saved account with zero additional inference.
+**Exit check for unattended writing.** Restart during an outstanding request and verify that recovery publishes at most one eligible account without delaying the next simulation commit.
 
 ### 6. Paint the World Map during ordinary play
 
