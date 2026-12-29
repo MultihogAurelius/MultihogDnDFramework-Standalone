@@ -212,7 +212,8 @@ describe('shared welcome World bar', () => {
         root._output = new MockNode('output');
         root._places = new MockNode('div');
         root._roads = new MockNode('div');
-        root.querySelectorAll = sel => sel === 'button' ? [new MockNode('button'), new MockNode('button'), new MockNode('button')] : [];
+        const zoomButtons = [new MockNode('button'), new MockNode('button'), new MockNode('button')];
+        root.querySelectorAll = sel => sel === 'button' ? zoomButtons : [];
 
         const prevDocument = globalThis.document;
         const prevGetComputedStyle = globalThis.getComputedStyle;
@@ -231,6 +232,13 @@ describe('shared welcome World bar', () => {
             root._roadLabels.checked = true;
             root._roadLabels.onchange();
             expect(roadTexts.every(node => node.style.display === '')).toBe(true);
+
+            zoomButtons[1].onclick();
+            const zoomedTransform = layer.getAttribute('transform');
+            expect(zoomedTransform).toContain('scale(1.25)');
+            root._colorRoutes.checked = true;
+            root._colorRoutes.onchange();
+            expect(layer.getAttribute('transform')).toBe(zoomedTransform);
         } finally {
             globalThis.document = prevDocument;
             globalThis.getComputedStyle = prevGetComputedStyle;

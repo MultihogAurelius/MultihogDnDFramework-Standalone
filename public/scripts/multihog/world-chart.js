@@ -386,7 +386,7 @@ export function mountWorldChart(root, data, open) {
     if (colorRoutesToggle) {
         colorRoutesToggle.onchange = () => {
             try { globalThis.localStorage?.setItem(COLOR_ROUTES_KEY, String(colorRoutesToggle.checked)); } catch { /* ignore */ }
-            reset();
+            render();
         };
     }
     const [minus, plus, center] = root.querySelectorAll('button');
