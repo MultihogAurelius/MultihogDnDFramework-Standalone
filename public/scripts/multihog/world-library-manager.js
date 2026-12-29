@@ -155,11 +155,11 @@ async function openCreateWorldDialog() {
 
         <section data-create-pane="starter" hidden>
             <p class="rt-world-library-help"><strong>The Salt Below</strong> — a coastal expedition setting with The Hamlet, Salt Port, the Winter Road, two detailed local maps, and seven locations ready to simulate or play immediately.</p>
-            <label>World name<input data-starter-name maxlength="120" value="The Salt Below"></label>
-            <div class="mh-world rt-world-library-chart" data-starter-chart hidden></div>
             <div class="rt-world-library-toolbar">
+                <label>World name<input data-starter-name maxlength="120" value="The Salt Below"></label>
                 <button type="button" class="rt-world-library-button is-primary" data-create-action="starter-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>
             </div>
+            <div class="mh-world rt-world-library-chart" data-starter-chart hidden></div>
         </section>
 
         <section data-create-pane="blank" hidden>

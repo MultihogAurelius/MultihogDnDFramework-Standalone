@@ -1363,7 +1363,7 @@ body.rt-theme-light-active .rt-world-package button[data-action="reset"]:enabled
 body.rt-theme-light-active .rt-world-package button[data-action="generate"] { color: #115e59; background: rgba(13, 148, 136, 0.16); }
 body.rt-theme-light-active .rt-world-package button[data-action="generate"]:enabled:is(:hover, :focus-visible) { background: var(--studio-hover); border-color: currentColor; }
 
-body.rt-theme-light-active .rt-world-library-manager :is(input, select, textarea) {
+body.rt-theme-light-active .rt-world-library-manager :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
     background: rgba(255, 255, 255, 0.82);
     border-color: rgba(3, 105, 161, 0.28);
     color: #1f2937;
