@@ -2470,7 +2470,6 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 <div class="rt-onboarding-hero">
                     <button type="button" class="rt-onboarding-hero-btn rt-random-char-btn" data-archetype="char_roll">🎲 Character Creator</button>
                     <div class="rt-onboarding-hero-sub">Build your character step by step — presets, Lorebook Player Card, and full stat generation.</div>
-                    <div class="rt-world-target-echo" data-world-target-echo="character" hidden></div>
                 </div>
 
                 <div class="rt-onboarding-drawer rt-onboarding-instant-drawer" id="rt-quickstart">
