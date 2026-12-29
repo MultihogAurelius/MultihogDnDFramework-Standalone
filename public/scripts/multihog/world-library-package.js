@@ -196,10 +196,14 @@ function journey(value) {
         text(value[key], `Journey ${key} is required.`, { maximum: 256 });
     }
     check(value.fromSiteId !== value.toSiteId, 'A journey needs different endpoints.');
+    check(value.connectionKind === undefined || ['route', 'gateway'].includes(value.connectionKind),
+        'Invalid journey connection kind.');
     for (const key of ['departedAtMinutes', 'travelMinutes', 'arrivesAtMinutes']) {
         check(Number.isSafeInteger(value[key]) && value[key] >= 0, `Journey ${key} must be a non-negative integer.`);
     }
-    check(value.travelMinutes > 0, 'Journey travel time must be positive.');
+    if (value.connectionKind !== 'gateway') {
+        check(value.travelMinutes > 0, 'Journey travel time must be positive.');
+    }
     check(value.arrivesAtMinutes === value.departedAtMinutes + value.travelMinutes,
         'Journey arrival must equal departure plus travel time.');
     if (value.delayMinutes !== undefined) check(Number.isSafeInteger(value.delayMinutes) && value.delayMinutes >= 0,
@@ -226,12 +230,12 @@ function geography(value, locationKeys) {
     list(value.routes, 'Routes must be an array.', 4096);
     for (const key of Object.keys(value.territories)) check(locationKeys.has(key), `Unknown territory ${key}.`);
     for (const key of Object.keys(value.sites)) check(locationKeys.has(key), `Unknown site ${key}.`);
-    const routes = new Set();
+    const routes = new Map();
     for (const route of value.routes) {
         object(route, 'Each route must be an object.');
         text(route.id, 'Each route needs an ID.', { maximum: 256 });
         check(!routes.has(route.id), 'Duplicate route ID.');
-        routes.add(route.id);
+        routes.set(route.id, route);
         check(locationKeys.has(route.from) && locationKeys.has(route.to), `Route ${route.id} has an unknown endpoint.`);
         check(value.sites[route.from] && value.sites[route.to] && route.from !== route.to, `Route ${route.id} needs two placed sites.`);
         text(route.name, `Route ${route.id} needs a name.`, { maximum: 1000 });
@@ -383,7 +387,7 @@ function validateWorldReferences(world, locations) {
     }
 }
 
-function simulation(value, locationKeys, routeIds) {
+function simulation(value, locations, routes) {
     object(value, 'World simulation state is required.');
     for (const key of Object.keys(value)) check(['clock', 'scheduler', 'map', 'campaignConfig'].includes(key),
         `Unsupported world simulation field ${key}.`);
@@ -416,27 +420,47 @@ function simulation(value, locationKeys, routeIds) {
     list(value.map.mapEvolutionSelectedSiteIds, 'Invalid selected-site state.', 4096);
     for (const id of value.map.mapEvolutionSelectedSiteIds) {
         text(id, 'Invalid selected site ID.', { maximum: 256 });
-        check(locationKeys.has(id), `Selected site ${id} is not a world location.`);
+        check(locations.has(id), `Selected site ${id} is not a world location.`);
     }
     for (const field of ['mapEvolutionLastFiredBySite', 'mapEvolutionNextDueBySite', 'mapEvolutionIntervalHoursBySite']) {
         const records = value.scheduler[field];
         if (records === undefined) continue;
         object(records, `Invalid ${field} state.`);
-        for (const id of Object.keys(records)) check(locationKeys.has(id), `${field} references unknown site ${id}.`);
+        for (const id of Object.keys(records)) check(locations.has(id), `${field} references unknown site ${id}.`);
     }
     const instructions = value.campaignConfig.worldInstructions;
     if (instructions !== undefined) {
         object(instructions, 'World instructions must be an object.');
         if (instructions.sites !== undefined) {
             object(instructions.sites, 'World instruction sites must be an object.');
-            for (const id of Object.keys(instructions.sites)) check(locationKeys.has(id), `World instructions reference unknown site ${id}.`);
+            for (const id of Object.keys(instructions.sites)) check(locations.has(id), `World instructions reference unknown site ${id}.`);
         }
     }
+    const journeyIds = new Set();
     for (const item of value.map.mapEvolutionJourneys) {
         journey(item);
-        check(locationKeys.has(item.fromSiteId) && locationKeys.has(item.toSiteId), `Journey ${item.id} has an unknown endpoint.`);
-        if (item.connectionKind !== 'gateway') check(routeIds.has(item.routeId), `Journey ${item.id} has an unknown route.`);
-        else check(typeof item.routeId === 'string' && item.routeId.startsWith('gateway:'), `Journey ${item.id} has an invalid gateway.`);
+        const normalizedId = item.id.trim();
+        check(!journeyIds.has(normalizedId), `Duplicate journey ID ${normalizedId}.`);
+        journeyIds.add(normalizedId);
+        check(locations.has(item.fromSiteId) && locations.has(item.toSiteId), `Journey ${item.id} has an unknown endpoint.`);
+        if (item.connectionKind !== 'gateway') {
+            const route = routes.get(item.routeId);
+            check(route, `Journey ${item.id} has an unknown route.`);
+            const matchesRoute = (route.from === item.fromSiteId && route.to === item.toSiteId)
+                || (route.to === item.fromSiteId && route.from === item.toSiteId);
+            check(matchesRoute, `Journey ${item.id} route ${item.routeId} does not connect its endpoints.`);
+        } else {
+            check(typeof item.routeId === 'string' && item.routeId.startsWith('gateway:'),
+                `Journey ${item.id} has an invalid gateway.`);
+            const childKey = item.routeId.slice('gateway:'.length);
+            const child = childKey ? locations.get(childKey) : null;
+            const hostKey = child?.map?.hostKey;
+            const host = hostKey ? locations.get(hostKey) : null;
+            check(Boolean(child?.map && host?.map), `Journey ${item.id} has an unknown gateway.`);
+            const matchesGateway = (hostKey === item.fromSiteId && childKey === item.toSiteId)
+                || (childKey === item.fromSiteId && hostKey === item.toSiteId);
+            check(matchesGateway, `Journey ${item.id} gateway ${item.routeId} does not connect its endpoints.`);
+        }
     }
     check(!Object.hasOwn(value, 'tracker') && !Object.hasOwn(value, 'messages') && !Object.hasOwn(value, 'quests'),
         'Campaign, party, message and quest state cannot be stored in a world library.');
@@ -489,8 +513,8 @@ export function validateWorldLibraryPackage(input) {
         if (location.parentKey != null) check(locations.has(location.parentKey), `Missing parent ${location.parentKey}.`);
         if (location.map?.hostKey != null) check(locations.has(location.map.hostKey), `Missing map host ${location.map.hostKey}.`);
     }
-    const routeIds = geography(world.geography, new Set(locations.keys()));
-    simulation(world.simulation, new Set(locations.keys()), routeIds);
+    const routes = geography(world.geography, new Set(locations.keys()));
+    simulation(world.simulation, locations, routes);
     validateWorldReferences(world, locations);
     return world;
 }
@@ -512,7 +536,13 @@ export function validateWorldTransfer(input) {
 /** Remap structured source keys while leaving prose and permanent field values verbatim. */
 export function remapWorldLibraryReferences(value, mapping, { inText = false } = {}) {
     if (typeof value === 'string') {
-        if (!inText && mapping.has(value)) return mapping.get(value);
+        if (!inText) {
+            if (mapping.has(value)) return mapping.get(value);
+            if (value.startsWith('gateway:')) {
+                const target = value.slice('gateway:'.length);
+                if (mapping.has(target)) return `gateway:${mapping.get(target)}`;
+            }
+        }
         return value;
     }
     if (Array.isArray(value)) return value.map(item => remapWorldLibraryReferences(item, mapping, { inText }));

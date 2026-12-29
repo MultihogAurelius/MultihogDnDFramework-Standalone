@@ -11,6 +11,7 @@ import { createBlankWorldLibrary } from '../src/multihog/world-library-create.js
 import { exportCampaignWorld, importWorldLibrary, launchWorldLibrary, listWorldLibrary } from '../src/multihog/world-library.js';
 import { SALT_BELOW } from '../public/scripts/multihog/world-package.js';
 import { validateWorldLibraryPackage } from '../public/scripts/multihog/world-library-package.js';
+import { applyJourneyArrivalToDocument, dueJourneysAt } from '../public/scripts/extensions/multihog/map-transit-lib.js';
 
 let root, directories, app, lore, chats, state;
 
@@ -140,21 +141,217 @@ test('dangling simulation site references are rejected during import', () => {
     expect(listWorldLibrary(app)).toHaveLength(0);
 });
 
+function seedHostedGatewayCampaign(name) {
+    const source = install(name);
+    const hamletDoc = lore.getMap(source.ids.hamlet).document;
+    const hostAreaId = hamletDoc.areas[0].id;
+    const undercroftDoc = {
+        version: 3, site: 'Cathedral Undercroft', kind: 'DUNGEON',
+        hostSite: hamletDoc.site, hostBrief: 'Worn trapdoor beneath the hamlet.',
+        areas: [
+            { id: 'crypt-landing', name: 'Crypt Landing', knowledge: 'UNREVEALED', geometry: ['Cold stone steps.'], connections: [] },
+        ],
+        assets: [
+            { id: 'bone-raiders', kind: 'GROUP', name: 'Bone raiders', location: 'crypt-landing',
+                state: 'ACTIVE', knowledge: 'UNREVEALED', count: 5, detail: 'Waiting below.' },
+        ],
+    };
+    const created = lore.commitEntries({
+        scopeId: source.chatId,
+        mutationId: `seed-gateway-${name}`,
+        expectedScopeRevision: lore.getScopeState(source.chatId).revision,
+        operations: [{
+            op: 'create', book: `World ${source.chatId}`, category: 'LOC', label: 'Cathedral Undercroft',
+            keys: ['Cathedral Undercroft'], parentId: source.ids.hamlet,
+            fields: [{ key: 'Overview', value: 'A vaulted crypt beneath the hamlet.' }],
+            extensions: { locationTier: 'T3' },
+            map: { document: undercroftDoc, hosting: { hostEntryId: source.ids.hamlet, hostAreaId } },
+        }],
+    });
+    return { source, hamletId: source.ids.hamlet, supplyPortId: source.ids['supply-port'],
+        undercroftId: created.created[0].id, hostAreaId, childAreaId: 'crypt-landing' };
+}
+
 test('import rejects inconsistent journeys and active trips to unmapped destinations atomically', () => {
-    const valid = createBlankWorldLibrary({ title: 'Journey validation' });
+    const valid = createBlankWorldLibrary({ title: 'Journey validation', sitesPerRegion: 2 });
+    valid.geography.routes = [{
+        id: 'old-road', from: 'site-1-1', to: 'site-1-2', name: 'Old Road', distance: 10, bends: [],
+    }];
     const journey = {
-        id: 'journey-1', status: 'in_transit', fromSiteId: 'region-1', toSiteId: 'site-1-1', entityId: 'carrier-entity',
-        connectionKind: 'gateway', routeId: 'gateway:test', departedAtMinutes: 0, travelMinutes: 60, arrivesAtMinutes: 60,
+        id: 'journey-1', status: 'in_transit', fromSiteId: 'site-1-1', toSiteId: 'site-1-2', entityId: 'carrier-entity',
+        connectionKind: 'route', routeId: 'old-road', departedAtMinutes: 0, travelMinutes: 60, arrivesAtMinutes: 60,
         payload: { carrier: { id: 'carrier', kind: 'GROUP', name: 'Carrier' } },
     };
     valid.simulation.map.mapEvolutionJourneys = [journey];
     const inconsistent = structuredClone(valid);
     inconsistent.simulation.map.mapEvolutionJourneys[0].arrivesAtMinutes = 61;
     expect(() => importWorldLibrary(app, inconsistent, { mutationId: 'journey-time-mismatch' }))
-        .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_LIBRARY' }));
+        .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_LIBRARY', message: expect.stringMatching(/arrival must equal departure/i) }));
     expect(() => importWorldLibrary(app, valid, { mutationId: 'journey-unmapped-destination' }))
-        .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_LIBRARY' }));
+        .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_LIBRARY', message: expect.stringMatching(/without a local map/i) }));
     expect(listWorldLibrary(app)).toHaveLength(0);
+});
+
+test('zero-minute hosted gateway journeys export, import, launch, arrive, and re-export while overland routes still require positive travel time', () => {
+    const arrivedFixture = seedHostedGatewayCampaign('Gateway arrived');
+    setField(arrivedFixture.source.chatId, 'map', 'mapEvolutionJourneys', [{
+        id: 'gw-arrived', status: 'arrived', connectionKind: 'gateway',
+        routeId: `gateway:${arrivedFixture.undercroftId}`,
+        fromSiteId: arrivedFixture.undercroftId, toSiteId: arrivedFixture.hamletId,
+        entryAreaId: arrivedFixture.hostAreaId, entityId: 'bone-raiders-entity',
+        departedAtMinutes: 480, travelMinutes: 0, arrivesAtMinutes: 480, payload: null,
+    }], 'set-gw-arrived');
+    const savedArrived = exportCampaignWorld({ app, repository: state, chatId: arrivedFixture.source.chatId,
+        title: 'Gateway arrived export', mutationId: 'export-gw-arrived' });
+    expect(savedArrived.world.simulation.map.mapEvolutionJourneys).toHaveLength(1);
+    expect(savedArrived.world.simulation.map.mapEvolutionJourneys[0]).toMatchObject({
+        id: 'gw-arrived', status: 'arrived', connectionKind: 'gateway', travelMinutes: 0,
+    });
+
+    const transitFixture = seedHostedGatewayCampaign('Gateway transit');
+    setField(transitFixture.source.chatId, 'map', 'mapEvolutionJourneys', [{
+        id: 'gw-transit', status: 'in_transit', connectionKind: 'gateway',
+        routeId: `gateway:${transitFixture.undercroftId}`,
+        fromSiteId: transitFixture.undercroftId, toSiteId: transitFixture.hamletId,
+        entryAreaId: transitFixture.hostAreaId, entityId: 'bone-raiders-transit',
+        departedAtMinutes: 480, travelMinutes: 0, arrivesAtMinutes: 480,
+        payload: {
+            carrier: { id: 'bone-raiders', entity_id: 'bone-raiders-transit', kind: 'GROUP', name: 'Bone raiders',
+                location: transitFixture.childAreaId, state: 'ACTIVE', knowledge: 'UNREVEALED', count: 5, detail: 'Ascending.' },
+            cargo: [],
+        },
+        handoff: { observable: 'Bone raiders emerged from the crypt.', actorIntent: 'Raid the hamlet.' },
+    }], 'set-gw-transit');
+    const savedTransit = exportCampaignWorld({ app, repository: state, chatId: transitFixture.source.chatId,
+        title: 'Gateway transit export', mutationId: 'export-gw-transit' });
+    const reimported = importWorldLibrary(app, savedTransit.world, { mutationId: 'reimport-gw-transit' });
+    const launched = launchWorldLibrary({ app, chats, lore, worldId: reimported.world.id,
+        expectedWorldRevision: reimported.world.revision, ownerKey: 'fixture',
+        name: 'Gateway launched', mutationId: 'launch-gw-transit' });
+    const launchedChildId = launched.ids[transitFixture.undercroftId];
+    const launchedHamletId = launched.ids[transitFixture.hamletId];
+    const launchedJourneys = state.getComponent('campaign', launched.chatId, 'map').value.mapEvolutionJourneys;
+    expect(launchedJourneys).toHaveLength(1);
+    expect(launchedJourneys[0]).toMatchObject({
+        id: 'gw-transit',
+        routeId: `gateway:${launchedChildId}`,
+        fromSiteId: launchedChildId,
+        toSiteId: launchedHamletId,
+        travelMinutes: 0,
+    });
+    const due = dueJourneysAt(launchedJourneys, 480);
+    expect(due).toHaveLength(1);
+    const arrival = applyJourneyArrivalToDocument(lore.getMap(launchedHamletId).document, due[0], { currentTime: 'Day 1, 08:00' });
+    expect(arrival.ok).toBe(true);
+    expect(arrival.alreadyApplied).toBe(false);
+    expect(arrival.document.assets.some(asset => asset.entity_id === 'bone-raiders-transit' && asset.location === transitFixture.hostAreaId)).toBe(true);
+    const reexported = exportCampaignWorld({ app, repository: state, chatId: launched.chatId,
+        title: 'Gateway reexport', mutationId: 'reexport-gw-transit' });
+    expect(reexported.world.simulation.map.mapEvolutionJourneys[0].routeId).toBe(`gateway:${launchedChildId}`);
+
+    const base = structuredClone(savedTransit.world);
+    const route = base.geography.routes[0];
+    for (const [label, mutate, message] of [
+        ['overland zero route', world => {
+            world.simulation.map.mapEvolutionJourneys = [{
+                id: 'overland-zero', status: 'in_transit', connectionKind: 'route',
+                routeId: route.id, fromSiteId: route.from, toSiteId: route.to, entityId: 'entity-zero',
+                departedAtMinutes: 480, travelMinutes: 0, arrivesAtMinutes: 480,
+                payload: { carrier: { id: 'carrier-zero', kind: 'GROUP', name: 'Zero' } },
+            }];
+        }, 'Journey travel time must be positive.'],
+        ['overland zero omitted kind', world => {
+            world.simulation.map.mapEvolutionJourneys = [{
+                id: 'overland-omitted', status: 'in_transit',
+                routeId: route.id, fromSiteId: route.from, toSiteId: route.to, entityId: 'entity-omitted',
+                departedAtMinutes: 480, travelMinutes: 0, arrivesAtMinutes: 480,
+                payload: { carrier: { id: 'carrier-omitted', kind: 'GROUP', name: 'Omitted' } },
+            }];
+        }, 'Journey travel time must be positive.'],
+        ['negative gateway travel', world => {
+            world.simulation.map.mapEvolutionJourneys[0].travelMinutes = -1;
+            world.simulation.map.mapEvolutionJourneys[0].arrivesAtMinutes = 479;
+        }, 'Journey travelMinutes must be a non-negative integer.'],
+        ['invalid connectionKind', world => {
+            world.simulation.map.mapEvolutionJourneys[0].connectionKind = 'portal';
+        }, 'Invalid journey connection kind.'],
+    ]) {
+        const candidate = structuredClone(base);
+        mutate(candidate);
+        expect(() => importWorldLibrary(app, candidate, { mutationId: `reject-${label}` }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_LIBRARY', message }));
+    }
+});
+
+test('import rejects exact and padded duplicate journey IDs atomically', () => {
+    const valid = exportedWorld('Duplicate journey');
+    const route = valid.geography.routes[0];
+    const makeJourney = (id, entityId) => ({
+        id, status: 'in_transit', connectionKind: 'route', routeId: route.id,
+        fromSiteId: route.from, toSiteId: route.to, entityId,
+        departedAtMinutes: 480, travelMinutes: 60, arrivesAtMinutes: 540,
+        payload: { carrier: { id: `carrier-${entityId}`, entity_id: entityId, kind: 'GROUP', name: entityId } },
+    });
+    const before = listWorldLibrary(app).length;
+
+    const exact = structuredClone(valid);
+    exact.simulation.map.mapEvolutionJourneys = [makeJourney('duplicate', 'entity-a'), makeJourney('duplicate', 'entity-b')];
+    expect(() => importWorldLibrary(app, exact, { mutationId: 'duplicate-exact' }))
+        .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_LIBRARY', message: expect.stringMatching(/Duplicate journey ID/i) }));
+
+    const padded = structuredClone(valid);
+    padded.simulation.map.mapEvolutionJourneys = [makeJourney('duplicate', 'entity-a'), makeJourney(' duplicate ', 'entity-b')];
+    expect(() => importWorldLibrary(app, padded, { mutationId: 'duplicate-padded' }))
+        .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_LIBRARY', message: expect.stringMatching(/Duplicate journey ID/i) }));
+
+    expect(listWorldLibrary(app)).toHaveLength(before);
+});
+
+test('import rejects nonexistent gateways and mismatched route or gateway endpoints while allowing both valid gateway directions', () => {
+    const fixture = seedHostedGatewayCampaign('Gateway topology');
+    const base = exportCampaignWorld({ app, repository: state, chatId: fixture.source.chatId,
+        title: 'Gateway topology base', mutationId: 'export-gw-topology' }).world;
+    const before = listWorldLibrary(app).length;
+    const route = base.geography.routes[0];
+    const makeJourney = overrides => ({
+        id: 'topology-journey', status: 'in_transit', connectionKind: 'gateway',
+        routeId: `gateway:${fixture.undercroftId}`,
+        fromSiteId: fixture.undercroftId, toSiteId: fixture.hamletId,
+        entityId: 'ghost-entity', departedAtMinutes: 480, travelMinutes: 0, arrivesAtMinutes: 480,
+        payload: { carrier: { id: 'ghost-carrier', entity_id: 'ghost-entity', kind: 'GROUP', name: 'Ghost caravan' } },
+        ...overrides,
+    });
+
+    for (const [label, overrides, pattern] of [
+        ['empty gateway suffix', { routeId: 'gateway:' }, /unknown gateway/i],
+        ['missing gateway target', { routeId: 'gateway:does-not-exist' }, /unknown gateway/i],
+        ['unhosted mapped site', { routeId: `gateway:${fixture.hamletId}`, fromSiteId: fixture.hamletId, toSiteId: fixture.supplyPortId }, /unknown gateway/i],
+        ['mismatched gateway endpoints', { fromSiteId: fixture.undercroftId, toSiteId: fixture.supplyPortId }, /does not connect its endpoints/i],
+        ['mismatched route endpoints', { connectionKind: 'route', routeId: route.id, travelMinutes: 60, arrivesAtMinutes: 540,
+            fromSiteId: fixture.hamletId, toSiteId: fixture.undercroftId }, /does not connect its endpoints/i],
+    ]) {
+        const candidate = structuredClone(base);
+        candidate.simulation.map.mapEvolutionJourneys = [makeJourney(overrides)];
+        expect(() => importWorldLibrary(app, candidate, { mutationId: `reject-${label}` }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_LIBRARY', message: expect.stringMatching(pattern) }));
+    }
+    expect(listWorldLibrary(app)).toHaveLength(before);
+
+    const descend = structuredClone(base);
+    descend.simulation.map.mapEvolutionJourneys = [makeJourney({
+        id: 'gw-descend', fromSiteId: fixture.hamletId, toSiteId: fixture.undercroftId,
+        entryAreaId: fixture.childAreaId,
+    })];
+    expect(importWorldLibrary(app, descend, { mutationId: 'accept-gw-descend' }).world.simulation.map.mapEvolutionJourneys)
+        .toHaveLength(1);
+
+    const ascend = structuredClone(base);
+    ascend.simulation.map.mapEvolutionJourneys = [makeJourney({
+        id: 'gw-ascend', fromSiteId: fixture.undercroftId, toSiteId: fixture.hamletId,
+        entryAreaId: fixture.hostAreaId,
+    })];
+    expect(importWorldLibrary(app, ascend, { mutationId: 'accept-gw-ascend' }).world.simulation.map.mapEvolutionJourneys)
+        .toHaveLength(1);
 });
 
 test('duplicate location labels retain distinct IDs and parent references on launch', () => {
