@@ -2560,7 +2560,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 }).join('')}
                             </select>
                         </div>
-                        <div class="rt-onboarding-field">
+                        <div class="rt-onboarding-field" data-genre-picker>
                             <span class="rt-onboarding-field-label">Genre</span>
                             <select id="rt-onboarding-genre" class="text_pole" style="width: auto; min-width: 90px; padding: 2px 4px; font-size: 11px; height: 22px; border-radius: 4px; background: var(--black70a);">
                                 <option value="fantasy" ${onboardingGenre === 'fantasy' ? 'selected' : ''}>⚔️ Fantasy RPG</option>
@@ -2689,7 +2689,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         </div>
                     </div>
                     <div class="rt-cr-row">
-                        <div class="rt-cr-field">
+                        <div class="rt-cr-field" data-genre-picker>
                             <label class="rt-cr-label">Genre <span class="rt-cr-help-icon" title="You must select a specific genre to see its related classes in the Class dropdown. Otherwise, only generic classes are shown.">?</span></label>
                             <select id="rt-cr-genre" class="text_pole rt-cr-input">
                                 <option value="">✨ None — AI decides from context</option>
