@@ -137,4 +137,11 @@ describe('shared welcome World bar', () => {
         expect(renderer).toContain('data-world-target-echo="other"');
         expect(renderer).not.toContain('rt-world-doors');
     });
+
+    it('ignores bubbling file-picker cancel events inside Popup dialogs', () => {
+        const popupJs = readFileSync(new URL('../../../popup.js', import.meta.url), 'utf8');
+        expect(popupJs).toContain('if (evt.target !== this.dlg) return;');
+        const managerJs = readFileSync(new URL('../../../multihog/world-library-manager.js', import.meta.url), 'utf8');
+        expect(managerJs).toContain('file.addEventListener(\'cancel\', event => event.stopPropagation());');
+    });
 });

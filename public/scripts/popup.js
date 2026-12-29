@@ -559,6 +559,7 @@ export class Popup {
 
         // Bind dialog listeners manually, so we can be sure context is preserved
         const cancelListener = async (evt) => {
+            if (evt.target !== this.dlg) return;
             if (!this.#allowEscapeClose) {
                 evt.preventDefault();
                 evt.stopPropagation();

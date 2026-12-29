@@ -590,6 +590,7 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             }
         }
     });
+    file.addEventListener('cancel', event => event.stopPropagation());
     file.addEventListener('change', async () => {
         if (!file.files?.length || busy) return;
         busy = true; host.inert = true;
