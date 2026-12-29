@@ -3541,7 +3541,7 @@ export function listMappedSiteSummaries(sites) {
  * Index of existing maps. Defaults to a compact read-only manifest for the Narrator,
  * and includes attachment cell choices and CreateAreaMap details when requested by the Map Agent.
  */
-export function buildMappedSitesInjection(sites, { forMapAgent = false } = {}) {
+export function buildMappedSitesInjection(sites, { forMapAgent = false, currentLocation = '' } = {}) {
     const rows = listMappedSiteSummaries(sites);
     if (forMapAgent) {
         const lines = rows.length
@@ -3553,10 +3553,15 @@ export function buildMappedSitesInjection(sites, { forMapAgent = false } = {}) {
         return `[MAPPED_SITES — INTERNAL]\nOnly the site entries below have maps. LOC IDs are lore references, never proof of a map. A listed cell or BUILDING has no separate map unless listed as its own site.\n${guidance}\n\n${lines.join('\n')}\n[/MAPPED_SITES]\n`;
     }
     const lines = rows.length
-        ? rows.map(row => `- ${row.siteRoot} (${row.kind}${row.hostSite ? `; inside ${row.hostSite}` : ''})`)
+        ? rows.map(row => {
+            const path = splitLocationSegments(row.siteRoot);
+            const atGateway = path.length >= 3 && locationContainsSiteRoot(currentLocation, path.slice(0, -1).join(' :: '));
+            const rooms = atGateway && row.cells?.length ? `\n  Mapped areas: ${row.cells.join(' | ')}` : '';
+            return `- ${row.siteRoot} (${row.kind}${row.hostSite ? `; inside ${row.hostSite}` : ''})${rooms}`;
+        })
         : ['- None.'];
     const guidance = rows.length
-        ? 'Existing mapped sites (read-only reference). Use exact mapped site names in Location footers when inside one. DUNGEON_REALITY is attached when inside a mapped site.'
+        ? 'Existing mapped sites (read-only reference). On entry and every turn inside, copy the complete mapped path including the gateway area into Location, then append the exact occupied area. Never end at a dungeon or interior name. Keep unseen rooms private. DUNGEON_REALITY is attached when inside a mapped site.'
         : 'No private maps exist yet. Narrate locations naturally; the external post-turn Map Agent manages map creation.';
     return `[MAPPED_SITES — INTERNAL]\n${guidance}\n\n${lines.join('\n')}\n[/MAPPED_SITES]\n`;
 }
@@ -3701,7 +3706,23 @@ export function pickActiveSiteForLocation(sites, currentLocation) {
             best = { site, score };
         }
     }
-    return best?.site || null;
+    // A hosted map may be named without its gateway area. Require the
+    // complete host path and a real area on that host, never a bare leaf.
+    if (!best) return null;
+    const host = splitLocationSegments(best.site.siteRoot);
+    const footer = splitLocationSegments(currentLocation);
+    const next = footer[best.score.endIndex + 1];
+    if (!next) return best.site;
+    const candidates = (sites || []).filter(site => {
+        const path = splitLocationSegments(site.siteRoot);
+        if (path.length < 3 || normalizeDungeonLabel(path.at(-1)) !== normalizeDungeonLabel(next)) return false;
+        const parent = path.slice(0, -2);
+        if (parent.length < host.length || parent.length > best.score.endIndex + 1) return false;
+        const start = best.score.endIndex + 1 - parent.length;
+        return parent.every((part, i) => normalizeDungeonLabel(part) === normalizeDungeonLabel(footer[start + i]))
+            && siteDocument(best.site)?.areas?.some(area => normalizeDungeonLabel(area.name) === normalizeDungeonLabel(path.at(-2)));
+    });
+    return candidates.length === 1 ? candidates[0] : best.site;
 }
 
 /** Resolve the stored site active under the current footer hierarchy. */

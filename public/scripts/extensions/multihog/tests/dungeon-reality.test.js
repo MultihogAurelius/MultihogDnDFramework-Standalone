@@ -1710,6 +1710,14 @@ The last guard falls and a loose stone reveals a niche.
         expect(resolveActiveDungeonSite(state, 'Blackwater, South Ward, Residential House, Entry')?.siteRoot)
             .toBe('Blackwater :: South Ward :: Residential House');
         expect(resolveActiveDungeonSite(state, 'Ashford, North Residential Streets')?.siteRoot).toBe('Ashford');
+        expect(resolveActiveDungeonSite(state, 'Ashford, Residential House')?.siteRoot)
+            .toBe('Ashford :: North Residential Streets :: Residential House');
+        expect(resolveActiveDungeonSite(state, 'Residential House')).toBeNull();
+
+        const host = { siteRoot: 'Ashford', document: { areas: [{ name: 'North' }, { name: 'South' }] } };
+        const ambiguous = { sites: { host, north: { siteRoot: 'Ashford :: North :: House' }, south: { siteRoot: 'Ashford :: South :: House' } } };
+        expect(resolveActiveDungeonSite(ambiguous, 'Ashford, House')).toBe(host);
+        expect(resolveActiveDungeonSite(ambiguous, 'Ashford, South, House')).toBe(ambiguous.sites.south);
     });
 
     it('authorizes settlement creation only when absorption includes the active standalone peer', () => {

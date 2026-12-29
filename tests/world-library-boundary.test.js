@@ -1,3 +1,5 @@
+import { loadDungeonMapContext } from '../src/multihog/dungeon-map-context.js';
+import { buildMappedSitesInjection, pickActiveSiteForLocation } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -478,6 +480,22 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
     expect(depth1.hostAreaId).toBe('cathedral-steps');
     expect(depth2.hostEntryId).toBe(byLabel.get('Depth 1 — Cathedral & Catacombs').id);
     expect(depth2.hostAreaId).toBe('hell-stair');
+    const sites = lore.listMaps({ scopeId: launched.chatId }).map(site => ({ ...site, siteRoot: site.document.site }));
+    const gateway = 'Khanduras, Tristram, Cathedral Approach';
+    const title = 'Depth 1 — Cathedral & Catacombs';
+    expect(buildMappedSitesInjection(sites, { currentLocation: gateway })).toContain('Desecrated Nave');
+    expect(lore.getMap(depth1.hostEntryId).document.assets).toContainEqual(expect.objectContaining({
+        kind: 'SUBDUNGEON', name: title, location: 'cathedral-steps',
+    }));
+    expect(depth1.document.assets).toContainEqual(expect.objectContaining({ kind: 'SUBDUNGEON', location: 'hell-stair' }));
+    for (const location of [gateway + ', ' + title, 'Khanduras, Tristram, ' + title, gateway + ', ' + title + ', Desecrated Nave']) {
+        const context = loadDungeonMapContext({
+            lore, run: { chatId: launched.chatId },
+            chats: { getChat: () => ({ messages: [{ mes: `***(Location: ${location})***`, is_user: false }] }) },
+        });
+        expect(context.siteRoot).toBe(depth1.document.site);
+        expect(pickActiveSiteForLocation(sites, location)?.siteRoot).toBe(depth1.document.site);
+    }
 });
 
 test('Starship Troopers bootleg starter world imports and launches cleanly', () => {

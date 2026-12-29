@@ -7,6 +7,7 @@ import {
     applyDungeonMapTransaction,
     findLatestDungeonLocation,
     locationContainsSiteRoot,
+    pickActiveSiteForLocation,
     normalizeDungeonLabel,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { MultihogStateError } from './errors.js';
@@ -50,14 +51,15 @@ export function loadDungeonMapContext({ lore, chats, run, settings, siteRoot = '
         ...site,
         siteRoot: site.document.site || site.label,
     }));
+    const active = pickActiveSiteForLocation(sites, currentLocation);
     const matches = siteId
         ? sites.filter(site => site.entryId === siteId)
         : requested
             ? sites.filter(site => normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(requested))
-            : sites.filter(site => locationContainsSiteRoot(currentLocation, site.siteRoot));
+            : sites.filter(site => active && normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(active.siteRoot));
     const candidates = matches.map(site => siteContext(site, currentLocation, {
         prefix: text(settings?.routerCampaignPrefix),
-        isActiveSite: Boolean(currentLocation && locationContainsSiteRoot(currentLocation, site.siteRoot)),
+        isActiveSite: site === active || Boolean(currentLocation && locationContainsSiteRoot(currentLocation, site.siteRoot)),
     }));
     // Nested sites are selected by the most specific canonical breadcrumb.
     candidates.sort((a, b) => normalizeDungeonLabel(b.siteRoot).length - normalizeDungeonLabel(a.siteRoot).length);

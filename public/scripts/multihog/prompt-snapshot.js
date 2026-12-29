@@ -353,7 +353,7 @@ function formatMaps(snapshot, settings) {
     };
     const chat = chatPayloads(snapshot);
     const currentLocation = findLatestDungeonLocation(chat);
-    const parts = [buildMappedSitesInjection(sites)];
+    const parts = [buildMappedSitesInjection(sites, { currentLocation })];
     const active = resolveActiveDungeonSite({ sites }, currentLocation);
     const mentioned = resolveMentionedDungeonSites({ sites }, findLatestPlayerText(chat));
     const sitesToInject = [active, ...mentioned]
