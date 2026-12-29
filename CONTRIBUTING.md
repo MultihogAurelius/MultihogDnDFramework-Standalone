@@ -5,6 +5,8 @@ Every pull request, including a boon, must open with **2–3 short sentences in 
 1. What problem do actual users face, and what gets better for them?
 2. Why does this need to live in `main`? If a standalone plugin could solve it, why does the framework need to change?
 
+**Assume the maintainer knows nothing about your proposal.** Your summary must introduce the problem and solution before discussing implementation details, dependencies, limitations or prerequisites. If understanding your summary requires already understanding your PR, you have failed to summarize it.
+
 Make the benefit clear enough to justify the work of reviewing and maintaining the change. If I can't understand the purpose and value in **10 seconds**, I'll close the PR immediately without reading further. If the summary looks like unedited AI output, I'll reject it immediately.
 
 ## What belongs here
