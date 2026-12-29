@@ -27,7 +27,9 @@ If you're adding 20,000 lines for a feature that appears to benefit only you, do
 
 ## AI is welcome
 
-**It's perfectly fine for AI to write 100% of the code.** You’re responsible for what you submit. Be ready to explain how it works, why the change needs to be this large, and how you checked that it solves the user's problem.
+**It's perfectly fine for AI to write 100% of the code.** You’re responsible for what you submit.
+
+**Your involvement must be evident in the PR and the review discussion.** You need to convince me that you personally reviewed the work and understand both what you're proposing and what the code actually does. Explain in your own words why you chose this approach, why the change needs to be this large, and what you checked to confirm it solves the user's problem. If I’m not convinced you understand the change, I’ll reject the PR.
 
 If the PR looks like half-baked, “vibe-coded” bloat that you don't understand yourself, I'll reject it.
 
