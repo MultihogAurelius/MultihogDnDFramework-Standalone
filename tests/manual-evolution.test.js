@@ -414,15 +414,19 @@ describe('durable manual Map Evolution', () => {
         let view = state.listEvolutionHistory(chat.chatId);
         expect(view.history).toHaveLength(1);
         expect(view.history[0].id).toBe(historyGroupId);
+        const tickIds = simulationTimeline(state, chat.chatId).map(tick => tick.id);
+        expect(new Set(tickIds).size).toBe(2);
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('10:00 PM');
         state.changeEvolutionHistory({ chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions,
             action: 'undo', mutationId: 'undo-group' }, lore);
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('06:00 AM');
         expect(JSON.stringify(lore.getMap(siteId).document)).not.toContain('A ration notice.');
+        expect(simulationTimeline(state, chat.chatId)).toHaveLength(0);
         view = state.listEvolutionHistory(chat.chatId);
         state.changeEvolutionHistory({ chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions,
             action: 'redo', mutationId: 'redo-group' }, lore);
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('10:00 PM');
+        expect(simulationTimeline(state, chat.chatId).map(tick => tick.id)).toEqual(tickIds);
         view = state.listEvolutionHistory(chat.chatId);
         state.changeEvolutionHistory({ chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions,
             action: 'undo', mutationId: 'undo-group-again' }, lore);
@@ -430,6 +434,7 @@ describe('durable manual Map Evolution', () => {
         await worker().waitForIdle();
         expect(state.listEvolutionHistory(chat.chatId).history).toHaveLength(1);
         expect(state.listEvolutionHistory(chat.chatId).history[0].id).not.toBe(historyGroupId);
+        expect(simulationTimeline(state, chat.chatId).some(tick => tickIds.includes(tick.id))).toBe(false);
     });
 
     test('retains at most five Evolution passes per campaign', async () => {
@@ -438,6 +443,9 @@ describe('durable manual Map Evolution', () => {
             await worker().waitForIdle();
         }
         expect(state.listEvolutionHistory(chat.chatId).history).toHaveLength(5);
+        const timeline = simulationTimeline(state, chat.chatId);
+        expect(timeline).toHaveLength(7);
+        expect(timeline.every(tick => tick.activity?.version === 1)).toBe(true);
         expect(state.database.prepare('SELECT sum(raw_bytes + length(compressed_payload)) AS bytes FROM multihog_evolution_history').get().bytes)
             .toBeLessThanOrEqual(16 * 1024 * 1024);
     });

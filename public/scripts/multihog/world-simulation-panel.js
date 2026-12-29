@@ -7,6 +7,7 @@ import {
 } from './world-library-client.js';
 import { worldLibraryChart } from './world-library-package.js';
 import { mountWorldChart } from './world-chart.js';
+import { activeJourneyLabel, appendSimulationActivity, createSimulationReplay, replayable } from './simulation-replay.js';
 import { createMutationEnvelopeStore, isDefinitiveMutationError } from './mutation-envelope.js';
 import {
     formatIndependentTickSummary,
@@ -35,6 +36,7 @@ function timelineSignature(timeline) {
         tick?.status || '',
         tick?.timeLabel || '',
         tick?.output || null,
+        tick?.activity || null,
     ]));
 }
 
@@ -81,6 +83,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 <button type="button" class="rt-world-library-button" data-action="launch"><i class="fa-solid fa-person-walking" aria-hidden="true"></i>Play This World</button>
             </div>
             <p class="rt-world-library-help">Continuous ticks run on the server and keep running after this panel closes.</p>
+            <section data-replay class="rt-sim-replay" hidden></section>
             <div data-timeline></div>
         </div>
         <p data-status role="status" aria-live="polite"></p>`;
@@ -101,6 +104,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     const operationFences = new Map();
     const openTickIds = new Set();
     let lastTimelineSig = '';
+    let replay, liveChart, lastChartSig, chartLabels = new Map(), selectedSite = '', latestTimeline = [];
     let closed = false, refreshSerial = 0, profileSerial = 0;
     const lifetime = new AbortController();
     function invalidatePanel() {
@@ -108,6 +112,8 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         refreshSerial++;
         profileSerial++;
         lifetime.abort();
+        replay?.clear();
+        liveChart?.dispose();
     }
     const dialog = new Popup(host, POPUP_TYPE.TEXT, '', { leftAlign: true, wide: true, large: true,
         allowVerticalScrolling: true, okButton: 'Close', onClosing: () => {
@@ -153,10 +159,17 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             const headlineParts = [
                 current?.clock?.label ? `Clock: ${current.clock.label}` : 'Clock: unavailable',
             ];
-            const journeyCount = current?.journeys?.length || 0;
+            const journeys = (current?.journeys || []).filter(journey => journey.status === 'in_transit');
+            const journeyCount = journeys.length;
             if (journeyCount > 0) headlineParts.push(`${journeyCount} active journey${journeyCount === 1 ? '' : 's'}`);
             headlineParts.push(current?.activeRun ? 'Tick in progress…' : (current?.schedule?.enabled ? 'Running continuously' : 'Idle'));
             runtime.append(node('p', 'rt-simulation-identity', headlineParts.join(' · ')));
+            if (journeyCount) {
+                const list = node('ul', 'rt-sim-journey-strip');
+                for (const journey of journeys) list.append(node('li', 'rt-sim-journey-item',
+                    activeJourneyLabel(journey, chartLabels, current?.clock?.minutes)));
+                runtime.append(list);
+            }
 
             const tech = node('p', 'rt-sim-advanced-only rt-world-library-meta',
                 `${simulation.title} · runtime ${simulation.worldId} · revision ${current?.revision ?? simulation.revision} · ${current?.status || simulation.status} · chat: none`);
@@ -194,11 +207,33 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         const sig = timelineSignature(timeline);
         if (sig === lastTimelineSig) return;
         lastTimelineSig = sig;
+        latestTimeline = timeline;
+        paintTimeline(timeline);
+        replay?.update(timeline);
+    }
+
+    function playback() {
+        return replay ??= createSimulationReplay(host.querySelector('[data-replay]'));
+    }
+
+    function paintTimeline(timeline) {
         const hostTimeline = host.querySelector('[data-timeline]');
         hostTimeline.replaceChildren(node('h4', '', 'Chronicle'));
+        if (selectedSite) {
+            const clear = node('button', 'rt-sim-preset-btn', 'Show all sites');
+            clear.type = 'button';
+            clear.onclick = () => { selectedSite = ''; paintTimeline(latestTimeline); };
+            hostTimeline.append(node('p', '', chartLabels.get(selectedSite)), clear);
+        }
         if (!timeline.length) {
             hostTimeline.append(node('p', 'rt-world-library-help', 'No ticks recorded yet. Advance the world to start its chronicle.'));
             return;
+        }
+        if (timeline.some(tick => replayable(tick.activity))) {
+            const follow = node('button', 'rt-sim-preset-btn', 'Follow new ticks');
+            follow.type = 'button';
+            follow.onclick = () => playback().follow(latestTimeline);
+            hostTimeline.append(follow);
         }
         timeline.forEach((tick, index) => {
             const id = tickIdentity(tick, index);
@@ -210,12 +245,12 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             });
             detail.append(node('summary', '', formatIndependentTickSummary(tick)));
             const body = node('div', 'rt-simulation-tick-body');
-            if (tick.output?.changed === false) {
-                body.append(node('p', 'rt-world-library-help', 'No state changes were recorded on this tick.'));
-            } else if (Array.isArray(tick.output?.affectedIds) && tick.output.affectedIds.length) {
-                body.append(node('p', 'rt-world-library-help', `Affected entries: ${tick.output.affectedIds.join(', ')}`));
+            if (tick.activity) {
+                appendSimulationActivity(body, tick.activity, () => playback().play(tick.activity), { siteId: selectedSite });
             } else if (tick.output?.skipped) {
                 body.append(node('p', 'rt-world-library-help', `Tick skipped: ${tick.output.skipped}`));
+            } else if (tick.output?.changed === false) {
+                body.append(node('p', 'rt-world-library-help', 'No state changes were recorded on this tick.'));
             }
             const rawDetails = node('details', 'rt-sim-advanced-only');
             rawDetails.append(node('summary', '', 'Raw tick data (JSON)'));
@@ -230,10 +265,13 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         const serial = ++refreshSerial;
         refreshing = true;
         try {
-            const next = await getWorldSimulationStatus(simulation.worldId, undefined, { signal: lifetime.signal });
+            const next = await getWorldSimulationStatus(simulation.worldId, undefined, { signal: lifetime.signal, includeChart: true });
             if (closed || serial !== refreshSerial) return;
             current = next;
             simulation = { ...simulation, ...current };
+            chartLabels = new Map(current.siteLabels || []);
+            if (selectedSite && !chartLabels.has(selectedSite)) selectedSite = '';
+            paintChart(current.chart);
             render();
             await refreshTimeline(serial);
         } catch (error) {
@@ -282,17 +320,30 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             throw error;
         }
     }
+    function paintChart(data) {
+        if (typeof document.createElementNS !== 'function') return;
+        const chartSig = JSON.stringify(data || null);
+        if (chartSig === lastChartSig) return;
+        lastChartSig = chartSig;
+        liveChart?.dispose();
+        chartEl.hidden = !(data?.sites?.length || data?.territories?.length);
+        if (!chartEl.hidden) {
+            liveChart = mountWorldChart(chartEl, data, site => {
+                if (!simulation) return report(site.label);
+                selectedSite = site.id;
+                paintTimeline(latestTimeline);
+            });
+        }
+    }
+
     async function loadPreviewChart() {
+        if (simulation) return;
         if (typeof previewSavedWorld !== 'function' || typeof document.createElementNS !== 'function') return;
         try {
             const result = await previewSavedWorld(library.worldId, library.revision, { signal: lifetime.signal });
-            if (closed || !result?.package) return;
+            if (closed || simulation || !result?.package) return;
             if (result.package.title && titleEl && !simulation?.title) titleEl.textContent = result.package.title;
-            const chart = worldLibraryChart(result.package);
-            if (chart.sites.length || chart.territories.length) {
-                mountWorldChart(chartEl, chart, site => report(site.label));
-                chartEl.hidden = false;
-            }
+            paintChart(worldLibraryChart(result.package));
         } catch {
             /* Preview chart is optional; simulation controls work without it. */
         }

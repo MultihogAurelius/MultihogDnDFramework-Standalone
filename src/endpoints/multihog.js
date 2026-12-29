@@ -166,7 +166,7 @@ router.post('/worlds/simulation/status', (request, response) => {
     try {
         const body = request.body || {};
         response.json(simulationRuntimeFor(request).get(body.worldId || body.simulationId,
-            { expectedRevision: body.expectedRevision }));
+            { expectedRevision: body.expectedRevision, includeChart: body.includeChart === true }));
     } catch (error) { sendError(response, error); }
 });
 

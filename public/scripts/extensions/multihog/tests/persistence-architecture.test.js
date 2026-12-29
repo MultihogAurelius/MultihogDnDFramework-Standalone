@@ -68,6 +68,7 @@ describe('SQLite-only persistence architecture', () => {
             'multihog.distanceUnits',
             'multihog.worldColorRoutes',
             'multihog.worldPreviewDetached',
+            'multihog.worldSimulationMode',
         ]);
         // These owners build a geometry key for a panel or validate against the typed UI definitions.
         const dynamic = new Map([

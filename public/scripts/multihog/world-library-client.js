@@ -67,8 +67,8 @@ export function listWorldSimulationProfiles(options = {}) {
     return request('simulation/profiles', {}, options).then(result => result.profiles || []);
 }
 
-export function getWorldSimulationStatus(worldId, expectedRevision, options = {}) {
-    return request('simulation/status', { worldId, expectedRevision }, options);
+export function getWorldSimulationStatus(worldId, expectedRevision, { includeChart, ...options } = {}) {
+    return request('simulation/status', { worldId, expectedRevision, includeChart }, options);
 }
 
 export function advanceWorldSimulation({ worldId, expectedRevision, profileId, expectedProfileRevision,

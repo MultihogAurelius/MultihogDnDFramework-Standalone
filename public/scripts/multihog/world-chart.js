@@ -149,7 +149,7 @@ function drawTraffic(layer, placed, roads, traffic, curves) {
     if (traffic.time && tail === heading) heading.textContent += ' · No travelers in view';
 }
 
-export function mountWorldChart(root, data, open) {
+export function mountWorldChart(root, data, open, { activity = false } = {}) {
     root.innerHTML = `<div class="mh-tools"><select aria-label="Territory"><option value="">All territories</option></select>
         <button aria-label="Zoom out">−</button><button aria-label="Zoom in">+</button><button>Recenter</button>
         <span class="mh-tools-toggles">
@@ -177,6 +177,18 @@ export function mountWorldChart(root, data, open) {
     for (const [id, label] of territories) select.add(new Option(label, id));
     let zoom, x, y, scale, points, circles, start, drag, rafId = 0, lastZoom = null;
     let zoomFixedNodes = [], roadLabelNodes = [];
+    let activityLayer, activityProject, activityCurves, activityMarkers = [];
+    function renderActivity() {
+        if (!activityLayer) return;
+        activityLayer.replaceChildren();
+        for (const marker of activityMarkers) {
+            const point = marker.point ? activityProject(marker.point) : activityCurves.get(marker.routeId)?.pointAt(marker.fraction);
+            if (!point) continue;
+            const dot = draw(activityLayer, 'circle', { cx: point.x, cy: point.y, r: 5, fill: '#fff3b0',
+                stroke: '#784a20', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' });
+            draw(dot, 'title', {}, marker.label);
+        }
+    }
     function cancelPanFrame() {
         if (rafId) {
             globalThis.cancelAnimationFrame?.(rafId);
@@ -267,6 +279,7 @@ export function mountWorldChart(root, data, open) {
         }
         const pairs = new Map();
         const trafficCurves = new Map();
+        if (activity) activityCurves = new Map();
         const roadLabels = [];
         const useColors = colorRoutesToggle?.checked === true;
         let routeColorIndex = 0;
@@ -279,7 +292,8 @@ export function mountWorldChart(root, data, open) {
                 : '#c4a66a';
             routeColorIndex++;
             const note = document.createElement('p');
-            note.textContent = a && b ? [route.name, formatDistance(route.distance), a.site.label + ' → ' + b.site.label, route.learned].filter(Boolean).join(' · ') : route.learned;
+            const distance = Number.isFinite(route.distance) ? formatDistance(route.distance) : '';
+            note.textContent = a && b ? [route.name, distance, a.site.label + ' → ' + b.site.label, route.learned].filter(Boolean).join(' · ') : route.learned;
             if (useColors) {
                 note.style.borderLeft = `3px solid ${routeColor}`;
                 note.style.paddingLeft = '8px';
@@ -290,16 +304,17 @@ export function mountWorldChart(root, data, open) {
             const count = pairs.get(key) || 0;
             pairs.set(key, count + 1);
             const curve = chartRoad(a, b, (route.waypoints || []).map(project));
+            if (activity) activityCurves.set(route.id, curve);
             if (trafficToggle?.checked) trafficCurves.set(route.id, { curve, a, b, route });
             const d = 'M ' + curve.points.map(p => p.x + ' ' + p.y).join(' L ');
             const pathEl = draw(layer, 'path', { d, stroke: routeColor, fill: 'none', 'stroke-width': count === 0 ? 2 : 1.5,
                 ...(count && !route.waypoints?.length ? { 'stroke-dasharray': '6 6' } : {}),
                 'stroke-linecap': 'round', 'stroke-opacity': count === 0 ? 0.92 : 0.82,
                 'vector-effect': 'non-scaling-stroke', class: 'mh-route-path' });
-            draw(pathEl, 'title', {}, [route.name, formatDistance(route.distance), a.site.label + ' → ' + b.site.label].filter(Boolean).join(' · '));
+            draw(pathEl, 'title', {}, [route.name, distance, a.site.label + ' → ' + b.site.label].filter(Boolean).join(' · '));
             if (curve.length) {
                 const { mx, my, nx, ny, length } = curve;
-                roadLabels.push({ text: route.name + ' · ' + formatDistance(route.distance), mx, my, nx, ny, length });
+                roadLabels.push({ text: [route.name, distance].filter(Boolean).join(' · '), mx, my, nx, ny, length });
             }
         }
         if (partyPoint) drawParty(layer, placed, partyPoint);
@@ -378,6 +393,11 @@ export function mountWorldChart(root, data, open) {
         roadLabelNodes = [...(layer.querySelectorAll?.('text.road') || [])];
         transform({ forceZoom: true });
         syncRoadLabelVisibility();
+        if (activity) {
+            activityProject = project;
+            activityLayer = draw(layer, 'g', { class: 'mh-replay-markers', 'aria-hidden': 'true' });
+            renderActivity();
+        }
     }
     select.onchange = reset;
     if (trafficToggle) trafficToggle.onchange = render;
@@ -441,4 +461,8 @@ export function mountWorldChart(root, data, open) {
         transform();
     }, { passive: false });
     reset();
+    return {
+        setActivity(markers) { activityMarkers = markers; renderActivity(); },
+        dispose() { cancelPanFrame(); root.replaceChildren(); },
+    };
 }

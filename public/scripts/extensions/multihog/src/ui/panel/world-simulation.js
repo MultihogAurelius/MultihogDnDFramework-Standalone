@@ -8,6 +8,7 @@ import { askStudio } from '../../../../../multihog/studio-assistant.js';
 import { generateUuid } from '../../../../../multihog/uuid.js';
 import { createGeographyDraft, mountReview, parseGeographyDraft } from '../../../../../multihog/world-review.js';
 import { mountWorldChart } from '../../../../../multihog/world-chart.js';
+import { activeJourneyLabel, appendSimulationActivity, createSimulationReplay } from '../../../../../multihog/simulation-replay.js';
 import {
     formatHumanChange,
     readSimulationUiMode,
@@ -46,13 +47,15 @@ function changeDetails(change) {
     return detail;
 }
 
-function renderTickCard(tick) {
+function renderTickCard(tick, play, filters) {
     const card = document.createElement('article');
     card.className = 'rt-sim-chronicle-item';
     const heading = document.createElement('h5');
-    heading.textContent = `${tick.timeLabel} · ${tick.status || (tick.changes.length ? 'Committed' : 'No matching changes')}`;
+    heading.textContent = `${tick.timeLabel} · ${tick.status || (tick.skipped ? 'Skipped' : 'Committed')}`;
     card.append(heading);
-    if (tick.changes.length) {
+    if (tick.activity && !filters.room && !filters.faction) {
+        appendSimulationActivity(card, tick.activity, () => play(tick.activity), filters);
+    } else if (tick.changes.length) {
         const list = document.createElement('ul');
         list.className = 'rt-sim-chronicle-list';
         for (const change of tick.changes) {
@@ -64,7 +67,7 @@ function renderTickCard(tick) {
     } else if (!tick.regional) {
         const quiet = document.createElement('p');
         quiet.className = 'rt-world-library-help';
-        quiet.textContent = 'No recorded changes on this tick.';
+        quiet.textContent = tick.error?.message || (tick.skipped ? `Tick skipped: ${tick.skipped}` : 'No recorded changes on this tick.');
         card.append(quiet);
     }
     if (tick.regional) {
@@ -170,6 +173,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
                 </section>
             </div>
             <div data-author>
+                <section data-replay class="rt-sim-replay" hidden></section>
                 <section class="rt-sim-section" data-journeys-section hidden>
                     <h4>Active journeys</h4>
                     <div class="rt-sim-journey-strip" data-journeys-list></div>
@@ -209,6 +213,13 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     let mapCount = null;
     let chart = null, geography = null, sites = [], records = [], comparison = [], activeJourneys = [];
     let busy = false, running = false, stop = null;
+    let replay;
+    const play = activity => {
+        if (!loaded()) return;
+        replay ??= createSimulationReplay(field('replay'));
+        signal.addEventListener('abort', replay.clear, { once: true });
+        replay.play(activity);
+    };
     const dialog = new Popup(host, POPUP_TYPE.TEXT, '', { wide: true, large: true, leftAlign: true,
         allowVerticalScrolling: true, okButton: 'Close', onClosing: () => !busy });
     dialog.dlg.classList.add('rt-world-simulation-dialog');
@@ -250,6 +261,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
             records = [];
             comparison = [];
             activeJourneys = [];
+            replay?.clear();
             closeGeography();
             field('account').replaceChildren();
             paintChart(null);
@@ -276,11 +288,15 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
             list.append(empty);
             return;
         }
+        const labels = new Map(sites.map(site => [site.entryId, site.siteRoot]));
+        for (const site of chart?.sites || []) labels.set(site.id, site.label);
+        const { value: tracker } = readStateComponent('tracker', { fields: ['partyTravel'] });
         for (const row of activeJourneys) {
             const pill = document.createElement('div');
             pill.className = 'rt-sim-journey-item';
-            const carrier = row.payload?.carrier?.name || 'Traveler';
-            pill.textContent = `${carrier} · arrives ${row.arrivesAtLabel || 'unknown'}`;
+            const contact = tracker.partyTravel?.contact;
+            pill.textContent = activeJourneyLabel(row, labels,
+                contact?.journeyId === row.id ? contact.at : currentCampaignTimeMinutes());
             list.append(pill);
         }
     }
@@ -333,12 +349,13 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         const selected = sites.find(row => row.entryId === field('site').value);
         choices(field('room'), (selected?.document.areas || []).map(room => [room.id, room.name]), 'All rooms');
         const selectedTick = field('tick').value;
-        const filtered = filterTimeline(records, { siteId: field('site').value, room: field('room').value,
-            faction: field('faction').value, subject: field('subject').value });
+        const filters = { siteId: field('site').value, room: field('room').value,
+            faction: field('faction').value, subject: field('subject').value };
+        const filtered = filterTimeline(records, filters);
         const ticks = filtered.filter(tick => !selectedTick || tick.id === selectedTick).reverse();
         const feed = field('feed');
         feed.replaceChildren();
-        for (const tick of ticks) feed.append(renderTickCard(tick));
+        for (const tick of ticks) feed.append(renderTickCard(tick, play, filters));
         if (!ticks.length) {
             const empty = document.createElement('p');
             empty.className = 'rt-world-library-help';
@@ -661,5 +678,8 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         }
     }
     sync();
-    await dialog.show();
+    try { await dialog.show(); } finally {
+        if (replay) signal.removeEventListener('abort', replay.clear);
+        replay?.clear();
+    }
 }

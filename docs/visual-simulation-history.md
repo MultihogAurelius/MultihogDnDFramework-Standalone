@@ -1,6 +1,18 @@
 # Visual simulation history and map replay
 
-**Implementation plan, not shipped.** Source audit at `9b89d4008` on `feature/granular-map-editor`. This is a static trace of production code and the reported independent Chronicle example. No live campaign, generated history, inference performance or interaction was tested. All defaults and budgets below are proposals.
+## Implemented author Chronicle and replay
+
+**Simulate a World** and **Simulate Current World** show named active journeys and committed developments in the Chronicle. Active journeys show recorded endpoints, expected arrival and progress when the clock and route timing support it. Chronicle entries report departures, arrivals, confirmed road encounters and changed map records. Before/after counts describe strength changes. They do not identify individual casualties unless the map state establishes them. The feed labels explanations attributed to accepted operations separately from measured changes. Legacy records can show retained arrivals, meetings and site updates with a partial-history notice.
+
+The shared extractor in [simulation-activity.js](../src/multihog/simulation-activity.js) captures names and route fractions before the executor clears landed payloads. Both completion paths compare committed map records and store the compact evidence atomically in the existing scoped job output. Evidence is capped at 100 events and 64 KiB per step, with clipping marked as partial. Independent replay is retained for up to 100 successful jobs. Campaign replay uses existing generation retention and reads the most recent 50 applicable successful steps. It can outlast the five undo records. Undo and redo hide and restore each step in a group, and discarded redo steps stay hidden. The campaign reader checks the stored scope and selected variant. Export and launch use the existing gameplay state packaging.
+
+[simulation-replay.js](../public/scripts/multihog/simulation-replay.js) renders the same author evidence in both panels. **Play tick** opens a chart drawn from recorded sites and road bends. Pause, scrub, step between events, change speed or follow an individual journey. With reduced motion enabled, playback uses event stepping. The independent panel offers **Follow new ticks**, a bounded backlog and **Jump to latest**. Server simulation and replay have separate clocks. A tick with insufficient geometry can still have readable events.
+
+The offline suites exercise a real independent arrival through the production executor and SQLite, reload with the landed payload gone, check the scene at different world times, and verify grouped campaign undo and redo. Run `world-simulation.test.js`, `manual-evolution.test.js`, `world-simulation-controller.test.js` and the extension Vitest suite. In a play session, advance a named traveler through a placed route, open the Chronicle and replay arrival after reopening the panel.
+
+### Remaining work
+
+The plan below still covers long-term indexed site and entity history, complete transient operation and clash evidence, richer historical state reconstruction, the post-commit Visualization Agent, and observation-filtered activity in the ordinary World Map. The author implementation does not require the proposed new table or a model for playback. The original source audit below describes the starting point at `9b89d4008`.
 
 ## What a player should be able to see
 

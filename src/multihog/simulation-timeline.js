@@ -1,5 +1,7 @@
 import { readHistoryBlob } from './tracker-history.js';
 import { MultihogStateError } from './errors.js';
+import { legacySimulationActivity } from './simulation-activity.js';
+import { isSelectedVariantForChat } from './variant-effects.js';
 import { resolveAssetEffectiveArea } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 
 export function simulationBranches(repository, chatId) {
@@ -53,21 +55,28 @@ export function simulationTimeline(repository, chatId) {
         throw new MultihogStateError('Load a world before reading its timeline.', 'CHAT_NOT_FOUND', 404);
     }
     const scope = repository.getComponent('campaign', chatId, 'campaign-config').value.lorebookScopeId || chatId;
-    const history = db.prepare(`SELECT h.*, j.output_json, j.run_id, j.attempt_count, j.created_at AS started, j.completed_at AS ended,
+    const history = db.prepare(`SELECT h.*, j.id AS job_id, j.output_json, j.run_id, j.attempt_count, j.created_at AS started, j.completed_at AS ended,
         w.status AS report_status, w.output_json AS report_output, w.completed_at AS reported
-        FROM multihog_evolution_history h
-        JOIN multihog_generation_jobs j ON j.id = h.id AND j.chat_id = h.chat_id AND j.status = 'succeeded'
+        FROM multihog_generation_jobs j
+        LEFT JOIN multihog_evolution_history h ON j.chat_id = h.chat_id AND h.id = coalesce(
+            json_extract(j.output_json, '$.activity.historyId'), json_extract(j.output_json, '$.evolutionHistoryId'), j.id)
         LEFT JOIN multihog_generation_jobs w ON w.run_id = j.run_id AND w.kind = 'world-progression'
-        WHERE h.chat_id = ? AND h.undone = 0 ORDER BY h.created_at, h.rowid`).all(chatId);
+        WHERE j.chat_id = ? AND j.kind = 'map-evolution' AND j.status = 'succeeded'
+        AND coalesce(h.undone, 0) = 0 AND coalesce(json_extract(j.output_json, '$.activity.undone'), 0) = 0
+        AND (json_extract(j.output_json, '$.activity.scopeId') = ? OR
+            (h.id IS NOT NULL AND json_type(j.output_json, '$.activity') IS NULL))
+        ORDER BY j.completed_at DESC, j.rowid DESC LIMIT 50`).all(chatId, scope).reverse();
     const committed = history.flatMap(row => {
-        const data = readHistoryBlob(row.compressed_payload, row.raw_bytes, row.checksum);
-        if (data.scopeId !== scope) return [];
         const output = JSON.parse(row.output_json || '{}');
+        const data = row.id && row.id === row.job_id ? readHistoryBlob(row.compressed_payload, row.raw_bytes, row.checksum) : null;
+        if (data && data.scopeId !== scope) return [];
+        const variant = output.activity?.variantId || data?.variantId;
+        if (variant && !isSelectedVariantForChat(db, variant, chatId)) return [];
         const { sites = [], arrivals = [], encounters = [], timeLabel } = output;
-        const transit = data.components.find(item => item.path === 'mapEvolutionJourneys');
+        const transit = data?.components.find(item => item.path === 'mapEvolutionJourneys');
         const previous = new Map((transit?.before.value || []).map(item => [item.id, item]));
         const journeys = (transit?.after.value || []).filter(item => !previous.has(item.id));
-        const changes = data.maps.flatMap(site => changesForSite(site, arrivals, journeys));
+        const changes = (data?.maps || []).flatMap(site => changesForSite(site, arrivals, journeys));
         for (const item of transit?.after.value || []) {
             const from = previous.get(item.id);
             if (JSON.stringify(from) === JSON.stringify(item)) continue;
@@ -78,9 +87,10 @@ export function simulationTimeline(repository, chatId) {
         const reportId = report?.created?.find(item => item.id?.startsWith('WORLD:'))?.id;
         const regional = reportId && db.prepare(`SELECT e.content FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
             WHERE s.scope_id = ? AND e.public_id = ? AND e.category = 'WORLD'`).get(scope, reportId)?.content;
-        return [{ id: row.id, startedAt: row.started, timeLabel: timeLabel || 'Time not recorded',
+        return [{ id: row.job_id, startedAt: row.started, timeLabel: timeLabel || 'Time not recorded',
             elapsedMs: (row.reported || row.ended) - row.started, attempts: row.attempt_count, sites, arrivals, encounters,
-            reportStatus: row.report_status, regional, changes: changes.map((change, index) => ({ ...change, id: `${row.id}/${index + 1}` })) }];
+            activity: output.activity || legacySimulationActivity(output), skipped: output.skipped,
+            reportStatus: row.report_status, regional, changes: changes.map((change, index) => ({ ...change, id: `${row.job_id}/${index + 1}` })) }];
     });
     const failed = db.prepare(`SELECT j.id, j.error_json, j.status, j.attempt_count, j.created_at, j.completed_at,
         json_extract(r.prompt_snapshot_json, '$.manualEvolution.timeAdvance.timeLabel') AS time_label

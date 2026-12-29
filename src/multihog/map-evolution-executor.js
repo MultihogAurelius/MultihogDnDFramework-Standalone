@@ -41,6 +41,7 @@ import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.j
 import { scopedEvolutionReports, pendingEvolutionReports, stampEvolutionReports, compressEvolutionThreads } from './evolution-memory.js';
 import { locationRows } from '../lorebooks/spatial-world.js';
 import { formatCampaignTime } from './campaign-time.js';
+import { collectSimulationTransit } from './simulation-activity.js';
 import { secureRollDie } from '../../public/scripts/multihog/dice-engine.js';
 import {
     MAX_CLASH_TOOL_ROUNDS,
@@ -88,8 +89,8 @@ function runtimeSettings(repository, run) {
     ]);
 }
 
-function complete(repository, job, output, componentWrites = [], loreWrite = null, loreRepository = null) {
-    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output, componentWrites, loreWrite, loreRepository });
+function complete(repository, job, output, componentWrites = [], loreWrite = null, loreRepository = null, simulationTransit = null) {
+    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output, componentWrites, loreWrite, loreRepository, simulationTransit });
 }
 
 function skipFrozenOperations(transaction, errors) {
@@ -326,6 +327,11 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     let fired = asObject(settings.mapEvolutionLastFiredBySite);
     const nextDue = { ...asObject(settings.mapEvolutionNextDueBySite) };
     let journeys = normalizeJourneysList(settings.mapEvolutionJourneys);
+    const startLabel = manual?.timeAdvance ? memoTime(documents.tracker.value) : '';
+    const transit = manual?.timeAdvance ? collectSimulationTransit({
+        start: parseInWorldTime(startLabel), end: currentMinutes, startLabel, endLabel: currentTime, world, journeys,
+        labels: new Map([...locRows.map(row => [row.id, row.label]), ...sites.map(row => [row.entryId, row.siteRoot])]),
+    }) : null;
     const travel = worldMode ? null : documents.tracker.value.partyTravel;
     const heldId = travel?.scopeId === scopeId && travel.contact && isOpenCountryLocation(currentLocation)
         ? travel.contact.journeyId : null;
@@ -334,6 +340,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     // interval so resuming later does not teleport the carrier to its destination.
     const held = heldId && journeys.find(j => j.id === heldId && j.status === 'in_transit');
     if (held) {
+        transit?.hold(held, travel.contact.at);
         const at = Math.max(travel.contact.at, held.departedAtMinutes);
         const remaining = held.arrivesAtMinutes - at;
         if (currentMinutes > at && remaining > 0) {
@@ -400,6 +407,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 maxArrivalLabel = journey.arrivesAtLabel || formatCampaignTime(repository.database, run.worldId || run.chatId, journey.arrivesAtMinutes);
             }
             if (!arrival.alreadyApplied) {
+                transit?.arrive(journey, arrival);
                 doc = arrival.document;
                 recordSiteDoc(site, doc, [{ id: arrival.arrivalOperationId, signature: arrival.arrivalOperationId }]);
                 if (!worldMode) {
@@ -673,6 +681,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 if (item.id === applied.journeyB.id) return applied.journeyB;
                 return item;
             });
+            transit?.meet(crossing, applied, atLabel);
             journeysChanged = true;
             encounterResults.push({
                 status: 'met',
@@ -772,7 +781,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 sites: [],
                 ...(manual?.timeAdvance ? { timeLabel: manual.timeAdvance.timeLabel } : {}),
                 baselinedSites: selection.baseline.map(site => site.siteRoot),
-            }, writes, buildLoreWrite(), lore);
+            }, writes, buildLoreWrite(), lore, transit?.finish());
         }
         return complete(repository, job, { changed: false, skipped: selection.baseline.length ? 'baseline' : 'not_due',
             baselinedSites: selection.baseline.map(site => site.siteRoot) }, mapStateWrites(documents, stateOperations));
@@ -962,12 +971,15 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     routeName: dep.routeName,
                 });
             });
-            for (const journey of newJourneys) {
+            const priorJourneyIds = new Set(journeys.map(prior => prior.id));
+            journeys = appendJourneys(journeys, newJourneys);
+            for (const journey of journeys) {
+                if (priorJourneyIds.has(journey.id)) continue;
+                transit?.depart(journey);
                 if (journey.connectionKind === 'gateway' && journey.arrivesAtMinutes <= windowEndMinutes) {
                     newGatewayJourneyIds.add(journey.id);
                 }
             }
-            journeys = appendJourneys(journeys, newJourneys);
             journeysChanged = true;
         }
         fired = stampEvolutionLastFired(fired, [site.entryId], windowEndTime);
@@ -985,9 +997,10 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         if (!worldMode) settings.mapEvolutionBacklogBySite = backlog;
         const siteDigest = summarizeEvolutionDigest(site.siteRoot, transaction);
         if (siteDigest) digest.push(siteDigest);
-        if (!worldMode && !isEvolutionNoop(transaction) && !committed.alreadyApplied) {
-            settings.mapEvolutionThreadsBySite = appendEvolutionThreads(settings.mapEvolutionThreadsBySite, site.entryId,
-                threadsFromMapTransaction(transaction, { at: windowEndTime, createdAssets: committed.createdAssets || [] }));
+        if ((!worldMode || transit) && !isEvolutionNoop(transaction) && !committed.alreadyApplied) {
+            const threads = threadsFromMapTransaction(transaction, { at: windowEndTime, createdAssets: committed.createdAssets || [] });
+            if (!worldMode) settings.mapEvolutionThreadsBySite = appendEvolutionThreads(settings.mapEvolutionThreadsBySite, site.entryId, threads);
+            transit?.explain(site.entryId, threads, activeDocument);
         }
         const compressed = worldMode ? null : await compressEvolutionThreads({
             settings,
@@ -1096,5 +1109,5 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         sites: results,
         ...(manual?.timeAdvance ? { timeLabel: manual.timeAdvance.timeLabel } : {}),
         baselinedSites: selection.baseline.map(site => site.siteRoot),
-    }, writes, buildLoreWrite(), lore);
+    }, writes, buildLoreWrite(), lore, transit?.finish());
 }

@@ -16120,6 +16120,16 @@ html.rt-cyoa-active #send_textarea::placeholder {
 }
 .rt-sim-chronicle-item h5 { margin: 0 0 6px; font-size: 13px; }
 .rt-sim-chronicle-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; line-height: 1.4; }
+.rt-sim-replay {
+    margin-block: 10px;
+    padding: 10px;
+    border: 1px solid rgba(125, 211, 252, .32);
+    border-radius: 12px;
+}
+.rt-sim-replay-controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.rt-sim-replay-controls select { max-width: 100%; }
+.rt-sim-replay input[type="range"] { width: 100%; }
+.rt-sim-journey-strip { list-style: none; padding-inline-start: 0; }
 .rt-sim-regional-report {
     margin-top: 6px;
     padding: 7px 9px;

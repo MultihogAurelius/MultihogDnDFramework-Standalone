@@ -17,6 +17,8 @@ import { WorldSimulationRuntime, NATIVE_WORLD_PROFILE_ID } from '../src/multihog
 import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
 import { runWorldSimulationTick } from '../src/multihog/world-simulation-worker.js';
 import { WorldSimulationScheduler } from '../src/multihog/world-simulation-scheduler.js';
+import { simulationSceneAt } from '../public/scripts/multihog/simulation-replay.js';
+import { chartRoad } from '../public/scripts/multihog/world-chart.js';
 
 setConfigFilePath(path.resolve('../default/config.yaml'));
 
@@ -110,6 +112,10 @@ test('a mapped world tick uses the production executor without player or chat co
     expect(state.database.prepare('SELECT count(*) AS count FROM multihog_lifecycle_events WHERE chat_id = ?').get(simulation.worldId).count).toBe(0);
     expect(lore.getMap(map.entryId).document.areas[0].geometry).toContain('A world-only change.');
     expect(runtime.timeline(simulation.worldId)[0].payload.after.maps.length).toBeGreaterThan(0);
+    expect(runtime.timeline(simulation.worldId, { includePayload: false })[0]).toMatchObject({
+        payload: null, activity: { version: 1, events: [expect.objectContaining({ kind: 'changed', name: area.name,
+            fields: [expect.objectContaining({ field: 'geometry', after: expect.stringContaining('A world-only change.') })] })] },
+    });
     const evolved = exportIndependentWorld({ app, repository: state, worldId: simulation.worldId,
         title: 'Evolved mapped', mutationId: 'mapped-export-evolved', expected: { worldRevision: simulation.revision + 1 } });
     const restored = evolved.world.locations.find(location => location.map?.document.site === map.document.site);
@@ -437,10 +443,43 @@ test('an independent mid-journey tick arrives once and exports without author ch
         title: 'Evolved journey', mutationId: 'journey-evolved-export', expected: { worldRevision: current.revision } });
     expect(JSON.stringify(evolved.world)).not.toContain('private-thread');
     expect(JSON.stringify(evolved.world)).not.toContain('Private player note');
+    expect(evolved.world.simulation).not.toHaveProperty('activity');
     const exportedJourney = evolved.world.simulation.map.mapEvolutionJourneys.find(journey => journey.id === 'caravan');
     expect(exportedJourney.status).toBe('arrived');
     expect(exportedJourney.delayMinutes).toBe(15);
     expect(exportedJourney.pending).toEqual({ customField: { keep: 'verbatim' } });
+
+    const activity = runtime.timeline(simulation.worldId, { includePayload: false })[0].activity;
+    expect(activity).toMatchObject({ start: 2 * 1440 + 9 * 60, end: arrivesAtMinutes, incomplete: false });
+    expect(activity.events).toContainEqual(expect.objectContaining({
+        kind: 'arrival', name: 'Salt caravan', journeyId: 'caravan', localCarrierId: arrivedAssets[0].id,
+        at: arrivesAtMinutes, to: expect.objectContaining({ id: destinationSiteId }),
+    }));
+    const [leg] = activity.legs;
+    expect(leg).toMatchObject({ journeyId: 'caravan', beginning: 0.75, ending: 1 });
+    const halfway = simulationSceneAt(activity, activity.start + 60);
+    expect(halfway.markers).toEqual([{ routeId: leg.routeId, fraction: 0.875, label: 'Salt caravan' }]);
+    expect(simulationSceneAt(activity, activity.end).caption).toContain('Salt caravan arrived');
+    expect(simulationSceneAt(activity, activity.start + 60)).toEqual(halfway);
+    const runtimeChart = runtime.get(simulation.worldId, { includeChart: true });
+    expect(runtimeChart.chart.sites.map(site => site.id)).toContain(destinationSiteId);
+
+    state.close();
+    state = new MultihogRepository(root);
+    runtime = new WorldSimulationRuntime({ database: state.database, repository: state, lore, app, userRoot: root });
+    expect(runtime.timeline(simulation.worldId, { includePayload: false })[0].activity).toEqual(activity);
+});
+
+test('recorded fractions follow a bend in either direction and travelers are isolated by journey ID', () => {
+    const activity = { events: [], legs: [
+        { journeyId: 'a', name: 'Scout', routeId: 'road', from: 0, to: 480, beginning: 0, ending: 1 },
+        { journeyId: 'b', name: 'Scout', routeId: 'road', from: 0, to: 480, beginning: 1, ending: 0 },
+    ] };
+    const road = chartRoad({ x: 0, y: 0 }, { x: 4, y: 4 }, [{ x: 0, y: 4 }]);
+    const first = simulationSceneAt(activity, 120, 'a').markers[0];
+    const second = simulationSceneAt(activity, 120, 'b').markers[0];
+    expect(road.pointAt(first.fraction)).toEqual({ x: 0, y: 2 });
+    expect(road.pointAt(second.fraction)).toEqual({ x: 2, y: 4 });
 });
 
 test('a due claim rejects a concurrent schedule revision change', () => {

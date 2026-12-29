@@ -33,6 +33,7 @@ import { BENCH_TOOL, BENCH_TRIGGER_MODES, benchTriggerMode } from '../../public/
 import { EVOLUTION_SANDBOX_COMPONENTS, inspectEditableMap, prepareEvolutionSandbox } from './evolution-sandbox.js';
 import { inspectWorldHistory, prepareWorldHistoryPurge, worldHistoryToken } from './world-history.js';
 import { captureEvolutionLeaves, recordEvolutionHistory, listEvolutionHistory, prepareEvolutionHistory } from './evolution-history.js';
+import { committedSimulationActivity } from './simulation-activity.js';
 import { commitGenerationMutation } from './generation-transaction.js';
 import { commitNarratorMessage } from '../chat-state/message-store.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
@@ -666,6 +667,8 @@ export class MultihogRepository {
                     if (actual !== expectedRevisions[component]) throw new MultihogRevisionConflictError(expectedRevisions[component], actual);
                 }
                 if (action === 'clear') {
+                    this.database.prepare(`UPDATE multihog_generation_jobs SET output_json = json_remove(output_json, '$.activity')
+                        WHERE chat_id = ? AND kind = 'map-evolution' AND json_type(output_json, '$.activity') = 'object'`).run(chatId);
                     this.database.prepare('DELETE FROM multihog_evolution_history WHERE chat_id = ?').run(chatId);
                     recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId, mutationId,
                         payload: { evolutionHistoryChanged: true, action }, now: Date.now() });
@@ -688,6 +691,9 @@ export class MultihogRepository {
                 }, now).revision;
                 this.database.prepare('UPDATE multihog_evolution_history SET undone = ? WHERE id = ? AND chat_id = ?')
                     .run(action === 'undo' ? 1 : 0, id, chatId);
+                this.database.prepare(`UPDATE multihog_generation_jobs SET output_json = json_set(output_json, '$.activity.undone', ?)
+                    WHERE chat_id = ? AND kind = 'map-evolution' AND json_extract(output_json, '$.activity.historyId') = ?`)
+                    .run(action === 'undo' ? 1 : 0, chatId, id);
                 recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId, mutationId,
                     componentRevisions, payload: { evolutionHistoryChanged: true, action }, now });
                 return { ok: true, chatId, id, undone: action === 'undo', componentRevisions, affectedIds: loreResult?.affectedIds || [] };
@@ -3454,7 +3460,8 @@ export class MultihogRepository {
     }
 
     completeJob({ jobId, leaseToken, output = null, error = null, rejectedCall, validated = false, componentWrites = [], scopeWrite = null,
-        loreWrite = null, loreRepository = null, componentChecks = [], loreChecks = null, trackerStatDiff = null, trackerXp = null }) {
+        loreWrite = null, loreRepository = null, componentChecks = [], loreChecks = null, trackerStatDiff = null, trackerXp = null,
+        simulationTransit = null }) {
         if (!Array.isArray(componentChecks) || componentChecks.length > 7
             || new Set(componentChecks.map(check => check?.component)).size !== componentChecks.length
             || componentChecks.some(check => !Object.values(MULTIHOG_COMPONENTS).includes(check?.component)
@@ -3704,7 +3711,13 @@ export class MultihogRepository {
                     const commitScopeId = loreWrite
                         ? String(effectTarget.promptSnapshot?.components?.['campaign-config']?.value?.lorebookScopeId || job.chat_id)
                         : '';
-                    const baseCommittedOutput = componentWrites.length || trackerXp || scopeWrite || loreWrite || trigger ? { ...output,
+                    const activity = simulationTransit && committedSimulationActivity(simulationTransit, (loreWrite?.operations || []).map(({ id }) => ({
+                        id, before: beforeMaps.get(id.toLowerCase())?.document, after: afterMaps.get(id.toLowerCase())?.document,
+                    })), job.id);
+                    if (activity) Object.assign(activity, { scopeId: evolutionBefore?.scopeId || commitScopeId || job.chat_id,
+                        variantId: effectTarget.selectedVariantId || null, historyId: evolutionHistoryId });
+                    const baseCommittedOutput = componentWrites.length || trackerXp || scopeWrite || loreWrite || trigger || activity ? { ...output,
+                        ...(activity ? { activity } : {}),
                         ...(trigger ? { levelUp: true, levelUpTrigger: trigger } : {}),
                         ...(evolutionBefore ? { evolutionUndoAvailable, evolutionHistoryId: evolutionUndoAvailable ? evolutionHistoryId : null } : {}),
                         ...(loreResult ? { changed: loreResult.affectedIds.length > 0, affectedIds: loreResult.affectedIds,

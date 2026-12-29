@@ -444,6 +444,11 @@ test('world creation and independent simulation routes do not require a chat', a
         expect(status.status).toBe(200);
         expect(status.body.clock.label).toBe('Day 1, 08:00');
         expect(status.body.chatId).toBeNull();
+        const chartStatus = await post('worlds/simulation/status', { worldId: started.body.worldId, includeChart: true });
+        expect(chartStatus.status).toBe(200);
+        expect(chartStatus.body).toHaveProperty('chart');
+        expect(chartStatus.body.siteLabels.some(([, name]) => name === 'Region 1 · Site 1')).toBe(true);
+        expect(status.body).not.toHaveProperty('chart');
         const forbidden = await post('campaign/commit', { chatId: started.body.worldId, component: 'tracker', expectedRevision: 1,
             mutationId: 'http-world-scope-write', operations: [{ type: 'set', path: 'currentMemo', value: '' }] });
         expect(forbidden).toMatchObject({ status: 409, body: { code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' } });

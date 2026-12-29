@@ -1456,6 +1456,9 @@ body.rt-theme-light-active .rt-sim-start-card {
     border-color: rgba(13, 148, 136, .36);
     background: rgba(13, 148, 136, .08);
 }
+body.rt-theme-light-active .rt-sim-replay {
+    border-color: rgba(15, 85, 110, .35);
+}
 body.rt-theme-light-active .rt-sim-journey-item {
     border-color: rgba(120, 75, 10, .35);
     background: rgba(180, 110, 30, .10);
