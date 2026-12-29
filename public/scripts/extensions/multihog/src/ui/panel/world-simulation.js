@@ -119,6 +119,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
                 <section>
                     <h4>World map</h4>
                     <p class="rt-world-library-help">Author view · includes undiscovered geography.</p>
+                    <section data-replay class="rt-sim-replay" hidden></section>
                     <div class="mh-world" data-chart></div>
                     <div class="rt-sim-selected-site" data-selected-site-bar hidden>
                         <span data-selected-site-label></span>
@@ -173,7 +174,6 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
                 </section>
             </div>
             <div data-author>
-                <section data-replay class="rt-sim-replay" hidden></section>
                 <section class="rt-sim-section" data-journeys-section hidden>
                     <h4>Active journeys</h4>
                     <div class="rt-sim-journey-strip" data-journeys-list></div>
@@ -213,10 +213,10 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     let mapCount = null;
     let chart = null, geography = null, sites = [], records = [], comparison = [], activeJourneys = [];
     let busy = false, running = false, stop = null;
-    let replay;
+    let replay, liveChart;
     const play = activity => {
         if (!loaded()) return;
-        replay ??= createSimulationReplay(field('replay'));
+        replay ??= createSimulationReplay(field('replay'), () => liveChart);
         signal.addEventListener('abort', replay.clear, { once: true });
         replay.play(activity);
     };
@@ -380,6 +380,9 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     }
 
     function paintChart(data) {
+        replay?.clear();
+        liveChart?.dispose();
+        liveChart = null;
         const container = field('chart');
         if (!data?.active && !data?.sites) {
             container.textContent = data?.error || (data?.disabled
@@ -387,7 +390,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
                 : 'No overland chart yet. Local maps are available below.');
             return;
         }
-        mountWorldChart(container, data, site => {
+        liveChart = mountWorldChart(container, data, site => {
             const local = sites.some(row => row.entryId === site.id) ? site.id : '';
             field('site').value = local;
             field('local-site').value = local;
@@ -681,5 +684,6 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     try { await dialog.show(); } finally {
         if (replay) signal.removeEventListener('abort', replay.clear);
         replay?.clear();
+        liveChart?.dispose();
     }
 }

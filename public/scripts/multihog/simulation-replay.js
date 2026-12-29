@@ -105,7 +105,28 @@ export function simulationSceneAt(activity, minute, journeyId = '') {
     return { markers: [...markers.values()], caption: nearby.length ? simulationEventText(nearby.at(-1)) : '' };
 }
 
-export function createSimulationReplay(root) {
+// Keep the full atlas for context. Recorded positions and bends win for the tick.
+export function replayGeography(next, world = { sites: [], routes: [] }) {
+    const sites = new Map(world.sites.map(site => [site.id, site]));
+    function addSite(site) {
+        if (!site?.point) return;
+        sites.set(site.id, { state: 'recorded', territories: [], ...sites.get(site.id),
+            id: site.id, label: site.label, ...site.point });
+    }
+    const routes = new Map(world.routes.map(route => [route.id, route]));
+    for (const route of next.geometry) {
+        addSite(route.from);
+        addSite(route.to);
+        routes.set(route.id, { id: route.id, from: route.from.id, to: route.to.id, name: route.name, distance: route.distance, waypoints: route.bends });
+    }
+    for (const event of next.events) {
+        addSite(event.from);
+        addSite(event.to);
+    }
+    return { sites: [...sites.values()], routes: [...routes.values()], territories: world.territories };
+}
+
+export function createSimulationReplay(root, getChart, onReturn) {
     let frame = null, activity, chart, cursor, selection, startFrame, startCursor;
     let eventTimes = [], holdUntil = null;
     let following = false, queue = [], seen = new Set(), latest;
@@ -117,6 +138,7 @@ export function createSimulationReplay(root) {
     const backlog = document.createElement('output');
     const stage = document.createElement('div');
     stage.className = 'mh-world';
+    stage.hidden = true;
     const range = document.createElement('input');
     range.type = 'range';
     range.setAttribute('aria-label', 'Replay time');
@@ -142,7 +164,7 @@ export function createSimulationReplay(root) {
         updateBacklog();
     };
     controls.append(toggle, button('Previous event', () => skip(-1)), button('Next event', () => skip(1)),
-        speed, traveler, jump, backlog, button('Return to live', clear));
+        speed, traveler, jump, backlog, button('Return to live', () => { clear(); onReturn?.(); }));
     root.append(controls, range, clock, caption, stage);
     root.hidden = true;
 
@@ -197,10 +219,14 @@ export function createSimulationReplay(root) {
             updateBacklog();
         }
     }
-    function reset() {
+    function reset(continuing = false) {
         pause();
         activity = null;
-        chart?.dispose();
+        if (chart) {
+            if (!stage.hidden) chart.dispose();
+            else if (!continuing) chart.setReplay(null);
+            stage.hidden = true;
+        }
         chart = null;
         root.hidden = true;
     }
@@ -221,31 +247,30 @@ export function createSimulationReplay(root) {
     traveler.onchange = () => { selection = traveler.value; seek(cursor); };
     function play(next) {
         if (!replayable(next)) return;
-        reset();
+        reset(true);
         activity = next;
         eventTimes = next.events.map(event => event.at).filter(at => Number.isFinite(at) && at >= next.start && at <= next.end);
         const people = new Map(next.legs.map(leg => [leg.journeyId, leg.name]));
-        const sites = new Map();
-        function addSite(site) {
-            if (site?.point) sites.set(site.id, { id: site.id, label: site.label, ...site.point, state: 'recorded', territories: [] });
-        }
-        const routes = next.geometry.map(route => {
-            addSite(route.from);
-            addSite(route.to);
-            return { id: route.id, from: route.from.id, to: route.to.id, name: route.name, distance: route.distance, waypoints: route.bends };
-        });
         for (const event of next.events) {
-            addSite(event.from);
-            addSite(event.to);
             if (event.journeyId) people.set(event.journeyId, event.name);
         }
         traveler.replaceChildren(new Option('All travelers', ''), ...[...people].map(([id, name]) => new Option(name, id)));
-        traveler.value = people.has(selection) ? selection : '';
-        chart = mountWorldChart(stage, { sites: [...sites.values()], routes }, site => {
+        if (!people.has(selection)) selection = '';
+        traveler.value = selection;
+        const atlas = getChart();
+        const focusSite = site => {
             const event = next.events.find(item => (item.from?.id === site.id || item.to?.id === site.id)
                     && item.at >= next.start && item.at <= next.end);
             if (event) { pause(); seek(event.at); }
-        }, { activity: true });
+        };
+        if (atlas) {
+            chart = atlas;
+            chart.setReplay(replayGeography(next, atlas.data), focusSite);
+        } else {
+            // Historical evidence can outlive the world chart.
+            stage.hidden = false;
+            chart = mountWorldChart(stage, replayGeography(next), focusSite, { activity: true });
+        }
         range.min = String(next.start);
         range.max = String(next.end);
         root.hidden = false;
@@ -258,7 +283,7 @@ export function createSimulationReplay(root) {
             clear();
             play(next);
             updateBacklog();
-            root.scrollIntoView?.({ block: 'nearest' });
+            root.scrollIntoView?.({ block: 'start' });
         },
         follow(timeline) {
             clear();
@@ -267,7 +292,7 @@ export function createSimulationReplay(root) {
             latest = timeline.find(tick => replayable(tick.activity))?.activity;
             if (latest) play(latest);
             updateBacklog();
-            root.scrollIntoView?.({ block: 'nearest' });
+            root.scrollIntoView?.({ block: 'start' });
         },
         update(timeline) {
             if (!following) return;

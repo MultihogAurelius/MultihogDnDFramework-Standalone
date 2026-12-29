@@ -60,6 +60,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             </div>
         </header>
         <div class="rt-sim-advanced-only rt-world-library-meta" data-library></div>
+        <section data-replay class="rt-sim-replay" hidden></section>
         <div class="mh-world rt-sim-preview-chart" data-chart hidden></div>
         <div data-runtime></div>
         <section class="rt-sim-start-card" data-start-card hidden>
@@ -83,7 +84,6 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 <button type="button" class="rt-world-library-button" data-action="launch"><i class="fa-solid fa-person-walking" aria-hidden="true"></i>Play This World</button>
             </div>
             <p class="rt-world-library-help">Continuous ticks run on the server and keep running after this panel closes.</p>
-            <section data-replay class="rt-sim-replay" hidden></section>
             <div data-timeline></div>
         </div>
         <p data-status role="status" aria-live="polite"></p>`;
@@ -213,7 +213,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     }
 
     function playback() {
-        return replay ??= createSimulationReplay(host.querySelector('[data-replay]'));
+        return replay ??= createSimulationReplay(host.querySelector('[data-replay]'), () => liveChart, () => paintChart(current?.chart));
     }
 
     function paintTimeline(timeline) {
@@ -321,11 +321,12 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         }
     }
     function paintChart(data) {
-        if (typeof document.createElementNS !== 'function') return;
+        if (typeof document.createElementNS !== 'function' || (replay && !host.querySelector('[data-replay]').hidden)) return;
         const chartSig = JSON.stringify(data || null);
         if (chartSig === lastChartSig) return;
         lastChartSig = chartSig;
         liveChart?.dispose();
+        liveChart = null;
         chartEl.hidden = !(data?.sites?.length || data?.territories?.length);
         if (!chartEl.hidden) {
             liveChart = mountWorldChart(chartEl, data, site => {

@@ -17,7 +17,7 @@ import { WorldSimulationRuntime, NATIVE_WORLD_PROFILE_ID } from '../src/multihog
 import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
 import { runWorldSimulationTick } from '../src/multihog/world-simulation-worker.js';
 import { WorldSimulationScheduler } from '../src/multihog/world-simulation-scheduler.js';
-import { simulationSceneAt } from '../public/scripts/multihog/simulation-replay.js';
+import { replayGeography, simulationSceneAt } from '../public/scripts/multihog/simulation-replay.js';
 import { chartRoad } from '../public/scripts/multihog/world-chart.js';
 
 setConfigFilePath(path.resolve('../default/config.yaml'));
@@ -470,12 +470,32 @@ test('an independent mid-journey tick arrives once and exports without author ch
     expect(runtime.timeline(simulation.worldId, { includePayload: false })[0].activity).toEqual(activity);
 });
 
+test('replay keeps the surrounding world and uses recorded roads without changing live geography', () => {
+    const territory = { id: 'coast', label: 'Coast' };
+    const world = {
+        sites: [{ id: 'port', x: 8, y: 4, territories: [territory] }, { id: 'abbey', x: 7, y: 1 }],
+        routes: [{ id: 'road', waypoints: [] }, { id: 'other', from: 'port', to: 'abbey' }],
+        territories: [territory], traffic: { travelers: [] },
+    };
+    const road = { id: 'road', from: { id: 'port', label: 'Port', point: { x: 1, y: 4 } },
+        to: { id: 'hamlet', label: 'Hamlet', point: { x: 2, y: 1 } }, bends: [{ x: 2, y: 4 }] };
+    const replay = replayGeography({ geometry: [road], events: [] }, world);
+    expect(replay.sites.map(site => site.id)).toEqual(['port', 'abbey', 'hamlet']);
+    expect(replay.sites[0]).toMatchObject({ x: 1, territories: [territory] });
+    expect(replay.routes).toEqual([expect.objectContaining({ waypoints: road.bends }), world.routes[1]]);
+    expect(replay.territories).toEqual([territory]);
+    expect(replay.traffic).toBeUndefined();
+    expect(world.sites[0].x).toBe(8);
+    expect(world.routes[0].waypoints).toEqual([]);
+});
+
 test('recorded fractions follow a bend in either direction and travelers are isolated by journey ID', () => {
     const activity = { events: [], legs: [
         { journeyId: 'a', name: 'Scout', routeId: 'road', from: 0, to: 480, beginning: 0, ending: 1 },
         { journeyId: 'b', name: 'Scout', routeId: 'road', from: 0, to: 480, beginning: 1, ending: 0 },
     ] };
     const road = chartRoad({ x: 0, y: 0 }, { x: 4, y: 4 }, [{ x: 0, y: 4 }]);
+    expect(simulationSceneAt(activity, 120).markers.map(marker => marker.fraction)).toEqual([0.25, 0.75]);
     const first = simulationSceneAt(activity, 120, 'a').markers[0];
     const second = simulationSceneAt(activity, 120, 'b').markers[0];
     expect(road.pointAt(first.fraction)).toEqual({ x: 0, y: 2 });

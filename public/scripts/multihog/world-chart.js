@@ -150,6 +150,8 @@ function drawTraffic(layer, placed, roads, traffic, curves) {
 }
 
 export function mountWorldChart(root, data, open, { activity = false } = {}) {
+    const liveData = data;
+    let replaySite;
     root.innerHTML = `<div class="mh-tools"><select aria-label="Territory"><option value="">All territories</option></select>
         <button aria-label="Zoom out">−</button><button aria-label="Zoom in">+</button><button>Recenter</button>
         <span class="mh-tools-toggles">
@@ -184,7 +186,7 @@ export function mountWorldChart(root, data, open, { activity = false } = {}) {
         for (const marker of activityMarkers) {
             const point = marker.point ? activityProject(marker.point) : activityCurves.get(marker.routeId)?.pointAt(marker.fraction);
             if (!point) continue;
-            const dot = draw(activityLayer, 'circle', { cx: point.x, cy: point.y, r: 5, fill: '#fff3b0',
+            const dot = draw(activityLayer, 'circle', { cx: point.x, cy: point.y, r: 6 / zoom, fill: '#fff3b0',
                 stroke: '#784a20', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' });
             draw(dot, 'title', {}, marker.label);
         }
@@ -223,6 +225,7 @@ export function mountWorldChart(root, data, open, { activity = false } = {}) {
             for (const entry of zoomFixedNodes) {
                 entry.el.setAttribute('transform', `translate(${entry.ax} ${entry.ay}) scale(${inv})`);
             }
+            if (activityLayer) renderActivity();
             if (scaleEl) {
                 scaleEl.textContent = points.size || circles.length ? formatDistance(80 / scale / zoom, { precision: 3 }) : '';
             }
@@ -236,7 +239,7 @@ export function mountWorldChart(root, data, open, { activity = false } = {}) {
         transform();
     }
     function choose(site) {
-        if (!measure.checked) return open(site);
+        if (!measure.checked) return (replaySite || open)(site);
         if (!points.has(site.id)) return;
         if (!start) {
             start = site;
@@ -347,7 +350,7 @@ export function mountWorldChart(root, data, open, { activity = false } = {}) {
             label.setAttribute('x', pos.x - x);
             label.setAttribute('y', pos.y - y);
         }
-        if (trafficToggle?.checked) drawTraffic(layer, placed, roads, data.traffic, trafficCurves);
+        if (data.traffic && trafficToggle?.checked) drawTraffic(layer, placed, roads, data.traffic, trafficCurves);
         for (const { label, x, y, r } of circles) {
             const candidates = [
                 [x, y - r - 8], [x, y - r - 24], [x, y - r + 16],
@@ -462,6 +465,16 @@ export function mountWorldChart(root, data, open, { activity = false } = {}) {
     }, { passive: false });
     reset();
     return {
+        data: liveData,
+        setReplay(geography, onSite) {
+            data = geography || liveData;
+            replaySite = onSite;
+            activity = Boolean(geography);
+            activityMarkers = [];
+            activityLayer = null;
+            if (trafficToggle) trafficToggle.disabled = activity;
+            render();
+        },
         setActivity(markers) { activityMarkers = markers; renderActivity(); },
         dispose() { cancelPanFrame(); root.replaceChildren(); },
     };
