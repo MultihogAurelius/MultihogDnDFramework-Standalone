@@ -7256,6 +7256,9 @@ textarea.rt-cr-input {
 .rt-world-bar .rt-aw-world-preview {
     text-align: center;
 }
+[data-genre-picker][hidden] {
+    display: none !important;
+}
 .rt-world-bar button[data-world="create"] {
     color: #fcd98a;
     border-color: rgba(252, 217, 138, 0.36);

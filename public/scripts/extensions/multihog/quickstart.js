@@ -74,6 +74,8 @@ function setQuickStartBusy(rootEl, disabled) {
             btnEl.disabled = !hasSelectedGenre;
         } else if (btnEl.dataset.nameRequired === 'true') {
             btnEl.disabled = !hasOnboardingName;
+        } else if (btnEl.classList.contains('rt-quickstart-genre-btn') && getSelectedSavedWorld()) {
+            btnEl.disabled = true;
         } else {
             btnEl.disabled = false;
         }

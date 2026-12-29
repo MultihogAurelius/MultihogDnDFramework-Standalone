@@ -300,6 +300,9 @@ export function bindAdventureWizardEvents(rootEl) {
         if (openWorldBtn) openWorldBtn.hidden = !worldSelection;
         for (const el of rootEl.querySelectorAll?.('[data-genre-picker]') || []) {
             el.hidden = Boolean(worldSelection);
+            for (const btn of el.querySelectorAll?.('button') || []) {
+                btn.disabled = Boolean(worldSelection);
+            }
         }
         const qsBegin = rootEl.querySelector('#rt-quickstart-begin');
         const qsRoll = rootEl.querySelector('#rt-quickstart-roll-name');
