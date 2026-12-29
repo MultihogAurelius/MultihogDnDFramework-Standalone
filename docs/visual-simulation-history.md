@@ -2,7 +2,9 @@
 
 ## Current status and next step
 
-**Stage 5 input-budget comparison complete — keep 20,000 tokens as default and hard ceiling.** Persistence and budgeted historical context are implemented in both simulators, and the paired 5k/10k/20k live comparison ran via [scripts/test-chronicle-budgets.js](../scripts/test-chronicle-budgets.js) against `Qwen4-35B-A3B-Unbound v2.0` through real SQLite save, restart and reload. See [Empirical comparison results](#empirical-comparison-results). Remaining open items are the contributor checks below, optional prompt/packing follow-ups noted with the results, and Stage 6 ordinary gameplay.
+**Resume at [quiet-tick restraint](#quiet-tick-restraint).** Finish this Stage 5 task in both author simulators, then have the contributor verify the result in play before moving to Stage 6. The fix is still open. A prompt edit alone leaves the replay fallback active.
+
+Persistence and the [budget comparison](#empirical-comparison-results) are complete through `ea17504d8`. Keep **20,000 input tokens** as the default and hard ceiling. Leave context packing unchanged unless a concrete failure at the supported budget warrants reopening it. No model lookup tools, new settings or changes to Map Evolution are needed for this task.
 
 ### Progress on this branch
 
@@ -10,13 +12,53 @@
 | --- | --- | --- |
 | Implemented · Stages 1–3 | Author Chronicle, evidence and entity history | Both simulators retain bounded activity per committed job. Authors can inspect recorded facts and follow several entities across retained ticks. |
 | Implemented · Stage 4 | Full-map replay | Journeys, local events without travel, timeline stops and synchronized captions work in both panels. Independent replay can follow new ticks. |
-| Implemented · Stage 5 | Visualization Agent | One request can produce location prose and captions. Automatic writing is opt-in while the panel is open. Context currently includes up to six same-place records from the preceding step. |
+| Implemented · Stage 5 | Visualization Agent | One request can produce location prose and captions. Automatic writing is opt-in while the panel is open. The server supplies budgeted historical context. |
 | Implemented · Stage 5 | [Persistent Chronicles and historical context](#persistent-chronicles-and-historical-context) | Accounts persist in SQLite and reopen without inference; the server resolves authoritative evidence and budgets historical context up to 20,000 input tokens. |
 | Completed · Stage 5 | [Empirical comparison at 5k, 10k and 20k](#empirical-comparison-at-5k-10k-and-20k) | Paired 3-rep live dyno and exit checks passed via `scripts/test-chronicle-budgets.js`. Recommended default and ceiling remain **20,000 tokens**. |
+| **Next · Stage 5** | Quiet-tick restraint | Distinguish an explicit routine judgment from missing interpretation and preserve the event log. |
 | Deferred | Additional author features | Longer indexed histories, richer clash evidence and battle cards, linked historical site inspection and unattended writing. |
 | Planned · Stage 6 | Ordinary gameplay | Character-knowledge filtering and opt-in map activity during play remain unimplemented. |
 
 ### Next engineering tasks
+
+#### Quiet-tick restraint
+
+**Reproduce both failures before editing.** In [the budget harness](../scripts/test-chronicle-budgets.js), `quiet_tick_no_cue` records a Harbor Watch round with no incident after an earlier clash and fire. The target has one real `changed` event. All 12 baseline and budgeted runs produced a routine beat. None replayed the old clash as new. This is different from the already-tested zero-event tick.
+
+The second failure is independent of model quality. Call [`simulationSchedule`](../public/scripts/multihog/simulation-replay.js) with the following activity and an empty beats array in an offline test.
+
+```js
+const activity = {
+    start: 0, end: 480, legs: [], geometry: [],
+    events: [{ id: 'watch', kind: 'changed', name: 'Harbor Watch',
+        site: { id: 'salt-port', label: 'Salt Port' },
+        detail: 'Routine quay rounds completed. All gates secure. No incidents or changes.' }],
+};
+const schedule = simulationSchedule(activity, []);
+```
+
+The scheduler currently creates a **Harbor Watch changed** stop at presentation minute 240. Keep that factual fallback when interpretation is unavailable. Introduce a separate, validated way to say the event belongs only in the written record.
+
+| Interpretation for this event | Map and timeline | Chronicle and entity history |
+| --- | --- | --- |
+| Valid significant beat | Show the linked cue once. | Keep prose, evidence and full subject log. |
+| Explicitly routine, with a valid current source | Omit its pulse, caption, seek stop and hold. | Keep the event inspectable and the local account brief. |
+| Unmentioned, omitted by limits, missing, stale, malformed or rejected | Preserve the existing factual fallback. | Preserve all available evidence. |
+
+**Implementation checklist**
+
+- [ ] **Prompt and contract.** Update `chronicleSystemPrompt` in [gameplay-prompts.js](../public/scripts/multihog/gameplay-prompts.js) and its [Prompt Library entry](../public/scripts/multihog/prompt-registry.js) together. Ask for a short account without a dramatic recap when nothing material changed. A suggested additive field on each place is `routineSources: [1]` beside `sources: [1]` and `beats: []`. Let the model judge significance. Avoid keyword rules. Empty beats alone never authorize suppression.
+- [ ] **Validate and save.** Trace `readChronicle` in [chronicle-reader.js](../public/scripts/multihog/chronicle-reader.js), `validateAndMergeChronicleBatches` in [chronicle-context.js](../src/multihog/chronicle-context.js), the [utility executor](../src/multihog/utility-generation-executor.js) and [account store](../src/multihog/chronicle-store.js). Accept only explicit references to that place's current evidence in the submitted batch. Map them to durable event IDs before merging. Reject foreign, historical, ambiguous and conflicting suppression claims. Keep valid beats and factual coverage. Protect recorded travel, arrivals, departures and confirmed encounters. Check format and prompt version handling. Legacy accounts without the field retain their fallback.
+- [ ] **Carry the distinction through replay.** Preserve routine IDs across save, restart, hydration and regeneration. Respect owner, scope, variant, evidence revision and filtered selection. Reuse complete-account precedence. Keep the judgment in derived presentation data. Never delete or rewrite activity, erase entity history or feed judgments into simulation. Exclude only validated routine IDs from uncovered factual groups and stop calculations.
+- [ ] **Keep both panels consistent.** Use the same eligibility decision for **Play tick**, event stepping, **Follow new ticks**, queue admission and **Jump to latest**. A fully interpreted routine step with no motion or other cues leaves a readable entry and no empty playback. Mixed steps still play. Recheck queued steps at playback start, skip newly quiet ones without stalling, and freeze an active schedule until its next playthrough.
+- [ ] **Prove the distinction.** Add offline cases for the same watch event with no account, an old account, an explicit routine decision and a bad reference. Mix the watch with a gate repair and a journey. Verify only the routine cue disappears, the complete raw list and selected entity log survive, and restart restores the same decision without inference. Cover filtered accounts, split batches, undo/redo, failed regeneration and queued playback. Keep the separate zero-event test.
+- [ ] **Validate and document.** Run the extension Vitest suite, relevant Jest suites including `chronicle-persistence.test.js`, `multihog-utility-generation.test.js`, `world-simulation.test.js` and `manual-evolution.test.js`, and ESLint on changed JavaScript. Update this status and the player guide with shipped behavior. Record automated results separately from model behavior and contributor observations.
+
+**Model verification requires fresh contributor opt-in.** For a focused comparison, use `node scripts/test-chronicle-budgets.js --case quiet_tick_no_cue,salt_port_strike --reps 3 --retries 1` with the original model and settings where available. Extend telemetry to distinguish explicit routine references from empty, rejected or missing beats. Keep the original quiet-case checks and meaningful strike coverage. Report first attempts, exact rejections, retries, routine decisions and retained meaningful developments separately. Use the dyno for agent behavior only. Test scheduler behavior offline. Do not claim a live improvement from fixture tests.
+
+**Handoff gate.** The next implementation ends with the quiet-tick fix and its verification report. The contributor then checks both quiet and eventful playback below. Leave [Stage 6](#6-paint-the-world-map-during-ordinary-play) for a separate change after that review.
+
+### Completed engineering tasks
 
 - [x] **Save and reopen.** Implemented [persistence and reuse](#persistence-and-reuse) in both simulators (`multihog_chronicle_accounts`, `src/multihog/chronicle-store.js`, `src/multihog/utility-intents.js`, `src/multihog/utility-generation-executor.js`, timeline hydration in `src/multihog/simulation-timeline.js` and `src/multihog/world-simulation.js`, and client hydration/regeneration in `public/scripts/multihog/chronicle-reader.js`). Restart tests reopen prose, sources and captions with zero provider calls.
 - [x] **Build historical context.** Applied the [20,000-token input ceiling](#input-budget) in `src/multihog/chronicle-context.js` with `tiktoken` (`cl100k_base`) counting, conservative model safety margins, smaller model context-window headroom, current-evidence preservation and place/event splitting without lookup tools.
@@ -24,7 +66,9 @@
 
 ### Contributor checks still open
 
-These checks can proceed alongside engineering. They do not block persistence.
+After the quiet-tick fix, verify the following in a contributor play session.
+
+- [ ] Compare an uneventful watch round with a day containing both routine rounds and a gate repair. Confirm the watch remains readable in **Recorded events** and **Entity history**, the interpreted quiet tick creates no interruption, and the repair still appears on the map.
 
 - [ ] Watch a tick with no journeys. Identify the Salt Port repair and walkout from playback alone, then open the gate cue's evidence.
 - [ ] Follow two simultaneous journeys on the full map. Check that unrelated sites remain visible and seeking preserves pan and zoom.
@@ -32,9 +76,9 @@ These checks can proceed alongside engineering. They do not block persistence.
 
 ## Persistent Chronicles and historical context
 
-**Planned for both author panels.** Save each validated account once, reopen it without inference and give the next installment enough history to explain why today's developments matter. No model-facing lookup tools or extra retrieval rounds in this phase. The server selects the relevant evidence and supplies it upfront. Keep automatic writing opt-in.
+**Implemented for both author panels.** Save each validated account once, reopen it without inference and give the next installment enough history to explain why today's developments matter. No model-facing lookup tools or extra retrieval rounds in this phase. The server selects the relevant evidence and supplies it upfront. Keep automatic writing opt-in.
 
-Today `chronicleRequest` takes up to six same-place records from the immediately preceding step and drops all prior records above 95,000 serialized characters. The utility intent separately limits records to 100,000 characters. These limits cannot tell us whether the model has room for a week of history. A quiet step can already hide the start of a strike. The existing cache also loses the account when the panel closes.
+The six-record preceding-step request is the historical comparison baseline. Production requests use [server-built context](../src/multihog/chronicle-context.js) and [saved accounts](../src/multihog/chronicle-store.js).
 
 ### Persistence and reuse
 
@@ -58,7 +102,7 @@ These are flexible allocations. Never pad a short request. Exclude the target ti
 
 ### Empirical comparison at 5k, 10k and 20k
 
-Run the comparison before settling the default history depth. The same saved fixtures can exercise the request builder before persistence ships. Repeat through real save, restart and reload once persistence is implemented. No quality result is claimed yet.
+**Completed.** The protocol below is retained for reproducibility. See [results and limitations](#empirical-comparison-results) before proposing a rerun.
 
 1. Freeze identical committed histories and prior accounts for all three arms. Include the current six-record behavior as a baseline. Use the same model, tokenizer, prompt, sampling settings, current evidence, selection and packing order. Vary only the total input ceiling between **5,000**, **10,000** and **20,000** tokens. Record actual use and remaining headroom. Include histories long enough to make all three selections different. Report short histories and split requests separately.
 2. Test the Salt Port repair and renewed strike, a merchant returning after twelve days, a recurring problem separated by quiet steps, two same-named crews, a misleading prior account contradicted by current evidence, and a quiet tick that should produce no new cue. Write an older installment after later events exist to test for hindsight. Include both independent and campaign histories.
@@ -107,22 +151,22 @@ On `same_named_crews`, the automated `quarryNoLeak` regex flagged 2/3 runs each 
 
 **Exit check verification:** All 8/8 checks passed (`zeroEventTickRejected`, `writeTick5Succeeded`, `restartRestoreZeroCalls`, `nextTickIncludesPriorContext`, `failedRegenPreservesPrevious`, `campaignUndoRedoZeroCalls`, `variantSwitchExcludesAccounts`, `pruningCap200`), and all 81/81 budgeted dyno runs passed real close/reopen restart verification with zero provider calls on reopen and reuse.
 
-**Observed regressions and follow-ups (separate from this milestone)**
+**Observed regressions and priority**
 
-1. **Quiet-tick beat restraint (`quiet_tick_no_cue`).** All 12/12 runs emitted 1 routine beat instead of `beats: []` (none replayed the Day 1 clash as new), and larger histories occasionally encouraged routine-ledger recapping (and in `20k` rep 1, leading with the Day 1 clash before reporting the quiet round). Follow-up: clarify in `chronicleSystemPrompt` and its Prompt Library entry to omit beats and stay brief on mundane watch/routine ticks.
-2. **Non-monotonic greedy bin-packing (`src/multihog/chronicle-context.js`).** Skipping oversized recent ticks to pack smaller older ticks let `5k` pull in Day 1–2 on `recurring_quiet_steps` while `10k` missed them (`[4..11]`), causing `10k` to call the recurring valve leak *"a new turn rather than a long-running one"*. Follow-up: stop contiguous scanning on first fit failure or prioritize entity/journey-linked ticks ahead of ambient same-place ticks (especially valuable when a smaller model context window clamps requests below 20k).
+1. **Quiet-tick beat restraint (`quiet_tick_no_cue`).** All 12/12 runs emitted 1 routine beat instead of `beats: []` (none replayed the Day 1 clash as new), and larger histories occasionally encouraged routine-ledger recapping (and in `20k` rep 1, leading with the Day 1 clash before reporting the quiet round). This is the [next engineering task](#quiet-tick-restraint), including the independent fallback issue.
+2. **Non-monotonic greedy bin-packing (`src/multihog/chronicle-context.js`).** Skipping oversized recent ticks to pack smaller older ticks let `5k` pull in Day 1–2 on `recurring_quiet_steps` while `10k` missed them (`[4..11]`), causing `10k` to call the recurring valve leak *"a new turn rather than a long-running one"*. Deferred. Preserve the measured 20k behavior. Revisit only with a reproducible continuity regression at the supported budget.
 3. **Split-request overhead at `5k` (`split_oversized_current`).** Splitting 6 detailed places into 2 sequential batches omitted history, added ~12 s latency (`37.6 s` vs `25.6 s` at `10k`), and triggered 6 duplicate-reference dropped beats in rep 2 (`readChronicle` rejected the duplicates and preserved all 6 valid places/beats).
 4. **Baseline malformed JSON attempt 1 (`quiet_tick_no_cue` rep 3).** Split one place object across two array elements (`{"key":"p0","prose":"..."},{"sources":[1],"beats":[...]}`), rejected as `Invalid account` and recovered on attempt 2 via `modelCorrection`.
 
-Contributor blind review of the saved blinded bundle remains optional before any future default change. Because `20k` achieved full causal continuity across all 7 core cases with zero rejections, zero dropped beats, identical short-history sizing, and only +354 ms / +733 ms average latency over `5k` / `10k`, keep **20,000 tokens** as the default and hard ceiling.
+Contributor blind review of the saved blinded bundle remains optional before any future default change. Because `20k` preserved the tested long-history links despite the separate quiet-cue failure, with zero rejections, zero dropped beats, identical short-history sizing, and only +354 ms / +733 ms average latency over `5k` / `10k`, keep **20,000 tokens** as the default and hard ceiling.
 
 ## Implemented author Chronicle and replay
 
 **Simulate a World** and **Simulate Current World** show named active journeys and committed developments in the Chronicle. Active journeys show recorded endpoints, expected arrival and progress when the clock and route timing support it. Chronicle entries report departures, arrivals, confirmed road encounters and changed map records. Before/after counts describe strength changes. They do not identify individual casualties unless the map state establishes them. The feed labels explanations attributed to accepted operations separately from measured changes. Legacy records can show retained arrivals, meetings and site updates with a partial-history notice.
 
-The shared [Chronicle reader](../public/scripts/multihog/chronicle-reader.js) uses **Write Chronicle** to send the displayed tick's location groups and up to six same-place records from the preceding step to a global Map Studio utility call. The [server intent](../src/multihog/utility-intents.js) selects the Prompt Library's **Visualization Agent: Chronicle** prompt. Select its connection under **Connections & Models**. The default is Main API. The utility response and reader validate prose and optional captions against the same submitted evidence. Compare cues marked **AI interpretation** with **Recorded events**.
+The shared [Chronicle reader](../public/scripts/multihog/chronicle-reader.js) requests a Chronicle for the selected tick. The server assembles current and historical evidence within the input budget. The [server intent](../src/multihog/utility-intents.js) selects the Prompt Library's **Visualization Agent: Chronicle** prompt. Select its connection under **Connections & Models**. The default is Main API. The utility response and reader validate prose and optional captions against the same submitted evidence. Compare cues marked **AI interpretation** with **Recorded events**.
 
-Automatic writing is off by default. Enabling it targets the latest tick with events while the Chronicle is displayed. It can skip intervening ticks when several arrive together. Older ticks remain available on demand. A panel-local cache shares up to 100 pending and completed requests and discards results when the corresponding tick leaves the timeline or its evidence changes. Closing the panel discards the cache. A shared provider can still experience contention.
+Automatic writing is off by default. Enabling it targets the latest tick with events while the Chronicle is displayed. It can skip intervening ticks when several arrive together. Older ticks remain available on demand. A panel-local cache shares up to 100 pending and completed requests and discards results when the corresponding tick leaves the timeline or its evidence changes. Closing the panel discards the memory cache. Validated saved accounts reload from SQLite. A shared provider can still experience contention.
 
 In both panels, Chronicle prose uses the interface font. The renderer groups **Play tick** and **Write Chronicle** in a wrapping action row, and the reader displays an activity indicator while writing. The indicator stays still with reduced motion enabled. The extension's `world-library-ux.test.js` and `chronicle-reader.test.js` cover the replay control and Chronicle writing flow.
 
@@ -313,7 +357,7 @@ Run the extension's `chronicle-reader.test.js`, `world-library-ux.test.js` and `
 }
 ```
 
-**Validation and fallback.** Use the existing utility response boundary for validation before publishing or persisting model-derived cues. The server must resolve authoritative evidence itself before any durable publication. In the current panel-only path, validate again in `readChronicle` against the request. Accept prose-only responses. Reject invalid beats individually and preserve valid prose, siblings and factual cues. Suggested limits are three beats per place, 24 generated beats per tick, 60 characters per title and 180 per caption. Keep overflow accessible in grouped factual entries. Deduplicate identical sources and merge transit annotations with their existing event. Never replay a journey or clash twice.
+**Validation and fallback.** Use the existing utility response boundary for validation before publishing or persisting model-derived cues. The server must resolve authoritative evidence itself before any durable publication. Validate each batch in `readChronicle` against the submitted request. Accept prose-only responses. Reject invalid beats individually and preserve valid prose, siblings and factual cues. Suggested limits are three beats per place, 24 generated beats per tick, 60 characters per title and 180 per caption. Keep overflow accessible in grouped factual entries. Deduplicate identical sources and merge transit annotations with their existing event. Never replay a journey or clash twice.
 
 Map small, locally defined icon, palette, effect and prominence choices to accessible visuals. Start with a badge, pulse or highlight plus a text caption. Use a neutral marker for unfamiliar developments. Leave the model free to describe events such as shared dreams without adding gameplay operations. Similar dreams at two sites alone do not justify a causal arrow or spreading wave. Require committed evidence for movement, clashes, deaths and quantities. Ignore model-supplied coordinates, clock values, markup, resource URLs and executable content. Render all text literally. Mark AI interpretations and link back to recorded events. Valid references alone cannot prove the prose true.
 
