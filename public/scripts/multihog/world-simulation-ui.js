@@ -1,6 +1,5 @@
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
 import { applySettingsThemeToPopup } from '../extensions/multihog/src/ui/settings-popup.js';
-import { simulationEventText } from './simulation-replay.js';
 export { formatFriendlyWorldLabel } from './selected-world-state.js';
 
 export const SIMULATION_MODE_STORAGE_KEY = 'multihog.worldSimulationMode';
@@ -74,15 +73,7 @@ export function formatIndependentTickSummary(tick) {
     const status = String(tick?.status || 'recorded').trim();
     const output = tick?.output;
     if (output?.skipped) return `${time} · Skipped (${output.skipped})`;
-    if (tick?.activity) {
-        const { events, incomplete, legs } = tick.activity;
-        if (events.length) {
-            const headline = simulationEventText(events[0], { brief: true });
-            return `${time} · ${headline}${events.length > 1 ? ` · +${events.length - 1} more` : ''}`;
-        }
-        if (legs.length) return `${time} · Travel in progress`;
-        return `${time} · ${incomplete ? 'Partial history' : 'No material changes'}`;
-    }
+    if (tick?.activity) return time;
     if (typeof output?.summary === 'string' && output.summary.trim()) {
         return `${time} · ${output.summary.trim()}`;
     }

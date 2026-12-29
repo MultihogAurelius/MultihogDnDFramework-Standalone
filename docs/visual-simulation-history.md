@@ -2,20 +2,22 @@
 
 ## Current status and next step
 
-Updated through `2c0cd6662` on `feature/granular-map-editor`. Commit `a02fb00ec` added committed activity and author playback. Commit `2c0cd6662` moved playback onto the full World Map. **Resume at [Stage 5](#5-add-the-optional-visualization-agent) with a readable Chronicle for both simulation panels.** The current feed still prints long before/after values and recorded explanations together.
+Both author panels now lead with a deterministic Chronicle organized by site and road. Commit `a02fb00ec` added committed activity and author playback. Commit `2c0cd6662` moved playback onto the full World Map. The next [Stage 5](#5-add-the-optional-visualization-agent) implementation is the optional evidence-linked account.
 
 | Stage | Implemented on this branch | Still open |
 | --- | --- | --- |
-| 1. Factual Chronicle | Named journeys, arrivals, departures, confirmed road encounters, site changes and partial-history notices | Give readers a concise first view even when inference is off. |
+| 1. Factual Chronicle | Compact outcomes, named journeys, arrivals, departures, confirmed road encounters, expandable evidence and partial-history notices | Verify readability in a contributor play session. |
 | 2. Evidence | Bounded activity per committed job, independent arrival recovery and grouped campaign undo/redo | Preserve intermediate actions and richer clash outcomes where final differences lose information. Verify longer histories and identity changes. |
 | 3. History views | Both author panels use the same event formatter. Site selection filters the feed. | Indexed entity histories across journeys and renames, linked event navigation and historical site inspection. |
 | 4. Replay | Concurrent travelers on the full map, recorded route bends, seeking, speed, traveler selection and independent tick queuing | Confirm visual readability in play. Add battle cards, richer clash animation and cues for untimed developments. |
-| 5. Visualization Agent | No dedicated agent yet. Campaign **Write Account** is a separate, existing on-demand tool. | Generate evidence-linked prose and visual cues after commit. |
+| 5. Visualization Agent | Both author panels share the deterministic account and recorded event disclosures. Campaign **Write Account** is an existing on-demand tool. | Generate and persist optional evidence-linked prose and visual cues after commit. |
 | 6. Ordinary play | Author replay only | Opt-in activity filtered by what the character has learned. |
 
 ## Implemented author Chronicle and replay
 
 **Simulate a World** and **Simulate Current World** show named active journeys and committed developments in the Chronicle. Active journeys show recorded endpoints, expected arrival and progress when the clock and route timing support it. Chronicle entries report departures, arrivals, confirmed road encounters and changed map records. Before/after counts describe strength changes. They do not identify individual casualties unless the map state establishes them. The feed labels explanations attributed to accepted operations separately from measured changes. Legacy records can show retained arrivals, meetings and site updates with a partial-history notice.
+
+The shared Chronicle renderer in [simulation-replay.js](../public/scripts/multihog/simulation-replay.js) displays short excerpts of changed values and labels recorded reasons as such. Site and road groups use recorded IDs, so similarly named places stay separate. Open a headline for its recorded time, values, counts or explanation. An event without an exact time reads **During this interval**. The expanded evidence survives timeline refreshes, and **Play tick** is visible on the tick card. Room and faction filters in campaign simulation use the retained field diffs. **Advanced** exposes the raw tick data or campaign field diffs and diagnostics.
 
 The shared extractor in [simulation-activity.js](../src/multihog/simulation-activity.js) captures names and route fractions before the executor clears landed payloads. Both completion paths compare committed map records and store the compact evidence atomically in the existing scoped job output. Evidence is capped at 100 events and 64 KiB per step, with clipping marked as partial. Independent replay is retained for up to 100 successful jobs. Campaign replay uses existing generation retention and reads the most recent 50 applicable successful steps. It can outlast the five undo records. Undo and redo hide and restore each step in a group, and discarded redo steps stay hidden. The campaign reader checks the stored scope and selected variant. Export and launch use the existing gameplay state packaging.
 
@@ -24,6 +26,8 @@ The shared extractor in [simulation-activity.js](../src/multihog/simulation-acti
 The offline suites exercise a real independent arrival through the production executor and SQLite, reload with the landed payload gone, check the scene at different world times, and verify grouped campaign undo and redo. Run `world-simulation.test.js`, `manual-evolution.test.js`, `world-simulation-controller.test.js` and the extension Vitest suite. In a play session, advance two travelers on different roads. Check that both move together, unrelated sites stay visible, and the same pan and zoom survive seeking and returning to live. Replay arrival after reopening the panel.
 
 ### Verification so far
+
+The deterministic Chronicle passed all 2,901 extension tests and 52 targeted Jest tests across world simulation, the controller and manual evolution. The new presentation tests cover the Salt Port example, site and subject filtering, evidence timing and expansion across polling. The contributor play-session readability check remains open.
 
 At `2c0cd6662`, all 2,900 extension tests and 30 targeted Jest tests in [world simulation](../tests/world-simulation.test.js) and [controller](../tests/world-simulation-controller.test.js) passed. The added checks cover simultaneous travelers, retention of unrelated sites and roads, recorded bends and unchanged live geography. The earlier implementation reported ten transit failures reproduced on its starting revision. The full-map fix did not rerun that suite. The contributor's first play session exposed the isolated-route view and dense text. The revised full-map view still needs a play session.
 
@@ -135,11 +139,11 @@ Provide keyboard controls, readable text equivalents, reduced-motion stepping, i
 
 ### 5. Add the optional Visualization Agent
 
-**First deliverable — a readable Chronicle.** In both author panels, present each tick at three levels.
+**Implemented first deliverable — a readable Chronicle.** Both author panels present each tick at three levels.
 
-1. **Account.** Lead with short prose grouped by location and meaningful development. Show confirmed journeys once. When an account is unavailable, show compact factual headlines immediately. Keep **Play tick** accessible without expanding the evidence.
-2. **Recorded events.** Let readers expand a claim to inspect the events behind it, including counts, timing, attributed explanations and gaps. Preserve the existing site and subject filters. A filtered view must not display unrelated claims from a whole-tick account.
-3. **Technical details.** Keep full field comparisons, internal IDs and raw diagnostics in the advanced view. Avoid repeating entire descriptions in the default feed.
+1. **Account.** Compact factual headlines are visible immediately, grouped by site and road. Recorded departures and arrivals each have their own entry. **Play tick** sits on the tick card.
+2. **Recorded events.** Readers can open a headline to inspect its evidence. Site and subject filters narrow the displayed events. Partial-history notices remain visible.
+3. **Technical details.** Advanced mode holds field comparisons, internal IDs and raw diagnostics.
 
 Use the Salt Port example as a readability check. A reader should learn that the crew repaired the sluice gate, then stopped work again because two months of wages remained unpaid. Keep the pass clearing separate and preserve its practical limit. A pedestrian could get through, but a wagon could not. Require evidence for each claim. Do not equate similarly named crews at different sites or invent an exact time for an interval-only change.
 

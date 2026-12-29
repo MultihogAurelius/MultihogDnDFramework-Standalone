@@ -21,7 +21,7 @@ export function activeJourneyLabel(journey, labels, minutes) {
     return [name, `${from} → ${to}`, progress, journey.arrivesAtLabel && `Expected ${journey.arrivesAtLabel}`].filter(Boolean).join(' · ');
 }
 
-export function simulationEventText(event, { brief = false } = {}) {
+export function simulationEventText(event) {
     if (event.kind === 'arrival' || event.kind === 'departure') {
         return event.kind === 'arrival' ? `${event.name} arrived at ${event.to.label} from ${event.from.label}`
             : `${event.name} left ${event.from.label} for ${event.to.label}`;
@@ -32,11 +32,10 @@ export function simulationEventText(event, { brief = false } = {}) {
                 ? ` (${party.fromCount} → ${party.toCount})` : '';
             return party.name + count;
         });
-        return [`${parties.join(' and ')} met on ${event.name}`, event.outcome, !brief && event.detail].filter(Boolean).join(' · ');
+        return [`${parties.join(' and ')} met on ${event.name}`, event.outcome, event.detail].filter(Boolean).join(' · ');
     }
     if (event.kind === 'site') return `An update was recorded at ${event.site.label}`;
     const headline = `${event.name} ${event.kind} at ${event.site.label}`;
-    if (brief) return headline;
     const changes = (event.fields || []).filter(field => field.before !== null || field.after !== null);
     const details = changes.slice(0, 3).map(({ field, before, after }) =>
         `${field.replaceAll('_', ' ')} ${before ?? '—'} → ${after ?? '—'}`).join(' · ');
@@ -51,25 +50,106 @@ export function replayable(activity) {
             event.at >= activity.start && event.at <= activity.end && (event.from?.point || event.to?.point)));
 }
 
-export function appendSimulationActivity(root, activity, onReplay, { siteId = '', subject = '' } = {}) {
-    if (!activity) return;
+function excerpt(value) {
+    const text = String(value).replace(/\s+/g, ' ').trim();
+    return text.length > 120 ? text.slice(0, 120).replace(/\s+\S*$/, '') + '…' : text;
+}
+
+function chronicleHeadline(event) {
+    if (event.kind === 'encounter') {
+        return [`${event.parties.map(party => party.name).join(' and ')} met`, event.outcome].filter(Boolean).join(' · ');
+    }
+    if (event.kind === 'arrival' || event.kind === 'departure') return simulationEventText(event);
+    if (event.kind === 'site') return 'A site update was recorded';
+    const fields = event.fields || [];
+    const development = ['detail', 'description', 'state', 'location', 'name']
+        .map(key => fields.find(field => field.field === key && field.after != null))
+        .find(Boolean);
+    const count = fields.find(field => field.field === 'count')?.after;
+    const headline = [`${event.name} ${event.kind}`];
+    if (development) headline.push(excerpt(development.after));
+    if (Number.isFinite(count)) headline.push(`Count now ${count}`);
+    if (event.explanation?.cause) headline.push(`Recorded reason · ${excerpt(event.explanation.cause)}`);
+    return headline.join(' · ');
+}
+
+function chronicleEvidence(event) {
+    const time = event.atLabel || (Number.isFinite(event.at) ? `World minute ${event.at}` : 'During this interval');
+    const lines = [time];
+    if (event.kind === 'encounter') {
+        if (event.detail) lines.push(event.detail);
+        for (const party of event.parties) {
+            if (Number.isFinite(party.fromCount) && Number.isFinite(party.toCount)) {
+                lines.push(`${party.name} · Count ${party.fromCount} → ${party.toCount}`);
+            }
+        }
+    }
+    for (const { field, before, after } of event.fields || []) {
+        if (field === 'count' && (before != null || after != null)) {
+            lines.push(`Count ${before ?? '—'} → ${after ?? '—'}`);
+        } else if (after != null) {
+            lines.push(`${field.replaceAll('_', ' ')} · ${after}`);
+        }
+    }
+    if (event.explanation) {
+        const explanation = [event.explanation.actor, event.explanation.cause].filter(Boolean).join(' · ');
+        if (explanation) lines.push(`Recorded explanation · ${explanation}`);
+    }
+    return lines;
+}
+
+export function openChronicleDetails(root) {
+    return new Set([...root.querySelectorAll('details[open][data-chronicle-key]')].map(detail => detail.dataset.chronicleKey));
+}
+
+export function appendSimulationActivity(root, activity, onReplay, {
+    siteId = '', subject = '', tickId = '', expanded = new Set(),
+} = {}) {
     const query = subject.trim().toLocaleLowerCase();
-    const events = activity.events.filter(event => (!siteId || [event.site?.id, event.from?.id, event.to?.id].includes(siteId))
-        && (!query || [event.name, ...(event.parties || []).map(party => party.name)]
-            .some(name => name?.toLocaleLowerCase().includes(query))));
-    if (events.length) {
+    const groups = new Map();
+    for (const [index, event] of activity.events.entries()) {
+        if (siteId && ![event.site?.id, event.from?.id, event.to?.id].includes(siteId)) continue;
+        if (query && ![event.name, ...(event.parties || []).map(party => party.name)]
+            .some(name => name?.toLocaleLowerCase().includes(query))) continue;
+        const site = event.site || (event.kind === 'departure' ? event.from : event.kind === 'arrival' ? event.to : null);
+        const key = site?.id ? `site/${site.id}` : event.routeId ? `route/${event.routeId}` : event;
+        if (!groups.has(key)) groups.set(key, { label: site?.label || event.name, events: [] });
+        groups.get(key).events.push({ event, index });
+    }
+    if (replayable(activity)) root.append(button('Play tick', onReplay));
+    for (const group of groups.values()) {
+        const section = document.createElement('section');
+        section.className = 'rt-sim-chronicle-group';
+        const heading = document.createElement('h6');
+        heading.textContent = group.label;
         const list = document.createElement('ul');
         list.className = 'rt-sim-chronicle-list';
-        for (const event of events) {
+        for (const { event, index } of group.events) {
             const item = document.createElement('li');
-            item.textContent = [event.atLabel || (event.at == null ? 'During this interval' : ''), simulationEventText(event)].filter(Boolean).join(' · ');
+            const details = document.createElement('details');
+            details.dataset.chronicleKey = event.id || `${tickId}/event/${index}`;
+            details.open = expanded.has(details.dataset.chronicleKey);
+            const headline = document.createElement('summary');
+            headline.textContent = chronicleHeadline(event);
+            const evidence = document.createElement('ul');
+            evidence.className = 'rt-sim-chronicle-evidence';
+            for (const line of chronicleEvidence(event)) {
+                const fact = document.createElement('li');
+                fact.textContent = line;
+                evidence.append(fact);
+            }
+            details.append(headline, evidence);
+            item.append(details);
             list.append(item);
         }
-        root.append(list);
-    } else {
+        section.append(heading, list);
+        root.append(section);
+    }
+    if (!groups.size) {
         const message = document.createElement('p');
-        message.textContent = activity.incomplete ? 'The retained record does not identify a development.'
-            : siteId || query ? 'No matching developments.' : 'No material changes recorded.';
+        message.textContent = siteId || query ? 'No matching developments in the retained record.'
+            : activity.legs.length ? 'Travel in progress.' : activity.incomplete ? 'The retained record does not identify a development.'
+                : 'No material changes recorded.';
         root.append(message);
     }
     if (activity.incomplete) {
@@ -77,7 +157,6 @@ export function appendSimulationActivity(root, activity, onReplay, { siteId = ''
         coverage.textContent = 'Partial history. Some details or movement may be unavailable.';
         root.append(coverage);
     }
-    if (replayable(activity)) root.append(button('Play tick', onReplay));
 }
 
 /** Rebuild the scene at a world minute so seeking in either direction uses the same evidence. */

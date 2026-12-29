@@ -17,6 +17,7 @@ import {
 } from '../../../multihog/world-library-package.js';
 import { buildGeneratedWorld, packageChart, SALT_BELOW } from '../../../multihog/world-package.js';
 import { mountWorldChart } from '../../../multihog/world-chart.js';
+import { appendSimulationActivity, openChronicleDetails } from '../../../multihog/simulation-replay.js';
 import { readFileSync } from 'node:fs';
 import {
     formatFriendlyWorldLabel,
@@ -80,6 +81,71 @@ describe('world library package chart and scenario conversion', () => {
 });
 
 describe('world simulation UI formatting helpers', () => {
+    it('shows committed outcomes up front and keeps filtered evidence expandable across refreshes', () => {
+        function element(tag) {
+            return {
+                tag, textContent: '', dataset: {}, children: [],
+                append(...children) { this.children.push(...children); },
+                querySelectorAll() {
+                    return this.children.flatMap(child => [
+                        ...(child.tag === 'details' && child.open ? [child] : []),
+                        ...child.querySelectorAll(),
+                    ]);
+                },
+            };
+        }
+        const saltPort = { id: 'salt-port', label: 'Salt Port', point: { x: 1, y: 1 } };
+        const pass = { id: 'pass', label: 'The Pass' };
+        const activity = {
+            start: 0, end: 480, legs: [{}], incomplete: true,
+            events: [
+                { id: 'tick/1', kind: 'departure', name: 'Ferry crew', from: saltPort,
+                    to: { label: 'The Hamlet' }, at: 0 },
+                { id: 'tick/2', kind: 'changed', name: 'Sluice gate', site: saltPort,
+                    fields: [{ field: 'detail', before: 'Old gate leaked into the harbor.', after: 'The crew repaired the sluice gate.' }] },
+                { id: 'tick/3', kind: 'changed', name: 'Ferry crew', site: saltPort,
+                    fields: [{ field: 'state', before: 'Working', after: 'Stopped work again' }],
+                    explanation: { cause: 'Two months of wages remained unpaid.' } },
+                { id: 'tick/4', kind: 'changed', name: 'Ferry crew', site: pass,
+                    fields: [{ field: 'detail', after: 'Pedestrians can pass. Wagons cannot.' }] },
+            ],
+        };
+        vi.stubGlobal('document', { createElement: element });
+        try {
+            const replay = vi.fn();
+            const root = element('article');
+            appendSimulationActivity(root, activity, replay);
+            const [play, portGroup, passGroup, gap] = root.children;
+            expect(play.textContent).toBe('Play tick');
+            play.onclick();
+            expect(replay).toHaveBeenCalledOnce();
+            expect(gap.textContent).toContain('Partial history');
+            expect(portGroup.children[0].textContent).toBe('Salt Port');
+            expect(passGroup.children[0].textContent).toBe('The Pass');
+            const portRecords = portGroup.children[1].children.map(item => item.children[0]);
+            expect(portRecords.map(record => record.children[0].textContent)).toEqual([
+                'Ferry crew left Salt Port for The Hamlet',
+                'Sluice gate changed · The crew repaired the sluice gate.',
+                'Ferry crew changed · Stopped work again · Recorded reason · Two months of wages remained unpaid.',
+            ]);
+            expect(portRecords[0].children[1].children[0].textContent).toBe('World minute 0');
+            expect(portRecords[2].children[1].children[0].textContent).toBe('During this interval');
+            expect(passGroup.children[1].children[0].children[0].children[0].textContent).toContain('Pedestrians can pass. Wagons cannot.');
+
+            portRecords[2].open = true;
+            const refreshed = element('article');
+            appendSimulationActivity(refreshed, activity, replay, {
+                siteId: saltPort.id, subject: 'ferry crew', expanded: openChronicleDetails(root),
+            });
+            expect(refreshed.children.filter(child => child.tag === 'section')).toHaveLength(1);
+            const records = refreshed.children[1].children[1].children.map(item => item.children[0]);
+            expect(records.map(record => record.open)).toEqual([false, true]);
+            expect(records.map(record => record.dataset.chronicleKey)).toEqual(['tick/1', 'tick/3']);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('omits short UUIDs for unique titles and disambiguates duplicate titles', () => {
         const worlds = [
             { id: 'aaaaaaaa-1111-4111-8111-111111111111', title: 'Salt Coast', revision: 1 },

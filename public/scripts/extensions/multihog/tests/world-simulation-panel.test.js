@@ -127,7 +127,13 @@ class FakeElement {
         if (!this.queries.has(selector)) this.queries.set(selector, new FakeElement('div'));
         return this.queries.get(selector);
     }
-    querySelectorAll() { return []; }
+    querySelectorAll(selector) {
+        if (selector !== 'details[open][data-chronicle-key]') return [];
+        return this.children.flatMap(child => [
+            ...(child.tagName === 'details' && child.open && child.dataset.chronicleKey ? [child] : []),
+            ...child.querySelectorAll(selector),
+        ]);
+    }
 }
 
 function statusFixture(overrides = {}) {
@@ -460,32 +466,38 @@ describe('world simulation panel UX', () => {
         await panel.promise;
     });
 
-    it('keeps expanded timeline entries open across polling refreshes when timeline is unchanged or updated', async () => {
-        const tick1 = { id: 'run-1', status: 'finalized', timeLabel: 'Day 1, 16:00', output: { changed: false } };
+    it('keeps Chronicle evidence open across polling refreshes when timeline is unchanged or updated', async () => {
+        const tick1 = {
+            id: 'run-1', status: 'finalized', timeLabel: 'Day 1, 16:00',
+            activity: { events: [{ kind: 'site', site: { id: 'LOC:1', label: 'Salt Port' } }], legs: [] },
+        };
         const tick2 = { id: 'run-2', status: 'finalized', timeLabel: 'Day 2, 00:00', output: { changed: true, affectedIds: ['LOC:1'] } };
         state.getTimeline.mockResolvedValueOnce([tick1]);
         const panel = await openPanel();
         const timeline = panel.host.querySelector('[data-timeline]');
-        const firstDetail = timeline.children.find(child => child.tagName === 'details');
+        const evidence = () => {
+            const card = timeline.children.find(child => child.tagName === 'article');
+            return findByAttr(card.children.find(child => child.tagName === 'section'), 'chronicleKey');
+        };
+        const firstDetail = evidence();
         expect(firstDetail).toBeTruthy();
         firstDetail.open = true;
-        firstDetail.dispatch('toggle');
 
         // Unchanged poll should not replace the DOM node.
         state.getTimeline.mockResolvedValueOnce([tick1]);
         vi.advanceTimersByTime(2000);
         await flush();
-        expect(timeline.children.find(child => child.tagName === 'details')).toBe(firstDetail);
+        expect(evidence()).toBe(firstDetail);
         expect(firstDetail.open).toBe(true);
 
         // Updated poll rebuilds timeline but preserves open state for run-1.
         state.getTimeline.mockResolvedValueOnce([tick1, tick2]);
         vi.advanceTimersByTime(2000);
         await flush();
-        const rebuiltDetails = timeline.children.filter(child => child.tagName === 'details');
-        expect(rebuiltDetails).toHaveLength(2);
-        expect(rebuiltDetails[0].open).toBe(true);
-        expect(rebuiltDetails[1].open).toBe(false);
+        const rebuilt = evidence();
+        expect(rebuilt).not.toBe(firstDetail);
+        expect(rebuilt.open).toBe(true);
+        expect(timeline.children.filter(child => child.tagName === 'article')).toHaveLength(2);
         panel.popup.close();
         await panel.promise;
     });

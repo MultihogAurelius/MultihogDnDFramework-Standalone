@@ -7,7 +7,7 @@ import {
 } from './world-library-client.js';
 import { worldLibraryChart } from './world-library-package.js';
 import { mountWorldChart } from './world-chart.js';
-import { activeJourneyLabel, appendSimulationActivity, createSimulationReplay, replayable } from './simulation-replay.js';
+import { activeJourneyLabel, appendSimulationActivity, createSimulationReplay, openChronicleDetails, replayable } from './simulation-replay.js';
 import { createMutationEnvelopeStore, isDefinitiveMutationError } from './mutation-envelope.js';
 import {
     formatIndependentTickSummary,
@@ -102,7 +102,6 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     let exported = null, adventureLauncher = null;
     // One unresolved export/launch operation per action; see operationFence below.
     const operationFences = new Map();
-    const openTickIds = new Set();
     let lastTimelineSig = '';
     let replay, liveChart, lastChartSig, chartLabels = new Map(), selectedSite = '', latestTimeline = [];
     let closed = false, refreshSerial = 0, profileSerial = 0;
@@ -218,6 +217,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
 
     function paintTimeline(timeline) {
         const hostTimeline = host.querySelector('[data-timeline]');
+        const expanded = openChronicleDetails(hostTimeline);
         hostTimeline.replaceChildren(node('h4', '', 'Chronicle'));
         if (selectedSite) {
             const clear = node('button', 'rt-sim-preset-btn', 'Show all sites');
@@ -237,27 +237,18 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         }
         timeline.forEach((tick, index) => {
             const id = tickIdentity(tick, index);
-            const detail = node('details', 'rt-simulation-tick');
-            detail.open = openTickIds.has(id);
-            detail.addEventListener?.('toggle', () => {
-                if (detail.open) openTickIds.add(id);
-                else openTickIds.delete(id);
-            });
-            detail.append(node('summary', '', formatIndependentTickSummary(tick)));
-            const body = node('div', 'rt-simulation-tick-body');
+            const card = node('article', 'rt-sim-chronicle-item');
+            card.append(node('h5', '', formatIndependentTickSummary(tick)));
             if (tick.activity) {
-                appendSimulationActivity(body, tick.activity, () => playback().play(tick.activity), { siteId: selectedSite });
-            } else if (tick.output?.skipped) {
-                body.append(node('p', 'rt-world-library-help', `Tick skipped: ${tick.output.skipped}`));
-            } else if (tick.output?.changed === false) {
-                body.append(node('p', 'rt-world-library-help', 'No state changes were recorded on this tick.'));
+                appendSimulationActivity(card, tick.activity, () => playback().play(tick.activity), { siteId: selectedSite, tickId: id, expanded });
             }
-            const rawDetails = node('details', 'rt-sim-advanced-only');
+            const rawDetails = node('details', 'rt-sim-advanced-only rt-sim-raw-diffs');
+            rawDetails.dataset.chronicleKey = `${id}/raw`;
+            rawDetails.open = expanded.has(rawDetails.dataset.chronicleKey);
             rawDetails.append(node('summary', '', 'Raw tick data (JSON)'));
             rawDetails.append(node('pre', '', JSON.stringify({ output: tick.output, history: tick.history }, null, 2)));
-            body.append(rawDetails);
-            detail.append(body);
-            hostTimeline.append(detail);
+            card.append(rawDetails);
+            hostTimeline.append(card);
         });
     }
     async function refresh() {

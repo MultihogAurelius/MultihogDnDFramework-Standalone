@@ -1416,11 +1416,11 @@ body.rt-theme-light-active .rt-sim-preview-chart.mh-world {
 }
 body.rt-theme-light-active .rt-world-prompt-status { color: #814900; }
 body.rt-theme-light-active .rt-independent-simulation [data-runtime] { background: rgba(70, 45, 15, .045); }
-body.rt-theme-light-active .rt-simulation-tick,
 body.rt-theme-light-active .rt-sim-chronicle-item {
     border-color: rgba(70, 45, 15, .16);
     background: rgba(255, 255, 255, .52);
 }
+body.rt-theme-light-active .rt-sim-chronicle-evidence { border-color: rgba(3, 105, 161, .35); }
 body.rt-theme-light-active .rt-sim-badge {
     border-color: rgba(3, 105, 161, .35);
     background: rgba(14, 116, 144, .12);

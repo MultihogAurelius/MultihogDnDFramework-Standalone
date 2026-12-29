@@ -8,7 +8,7 @@ import { askStudio } from '../../../../../multihog/studio-assistant.js';
 import { generateUuid } from '../../../../../multihog/uuid.js';
 import { createGeographyDraft, mountReview, parseGeographyDraft } from '../../../../../multihog/world-review.js';
 import { mountWorldChart } from '../../../../../multihog/world-chart.js';
-import { activeJourneyLabel, appendSimulationActivity, createSimulationReplay } from '../../../../../multihog/simulation-replay.js';
+import { activeJourneyLabel, appendSimulationActivity, createSimulationReplay, openChronicleDetails } from '../../../../../multihog/simulation-replay.js';
 import {
     formatHumanChange,
     readSimulationUiMode,
@@ -47,30 +47,33 @@ function changeDetails(change) {
     return detail;
 }
 
-function renderTickCard(tick, play, filters) {
+function renderTickCard(tick, play, filters, expanded) {
     const card = document.createElement('article');
     card.className = 'rt-sim-chronicle-item';
     const heading = document.createElement('h5');
     heading.textContent = `${tick.timeLabel} · ${tick.status || (tick.skipped ? 'Skipped' : 'Committed')}`;
     card.append(heading);
+    const showRegional = tick.regional && !Object.values(filters).some(Boolean);
     if (tick.activity && !filters.room && !filters.faction) {
-        appendSimulationActivity(card, tick.activity, () => play(tick.activity), filters);
+        appendSimulationActivity(card, tick.activity, () => play(tick.activity), { ...filters, tickId: tick.id, expanded });
     } else if (tick.changes.length) {
         const list = document.createElement('ul');
         list.className = 'rt-sim-chronicle-list';
         for (const change of tick.changes) {
             const item = document.createElement('li');
-            item.textContent = formatHumanChange(change);
+            const name = change.name || 'Unnamed record';
+            const site = change.site && change.site !== change.siteId ? change.site : 'Location unavailable';
+            item.textContent = formatHumanChange({ ...change, name, site, fields: [] });
             list.append(item);
         }
         card.append(list);
-    } else if (!tick.regional) {
+    } else if (!showRegional) {
         const quiet = document.createElement('p');
         quiet.className = 'rt-world-library-help';
         quiet.textContent = tick.error?.message || (tick.skipped ? `Tick skipped: ${tick.skipped}` : 'No recorded changes on this tick.');
         card.append(quiet);
     }
-    if (tick.regional) {
+    if (showRegional) {
         const regional = document.createElement('div');
         regional.className = 'rt-sim-regional-report';
         regional.textContent = tick.regional;
@@ -79,6 +82,8 @@ function renderTickCard(tick, play, filters) {
     if (tick.changes.length) {
         const rawGroup = document.createElement('details');
         rawGroup.className = 'rt-sim-advanced-only rt-sim-raw-diffs';
+        rawGroup.dataset.chronicleKey = `${tick.id}/diffs`;
+        rawGroup.open = expanded.has(rawGroup.dataset.chronicleKey);
         const rawSummary = document.createElement('summary');
         rawSummary.textContent = `Field diffs (${tick.changes.length})`;
         rawGroup.append(rawSummary, ...tick.changes.map(changeDetails));
@@ -350,12 +355,13 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         choices(field('room'), (selected?.document.areas || []).map(room => [room.id, room.name]), 'All rooms');
         const selectedTick = field('tick').value;
         const filters = { siteId: field('site').value, room: field('room').value,
-            faction: field('faction').value, subject: field('subject').value };
+            faction: field('faction').value.trim(), subject: field('subject').value.trim() };
         const filtered = filterTimeline(records, filters);
         const ticks = filtered.filter(tick => !selectedTick || tick.id === selectedTick).reverse();
         const feed = field('feed');
+        const expanded = openChronicleDetails(feed);
         feed.replaceChildren();
-        for (const tick of ticks) feed.append(renderTickCard(tick, play, filters));
+        for (const tick of ticks) feed.append(renderTickCard(tick, play, filters, expanded));
         if (!ticks.length) {
             const empty = document.createElement('p');
             empty.className = 'rt-world-library-help';

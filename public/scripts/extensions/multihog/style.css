@@ -15970,15 +15970,6 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .rt-aw-world-preview { margin: 5px 0 8px; font-size: 11px; line-height: 1.4; opacity: .78; overflow-wrap: anywhere; }
 .rt-independent-simulation [data-runtime] { padding: 9px 10px; border-radius: 8px; background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; gap: 4px; }
 .rt-simulation-identity { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-.rt-simulation-tick {
-    margin: 5px 0;
-    padding: 7px 9px;
-    border: 1px solid rgba(255, 255, 255, .12);
-    border-radius: 7px;
-    background: rgba(255, 255, 255, .025);
-}
-.rt-simulation-tick summary { cursor: pointer; font-weight: 600; line-height: 1.35; }
-.rt-simulation-tick-body { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
 
 /* Shared Simple vs. Advanced simulation chrome. */
 .rt-sim-header {
@@ -16120,6 +16111,16 @@ html.rt-cyoa-active #send_textarea::placeholder {
 }
 .rt-sim-chronicle-item h5 { margin: 0 0 6px; font-size: 13px; }
 .rt-sim-chronicle-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; line-height: 1.4; }
+.rt-sim-chronicle-group { margin-block: 8px; overflow-wrap: anywhere; }
+.rt-sim-chronicle-group h6 { margin: 0 0 4px; font-size: 13px; }
+.rt-sim-chronicle-group .rt-sim-chronicle-list { padding: 0; list-style: none; }
+.rt-sim-chronicle-item summary { cursor: pointer; }
+.rt-sim-chronicle-evidence {
+    margin: 4px 0 6px 6px;
+    padding: 4px 8px 4px 14px;
+    border-left: 2px solid rgba(125, 211, 252, .38);
+    list-style: none;
+}
 .rt-sim-replay {
     margin-block: 10px;
     padding: 10px;
