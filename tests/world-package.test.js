@@ -171,7 +171,7 @@ test('two installs preserve local map references, isolate stocks and place only 
         chat: { ...chat, messages: [{ role: 'assistant', content: 'The carter enters the square.' }] } }));
     expect(later).toContain('Count what the party actually carries');
     expect(later).not.toContain('Rising water threatens the supply route');
-    expect(config.worldInstructions.sites[first.ids.abbey].evolution).toContain('Surviving keepers');
+    expect(config.worldInstructions.sites[first.ids.breach].evolution).toContain('Surviving keepers');
     expect(state.getComponent('campaign', first.chatId, 'tracker').value.currentMemo).toContain('The missing shift');
     expect(lore.getScopeState(first.chatId).value.spatial.routes[0]).toMatchObject({
         from: first.ids['supply-port'], to: first.ids.hamlet, fromAreaId: 'pass', toAreaId: 'gatehouse',
