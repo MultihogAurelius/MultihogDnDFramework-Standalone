@@ -149,3 +149,22 @@ test('named columns use formula totals and fallback must be callable', () => {
     profile.tools[0].enabled = false;
     expect(() => compileCustomRng(profile)).toThrow('fallback');
 });
+
+test('Fate/Fudge (NdF) formulas work in custom checks and queues', () => {
+    const check = newDiceTool('check', 'FateCheck');
+    check.inputs.formula.value = '4dF+2';
+    check.inputs.compare = { mode: 'fixed', value: 'gte' };
+    check.inputs.target = { mode: 'fixed', value: 2 };
+    expect(run(check, {}, 1, 2, 3, 3)).toBe('4dF+2 [-1, 0, +1, +1] = 3\n3 ≥ 2 → SUCCESS (margin +1)');
+    check.inputs.formula.value = '4dF';
+    check.inputs.target.value = 0;
+    expect(run(check, {}, 1, 1, 2, 2)).toContain('-2 ≥ 0 → FAILURE (margin -2)');
+
+    const queue = newDiceQueue();
+    queue.rows = 2;
+    queue.columns = [{ name: 'Fate', formula: '4dF' }];
+    expect(customQueue({ version: 1, tools: [], queues: [queue] }, () => 2)).toContain('1: Fate=0');
+    const draw = jest.fn();
+    expect(() => customQueue({ version: 1, tools: [], queues: [{ ...queue, columns: [{ name: 'Fate', formula: '21dF' }] }] }, draw)).toThrow();
+    expect(draw).not.toHaveBeenCalled();
+});

@@ -418,7 +418,7 @@ The **d100 percentile** and **D100 queue** presets in the Custom RNG Builder pro
 
 Open **Narrator Configuration â†’ Advanced RNG Settings â†’ Custom RNG Builder** to configure rolls for the current chat. Describe your rules in the **AI Dice Wizard** and generate a draft, or start with a preset such as **3d6 + damage**, **d100 percentile**, **D20 queue**, **D100 queue** or **Raw roll**. You can also build from scratch.
 
-The builder lets you edit tools, formulas, comparisons and result labels, and configure private pre-seeded queues with instructions for the Narrator. Preview and test the draft before choosing **Apply**. Selecting a preset or generating a draft replaces the current draft. Custom RNG can be included in a Game Cartridge. Built-in RNG remains available in the builder; RNG must be enabled for custom rolls to run.
+The builder lets you edit tools, formulas, comparisons and result labels, and configure private pre-seeded queues with instructions for the Narrator. Preview and test the draft before choosing **Apply**. Selecting a preset or generating a draft replaces the current draft. Custom RNG can be included in a Game Cartridge. Built-in RNG remains available in the builder; RNG must be enabled for custom rolls to run. Formulas support standard polyhedral dice (`NdS`), Fate/Fudge dice (`NdF`, faces `-1`/`0`/`+1`), `+/-` modifiers, and keep/drop (`kh`/`kl`/`dh`/`dl`).
 
 ---
 

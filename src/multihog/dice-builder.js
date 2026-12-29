@@ -19,7 +19,7 @@ Operations with mandatory inputs, extra allowed inputs and selectable result fie
 Any operation can also take who and for. Input examples: ${JSON.stringify(samples)}.
 Bindings use mode fixed with value, required with optional name (alias), optional with optional default, or disabled. Exposed inputs may have description.
 For check, compare is gte or lte. Set percentage:true only for percentage display. Optional tool strings success and failure label outcomes. Target can be optional for raw totals.
-Formulas support dice, +/- and keep/drop only. Choice weights are nonnegative integers. Faces are repeated strings. Pool counts per-die matches. Explode repeats exact trigger up to cap extra dice. For pre-rolled results use queues alongside or instead of callable tools. Example: ${JSON.stringify({ version: 1, tools: [], queues: [newDiceQueue('D20')] })}.
+Formulas support standard dice (NdS), Fate/Fudge dice (NdF, faces -1/0/+1), +/- and keep/drop only. Choice weights are nonnegative integers. Faces are repeated strings. Pool counts per-die matches. Explode repeats exact trigger up to cap extra dice. For pre-rolled results use queues alongside or instead of callable tools. Example: ${JSON.stringify({ version: 1, tools: [], queues: [newDiceQueue('D20')] })}.
 Up to 4 queues, 1–32 rows each, 1–8 uniquely named columns, 20 dice per formula. Names start with a letter and use letters, digits or underscores. Give one-line consumption instructions. Exhaustion is stop, wrap or tool (set fallback to an enabled callable tool name).
 If unsupported return {"unsupported":"specific missing mechanic and how to adjudicate using raw dice"}. Never change distributions.` },
         { role: 'user', content: intent.description }],

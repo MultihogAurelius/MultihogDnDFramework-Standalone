@@ -19,12 +19,26 @@ describe('bounded shared dice grammar', () => {
         expect(rollDiceFormula('1d20 + malformed', { defaultFormula: '1d6', rollDie })).toEqual({ total: '5', rolls: ['5'], formula: '1d6', invalidFormula: '1d20 + malformed' });
         expect(rollDie).toHaveBeenCalledTimes(1);
     });
-    it.each(['d0', '101d6', 'd4294967297', 'd9999999999999999999', '1d20++1', '1d20-+1', '1d20+999999999999999999', '1d20'.repeat(150), '4', 'd6+bad'])('rejects unsafe or malformed input %s', formula => {
+    it('rolls Fate/Fudge (NdF) dice with faces -1/0/+1, signs, keep/drop, and compound terms', () => {
+        const rollDie = vi.fn().mockReturnValueOnce(1).mockReturnValueOnce(2).mockReturnValueOnce(3).mockReturnValueOnce(3);
+        expect(rollDiceFormula('4dF', { rollDie })).toEqual({ total: '1', rolls: ['-1', '0', '+1', '+1'], formula: '4dF' });
+        expect(rollDie.mock.calls).toEqual([[3], [3], [3], [3]]);
+        expect(rollDiceFormula('df', { rollDie: () => 1 })).toEqual({ total: '-1', rolls: ['-1'], formula: 'df' });
+        const neg = vi.fn().mockReturnValueOnce(1).mockReturnValueOnce(2).mockReturnValueOnce(3).mockReturnValueOnce(3);
+        expect(rollDiceFormula('-4dF', { rollDie: neg })).toEqual({ total: '-1', rolls: ['+1', '0', '-1', '-1'], formula: '-4dF' });
+        const keep = vi.fn().mockReturnValueOnce(1).mockReturnValueOnce(2).mockReturnValueOnce(3).mockReturnValueOnce(3).mockReturnValueOnce(2);
+        expect(rollDiceFormula('5dFkh4+1', { rollDie: keep }).total).toBe('3');
+        const compound = vi.fn().mockReturnValueOnce(1).mockReturnValueOnce(2).mockReturnValueOnce(3).mockReturnValueOnce(3).mockReturnValueOnce(5);
+        expect(rollDiceFormula('4dF + 1d6 - 2', { rollDie: compound })).toEqual({ total: '4', rolls: ['-1', '0', '+1', '+1', '5'], formula: '4dF + 1d6 - 2' });
+    });
+    it.each(['d0', '101d6', 'd4294967297', 'd9999999999999999999', '1d20++1', '1d20-+1', '1d20+999999999999999999', '1d20'.repeat(150), '4', 'd6+bad', '0dF', '101dF', '4dF0', '4dFF', '4dFate', '4dFkh0'])('rejects unsafe or malformed input %s', formula => {
         expect(parseDiceFormula(formula)).toBeNull();
     });
     it('bounds die size and rejects broken randomness rather than reporting a made-up value', () => {
         expect(() => secureRollDie(2 ** 32 + 1)).toThrow(RangeError);
         expect(() => rollDiceFormula('d6', { rollDie: () => 7 })).toThrow(RangeError);
+        expect(() => rollDiceFormula('dF', { rollDie: () => 4 })).toThrow(RangeError);
+        expect(() => rollDiceFormula('dF', { rollDie: () => 0 })).toThrow(RangeError);
         expect(Number(rollDiceFormula('d1').total)).toBe(1);
     });
 });
