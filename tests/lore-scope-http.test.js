@@ -123,4 +123,35 @@ describe('explicit lore scope state HTTP reads', () => {
         repository.database.exec('DROP TRIGGER reject_log_clear');
         expect(await post('scope/commit', intent)).toMatchObject({ status: 200, body: { changed: true, revision: before.revision + 1 } });
     });
+
+    test('scope/save rejects changed expectedRevision under a reused mutation ID', async () => {
+        const request = {
+            scopeId: 'scope',
+            mutationId: 'http-shared',
+            expectedRevision: 0,
+            scopeState: { activeRouterKeys: [] },
+        };
+        expect(await post('scope/save', request)).toMatchObject({ status: 200, body: { idempotent: false } });
+        expect(await post('scope/save', request)).toMatchObject({ status: 200, body: { idempotent: true } });
+        expect(await post('scope/save', { ...request, expectedRevision: 999 }))
+            .toMatchObject({ status: 409, body: { code: 'MUTATION_ID_REUSE' } });
+        expect(await post('scope/save', { ...request, mutationId: 'http-stale' }))
+            .toMatchObject({ status: 409, body: { code: 'REVISION_CONFLICT' } });
+    });
+
+    test('entries/commit rejects changed expectedScopeRevision under a reused mutation ID', async () => {
+        const request = {
+            scopeId: 'scope-commit',
+            mutationId: 'commit-shared',
+            operations: [],
+            scopeState: { activeRouterKeys: [] },
+            expectedScopeRevision: 0,
+        };
+        expect(await post('entries/commit', request)).toMatchObject({ status: 200, body: { idempotent: false } });
+        expect(await post('entries/commit', request)).toMatchObject({ status: 200, body: { idempotent: true } });
+        expect(await post('entries/commit', { ...request, expectedScopeRevision: 999 }))
+            .toMatchObject({ status: 409, body: { code: 'MUTATION_ID_REUSE' } });
+        expect(await post('entries/commit', { ...request, mutationId: 'commit-stale' }))
+            .toMatchObject({ status: 409, body: { code: 'REVISION_CONFLICT' } });
+    });
 });

@@ -59,7 +59,9 @@ router.use((request, response, next) => {
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
         const worldScope = scopeId => {
             const id = String(scopeId || '');
-            if (!id || repository.database.prepare('SELECT 1 FROM chats WHERE id = ?').get(id)) return false;
+            const hasChats = repository.database.prepare(`SELECT 1 FROM sqlite_master
+                WHERE type='table' AND name='chats'`).get();
+            if (!id || (hasChats && repository.database.prepare('SELECT 1 FROM chats WHERE id = ?').get(id))) return false;
             const available = repository.database.prepare(`SELECT 1 FROM sqlite_master
                 WHERE type='table' AND name='multihog_world_simulations'`).get();
             return Boolean(available && repository.database.prepare('SELECT 1 FROM multihog_world_simulations WHERE id = ?').get(id));

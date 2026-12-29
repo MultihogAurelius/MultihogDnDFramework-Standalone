@@ -438,7 +438,7 @@ describe('server-owned Game Systems Wizard', () => {
         repository.commitControlRoom(control([{ type: 'delete', id: sectionId }], { mutationId: 'delete-section' }));
         if (deleted) {
             expect(() => repository.getComponent('campaign', other.chatId, 'campaign-config')).toThrow('Chat not found.');
-            chats.restoreChat({ chatId: other.chatId, expectedRevision: deleted.revision, mutationId: 'restore-other' });
+            chats.restoreChat({ chatId: other.chatId, expectedRevision: deleted.revision, loadToken: deleted.loadToken, mutationId: 'restore-other' });
         }
         expect(repository.getComponent('campaign', other.chatId, 'campaign-config').value).toMatchObject({
             setup: { syspromptSnippetStates: { other: true } }, syspromptSectionOrder: ['base:loot'],

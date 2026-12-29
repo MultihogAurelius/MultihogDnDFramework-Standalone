@@ -1387,11 +1387,15 @@ export class ChatStateRepository {
                 ...(cancelledRunIds.length ? { cancelledRunIds } : {}) };
         } });
         this.#processProjectionTombstones();
-        return response;
+        return { ...response, ...this.#loadResponseIdentity(id, response.revision) };
     }
 
-    restoreChat({ chatId, expectedRevision, mutationId }) {
+    restoreChat({ chatId, expectedRevision, mutationId, loadToken }) {
         const id = String(chatId || '');
+        if (!Number.isInteger(expectedRevision)) {
+            throw new ChatStateError('Revisioned chat restore contract is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        this.#verifyLoadToken(loadToken, id, expectedRevision);
         const response = this.#mutation({ mutationId, chatId: id,
             payload: { action: 'chat.restore', chatId: id, expectedRevision }, apply: () => {
                 const row = this.#chatRow(id, true);

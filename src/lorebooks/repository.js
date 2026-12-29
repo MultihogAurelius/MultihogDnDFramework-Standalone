@@ -1114,10 +1114,18 @@ export class LorebookRepository {
                 'WORLD_SCOPE_OWNERSHIP_REQUIRED', 409, { scopeId: scope });
         }
         const requestChecksum = checksum(json({
-            operations, scopeState, ...(allowDuplicateLabels ? { allowDuplicateLabels: true } : {}),
-            ...(allowIndependentWorld ? { allowIndependentWorld: true } : {}),
-            ...(variantId || geography || activateWorld ? { expectedScopeRevision, expectedBookRevisions,
-                ...(variantId ? { variantId, chatId } : {}), geography, ...(activateWorld ? { activateWorld } : {}) } : { expectedBookRevisions }),
+            action: 'entries.commit',
+            operations,
+            scopeState,
+            expectedScopeRevision,
+            expectedBookRevisions,
+            variantId,
+            chatId,
+            geography,
+            activateWorld: Boolean(activateWorld),
+            manualWorld: Boolean(manualWorld),
+            allowDuplicateLabels: Boolean(allowDuplicateLabels),
+            allowIndependentWorld: Boolean(allowIndependentWorld),
         }));
         const receipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
@@ -1548,9 +1556,13 @@ export class LorebookRepository {
             throw new TypeError('scopeId, mutationId, and a non-negative expectedRevision are required.');
         }
         const cleanState = sanitizeScopeState(state);
-        const requestChecksum = checksum(json(variantId
-            ? { state: cleanState, expectedRevision, variantId, chatId }
-            : cleanState));
+        const requestChecksum = checksum(json({
+            action: 'scope.save',
+            state: cleanState,
+            expectedRevision,
+            variantId,
+            chatId,
+        }));
         const existingReceipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
         if (existingReceipt) {

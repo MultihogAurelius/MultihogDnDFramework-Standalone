@@ -607,8 +607,16 @@ router.post('/branch', (request, response) => {
 });
 
 router.post('/restore', (request, response) => {
-    try { return response.json(sqliteChats(request).restoreChat(request.body || {})); }
-    catch (error) { return sendChatStateError(response, error); }
+    try {
+        if (!request.body?.chatId || !request.body?.mutationId
+            || !Number.isInteger(request.body?.expectedRevision) || !request.body?.loadToken) {
+            return response.status(428).json({
+                error: 'Revisioned chat restore contract is required.',
+                code: 'REVISION_CONTRACT_REQUIRED',
+            });
+        }
+        return response.json(sqliteChats(request).restoreChat(request.body));
+    } catch (error) { return sendChatStateError(response, error); }
 });
 
 router.post('/redo-rewind', (request, response) => {
