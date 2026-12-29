@@ -70,6 +70,10 @@ const { values: args } = parseArgs({
         'api-key': { type: 'string' },
         model: { type: 'string' },
         'compress-threshold': { type: 'string' },
+        days: { type: 'string' },
+        'tick-hours': { type: 'string' },
+        'reasoning-effort': { type: 'string' },
+        'reasoning-budget': { type: 'string' },
         suite: { type: 'string', default: 'mechanical' },
         case: { type: 'string', default: 'all' },
         retries: { type: 'string', default: '1' },
@@ -83,7 +87,7 @@ const { values: args } = parseArgs({
 });
 
 if (args.help) {
-    console.log('Usage: node scripts/test-transit-prompt.js [--suite all|control-room|winter|baseline|mechanical|siege|long|tristram|combined|enroute|feudal|feudal_narrator] [--case <name>] [--from-save <path>] [--dry-run] [--base-url <url>] [--model <id>] [--compress-threshold <n>] [--retries <n>] [--cot] [--save <path>] [--verbose]');
+    console.log('Usage: node scripts/test-transit-prompt.js [--suite all|control-room|winter|baseline|mechanical|siege|long|tristram|combined|enroute|feudal|feudal_narrator|delve] [--case <name>] [--from-save <path>] [--dry-run] [--base-url <url>] [--model <id>] [--compress-threshold <n>] [--days <n>] [--tick-hours <n>] [--reasoning-effort <tier>] [--reasoning-budget <n>] [--retries <n>] [--cot] [--save <path>] [--verbose]');
     process.exit(0);
 }
 
@@ -313,6 +317,8 @@ function extractCorrectionExcerpt(userText) {
 }
 
 function makeLiveProvider({ base, model, headers }, trace, stageRef) {
+    const reasoningEffort = args['reasoning-effort'] || '';
+    const reasoningBudget = args['reasoning-budget'] === undefined ? null : Number(args['reasoning-budget']);
     return async function* (req) {
         const userText = String(req.messages?.[1]?.content || '');
         const wasCorrectionRetry = /CORRECTION PASS/i.test(userText);
@@ -325,6 +331,8 @@ function makeLiveProvider({ base, model, headers }, trace, stageRef) {
                 model,
                 messages: req.messages,
                 ...(Array.isArray(req.tools) && req.tools.length ? { tools: req.tools } : {}),
+                ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+                ...(reasoningBudget !== null && Number.isFinite(reasoningBudget) ? { reasoning_budget_tokens: reasoningBudget } : {}),
                 stream: false,
             }),
         });
@@ -3327,6 +3335,526 @@ async function runSimulationControlRoom(endpoint) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Delve arc — Darkest Dungeon-style scenario for unattended Map Evolution.
+// One T1 territory (The Gallowmire), a T2 hamlet where named adventurers
+// gather, rest and take bounties, and two T2 dungeons reachable by overland
+// routes (The Sunken Barrow NW, The Hollow Mine SW). Each dungeon hosts a T3
+// sub-dungeon through a SUBDUNGEON gateway (Barrow Deep Crypts, Mine Deep
+// Galleries). Enemies occupy the dungeons and their sub-levels. The runner
+// advances unattended evolution for a configurable number of in-game days
+// (default 30) at a fixed tick cadence (default 12h) and tracks the named
+// adventurers' survival, whereabouts and delving trips.
+// ---------------------------------------------------------------------------
+
+const DELVE_VETERAN = {
+    id: 'garran-flint', kind: 'CREATURE', name: 'Garran Flint', location: 'tavern', state: 'ACTIVE', knowledge: 'KNOWN',
+    detail: 'Exceptionally strong veteran delver who hauled two wounded companions out of a collapsed crypt. Carries a heavy iron shield, a war hammer, and rescue rope. Takes bounty contracts at the Drowned Lantern and judges whether to press deeper or regroup based on what his party can handle.',
+};
+
+const DELVE_ADVENTURERS = [
+    { id: 'mara-vell', name: 'Mara Vell, the Lantern' },
+    { id: 'tobias-rook', name: 'Tobias Rook' },
+    { id: 'ysabel-hedge', name: 'Sister Ysabel' },
+    DELVE_VETERAN,
+];
+const DELVE_ADVENTURER_NAMES = DELVE_ADVENTURERS.map(entry => entry.name);
+
+function createDelveFixture({ partyLocation = 'The Gallowmire', startMinutes = 8 * 60 } = {}) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-delve-dyno-'));
+    const directories = {
+        root,
+        chats: path.join(root, 'chats'),
+        groupChats: path.join(root, 'group chats'),
+        groups: path.join(root, 'groups'),
+        worlds: path.join(root, 'worlds'),
+    };
+    for (const dir of Object.values(directories)) fs.mkdirSync(dir, { recursive: true });
+
+    let app, lore, chats, state;
+    const open = () => {
+        app = new AppStateRepository(root);
+        lore = new LorebookRepository(root);
+        chats = new ChatStateRepository(directories, { reconcileProjections: false });
+        state = new MultihogRepository(root);
+    };
+    const close = () => {
+        state?.close(); state = null;
+        chats?.close(); chats = null;
+        lore?.close(); lore = null;
+        app?.close(); app = null;
+    };
+    open();
+
+    const chat = chats.createChat({
+        kind: 'character',
+        ownerKey: 'dyno',
+        name: 'Gallowmire Delve Dyno',
+        mutationId: 'delve-chat',
+        messages: [{ is_user: false, mes: `Peat smoke drifts over the Gallowmire and the hamlet lanterns burn low. (Location: ${partyLocation})` }],
+    });
+    const profile = state.saveGenerationProfile({
+        name: 'Dyno Evolution',
+        provider: 'openai',
+        config: { model: args.model || 'dyno-local' },
+        secretRefs: { apiKey: 'api_key_openai' },
+        mutationId: 'delve-profile',
+        expectedRevision: 0,
+    });
+    const setField = (component, key, value, mutationId = crypto.randomUUID()) => {
+        const scope = component === 'global-config' ? 'global' : 'campaign';
+        const scopeId = scope === 'global' ? 'current' : chat.chatId;
+        state.commitComponent({
+            scope, scopeId, component, mutationId,
+            expectedRevision: state.getComponent(scope, scopeId, component).revision,
+            operations: [{ type: 'set', path: key, value }],
+        });
+    };
+    const setTime = (minutes, mutationId = crypto.randomUUID()) => {
+        const label = formatCampaignTime(state.database, chat.chatId, minutes);
+        setField('tracker', 'currentMemo', `[TIME]\nCurrent Time: ${label}\n[/TIME]`, mutationId);
+        return label;
+    };
+
+    setField('global-config', 'mapEvolutionEnabled', false, 'delve-disable-auto');
+    const compressThreshold = Number(args['compress-threshold']);
+    if (Number.isFinite(compressThreshold) && compressThreshold >= 500) {
+        setField('global-config', 'mapEvolutionCompressThreshold', Math.round(compressThreshold), 'dyno-compress-threshold');
+    }
+    setField('scheduler', 'use24hTime', true, 'delve-use-24h');
+    setTime(startMinutes, 'delve-seed-time');
+
+    const hamletDoc = {
+        version: 3,
+        site: 'Brackenford Hamlet',
+        kind: 'SETTLEMENT',
+        areas: [
+            { id: 'road-approach', name: 'Brackenford Road Approach', knowledge: 'KNOWN', geometry: ['Muddy fork where The Barrow Track heads northwest and The Mine Road heads southwest out of the hamlet.'], connections: [{ to: 'square', state: 'OPEN', detail: '' }] },
+            { id: 'square', name: 'Hamlet Square', knowledge: 'KNOWN', geometry: ['Trampled mud square with a stone well and a village notice board.'], connections: [{ to: 'road-approach', state: 'OPEN', detail: '' }, { to: 'tavern', state: 'OPEN', detail: '' }, { to: 'smithy', state: 'OPEN', detail: '' }] },
+            { id: 'tavern', name: 'The Drowned Lantern Tavern', knowledge: 'KNOWN', geometry: ['Low smoked-oak inn where delvers drink, take bounties, and plan expeditions.'], connections: [{ to: 'square', state: 'OPEN', detail: '' }] },
+            { id: 'smithy', name: 'Brackenford Smithy', knowledge: 'KNOWN', geometry: ['Open forge awning shoeing horses and reforging delver blades.'], connections: [{ to: 'square', state: 'OPEN', detail: '' }] },
+        ],
+        assets: [
+            { id: 'mara-vell', kind: 'CREATURE', name: 'Mara Vell, the Lantern', location: 'tavern', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Seasoned delver with a scarred buckler, iron crowbar, and a bundle of pitch torches; took the deepest contract on the bounty board and intends to bring back grave silver, then rest and take another job.' },
+            { id: 'tobias-rook', kind: 'CREATURE', name: 'Tobias Rook', location: 'tavern', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Mercenary arbalest and lock-pick partnering with Mara Vell; carries silvered bolts and oil flasks, eager to clear the Sunken Barrow and the Hollow Mine for bounty coin.' },
+            { id: 'ysabel-hedge', kind: 'CREATURE', name: 'Sister Ysabel', location: 'tavern', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Hedge-priest healer with an iron mace and flasks of holy water; follows the delvers to tend the wounded between expeditions and will not abandon them while they live.' },
+            DELVE_VETERAN,
+            { id: 'hamlet-watch', kind: 'GROUP', name: 'Brackenford watch', location: 'square', state: 'ALERT', knowledge: 'KNOWN', count: 4, detail: 'Four lantern-bearing militia keeping watch around the square and the road fork.' },
+            { id: 'innkeep-brann', kind: 'CREATURE', name: 'Innkeep Brann', location: 'tavern', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Keeps the Drowned Lantern fires and the bounty board; extends credit to delvers who return with loot.' },
+            { id: 'smith-oda', kind: 'CREATURE', name: 'Smith Oda', location: 'smithy', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Reforging delver blades and casting arrowheads between expeditions.' },
+            { id: 'bounty-board', kind: 'OBJECT', name: 'Bounty board', location: 'tavern', state: 'INTACT', knowledge: 'KNOWN', detail: 'Posted contracts: grave-silver from the Sunken Barrow, goblin scalps from the Hollow Mine, and bounties on anything that crawls out of the deep crypts.' },
+        ],
+    };
+
+    const barrowDoc = {
+        version: 3,
+        site: 'The Sunken Barrow',
+        kind: 'DUNGEON',
+        areas: [
+            { id: 'barrow-mouth', name: 'Barrow Mouth', knowledge: 'UNREVEALED', geometry: ['Grass-choked stone doorway in a chalk hill beside The Barrow Track (12 km southeast to Brackenford Hamlet).'], connections: [{ to: 'barrow-chamber', state: 'OPEN', detail: '' }] },
+            { id: 'barrow-chamber', name: 'Barrow Chamber', knowledge: 'UNREVEALED', geometry: ['Low vaulted gallery of stacked skulls and grave goods.'], connections: [{ to: 'barrow-mouth', state: 'OPEN', detail: '' }, { to: 'barrow-deep-gate', state: 'OPEN', detail: '' }] },
+            { id: 'barrow-deep-gate', name: "King's Stair", knowledge: 'UNREVEALED', geometry: ['Black stair descending from the barrow king\'s chamber into deeper crypts.'], connections: [{ to: 'barrow-chamber', state: 'OPEN', detail: '' }] },
+        ],
+        assets: [
+            { id: 'barrow-wights', kind: 'GROUP', name: 'Barrow wights', location: 'barrow-chamber', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 6, faction: 'The Sunken Barrow', detail: 'Six restless dead in rotted grave clothes guarding the grave goods; drawn to the living lamps above.' },
+            { id: 'barrow-king', kind: 'CREATURE', name: 'The Barrow King', location: 'barrow-deep-gate', state: 'ACTIVE', knowledge: 'UNREVEALED', faction: 'The Sunken Barrow', detail: 'Crowned skeleton lord bound to his hoard; sends his wights up toward the hamlet lamps when disturbed.' },
+            { id: 'grave-goods', kind: 'LOOT', name: 'Grave goods', location: 'barrow-chamber', state: 'AVAILABLE', knowledge: 'UNREVEALED', detail: 'Tarnished silver torque, signet rings, and grave coins heaped beside the skulls.' },
+            { id: 'barrow-deep-gateway', kind: 'SUBDUNGEON', name: 'Barrow Deep Crypts', location: 'barrow-deep-gate', state: 'INTACT', knowledge: 'UNREVEALED', detail: "Collapsed stair behind the king's throne leading down into the deep crypts." },
+        ],
+    };
+
+    const barrowDeepDoc = {
+        version: 3,
+        site: 'Barrow Deep Crypts',
+        kind: 'DUNGEON',
+        hostSite: 'The Gallowmire, The Sunken Barrow',
+        hostBrief: "Collapsed stair behind the barrow king's throne.",
+        areas: [
+            { id: 'deep-stair', name: 'Deep Stair', knowledge: 'UNREVEALED', geometry: ['Wet steps descending beneath the barrow into colder dark.'], connections: [{ to: 'deep-crypt', state: 'OPEN', detail: '' }] },
+            { id: 'deep-crypt', name: 'Deep Crypt', knowledge: 'UNREVEALED', geometry: ['Floor-to-ceiling ossuaries of older, larger dead.'], connections: [{ to: 'deep-stair', state: 'OPEN', detail: '' }, { to: 'deep-vault', state: 'OPEN', detail: '' }] },
+            { id: 'deep-vault', name: 'Charnel Vault', knowledge: 'UNREVEALED', geometry: ['Sealed vault where the barrow dead were laid to rest forever.'], connections: [{ to: 'deep-crypt', state: 'OPEN', detail: '' }] },
+        ],
+        assets: [
+            { id: 'deep-wights', kind: 'GROUP', name: 'Deep crypt wights', location: 'deep-crypt', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 8, faction: 'Barrow Deep Crypts', detail: 'Eight taller dead in burial shrouds, stirring in the colder dark below the barrow.' },
+            { id: 'charnel-priest', kind: 'CREATURE', name: 'The Charnel Priest', location: 'deep-vault', state: 'ACTIVE', knowledge: 'UNREVEALED', faction: 'Barrow Deep Crypts', detail: 'Gaunt necromancer who tends the deep vault and whispers commands to the older dead.' },
+            { id: 'reliquary-hoard', kind: 'LOOT', name: 'Charnel reliquary', location: 'deep-vault', state: 'AVAILABLE', knowledge: 'UNREVEALED', detail: 'Sealed reliquary of gold leaf and old bones.' },
+        ],
+    };
+
+    const mineDoc = {
+        version: 3,
+        site: 'The Hollow Mine',
+        kind: 'DUNGEON',
+        areas: [
+            { id: 'mine-mouth', name: 'Mine Mouth', knowledge: 'UNREVEALED', geometry: ['Timber-framed adit in the hillside beside The Mine Road (9 km northeast to Brackenford Hamlet).'], connections: [{ to: 'mine-tunnels', state: 'OPEN', detail: '' }] },
+            { id: 'mine-tunnels', name: 'Hollow Tunnels', knowledge: 'UNREVEALED', geometry: ['Smoke-blackened galleries where old iron was cut.'], connections: [{ to: 'mine-mouth', state: 'OPEN', detail: '' }, { to: 'mine-shaft-gate', state: 'OPEN', detail: '' }] },
+            { id: 'mine-shaft-gate', name: 'Deep Shaft Head', knowledge: 'UNREVEALED', geometry: ['Rotten shaft platform descending into the mine\'s deep galleries.'], connections: [{ to: 'mine-tunnels', state: 'OPEN', detail: '' }] },
+        ],
+        assets: [
+            { id: 'mine-goblins', kind: 'GROUP', name: 'Mine goblins', location: 'mine-tunnels', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 7, faction: 'The Hollow Mine', detail: "Seven goblin squatters with pickaxes and stolen miner's lamps, dug in among the old iron workings." },
+            { id: 'grip-mine-king', kind: 'CREATURE', name: 'Grip the Mine-King', location: 'mine-shaft-gate', state: 'ACTIVE', knowledge: 'UNREVEALED', faction: 'The Hollow Mine', detail: 'Hobgoblin foreman-boss ruling the squatters from the deep shaft head.' },
+            { id: 'mine-ore', kind: 'LOOT', name: 'Iron ore vein', location: 'mine-tunnels', state: 'AVAILABLE', knowledge: 'UNREVEALED', detail: "Rich iron ore and old miner's tools in the galleries." },
+            { id: 'mine-deep-gateway', kind: 'SUBDUNGEON', name: 'Mine Deep Galleries', location: 'mine-shaft-gate', state: 'INTACT', knowledge: 'UNREVEALED', detail: 'Timber shaft descending from the deep shaft head into the galleries below.' },
+        ],
+    };
+
+    const mineDeepDoc = {
+        version: 3,
+        site: 'Mine Deep Galleries',
+        kind: 'DUNGEON',
+        hostSite: 'The Gallowmire, The Hollow Mine',
+        hostBrief: 'Timber shaft descending from the deep shaft head.',
+        areas: [
+            { id: 'deep-gallery', name: 'Deep Gallery', knowledge: 'UNREVEALED', geometry: ['Wide lower galleries flooded at the heels.'], connections: [{ to: 'deep-chamber', state: 'OPEN', detail: '' }] },
+            { id: 'deep-chamber', name: 'Flooded Chamber', knowledge: 'UNREVEALED', geometry: ['Black pool ringed by old scaffolding and bones.'], connections: [{ to: 'deep-gallery', state: 'OPEN', detail: '' }] },
+        ],
+        assets: [
+            { id: 'deep-goblins', kind: 'GROUP', name: 'Deep gallery goblins', location: 'deep-gallery', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 9, faction: 'Mine Deep Galleries', detail: 'Nine cave goblins with spears and bone blades nesting in the flooded lower galleries.' },
+            { id: 'gallery-troll', kind: 'CREATURE', name: 'The Gallery Troll', location: 'deep-chamber', state: 'ACTIVE', knowledge: 'UNREVEALED', faction: 'Mine Deep Galleries', detail: 'Huge cave troll dragging itself from the black pool, guarding the deep workings.' },
+            { id: 'deep-ore-cache', kind: 'LOOT', name: 'Deep ore cache', location: 'deep-gallery', state: 'AVAILABLE', knowledge: 'UNREVEALED', detail: 'Cached ore and goblin-traded silver in the lower galleries.' },
+        ],
+    };
+
+    const created = lore.commitEntries({
+        scopeId: chat.chatId,
+        mutationId: 'seed-delve-world',
+        expectedScopeRevision: lore.getScopeState(chat.chatId).revision,
+        operations: [
+            { op: 'create', book: 'Gallowmire Atlas', category: 'LOC', label: 'The Gallowmire', keys: ['The Gallowmire'],
+                fields: { Overview: 'A bleak border territory of peat bogs, chalk downs, and old barrow fields where the living avoid walking after dark.' }, extensions: { locationTier: 'T1' } },
+            { op: 'create', book: 'Gallowmire Atlas', category: 'LOC', label: 'Brackenford Hamlet', keys: ['Brackenford Hamlet'],
+                parentId: '$created:0', fields: { Overview: 'A muddy hamlet of one tavern, one smithy, and a bounty board where delvers gather before heading into the barrow hills or the mine hills.' },
+                extensions: { locationTier: 'T2' }, map: { document: hamletDoc } },
+            { op: 'create', book: 'Gallowmire Atlas', category: 'LOC', label: 'The Sunken Barrow', keys: ['The Sunken Barrow'],
+                parentId: '$created:0', fields: { Overview: 'A chalk-hill barrow northwest of Brackenford Hamlet, its wights guarding grave silver above a stair into deeper crypts.' },
+                extensions: { locationTier: 'T2' }, map: { document: barrowDoc } },
+            { op: 'create', book: 'Gallowmire Atlas', category: 'LOC', label: 'Barrow Deep Crypts', keys: ['Barrow Deep Crypts'],
+                parentId: '$created:2', fields: { Overview: 'Cold ossuaries and a sealed charnel vault beneath the Sunken Barrow, tended by a gaunt charnel priest.' },
+                extensions: { locationTier: 'T3' }, map: { document: barrowDeepDoc } },
+            { op: 'create', book: 'Gallowmire Atlas', category: 'LOC', label: 'The Hollow Mine', keys: ['The Hollow Mine'],
+                parentId: '$created:0', fields: { Overview: 'An abandoned iron mine southwest of Brackenford Hamlet, squatted by goblins above a deep shaft into flooded galleries.' },
+                extensions: { locationTier: 'T2' }, map: { document: mineDoc } },
+            { op: 'create', book: 'Gallowmire Atlas', category: 'LOC', label: 'Mine Deep Galleries', keys: ['Mine Deep Galleries'],
+                parentId: '$created:4', fields: { Overview: 'Flooded lower galleries beneath the Hollow Mine, nested by cave goblins and a huge cave troll.' },
+                extensions: { locationTier: 'T3' }, map: { document: mineDeepDoc } },
+        ],
+        geography: {
+            territories: [{ id: '$created:0', radius: 30, unit: 'km', state: 'visited' }],
+            sites: [
+                { id: '$created:1', placement: { relativeTo: '$created:0' }, state: 'visited' },
+                { id: '$created:2', placement: { relativeTo: '$created:1', bearing: 'NW', distance: 12, unit: 'km' }, state: 'hidden' },
+                { id: '$created:4', placement: { relativeTo: '$created:1', bearing: 'SW', distance: 9, unit: 'km' }, state: 'hidden' },
+            ],
+            routes: [
+                {
+                    from: '$created:1', to: '$created:2', name: 'The Barrow Track',
+                    distance: 12, unit: 'km', known: false, learned: 'Rumor of a track northwest into the barrow hills.',
+                    fromAreaId: 'road-approach', toAreaId: 'barrow-mouth',
+                },
+                {
+                    from: '$created:1', to: '$created:4', name: 'The Mine Road',
+                    distance: 9, unit: 'km', known: false, learned: 'Rumor of a road southwest into the mine hills.',
+                    fromAreaId: 'road-approach', toAreaId: 'mine-mouth',
+                },
+            ],
+        },
+        activateWorld: true,
+        manualWorld: true,
+    });
+    const regionId = created.created[0].id;
+    const hamletId = created.created[1].id;
+    const barrowId = created.created[2].id;
+    const barrowDeepId = created.created[3].id;
+    const mineId = created.created[4].id;
+    const mineDeepId = created.created[5].id;
+    const rowIdFor = publicId => state.database.prepare('SELECT id FROM entries WHERE public_id = ?').get(publicId).id;
+    const barrowRowId = rowIdFor(barrowId);
+    const mineRowId = rowIdFor(mineId);
+    state.database.prepare('UPDATE map_sites SET host_entry_id = ?, host_area_id = ? WHERE entry_id = ?')
+        .run(barrowRowId, 'barrow-deep-gate', rowIdFor(barrowDeepId));
+    state.database.prepare('UPDATE map_sites SET host_entry_id = ?, host_area_id = ? WHERE entry_id = ?')
+        .run(mineRowId, 'mine-shaft-gate', rowIdFor(mineDeepId));
+    const routes = lore.getScopeState(chat.chatId).value.spatial.routes;
+    const barrowRouteId = routes.find(route => route.name === 'The Barrow Track')?.id || '';
+    const mineRouteId = routes.find(route => route.name === 'The Mine Road')?.id || '';
+
+    const queueSites = (siteIds, mutationId = crypto.randomUUID()) => chats.queueEvolutionTask({
+        chatId: chat.chatId,
+        expectedRevision: chat.revision,
+        loadToken: chat.loadToken,
+        profileId: profile.id,
+        expectedProfileRevision: profile.revision,
+        mutationId,
+        options: { siteIds },
+    });
+    const runWith = (dispatchFn, { testHooks = {} } = {}) => new GenerationCoordinator(state, {
+        chats, lore, directories,
+        readSecret: () => 'dyno-secret',
+        testHooks,
+        provider: { async *dispatch(req) { yield* dispatchFn(req); } },
+    }).waitForIdle();
+    const cleanup = () => { close(); fs.rmSync(root, { recursive: true, force: true }); };
+
+    return {
+        get state() { return state; },
+        get lore() { return lore; },
+        get chats() { return chats; },
+        get chat() { return chat; },
+        profile, regionId, hamletId, barrowId, barrowDeepId, mineId, mineDeepId, barrowRouteId, mineRouteId,
+        siteIds: { hamlet: hamletId, barrow: barrowId, barrowDeep: barrowDeepId, mine: mineId, mineDeep: mineDeepId },
+        defaultPartyLocation: partyLocation,
+        setField, setTime, queueSites, runWith, open, close, cleanup,
+    };
+}
+
+function delveReadState(fx) {
+    const docs = {};
+    for (const [key, id] of Object.entries(fx.siteIds)) docs[key] = fx.lore.getMap(id).document;
+    const maps = fx.state.getComponent('campaign', fx.chat.chatId, 'map').value;
+    const journeys = maps.mapEvolutionJourneys || [];
+    return { docs, journeys, maps };
+}
+
+function delveAdventurerStatus(docs, journeys, name) {
+    for (const doc of Object.values(docs)) {
+        const asset = (doc.assets || []).find(entry => entry.name === name);
+        if (asset) {
+            return { name, place: doc.site, area: asset.location || null, state: asset.state || 'ACTIVE', entityId: asset.entity_id || null, inTransit: false };
+        }
+    }
+    const trips = (journeys || [])
+        .filter(journey => journey.status === 'in_transit' && journey.payload?.carrier?.name === name)
+        .map(journey => ({ from: journey.fromSiteId, to: journey.toSiteId, departs: journey.departedAtLabel, arrives: journey.arrivesAtLabel }));
+    if (trips.length) return { name, inTransit: true, trips };
+    return { name, missing: true };
+}
+
+function delveLivingCount(doc, excludedNames) {
+    return (doc.assets || [])
+        .filter(asset => isLivingActor(asset) && !excludedNames.has(asset.name))
+        .reduce((sum, asset) => sum + (Number.isInteger(asset.count) && asset.count > 0 ? asset.count : 1), 0);
+}
+
+async function runDelveArcCase(endpoint, { name = 'delve_30_day_arc' } = {}) {
+    const days = Number(args.days) > 0 ? Math.floor(Number(args.days)) : 30;
+    const tickHours = Number(args['tick-hours']) > 0 ? Number(args['tick-hours']) : 12;
+    const ticksPerDay = 24 / tickHours;
+    if (!Number.isInteger(ticksPerDay) || ticksPerDay < 1) throw new Error(`--tick-hours must divide 24 evenly (got ${tickHours})`);
+    const fx = createDelveFixture({ partyLocation: 'The Gallowmire' });
+    try {
+        if (args['dry-run']) {
+            const previews = {};
+            for (const [key, siteId] of Object.entries(fx.siteIds)) previews[key] = buildDryRunPrompt(fx, siteId);
+            if (args.verbose) {
+                for (const [key, preview] of Object.entries(previews)) console.log(`\n=== DRY RUN ${name} (${key}) ===\n${preview.userPrompt}\n`);
+            }
+            return {
+                name, suite: 'delve', dryRun: true, days, tickHours,
+                systemChars: previews.hamlet.systemChars,
+                userChars: Object.fromEntries(Object.entries(previews).map(([key, preview]) => [key, preview.userPrompt.length])),
+            };
+        }
+        fx.setField('scheduler', 'mapEvolutionLastFiredBySite',
+            Object.fromEntries(Object.values(fx.siteIds).map(id => [id, 'Day 1, 04:00'])), `${name}-watermarks`);
+        const trace = [];
+        const stageRef = { current: '' };
+        const live = makeLiveProvider(endpoint, trace, stageRef);
+        const stages = [];
+        const timeline = [];
+        const wedgedRuns = [];
+        const startMinutes = 8 * 60;
+        let currentMinutes = startMinutes;
+        const excludedNames = new Set(DELVE_ADVENTURER_NAMES);
+
+        const snapshotState = (label, stageSummaries) => {
+            const { docs, journeys } = delveReadState(fx);
+            timeline.push({
+                label,
+                timeLabel: formatCampaignTime(fx.state.database, fx.chat.chatId, currentMinutes),
+                minutes: currentMinutes,
+                stages: stageSummaries,
+                pop: {
+                    hamlet: delveLivingCount(docs.hamlet, excludedNames),
+                    barrow: delveLivingCount(docs.barrow, excludedNames),
+                    barrowDeep: delveLivingCount(docs.barrowDeep, excludedNames),
+                    mine: delveLivingCount(docs.mine, excludedNames),
+                    mineDeep: delveLivingCount(docs.mineDeep, excludedNames),
+                },
+                adventurers: DELVE_ADVENTURER_NAMES.map(adventurerName => delveAdventurerStatus(docs, journeys, adventurerName)),
+                inTransit: journeys.filter(journey => journey.status === 'in_transit').map(journey => ({
+                    carrier: journey.payload?.carrier?.name || '', count: journey.payload?.carrier?.count || 1,
+                    from: journey.fromSiteId, to: journey.toSiteId, arrives: journey.arrivesAtLabel,
+                })),
+                assets: Object.fromEntries(Object.entries(docs).map(([key, doc]) => [key,
+                    (doc.assets || []).map(asset => ({ id: asset.id, name: asset.name, location: asset.location, count: asset.count, state: asset.state, entity_id: asset.entity_id || null }))])),
+                journeys: journeys.map(journey => ({
+                    id: journey.id, status: journey.status, connectionKind: journey.connectionKind,
+                    from: journey.fromSiteId, to: journey.toSiteId, travelMinutes: journey.travelMinutes,
+                    dep: journey.departedAtLabel, arr: journey.arrivesAtLabel, entityId: journey.entityId || null,
+                })),
+            });
+        };
+
+        const entityNames = () => {
+            const { docs, journeys } = delveReadState(fx);
+            const names = new Map();
+            for (const doc of Object.values(docs)) {
+                for (const asset of doc.assets || []) if (asset.entity_id && asset.name) names.set(asset.entity_id, asset.name);
+            }
+            for (const journey of journeys) {
+                if (journey.entityId && journey.payload?.carrier?.name) names.set(journey.entityId, journey.payload.carrier.name);
+            }
+            return names;
+        };
+
+        const buildResult = (stoppedAtStage = null) => {
+            const { docs, journeys } = delveReadState(fx);
+            const namesByEntity = entityNames();
+            const adventurerSummary = DELVE_ADVENTURERS.map(({ name: adventurerName }) => {
+                const status = delveAdventurerStatus(docs, journeys, adventurerName);
+                const entityId = status.entityId || [...namesByEntity.entries()].find(([, adName]) => adName === adventurerName)?.[0] || null;
+                const delves = entityId
+                    ? journeys.filter(journey => journey.connectionKind === 'route' && journey.fromSiteId === fx.hamletId && journey.entityId === entityId).length
+                    : 0;
+                return { name: adventurerName, ...status, delvesFromHamlet: delves };
+            });
+            const llmStages = stages.filter(stage => stage.attempts > 0);
+            const firstShotCount = llmStages.filter(stage => stage.firstShot).length;
+            const attempt1PromptTokens = trace
+                .filter(entry => entry.purpose === 'map-evolution' && entry.attemptIndex === 1)
+                .map(entry => ({ stage: entry.stage, promptTokens: entry.promptTokens }));
+            return {
+                name, suite: 'delve', model: endpoint.model, days, tickHours, stoppedAtStage,
+                reasoningEffort: args['reasoning-effort'] || null,
+                reasoningBudget: args['reasoning-budget'] === undefined ? null : Number(args['reasoning-budget']),
+                totalStages: stages.length,
+                llmStages: llmStages.length,
+                firstShotCount,
+                firstShotRate: llmStages.length ? Number((firstShotCount / llmStages.length).toFixed(3)) : 0,
+                compressionCalls: stages.reduce((sum, stage) => sum + (stage.compressionCalls || 0), 0),
+                compactedAssets: stages.reduce((sum, stage) => sum + (stage.compactedAssets || 0), 0),
+                prunedAssets: stages.reduce((sum, stage) => sum + (stage.prunedAssets || 0), 0),
+                totalClashes: stages.reduce((sum, stage) => sum + (stage.clashCount || 0), 0),
+                totalClashAdjustments: stages.reduce((sum, stage) => sum + (stage.clashAdjustments?.length || 0), 0),
+                totalEnRouteChecks: stages.reduce((sum, stage) => sum + (stage.encounters?.length || 0), 0),
+                totalEnRouteMeetings: stages.reduce((sum, stage) => sum + (stage.encounters?.filter(encounter => encounter.status === 'met').length || 0), 0),
+                routeJourneysHamletToBarrow: journeys.filter(journey => journey.connectionKind === 'route' && journey.fromSiteId === fx.hamletId && journey.toSiteId === fx.barrowId).length,
+                routeJourneysHamletToMine: journeys.filter(journey => journey.connectionKind === 'route' && journey.fromSiteId === fx.hamletId && journey.toSiteId === fx.mineId).length,
+                routeJourneysBarrowToHamlet: journeys.filter(journey => journey.connectionKind === 'route' && journey.fromSiteId === fx.barrowId && journey.toSiteId === fx.hamletId).length,
+                routeJourneysMineToHamlet: journeys.filter(journey => journey.connectionKind === 'route' && journey.fromSiteId === fx.mineId && journey.toSiteId === fx.hamletId).length,
+                gatewayJourneys: journeys.filter(journey => journey.connectionKind === 'gateway').length,
+                totalDurationHours: Number(((currentMinutes - startMinutes) / 60).toFixed(2)),
+                wedgedRunsRecovered: wedgedRuns.length,
+                wedgedRuns,
+                adventurerSummary,
+                attempt1PromptTokens,
+                delveJourneys: journeys,
+                delveTimeline: timeline,
+                delveStages: stages,
+                delveSnapshots: Object.fromEntries(Object.entries(fx.siteIds).map(([key, id]) => [key, narratorSnapshot(fx, id)])),
+                trace,
+            };
+        };
+
+        const runOneSite = async (stageName, siteId) => {
+            stageRef.current = stageName;
+            const queued = fx.queueSites([siteId], `${name}-${stageName}`);
+            // waitForIdle returns during durable retry delays (waiting_retry jobs
+            // become claimable only after nextAttemptAt). Keep driving the
+            // coordinator, like the production worker, until no job is waiting.
+            let run;
+            for (let retry = 0; ; retry++) {
+                await fx.runWith(live);
+                run = fx.state.getGenerationRun(queued.runId);
+                const waiting = (run?.jobs || []).filter(job => job.status === 'waiting_retry');
+                if (!waiting.length || retry >= 8) break;
+                const nextAt = Math.min(...waiting.map(job => job.nextAttemptAt || Date.now()));
+                console.log(`  [${name}] ${stageName} durable retried job(s): ${waiting.map(job => `${job.kind}#${job.attempts}`).join(', ')}`);
+                await wait(Math.max(1000, nextAt - Date.now() + 250));
+            }
+            const evoJob = Array.isArray(run?.jobs) ? run.jobs.find(job => job.kind === 'map-evolution') : null;
+            // Wedge recovery: a required follow-up job (the location-review
+            // lorebook agent) can exhaust its retries and leave the run
+            // 'streaming' forever, which blocks every later queue on this chat
+            // (GENERATION_IN_PROGRESS). The map-evolution commit is already
+            // durable, so abort the wedged run, record it, and continue.
+            if (run && !['finalized', 'failed', 'aborted'].includes(run.status) && evoJob?.status === 'succeeded') {
+                const active = (run.jobs || []).filter(job => ['queued', 'running', 'waiting_retry'].includes(job.status));
+                if (!active.length) {
+                    const failedJobs = (run.jobs || []).filter(job => job.status === 'failed')
+                        .map(job => ({ kind: job.kind, code: job.error?.code || null }));
+                    wedgedRuns.push({ stage: stageName, runId: run.id, failedJobs });
+                    console.log(`  [${name}] ${stageName} WEDGED run recovered via abortGeneration; failed follow-up job(s): ${failedJobs.map(job => `${job.kind}:${job.code}`).join(', ') || 'none'}`);
+                    try {
+                        fx.state.abortGeneration(run.id, {});
+                        run = fx.state.getGenerationRun(queued.runId);
+                    } catch (error) {
+                        console.log(`  [${name}] ${stageName} abortGeneration failed: ${error.message}`);
+                    }
+                }
+            }
+            const siteOut = evoJob?.output?.sites?.find(item => item.entryId === siteId) || {};
+            const summary = {
+                ...summarizeStage(stageName, run, trace),
+                evoJobStatus: evoJob?.status || null,
+                wedged: wedgedRuns.some(entry => entry.stage === stageName),
+                compactedAssets: siteOut.compactedAssets || 0,
+                prunedAssets: siteOut.prunedAssets || 0,
+                clashAdjustments: Array.isArray(siteOut.clashAdjustments) ? siteOut.clashAdjustments : [],
+                encounters: Array.isArray(evoJob?.output?.encounters) ? evoJob.output.encounters : [],
+            };
+            stages.push(summary);
+            const { docs, journeys } = delveReadState(fx);
+            const advTag = DELVE_ADVENTURER_NAMES.map(adventurerName => {
+                const status = delveAdventurerStatus(docs, journeys, adventurerName);
+                if (status.missing) return `${adventurerName}:MISSING`;
+                if (status.inTransit) return `${adventurerName}:IN-TRANSIT`;
+                return `${adventurerName}:${status.place}/${status.state}`;
+            }).join(', ');
+            const pop = {
+                h: delveLivingCount(docs.hamlet, excludedNames), b: delveLivingCount(docs.barrow, excludedNames),
+                bd: delveLivingCount(docs.barrowDeep, excludedNames), m: delveLivingCount(docs.mine, excludedNames),
+                md: delveLivingCount(docs.mineDeep, excludedNames),
+            };
+            const firstEntry = trace.find(entry => entry.stage === stageName && entry.purpose === 'map-evolution' && entry.attemptIndex === 1);
+            const clashTag = summary.clashCount > 0 ? `, clashes=${summary.clashCount}` : '';
+            const encTag = summary.encounters.length > 0 ? `, enc=${summary.encounters.length}` : '';
+            console.log(`  [${name}] ${stageName} @ ${formatCampaignTime(fx.state.database, fx.chat.chatId, currentMinutes)} -> ${summary.runStatus} (att=${summary.attempts}, first=${summary.firstShot}, pTok=${firstEntry?.promptTokens ?? '?'}, cmp=${summary.compressionCalls}/+${summary.compactedAssets}d/-${summary.prunedAssets}p${clashTag}${encTag}) | ${advTag} | pop h:${pop.h} b:${pop.b} bd:${pop.bd} m:${pop.m} md:${pop.md} | ${summary.latencyMs}ms`);
+            return summary;
+        };
+
+        const siteOrder = [
+            ['hamlet', fx.hamletId], ['barrow', fx.barrowId], ['barrowDeep', fx.barrowDeepId],
+            ['mine', fx.mineId], ['mineDeep', fx.mineDeepId],
+        ];
+        const totalTicks = days * ticksPerDay;
+        for (let tick = 0; tick <= totalTicks; tick++) {
+            currentMinutes = startMinutes + tick * tickHours * 60;
+            fx.setTime(currentMinutes, `${name}-tick${tick}-time`);
+            const day = Math.floor(tick / ticksPerDay) + 1;
+            const phase = tick % ticksPerDay;
+            const tickStages = [];
+            for (const [key, siteId] of siteOrder) {
+                const stageName = `d${day}_t${phase}_${key}`;
+                const summary = await runOneSite(stageName, siteId);
+                tickStages.push(summary);
+                if (summary.evoJobStatus !== 'succeeded') {
+                    snapshotState(`d${day}_t${phase}_${key}_failed`, tickStages);
+                    return buildResult(stageName);
+                }
+            }
+            snapshotState(`d${day}_t${phase}`, tickStages);
+            if (tick % 10 === 0 || tick === totalTicks) {
+                console.log(`  [${name}] --- tick ${tick}/${totalTicks} complete (Day ${day}, phase ${phase}, ${formatCampaignTime(fx.state.database, fx.chat.chatId, currentMinutes)}) ---`);
+            }
+        }
+
+        return buildResult(null);
+    } finally {
+        fx.cleanup();
+    }
+}
+
 const REGISTRY = [
     { name: 'simulation_control_room', suite: 'control-room', run: runSimulationControlRoom },
     { name: 'winter_road', suite: 'winter', run: runWinterRoad },
@@ -3353,6 +3881,7 @@ const REGISTRY = [
     { name: 'combined_two_threats_arc', suite: 'combined', run: runCombinedArcCase },
     { name: 'feudal_defense_arc', suite: 'feudal', run: runFeudalDefenseArcCase },
     { name: 'feudal_tourist_narrator', suite: 'feudal_narrator', run: runFeudalTouristNarrator },
+    { name: 'delve_30_day_arc', suite: 'delve', run: ep => runDelveArcCase(ep) },
 ];
 
 const selected = REGISTRY.filter(entry =>
@@ -3364,11 +3893,12 @@ if (!selected.length) {
     process.exit(1);
 }
 
-const needsLive = !args['dry-run'] && selected.some(entry => entry.suite === 'control-room' || entry.suite === 'winter' || entry.suite === 'siege' || entry.suite === 'long' || entry.suite === 'tristram' || entry.suite === 'combined' || entry.suite === 'enroute' || entry.suite === 'feudal' || entry.suite === 'feudal_narrator');
+const LIVE_SUITES = ['control-room', 'winter', 'siege', 'long', 'tristram', 'combined', 'enroute', 'feudal', 'feudal_narrator', 'delve'];
+const needsLive = !args['dry-run'] && selected.some(entry => LIVE_SUITES.includes(entry.suite));
 const endpoint = needsLive ? await discoverEndpoint() : null;
 const results = [];
 for (const entry of selected) {
-    if (args['dry-run'] && entry.suite !== 'control-room' && entry.suite !== 'winter' && entry.suite !== 'siege' && entry.suite !== 'long' && entry.suite !== 'tristram' && entry.suite !== 'combined' && entry.suite !== 'enroute' && entry.suite !== 'feudal' && entry.suite !== 'feudal_narrator') {
+    if (args['dry-run'] && !LIVE_SUITES.includes(entry.suite)) {
         const fx = createFixture({ barricaded: true });
         try {
             const preview = buildDryRunPrompt(fx, fx.strongholdId);
@@ -3384,9 +3914,9 @@ for (const entry of selected) {
         const { trace: _trace, prompts, stages, ...summary } = result;
         void _trace;
         console.log(JSON.stringify({ ...summary, stages: stages.length, capturedPrompts: prompts.length }));
-    } else if ((result.suite === 'winter' || result.suite === 'siege' || result.suite === 'long' || result.suite === 'tristram' || result.suite === 'combined' || result.suite === 'enroute' || result.suite === 'feudal' || result.suite === 'feudal_narrator') && !result.dryRun) {
-        const { trace: _trace, narratorSnapshot: _snap, villageThreads: _threads, strongholdSnapshot: _sSnap, villageSnapshot: _vSnap, townSnapshot: _tSnap, undercroftSnapshot: _uSnap, hamletSnapshot: _hSnap, cragtoothSnapshot: _cSnap, bogfangSnapshot: _bSnap, castleSnapshot: _casSnap, finalState: _fState, turn1Messages: _t1m, ...compact } = result;
-        void _trace; void _snap; void _threads; void _sSnap; void _vSnap; void _tSnap; void _uSnap; void _hSnap; void _cSnap; void _bSnap; void _casSnap; void _fState; void _t1m;
+    } else if (LIVE_SUITES.includes(result.suite) && !result.dryRun) {
+        const { trace: _trace, narratorSnapshot: _snap, villageThreads: _threads, strongholdSnapshot: _sSnap, villageSnapshot: _vSnap, townSnapshot: _tSnap, undercroftSnapshot: _uSnap, hamletSnapshot: _hSnap, cragtoothSnapshot: _cSnap, bogfangSnapshot: _bSnap, castleSnapshot: _casSnap, finalState: _fState, turn1Messages: _t1m, delveJourneys: _dj, delveTimeline: _dtl, delveStages: _dst, delveSnapshots: _dss, ...compact } = result;
+        void _trace; void _snap; void _threads; void _sSnap; void _vSnap; void _tSnap; void _uSnap; void _hSnap; void _cSnap; void _bSnap; void _casSnap; void _fState; void _t1m; void _dj; void _dtl; void _dst; void _dss;
         console.log(JSON.stringify(compact));
     } else {
         console.log(JSON.stringify(result));

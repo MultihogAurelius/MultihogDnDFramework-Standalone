@@ -31,6 +31,8 @@ Keep authoritative execution on the server. Have browser controllers submit inte
 - Keep the Multihog Prompt Library in 1:1 sync with Multihog prompts in the same change, including edits and removals. Preserve native SillyTavern Prompt Manager settings and ordering when composing messages.
 - Native World Info evaluates selected and linked unscoped books for the Narrator. Keep campaign-scoped Multihog lore separate so it cannot enter the prompt a second time through World Info.
 - Consult [permanent Location Overview updates](docs/lorebook-permanent-location-updates.md) when changing Lorebook Agent field permissions, Map Evolution reviews, or the Lantern Inn dyno.
+- Consult [Day-one Champions and critical injuries](docs/map-evolution-champions.md) for the standalone proposal covering Champion designation, lethal saves and recovery before XP.
+- Consult [entity XP and resilience spec](docs/map-evolution-entity-xp-spec.md) when changing Map Evolution autoresolve, clash casualty handling, or entity progression. It is a proposal, not shipped behavior; distinct from the Narrator-judged party XP system.
 
 ## Storage and writes
 
