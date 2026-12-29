@@ -11,7 +11,7 @@ const supplies = (id, location, count) => ({ id, location, count, kind: 'OBJECT'
     state: 'INTACT', knowledge: 'UNREVEALED', detail: 'Each bundle contains lamp oil, dry fuel, a meal and clean bandages.' });
 
 export const SALT_BELOW = {
-    format: 'multihog-world', version: 1, title: 'The Salt Below', author: 'Multihog', release: '1.0',
+    format: 'multihog-world', version: 1, title: 'The Salt Below (Darkest Dungeon Bootleg)', author: 'Multihog', release: '1.0',
     premise: 'You inherit the stewardship of a failing coastal hamlet. Every house pays its rent in salt cut from under the dead. Last night a drowned bell rang beneath the square.',
     territory: 'The Brine Coast', regions: ['The Brine Coast', 'The Crimson Seat'], time: 'Day 1, 08:00',
     campaign: 'Resting in hostile territory usually takes shelter and camping supplies. Count what the party actually carries. The provisioner reserves camping supplies for the party. A stock inquiry alone reveals neither shipment history nor private rooms. Give exact balances only when counted or explicitly quoted. Allow earned refuges, help or improvised alternatives. Keep cleared rooms, damage, deaths and looting consequential. Trace reinforcements and trade goods to a real source.',

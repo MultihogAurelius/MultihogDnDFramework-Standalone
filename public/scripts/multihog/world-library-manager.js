@@ -154,9 +154,9 @@ async function openCreateWorldDialog() {
         </section>
 
         <section data-create-pane="starter" hidden>
-            <p class="rt-world-library-help"><strong>The Salt Below</strong> — The Hamlet (with five recruits and two champions), Salt Port, and three nearby dungeons (The Ossuary, The Warrens, The Sunken Cove) in The Brine Coast, plus the distant vampire-haunted Breach in The Crimson Seat.</p>
+            <p class="rt-world-library-help"><strong>The Salt Below (Darkest Dungeon Bootleg)</strong> — The Hamlet (with five recruits and two champions), Salt Port, and three nearby dungeons (The Ossuary, The Warrens, The Sunken Cove) in The Brine Coast, plus the distant vampire-haunted Breach in The Crimson Seat.</p>
             <div class="rt-world-library-toolbar">
-                <label>World name<input data-starter-name maxlength="120" value="The Salt Below"></label>
+                <label>World name<input data-starter-name maxlength="120" value="The Salt Below (Darkest Dungeon Bootleg)"></label>
                 <button type="button" class="rt-world-library-button is-primary" data-create-action="starter-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>
             </div>
             <div class="mh-world rt-world-library-chart" data-starter-chart hidden></div>
@@ -437,7 +437,7 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
                 'Your library is empty. Load the bundled starter world, create a new world, import a file, or export one from a campaign World Map.'));
             const emptyActions = element('div', 'rt-world-library-toolbar');
             emptyActions.append(
-                actionButton('Load Starter World (The Salt Below)', 'quick-starter', { icon: 'anchor', variant: 'is-primary' }),
+                actionButton('Load Starter: The Salt Below (Darkest Dungeon Bootleg)', 'quick-starter', { icon: 'anchor', variant: 'is-primary' }),
                 actionButton('Create world', 'create', { icon: 'plus' }),
                 actionButton('Import world file', 'import', { icon: 'upload' }),
             );
@@ -597,10 +597,10 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
         if (action === 'quick-starter') {
             busy = true;
             host.inert = true;
-            report('Adding The Salt Below…');
+            report(`Adding ${SALT_BELOW.title}…`);
             try {
                 await saveStarterWorld(SALT_BELOW.title);
-                report('Added The Salt Below to your library.');
+                report(`Added ${SALT_BELOW.title} to your library.`);
                 await refresh();
             } catch (error) {
                 report(error.message);

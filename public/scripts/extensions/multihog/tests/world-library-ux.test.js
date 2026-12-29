@@ -39,7 +39,7 @@ describe('world library package chart and scenario conversion', () => {
             now: 1700000000000,
         });
         expect(() => validateWorldLibraryPackage(pkg)).not.toThrow();
-        expect(pkg.title).toBe('The Salt Below');
+        expect(pkg.title).toBe('The Salt Below (Darkest Dungeon Bootleg)');
         expect(pkg.locations.some(loc => loc.key === 'hamlet' && loc.map)).toBe(true);
         expect(pkg.locations.some(loc => loc.key === 'supply-port' && loc.map)).toBe(true);
         expect(pkg.geography.routes).toHaveLength(SALT_BELOW.routes.length);

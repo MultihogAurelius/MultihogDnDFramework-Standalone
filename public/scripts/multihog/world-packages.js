@@ -86,7 +86,7 @@ export async function openLegacyWorldPackages(initialWorld, { adventure = false 
         <label>World<select data-world><option value="">New World</option></select></label>
         <div data-editor>
             <div class="rt-studio-bar">
-                <button type="button" data-action="salt"><i class="fa-solid fa-anchor"></i>The Salt Below</button>
+                <button type="button" data-action="salt"><i class="fa-solid fa-anchor"></i>The Salt Below (Darkest Dungeon Bootleg)</button>
                 <button type="button" data-action="import"><i class="fa-solid fa-upload"></i>Import JSON</button>
                 <button type="button" data-action="reset"><i class="fa-solid fa-rotate-left"></i>Start Over</button>
                 <input type="file" accept=".json,application/json" hidden>
