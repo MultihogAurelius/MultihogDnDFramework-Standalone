@@ -144,7 +144,7 @@ Status: Healthy
         expect(res.entries.map(e => e.label)).toEqual(['Goblin Scout', 'Sera', 'Nimue']);
     });
 
-    it('rejects missing, duplicate, and unknown participants', () => {
+    it('rejects missing, duplicate, unknown, and mixed scored/bare participants', () => {
         const missing = NO_REF_COMBAT_BLOCK.replace('Nimue -> Goblin Scout -> Sera', 'Nimue -> Sera');
         expect(parseAndValidateTurnOrder(missing, { entities, partyParticipants }).ok).toBe(false);
 
@@ -153,6 +153,11 @@ Status: Healthy
 
         const unknown = NO_REF_COMBAT_BLOCK.replace('Nimue -> Goblin Scout -> Sera', 'Nimue -> Goblin Scout -> Sera -> Mystery');
         expect(parseAndValidateTurnOrder(unknown, { entities, partyParticipants }).ok).toBe(false);
+
+        const mixed = NO_REF_COMBAT_BLOCK.replace('Nimue -> Goblin Scout -> Sera', 'Goblin Scout -> Nimue (100) -> Sera (1)');
+        const mixedRes = parseAndValidateTurnOrder(mixed, { entities, partyParticipants });
+        expect(mixedRes.ok).toBe(false);
+        expect(mixedRes.error).toMatch(/cannot mix scored and unscored/i);
     });
 });
 
@@ -241,6 +246,35 @@ ${NO_REF_COMBAT_BLOCK}`;
             'Nimue:0-0',
             'Goblin Scout:1-0',
         ]);
+    });
+
+    it('rejects LLM arrivals when [/COMBAT] is inline on the final line', () => {
+        const inlineMemo = memo.replace('Status: Healthy\n[/COMBAT]', 'Status: Healthy [/COMBAT]');
+        const tracker = {
+            currentMemo: inlineMemo,
+            combatSchedule: {
+                encounterId: 'enc-1',
+                startMessageId: 'msg-1',
+                actors: [
+                    { id: '0-0', name: 'Nimue', role: 'player', total: 30 },
+                    { id: '1-0', name: 'Goblin Scout', role: 'enemies', total: 20 },
+                    { id: '2-0', name: 'Sera', role: 'party', total: 10 },
+                ],
+                entries: [],
+            },
+        };
+        const newEntities = [{ name: 'Goblin Brute', side: 'enemies', lines: ['Goblin Brute: 28/28 HP', 'Status: Healthy'] }];
+        const orderResult = {
+            orderLine: 'Initiative/Turn Order: Nimue -> Goblin Brute -> Goblin Scout -> Sera',
+            entries: [
+                { label: 'Nimue', role: 'player', members: ['Nimue'], total: 40 },
+                { label: 'Goblin Brute', role: 'enemies', members: ['Goblin Brute'], total: 30 },
+                { label: 'Goblin Scout', role: 'enemies', members: ['Goblin Scout'], total: 20 },
+                { label: 'Sera', role: 'party', members: ['Sera'], total: 10 },
+            ],
+        };
+        expect(insertCombatantsWithOrder(tracker, { id: 'run-2', assistantMessageId: 'msg-2' }, newEntities, orderResult)).toBeNull();
+        expect(tracker.currentMemo).toBe(inlineMemo);
     });
 });
 

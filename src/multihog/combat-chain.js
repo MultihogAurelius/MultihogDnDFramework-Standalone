@@ -71,18 +71,112 @@ export function prepareBatch(repository, run, job, draft, used) {
     } };
 }
 
+function normalizeTurnName(raw) {
+    return String(raw || '')
+        .replace(/^(?:⚔️?\s*)+/u, '')
+        .replace(/\s*(?:['’]s\s+turn)?\s*:?\s*$/i, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+}
+
+function escapeRegExp(text) {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function actorCandidateNames(actor, promptSnapshot) {
+    const names = new Set();
+    for (const raw of [expandPromptMacros(actor?.name, promptSnapshot), actor?.name]) {
+        const normalized = normalizeTurnName(raw);
+        if (normalized) names.add(normalized);
+    }
+    return [...names];
+}
+
+export function analyzeBatchCoverage(slice, sliceText, promptSnapshot) {
+    if (!Array.isArray(slice) || slice.length <= 1) {
+        return { completed: slice || [], omittedBeforeLast: [], zeroMatchedWithHeadings: false };
+    }
+    const text = String(sliceText || '');
+    const candidatesByIndex = slice.map(actor => actorCandidateNames(actor, promptSnapshot));
+    const headingRx = /^\s*(?:#{1,6}\s*)?(?:\*\*|__)\s*⚔️?\s*(.+?)\s*(?:\*\*|__)\s*$/gm;
+    const headings = [...text.matchAll(headingRx)].map(match => normalizeTurnName(match[1])).filter(Boolean);
+
+    if (headings.length) {
+        const matched = new Set();
+        for (const heading of headings) {
+            const exactUnmatched = candidatesByIndex.findIndex((names, idx) => !matched.has(idx) && names.includes(heading));
+            if (exactUnmatched >= 0) {
+                matched.add(exactUnmatched);
+                continue;
+            }
+            const exactAny = candidatesByIndex.findIndex((names, idx) => matched.has(idx) && names.includes(heading));
+            if (exactAny >= 0) {
+                matched.add(exactAny);
+            }
+        }
+        if (matched.size === 0) {
+            return { completed: [], omittedBeforeLast: slice, zeroMatchedWithHeadings: true };
+        }
+        const lastIdx = Math.max(...matched);
+        return {
+            completed: slice.slice(0, lastIdx + 1),
+            omittedBeforeLast: slice.slice(0, lastIdx).filter((_, i) => !matched.has(i)),
+            zeroMatchedWithHeadings: false,
+        };
+    }
+
+    const byName = new Map();
+    for (let idx = 0; idx < candidatesByIndex.length; idx++) {
+        for (const name of candidatesByIndex[idx]) {
+            if (!byName.has(name)) byName.set(name, []);
+            byName.get(name).push(idx);
+        }
+    }
+    const sortedNames = [...byName.keys()].sort((a, b) => b.length - a.length);
+    let masked = text;
+    const matched = new Set();
+    for (const name of sortedNames) {
+        const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name).replace(/\\ /g, '\\s+').replace(/ +/g, '\\s+')}(?![\\p{L}\\p{N}])`, 'giu');
+        let found = false;
+        masked = masked.replace(pattern, match => {
+            found = true;
+            return ' '.repeat(match.length);
+        });
+        if (found) {
+            for (const idx of byName.get(name)) matched.add(idx);
+        }
+    }
+    if (matched.size === 0) {
+        return { completed: slice, omittedBeforeLast: [], zeroMatchedWithHeadings: false };
+    }
+    const lastIdx = Math.max(...matched);
+    return {
+        completed: slice.slice(0, lastIdx + 1),
+        omittedBeforeLast: slice.slice(0, lastIdx).filter((_, i) => !matched.has(i)),
+        zeroMatchedWithHeadings: false,
+    };
+}
+
 export async function commitBatch(context, batch, draft, payload, sliceText) {
     const { repository, job, signal, run } = context;
     const { plan, count, progress } = batch;
     repository.recordGenerationActivity({ job, source: 'combat-initializer', stage: 'combat-batch', detail: 'Updating combat state…' });
     const endCombat = payload.combatProgress.endCombat;
     const retryTurn = Boolean(payload.combatProgress.retryTurn && plan.slice.length === 1 && plan.slice[0]?.role === 'player');
+    const coverage = (endCombat || retryTurn)
+        ? { completed: plan.slice, omittedBeforeLast: [], zeroMatchedWithHeadings: false }
+        : analyzeBatchCoverage(plan.slice, sliceText, run.promptSnapshot);
+    if (coverage.zeroMatchedWithHeadings || !coverage.completed.length) {
+        paused('Combat batch did not resolve any assigned combatants.', 'COMBAT_INCOMPLETE_BATCH');
+    }
+    const completed = coverage.completed;
     const { operations, revision, xpAwards } = await executeStateTrackerJob({ ...context, sliceText, endCombat });
     signal?.throwIfAborted();
     if (revision !== batch.revision) paused('Tracker revision conflict.', 'COMBAT_CONFLICT');
-    const last = plan.slice.at(-1);
+    const last = completed.at(-1);
     const acted = [...(progress?.round === last.round ? progress.acted || [] : []),
-        ...plan.slice.filter(item => item.round === last.round).map(item => item.id)];
+        ...completed.filter(item => item.round === last.round).map(item => item.id)];
     const segment = job.payload?.combatGranted === count ? 1 : (progress?.segment || 0) + 1;
     const priorSlices = Array.isArray(progress?.slices) ? progress.slices : [];
     const sliceStart = Number.isInteger(progress?.currentSlice?.start)
@@ -100,7 +194,7 @@ export async function commitBatch(context, batch, draft, payload, sliceText) {
     };
     nextPayload.combatProgress.xpAwards = [...progress?.xpAwards || [], ...xpAwards];
     commitNarratorTool(repository, {
-        job, call: { id: 'batch-' + count, name: 'internal_combat_slice', arguments: JSON.stringify(endCombat ? { endCombat } : retryTurn ? { retryTurn } : plan.slice) },
+        job, call: { id: 'batch-' + count, name: 'internal_combat_slice', arguments: JSON.stringify(endCombat ? { endCombat } : retryTurn ? { retryTurn } : completed) },
         combatCheckpoint: { revision, draftRevision: draft.revision, payload: nextPayload },
         renderResult: () => 'committed',
         trackerWrite(prior) {
@@ -111,6 +205,15 @@ export async function commitBatch(context, batch, draft, payload, sliceText) {
                 if (retryTurn) {
                     nextProgress.done = true;
                 } else {
+                    if (coverage.omittedBeforeLast.length) {
+                        const postUpdate = planCombat(next, run, progress || {});
+                        if (!postUpdate) paused('Unable to reconcile initiative.');
+                        const stillPending = coverage.omittedBeforeLast.filter(item =>
+                            postUpdate.queue.some(q => q.id === item.id && q.round === item.round));
+                        if (stillPending.length) {
+                            paused('Combat batch skipped ' + stillPending.map(item => item.name).join(', ') + '.', 'COMBAT_INCOMPLETE_BATCH');
+                        }
+                    }
                     const remaining = planCombat(next, run, nextProgress);
                     if (!remaining) paused('Unable to reconcile initiative.');
                     const round = remaining.queue.length || remaining.stopped ? last.round : remaining.playerRound;

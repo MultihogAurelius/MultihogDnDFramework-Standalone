@@ -65,6 +65,11 @@ const REF_SAVE_RX = /\bRef(?:lex)?\s*[:=]?\s*([+-]?\d+)\b/i;
 const DEX_MOD_RX = /\bDEX\s*:?\s*\d+\s*\(([+-]?\d+)\)/i;
 const STRUCTURED_SPELLS_LINE_RX = /^Spells\s*:\s*(.+)$/i;
 const STRUCTURED_SPELLS_BODY_RX = /^(?:Cantrips\s*:|Level\s+\d+\s*\(\s*\d+\s*\/\s*\d+\s*\)\s*:)/i;
+const UNSAFE_COMBATANT_NAME_RX = /(?:->|→)|[\r\n[\]:]|\(\s*[+-]?\d+(?:\.\d+)?\s*\)\s*$/;
+
+export function isUnsafeCombatantName(name) {
+    return UNSAFE_COMBATANT_NAME_RX.test(String(name || ''));
+}
 
 /** Expose `start_combat` only when combat is enabled and not currently active. */
 export function buildStartCombatToolDefinition(settings = {}) {
@@ -223,6 +228,7 @@ export function validateInitializedCombatBlock(rawText, { partyNames = [], requi
         return { ok: false, error: '[COMBAT] must include at least one enemy under ENEMIES:.' };
     }
 
+    const partyExactSet = new Set((partyNames || []).map(name => String(name || '').trim().toLowerCase()).filter(Boolean));
     const partySet = new Set((partyNames || []).map(name => cleanActorHeaderName(name).toLowerCase()).filter(Boolean));
     const seenNames = new Set();
     const enriched = [];
@@ -233,17 +239,22 @@ export function validateInitializedCombatBlock(rawText, { partyNames = [], requi
         if (!name) {
             return { ok: false, error: 'Every combatant must have a non-empty name.' };
         }
+        if (BUNDLED_COUNT_RX.test(name) || BUNDLED_RANGE_RX.test(name) || LEADING_COUNT_RX.test(name)) {
+            return { ok: false, error: `Bundled combatant entry "${name}" is forbidden. Emit one separate stat block per individual creature.` };
+        }
+        if (isUnsafeCombatantName(name)) {
+            return { ok: false, error: `Combatant name "${name}" contains reserved turn-order syntax. Remove delimiters ("->", "→"), brackets, colons, newlines, or trailing numeric scores in parentheses.` };
+        }
         if (seenNames.has(lower)) {
             return { ok: false, error: `Duplicate combatant "${name}". Each individual combatant must have a unique numbered or named entry.` };
         }
         seenNames.add(lower);
 
-        if (entity.side === 'allies' && (partySet.has(lower) || partySet.has(cleanActorHeaderName(name).toLowerCase()))) {
+        if (entity.side === 'allies' && (partyExactSet.has(lower) || partySet.has(lower) || partySet.has(cleanActorHeaderName(name).toLowerCase()))) {
             return { ok: false, error: `[PARTY] member "${name}" must not appear under NON-PARTY ALLIES:.` };
         }
-
-        if (BUNDLED_COUNT_RX.test(name) || BUNDLED_RANGE_RX.test(name) || LEADING_COUNT_RX.test(name)) {
-            return { ok: false, error: `Bundled combatant entry "${name}" is forbidden. Emit one separate stat block per individual creature.` };
+        if (entity.side === 'enemies' && (partyExactSet.has(lower) || partySet.has(lower))) {
+            return { ok: false, error: `Enemy "${name}" conflicts with an existing character or party member name. Use a distinct combatant name.` };
         }
 
         if (entity.lines.some(line => EACH_LINE_RX.test(line.trim()))) {
@@ -415,7 +426,8 @@ export function parseAndValidateTurnOrder(rawText, { entities = [], partyPartici
     const parsed = [];
     const seen = new Set();
     for (const token of rawTokens) {
-        const scored = token.match(/^(.+?)\s*\(([+-]?\d+(?:\.\d+)?)\)$/);
+        const exactBare = expected.has(token.toLowerCase());
+        const scored = exactBare ? null : token.match(/^(.+?)\s*\(([+-]?\d+(?:\.\d+)?)\)$/);
         const rawName = (scored ? scored[1] : token).trim();
         const score = scored ? Number(scored[2]) : null;
         if (score !== null && (!Number.isFinite(score) || Math.abs(score) > Number.MAX_SAFE_INTEGER)) {
@@ -445,7 +457,11 @@ export function parseAndValidateTurnOrder(rawText, { entities = [], partyPartici
         return { ok: false, error: `Initiative/Turn Order: is missing: ${missing.join(', ')}. Include every active party member and combatant.` };
     }
 
-    const allScored = parsed.every(entry => entry.score !== null);
+    const scoredCount = parsed.filter(entry => entry.score !== null).length;
+    if (scoredCount > 0 && scoredCount < parsed.length) {
+        return { ok: false, error: 'Initiative/Turn Order: cannot mix scored and unscored participants. Include a numeric score in parentheses for every participant or omit scores for all of them.' };
+    }
+    const allScored = scoredCount === parsed.length;
     let entries;
     if (allScored) {
         // Stable descending sort when all entries carry explicit numeric scores.

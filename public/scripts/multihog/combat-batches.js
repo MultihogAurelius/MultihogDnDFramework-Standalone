@@ -24,9 +24,11 @@ function legacy(memo, cards, run) {
     const remaining = new Set(cards);
     const tokens = order.split(/\s*(?:->|→)\s*/).map(token => token.trim()).filter(Boolean);
     if (!tokens.length) return null;
+    let scoredCount = 0;
     for (let i = 0; i < tokens.length; i++) {
         const token = tokens[i];
         const match = token.match(/^(.+?)\s*\(([+-]?\d+(?:\.\d+)?)\)$/);
+        if (match) scoredCount++;
         const label = (match ? match[1] : token).trim();
         const total = match ? Number(match[2]) : (tokens.length - i) * 10;
         const members = cards.filter(({ name }) => name === label ||
@@ -35,6 +37,7 @@ function legacy(memo, cards, run) {
             || new Set(members.map(card => card.name)).size !== members.length) return null;
         entries.push({ label, role: members[0].role, members: members.map(card => card.name), total });
     }
+    if (scoredCount > 0 && scoredCount < tokens.length) return null;
     return remaining.size ? null : createSchedule(entries, 'legacy-' + run.id, run.assistantMessageId);
 }
 

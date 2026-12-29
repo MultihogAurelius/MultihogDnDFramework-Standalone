@@ -105,13 +105,15 @@ describe('combat scheduling', () => {
         expect(combatDirective(next, 1)).toContain('updated CYOA');
     });
 
-    it('recovers unambiguous groups and rejects missing player boundaries', () => {
+    it('recovers unambiguous groups and rejects missing player boundaries and mixed scores', () => {
         const tracker = fixture(7);
         delete tracker.combatSchedule;
         const plan = planCombat(tracker, run);
         expect(plan.slice).toMatchObject([{ role: 'player' }]);
         expect(plan.queue).toHaveLength(8);
         expect(planCombat(tracker, run, { batchSize: 4 }).queue).toHaveLength(7);
+        const mixed = { currentMemo: tracker.currentMemo.replace('Raiders (15) -> Hero (12)', 'Raiders -> Hero (12)') };
+        expect(planCombat(mixed, run)).toBeNull();
         tracker.currentMemo = tracker.currentMemo.replace('Hero (12)', 'Missing (12)');
         expect(planCombat(tracker, run)).toBeNull();
     });

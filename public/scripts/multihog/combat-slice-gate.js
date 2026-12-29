@@ -143,6 +143,18 @@ export function createCombatSliceGate({ onChange } = {}) {
             // Page reload mid-combat starts at the already-committed count and gates later slices.
             state.revealedIndex = incomingSlices.length;
             state.settledSliceIndex = incomingSlices.length - 1;
+            if (incomingSlices.length > 0) {
+                const reloadInterrupts = Array.isArray(run.interruptMessages)
+                    ? run.interruptMessages
+                    : Array.isArray(run.draft?.payload?.interruptMessages)
+                        ? run.draft.payload.interruptMessages
+                        : [];
+                for (const msg of reloadInterrupts) {
+                    if (msg?.message_id && !Number.isInteger(msg.extra?.combat_slice_index)) {
+                        state.visibleInterruptIds.add(msg.message_id);
+                    }
+                }
+            }
         } else if (!state.active && !state.startedLocally && finalized) {
             return null;
         }
@@ -284,8 +296,14 @@ export function createCombatSliceGate({ onChange } = {}) {
             : Array.isArray(run.draft?.payload?.interruptMessages)
                 ? run.draft.payload.interruptMessages
                 : null;
+        const isInterruptVisible = msg => {
+            if (!msg?.message_id) return false;
+            const sliceIndex = msg.extra?.combat_slice_index;
+            if (Number.isInteger(sliceIndex)) return sliceIndex <= state.revealedIndex;
+            return state.visibleInterruptIds.has(msg.message_id);
+        };
         const gatedInterrupts = rawInterrupts
-            ? rawInterrupts.filter(msg => msg?.message_id && state.visibleInterruptIds.has(msg.message_id))
+            ? rawInterrupts.filter(isInterruptVisible)
             : undefined;
 
         const gated = {

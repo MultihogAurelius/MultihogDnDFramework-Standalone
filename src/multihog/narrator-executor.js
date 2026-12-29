@@ -175,7 +175,7 @@ function toInvocation({ call, result, error = false, reasoning = null, promptSna
     };
 }
 
-function buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDuration, genStarted, api, model }) {
+function buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDuration, genStarted, api, model, combatSliceIndex }) {
     if (run.mode === 'continue') return null;
     const text = String(content || '');
     const thought = String(reasoning || '');
@@ -201,14 +201,15 @@ function buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDu
             is_tool_intermediary: true,
             tool_intermediary_for: run.assistantMessageId,
             source_run_id: run.id,
+            ...(Number.isInteger(combatSliceIndex) ? { combat_slice_index: combatSliceIndex } : {}),
         },
     };
 }
 
-function roundInterruptMessages({ run, avatar, content, reasoning, reasoningDuration, genStarted, invocations, api, model }) {
+function roundInterruptMessages({ run, avatar, content, reasoning, reasoningDuration, genStarted, invocations, api, model, combatSliceIndex }) {
     invocations = invocations.filter(item => item.name !== START_COMBAT_TOOL_NAME && item.name !== 'join_combat');
     if (!invocations.length && !content.trim()) return [];
-    const intermediary = buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDuration, genStarted, api, model });
+    const intermediary = buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDuration, genStarted, api, model, combatSliceIndex });
     if (!invocations.length) return intermediary ? [intermediary] : [];
     const drawer = buildToolInvocationMessage(invocations, {
         api,
@@ -216,6 +217,7 @@ function roundInterruptMessages({ run, avatar, content, reasoning, reasoningDura
         sendDate: Date.now(),
         sourceRunId: run.id,
         messageId: crypto.randomUUID(),
+        combatSliceIndex,
     });
     return [...(intermediary ? [intermediary] : []), drawer];
 }
@@ -321,13 +323,20 @@ export async function executeNarratorJob({
     if (['JOIN_COMBAT_UNAVAILABLE', 'JOIN_PARTY_UNAVAILABLE', 'INVALID_DICE_ARGUMENTS', 'BENCH_TOOL_UNAVAILABLE', 'DICE_TOOL_UNAVAILABLE', 'START_COMBAT_TOOL_UNAVAILABLE', 'NARRATOR_TOOL_LIMIT', 'NARRATOR_EMPTY_RESPONSE'].includes(job.error?.code)) {
         messages.push(...modelCorrection(job.error));
     }
+    const isLiveCombatActive = () => isCombatMemoActive(
+        repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER)?.value?.currentMemo,
+    );
     if (missingStoredInvocations.length) {
+        const storedSliceIndex = draft.payload?.combatProgress?.currentSlice?.index
+            ?? draft.payload?.combatProgress?.count
+            ?? (isLiveCombatActive() ? 0 : undefined);
         interruptMessages.push(buildToolInvocationMessage(missingStoredInvocations, {
             api,
             model,
             sendDate: Date.now(),
             sourceRunId: run.id,
             messageId: crypto.randomUUID(),
+            combatSliceIndex: Number.isInteger(storedSliceIndex) ? storedSliceIndex : undefined,
         }));
         dirtyInterrupts = true;
     }
@@ -357,9 +366,6 @@ export async function executeNarratorJob({
             dirtyInterrupts = true;
         }
     }
-    const isLiveCombatActive = () => isCombatMemoActive(
-        repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER)?.value?.currentMemo,
-    );
     const activeTools = { ...tools };
     delete activeTools[CREATE_AREA_MAP_TOOL_NAME];
     for (const name of DICE_TOOL_NAMES) delete activeTools[name];
@@ -518,6 +524,11 @@ export async function executeNarratorJob({
         const pending = batch?.progress?.pending;
         if (batch && !batchStarted) {
             batchStarted = true;
+            for (const msg of interruptMessages) {
+                if (msg && !Number.isInteger(msg.extra?.combat_slice_index)) {
+                    msg.extra = { ...asObject(msg.extra), combat_slice_index: 0 };
+                }
+            }
             delete activeTools[START_COMBAT_TOOL_NAME];
             if (batch.rolls && !run.promptSnapshot.dicePolicy) for (const name of diceNames) delete activeTools[name];
             const base = composeNarratorMessages(run.promptSnapshot, { ...composeOptions, omitRng: true });
@@ -717,6 +728,7 @@ export async function executeNarratorJob({
                         invocations: roundInvocations,
                         api,
                         model,
+                        combatSliceIndex: batch ? batch.count : (isLiveCombatActive() ? 0 : undefined),
                     }));
                     payload = batch ? { ...baseRoundPayload(), mes: batch.prefix, combatProgress: payload.combatProgress } : baseRoundPayload(Date.now());
                     await persist(payload);
@@ -810,6 +822,7 @@ export async function executeNarratorJob({
                 invocations: roundInvocations,
                 api,
                 model,
+                combatSliceIndex: batch ? batch.count : (isLiveCombatActive() ? 0 : undefined),
             }));
             payload = batch ? { ...baseRoundPayload(), mes: batch.prefix, combatProgress: payload.combatProgress } : baseRoundPayload(Date.now());
             streamed = false;

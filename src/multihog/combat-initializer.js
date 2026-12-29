@@ -205,9 +205,9 @@ async function initializeCast(context, args, settings, liveMemo, partyNames, occ
     let attemptMessages = [...baseMessages];
     let validated = null;
     let lastError = 'Combat Initializer did not return a valid [COMBAT] block.';
-    const batchRolls = [];
 
     for (let attempt = 0; attempt <= 1; attempt++) {
+        const batchRolls = [];
         signal?.throwIfAborted();
         if (job?.id && job?.leaseToken) {
             repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: COMBAT_INIT_LEASE_MS });
@@ -330,7 +330,7 @@ async function initializeCast(context, args, settings, liveMemo, partyNames, occ
         }
         lastError = check.error;
         if (attempt === 0) {
-            attemptMessages = [...loopMessages, ...modelCorrection({ message: check.error })];
+            attemptMessages = [...baseMessages, ...modelCorrection({ message: check.error })];
         }
     }
 

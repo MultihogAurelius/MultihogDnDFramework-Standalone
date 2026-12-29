@@ -67,6 +67,16 @@ test('bounded operations preserve multiplicity and distinguish matches, sums and
     explode.inputs.cap.value = 1;
     expect(run(explode, {}, 6, 6)).toContain('= 12 (extra draw limit reached)');
     expect(run(explode, {}, 6, 2)).toBe('1d6 [6, 2] = 8');
+
+    const multi = newDiceTool('explode');
+    multi.inputs.count = { mode: 'fixed', value: 3 };
+    multi.inputs.cap.value = 2;
+    // First die triggers even when last die is not 6
+    expect(run(multi, {}, 6, 2, 2, 4)).toBe('3d6 [6, 2, 2, 4] = 14');
+    // Extra draws are bounded by cap (2), not total dice length
+    expect(run(multi, {}, 6, 6, 6, 2, 3)).toBe('3d6 [6, 6, 6, 2, 3] = 23 (extra draw limit reached)');
+    // Chaining explosions stop cleanly at cap even when final drawn die is not a trigger
+    expect(run(multi, {}, 6, 2, 2, 6, 6)).toBe('3d6 [6, 2, 2, 6, 6] = 22 (extra draw limit reached)');
 });
 
 test('wizard and manual profiles share validation and schemas', () => {

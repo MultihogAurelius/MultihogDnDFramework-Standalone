@@ -118,6 +118,7 @@ export function buildToolInvocationMessage(invocations, {
     sendDate = Date.now(),
     sourceRunId = null,
     messageId = null,
+    combatSliceIndex,
 } = {}) {
     return {
         ...(messageId ? { message_id: messageId } : {}),
@@ -133,6 +134,7 @@ export function buildToolInvocationMessage(invocations, {
             ...(api ? { api } : {}),
             ...(model ? { model } : {}),
             ...(sourceRunId ? { source_run_id: sourceRunId } : {}),
+            ...(Number.isInteger(combatSliceIndex) ? { combat_slice_index: combatSliceIndex } : {}),
         },
     };
 }
