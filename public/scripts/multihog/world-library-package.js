@@ -380,7 +380,9 @@ function validateWorldReferences(world, locations) {
         };
         addMap(from);
         if (item.connectionKind === 'gateway' || item.status !== 'in_transit') addMap(to);
-        if (item.entryAreaId) check(allowedAreas.has(item.entryAreaId),
+        const entryAreas = new Set(allowedAreas);
+        for (const id of locationAreas(to)) entryAreas.add(id);
+        if (item.entryAreaId) check(entryAreas.has(item.entryAreaId),
             `Journey ${item.id} references missing entry area ${item.entryAreaId}.`);
         const payloadAssets = [];
         const payloadIds = new Set();

@@ -438,5 +438,20 @@ test('import rejects malformed journey cargo and passengers atomically', () => {
         expect(() => importWorldLibrary(app, candidate, { mutationId: `reject-${label}` }))
             .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_LIBRARY', message: expect.stringMatching(pattern) }));
     }
-    expect(listWorldLibrary(app)).toHaveLength(before);
+    const badRouteEntry = structuredClone(valid);
+    badRouteEntry.simulation.map.mapEvolutionJourneys = [baseJourney({})];
+    badRouteEntry.simulation.map.mapEvolutionJourneys[0].entryAreaId = 'missing-dest-area';
+    expect(() => importWorldLibrary(app, badRouteEntry, { mutationId: 'reject-bad-route-entry-area' }))
+        .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_LIBRARY', message: expect.stringMatching(/missing entry area missing-dest-area/i) }));
+    const validDestOnlyArea = 'dest-gatehouse';
+    const withDestEntry = structuredClone(valid);
+    const destDoc = withDestEntry.locations.find(loc => loc.key === route.to)?.map?.document;
+    if (destDoc && !destDoc.areas.some(area => area.id === validDestOnlyArea)) {
+        destDoc.areas.push({ id: validDestOnlyArea, name: 'Gatehouse', connections: [] });
+    }
+    withDestEntry.simulation.map.mapEvolutionJourneys = [baseJourney({})];
+    withDestEntry.simulation.map.mapEvolutionJourneys[0].entryAreaId = validDestOnlyArea;
+    expect(importWorldLibrary(app, withDestEntry, { mutationId: 'accept-route-dest-entry-area' })
+        .world.simulation.map.mapEvolutionJourneys[0].entryAreaId).toBe(validDestOnlyArea);
+    expect(listWorldLibrary(app)).toHaveLength(before + 1);
 });
