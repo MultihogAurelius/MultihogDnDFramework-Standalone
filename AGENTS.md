@@ -16,6 +16,8 @@ When a maintainer uses a review macro, show the contributor the exact macro, the
 
 ## Design philosophy
 
+**Negative engineering. Do the most with the least.** Before submission, check what each new dependency, abstraction or setting contributes. Reuse existing capabilities and remove additions that serve no purpose for the feature. Flag any new dependency to the contributor and explain why it’s necessary. Non-load-bearing additions trigger immediate rejection under the [negative engineering rule](CONTRIBUTING.md#negative-engineering).
+
 **Low fucking around, high ROI per input.** Let players make meaningful choices without learning D&D or managing every detail. Offer archetypes for character creation and AI wizards for tasks like spell preparation. Support other systems and improvised homebrew.
 
 **The LLM is the game engine. The code is the plumbing.** Code guarantees durable memory, state integrity, context delivery, execution order, and fair dice rolls. Preserve established facts so the GM cannot move the goalposts. Let the model interpret rules, reason about causes, and adjudicate unexpected solutions.
