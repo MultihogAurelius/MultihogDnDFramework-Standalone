@@ -1909,8 +1909,10 @@ function locationPathMatchScore(location, siteRoot) {
     for (let start = 0; start <= locationSegments.length - siteSegments.length; start++) {
         const matches = siteSegments.every((segment, offset) => dungeonSiteRootsMatch(locationSegments[start + offset], segment));
         if (!matches) continue;
-        const score = { depth: siteSegments.length, endIndex: start + siteSegments.length - 1 };
-        if (!best || score.depth > best.depth || (score.depth === best.depth && score.endIndex > best.endIndex)) best = score;
+        const exact = siteSegments.every((segment, offset) =>
+            normalizeDungeonLabel(locationSegments[start + offset]) === normalizeDungeonLabel(segment));
+        const score = { depth: siteSegments.length, endIndex: start + siteSegments.length - 1, exact };
+        if (preferredLocationMatch(score, best)) best = score;
     }
     const rawSiteRoot = String(siteRoot || '');
     if (!best && !rawSiteRoot.includes('::') && rawSiteRoot.includes(',') && siteSegments.length === 2) {
@@ -1918,12 +1920,18 @@ function locationPathMatchScore(location, siteRoot) {
         if (normalizeDungeonLabel(baseName).length >= 3) {
             for (let start = 0; start < locationSegments.length; start++) {
                 if (!dungeonSiteRootsMatch(locationSegments[start], baseName)) continue;
-                const score = { depth: 1, endIndex: start };
-                if (!best || score.endIndex > best.endIndex) best = score;
+                const score = { depth: 1, endIndex: start, exact: normalizeDungeonLabel(locationSegments[start]) === normalizeDungeonLabel(baseName) };
+                if (preferredLocationMatch(score, best)) best = score;
             }
         }
     }
     return best;
+}
+
+function preferredLocationMatch(score, best) {
+    if (!best || score.depth !== best.depth) return !best || score.depth > best.depth;
+    if (score.exact !== best.exact) return score.exact;
+    return score.endIndex > best.endIndex;
 }
 
 /** True when a footer/lore hierarchy contains this complete mapped-site path. */
@@ -3698,33 +3706,46 @@ export function findLatestDungeonLocation(chat) {
  * Asset/area placement on other maps does not count: a trail BUILDING named
  * after another site must not make this map current.
  */
-export function pickActiveSiteForLocation(sites, currentLocation) {
-    if (!splitLocationSegments(currentLocation).length) return null;
+function pickActiveSiteMatch(sites, currentLocation) {
+    const footer = splitLocationSegments(currentLocation);
+    if (!footer.length) return null;
     let best = null;
     for (const site of sites || []) {
         const score = locationPathMatchScore(currentLocation, site?.siteRoot);
         if (!score) continue;
-        if (!best || score.depth > best.score.depth || (score.depth === best.score.depth && score.endIndex > best.score.endIndex)) {
+        if (preferredLocationMatch(score, best?.score)) {
             best = { site, score };
         }
     }
     // A hosted map may be named without its gateway area. Require the
     // complete host path and a real area on that host, never a bare leaf.
     if (!best) return null;
-    const host = splitLocationSegments(best.site.siteRoot);
-    const footer = splitLocationSegments(currentLocation);
-    const next = footer[best.score.endIndex + 1];
-    if (!next) return best.site;
-    const candidates = (sites || []).filter(site => {
-        const path = splitLocationSegments(site.siteRoot);
-        if (path.length < 3 || normalizeDungeonLabel(path.at(-1)) !== normalizeDungeonLabel(next)) return false;
-        const parent = path.slice(0, -2);
-        if (parent.length < host.length || parent.length > best.score.endIndex + 1) return false;
-        const start = best.score.endIndex + 1 - parent.length;
-        return parent.every((part, i) => normalizeDungeonLabel(part) === normalizeDungeonLabel(footer[start + i]))
-            && siteDocument(best.site)?.areas?.some(area => normalizeDungeonLabel(area.name) === normalizeDungeonLabel(path.at(-2)));
-    });
-    return candidates.length === 1 ? candidates[0] : best.site;
+    let active = { ...best, start: best.score.endIndex + 1 - best.score.depth, endIndex: best.score.endIndex };
+    const sameLabel = (left, right) => Boolean(left && right && normalizeDungeonLabel(left) === normalizeDungeonLabel(right));
+    while (active.endIndex + 1 < footer.length) {
+        const host = splitLocationSegments(active.site.siteRoot);
+        const next = active.endIndex + 1;
+        const candidates = (sites || []).flatMap(site => {
+            const path = splitLocationSegments(site.siteRoot);
+            const parent = path.slice(0, -2);
+            const prefixLength = parent.length - host.length;
+            const start = active.start - prefixLength;
+            if (prefixLength < 0 || start < 0
+                || !host.every((part, i) => sameLabel(part, parent[prefixLength + i]))
+                || !parent.slice(0, prefixLength).every((part, i) => sameLabel(part, footer[start + i]))
+                || !siteDocument(active.site)?.areas?.some(area => sameLabel(area.name, path.at(-2)))) return [];
+            const gatewayGiven = sameLabel(footer[next], path.at(-2));
+            const endIndex = next + Number(gatewayGiven);
+            return sameLabel(footer[endIndex], path.at(-1)) ? [{ site, start, endIndex }] : [];
+        });
+        if (candidates.length !== 1) break;
+        active = candidates[0];
+    }
+    return active;
+}
+
+export function pickActiveSiteForLocation(sites, currentLocation) {
+    return pickActiveSiteMatch(sites, currentLocation)?.site || null;
 }
 
 /** Return a constrained repair only for a recognized room-scale destination. */
@@ -3732,23 +3753,22 @@ export function mappedRoomRepair(sites, message) {
     const field = Array.from(message.matchAll(LOCATION_RE)).at(-1);
     const location = field?.[1].trim();
     if (!location || isOpenCountryLocation(location)) return null;
-    const site = pickActiveSiteForLocation(Object.values(sites), location);
+    const match = pickActiveSiteMatch(Object.values(sites), location);
+    const site = match?.site;
     const map = site?.document;
     if (!['DUNGEON', 'INTERIOR'].includes(map?.kind) || !map?.areas?.length) return null;
 
     const parts = splitLocationSegments(location);
     const path = splitLocationSegments(site.siteRoot);
-    const score = locationPathMatchScore(location, site.siteRoot);
-    // The active-site resolver also accepts a single omitted gateway.
-    const shortPath = [...path.slice(0, -2), path.at(-1)];
-    const match = score || locationPathMatchScore(location, shortPath.join(' :: '));
-    if (!match) return null;
     const rooms = map.areas.map(area => area.name).filter(Boolean);
-    if (score && score.depth === path.length && score.endIndex === parts.length - 2
-        && rooms.includes(parts.at(-1))) return null;
-    const prefix = parts.slice(0, match.endIndex + 1 - match.depth);
-    // A missing gateway must not authorize moving an already located party.
-    const namedRoom = match.endIndex === parts.length - 2 && rooms.includes(parts.at(-1)) ? parts.at(-1) : null;
+    const prefix = parts.slice(0, match.start);
+    const leaf = parts.at(-1);
+    const sameRoom = match.endIndex === parts.length - 2
+        ? rooms.filter(room => normalizeDungeonLabel(room) === normalizeDungeonLabel(leaf)) : [];
+    const namedRoom = match.endIndex === parts.length - 2 && rooms.includes(leaf)
+        ? leaf : sameRoom.length === 1 ? sameRoom[0] : null;
+    if (leaf === namedRoom && path.every((part, index) => parts[match.start + index] === part)
+        && match.endIndex === match.start + path.length - 1) return null;
     return { start: field.index, end: field.index + field[0].length, path: [...prefix, ...path], rooms, namedRoom };
 }
 

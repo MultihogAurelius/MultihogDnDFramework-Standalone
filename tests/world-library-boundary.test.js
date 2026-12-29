@@ -499,6 +499,24 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
     expect(checkRoom('Khanduras, [OPEN]')).toBeNull();
     expect(checkRoom('Khanduras, Unmapped Ruins')).toBeNull();
     expect(checkRoom(gateway + ', ' + title + ', Desecrated Nave')).toBeNull();
+    const deepest = 'Depth 2 — Caves & Hellscape';
+    const deepPath = [gateway, title, 'Fissure to the Depths', deepest];
+    for (const shortened of [
+        ['Khanduras, Tristram', title, 'Fissure to the Depths', deepest, 'Magma Throat'],
+        ['Khanduras, Tristram', title, deepest, 'Magma Throat'],
+        [...deepPath, 'magma throat'],
+    ]) {
+        expect(checkRoom(shortened.join(', '))).toMatchObject({
+            path: ['Khanduras', 'Tristram', 'Cathedral Approach', title, 'Fissure to the Depths', deepest],
+            namedRoom: 'Magma Throat',
+        });
+        expect(pickActiveSiteForLocation(sites, shortened.join(', '))?.entryId).toBe(depth2.entryId);
+    }
+    expect(checkRoom(deepPath.join(', '))).toMatchObject({
+        namedRoom: null,
+        rooms: expect.arrayContaining(['Magma Throat', 'Bridge of Cinders']),
+    });
+    expect(checkRoom([...deepPath, 'Magma Threat'].join(', ')).namedRoom).toBeNull();
     for (const invalid of [gateway + ', ' + title, 'Khanduras, Tristram, ' + title, 'Khanduras, Tristram, ' + title + ', Desecrated Nave']) {
         const repair = checkRoom(invalid);
         expect(repair.path.join(', ')).toBe(gateway + ', ' + title);
@@ -512,6 +530,13 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
         expect(context.siteRoot).toBe(depth1.document.site);
         expect(pickActiveSiteForLocation(sites, location)?.siteRoot).toBe(depth1.document.site);
     }
+});
+
+test('an exact mapped path outranks a similar path independently of catalogue order', () => {
+    const keep = { siteRoot: 'Marches :: Red Keep', entryId: 'LOC:1' };
+    const keel = { siteRoot: 'Marches :: Red Keel', entryId: 'LOC:2' };
+    expect(pickActiveSiteForLocation([keep, keel], 'Marches, Red Keel, Entrance Hall')).toBe(keel);
+    expect(pickActiveSiteForLocation([keel, keep], 'Marches, Red Keep, Entrance Hall')).toBe(keep);
 });
 
 test('Starship Troopers bootleg starter world imports and launches cleanly', () => {
