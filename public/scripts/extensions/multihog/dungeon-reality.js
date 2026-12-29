@@ -11,7 +11,7 @@ import { getEntryReference } from './src/state/lorebook-identifiers.js';
 // Some models incorrectly emit `</div hidden>`. Accept that legacy/malformed
 // closing tag so an otherwise valid hidden map is not silently lost.
 const DIV_RE = /<div\b([^>]*)>([\s\S]*?)<\/div(?:\s+hidden)?>/gi;
-const LOCATION_RE = /\(Location:\s*([^)]+)\)/gi;
+const LOCATION_RE = /\(Location:\s*((?:[^()]|\([^()]*\))+)\)/gi;
 const SITE_MARKER_RE = /^\s*(?:Dungeon\s+)?Site(?:\s+Root)?\s*:\s*(.+?)\s*$/im;
 const DELTA_LINE_RE = /^\s*(mutation|addition)\s*:\s*(.+?)\s*\|\s*(.+?)\s*$/i;
 const LEADING_ARTICLE_RE = /^(?:the|a|an)\s+/;
@@ -1608,14 +1608,12 @@ export function parseDungeonDeltaBlock(block) {
 
 /** Extract the last status-footer location from a narrator message. */
 export function extractFooterLocation(text) {
-    const source = String(text || '');
-    LOCATION_RE.lastIndex = 0;
-    let location = '';
-    let match;
-    while ((match = LOCATION_RE.exec(source)) !== null) {
-        location = String(match[1] || '').trim();
-    }
-    return location;
+    return findFooterLocationField(text)?.location || '';
+}
+
+export function findFooterLocationField(text) {
+    const match = Array.from(String(text || '').matchAll(LOCATION_RE)).at(-1);
+    return match && { location: match[1].trim(), start: match.index, end: match.index + match[0].length };
 }
 
 export const OPEN_COUNTRY_MARKER = '[OPEN]';
@@ -3750,8 +3748,8 @@ export function pickActiveSiteForLocation(sites, currentLocation) {
 
 /** Return a constrained repair only for a recognized room-scale destination. */
 export function mappedRoomRepair(sites, message) {
-    const field = Array.from(message.matchAll(LOCATION_RE)).at(-1);
-    const location = field?.[1].trim();
+    const field = findFooterLocationField(message);
+    const location = field?.location;
     if (!location || isOpenCountryLocation(location)) return null;
     const match = pickActiveSiteMatch(Object.values(sites), location);
     const site = match?.site;
@@ -3762,14 +3760,18 @@ export function mappedRoomRepair(sites, message) {
     const path = splitLocationSegments(site.siteRoot);
     const rooms = map.areas.map(area => area.name).filter(Boolean);
     const prefix = parts.slice(0, match.start);
-    const leaf = parts.at(-1);
-    const sameRoom = match.endIndex === parts.length - 2
-        ? rooms.filter(room => normalizeDungeonLabel(room) === normalizeDungeonLabel(leaf)) : [];
-    const namedRoom = match.endIndex === parts.length - 2 && rooms.includes(leaf)
-        ? leaf : sameRoom.length === 1 ? sameRoom[0] : null;
-    if (leaf === namedRoom && path.every((part, index) => parts[match.start + index] === part)
+    const suffix = parts.slice(match.endIndex + 1);
+    const matchingRooms = rooms.filter(room => {
+        const segments = splitLocationSegments(room);
+        return segments.length === suffix.length
+            && segments.every((part, index) => normalizeDungeonLabel(part) === normalizeDungeonLabel(suffix[index]));
+    });
+    const exactRooms = matchingRooms.filter(room => location.endsWith(room)
+        && /(?:::|[,/>›»→])$/.test(location.slice(0, -room.length).trimEnd()));
+    const namedRoom = exactRooms.length === 1 ? exactRooms[0] : matchingRooms.length === 1 ? matchingRooms[0] : null;
+    if (exactRooms.length === 1 && path.every((part, index) => parts[match.start + index] === part)
         && match.endIndex === match.start + path.length - 1) return null;
-    return { start: field.index, end: field.index + field[0].length, path: [...prefix, ...path], rooms, namedRoom };
+    return { start: field.start, end: field.end, path: [...prefix, ...path], rooms, namedRoom };
 }
 
 /** Resolve the stored site active under the current footer hierarchy. */

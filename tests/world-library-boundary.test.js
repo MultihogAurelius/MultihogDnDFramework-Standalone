@@ -1,5 +1,5 @@
 import { loadDungeonMapContext } from '../src/multihog/dungeon-map-context.js';
-import { buildMappedSitesInjection, mappedRoomRepair, pickActiveSiteForLocation } from '../public/scripts/extensions/multihog/dungeon-reality.js';
+import { buildMappedSitesInjection, extractFooterLocation, mappedRoomRepair, pickActiveSiteForLocation } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -538,6 +538,16 @@ test('an exact mapped path outranks a similar path independently of catalogue or
     expect(pickActiveSiteForLocation([keep, keel], 'Marches, Red Keel, Entrance Hall')).toBe(keel);
     expect(pickActiveSiteForLocation([keel, keep], 'Marches, Red Keep, Entrance Hall')).toBe(keep);
 });
+
+test.each(['Nave, East Transept', 'Vestry / Sacristy', 'Library (Lower Level)'])(
+    'accepts the exact mapped room %s without requesting correction', room => {
+        const site = { siteRoot: 'Marches :: Red Keep', document: { kind: 'INTERIOR', areas: [{ name: room }] } };
+        const location = 'Marches, Red Keep, ' + room;
+        const message = 'You look around.\n\n*(Location: ' + location + ')*';
+        expect(extractFooterLocation(message)).toBe(location);
+        expect(mappedRoomRepair([site], message)).toBeNull();
+    },
+);
 
 test('Starship Troopers bootleg starter world imports and launches cleanly', () => {
     const starship = buildStarshipBootlegWorld();
