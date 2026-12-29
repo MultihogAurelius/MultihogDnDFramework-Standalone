@@ -4,7 +4,7 @@ import { Popup, POPUP_TYPE } from '../popup.js';
 import { multihogFetchJson } from './api-fetch.js';
 import { generateUuid } from './uuid.js';
 import { mountWorldChart } from './world-chart.js';
-import { formatFriendlyWorldLabel } from '../../multihog/world-simulation-ui.js';
+import { formatFriendlyWorldLabel } from './selected-world-state.js';
 import { SALT_BELOW, packageChart, buildGeneratedWorld, validateWorldPackage } from './world-package.js';
 
 /** @deprecated Chat-based scenario compatibility only. Use listAdventureWorlds for the saved-world picker. */

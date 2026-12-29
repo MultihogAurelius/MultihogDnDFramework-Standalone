@@ -3,6 +3,7 @@ import { refreshPromptConfigurationViews } from '../../multihog/prompt-configura
 import { readCreatorPreferences, readCharacterCreationMemo, readCharacterCreationConfiguration } from '../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../multihog/character-creator-editor.js';
 import { ensureCharacterSetupSession } from '../../multihog/character-setup-client.js';
+import { formatFriendlyWorldLabel, setSelectedSavedWorld } from '../../multihog/selected-world-state.js';
 import { refreshAgentManifestNow } from '../../multihog/agent-view-refresh.js';
 import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
 import { attachCardArtwork, createWorldImportControls, executeWorldImport } from '../../multihog/world-import-client.js';
@@ -278,17 +279,38 @@ export function bindAdventureWizardEvents(rootEl) {
     const startTimeInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-start-time'));
     const clockSegEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-clock-seg'));
 
-    const picker = section.querySelector('#rt-aw-world');
-    const createWorldBtn = section.querySelector('#rt-aw-create-world');
+    const picker = rootEl.querySelector('#rt-aw-world') || section.querySelector('#rt-aw-world');
+    const createWorldBtn = rootEl.querySelector('#rt-aw-create-world') || section.querySelector('#rt-aw-create-world');
+    const clearWorldBtn = rootEl.querySelector('[data-world="clear"]') || section.querySelector('[data-world="clear"]');
+    const simulateWorldBtn = rootEl.querySelector('[data-world="simulate"]') || section.querySelector('[data-world="simulate"]');
     const campaigns = new Map();
     let worldSelection = null, worldListSerial = 0, worldListController = null, worldPreviewSerial = 0, worldPreviewController = null;
-    let worldPreviewHost = section.querySelector('#rt-aw-world-preview');
+    let worldPreviewHost = rootEl.querySelector('#rt-aw-world-preview') || section.querySelector('#rt-aw-world-preview');
     if (picker && !worldPreviewHost) {
         worldPreviewHost = document.createElement('div');
         worldPreviewHost.id = 'rt-aw-world-preview';
         worldPreviewHost.className = 'rt-aw-world-preview';
         const worldChoice = section.querySelector('.rt-aw-world-choice');
         (worldChoice || picker).insertAdjacentElement('afterend', worldPreviewHost);
+    }
+    function syncSharedWorldTarget() {
+        setSelectedSavedWorld(worldSelection);
+        if (clearWorldBtn) clearWorldBtn.hidden = !worldSelection;
+        const label = worldSelection?.title || 'Saved world';
+        for (const el of rootEl.querySelectorAll?.('[data-world-target-echo]') || []) {
+            if (worldSelection) {
+                el.hidden = false;
+                el.textContent = el.dataset?.worldTargetEcho === 'adventure'
+                    ? `Using saved world: ${label} (selected above)`
+                    : `Will launch in saved world: ${label}`;
+            } else if (el.dataset?.worldTargetEcho === 'adventure') {
+                el.hidden = false;
+                el.textContent = 'Using a fresh world (choose a saved world above to reuse one).';
+            } else {
+                el.hidden = true;
+                el.textContent = '';
+            }
+        }
     }
     function paintWorldPreview(text = '') {
         if (worldPreviewHost) worldPreviewHost.textContent = text;
@@ -297,6 +319,7 @@ export function bindAdventureWizardEvents(rootEl) {
         if (!picker || !section.isConnected) return;
         const world = campaigns.get(picker.value) || null;
         worldSelection = world ? { worldId: world.id, revision: Number(world.revision), title: world.title } : null;
+        syncSharedWorldTarget();
         const requestedSelection = worldSelection;
         const serial = ++worldPreviewSerial;
         worldPreviewController?.abort();
@@ -305,7 +328,7 @@ export function bindAdventureWizardEvents(rootEl) {
         const isActive = () => section.isConnected && !previewController.signal.aborted;
         if (!isActive()) return;
         if (!world) {
-            paintWorldPreview('No saved world selected. A new adventure will not import the currently open campaign.');
+            paintWorldPreview('No saved world selected — options below start in a fresh world.');
             saveWizardDraft();
             return;
         }
@@ -318,7 +341,7 @@ export function bindAdventureWizardEvents(rootEl) {
             const summary = result.package;
             const locations = Array.isArray(summary.locations) ? summary.locations.length : 0;
             const routes = Array.isArray(summary.geography?.routes) ? summary.geography.routes.length : 0;
-            paintWorldPreview(`${summary.title} · ${summary.id} · revision ${result.revision} · ${locations} locations · ${routes} routes. Read-only preview; launch explicitly to install a copy.`);
+            paintWorldPreview(`${summary.title} · ${locations} locations · ${routes} routes — read-only preview until you launch or simulate.`);
         } catch (error) {
             if (isActive() && serial === worldPreviewSerial) paintWorldPreview(error.message);
         }
@@ -340,14 +363,11 @@ export function bindAdventureWizardEvents(rootEl) {
             && section.isConnected
             && selectionSerial === worldPreviewSerial;
         try {
-            const [{ listSavedWorlds }, { formatFriendlyWorldLabel }] = await Promise.all([
-                import('../../multihog/world-library-client.js'),
-                import('../../multihog/world-simulation-ui.js'),
-            ]);
+            const { listSavedWorlds } = await import('../../multihog/world-library-client.js');
             const worlds = await listSavedWorlds({ signal: controller.signal });
             if (!isCurrent()) return;
             campaigns.clear();
-            picker.replaceChildren(new Option('New adventure without a saved world', ''));
+            picker.replaceChildren(new Option('None (fresh world)', ''));
             for (const world of worlds) {
                 campaigns.set(world.id, world);
                 picker.add(new Option(formatFriendlyWorldLabel(world, worlds), world.id));
@@ -360,7 +380,8 @@ export function bindAdventureWizardEvents(rootEl) {
                 worldSelection = null;
                 picker.value = '';
             }
-            paintWorldPreview(worldSelection ? `Selected “${worldSelection.title}”.` : 'No saved world selected.');
+            syncSharedWorldTarget();
+            paintWorldPreview(worldSelection ? `Selected “${worldSelection.title}”.` : 'No saved world selected — options below start in a fresh world.');
             saveWizardDraft();
         } catch (error) {
             if (isCurrent()) toastr.error(error.message);
@@ -372,10 +393,37 @@ export function bindAdventureWizardEvents(rootEl) {
         if (picker) void populateWorlds();
     }
     picker?.addEventListener('change', () => { void selectWorldDraft(); });
+    clearWorldBtn?.addEventListener('click', () => {
+        if (!picker) return;
+        picker.value = '';
+        void selectWorldDraft();
+    });
     createWorldBtn?.addEventListener('click', async () => {
         const { openWorldLibraryManager } = await import('../../multihog/world-library-manager.js');
-        await openWorldLibraryManager({ onChanged: refreshWorlds });
+        await openWorldLibraryManager({ mode: 'manage', onChanged: refreshWorlds });
         refreshWorlds();
+    });
+    simulateWorldBtn?.addEventListener('click', async () => {
+        if (simulateWorldBtn.disabled) return;
+        simulateWorldBtn.disabled = true;
+        try {
+            if (worldSelection?.worldId && Number.isInteger(worldSelection.revision) && worldSelection.revision > 0) {
+                const { openIndependentWorldSimulation } = await import('../../multihog/world-simulation-panel.js');
+                await openIndependentWorldSimulation({
+                    worldId: worldSelection.worldId,
+                    revision: worldSelection.revision,
+                    onChanged: refreshWorlds,
+                });
+            } else {
+                const { openWorldLibraryManager } = await import('../../multihog/world-library-manager.js');
+                await openWorldLibraryManager({ mode: 'simulate', onChanged: refreshWorlds });
+            }
+            refreshWorlds();
+        } catch (error) {
+            globalThis.toastr?.error(error.message, 'World Simulation');
+        } finally {
+            simulateWorldBtn.disabled = false;
+        }
     });
 
     // World controls
@@ -1441,6 +1489,10 @@ export function bindAdventureWizardEvents(rootEl) {
         }
     }
 
+    syncSharedWorldTarget();
+    if (rootEl.querySelector('#rt-world-bar')) {
+        refreshWorlds();
+    }
     refreshModelSelectors();
     refreshMeta();
     renderState(coordinator.getState());

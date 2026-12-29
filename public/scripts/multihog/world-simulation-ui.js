@@ -1,5 +1,6 @@
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
 import { applySettingsThemeToPopup } from '../extensions/multihog/src/ui/settings-popup.js';
+export { formatFriendlyWorldLabel } from './selected-world-state.js';
 
 export const SIMULATION_MODE_STORAGE_KEY = 'multihog.worldSimulationMode';
 
@@ -25,17 +26,6 @@ export function writeSimulationUiMode(mode) {
         globalThis.localStorage?.setItem(SIMULATION_MODE_STORAGE_KEY, normalized);
     } catch { /* ignore storage errors */ }
     return normalized;
-}
-
-/** Omit UUID/revision clutter when titles are unique; disambiguate duplicates only. */
-export function formatFriendlyWorldLabel(world, allWorlds = []) {
-    const title = String(world?.title || world?.name || 'Saved world').trim();
-    const key = title.toLocaleLowerCase();
-    const matches = Array.isArray(allWorlds)
-        ? allWorlds.filter(item => String(item?.title || item?.name || '').trim().toLocaleLowerCase() === key).length
-        : 0;
-    if (matches > 1 && world?.id) return `${title} · ${String(world.id).slice(0, 8)}`;
-    return title;
 }
 
 function summarizeValue(value) {

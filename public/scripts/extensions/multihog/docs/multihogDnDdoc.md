@@ -819,7 +819,9 @@ When someone gives you usable directions, the Lorebook Agent should record the r
 
 At a site, the GM can see up to eight known routes from your location and up to eight connecting routes one stop farther out. This helps the GM plan journeys through a junction and use details you’ve learned, such as landmarks, departure times and service disruptions.
 
-**Create Adventure → World** lets you select a saved world from the World Library or open **Create or Manage Worlds**. Selecting a saved world shows a read-only preview without switching chats or Narrators; launching installs an independent copy. You can still add factions and NPCs, import material, build a character and write an opener. Set both counts to zero to skip additional factions and NPCs.
+The welcome screen includes a single shared **World** bar at the top (**None (fresh world)** by default). Selecting a saved world there shows a read-only preview and applies across **Simulate** (opens that world's independent simulator in one click), **Create Adventure**, **Character Creator**, **Instant Action**, and **Other Ways to Begin**, each echoing the active target before launch. Use **Manage / Create** to open the World Library, or the **×** button to clear back to a fresh world.
+
+**Create Adventure → World** automatically uses the world selected in the shared **World** bar above. Selecting a saved world never switches chats or Narrators; launching installs an independent copy. You can still add factions and NPCs, import material, build a character and write an opener. Set both counts to zero to skip additional factions and NPCs.
 
 Enable or disable **World Maps** under **Components**. Disabling it pauses spatial tools and map context without deleting saved geography.
 
@@ -903,7 +905,7 @@ Open **Create Adventure** directly from the welcome screen and review the setup 
 - **Simple mode** shows the world map, quick duration presets (**+1 Hour**, **+8 Hours**, **+1 Day**, **+1 Week**), optional **Run continuously**, an optional event box (e.g., *"Early snow closes the mountain pass"*), a compact active-journeys strip (when journeys are in transit), and a readable **Chronicle** feed.
 - **Advanced mode** reveals **Edit Geography** (manual + AI drafts), per-site **Scope**, exact duration and tick interval hours, **Regional reports** and **Curveballs** toggles, **Delay Journey**, timeline filters, branch comparison, raw field diffs, **Diagnostics**, **Current site state**, and **Write Account / Request Advice**.
 
-From the welcome screen, **Simulate a World** opens the simulation-focused World Library view highlighting any active independent simulations first. From inside an active campaign, it opens from Campaign Records, the map inspector, or Evolution Sandbox.
+From the welcome screen, clicking **Simulate** with a saved world selected jumps straight into that world's independent simulator; with **None (fresh world)** selected, it opens the simulation-focused World Library view highlighting any active independent simulations first. From inside an active campaign, it opens from Campaign Records, the map inspector, or Evolution Sandbox.
 
 If the campaign has no clock, enter its starting time in **Simulate a World**. **Advance World** advances time in the current campaign. Worlds without local maps can produce regional reports. Continuous runs can stop after the current tick. **Enter Play** closes the control room and returns to the current campaign.
 

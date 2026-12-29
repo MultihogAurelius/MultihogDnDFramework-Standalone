@@ -1305,7 +1305,24 @@ body.rt-theme-light-active .rt-dungeon-map-popup .rt-dungeon-graph-node[aria-pre
 body.rt-theme-light-active .rt-dungeon-map-popup .rt-studio-proposed-room > rect {
     stroke: #814900;
 }
-body.rt-theme-light-active .rt-world-doors button[data-world="create"] { color: #814900; }
+body.rt-theme-light-active .rt-world-bar {
+    background: rgba(14, 116, 144, 0.05);
+    border-color: rgba(3, 105, 161, 0.26);
+}
+body.rt-theme-light-active .rt-world-bar button[data-world="create"] {
+    color: #814900;
+    border-color: rgba(120, 75, 10, 0.34);
+    background: rgba(180, 110, 30, 0.10);
+}
+body.rt-theme-light-active .rt-world-bar button[data-world="create"]:enabled:is(:hover, :focus-visible) {
+    border-color: rgba(120, 75, 10, 0.62);
+    background: rgba(180, 110, 30, 0.18);
+}
+body.rt-theme-light-active .rt-world-target-echo {
+    border-color: rgba(3, 105, 161, 0.28);
+    background: rgba(14, 116, 144, 0.08);
+    color: #075985;
+}
 body.rt-theme-light-active .rt-map-entrance { fill: #814900; }
 body.rt-theme-light-active .rt-studio-entrance strong,
 body.rt-theme-light-active .rt-map-studio button[data-action="entrance"] { color: #814900; }

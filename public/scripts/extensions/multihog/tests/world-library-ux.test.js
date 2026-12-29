@@ -16,11 +16,17 @@ import {
     worldLibraryChart,
 } from '../../../multihog/world-library-package.js';
 import { buildGeneratedWorld, SALT_BELOW } from '../../../multihog/world-package.js';
+import { readFileSync } from 'node:fs';
 import {
     formatFriendlyWorldLabel,
     formatHumanChange,
     formatIndependentTickSummary,
 } from '../../../multihog/world-simulation-ui.js';
+import {
+    clearSelectedSavedWorld,
+    getSelectedSavedWorld,
+    setSelectedSavedWorld,
+} from '../../../multihog/selected-world-state.js';
 
 describe('world library package chart and scenario conversion', () => {
     it('converts SALT_BELOW into a valid multihog-world-library package and chart', () => {
@@ -103,5 +109,32 @@ describe('world simulation UI formatting helpers', () => {
         expect(formatIndependentTickSummary({
             timeLabel: 'Day 3, 00:00', status: 'finalized', output: { skipped: 'busy' },
         })).toBe('Day 3, 00:00 · Skipped (busy)');
+    });
+});
+
+describe('shared welcome World bar', () => {
+    it('tracks and clears the shared saved-world draft selection cleanly', () => {
+        clearSelectedSavedWorld();
+        expect(getSelectedSavedWorld()).toBeNull();
+        expect(setSelectedSavedWorld({ worldId: 'w-1', revision: 2, title: 'The Salt Below' }))
+            .toEqual({ worldId: 'w-1', revision: 2, title: 'The Salt Below' });
+        expect(getSelectedSavedWorld()).toEqual({ worldId: 'w-1', revision: 2, title: 'The Salt Below' });
+        expect(setSelectedSavedWorld({ worldId: 'w-1', revision: 0, title: 'Invalid' })).toBeNull();
+        clearSelectedSavedWorld();
+        expect(getSelectedSavedWorld()).toBeNull();
+    });
+
+    it('renders one shared #rt-world-bar with single #rt-aw-world and #rt-aw-create-world controls', () => {
+        const renderer = readFileSync(new URL('../renderer.js', import.meta.url), 'utf8');
+        expect(renderer).toContain('id="rt-world-bar"');
+        expect(renderer.match(/id="rt-aw-world"/g)).toHaveLength(1);
+        expect(renderer.match(/id="rt-aw-create-world"/g)).toHaveLength(1);
+        expect(renderer).toContain('data-world="simulate"');
+        expect(renderer).toContain('data-world="clear"');
+        expect(renderer).toContain('data-world-target-echo="adventure"');
+        expect(renderer).toContain('data-world-target-echo="character"');
+        expect(renderer).toContain('data-world-target-echo="instant"');
+        expect(renderer).toContain('data-world-target-echo="other"');
+        expect(renderer).not.toContain('rt-world-doors');
     });
 });

@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({ identity: { state: 'loaded', chatId: 'original' }, signal: { aborted: false },
-    run: vi.fn(), open: vi.fn(), flush: vi.fn(), memo: vi.fn(), name: vi.fn() }));
+    run: vi.fn(), open: vi.fn(), flush: vi.fn(), memo: vi.fn(), name: vi.fn(), launch: vi.fn() }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => state.identity, getChatViewSignal: () => state.signal }));
 vi.mock('../../../multihog/tracker-actions.js', () => ({ runManualTracker: state.run }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ flushStateSaves: state.flush }));
 vi.mock('../../../multihog/character-creator-state.js', () => ({ readCharacterCreationMemo: state.memo }));
-vi.mock('../src/ui/game-master-card.js', () => ({ openGameMasterCampaign: state.open }));
-vi.mock('../../../../script.js', () => ({ nameNarratorCampaign: state.name }));
+vi.mock('../src/ui/game-master-card.js', () => ({ openGameMasterCampaign: state.open, ensureDefaultNarratorCard: vi.fn(async () => 'gm.png') }));
+vi.mock('../../../../script.js', () => ({ nameNarratorCampaign: state.name, characters: [{ avatar: 'gm.png' }], this_chid: 0 }));
+vi.mock('../../../multihog/adventure-world-launch.js', () => ({ createAdventureWorldLauncher: () => ({ launch: state.launch }) }));
 import { captureCharacterSetupSession, ensureCharacterSetupSession, runCharacterSetupInstruction } from '../../../multihog/character-setup-client.js';
+import { clearSelectedSavedWorld, setSelectedSavedWorld } from '../../../multihog/selected-world-state.js';
 describe('campaign-bound character setup', () => {
-    beforeEach(() => { vi.resetAllMocks(); state.identity = { state: 'loaded', chatId: 'original' }; state.signal = { aborted: false }; state.run.mockResolvedValue({ success: true, changed: true }); });
-    afterEach(() => vi.clearAllMocks());
+    beforeEach(() => { vi.resetAllMocks(); clearSelectedSavedWorld(); state.identity = { state: 'loaded', chatId: 'original' }; state.signal = { aborted: false }; state.run.mockResolvedValue({ success: true, changed: true }); });
+    afterEach(() => { clearSelectedSavedWorld(); vi.clearAllMocks(); });
     it('returns a follow-on guard only after acknowledgement', async () => {
         const result = await runCharacterSetupInstruction('Create a fighter.', { connectionSettings: { connectionSource: 'profile' } });
         expect(result.chatId).toBe('original');
@@ -89,5 +91,24 @@ describe('campaign-bound character setup', () => {
         state.signal.aborted = true;
         await expect(runCharacterSetupInstruction('Create', { session })).rejects.toThrow(expect.objectContaining({ code: 'CHARACTER_SETUP_DETACHED' }));
         expect(state.run).not.toHaveBeenCalled();
+    });
+    it('launches an independent copy of the shared selected world when starting from an unloaded chat', async () => {
+        state.identity = { state: 'unloaded', chatId: '' };
+        setSelectedSavedWorld({ worldId: 'world-42', revision: 3, title: 'The Salt Below' });
+        state.launch.mockImplementation(async args => {
+            const created = { chatId: 'world-chat-42', name: args.name };
+            state.identity = { state: 'loaded', ...created };
+            return created;
+        });
+        const session = await ensureCharacterSetupSession({ genre: 'fantasy' });
+        expect(session.chatId).toBe('world-chat-42');
+        expect(state.open).not.toHaveBeenCalled();
+        expect(state.launch).toHaveBeenCalledWith(expect.objectContaining({
+            worldId: 'world-42',
+            revision: 3,
+            name: 'The Salt Below Adventure',
+            ownerKey: 'gm',
+            avatar: 'gm.png',
+        }));
     });
 });

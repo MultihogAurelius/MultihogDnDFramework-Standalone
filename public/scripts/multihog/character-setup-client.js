@@ -3,6 +3,7 @@ import { runManualTracker } from './tracker-actions.js';
 import { flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { readCharacterCreationMemo } from './character-creator-state.js';
 import { extractCharNameFromMemo } from '../extensions/multihog/src/state/player-identity.js';
+import { getSelectedSavedWorld } from './selected-world-state.js';
 
 export const CHARACTER_CREATION_GENRES = Object.freeze({ fantasy: 'Fantasy', realistic: 'Modern', scifi: 'Sci-Fi', horror: 'Horror' });
 let openingCampaign = false;
@@ -47,6 +48,30 @@ export async function ensureCharacterSetupSession({ genre, prepare, expectedChat
         assertAvailable();
         if (prepare) await prepare();
         assertAvailable();
+        const savedWorld = getSelectedSavedWorld();
+        if (savedWorld?.worldId && Number.isInteger(savedWorld.revision) && savedWorld.revision >= 1) {
+            const { characters, this_chid } = await import('../../script.js');
+            let avatar = characters[this_chid]?.avatar || '';
+            if (!avatar) {
+                const { ensureDefaultNarratorCard } = await import('../extensions/multihog/src/ui/game-master-card.js');
+                avatar = await ensureDefaultNarratorCard(signal);
+            }
+            if (!avatar) throw new Error('Choose a Narrator before launching this world.');
+            assertAvailable();
+            const { createAdventureWorldLauncher } = await import('./adventure-world-launch.js');
+            const created = await createAdventureWorldLauncher().launch({
+                worldId: savedWorld.worldId,
+                revision: savedWorld.revision,
+                name: `${savedWorld.title || 'Saved World'} Adventure`,
+                ownerKey: avatar.replace(/\.png$/i, ''),
+                avatar,
+                signal,
+            });
+            const current = getChatIdentity();
+            if (current.state !== 'loaded' || current.chatId !== created.chatId) throw detached();
+            campaignAwaitingName = undefined;
+            return captureCharacterSetupSession();
+        }
         const { openGameMasterCampaign } = await import('../extensions/multihog/src/ui/game-master-card.js');
         assertAvailable();
         const label = Object.hasOwn(CHARACTER_CREATION_GENRES, genre) ? CHARACTER_CREATION_GENRES[genre] : '';

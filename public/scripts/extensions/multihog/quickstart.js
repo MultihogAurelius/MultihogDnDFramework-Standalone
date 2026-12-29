@@ -249,20 +249,6 @@ export async function bindAdventureWizard(rootEl) {
  */
 export function bindQuickStartEvents(rootEl) {
     if (!rootEl) return;
-    const doors = rootEl.querySelector('.rt-world-doors');
-    if (doors) doors.onclick = async event => {
-        const button = event.target.closest('[data-world]');
-        if (!button || button.disabled) return;
-        button.disabled = true;
-        try {
-            if (button.dataset.world === 'create') await (await import('../../multihog/world-library-manager.js')).openWorldLibraryManager({ mode: 'manage' });
-            if (button.dataset.world === 'simulate') await (await import('../../multihog/world-library-manager.js')).openWorldLibraryManager({ mode: 'simulate' });
-        } catch (error) {
-            globalThis.toastr?.error(error.message, 'World');
-        } finally {
-            button.disabled = false;
-        }
-    };
     if (rootEl.querySelector?.('#rt-adventure-wizard')) {
         void bindAdventureWizard(rootEl).catch(error => {
             console.error('[Create Adventure] Failed to initialize wizard:', error);

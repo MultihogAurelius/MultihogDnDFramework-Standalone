@@ -2190,10 +2190,22 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     <div style="margin: 8px auto 0; max-width: 520px; color: var(--rt-text-muted); font-size: 0.9em; line-height: 1.4;">Welcome to Multihog D&D Framework!</div>
                 </div>
 
-                <nav class="rt-map-studio rt-world-doors" aria-label="World activities">
-                    <button type="button" data-world="create"><i class="fa-solid fa-globe" aria-hidden="true"></i>Create or Manage Worlds</button>
-                    <button type="button" data-world="simulate"><i class="fa-solid fa-clock" aria-hidden="true"></i>Simulate a World</button>
-                </nav>
+                <section class="rt-map-studio rt-world-bar" id="rt-world-bar" aria-label="Active world">
+                    <div class="rt-world-bar-row">
+                        <label class="rt-world-bar-select">
+                            <span class="rt-world-bar-label"><i class="fa-solid fa-globe" aria-hidden="true"></i> World</span>
+                            <select id="rt-aw-world" class="text_pole" aria-label="Saved world">
+                                <option value="">None (fresh world)</option>
+                            </select>
+                        </label>
+                        <button type="button" class="rt-world-bar-clear" data-world="clear" title="Use fresh world instead" aria-label="Clear selected world" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                        <div class="rt-world-bar-actions">
+                            <button type="button" id="rt-aw-create-world" data-world="create"><i class="fa-solid fa-globe" aria-hidden="true"></i>Manage / Create</button>
+                            <button type="button" data-world="simulate"><i class="fa-solid fa-clock" aria-hidden="true"></i>Simulate</button>
+                        </div>
+                    </div>
+                    <div class="rt-aw-world-preview" id="rt-aw-world-preview">No saved world selected — options below start in a fresh world.</div>
+                </section>
                 <div class="rt-adventure-wizard" id="rt-adventure-wizard">
                     <button type="button" class="rt-aw-header-toggle" id="rt-aw-toggle" aria-expanded="false" aria-controls="rt-aw-body">
                         <span class="rt-aw-header-copy">
@@ -2232,14 +2244,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         </div>
 
                         <div class="rt-aw-pane" data-aw-pane="world">
-                            <div class="rt-aw-world-choice">
-                                <label for="rt-aw-world">Adventure world</label>
-                                <div class="rt-aw-world-row">
-                                    <select id="rt-aw-world" class="text_pole"></select>
-                                    <button type="button" class="rt-aw-btn" id="rt-aw-create-world"><i class="fa-solid fa-globe"></i> Create or Manage Worlds</button>
-                                </div>
-                            </div>
-                            <small class="rt-aw-muted">Choose a saved world for a read-only preview. Launching explicitly installs an independent copy for your adventure.</small>
+                            <div class="rt-world-target-echo" data-world-target-echo="adventure">Using a fresh world (choose a saved world above to reuse one).</div>
                             <div class="rt-aw-field-label">Genre</div>
                             <div class="rt-aw-btn-group" role="group" aria-label="Create Adventure genre">
                                 <button type="button" class="rt-aw-genre-btn is-selected" data-genre="fantasy" aria-pressed="true">⚔️ Fantasy</button>
@@ -2464,6 +2469,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 <div class="rt-onboarding-hero">
                     <button type="button" class="rt-onboarding-hero-btn rt-random-char-btn" data-archetype="char_roll">🎲 Character Creator</button>
                     <div class="rt-onboarding-hero-sub">Build your character step by step — presets, Lorebook Player Card, and full stat generation.</div>
+                    <div class="rt-world-target-echo" data-world-target-echo="character" hidden></div>
                 </div>
 
                 <div class="rt-onboarding-drawer rt-onboarding-instant-drawer" id="rt-quickstart">
@@ -2524,6 +2530,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                             <span class="rt-cr-help-icon" title="Generates a compact 3-line currency and price scale from the genre and Initial Setup so starting gear, cash, and ongoing prices stay consistent.">?</span>
                         </div>
                     </div>
+                    <div class="rt-world-target-echo" data-world-target-echo="instant" hidden></div>
                     <button type="button" class="rt-quickstart-begin-btn" id="rt-quickstart-begin" disabled>⚡ Begin Instant Action</button>
                     <div class="rt-quickstart-status" id="rt-quickstart-status">Select a genre to begin</div>
                 </div>
@@ -2621,6 +2628,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     </div>
                 </div>
 
+                <div class="rt-world-target-echo" data-world-target-echo="other" hidden></div>
                 <div class="rt-onboarding-buttons" style="width: 100%; display: flex; justify-content: center; margin: 4px 0; flex-shrink: 0;">
                     <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled title="Roll or enter a character name first">Create Character</button>
                 </div>
