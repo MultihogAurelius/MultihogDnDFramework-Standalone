@@ -378,4 +378,160 @@ describe('historical isolated campaign branches', () => {
             WHERE chat_id = ? AND json_extract(prompt_snapshot_json, '$.mode') = 'rebuild'`)
             .get(result.chatId).count).toBe(0);
     });
+
+    test('prototype-named message contents and nested keys survive branching verbatim', () => {
+        const names = ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'ordinary'];
+        const protoChat = chats.createChat({
+            kind: 'character', ownerKey: 'sera', name: 'Proto source', mutationId: 'proto-source',
+            messages: names.map(name => ({
+                is_user: false,
+                mes: name,
+                extra: { [name]: name, nested: { [name]: `val:${name}` } },
+            })),
+        });
+        const branch = chats.branchChat({
+            sourceChatId: protoChat.chatId,
+            targetChatId: crypto.randomUUID(),
+            name: 'Proto branch',
+            expectedRevision: protoChat.revision,
+            loadToken: protoChat.loadToken,
+            mutationId: 'proto-branch',
+        });
+        const copied = chats.getChat(branch.chatId).messages;
+        expect(copied.map(row => row.mes)).toEqual(names);
+        names.forEach((name, idx) => {
+            expect(Object.hasOwn(copied[idx].extra, name)).toBe(true);
+            expect(copied[idx].extra[name]).toBe(name);
+            expect(copied[idx].extra.nested[name]).toBe(`val:${name}`);
+        });
+        expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
+        expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    });
+
+    test('book names do not rewrite unrelated campaign settings, custom tags, or extra keys', () => {
+        lore.commitEntries({
+            scopeId: source.chatId, chatId: source.chatId, variantId: firstVariant, mutationId: 'collision-books',
+            operations: [
+                { op: 'create', book: 'downtime', category: 'NOTE', label: 'Downtime', content: 'Book matching pacing.' },
+                { op: 'create', book: 'CUSTOM', category: 'NOTE', label: 'Custom', content: 'Book matching tag.' },
+            ],
+        });
+        field('campaign-config', 'narrativePacing', 'downtime', null, 'set-pacing');
+        field('campaign-config', 'setup', { version: 4, customFieldStates: { CUSTOM: true }, syspromptSnippetStates: {}, gameSystemStates: {} }, null, 'set-setup');
+        field('campaign-config', 'blockOrder', ['CHARACTER', 'CUSTOM'], null, 'set-block-order');
+        const branch = chats.branchChat(request({ throughMessageId: first.message_id, name: 'Collision branch', mutationId: 'collision-branch' }));
+        const config = multihog.getComponent('campaign', branch.chatId, 'campaign-config').value;
+        expect(config.narrativePacing).toBe('downtime');
+        expect(config.setup.customFieldStates).toEqual({ CUSTOM: true });
+        expect(config.blockOrder).toEqual(['CHARACTER', 'CUSTOM']);
+        expect(branch.bookIdMap.downtime).toBe('downtime (Collision branch)');
+        expect(branch.bookIdMap.CUSTOM).toBe('CUSTOM (Collision branch)');
+    });
+
+    test('lowercase and mixed-case compact entry IDs are remapped on branch', () => {
+        const mixedChat = chats.createChat({
+            kind: 'character', ownerKey: 'sera', name: 'Mixed case source', mutationId: 'mixed-source',
+            messages: [{ is_user: false, mes: 'Placeholder' }],
+        });
+        const firstMixed = chats.getChat(mixedChat.chatId).messages[0];
+        const firstMixedVariant = chats.listMessageVariants({ chatId: mixedChat.chatId, messageId: firstMixed.message_id }).selectedVariantId;
+        const localNpc = lore.commitEntries({
+            scopeId: mixedChat.chatId, chatId: mixedChat.chatId, variantId: firstMixedVariant, mutationId: 'mixed-lore',
+            operations: [{ op: 'create', book: 'MixedPeople', category: 'NPC', label: 'Mira', content: 'Guide.' }],
+        }).created[0].id;
+        chats.commitChat({
+            chatId: mixedChat.chatId, expectedRevision: mixedChat.revision, loadToken: mixedChat.loadToken,
+            mutationId: 'mixed-edit',
+            operations: [{ type: 'message.replace', messageId: firstMixed.message_id,
+                payload: { is_user: false, mes: `Literal ${localNpc} ${localNpc.toLowerCase()} Npc:${localNpc.split(':')[1]}` } }],
+        });
+        const latest = chats.getChat(mixedChat.chatId);
+        const branch = chats.branchChat({
+            sourceChatId: mixedChat.chatId,
+            targetChatId: crypto.randomUUID(),
+            name: 'Mixed branch',
+            expectedRevision: latest.revision,
+            loadToken: latest.loadToken,
+            mutationId: 'mixed-branch',
+        });
+        const mapped = branch.entryIdMap[localNpc];
+        expect(chats.getChat(branch.chatId).messages[0].mes).toBe(`Literal ${mapped} ${mapped} ${mapped}`);
+    });
+
+    test('historical branches do not copy visual subjects created after the boundary', () => {
+        const futureSubject = chats.resolveVisualSubject({
+            chatId: source.chatId, expectedRevision: source.revision, loadToken: source.loadToken,
+            selector: { kind: 'npc', entryId: futureId }, mutationId: 'future-visual-subject',
+        }).subject;
+        const earlyBranch = chats.branchChat(request({ throughMessageId: first.message_id, name: 'Early timeline', mutationId: 'early-no-future-subject' }));
+        expect(earlyBranch.visualSubjectIdMap).toEqual({});
+        expect(multihog.database.prepare('SELECT count(*) n FROM multihog_visual_subjects WHERE chat_id = ?').get(earlyBranch.chatId).n).toBe(0);
+        const lateBranch = chats.branchChat(request({ throughMessageId: second.message_id, name: 'Late timeline', mutationId: 'late-has-future-subject' }));
+        const clonedId = lateBranch.visualSubjectIdMap[futureSubject.id];
+        expect(readVisualSubject(multihog.database, lateBranch.chatId, clonedId).entryId).toBe(lateBranch.entryIdMap[futureId]);
+    });
+
+    test('default-latest branch records the actual boundary message ID', () => {
+        const branch = chats.branchChat(request({ throughMessageId: undefined, mutationId: 'default-latest' }));
+        const row = chats.database.prepare('SELECT branch_message_id FROM chats WHERE id = ?').get(branch.chatId);
+        expect(row.branch_message_id).toBe(second.message_id);
+    });
+
+    test('acknowledged branch retry succeeds while source is soft-deleted', () => {
+        const input = request({ mutationId: 'retry-deleted-source' });
+        const created = chats.branchChat(input);
+        chats.deleteChat({ chatId: source.chatId, expectedRevision: source.revision, loadToken: source.loadToken, mutationId: 'delete-source' });
+        expect(chats.branchChat(input).chatId).toBe(created.chatId);
+    });
+
+    test('purging a deleted source with a live branch throws CHAT_HAS_BRANCHES', () => {
+        const branch = chats.branchChat(request({ mutationId: 'live-child' }));
+        chats.deleteChat({ chatId: source.chatId, expectedRevision: source.revision, loadToken: source.loadToken, mutationId: 'delete-parent' });
+        expect(() => chats.purgeChat({ chatId: source.chatId, mutationId: 'purge-parent', confirm: `PURGE-${source.chatId}` }))
+            .toThrow(expect.objectContaining({ code: 'CHAT_HAS_BRANCHES', status: 409 }));
+        expect(chats.getChat(branch.chatId).chatId).toBe(branch.chatId);
+        expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    });
+
+    test('rewind redo preserves unselected swipe effects for subsequent branching', () => {
+        const rc = chats.createChat({
+            kind: 'character', ownerKey: 'sera', name: 'Redo swipe source', mutationId: 'redo-swipe-source',
+            messages: [{ is_user: false, mes: 'Alpha', swipe_id: 0, swipes: ['Alpha', 'Beta'] }],
+        });
+        const msg = chats.getChat(rc.chatId).messages[0];
+        const alphaId = chats.listMessageVariants({ chatId: rc.chatId, messageId: msg.message_id }).selectedVariantId;
+        multihog.commitComponent({
+            scope: 'campaign', scopeId: rc.chatId, component: 'tracker', variantId: alphaId, mutationId: 'alpha-memo-redo',
+            expectedRevision: multihog.getComponent('campaign', rc.chatId, 'tracker').revision,
+            operations: [{ type: 'set', path: 'currentMemo', value: 'memo-A' }],
+        });
+        const betaId = crypto.randomUUID();
+        const betaPayload = JSON.stringify({ is_user: false, mes: 'Beta', swipe_id: 1, swipes: ['Alpha', 'Beta'] });
+        const now = Date.now();
+        multihog.database.prepare(`INSERT INTO multihog_message_variants(id, chat_id, message_id, payload_json, checksum, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)`).run(betaId, rc.chatId, msg.message_id, betaPayload,
+            crypto.createHash('sha256').update(betaPayload).digest('hex'), now);
+        multihog.database.prepare('INSERT INTO multihog_variant_slots(message_id, swipe_id, variant_id) VALUES (?, 1, ?)').run(msg.message_id, betaId);
+        multihog.database.prepare('UPDATE multihog_variant_selection SET variant_id = ? WHERE message_id = ?').run(betaId, msg.message_id);
+        inheritVariantEffect(multihog.database, { fromVariantId: alphaId, toVariantId: betaId, chatId: rc.chatId, now });
+        multihog.commitComponent({
+            scope: 'campaign', scopeId: rc.chatId, component: 'tracker', variantId: betaId, mutationId: 'beta-memo-redo',
+            expectedRevision: multihog.getComponent('campaign', rc.chatId, 'tracker').revision,
+            operations: [{ type: 'set', path: 'currentMemo', value: 'memo-B' }],
+        });
+        multihog.database.prepare('UPDATE chat_messages SET payload_json = ?, payload_checksum = ?, search_text = ? WHERE message_id = ?')
+            .run(betaPayload, crypto.createHash('sha256').update(betaPayload).digest('hex'), 'Beta', msg.message_id);
+
+        const rewound = chats.commitChat({
+            chatId: rc.chatId, expectedRevision: rc.revision, loadToken: rc.loadToken, mutationId: 'rewind-swipes',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        });
+        const redone = chats.redoLastRewind({ chatId: rc.chatId, expectedRevision: rewound.revision, loadToken: rewound.loadToken, mutationId: 'redo-swipes' });
+        const restoredAlpha = chats.branchChat({
+            sourceChatId: rc.chatId, throughMessageId: msg.message_id, throughVariantId: alphaId,
+            targetChatId: crypto.randomUUID(), name: 'Branch A after redo', expectedRevision: redone.revision,
+            loadToken: redone.loadToken, mutationId: 'branch-alpha-after-redo',
+        });
+        expect(multihog.getComponent('campaign', restoredAlpha.chatId, 'tracker').value.currentMemo).toBe('memo-A');
+    });
 });

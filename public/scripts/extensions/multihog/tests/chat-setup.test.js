@@ -443,4 +443,20 @@ describe('per-chat Control Room and tracker setup', () => {
         expect(settings.customFields[0]).toMatchObject({ tag: 'STRESS', scope: 'global', enabled: true, _chatSetupMember: true });
         expect(settings.customSyspromptLibrary[0]).toMatchObject({ id: 'stress-rules', scope: 'global', enabled: true, _chatSetupMember: true });
     });
+
+    it('keeps a shared child enabled when one sibling Game System is enabled and another is disabled', () => {
+        const settings = {
+            gameSystemDatabase: [
+                { id: 'sys-1', name: 'One', scope: 'chat', enabled: true, customFieldTag: 'SHARED', syspromptLibraryId: 'shared-snip' },
+                { id: 'sys-2', name: 'Two', scope: 'chat', enabled: false, customFieldTag: 'SHARED', syspromptLibraryId: 'shared-snip' },
+            ],
+            trackerModuleDatabase: [{ tag: 'SHARED', label: 'Shared', scope: 'chat', origin: 'wizard' }],
+            syspromptSnippetDatabase: [{ id: 'shared-snip', tag: 'shared', content: 'Rules.', scope: 'chat', origin: 'wizard' }],
+        };
+        applyChatSetup(settings, {
+            gameSystemStates: { 'sys-1': true, 'sys-2': false },
+        });
+        expect(settings.customFields[0].enabled).toBe(true);
+        expect(settings.customSyspromptLibrary[0].enabled).toBe(true);
+    });
 });

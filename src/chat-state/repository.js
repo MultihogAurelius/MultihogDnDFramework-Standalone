@@ -1455,11 +1455,18 @@ export class ChatStateRepository {
         const selectedOrder = this.database.prepare(`SELECT s.variant_id, m.message_id, m.ordinal
             FROM chat_messages m JOIN multihog_variant_selection s ON s.message_id = m.message_id
             WHERE m.chat_id = ? AND m.ordinal >= ? ORDER BY m.ordinal ASC`).all(chatId, ordinal);
+        const selectedVariantIds = new Set(selectedOrder.map(row => row.variant_id));
         const effects = [];
         for (const row of selectedOrder) {
             const effect = readVariantEffect(this.database, row.variant_id);
             if (!effectHasContent(effect)) continue;
-            effects.push({ messageId: row.message_id, variantId: row.variant_id, effect });
+            effects.push({ messageId: row.message_id, variantId: row.variant_id, selected: true, effect });
+        }
+        for (const variant of variants) {
+            if (selectedVariantIds.has(variant.id)) continue;
+            const effect = readVariantEffect(this.database, variant.id);
+            if (!effectHasContent(effect)) continue;
+            effects.push({ messageId: variant.message_id, variantId: variant.id, selected: false, effect });
         }
         const chatRow = this.database.prepare('SELECT metadata_json FROM chats WHERE id = ?').get(chatId);
         return { messages, variants, selections, slots, effects, metadata: parse(chatRow?.metadata_json, {}) };
@@ -1593,26 +1600,28 @@ export class ChatStateRepository {
                 const componentRevisions = {};
                 let loreChanged = false;
                 for (const entry of savedEffects) {
-                    let applied;
-                    try {
-                        applied = applyDerivedEffectState(this.database, {
-                            chatId: id,
-                            outgoing: null,
-                            incoming: entry.effect,
-                            allowAlreadyReverted: false,
-                            now,
-                        });
-                    } catch (error) {
-                        if (error.code !== 'VARIANT_EFFECT_CONFLICT') throw error;
-                        throw new ChatStateError(
-                            'Cannot redo this turn because campaign state changed after rewinding.',
-                            'CHAT_REDO_CONFLICT',
-                            409,
-                            error.details,
-                        );
+                    if (entry.selected !== false) {
+                        let applied;
+                        try {
+                            applied = applyDerivedEffectState(this.database, {
+                                chatId: id,
+                                outgoing: null,
+                                incoming: entry.effect,
+                                allowAlreadyReverted: false,
+                                now,
+                            });
+                        } catch (error) {
+                            if (error.code !== 'VARIANT_EFFECT_CONFLICT') throw error;
+                            throw new ChatStateError(
+                                'Cannot redo this turn because campaign state changed after rewinding.',
+                                'CHAT_REDO_CONFLICT',
+                                409,
+                                error.details,
+                            );
+                        }
+                        Object.assign(componentRevisions, applied.componentRevisions);
+                        loreChanged ||= applied.loreChanged;
                     }
-                    Object.assign(componentRevisions, applied.componentRevisions);
-                    loreChanged ||= applied.loreChanged;
                     writeBranchVariantEffect(this.database, {
                         chatId: id,
                         variantId: entry.variantId,
@@ -1651,6 +1660,11 @@ export class ChatStateRepository {
         return this.#mutation({ mutationId, chatId: id, payload: { action: 'chat.purge', chatId: id }, apply: () => {
             const row = this.#chatRow(id, true);
             if (row.deleted_at === null) throw new ChatStateError('Delete the chat before permanently purging it.', 'CHAT_NOT_DELETED', 409);
+            const child = this.database.prepare('SELECT id FROM chats WHERE parent_chat_id = ? LIMIT 1').get(id);
+            if (child) {
+                throw new ChatStateError('Cannot permanently purge a chat while branched chats still reference it.',
+                    'CHAT_HAS_BRANCHES', 409, { childChatId: child.id });
+            }
             const firstPartyCampaign = this.database.prepare(`SELECT payload FROM multihog_components
                 WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(id);
             const scopeId = parse(firstPartyCampaign?.payload, {})?.lorebookScopeId
@@ -1685,7 +1699,7 @@ export class ChatStateRepository {
 
     branchChat({ sourceChatId, throughMessageId, throughVariantId, name, mutationId, targetChatId, expectedRevision, loadToken,
         branchMessagePayload, simulationCopy = false }) {
-        const source = this.#chatRow(String(sourceChatId || ''));
+        const source = this.#chatRow(String(sourceChatId || ''), true);
         if (!Number.isInteger(expectedRevision)) {
             throw new ChatStateError('A source revision is required to create a branch.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
@@ -1732,7 +1746,7 @@ export class ChatStateRepository {
                     revision, parent_chat_id, branch_message_id, created_at, updated_at)
                     VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`)
                     .run(targetId, owner.id, source.kind, name, normalizeName(name), json(branchMetadata),
-                        source.id, throughMessageId || null, now, now);
+                        source.id, boundaryMessage?.message_id || null, now, now);
                 const copiedMessages = sourceMessages.slice(0, boundary + 1);
                 const messageMap = Object.fromEntries(copiedMessages.map(row => [row.message_id, crypto.randomUUID()]));
                 const clonedLore = cloneBranchState(this.database, { baseline, targetChatId: targetId,

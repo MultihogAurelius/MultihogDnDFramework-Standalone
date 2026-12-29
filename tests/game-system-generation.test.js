@@ -487,4 +487,29 @@ describe('server-owned Game Systems Wizard', () => {
         const currentConfig = repository.getComponent('campaign', chat.chatId, 'campaign-config').value;
         expect(currentConfig.setup.customFieldStates?.REPUTATION).toBeUndefined();
     });
+    test('deleting a Game System preserves shared tracker/snippet children still referenced by a sibling', () => {
+        const { systemId } = repository.approveGameSystem(approval());
+        const global = repository.getComponent('global', 'current', 'global-config').value;
+        const first = global.gameSystemDatabase.find(item => item.id === systemId);
+        const siblingId = crypto.randomUUID();
+        const nextPayload = JSON.stringify({
+            ...global,
+            gameSystemDatabase: [...global.gameSystemDatabase, { ...first, id: siblingId, name: 'Reputation Sibling' }],
+        });
+        repository.database.prepare(`UPDATE multihog_components SET payload = ?, checksum = ?, revision = revision + 1
+            WHERE scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config'`)
+            .run(nextPayload, createHash('sha256').update(nextPayload).digest('hex'));
+        repository.manageGameSystem(manage(systemId, { type: 'delete' }, {
+            mutationId: 'delete-first-shared',
+            expectedGlobalRevision: repository.getComponent('global', 'current', 'global-config').revision,
+        }));
+        const afterGlobal = repository.getComponent('global', 'current', 'global-config').value;
+        expect(afterGlobal.gameSystemDatabase.map(item => item.id)).toEqual([siblingId]);
+        expect(afterGlobal.trackerModuleDatabase.some(item => item.tag === first.customFieldTag)).toBe(true);
+        expect(afterGlobal.syspromptSnippetDatabase.some(item => item.id === first.syspromptLibraryId)).toBe(true);
+        const afterCampaign = repository.getComponent('campaign', chat.chatId, 'campaign-config').value;
+        expect(afterCampaign.setup.customFieldStates[first.customFieldTag]).toBe(true);
+        expect(afterCampaign.setup.syspromptSnippetStates[first.syspromptLibraryId]).toBe(true);
+        expect(afterCampaign.blockOrder).toContain(first.customFieldTag);
+    });
 });

@@ -47,13 +47,26 @@ export function applyGameSystemAction(settings, operation, { chatId = '' } = {})
         throw new MultihogStateError('A loaded campaign is required for a chat-bound Game System.', 'GAME_SYSTEM_CAMPAIGN_REQUIRED', 400);
     }
     if (operation.type === 'delete') {
+        const remaining = settings.gameSystems.filter(item => item.id !== system.id);
+        const sharedSnippet = Boolean(system.syspromptLibraryId
+            && remaining.some(item => item.syspromptLibraryId === system.syspromptLibraryId));
+        const sharedField = Boolean(system.customFieldTag
+            && remaining.some(item => String(item.customFieldTag || '').toUpperCase() === String(system.customFieldTag).toUpperCase()));
         removeChatSetupCatalogEntries(settings, { gameSystemIds: [system.id],
-            syspromptIds: system.syspromptLibraryId ? [system.syspromptLibraryId] : [],
-            customFieldTags: system.customFieldTag ? [system.customFieldTag] : [] });
-        settings.gameSystems = settings.gameSystems.filter(item => item.id !== system.id);
-        settings.customSyspromptLibrary = settings.customSyspromptLibrary.filter(item => item.id !== system.syspromptLibraryId);
-        settings.customFields = settings.customFields.filter(item => item.tag.toUpperCase() !== system.customFieldTag);
-        removeGameSystemReferences(settings, system);
+            syspromptIds: system.syspromptLibraryId && !sharedSnippet ? [system.syspromptLibraryId] : [],
+            customFieldTags: system.customFieldTag && !sharedField ? [system.customFieldTag] : [] });
+        settings.gameSystems = remaining;
+        if (!sharedSnippet && system.syspromptLibraryId) {
+            settings.customSyspromptLibrary = settings.customSyspromptLibrary.filter(item => item.id !== system.syspromptLibraryId);
+        }
+        if (!sharedField && system.customFieldTag) {
+            settings.customFields = settings.customFields.filter(item => item.tag.toUpperCase() !== system.customFieldTag);
+        }
+        removeGameSystemReferences(settings, {
+            id: system.id,
+            syspromptLibraryId: sharedSnippet ? null : system.syspromptLibraryId,
+            customFieldTag: sharedField ? null : system.customFieldTag,
+        });
     } else if (operation.type === 'enabled') {
         setChatSetupItemEnabled(settings, 'gameSystem', system, operation.enabled);
     } else {
