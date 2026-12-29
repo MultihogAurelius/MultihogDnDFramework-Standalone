@@ -52,7 +52,13 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
         return new GenerationCoordinator(state, {
             chats, lore, directories,
             readSecret: () => 'fixture-secret',
-            provider: { async *dispatch(req) { yield* dispatchFn(req); } },
+            provider: { async *dispatch(req) {
+                if (req.purpose === 'lorebook-agent') {
+                    yield { type: 'tool_call', id: 'review-noop', name: 'commit', arguments: '{}' };
+                    return;
+                }
+                yield* dispatchFn(req);
+            } },
         });
     }
     function queueSites(siteIds, mutationId = crypto.randomUUID()) {
@@ -167,6 +173,10 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
             chats, lore, directories, readSecret: () => 'fixture-secret',
             testHooks: { rollClashDie: () => { rolls++; return rolls <= 2 ? 6 : 1; } },
             provider: { async *dispatch(req) {
+                if (req.purpose === 'lorebook-agent') {
+                    yield { type: 'tool_call', id: 'review-noop', name: 'commit', arguments: '{}' };
+                    return;
+                }
                 if (req.tools) {
                     yield { type: 'tool_call', id: 'fight', name: 'ResolveClash', arguments: JSON.stringify({
                         attacker_ids: ['goblin-raiders'], defender_ids: ['holm'], attacker_quality: 'trained',
@@ -215,12 +225,17 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
     });
 
     test.each([false, true])('travel commits once, survives reopen and hides unknown roads (echoed tool markup: %s)', async echo => {
-        const scope = chat.chatId;
-        chat = chats.createChat({
-            kind: 'character', ownerKey: 'fixture', name: 'Walk', mutationId: 'walk-chat',
-            messages: [{ is_user: false, mes: 'You step outside. (Location: Cindermouth March, Millbrook Village)' }],
+        chats.commitChat({
+            chatId: chat.chatId,
+            expectedRevision: chat.revision,
+            loadToken: chat.loadToken,
+            mutationId: 'walk-location',
+            operations: [{
+                type: 'message.append',
+                payload: { is_user: false, mes: 'You step outside. (Location: Cindermouth March, Millbrook Village)' },
+            }],
         });
-        setField('campaign-config', 'lorebookScopeId', scope);
+        chat = chats.getChat(chat.chatId);
         setField('campaign-config', 'syspromptModules', { world_maps: true });
         setField('global-config', 'enabled', true);
         setField('scheduler', 'use24hTime', true);
@@ -928,7 +943,13 @@ describe('Step 3 hosted gateway transit (Chapel <-> Undercroft)', () => {
         return new GenerationCoordinator(state, {
             chats, lore, directories,
             readSecret: () => 'fixture-secret',
-            provider: { async *dispatch(req) { yield* dispatchFn(req); } },
+            provider: { async *dispatch(req) {
+                if (req.purpose === 'lorebook-agent') {
+                    yield { type: 'tool_call', id: 'review-noop', name: 'commit', arguments: '{}' };
+                    return;
+                }
+                yield* dispatchFn(req);
+            } },
         });
     }
     function queueSites(siteIds, mutationId = crypto.randomUUID()) {
