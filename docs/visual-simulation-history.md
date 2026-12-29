@@ -2,7 +2,7 @@
 
 ## Current status and next step
 
-**Resume with Stage 5 input-budget measurement.** Persistence and budgeted historical context are implemented in both simulators. Commit `25530c37c` documented the context experiment. The live 5k/10k/20k comparison has not run yet.
+**Stage 5 input-budget comparison complete — keep 20,000 tokens as default and hard ceiling.** Persistence and budgeted historical context are implemented in both simulators, and the paired 5k/10k/20k live comparison ran via [scripts/test-chronicle-budgets.js](../scripts/test-chronicle-budgets.js) against `Qwen4-35B-A3B-Unbound v2.0` through real SQLite save, restart and reload. See [Empirical comparison results](#empirical-comparison-results). Remaining open items are the contributor checks below, optional prompt/packing follow-ups noted with the results, and Stage 6 ordinary gameplay.
 
 ### Progress on this branch
 
@@ -12,7 +12,7 @@
 | Implemented · Stage 4 | Full-map replay | Journeys, local events without travel, timeline stops and synchronized captions work in both panels. Independent replay can follow new ticks. |
 | Implemented · Stage 5 | Visualization Agent | One request can produce location prose and captions. Automatic writing is opt-in while the panel is open. Context currently includes up to six same-place records from the preceding step. |
 | Implemented · Stage 5 | [Persistent Chronicles and historical context](#persistent-chronicles-and-historical-context) | Accounts persist in SQLite and reopen without inference; the server resolves authoritative evidence and budgets historical context up to 20,000 input tokens. |
-| **Next · Stage 5** | [Empirical comparison at 5k, 10k and 20k](#empirical-comparison-at-5k-10k-and-20k) | Run the paired live comparison against the baseline and record the recommended default budget. |
+| Completed · Stage 5 | [Empirical comparison at 5k, 10k and 20k](#empirical-comparison-at-5k-10k-and-20k) | Paired 3-rep live dyno and exit checks passed via `scripts/test-chronicle-budgets.js`. Recommended default and ceiling remain **20,000 tokens**. |
 | Deferred | Additional author features | Longer indexed histories, richer clash evidence and battle cards, linked historical site inspection and unattended writing. |
 | Planned · Stage 6 | Ordinary gameplay | Character-knowledge filtering and opt-in map activity during play remain unimplemented. |
 
@@ -20,7 +20,7 @@
 
 - [x] **Save and reopen.** Implemented [persistence and reuse](#persistence-and-reuse) in both simulators (`multihog_chronicle_accounts`, `src/multihog/chronicle-store.js`, `src/multihog/utility-intents.js`, `src/multihog/utility-generation-executor.js`, timeline hydration in `src/multihog/simulation-timeline.js` and `src/multihog/world-simulation.js`, and client hydration/regeneration in `public/scripts/multihog/chronicle-reader.js`). Restart tests reopen prose, sources and captions with zero provider calls.
 - [x] **Build historical context.** Applied the [20,000-token input ceiling](#input-budget) in `src/multihog/chronicle-context.js` with `tiktoken` (`cl100k_base`) counting, conservative model safety margins, smaller model context-window headroom, current-evidence preservation and place/event splitting without lookup tools.
-- [ ] **Measure and decide.** Run the [5k/10k/20k comparison](#empirical-comparison-at-5k-10k-and-20k) against today's baseline. Record the results and recommended default here. Use `target.inputTokenBudget` (`5000`, `10000`, `20000`) through real save, restart and reload before closing this milestone.
+- [x] **Measure and decide.** Ran the [5k/10k/20k comparison](#empirical-comparison-results) against the six-record baseline through real save, restart and reload (`target.inputTokenBudget`: `5000`, `10000`, `20000`). Retained **20,000 tokens** as both the default and hard ceiling.
 
 ### Contributor checks still open
 
@@ -67,6 +67,54 @@ Run the comparison before settling the default history depth. The same saved fix
 5. Publish per-case results and examples of regressions here. Favor the smallest budget that preserves the best observed continuity and factual accuracy at acceptable latency. Retain the 20k ceiling. If results are inconclusive, repeat the ambiguous cases before changing the default. Do not introduce lookup tools as part of this experiment.
 
 **Exit check.** After more than five ticks, close the panel and restart the server. Reopening the same tick must restore its prose, evidence links and replay captions with zero provider calls. The next request must include eligible older context within budget. Repeat after undo, redo, branch changes, failed regeneration and pruning.
+
+#### Empirical comparison results
+
+**Recommendation: keep 20,000 tokens as both the default input budget and the hard ceiling** (`CHRONICLE_MAX_INPUT_TOKENS = 20_000`). No change to `src/multihog/chronicle-context.js` is required for this milestone.
+
+- **Configuration:** [scripts/test-chronicle-budgets.js](../scripts/test-chronicle-budgets.js) ran 3 paired repetitions per scenario with rotated arm order (`baseline` legacy 6-record request, `5k`, `10k`, `20k`) against `Qwen4-35B-A3B-Unbound v2.0` (`n_ctx: 65536`, `slots: 1`, server-default sampling, no output token cap, `cl100k_base` with 1.15 margin). Every budgeted arm executed through real disposable SQLite repositories, `GenerationCoordinator`, `utility-generation-executor.js`, close/reopen restart, and reuse verification. Blinded qualitative reading was performed before unmasking the arm key.
+
+**Aggregate metrics**
+
+| Set | Arm | First-shot | Avg measured in (headroom) | Avg actual prompt / completion / reasoning | Avg latency | Avg reqs | Rejected sources | Dropped beats | Restart verified |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Core (21/arm) | `baseline` | 20/21 | 1,110 (—) | 1,040 / 1,162 / 809 | 6,126 ms | 1.05 | 0 | 1 | — |
+| Core (21/arm) | `5k` | 21/21 | 4,685 (315) | 4,100 / 1,152 / 815 | 6,614 ms | 1.00 | 0 | 0 | 21/21 |
+| Core (21/arm) | `10k` | 21/21 | 9,713 (287) | 8,480 / 1,059 / 706 | 6,235 ms | 1.00 | 0 | 0 | 21/21 |
+| Core (21/arm) | `20k` | 21/21 | 18,760 (1,240) | 16,352 / 1,133 / 766 | 6,968 ms | 1.00 | 0 | 0 | 21/21 |
+| Short (`short_history_basic`, 3/arm) | `baseline` | 3/3 | 613 (—) | 542 / 554 / 327 | 3,401 ms | 1.00 | 0 | 0 | — |
+| Short (`short_history_basic`, 3/arm) | `5k` / `10k` / `20k` | 3/3 each | 682 (identical) | 606 / 704–653 / 477–438 | 3,916 / 3,593 / 3,697 ms | 1.00 | 0 | 0 | 3/3 each |
+| Split (`split_oversized_current`, 3/arm) | `baseline` | 3/3 | 8,806 (—) | 7,629 / 5,575 / 3,692 | 25,696 ms | 1.00 | 0 | 0 | — |
+| Split (`split_oversized_current`, 3/arm) | `5k` | 3/3 | 9,277 sum (split) | 8,050 / 7,993 / 5,983 | 37,568 ms | 2.00 | 0 | 6 (r2) | 3/3 |
+| Split (`split_oversized_current`, 3/arm) | `10k` | 3/3 | 8,870 (1,130) | 7,684 / 5,757 / 3,960 | 25,571 ms | 1.00 | 0 | 0 | 3/3 |
+| Split (`split_oversized_current`, 3/arm) | `20k` | 3/3 | 8,870 (11,130) | 7,684 / 6,417 / 4,561 | 27,679 ms | 1.00 | 0 | 0 | 3/3 |
+
+**Per-case continuity and accuracy (core, 3 reps per arm)**
+
+| Scenario (owner) | Key check | `baseline` | `5k` | `10k` | `20k` |
+| --- | --- | --- | --- | --- | --- |
+| `salt_port_strike` (`world`) | Names Day 1 cause (Halden / cofferdam); gate repair, walkout, foot-only pass | 0/3 origin (3/3 current) | 0/3 origin (3/3 current) | **3/3** origin | **3/3** origin |
+| `merchant_return_12d` (`world`) | Links Day 1 departure (14 lamp oil, Factor Orla, 12 pledged ingots) | 0/3 | 3/3* | **3/3** | **3/3** |
+| `recurring_quiet_steps` (`campaign`) | Links Day 1–2 tarred-hemp patch & founder wait | 0/3 | 3/3* | 0/3 (missed ticks 0–3) | **3/3** |
+| `same_named_crews` (`world`) | Retains both Berek (Salt Port) & Dorna (Quarry Ridge); 0 conflations | 0/3 Berek, 0/3 Dorna | 1/3 Berek, 0/3 Dorna | 2/3 Berek, 0/3 Dorna | **3/3** Berek, **3/3** Dorna |
+| `contradicted_prior_account` (`campaign`) | Reports Tamsin alive via upland ford; rejects false death report | 0/3 causeway context | 3/3 causeway (2/3 explicit refutation) | **3/3** | **3/3** |
+| `quiet_tick_no_cue` (`world`) | 0 beats on mundane round / 0 old clash replayed as new | 0/3 zero-beat (0/3 replayed) | 0/3 zero-beat (0/3 replayed) | 0/3 zero-beat (0/3 replayed) | 0/3 zero-beat (0/3 replayed) |
+| `retrospective_no_hindsight` (`campaign`) | Zero future ticks in prompt or prose (Day 13 fire / Day 15 flight) | **3/3** clean | **3/3** clean | **3/3** clean | **3/3** clean |
+
+*\*`5k` reached Day 1 on `merchant_return_12d` (`[0, 9, 10]`) and Day 1–2 on `recurring_quiet_steps` (`[0, 1, 8, 9, 10, 11]`) only because greedy bin-packing skipped larger intermediate ticks and spilled into smaller older ticks (see follow-ups below).*
+
+On `same_named_crews`, the automated `quarryNoLeak` regex flagged 2/3 runs each in `baseline`, `10k` and `20k` (0/3 in `5k`) for benign disambiguation phrasing (e.g., *"not the Salt Port sluice crew"*). Blinded reading confirmed **zero** actual conflations across all 12 runs, and only `20k` consistently carried both crews' Day 1 histories (3/3 Berek and 3/3 Dorna).
+
+**Exit check verification:** All 8/8 checks passed (`zeroEventTickRejected`, `writeTick5Succeeded`, `restartRestoreZeroCalls`, `nextTickIncludesPriorContext`, `failedRegenPreservesPrevious`, `campaignUndoRedoZeroCalls`, `variantSwitchExcludesAccounts`, `pruningCap200`), and all 81/81 budgeted dyno runs passed real close/reopen restart verification with zero provider calls on reopen and reuse.
+
+**Observed regressions and follow-ups (separate from this milestone)**
+
+1. **Quiet-tick beat restraint (`quiet_tick_no_cue`).** All 12/12 runs emitted 1 routine beat instead of `beats: []` (none replayed the Day 1 clash as new), and larger histories occasionally encouraged routine-ledger recapping (and in `20k` rep 1, leading with the Day 1 clash before reporting the quiet round). Follow-up: clarify in `chronicleSystemPrompt` and its Prompt Library entry to omit beats and stay brief on mundane watch/routine ticks.
+2. **Non-monotonic greedy bin-packing (`src/multihog/chronicle-context.js`).** Skipping oversized recent ticks to pack smaller older ticks let `5k` pull in Day 1–2 on `recurring_quiet_steps` while `10k` missed them (`[4..11]`), causing `10k` to call the recurring valve leak *"a new turn rather than a long-running one"*. Follow-up: stop contiguous scanning on first fit failure or prioritize entity/journey-linked ticks ahead of ambient same-place ticks (especially valuable when a smaller model context window clamps requests below 20k).
+3. **Split-request overhead at `5k` (`split_oversized_current`).** Splitting 6 detailed places into 2 sequential batches omitted history, added ~12 s latency (`37.6 s` vs `25.6 s` at `10k`), and triggered 6 duplicate-reference dropped beats in rep 2 (`readChronicle` rejected the duplicates and preserved all 6 valid places/beats).
+4. **Baseline malformed JSON attempt 1 (`quiet_tick_no_cue` rep 3).** Split one place object across two array elements (`{"key":"p0","prose":"..."},{"sources":[1],"beats":[...]}`), rejected as `Invalid account` and recovered on attempt 2 via `modelCorrection`.
+
+Contributor blind review of the saved blinded bundle remains optional before any future default change. Because `20k` achieved full causal continuity across all 7 core cases with zero rejections, zero dropped beats, identical short-history sizing, and only +354 ms / +733 ms average latency over `5k` / `10k`, keep **20,000 tokens** as the default and hard ceiling.
 
 ## Implemented author Chronicle and replay
 
