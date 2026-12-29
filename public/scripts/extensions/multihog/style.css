@@ -15717,6 +15717,12 @@ html.rt-cyoa-active #send_textarea::placeholder {
     min-width: 0;
     color: inherit;
     font-size: 13px;
+    -webkit-user-select: none;
+    user-select: none;
+}
+.rt-world-library-manager :is(input, textarea, pre, code) {
+    -webkit-user-select: text;
+    user-select: text;
 }
 .rt-world-library-manager h3,
 .rt-world-library-manager h4 { margin: 0; }
