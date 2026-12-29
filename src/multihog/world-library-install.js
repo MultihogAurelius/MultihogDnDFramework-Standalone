@@ -200,6 +200,10 @@ export function seedLibraryWorld(database, lore, chatId, input, preferences) {
         parentId: location.parentKey ? ref(location.parentKey) : null,
         ...(location.map ? { map: mapFor(location, ref) } : {}),
     }));
+    const activeRouterKeys = locations
+        .filter(location => world.geography?.territories?.[location.key]?.state === 'visited'
+            || world.geography?.sites?.[location.key]?.state === 'visited')
+        .map(location => ref(location.key));
     const result = lore.commitEntries({
         scopeId: chatId,
         chatId,
@@ -209,7 +213,7 @@ export function seedLibraryWorld(database, lore, chatId, input, preferences) {
         allowDuplicateLabels: true,
         allowIndependentWorld: true,
         operations,
-        scopeState: { campaignBooks: [book] },
+        scopeState: { campaignBooks: [book], ...(activeRouterKeys.length ? { activeRouterKeys } : {}) },
     });
     const mapping = new Map();
     for (const [index, location] of locations.entries()) {

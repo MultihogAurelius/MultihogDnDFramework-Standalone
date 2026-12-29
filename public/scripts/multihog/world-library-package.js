@@ -653,7 +653,7 @@ function resetKnowledge(value) {
     return value;
 }
 
-function sanitizeMap(document, sourceChatId) {
+function sanitizeMap(document, sourceChatId, { preserveKnowledge = false } = {}) {
     const original = structuredClone(document);
     const result = stripParty(structuredClone(document), { campaign: true });
     delete result.playerMemory;
@@ -689,23 +689,25 @@ function sanitizeMap(document, sourceChatId) {
                 { assetId: asset.id, location: asset.location });
         }
     }
-    return resetKnowledge(result);
+    return preserveKnowledge ? result : resetKnowledge(result);
 }
 
-function sanitizeGeography(geography) {
+function sanitizeGeography(geography, { preserveKnowledge = false } = {}) {
     const result = stripParty(structuredClone(geography));
     for (const record of [...Object.values(result.territories || {}), ...Object.values(result.sites || {})]) {
         if (partyRecord(record)) unsafeReference('A party record cannot be a world geography record.', { record: record.id || null });
-        if (record && typeof record === 'object') record.state = 'hidden';
+        if (!preserveKnowledge && record && typeof record === 'object') record.state = 'hidden';
     }
-    for (const route of result.routes || []) {
-        route.known = false;
-        delete route.learned;
+    if (!preserveKnowledge) {
+        for (const route of result.routes || []) {
+            route.known = false;
+            delete route.learned;
+        }
     }
     return result;
 }
 
-function sanitizeSimulation(simulation) {
+function sanitizeSimulation(simulation, { preserveKnowledge = false } = {}) {
     const original = structuredClone(simulation);
     const result = stripParty(structuredClone(simulation), { campaign: true });
     const journeys = [];
@@ -718,7 +720,7 @@ function sanitizeSimulation(simulation) {
             }
             continue;
         }
-        resetKnowledge(journey.payload);
+        if (!preserveKnowledge) resetKnowledge(journey.payload);
         journeys.push(journey);
     }
     if (result.map) result.map.mapEvolutionJourneys = journeys;
@@ -736,14 +738,14 @@ function sanitizeSimulation(simulation) {
 }
 
 /** Apply the library boundary's player/party exclusion policy to an exported or imported package. */
-export function sanitizeWorldLibraryPackage(input, { sourceChatId = '' } = {}) {
+export function sanitizeWorldLibraryPackage(input, { sourceChatId = '', preserveKnowledge = false } = {}) {
     const world = structuredClone(input);
-    world.geography = sanitizeGeography(world.geography);
-    world.simulation = sanitizeSimulation(world.simulation);
+    world.geography = sanitizeGeography(world.geography, { preserveKnowledge });
+    world.simulation = sanitizeSimulation(world.simulation, { preserveKnowledge });
     for (const location of world.locations || []) {
         location.extra = stripParty(location.extra || {});
         if (location.extra.extensions) delete location.extra.extensions.multihogStableId;
-        if (location.map) location.map.document = sanitizeMap(location.map.document, sourceChatId);
+        if (location.map) location.map.document = sanitizeMap(location.map.document, sourceChatId, { preserveKnowledge });
     }
     return world;
 }

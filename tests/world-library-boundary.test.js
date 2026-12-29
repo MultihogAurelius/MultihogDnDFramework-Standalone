@@ -497,4 +497,14 @@ test('Starship Troopers bootleg starter world imports and launches cleanly', () 
     expect(entries.map(entry => entry.label)).toEqual(expect.arrayContaining([
         'Dropzone Bravo', 'Crash Ridge', 'Outpost Whiskey', 'The Hive Crater',
     ]));
+    const scope = lore.getScopeState(launched.chatId).value;
+    const byLabel = new Map(entries.map(entry => [entry.label, entry]));
+    expect(scope.activeRouterKeys).toEqual(expect.arrayContaining([
+        byLabel.get('Klendathu Rim').id,
+        byLabel.get('Dropzone Bravo').id,
+    ]));
+    expect(scope.spatial.territories[byLabel.get('Klendathu Rim').id].state).toBe('visited');
+    expect(scope.spatial.sites[byLabel.get('Dropzone Bravo').id].state).toBe('visited');
+    expect(scope.spatial.sites[byLabel.get('Crash Ridge').id].state).toBe('located');
+    expect(scope.spatial.routes.some(route => route.known === true)).toBe(true);
 });

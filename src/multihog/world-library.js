@@ -441,7 +441,10 @@ function saveWorldOperation(app, { mutationId, request, prepare }) {
         const source = { ...plan.source, geography: { ...plan.source.geography, worldId: crypto.randomUUID() } };
         const record = newWorldRecord({ title: plan.title, source, worldId: crypto.randomUUID(), now });
         const world = validateWorldLibraryPackage(plan.sanitize === false ? record
-            : sanitizeWorldLibraryPackage(record, { sourceChatId: plan.sourceChatId || '' }));
+            : sanitizeWorldLibraryPackage(record, {
+                sourceChatId: plan.sourceChatId || '',
+                preserveKnowledge: Boolean(plan.preserveKnowledge),
+            }));
         return { key: world.id, value: world, expectedRevision: 0, response: base => ({
             ...base, world: { ...world, revision: base.revision },
             summary: worldLibrarySummary({ ...world, revision: base.revision }), ...(plan.responseExtra || {}),
@@ -496,7 +499,8 @@ export function exportIndependentWorld({ app, repository, worldId, title, mutati
                     'The independent world changed before export.');
             }
             const captured = captureIndependentWorld({ repository, worldId: id, expected, database: app.database });
-            return { title: nextTitle, source: captured, sourceChatId: '', responseExtra: { source: captured.source } };
+            // Independent simulations carry no player/party discovery; sanitize excluded metadata while keeping authored visibility.
+            return { title: nextTitle, source: captured, sourceChatId: '', preserveKnowledge: true, responseExtra: { source: captured.source } };
         },
     });
 }
