@@ -1303,9 +1303,9 @@ function buildStaticEntries() {
             name: 'Mapped Room Footer Correction',
             category: 'narrator',
             subcategory: 'Fixed Technical Contracts',
-            purpose: 'Requests just the corrected Location field using the current map and narration.',
+            purpose: 'Requests only the occupied room name. The server assembles the full Location path.',
             whenSent: 'Before committing a mapped dungeon or interior reply with an incomplete path or invalid room, at most twice.',
-            readonlyReason: 'Only a complete mapped path and one exact room can be accepted.',
+            readonlyReason: 'The server accepts only a listed room and supplies the canonical path.',
             getText: () => spatialPrompts.MAPPED_ROOM_REPAIR,
         }),
         makeReadonlyEntry({

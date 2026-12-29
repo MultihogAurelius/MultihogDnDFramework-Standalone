@@ -30,7 +30,8 @@ export function isEffectiveSectionEnabled(tag, settings) {
  * Follows the Components / Control Room enable flag and the master tracker toggle.
  */
 export function isLocationMappingEnabled(settings) {
-    if (!settings?.enabled) return false;
+    // Sparse campaign snapshots omit the default-on master switch.
+    if (!settings || settings.enabled === false) return false;
     return isEffectiveSectionEnabled(LOCATION_MAPPING_SECTION_TAG, settings);
 }
 

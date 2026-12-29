@@ -139,6 +139,12 @@ async function correctMappedRoom(reply, snapshot, provider, request) {
     const repair = mappedRoomRepair(snapshot.lore.maps, reply.mes);
     if (!repair) return;
     const { start, end, path, rooms } = repair;
+    const setRoom = room => {
+        const field = `(Location: ${[...path, room].join(', ')})`;
+        reply.mes = reply.mes.slice(0, start) + field + reply.mes.slice(end);
+        reply.extra.token_count = measurePromptText(reply.mes).textTokens;
+    };
+    if (repair.namedRoom) return setRoom(repair.namedRoom);
     const narration = stripCyoaChoiceBlocks(reply.mes.slice(0, start))
         .replace(/(?:\(Status:|\(XP:)[^\r\n]*$/i, '')
         .replace(/^\s*\d+[.)]\s+.*$/gm, '')
@@ -161,13 +167,9 @@ async function correctMappedRoom(reply, snapshot, provider, request) {
             request.signal?.throwIfAborted();
             invalid = true;
         }
-        const corrected = rooms.map(room => `(Location: ${[...path, room].join(', ')})`).find(field => field === answer.trim());
-        if (!invalid && corrected) {
-            reply.mes = reply.mes.slice(0, start) + corrected + reply.mes.slice(end);
-            reply.extra.token_count = measurePromptText(reply.mes).textTokens;
-            return;
-        }
-        messages.push(...modelCorrection({ message: 'Return only (Location: ' + path.join(', ') + ', ROOM) replacing ROOM with one exact listed name.' }));
+        const room = answer.trim();
+        if (!invalid && rooms.includes(room)) return setRoom(room);
+        messages.push(...modelCorrection({ message: 'Return just one exact listed room name.' }));
     }
     throw new MultihogStateError('Could not confirm the occupied room after two Location corrections. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
 }

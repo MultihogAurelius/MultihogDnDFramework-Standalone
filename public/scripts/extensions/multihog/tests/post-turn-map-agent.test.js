@@ -760,6 +760,12 @@ describe('post-turn Map Agent architecture', () => {
         ['Imaginary Room', 2, true],
         ['Invalid', 2, false],
     ])('validates the room before committing a turn ending in "%s"', async (room, calls, success) => {
+        const global = multihog.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+        multihog.commitComponent({
+            scope: 'global', scopeId: 'current', component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
+            expectedRevision: global.revision, mutationId: 'use-default-power',
+            operations: [{ type: 'delete', path: 'enabled' }],
+        });
         const map = { ...makeDungeonTopology(), assets: [] };
         lore.replaceBook('Locations', { entries: { 0: {
             uid: 0, comment: map.site, key: [map.site], extensions: { rpgCategory: 'LOC' },
@@ -776,7 +782,7 @@ describe('post-turn Map Agent architecture', () => {
                 if (request.purpose === 'narrator') text = original;
                 if (request.purpose === 'narrator:location') {
                     corrections++;
-                    text = success && corrections === calls ? '(Location: Ashen Cistern, Gate Landing)'
+                    text = success && corrections === calls ? 'Gate Landing'
                         : 'Changed prose (Location: Ashen Cistern, Outer Hall)';
                 }
                 if (request.purpose === 'map-updater:classify') text = '{"action":"NO_OP"}';
@@ -787,6 +793,7 @@ describe('post-turn Map Agent architecture', () => {
         const { queued, done } = runTurnWithProvider('Look around.', provider);
         await done;
         expect(requests.filter(r => r.purpose === 'narrator')).toHaveLength(1);
+        expect(blob(requests.find(r => r.purpose === 'narrator'))).toContain('[MAPPED_SITES');
         expect(corrections).toBe(calls);
         for (const request of requests.filter(r => r.purpose === 'narrator:location')) {
             expect(request.tools).toEqual([]);

@@ -3748,8 +3748,8 @@ export function mappedRoomRepair(sites, message) {
         && rooms.includes(parts.at(-1))) return null;
     const prefix = parts.slice(0, match.endIndex + 1 - match.depth);
     // A missing gateway must not authorize moving an already located party.
-    const namedRoom = match.endIndex === parts.length - 2 && rooms.includes(parts.at(-1));
-    return { start: field.index, end: field.index + field[0].length, path: [...prefix, ...path], rooms: namedRoom ? [parts.at(-1)] : rooms };
+    const namedRoom = match.endIndex === parts.length - 2 && rooms.includes(parts.at(-1)) ? parts.at(-1) : null;
+    return { start: field.index, end: field.index + field[0].length, path: [...prefix, ...path], rooms, namedRoom };
 }
 
 /** Resolve the stored site active under the current footer hierarchy. */

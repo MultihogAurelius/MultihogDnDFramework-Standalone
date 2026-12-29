@@ -495,7 +495,7 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
     expect(depth1.document.assets).toContainEqual(expect.objectContaining({ kind: 'SUBDUNGEON', location: 'hell-stair' }));
     const checkRoom = location => mappedRoomRepair(sites, `***(Location: ${location})***`);
     expect(checkRoom(gateway)).toBeNull();
-    expect(checkRoom('Khanduras, Tristram, ' + title + ', Desecrated Nave').rooms).toEqual(['Desecrated Nave']);
+    expect(checkRoom('Khanduras, Tristram, ' + title + ', Desecrated Nave').namedRoom).toBe('Desecrated Nave');
     expect(checkRoom('Khanduras, [OPEN]')).toBeNull();
     expect(checkRoom('Khanduras, Unmapped Ruins')).toBeNull();
     expect(checkRoom(gateway + ', ' + title + ', Desecrated Nave')).toBeNull();
