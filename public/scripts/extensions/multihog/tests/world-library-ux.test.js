@@ -39,13 +39,13 @@ describe('world library package chart and scenario conversion', () => {
         expect(pkg.title).toBe('The Salt Below');
         expect(pkg.locations.some(loc => loc.key === 'hamlet' && loc.map)).toBe(true);
         expect(pkg.locations.some(loc => loc.key === 'supply-port' && loc.map)).toBe(true);
-        expect(pkg.geography.routes).toHaveLength(1);
+        expect(pkg.geography.routes).toHaveLength(SALT_BELOW.routes.length);
         expect(pkg.simulation.campaignConfig.worldInstructions.sites.hamlet.evolution).toContain('party reserve');
 
         const chart = worldLibraryChart(pkg);
         expect(chart.territories).toHaveLength(1);
         expect(chart.sites.length).toBe(SALT_BELOW.sites.length);
-        expect(chart.routes).toHaveLength(1);
+        expect(chart.routes).toHaveLength(SALT_BELOW.routes.length);
     });
 
     it('converts AI-generated world drafts into valid multihog-world-library packages', () => {

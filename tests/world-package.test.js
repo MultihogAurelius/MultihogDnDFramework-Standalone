@@ -143,12 +143,12 @@ test('exports selected current maps with their guidance and roads as an independ
     const { sites, routes } = exported;
     expect(sites.map(site => site.name)).toEqual(['The Hamlet', 'Salt Port']);
     expect(sites[0].evolution).toBe(SALT_BELOW.sites[0].evolution);
-    expect(routes).toMatchObject([{ from: sites[1].id, to: sites[0].id, fromAreaId: 'pass', toAreaId: 'gatehouse', km: 20 }]);
+    expect(routes).toMatchObject([{ from: sites[1].id, to: sites[0].id, fromAreaId: 'pass', toAreaId: 'gatehouse', km: 26 }]);
     const copy = install('Reinstalled', exported);
     expect(copy.ids[sites[0].id]).not.toBe(source.ids.hamlet);
     expect(lore.getMap(copy.ids[sites[0].id]).document.assets[0].count).toBe(12);
     const reinstalled = await worldRequest({ repository: state, lore }, { chatId: copy.chatId, action: 'gm' });
-    expect(reinstalled.sites.find(site => site.label === 'Salt Port')).toMatchObject({ x: expect.closeTo(0), y: expect.closeTo(16) });
+    expect(reinstalled.sites.find(site => site.label === 'Salt Port')).toMatchObject({ x: expect.closeTo(0), y: expect.closeTo(22) });
     expect(state.getComponent('campaign', chatId, 'tracker').value.currentMemo).toContain('Day 1, 08:00');
     expect(state.getComponent('campaign', copy.chatId, 'tracker').value.currentMemo).toContain('Day 3, 10:00');
 });

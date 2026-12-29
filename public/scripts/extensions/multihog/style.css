@@ -15780,9 +15780,12 @@ html.rt-cyoa-active #send_textarea::placeholder {
     cursor: pointer;
 }
 .rt-world-library-manager .mh-tools label input[type="checkbox"] {
-    width: auto;
+    width: 14px;
+    height: 14px;
+    padding: 0;
     margin: 0;
     flex: none;
+    border-radius: 3px;
 }
 .rt-world-library-help { margin: 0; opacity: .78; line-height: 1.45; }
 .rt-world-library-meta { margin: 0; font-size: 11px; opacity: .68; overflow-wrap: anywhere; }
