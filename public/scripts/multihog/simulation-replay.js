@@ -106,7 +106,7 @@ export function openChronicleDetails(root) {
 }
 
 export function appendSimulationActivity(root, activity, onReplay, {
-    siteId = '', subject = '', tickId = '', expanded = new Set(), reader, previous,
+    siteId = '', subject = '', tickId = '', expanded = new Set(), reader, previous, chronicleTarget = null,
 } = {}) {
     const query = subject.trim().toLocaleLowerCase();
     const groups = new Map();
@@ -150,7 +150,7 @@ export function appendSimulationActivity(root, activity, onReplay, {
                 evidence.append(fact);
             }
             details.append(headline, evidence);
-            records.push({ el: details, ref: index + 1 });
+            records.push({ el: details, ref: index + 1, eventId: event.id || `${tickId}/${index + 1}` });
             item.append(details);
             list.append(item);
         }
@@ -177,7 +177,7 @@ export function appendSimulationActivity(root, activity, onReplay, {
         }
         root.append(section);
     }
-    if (canWrite) reader.story(tools, groups, tickId, previous, paragraphs, disclosures, activity);
+    if (canWrite) reader.story(tools, groups, tickId, previous, paragraphs, disclosures, activity, { siteId, chronicleTarget });
     if (!groups.size) {
         const message = document.createElement('p');
         message.textContent = siteId || query ? 'No matching developments in the retained record.'

@@ -38,6 +38,7 @@ function timelineSignature(timeline) {
         tick?.timeLabel || '',
         tick?.output || null,
         tick?.activity || null,
+        (tick?.chronicles || []).map(item => [item.id, item.revision, item.selectionKey]),
     ]));
 }
 
@@ -252,7 +253,20 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             const card = node('article', 'rt-sim-chronicle-item');
             card.append(node('h5', '', formatIndependentTickSummary(tick)));
             if (tick.activity) {
-                appendSimulationActivity(card, tick.activity, () => playback().play(tick), { siteId: selectedSite, tickId: id, expanded, reader, previous: timeline[index + 1]?.activity });
+                appendSimulationActivity(card, tick.activity, () => playback().play(tick), {
+                    siteId: selectedSite,
+                    tickId: id,
+                    expanded,
+                    reader,
+                    previous: timeline[index + 1]?.activity,
+                    chronicleTarget: {
+                        ownerKind: 'world',
+                        ownerId: simulation.worldId,
+                        scopeId: tick.scopeId || simulation.worldId,
+                        tickId: tick.id,
+                        jobId: tick.jobId || tick.activity?.jobId || '',
+                    },
+                });
             }
             const rawDetails = node('details', 'rt-sim-advanced-only rt-sim-raw-diffs');
             rawDetails.dataset.chronicleKey = `${id}/raw`;

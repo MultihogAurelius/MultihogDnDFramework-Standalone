@@ -4,6 +4,8 @@ import { commitGenerationMutation } from './generation-transaction.js';
 import { composeManualEvolutionPlan, validateManualEvolutionOptions } from './manual-evolution-plan.js';
 import { captureEvolutionLeaves } from './evolution-history.js';
 import { committedSimulationActivity, legacySimulationActivity } from './simulation-activity.js';
+import { computeEvidenceRevision } from './chronicle-context.js';
+import { pruneChronicleAccountsForJobs, readChronicleAccountsForTicks } from './chronicle-store.js';
 import { locationRows, projectWorld } from '../lorebooks/spatial-world.js';
 import { seedLibraryWorld } from './world-library-install.js';
 import { getWorldLibrary } from './world-library.js';
@@ -583,10 +585,19 @@ export class WorldSimulationRuntime {
                 this.database.prepare(`UPDATE multihog_world_generation_jobs SET status = 'succeeded', output_json = ?, error_json = NULL,
                 lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE id = ?`)
                     .run(json(committedOutput), now, now, id);
-                if (activity) this.database.prepare(`UPDATE multihog_world_generation_jobs SET output_json = json_remove(output_json, '$.activity')
-                    WHERE id IN (SELECT id FROM multihog_world_generation_jobs WHERE world_id = ? AND status = 'succeeded'
-                        ORDER BY completed_at DESC, rowid DESC LIMIT -1 OFFSET 100)
-                    AND json_type(output_json, '$.activity') = 'object'`).run(worldId);
+                if (activity) {
+                    const prunedIds = this.database.prepare(`SELECT id FROM multihog_world_generation_jobs
+                        WHERE id IN (SELECT id FROM multihog_world_generation_jobs WHERE world_id = ? AND status = 'succeeded'
+                            ORDER BY completed_at DESC, rowid DESC LIMIT -1 OFFSET 100)
+                        AND json_type(output_json, '$.activity') = 'object'`).all(worldId).map(row => row.id);
+                    if (prunedIds.length) {
+                        pruneChronicleAccountsForJobs(this.database, 'world', worldId, prunedIds);
+                        this.database.prepare(`UPDATE multihog_world_generation_jobs SET output_json = json_remove(output_json, '$.activity')
+                            WHERE id IN (SELECT id FROM multihog_world_generation_jobs WHERE world_id = ? AND status = 'succeeded'
+                                ORDER BY completed_at DESC, rowid DESC LIMIT -1 OFFSET 100)
+                            AND json_type(output_json, '$.activity') = 'object'`).run(worldId);
+                    }
+                }
                 this.database.prepare('UPDATE multihog_world_generation_runs SET status = \'finalized\', updated_at = ?, finalized_at = ? WHERE id = ?')
                     .run(now, now, run.id);
                 this.database.prepare('UPDATE multihog_world_simulations SET revision = revision + 1, status = \'ready\', updated_at = ? WHERE id = ?')
@@ -602,14 +613,17 @@ export class WorldSimulationRuntime {
     timeline(worldId, { limit = 50, includePayload = true } = {}) {
         const id = requiredWorldId(worldId);
         worldRow(this.database, id);
+        const config = this.repository.getStoredComponent('campaign', id, 'campaign-config');
+        const scopeId = String(config?.value?.lorebookScopeId || id);
         const bounded = Math.max(1, Math.min(100, Math.floor(Number(limit) || 50)));
         const runs = this.database.prepare('SELECT * FROM multihog_world_generation_runs WHERE world_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?').all(id, bounded);
-        return runs.map(row => {
+        const items = runs.map(row => {
             const history = this.database.prepare(`SELECT id, checksum AS token, raw_bytes, created_at AS createdAt
                 FROM multihog_world_evolution_history WHERE run_id = ?`).get(row.id);
             const rawBytes = Number(history?.raw_bytes || 0);
             const include = includePayload === true && rawBytes <= TIMELINE_PAYLOAD_LIMIT;
-            const output = parse(this.database.prepare('SELECT output_json FROM multihog_world_generation_jobs WHERE run_id = ? ORDER BY created_at LIMIT 1').get(row.id)?.output_json, null);
+            const jobRow = this.database.prepare('SELECT id, output_json FROM multihog_world_generation_jobs WHERE run_id = ? ORDER BY created_at LIMIT 1').get(row.id);
+            const output = parse(jobRow?.output_json, null);
             let detailed = null;
             if (history && rawBytes <= TIMELINE_PAYLOAD_LIMIT && (include || (output && !output.activity && !output.skipped))) {
                 try {
@@ -618,7 +632,9 @@ export class WorldSimulationRuntime {
                     if (include || error.code !== 'HISTORY_CORRUPT') throw error;
                 }
             }
-            return { id: row.id, runId: row.id, worldId: id, status: row.status, createdAt: Number(row.created_at),
+            const evidenceRevision = output?.activity ? computeEvidenceRevision(output.activity) : '';
+            return { id: row.id, runId: row.id, jobId: jobRow?.id || '', worldId: id, scopeId, evidenceRevision,
+                status: row.status, createdAt: Number(row.created_at),
                 timeLabel: parse(row.prompt_snapshot_json, {})?.manualEvolution?.timeAdvance?.timeLabel || '',
                 output,
                 activity: output?.activity || legacySimulationActivity(output, detailed),
@@ -627,6 +643,14 @@ export class WorldSimulationRuntime {
                 payload: include ? detailed : null,
             };
         });
+        const chroniclesByTick = readChronicleAccountsForTicks(this.database, {
+            ownerKind: 'world',
+            ownerId: id,
+            scopeId,
+            audience: 'author',
+            ticks: items.map(item => ({ tickId: item.id, variantId: '', evidenceRevision: item.evidenceRevision })),
+        });
+        return items.map(item => ({ ...item, chronicles: chroniclesByTick.get(item.id) || [] }));
     }
 }
 

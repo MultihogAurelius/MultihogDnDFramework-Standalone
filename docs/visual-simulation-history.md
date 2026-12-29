@@ -2,7 +2,7 @@
 
 ## Current status and next step
 
-**Resume with Stage 5 persistence.** The latest replay implementation is `a8b323ad4`. Commit `25530c37c` documented the context experiment. The experiment has not run. Closing either simulator still loses generated accounts.
+**Resume with Stage 5 input-budget measurement.** Persistence and budgeted historical context are implemented in both simulators. Commit `25530c37c` documented the context experiment. The live 5k/10k/20k comparison has not run yet.
 
 ### Progress on this branch
 
@@ -11,15 +11,16 @@
 | Implemented · Stages 1–3 | Author Chronicle, evidence and entity history | Both simulators retain bounded activity per committed job. Authors can inspect recorded facts and follow several entities across retained ticks. |
 | Implemented · Stage 4 | Full-map replay | Journeys, local events without travel, timeline stops and synchronized captions work in both panels. Independent replay can follow new ticks. |
 | Implemented · Stage 5 | Visualization Agent | One request can produce location prose and captions. Automatic writing is opt-in while the panel is open. Context currently includes up to six same-place records from the preceding step. |
-| **Next · Stage 5** | [Persistent Chronicles and historical context](#persistent-chronicles-and-historical-context) | Save and restore validated accounts, budget historical context and measure writing quality. |
+| Implemented · Stage 5 | [Persistent Chronicles and historical context](#persistent-chronicles-and-historical-context) | Accounts persist in SQLite and reopen without inference; the server resolves authoritative evidence and budgets historical context up to 20,000 input tokens. |
+| **Next · Stage 5** | [Empirical comparison at 5k, 10k and 20k](#empirical-comparison-at-5k-10k-and-20k) | Run the paired live comparison against the baseline and record the recommended default budget. |
 | Deferred | Additional author features | Longer indexed histories, richer clash evidence and battle cards, linked historical site inspection and unattended writing. |
 | Planned · Stage 6 | Ordinary gameplay | Character-knowledge filtering and opt-in map activity during play remain unimplemented. |
 
 ### Next engineering tasks
 
-- [ ] **Save and reopen.** Implement [persistence and reuse](#persistence-and-reuse) in both simulators. After a server restart, the same tick must reopen with its prose, sources and captions without a provider call.
-- [ ] **Build historical context.** Apply the [20,000-token input ceiling](#input-budget) to the complete request. Preserve current evidence first. Supply relevant history upfront without lookup tools.
-- [ ] **Measure and decide.** Run the [5k/10k/20k comparison](#empirical-comparison-at-5k-10k-and-20k) against today's baseline. Record the results and recommended default here. Fixture comparisons can begin before storage is complete. Repeat through save and reload before closing this milestone.
+- [x] **Save and reopen.** Implemented [persistence and reuse](#persistence-and-reuse) in both simulators (`multihog_chronicle_accounts`, `src/multihog/chronicle-store.js`, `src/multihog/utility-intents.js`, `src/multihog/utility-generation-executor.js`, timeline hydration in `src/multihog/simulation-timeline.js` and `src/multihog/world-simulation.js`, and client hydration/regeneration in `public/scripts/multihog/chronicle-reader.js`). Restart tests reopen prose, sources and captions with zero provider calls.
+- [x] **Build historical context.** Applied the [20,000-token input ceiling](#input-budget) in `src/multihog/chronicle-context.js` with `tiktoken` (`cl100k_base`) counting, conservative model safety margins, smaller model context-window headroom, current-evidence preservation and place/event splitting without lookup tools.
+- [ ] **Measure and decide.** Run the [5k/10k/20k comparison](#empirical-comparison-at-5k-10k-and-20k) against today's baseline. Record the results and recommended default here. Use `target.inputTokenBudget` (`5000`, `10000`, `20000`) through real save, restart and reload before closing this milestone.
 
 ### Contributor checks still open
 

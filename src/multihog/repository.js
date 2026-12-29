@@ -58,6 +58,7 @@ import { prepareNpcLibraryOperations } from './npc-library.js';
 import { readVisualSubject } from './visual-subjects.js';
 import { applyVisualReference, projectVisualReferences, validateVisualReferences } from './visual-references.js';
 import { validateUtilityIntentRequest } from './utility-intents.js';
+import { deleteChronicleAccountsForOwner, prepareChronicleUtilityRun, publishChronicleAccount } from './chronicle-store.js';
 import { applyGameSystemDraft, validateGameSystemDraft, applyGameSystemAction, validateGameSystemAction, removeGameSystemReferences } from './game-system-approval.js';
 import { applyCustomFieldDraft } from './custom-field-approval.js';
 import {
@@ -670,6 +671,7 @@ export class MultihogRepository {
                     this.database.prepare(`UPDATE multihog_generation_jobs SET output_json = json_remove(output_json, '$.activity')
                         WHERE chat_id = ? AND kind = 'map-evolution' AND json_type(output_json, '$.activity') = 'object'`).run(chatId);
                     this.database.prepare('DELETE FROM multihog_evolution_history WHERE chat_id = ?').run(chatId);
+                    deleteChronicleAccountsForOwner(this.database, 'campaign', chatId);
                     recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId, mutationId,
                         payload: { evolutionHistoryChanged: true, action }, now: Date.now() });
                     return { ok: true, chatId, affectedIds: [] };
@@ -2518,8 +2520,32 @@ export class MultihogRepository {
                         if (companion.revision !== expectedCompanionRevision) throw new MultihogRevisionConflictError(expectedCompanionRevision, companion.revision);
                         components.companion = companion;
                     }
-                    payload = intentSpec.build(intent, values, main, { database: this.database, userRoot: this.userRoot,
-                        scope, chatId: cleanChatId, components, inputRevisions });
+                    if (intent?.kind === 'map-studio' && intent?.task === 'chronicle') {
+                        const prepared = prepareChronicleUtilityRun(this.database, this, {
+                            intent,
+                            profile: profileRow(profile),
+                            values,
+                            scope,
+                            chatId: cleanChatId,
+                        });
+                        if (prepared.reused) {
+                            return { runId: null, status: 'succeeded', reused: true, account: prepared.account,
+                                output: { content: JSON.stringify(prepared.account.payload), account: prepared.account },
+                                callerId: cleanCallerId, purpose: cleanPurpose,
+                                scope, scopeId: scope === GLOBAL_SCOPE ? GLOBAL_SCOPE_ID : cleanChatId,
+                                inputRevisions };
+                        }
+                        if (prepared.deduplicated) {
+                            return { runId: prepared.runId, status: prepared.status, deduplicated: true,
+                                callerId: cleanCallerId, purpose: cleanPurpose,
+                                scope, scopeId: scope === GLOBAL_SCOPE ? GLOBAL_SCOPE_ID : cleanChatId,
+                                inputRevisions };
+                        }
+                        payload = { messages: prepared.messages, tools: prepared.tools, policy: prepared.policy };
+                    } else {
+                        payload = intentSpec.build(intent, values, main, { database: this.database, userRoot: this.userRoot,
+                            scope, chatId: cleanChatId, components, inputRevisions });
+                    }
                     validateUtilityPayload(payload.messages, payload.tools, payload.policy);
                 }
                 const profileSnapshot = profileRow(profile);
@@ -2675,7 +2701,8 @@ export class MultihogRepository {
         const policy = parse(run.policy_json, {});
         const maxAttempts = Number.isSafeInteger(policy?.maxAttempts) && policy.maxAttempts >= 1 && policy.maxAttempts <= 4
             ? policy.maxAttempts : 4;
-        if (error.code !== 'HELPER_OUTPUT_LIMIT' && Number(run.attempt_count) < maxAttempts) {
+        const nonRetryable = new Set(['HELPER_OUTPUT_LIMIT', 'CHRONICLE_STALE_EVIDENCE', 'CHRONICLE_REVISION_CONFLICT', 'CHRONICLE_INPUT_TOO_LARGE']);
+        if (!nonRetryable.has(error.code) && Number(run.attempt_count) < maxAttempts) {
             const delay = RETRY_DELAYS_MS[Math.max(0, Number(run.attempt_count) - 1)] ?? RETRY_DELAYS_MS.at(-1);
             this.database.prepare(`UPDATE multihog_utility_runs SET status = 'waiting_retry', error_json = ?,
                 next_attempt_at = ?, lease_token = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?`)
@@ -2719,10 +2746,30 @@ export class MultihogRepository {
                     throw new MultihogStateError('Utility generation lease is no longer valid.',
                         'UTILITY_LEASE_CONFLICT', 409);
                 }
-                if (error) this.#failUtilityWithinTransaction(run, error, now);
-                else this.database.prepare(`UPDATE multihog_utility_runs SET status = 'succeeded', output_json = ?,
-                    error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
-                    WHERE id = ?`).run(serialize(output), now, now, run.id);
+                if (error) {
+                    this.#failUtilityWithinTransaction(run, error, now);
+                } else {
+                    const policy = parse(run.policy_json, {});
+                    let finalOutput = output;
+                    if (policy?.resultContract === 'chronicle-v1' && policy.chronicle && output?.chroniclePayload) {
+                        const published = publishChronicleAccount(this.database, this, {
+                            run: utilityRow(run),
+                            chroniclePolicy: policy.chronicle,
+                            payload: output.chroniclePayload,
+                            now,
+                        });
+                        if (published.error) {
+                            this.#failUtilityWithinTransaction(run, published.error, now);
+                            this.#pruneUtilityRunsWithinTransaction(now);
+                            return { runId: run.id };
+                        }
+                        finalOutput = { ...output, account: published.account, content: JSON.stringify(published.account.payload) };
+                        delete finalOutput.chroniclePayload;
+                    }
+                    this.database.prepare(`UPDATE multihog_utility_runs SET status = 'succeeded', output_json = ?,
+                        error_json = NULL, lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ?
+                        WHERE id = ?`).run(serialize(finalOutput), now, now, run.id);
+                }
                 this.#pruneUtilityRunsWithinTransaction(now);
                 return { runId: run.id };
             },

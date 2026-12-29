@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { readStoredMap } from '../lorebooks/map-store.js';
 import { MultihogStateError } from './errors.js';
+import { deleteChronicleAccountsForHistories } from './chronicle-store.js';
 import { readHistoryBlob } from './tracker-history.js';
 
 export const EVOLUTION_HISTORY_LIMIT = 16 * 1024 * 1024;
@@ -101,6 +102,8 @@ export function recordEvolutionHistory(repository, { id, chatId, writes, loreOpe
         maps = merge(payload.maps, maps, item => item.id);
         overviews = merge(payload.overviews || [], overviews, item => item.id);
     }
+    const discarded = database.prepare('SELECT id FROM multihog_evolution_history WHERE chat_id = ? AND undone = 1').all(chatId).map(row => row.id);
+    if (discarded.length) deleteChronicleAccountsForHistories(database, chatId, discarded);
     database.prepare('DELETE FROM multihog_evolution_history WHERE chat_id = ? AND undone = 1').run(chatId);
     if (!components.length && !maps.length && !overviews.length) return false;
     const raw = JSON.stringify({ version: 1, scopeId: before.scopeId, variantId, components, maps,

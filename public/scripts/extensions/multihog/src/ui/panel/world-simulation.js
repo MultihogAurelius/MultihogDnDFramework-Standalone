@@ -48,7 +48,7 @@ function changeDetails(change) {
     return detail;
 }
 
-function renderTickCard(tick, play, filters, expanded, reader, previous) {
+function renderTickCard(tick, play, filters, expanded, reader, previous, chatId = '') {
     const card = document.createElement('article');
     card.className = 'rt-sim-chronicle-item';
     const heading = document.createElement('h5');
@@ -56,7 +56,20 @@ function renderTickCard(tick, play, filters, expanded, reader, previous) {
     card.append(heading);
     const showRegional = tick.regional && !Object.values(filters).some(Boolean);
     if (tick.activity && !filters.room && !filters.faction) {
-        appendSimulationActivity(card, tick.activity, () => play(tick), { ...filters, tickId: tick.id, expanded, reader, previous });
+        appendSimulationActivity(card, tick.activity, () => play(tick), {
+            ...filters,
+            tickId: tick.id,
+            expanded,
+            reader,
+            previous,
+            chronicleTarget: chatId ? {
+                ownerKind: 'campaign',
+                ownerId: chatId,
+                scopeId: tick.scopeId || '',
+                tickId: tick.id,
+                jobId: tick.jobId || tick.id,
+            } : null,
+        });
     } else if (tick.changes.length) {
         const list = document.createElement('ul');
         list.className = 'rt-sim-chronicle-list';
@@ -367,7 +380,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         const history = reader.history(feed, records.slice().reverse(), paintTimeline, simulationEventText);
         if (!history) for (const tick of ticks) {
             const previous = records[records.findIndex(row => row.id === tick.id) - 1]?.activity;
-            feed.append(renderTickCard(tick, play, filters, expanded, reader, previous));
+            feed.append(renderTickCard(tick, play, filters, expanded, reader, previous, active.chatId));
         }
         if (!history && !ticks.length) {
             const empty = document.createElement('p');

@@ -1,5 +1,7 @@
 import { readHistoryBlob } from './tracker-history.js';
 import { MultihogStateError } from './errors.js';
+import { computeEvidenceRevision } from './chronicle-context.js';
+import { readChronicleAccountsForTicks } from './chronicle-store.js';
 import { legacySimulationActivity } from './simulation-activity.js';
 import { isSelectedVariantForChat } from './variant-effects.js';
 import { resolveAssetEffectiveArea } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
@@ -87,11 +89,24 @@ export function simulationTimeline(repository, chatId) {
         const reportId = report?.created?.find(item => item.id?.startsWith('WORLD:'))?.id;
         const regional = reportId && db.prepare(`SELECT e.content FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
             WHERE s.scope_id = ? AND e.public_id = ? AND e.category = 'WORLD'`).get(scope, reportId)?.content;
-        return [{ id: row.job_id, startedAt: row.started, timeLabel: timeLabel || 'Time not recorded',
+        return [{ id: row.job_id, jobId: row.job_id, scopeId: scope, variantId: variant || '',
+            evidenceRevision: output.activity ? computeEvidenceRevision(output.activity) : '',
+            startedAt: row.started, timeLabel: timeLabel || 'Time not recorded',
             elapsedMs: (row.reported || row.ended) - row.started, attempts: row.attempt_count, sites, arrivals, encounters,
             activity: output.activity || legacySimulationActivity(output), skipped: output.skipped,
             reportStatus: row.report_status, regional, changes: changes.map((change, index) => ({ ...change, id: `${row.job_id}/${index + 1}` })) }];
     });
+    const chroniclesByTick = readChronicleAccountsForTicks(db, {
+        ownerKind: 'campaign',
+        ownerId: chatId,
+        scopeId: scope,
+        audience: 'author',
+        ticks: committed.map(tick => ({ tickId: tick.id, variantId: tick.variantId, evidenceRevision: tick.evidenceRevision })),
+    });
+    const hydratedCommitted = committed.map(tick => ({
+        ...tick,
+        chronicles: chroniclesByTick.get(tick.id) || [],
+    }));
     const failed = db.prepare(`SELECT j.id, j.error_json, j.status, j.attempt_count, j.created_at, j.completed_at,
         json_extract(r.prompt_snapshot_json, '$.manualEvolution.timeAdvance.timeLabel') AS time_label
         FROM multihog_generation_jobs j JOIN multihog_generation_runs r ON r.id = j.run_id
@@ -104,5 +119,5 @@ export function simulationTimeline(repository, chatId) {
             status: row.status, attempts: row.attempt_count, elapsedMs: row.completed_at - row.created_at,
             error: error && { code: error.code, message: error.message }, changes: [] };
     });
-    return [...committed, ...failed].sort((a, b) => a.startedAt - b.startedAt);
+    return [...hydratedCommitted, ...failed].sort((a, b) => a.startedAt - b.startedAt);
 }

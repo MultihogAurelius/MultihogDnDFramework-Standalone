@@ -412,6 +412,40 @@ export function ensureMultihogSchema(database) {
         ) STRICT;
         CREATE INDEX IF NOT EXISTS multihog_world_history_world
             ON multihog_world_evolution_history(world_id, created_at DESC);
+        CREATE TABLE IF NOT EXISTS multihog_chronicle_accounts (
+            id TEXT PRIMARY KEY,
+            owner_kind TEXT NOT NULL CHECK (owner_kind IN ('campaign', 'world')),
+            owner_id TEXT NOT NULL,
+            chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
+            world_id TEXT REFERENCES multihog_world_simulations(id) ON DELETE CASCADE,
+            scope_id TEXT NOT NULL,
+            variant_id TEXT NOT NULL DEFAULT '',
+            audience TEXT NOT NULL CHECK (audience IN ('author', 'player')),
+            tick_id TEXT NOT NULL,
+            job_id TEXT NOT NULL,
+            history_id TEXT,
+            evidence_revision TEXT NOT NULL,
+            selection_key TEXT NOT NULL DEFAULT '',
+            is_complete INTEGER NOT NULL CHECK (is_complete IN (0, 1)),
+            revision INTEGER NOT NULL CHECK (revision > 0),
+            payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
+            metadata_json TEXT NOT NULL CHECK (json_valid(metadata_json)),
+            checksum TEXT NOT NULL,
+            raw_bytes INTEGER NOT NULL CHECK (raw_bytes >= 0),
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            CHECK ((owner_kind = 'campaign' AND chat_id = owner_id AND world_id IS NULL)
+                OR (owner_kind = 'world' AND world_id = owner_id AND chat_id IS NULL)),
+            CHECK ((selection_key = '' AND is_complete = 1)
+                OR (selection_key != '' AND is_complete = 0)),
+            UNIQUE (owner_kind, owner_id, scope_id, variant_id, audience, tick_id, evidence_revision, selection_key)
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_chronicle_owner_lookup
+            ON multihog_chronicle_accounts(owner_kind, owner_id, scope_id, audience, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS multihog_chronicle_tick_lookup
+            ON multihog_chronicle_accounts(owner_kind, owner_id, tick_id, evidence_revision);
+        CREATE INDEX IF NOT EXISTS multihog_chronicle_job_lookup
+            ON multihog_chronicle_accounts(owner_kind, owner_id, job_id);
     `);
     const timerColumns = new Set(database.prepare('PRAGMA table_info(multihog_bench_timers)').all().map(row => row.name));
     if (!timerColumns.has('original_return_at')) {
@@ -430,8 +464,8 @@ export function ensureMultihogSchema(database) {
             throw error;
         }
     }
-    const subjectTable = database.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'multihog_visual_subjects'").get();
-    if (subjectTable?.sql && !subjectTable.sql.includes("'scene'")) {
+    const subjectTable = database.prepare('SELECT sql FROM sqlite_master WHERE type = \'table\' AND name = \'multihog_visual_subjects\'').get();
+    if (subjectTable?.sql && !subjectTable.sql.includes('\'scene\'')) {
         const ownTx = !database.isTransaction;
         if (ownTx) database.exec('BEGIN IMMEDIATE');
         try {

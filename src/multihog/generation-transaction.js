@@ -23,6 +23,7 @@ const TABLES = Object.freeze([
     'multihog_generation_receipts', 'user_commit_ledger',
     'multihog_world_simulations', 'multihog_world_schedules', 'multihog_world_generation_runs',
     'multihog_world_generation_jobs', 'multihog_world_evolution_history',
+    'multihog_chronicle_accounts',
 ]);
 const MAX_RECEIPTS = 1_000;
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1_000;

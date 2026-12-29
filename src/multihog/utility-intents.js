@@ -29,16 +29,38 @@ import {
 const definitions = {
     'map-studio': {
         purpose: 'Map Studio', scopes: ['global', 'campaign'], kind: 'map-studio', error: 'INVALID_STUDIO_INTENT',
-        validate(intent) {
-            if (!['expansion', 'audit', 'history', 'chronicle', 'world', 'geography'].includes(intent.task) || typeof intent.instructions !== 'string'
-                || intent.instructions.length > 8000 || !intent.records || typeof intent.records !== 'object'
-                || JSON.stringify(intent.records).length > 100000) {
+        validate(intent, scope) {
+            if (!['expansion', 'audit', 'history', 'chronicle', 'world', 'geography'].includes(intent.task)
+                || typeof intent.instructions !== 'string' || intent.instructions.length > 8000) {
                 throw new MultihogStateError('Choose a smaller selection or report.', 'INVALID_STUDIO_INTENT', 400);
             }
-            if (intent.task === 'chronicle' && (!Array.isArray(intent.records.places) || !intent.records.places.length ||
-                intent.records.places.some(place => typeof place?.key !== 'string' || !Array.isArray(place.current) ||
-                    !place.current.length || place.current.some(event => !Number.isSafeInteger(event?.ref))))) {
-                throw new MultihogStateError('Supply the current numbered Chronicle records by place.', 'INVALID_STUDIO_INTENT', 400);
+            if (intent.task === 'chronicle') {
+                if (intent.records !== undefined) {
+                    throw new MultihogStateError('Chronicle requests must reference a committed simulation tick on the server.', 'INVALID_STUDIO_INTENT', 400);
+                }
+                const target = intent.target;
+                const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+                if (!target || typeof target !== 'object' || Array.isArray(target)
+                    || !['world', 'campaign'].includes(target.ownerKind)
+                    || typeof target.ownerId !== 'string' || !uuid.test(target.ownerId)
+                    || typeof target.tickId !== 'string' || !target.tickId.trim() || target.tickId.length > 256
+                    || (target.jobId !== undefined && (typeof target.jobId !== 'string' || target.jobId.length > 256))
+                    || (target.scopeId !== undefined && (typeof target.scopeId !== 'string' || target.scopeId.length > 256))
+                    || (target.audience !== undefined && target.audience !== 'author')
+                    || (target.siteId !== undefined && (typeof target.siteId !== 'string' || target.siteId.length > 256))
+                    || (target.regenerate !== undefined && typeof target.regenerate !== 'boolean')
+                    || (target.expectedAccountRevision !== undefined && (!Number.isSafeInteger(target.expectedAccountRevision) || target.expectedAccountRevision < 0))
+                    || (target.inputTokenBudget !== undefined && (!Number.isSafeInteger(target.inputTokenBudget) || target.inputTokenBudget < 1 || target.inputTokenBudget > 20_000))) {
+                    throw new MultihogStateError('Supply a valid committed Chronicle tick target.', 'INVALID_STUDIO_INTENT', 400);
+                }
+                if ((target.ownerKind === 'world' && scope !== 'global')
+                    || (target.ownerKind === 'campaign' && scope !== 'campaign')) {
+                    throw new MultihogStateError('Chronicle target scope does not match the request.', 'INVALID_STUDIO_INTENT', 400);
+                }
+                return;
+            }
+            if (!intent.records || typeof intent.records !== 'object' || JSON.stringify(intent.records).length > 100000) {
+                throw new MultihogStateError('Choose a smaller selection or report.', 'INVALID_STUDIO_INTENT', 400);
             }
         },
         build({ task, instructions, records }, settings) {

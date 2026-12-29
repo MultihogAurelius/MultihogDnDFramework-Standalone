@@ -71,11 +71,12 @@ function node(tag, text) {
     return el;
 }
 
-export function entityHistory(ticks) {
-    const journeys = new Map(), local = new Map(), subjects = new Map(), rows = [];
-    const steps = ticks.slice().reverse();
-    for (const { activity } of steps) {
-        for (const row of [...(activity?.events || []), ...(activity?.legs || [])]) {
+export function resolveTimelineIdentities(ticksChronological) {
+    const journeys = new Map(), local = new Map(), subjects = new Map(), eventKeys = new Map();
+    for (const tick of ticksChronological) {
+        const activity = tick?.activity;
+        if (!activity) continue;
+        for (const row of [...(activity.events || []), ...(activity.legs || [])]) {
             if (row.entityId && row.journeyId) journeys.set(row.journeyId, row.entityId);
         }
     }
@@ -84,7 +85,7 @@ export function entityHistory(ticks) {
         const area = JSON.stringify([row.site?.id, row.subject]);
         if (row.subject && row.kind === 'added') local.delete(area);
         let key = entity ? 'entity/' + entity : row.journeyId ? 'trip/' + row.journeyId : local.get(area);
-        if (!key && row.subject) key = JSON.stringify([area, tick.id, row.id]);
+        if (!key && row.subject) key = JSON.stringify([area, tick.id ?? tick.tickId, row.id]);
         if (!key || !row.name) return;
         if (row.subject) {
             if (row.kind === 'removed') local.delete(area);
@@ -98,13 +99,37 @@ export function entityHistory(ticks) {
         info.context ||= context;
         return key;
     }
+    for (const tick of ticksChronological) {
+        const activity = tick?.activity;
+        if (!activity) continue;
+        const items = [
+            ...(activity.events || []).map(event => ({ event, target: event, at: event.at })),
+            ...(activity.legs || []).map(leg => ({ event: leg, target: { ...leg, kind: 'travel', at: leg.to }, at: leg.to })),
+        ];
+        for (const { event, target } of items.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))) {
+            const keys = (target.parties || [target]).map(item => identify(item, tick)).filter(Boolean);
+            if (!keys.length) continue;
+            eventKeys.set(event, keys);
+            if (event.id) eventKeys.set(event.id, keys);
+        }
+    }
+    return { subjects, eventKeys };
+}
+
+export function entityHistory(ticks) {
+    const steps = ticks.slice().reverse();
+    const { subjects, eventKeys } = resolveTimelineIdentities(steps);
+    const rows = [];
     for (const tick of steps) {
         const activity = tick.activity;
         if (!activity) continue;
-        const items = [...activity.events, ...(activity.legs || []).map(leg => ({ ...leg, kind: 'travel', at: leg.to }))];
-        for (const event of items.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))) {
-            const keys = (event.parties || [event]).map(item => identify(item, tick)).filter(Boolean);
-            if (!keys.length) continue;
+        const items = [
+            ...(activity.events || []).map(raw => ({ raw, event: raw })),
+            ...(activity.legs || []).map(raw => ({ raw, event: { ...raw, kind: 'travel', at: raw.to } })),
+        ];
+        for (const { raw, event } of items.sort((a, b) => (a.event.at ?? Infinity) - (b.event.at ?? Infinity))) {
+            const keys = eventKeys.get(raw) || (raw.id ? eventKeys.get(raw.id) : null);
+            if (!keys?.length) continue;
             const road = event.kind === 'travel' && activity.geometry?.find(route => route.id === event.routeId);
             const direction = road && (event.beginning <= event.ending ? [road.from, road.to] : [road.to, road.from]);
             const movement = direction && event.name + ' traveled on the road from ' + direction[0].label + ' toward ' + direction[1].label
@@ -113,6 +138,28 @@ export function entityHistory(ticks) {
         }
     }
     return { subjects, rows };
+}
+
+function parseSavedAccount(saved, tickId, signature) {
+    const payload = saved?.payload || {};
+    const places = Array.isArray(payload.places) ? payload.places : [];
+    const cues = Array.isArray(payload.cues)
+        ? payload.cues
+        : places.flatMap(row => (row?.beats || []).filter(beat => Array.isArray(beat?.eventIds) && beat.eventIds.length));
+    return {
+        tickId,
+        signature,
+        accountId: saved.id || null,
+        revision: Number(saved.revision || 1),
+        selectionKey: saved.selectionKey || '',
+        isComplete: saved.isComplete !== undefined ? Boolean(saved.isComplete) : (saved.selectionKey || '') === '',
+        coverage: places.reduce((sum, place) => sum + (place.sourceEventIds?.length || place.sources?.length || 0), 0),
+        result: places,
+        cues,
+        omittedGroups: Array.isArray(payload.omittedGroups) ? payload.omittedGroups : [],
+        hydrated: true,
+        pending: Promise.resolve(payload),
+    };
 }
 
 export function createChronicleReader() {
@@ -133,6 +180,26 @@ export function createChronicleReader() {
         label.append(check, node('span', 'Write the latest tick with AI while open'));
         root.append(label);
     }
+    function matchingEntries(tickId, signature) {
+        return [...accounts.values()]
+            .filter(entry => entry.tickId === tickId && entry.signature === signature)
+            .sort((a, b) => Number(Boolean(b.isComplete)) - Number(Boolean(a.isComplete)) || (b.coverage || 0) - (a.coverage || 0));
+    }
+    function applyAccount(result, omittedGroups, groupKeys, paragraphs, disclosures) {
+        groupKeys.forEach((groupKey, i) => {
+            const row = result.find(item => item?.placeKey && item.placeKey === groupKey)
+                ?? (result[i] && !result[i].placeKey ? result[i] : null);
+            if (!row) return;
+            if (paragraphs[i]) paragraphs[i].textContent = row.prose;
+            for (const record of disclosures[i] || []) {
+                const cited = (Array.isArray(row.sourceEventIds) && record.eventId && row.sourceEventIds.includes(record.eventId))
+                    || (Array.isArray(row.sources) && row.sources.includes(record.ref));
+                record.el.classList?.toggle?.('is-cited', Boolean(cited));
+            }
+        });
+        const suffix = omittedGroups?.length ? ' · Some oversized event groups remain in Recorded events.' : '';
+        return `AI account · Supporting records are marked below.${suffix}`;
+    }
     return {
         reset() {
             accounts.clear();
@@ -143,78 +210,167 @@ export function createChronicleReader() {
         cues(tickId, activity) {
             const signature = JSON.stringify(activity);
             const beats = [], used = new Set();
-            const entries = [...accounts.values()].filter(entry => entry.tickId === tickId && entry.signature === signature);
-            // A complete account wins where filtered accounts cite the same records.
-            entries.sort((a, b) => b.coverage - a.coverage);
+            const entries = matchingEntries(tickId, signature);
             for (const { cues = [] } of entries) {
                 for (const cue of cues) {
                     if (beats.length === 24) return beats;
-                    if (cue.eventIds.some(id => used.has(id))) continue;
+                    if (!Array.isArray(cue?.eventIds) || cue.eventIds.some(id => used.has(id))) continue;
                     beats.push(cue);
                     cue.eventIds.forEach(id => used.add(id));
                 }
             }
             return beats;
         },
-        story(root, groups, tickId, previous, paragraphs, disclosures, activity) {
-            const request = chronicleRequest(groups, previous);
+        story(root, groups, tickId, previous, paragraphs, disclosures, activity, options = {}) {
+            const siteId = typeof options?.siteId === 'string' ? options.siteId.trim() : '';
+            const selectionKey = siteId ? `site:${siteId}` : '';
+            const chronicleTarget = options?.chronicleTarget || null;
+            const request = chronicleTarget ? null : chronicleRequest(groups, previous);
             const signature = JSON.stringify(activity);
-            const cacheKey = JSON.stringify([tickId, request, signature]);
-            const action = node('button', 'Write Chronicle');
+            const cacheKey = chronicleTarget
+                ? JSON.stringify([tickId, selectionKey, signature])
+                : JSON.stringify([tickId, request, signature]);
+            const groupKeys = [...groups.keys()];
+
+            const existing = chronicleTarget
+                ? (matchingEntries(tickId, signature).find(entry => entry.selectionKey === '' || entry.selectionKey === selectionKey) || null)
+                : (accounts.get(cacheKey) || null);
+
+            const action = node('button', existing?.result ? 'Regenerate' : 'Write Chronicle');
             action.type = 'button';
             action.className = 'rt-sim-preset-btn';
             const status = node('span', '');
             status.className = 'rt-world-library-help rt-sim-writing';
             status.setAttribute('role', 'status');
             root.append(action, status);
-            async function write() {
+
+            if (existing?.result) {
+                status.textContent = applyAccount(existing.result, existing.omittedGroups, groupKeys, paragraphs, disclosures);
+                if (!chronicleTarget || (selectionKey && existing.selectionKey === '')) action.hidden = true;
+            }
+
+            async function write({ regenerate = false } = {}) {
+                const prior = chronicleTarget
+                    ? (matchingEntries(tickId, signature).find(entry => entry.selectionKey === selectionKey) || existing)
+                    : accounts.get(cacheKey);
                 action.disabled = true;
                 status.setAttribute('data-working', 'true');
-                status.textContent = 'Writing local history…';
-                let entry = accounts.get(cacheKey);
+                status.textContent = regenerate ? 'Regenerating local history…' : 'Writing local history…';
+                let entry = !regenerate ? accounts.get(cacheKey) : null;
+                if (!entry && !regenerate && chronicleTarget) {
+                    entry = matchingEntries(tickId, signature).find(item => item.selectionKey === '' || item.selectionKey === selectionKey) || null;
+                }
                 if (!entry) {
-                    const pending = import('./studio-assistant.js').then(({ askStudio }) => askStudio('chronicle', request))
-                        .then(text => readChronicle(text, request));
-                    entry = { pending, tickId, signature, coverage: request.places.reduce((sum, place) => sum + place.current.length, 0) };
-                    accounts.set(cacheKey, entry);
-                    if (accounts.size > 100) accounts.delete(accounts.keys().next().value);
+                    const pending = chronicleTarget
+                        ? import('./studio-assistant.js').then(({ askStudio }) => askStudio('chronicle', {
+                            ...chronicleTarget,
+                            audience: 'author',
+                            ...(siteId ? { siteId } : {}),
+                            ...(regenerate ? { regenerate: true, expectedAccountRevision: prior?.selectionKey === selectionKey ? (prior?.revision || 0) : 0 } : {}),
+                        })).then(text => {
+                            const parsed = JSON.parse(text);
+                            if (!Array.isArray(parsed?.places)) throw new Error('Invalid account');
+                            return parsed;
+                        })
+                        : import('./studio-assistant.js').then(({ askStudio }) => askStudio('chronicle', request))
+                            .then(text => ({ places: readChronicle(text, request), isLegacy: true }));
+                    entry = {
+                        pending,
+                        tickId,
+                        signature,
+                        selectionKey,
+                        isComplete: selectionKey === '',
+                        coverage: [...groups.values()].reduce((sum, group) => sum + group.events.length, 0),
+                    };
+                    if (!regenerate) {
+                        accounts.set(cacheKey, entry);
+                        if (accounts.size > 100) accounts.delete(accounts.keys().next().value);
+                    }
                 }
                 try {
-                    const result = await entry.pending;
-                    if (accounts.get(cacheKey) !== entry) return;
-                    entry.cues = result.flatMap(row => (row?.beats || []).map(beat => ({
-                        ...beat, eventIds: beat.sources.map(ref => activity?.events[ref - 1]?.id),
-                    })).filter(beat => beat.eventIds.every(Boolean)));
-                    result.forEach((row, i) => {
-                        if (!row) return;
-                        paragraphs[i].textContent = row.prose;
-                        for (const record of disclosures[i]) {
-                            record.el.classList.toggle('is-cited', row.sources.includes(record.ref));
-                        }
-                    });
-                    action.hidden = true;
-                    status.textContent = 'AI account · Supporting records are marked below.';
+                    const parsed = await entry.pending;
+                    if (!regenerate && accounts.get(cacheKey) !== entry) return;
+                    const places = Array.isArray(parsed?.places) ? parsed.places : [];
+                    const cues = Array.isArray(parsed?.cues)
+                        ? parsed.cues
+                        : places.flatMap(row => (row?.beats || []).map(beat => ({
+                            ...beat,
+                            eventIds: Array.isArray(beat.eventIds)
+                                ? beat.eventIds
+                                : (beat.sources || []).map(ref => activity?.events[ref - 1]?.id),
+                        })).filter(beat => beat.eventIds.length && beat.eventIds.every(Boolean)));
+                    const resolved = {
+                        tickId,
+                        signature,
+                        accountId: parsed?.accountId || entry.accountId || null,
+                        revision: Number(parsed?.revision || entry.revision || 1),
+                        selectionKey: parsed?.selectionKey !== undefined ? parsed.selectionKey : selectionKey,
+                        isComplete: parsed?.isComplete !== undefined ? Boolean(parsed.isComplete) : selectionKey === '',
+                        coverage: entry.coverage,
+                        result: places,
+                        cues,
+                        omittedGroups: Array.isArray(parsed?.omittedGroups) ? parsed.omittedGroups : [],
+                    };
+                    // Mutate entry in place so concurrent subscribers sharing entry.pending all see the result.
+                    Object.assign(entry, resolved);
+                    const storeKey = chronicleTarget
+                        ? JSON.stringify([tickId, resolved.selectionKey, signature])
+                        : cacheKey;
+                    accounts.set(storeKey, entry);
+                    if (accounts.size > 100) accounts.delete(accounts.keys().next().value);
+                    status.textContent = applyAccount(resolved.result, resolved.omittedGroups, groupKeys, paragraphs, disclosures);
+                    if (chronicleTarget && !(selectionKey && resolved.selectionKey === '')) {
+                        action.textContent = 'Regenerate';
+                        action.hidden = false;
+                        action.disabled = false;
+                    } else {
+                        action.hidden = true;
+                    }
                 } catch {
-                    if (accounts.get(cacheKey) === entry) accounts.delete(cacheKey);
-                    status.textContent = 'Account unavailable. Recorded events remain available.';
+                    if (!regenerate && accounts.get(cacheKey) === entry) accounts.delete(cacheKey);
+                    status.textContent = regenerate && prior?.result
+                        ? 'Regeneration unavailable. Previous account preserved.'
+                        : 'Account unavailable. Recorded events remain available.';
                     action.disabled = false;
                 } finally {
                     status.setAttribute('data-working', 'false');
                 }
             }
-            action.onclick = write;
-            if (accounts.has(cacheKey) || (automatic && tickId === writeNext)) void write();
+            action.onclick = () => {
+                const hasSaved = chronicleTarget
+                    ? Boolean(matchingEntries(tickId, signature).find(entry => entry.selectionKey === selectionKey)?.result)
+                    : Boolean(existing?.result);
+                void write({ regenerate: hasSaved });
+            };
+            const hasPendingOrSaved = Boolean(existing && !existing.hydrated);
+            if (!existing?.result && (hasPendingOrSaved || (automatic && tickId === writeNext))) void write();
             if (tickId === writeNext) writeNext = '';
         },
         history(root, ticks, redraw, describe) {
-            const retained = new Map(ticks.map(tick => [tick.id, tick.activity]));
+            const retained = new Map(ticks.map(tick => [tick.id, JSON.stringify(tick.activity)]));
             for (const [key, entry] of accounts) {
-                if (!retained.has(entry.tickId) || (entry.signature && entry.signature !== JSON.stringify(retained.get(entry.tickId)))) accounts.delete(key);
+                if (!retained.has(entry.tickId) || (entry.signature && entry.signature !== retained.get(entry.tickId))) {
+                    accounts.delete(key);
+                }
+            }
+            // Hydrate saved server accounts without triggering any model requests.
+            for (const tick of ticks) {
+                const signature = retained.get(tick.id);
+                if (!tick.chronicles?.length || !signature) continue;
+                for (const saved of tick.chronicles) {
+                    const key = JSON.stringify([tick.id, saved.selectionKey || '', signature]);
+                    const current = accounts.get(key);
+                    if (!current || (current.hydrated && Number(saved.revision || 0) > Number(current.revision || 0))) {
+                        accounts.set(key, parseSavedAccount(saved, tick.id, signature));
+                    }
+                }
             }
             const latest = ticks.find(tick => tick.activity?.events?.length)?.id;
             if (latest !== newest) {
                 newest = latest;
-                writeNext = automatic ? latest : '';
+                const latestSig = retained.get(latest);
+                const alreadySaved = latest && [...accounts.values()].some(entry => entry.tickId === latest && entry.signature === latestSig && entry.result && entry.isComplete);
+                writeNext = automatic && !alreadySaved ? latest : '';
             }
             const { subjects, rows } = entityHistory(ticks);
             for (const key of selected) if (!subjects.has(key)) selected.delete(key);

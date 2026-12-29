@@ -1119,8 +1119,8 @@ function buildStaticEntries() {
         }),
         makeFieldEntry({
             id: 'maps.chronicle', name: 'Visualization Agent: Chronicle', category: 'maps', subcategory: 'Map Architect',
-            purpose: 'Writes local history and optional map replay captions from recorded simulation evidence.',
-            whenSent: 'When an author requests Chronicle writing or enables automatic writing after a simulation tick.',
+            purpose: 'Writes persisted local history and optional map replay captions from server-resolved committed evidence and budgeted historical context.',
+            whenSent: 'When an author writes or regenerates a Chronicle account or enables automatic writing after a simulation tick.',
             key: 'chronicleSystemPrompt',
             originalLocation: { tabId: 'maparchitect', label: 'Chronicle', selector: '.rt-sim-chronicle-item' },
         }),

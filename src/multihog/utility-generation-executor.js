@@ -3,7 +3,7 @@ import { modelCorrection } from './model-correction.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { normalizeTemplateOutput } from '../../public/scripts/multihog/template-persona.js';
-import { readChronicle } from '../../public/scripts/multihog/chronicle-reader.js';
+import { validateAndMergeChronicleBatches } from './chronicle-context.js';
 import { parseGeneratedTheme } from './theme-generation.js';
 import { collectUtilityOutput } from './utility-model-output.js';
 import { parseGeneratedCustomField } from './custom-field-generation.js';
@@ -101,12 +101,24 @@ export async function executeUtilityGeneration({
             output.content = JSON.stringify(output.customRng);
         }
         if (policy.resultContract === 'chronicle-v1') {
-            try {
-                const { records } = JSON.parse(run.messages.find(message => message.role === 'user')?.content);
-                output.content = JSON.stringify({ places: readChronicle(output.content, records).filter(Boolean) });
-            } catch {
-                throw new MultihogStateError('The Chronicle did not cite the supplied records.', 'INVALID_CHRONICLE_OUTPUT', 422);
+            const chronicle = asObject(policy.chronicle);
+            const batches = Array.isArray(chronicle.batches) ? chronicle.batches : [];
+            if (!batches.length) {
+                throw new MultihogStateError('The Chronicle request is missing its server-built evidence batches.', 'INVALID_CHRONICLE_OUTPUT', 422);
             }
+            const batchOutputs = [output.content];
+            for (const batch of batches.slice(1)) {
+                if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');
+                const nextOutput = await collectUtilityOutput(provider, {
+                    ...request,
+                    messages: [run.messages[0], { role: 'user', content: batch.userContent }],
+                });
+                if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');
+                batchOutputs.push(nextOutput.content);
+            }
+            const merged = validateAndMergeChronicleBatches(batchOutputs, batches, chronicle.omittedGroups || []);
+            output.chroniclePayload = merged;
+            output.content = JSON.stringify(merged);
         }
         if (policy.resultContract === 'tracker-theme-v1') {
             output.theme = parseGeneratedTheme(output.content);

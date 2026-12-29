@@ -120,4 +120,97 @@ describe('Chronicle reader', () => {
         expect(account[1]).toBeNull();
         expect(account[0].beats).toEqual([{ ...beat, icon: 'neutral', effect: 'badge', prominence: 'normal' }]);
     });
+
+    it('hydrates saved accounts with zero requests, prefers complete account when filtered, and skips saved ticks in auto mode', async () => {
+        const { askStudio } = await import('../../../multihog/studio-assistant.js');
+        askStudio.mockReset();
+        const reader = createChronicleReader();
+        const event = { id: 'tick-1/1', kind: 'changed', name: 'Gate', subject: 'gate', site: { id: 'port', label: 'Salt Port' } };
+        const saved = {
+            id: 'acc-1',
+            tickId: 'tick-1',
+            selectionKey: '',
+            isComplete: true,
+            revision: 1,
+            payload: {
+                places: [{ key: 'p0', placeKey: 'site/port', location: 'Salt Port', prose: 'Saved from SQLite.', sources: [1], sourceEventIds: ['tick-1/1'] }],
+                cues: [{ sources: [1], eventIds: ['tick-1/1'], title: 'Saved cue', caption: 'Hydrated caption.', icon: 'hammer', effect: 'pulse', prominence: 'normal' }],
+                omittedGroups: [{ placeKey: 'site/hamlet', reason: 'EXCEEDS_INPUT_BUDGET' }],
+            },
+        };
+        const ticks = [{ id: 'tick-1', activity: { events: [event] }, chronicles: [saved] }];
+        function element() {
+            return {
+                children: [],
+                classList: { toggle(cls, on) { this[cls] = on; } },
+                setAttribute() {},
+                append(...nodes) { this.children.push(...nodes); },
+            };
+        }
+        vi.stubGlobal('document', { createElement: element });
+        try {
+            const root = element();
+            reader.history(root, ticks, () => {}, () => '');
+            const toggle = root.children[0].children[0];
+            toggle.checked = true;
+            toggle.onchange();
+
+            const filteredBar = element();
+            const filteredParagraph = element();
+            const filteredDisclosure = element();
+            reader.story(
+                filteredBar,
+                new Map([['site/port', { label: 'Salt Port', events: [{ event, index: 0 }] }]]),
+                'tick-1',
+                null,
+                [filteredParagraph],
+                [[{ el: filteredDisclosure, ref: 1, eventId: 'tick-1/1' }]],
+                ticks[0].activity,
+                { siteId: 'port', chronicleTarget: { ownerKind: 'world', ownerId: '00000000-0000-0000-0000-000000000001', tickId: 'tick-1' } },
+            );
+            expect(filteredParagraph.textContent).toBe('Saved from SQLite.');
+            expect(filteredDisclosure.classList['is-cited']).toBe(true);
+            expect(filteredBar.children[0].hidden).toBe(true);
+            expect(filteredBar.children[1].textContent).toContain('Some oversized event groups remain in Recorded events.');
+            expect(reader.cues('tick-1', ticks[0].activity)).toMatchObject([{ title: 'Saved cue', eventIds: ['tick-1/1'] }]);
+            expect(askStudio).not.toHaveBeenCalled();
+
+            const bar = element();
+            const paragraph = element();
+            const disclosureEl = element();
+            reader.story(
+                bar,
+                new Map([['site/port', { label: 'Salt Port', events: [{ event, index: 0 }] }]]),
+                'tick-1',
+                null,
+                [paragraph],
+                [[{ el: disclosureEl, ref: 1, eventId: 'tick-1/1' }]],
+                ticks[0].activity,
+                { chronicleTarget: { ownerKind: 'world', ownerId: '00000000-0000-0000-0000-000000000001', tickId: 'tick-1' } },
+            );
+            expect(bar.children[0].textContent).toBe('Regenerate');
+            expect(bar.children[0].hidden).toBeFalsy();
+
+            // Failed explicit regeneration preserves previous account.
+            askStudio.mockRejectedValueOnce(new Error('Provider offline'));
+            bar.children[0].onclick();
+            await vi.waitFor(() => expect(bar.children[1].textContent).toBe('Regeneration unavailable. Previous account preserved.'));
+            expect(paragraph.textContent).toBe('Saved from SQLite.');
+            expect(reader.cues('tick-1', ticks[0].activity)).toMatchObject([{ title: 'Saved cue' }]);
+
+            // Successful regeneration updates prose and cues.
+            askStudio.mockResolvedValueOnce(JSON.stringify({
+                places: [{ key: 'p0', placeKey: 'site/port', prose: 'Rewritten account.', sources: [1], sourceEventIds: ['tick-1/1'] }],
+                cues: [{ sources: [1], eventIds: ['tick-1/1'], title: 'Updated cue', caption: 'New caption.' }],
+                revision: 2,
+                selectionKey: '',
+                isComplete: true,
+            }));
+            bar.children[0].onclick();
+            await vi.waitFor(() => expect(paragraph.textContent).toBe('Rewritten account.'));
+            expect(reader.cues('tick-1', ticks[0].activity)).toMatchObject([{ title: 'Updated cue' }]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
 });

@@ -66,16 +66,44 @@ describe('server-owned utility generation', () => {
         };
     }
 
-    test('Chronicle prose uses its own global prompt and validates captions against only the supplied evidence', async () => {
-        const records = { places: [{ key: 'p0', location: 'Salt Port', current: [{ ref: 1, name: 'Gate' }] }] };
-        const queued = multihog.queueUtilityRun(request({
+    test('Chronicle prose resolves committed evidence on the server, rejects browser records, and validates captions', async () => {
+        const legacyRecords = { places: [{ key: 'p0', location: 'Salt Port', current: [{ ref: 1, name: 'Gate' }] }] };
+        expect(() => multihog.queueUtilityRun(request({
             callerId: 'map-studio', purpose: 'Map Studio', scope: 'global', chatId: undefined,
             expectedChatRevision: undefined, messages: undefined, policy: {}, expectedGlobalRevision: 0,
-            intent: { kind: 'map-studio', task: 'chronicle', records, instructions: '' },
+            intent: { kind: 'map-studio', task: 'chronicle', records: legacyRecords, instructions: '' },
+        }))).toThrow(expect.objectContaining({ code: 'INVALID_STUDIO_INTENT' }));
+
+        const runId = 'run-chronicle-test';
+        const jobId = 'job-chronicle-test';
+        const now = Date.now();
+        const activity = {
+            version: 1, start: 0, end: 60, startLabel: 'Day 1, 08:00', endLabel: 'Day 1, 09:00',
+            events: [{ id: `${jobId}/1`, kind: 'changed', name: 'Gate', site: { id: 'port', label: 'Salt Port' },
+                fields: [{ field: 'state', before: 'BROKEN', after: 'OPEN' }] }],
+            legs: [], geometry: [], incomplete: false, scopeId: chat.chatId, jobId,
+        };
+        multihog.database.prepare(`INSERT INTO multihog_generation_runs(
+            id, chat_id, status, profile_snapshot_json, prompt_snapshot_json, input_revisions_json, mutation_id, created_at, updated_at, finalized_at
+        ) VALUES (?, ?, 'finalized', '{}', '{}', '{}', ?, ?, ?, ?)`).run(runId, chat.chatId, `mut-${runId}`, now, now, now);
+        multihog.database.prepare(`INSERT INTO multihog_generation_jobs(
+            id, run_id, chat_id, kind, required, status, output_json, created_at, updated_at, completed_at
+        ) VALUES (?, ?, ?, 'map-evolution', 1, 'succeeded', ?, ?, ?, ?)`).run(
+            jobId, runId, chat.chatId, JSON.stringify({ activity, timeLabel: 'Day 1, 09:00' }), now, now, now,
+        );
+
+        const queued = multihog.queueUtilityRun(request({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'campaign',
+            messages: undefined, policy: {}, expectedGlobalRevision: 0, expectedCampaignRevision: 0,
+            intent: { kind: 'map-studio', task: 'chronicle',
+                target: { ownerKind: 'campaign', ownerId: chat.chatId, tickId: jobId, jobId, audience: 'author' },
+                instructions: '' },
         }));
         const run = multihog.getUtilityRun(queued.runId);
         expect(run.messages[0].content).toContain('connected past-tense prose');
-        expect(JSON.parse(run.messages[1].content)).toEqual({ task: 'chronicle', records, instructions: '' });
+        expect(JSON.parse(run.messages[1].content).records.places[0]).toMatchObject({
+            key: 'p0', location: 'Salt Port', current: [expect.objectContaining({ ref: 1, name: 'Gate' })],
+        });
         expect(run.tools).toEqual([]);
         const tracker = multihog.getComponent('campaign', chat.chatId, 'tracker');
         const provider = { async *dispatch() {
@@ -89,8 +117,9 @@ describe('server-owned utility generation', () => {
             readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
         coordinator.runOnce(); await coordinator.waitForIdle();
         const result = multihog.getUtilityRun(queued.runId);
-        expect(JSON.parse(result.output.content).places[0].beats).toEqual([{ sources: [1], title: 'Gate repaired',
-            caption: 'The hinge was replaced.', icon: 'neutral', effect: 'badge', prominence: 'normal' }]);
+        expect(result.output.account).toMatchObject({ tickId: jobId, revision: 1, isComplete: true });
+        expect(JSON.parse(result.output.content).places[0].beats).toEqual([{ sources: [1], eventIds: [`${jobId}/1`],
+            title: 'Gate repaired', caption: 'The hinge was replaced.', icon: 'neutral', effect: 'badge', prominence: 'normal' }]);
         expect(multihog.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
     });
 

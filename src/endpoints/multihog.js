@@ -650,7 +650,7 @@ router.post('/profiles/delete', (request, response) => {
 router.post('/utility/start', (request, response) => {
     try {
         const result = repositoryFor(request).queueUtilityRun(request.body || {});
-        response.status(202).json(result);
+        response.status(result.reused ? 200 : 202).json(result);
     } catch (error) { sendError(response, error); }
 });
 
