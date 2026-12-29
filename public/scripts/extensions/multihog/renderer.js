@@ -2233,8 +2233,11 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
                         <div class="rt-aw-pane" data-aw-pane="world">
                             <div class="rt-aw-world-choice">
-                                <label>Adventure world<select id="rt-aw-world" class="text_pole"></select></label>
-                                <button type="button" class="rt-aw-btn" id="rt-aw-create-world"><i class="fa-solid fa-globe"></i> Create or Manage Worlds</button>
+                                <label for="rt-aw-world">Adventure world</label>
+                                <div class="rt-aw-world-row">
+                                    <select id="rt-aw-world" class="text_pole"></select>
+                                    <button type="button" class="rt-aw-btn" id="rt-aw-create-world"><i class="fa-solid fa-globe"></i> Create or Manage Worlds</button>
+                                </div>
                             </div>
                             <small class="rt-aw-muted">Choose a saved world for a read-only preview. Launching explicitly installs an independent copy for your adventure.</small>
                             <div class="rt-aw-field-label">Genre</div>

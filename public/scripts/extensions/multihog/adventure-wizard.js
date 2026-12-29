@@ -287,7 +287,8 @@ export function bindAdventureWizardEvents(rootEl) {
         worldPreviewHost = document.createElement('div');
         worldPreviewHost.id = 'rt-aw-world-preview';
         worldPreviewHost.className = 'rt-aw-world-preview';
-        picker.insertAdjacentElement('afterend', worldPreviewHost);
+        const worldChoice = section.querySelector('.rt-aw-world-choice');
+        (worldChoice || picker).insertAdjacentElement('afterend', worldPreviewHost);
     }
     function paintWorldPreview(text = '') {
         if (worldPreviewHost) worldPreviewHost.textContent = text;
