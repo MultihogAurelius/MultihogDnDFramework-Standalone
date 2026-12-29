@@ -432,8 +432,10 @@ export function createChronicleReader() {
             }
             const { subjects, rows } = entityHistory(ticks);
             for (const key of selected) if (!subjects.has(key)) selected.delete(key);
-            if (!selected.size && latest) toggleAutomatic(root, redraw);
-            if (!subjects.size) return false;
+            if (!subjects.size) {
+                if (latest) toggleAutomatic(root, redraw);
+                return false;
+            }
             const picker = node('details', '');
             picker.open = pickerOpen;
             picker.ontoggle = () => {
@@ -481,16 +483,23 @@ export function createChronicleReader() {
             picker.append(search, choices);
             root.append(picker);
             if (choicesScrollTop) choices.scrollTop = choicesScrollTop;
-            if (!selected.size) return false;
+            if (!selected.size && !pickerOpen) {
+                if (latest) toggleAutomatic(root, redraw);
+                return false;
+            }
             const clear = node('button', 'Back to Chronicle');
             clear.type = 'button';
             clear.className = 'rt-sim-preset-btn';
             clear.onclick = () => { selected.clear(); pickerOpen = false; redraw(); };
             const list = node('ol', '');
             list.className = 'rt-sim-chronicle-list rt-entity-history-list';
-            for (const { keys, event, movement, time } of rows) {
-                if (!keys.some(key => selected.has(key))) continue;
-                list.append(node('li', [time, movement || (event.kind === 'travel' ? event.name + ' traveled.' : describe(event, true))].filter(Boolean).join(' · ')));
+            if (!selected.size) {
+                list.append(node('li', 'No entities selected.'));
+            } else {
+                for (const { keys, event, movement, time } of rows) {
+                    if (!keys.some(key => selected.has(key))) continue;
+                    list.append(node('li', [time, movement || (event.kind === 'travel' ? event.name + ' traveled.' : describe(event, true))].filter(Boolean).join(' · ')));
+                }
             }
             root.append(clear, node('p', 'Oldest first · All sites across ' + ticks.length + ' retained steps. Times without an exact event time refer to the end of the step. Older or partial records may be missing.'), list);
             return true;

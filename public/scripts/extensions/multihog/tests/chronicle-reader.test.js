@@ -24,7 +24,7 @@ describe('Chronicle reader', () => {
                     'step', null, [paragraph], [[]], ticks[0].activity);
                 return { root, paragraph };
             };
-            const toggle = draw().root.children[0].children[0];
+            const toggle = draw().root.children[1].children[0];
             expect(askStudio).not.toHaveBeenCalled();
             toggle.checked = true;
             toggle.onchange();
@@ -57,7 +57,7 @@ describe('Chronicle reader', () => {
             };
             const first = draw();
             expect(first.history).toBe(false);
-            const choices = first.root.children[1].children[2].children;
+            const choices = first.root.children[0].children[2].children;
             for (const label of choices.slice(0, 2)) {
                 label.children[0].checked = true;
                 label.children[0].onchange();
@@ -69,7 +69,7 @@ describe('Chronicle reader', () => {
             result.root.children[1].onclick();
             const afterBack = draw();
             expect(afterBack.history).toBe(false);
-            expect(afterBack.root.children[1].open).toBe(false);
+            expect(afterBack.root.children[0].open).toBe(false);
         } finally {
             vi.unstubAllGlobals();
         }
@@ -97,7 +97,7 @@ describe('Chronicle reader', () => {
                 return { root, history };
             };
             const first = draw();
-            const picker = first.root.children[1];
+            const picker = first.root.children[0];
             expect(picker.open).toBe(false);
             const search = picker.children[1];
             const choices = picker.children[2];
@@ -116,31 +116,32 @@ describe('Chronicle reader', () => {
             expect(selectedPicker.children[1].value).toBe('a');
             expect(selectedPicker.children[2].scrollTop).toBe(42);
 
-            // Unchecking the last selected entity keeps the drawer open with nothing checked.
+            // Unchecking the last selected entity keeps the drawer open and the history layout stable.
             const alphaCheckSelected = selectedPicker.children[2].children[0].children[0];
             alphaCheckSelected.checked = false;
             alphaCheckSelected.onchange();
 
             const afterUncheck = draw();
-            expect(afterUncheck.history).toBe(false);
-            const afterPicker = afterUncheck.root.children[1];
+            expect(afterUncheck.history).toBe(true);
+            const afterPicker = afterUncheck.root.children[0];
             expect(afterPicker.open).toBe(true);
             expect(afterPicker.children[1].value).toBe('a');
             expect(afterPicker.children[2].scrollTop).toBe(42);
+            expect(afterUncheck.root.children.at(-1).className).toContain('rt-entity-history-list');
+            expect(afterUncheck.root.children.at(-1).children.map(item => item.textContent)).toEqual(['No entities selected.']);
 
-            // Back to Chronicle explicitly closes the drawer.
-            const recheck = afterPicker.children[2].children[0].children[0];
-            recheck.checked = true;
-            recheck.onchange();
-            draw().root.children[1].onclick();
-            expect(draw().root.children[1].open).toBe(false);
+            // Back to Chronicle explicitly closes the drawer and restores the Chronicle view.
+            afterUncheck.root.children[1].onclick();
+            const afterBack = draw();
+            expect(afterBack.history).toBe(false);
+            expect(afterBack.root.children[0].open).toBe(false);
 
             // reset() clears drawer open state, search query, and scroll position.
-            const reopen = draw().root.children[1];
+            const reopen = draw().root.children[0];
             reopen.open = true;
             reopen.ontoggle();
             reader.reset();
-            const afterReset = draw().root.children[1];
+            const afterReset = draw().root.children[0];
             expect(afterReset.open).toBe(false);
             expect(afterReset.children[1].value).toBe('');
             expect(afterReset.children[2].scrollTop).toBeUndefined();
@@ -228,7 +229,7 @@ describe('Chronicle reader', () => {
         try {
             const root = element();
             reader.history(root, ticks, () => {}, () => '');
-            const toggle = root.children[0].children[0];
+            const toggle = root.children[1].children[0];
             toggle.checked = true;
             toggle.onchange();
 
