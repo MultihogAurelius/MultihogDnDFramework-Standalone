@@ -38,6 +38,7 @@ Ask the user on a case-by-case basis whether they want a simulation feature test
 - `public/scripts/multihog/` contains browser controllers, API clients, and shared modules. Check server imports before introducing browser-only dependencies here.
 - `src/endpoints/multihog.js` handles HTTP requests. `src/multihog/` owns server orchestration, generation jobs, and campaign persistence. Start at `generation-coordinator.js` to trace job execution.
 - For world-library export, import, launch, saved-world selection, and independent simulation, consult [living world library](docs/living-world-library.md); it records the shipped workflows, recovery contracts, and remaining validation scope.
+- Consult [visual simulation history and map replay](docs/visual-simulation-history.md) before changing tick evidence, journey or clash playback, the Visualization Agent, or player-visible map activity. It separates the current retention audit from the proposed implementation.
 
 Keep authoritative execution on the server. Have browser controllers submit intents and render results. Reuse shared logic when a preview and server execution need the same calculation.
 

@@ -1,0 +1,166 @@
+# Visual simulation history and map replay
+
+**Implementation plan, not shipped.** Source audit at `9b89d4008` on `feature/granular-map-editor`. This is a static trace of production code and the reported independent Chronicle example. No live campaign, generated history, inference performance or interaction was tested. All defaults and budgets below are proposals.
+
+## What a player should be able to see
+
+After two eight-hour advances on the Brine Coast the player saw “Updated 2 records”, the same two location IDs twice, and “1 active journey”. Those facts alone cannot tell us who left, what changed, or even whether the two updates represent different events. Do not invent a story for this example.
+
+The release test is to answer **who did what, where, when, what changed for them, and how do we know?** A spectator should be able to watch it happen, pause on a person, follow them across sites, then read the same account after restarting. Unrecorded causes should stay unknown.
+
+| Surface | Proposed behavior |
+| --- | --- |
+| Independent **Simulate a World** | Show author activity and named journeys by default. Animate the latest committed interval and offer continuous playback while the server advances independently. No chat required. |
+| **Simulate Current World** | Use the same author replay and Chronicle for manual campaign simulation, including individual steps inside a grouped advance. Keep existing edit, branch and undo controls separate. |
+| Ordinary play | Offer an opt-in **World Map activity** setting, off by default. Show only learned developments, last known positions and a **Replay since last viewed** action. Never interrupt narration or advance time by opening the map. |
+| Explicit GM view | Show author evidence in the existing privileged view. Returning to player view drops the author projection immediately. A player setting cannot grant author access. |
+
+Keep the world open-ended. A visual vocabulary describes how to draw an occurrence. It imposes no new action types, gameplay decisions, required explanations or reporting instructions on Map Evolution. XP, directed autonomy, chat reconciliation, and changes to casualty rules are separate projects.
+
+## Audit of the current paths
+
+Read this alongside [world simulation and scenario authoring](world-simulation-and-scenario-authoring.md), [independent worlds](living-world-library.md), [transit](map-evolution-transit-plan.md), [Champions](map-evolution-champions.md) and [geography and distance](Multihog%20location%20tiers%20and%20world%20maps.md#shipped-distance-presentation).
+
+### What survives a pass
+
+| Stage and source | Already available | Loss or limitation |
+| --- | --- | --- |
+| [Map Evolution executor](../src/multihog/map-evolution-executor.js), site loop and `complete` | Parses and validates a transaction, reconciles casualties, appends journeys and returns site names, IDs, operation ID, changed flag, departure count, clash results and adjustments where present. Simulation diagnostics can include attempts and rejections. | The site result is not an ordered list of accepted operations. A departure count cannot identify a traveler. Multiple edits to one asset can cancel in the final diff. A retry or sealed roll is not proof of a committed event. |
+| [Evolution digests and threads](../public/scripts/extensions/multihog/map-evolution-lib.js) | `summarizeEvolutionDigest` can use existing actor and cause text. The executor builds a digest for later work. Campaign backlog and threads retain selected context and can be compressed. | Independent mode skips those campaign backlog and thread updates. Digest text mixes IDs and prose. Neither the digest nor evolving memory is a complete permanent account. Capture useful accepted explanations before summarization and compaction. |
+| [Road crossings](../public/scripts/extensions/multihog/map-enroute-lib.js) and executor phases for crossings and arrivals | Crossing calculation knows absolute minute and route fraction. Output includes route, time, distance from start, parties, missed or met result, and, where applicable, summary, transfers and clashes. Arrivals have journey, site, local carrier/cargo IDs, entry area and arrival minute. | The crossing output omits the computed fraction. Landing clears the journey payload and keeps a stock manifest. Local IDs can change. A trip can begin and end before the next poll. Missed encounters are not meetings. Arrival labels can reflect the batch maximum, so use each arrival's numeric time. |
+| [Campaign commit](../src/multihog/repository.js) and [job summaries](../src/multihog/job-commit-summary.js) | Before/after maps and threads are available during commit. Job output can include a human summary capped at 32 items with clipped text. Location review may follow. | Summaries are diagnostics, can truncate, and do not supply a durable trajectory. The evolution undo capture is gated on manual mode. Background play cannot depend on it. A later review is a separate commit. |
+| [Campaign history](../src/multihog/evolution-history.js) and [timeline](../src/multihog/simulation-timeline.js) | Checksum-verified history captures touched component leaves, maps and overview fields. The timeline joins successful jobs, suppresses undone records, compares areas/assets and journeys, and reports failed simulation steps separately. | At most five undo records, with a 16 MiB raw budget. Grouped steps can share one before/after record. The timeline joins by history ID, so a group cannot reliably represent every step's output. Local row IDs and generated change ordinals are insufficient for following an individual. |
+| [Independent commit and timeline](../src/multihog/world-simulation.js), [HTTP routes](../src/endpoints/multihog.js) | The worker uses the same executor. Job output retains site, arrival and encounter results when emitted, plus write metadata. With writes, the runtime captures separate before/after leaves. Timeline defaults to 50 runs, capped at 100. | Only five detailed blobs per world, oversized blobs above 16 MiB skipped. HTTP payloads require explicit opt-in and are capped at 1 MiB raw each. Job output survives separately. The runtime sets `changed` from writes, so a clock or bookkeeping write need not be a story event. |
+
+### What is already drawable
+
+- [Independent panel](../public/scripts/multihog/world-simulation-panel.js) counts current journeys, calls the [summary formatter](../public/scripts/multihog/world-simulation-ui.js), and can display affected IDs or raw data. Selecting a chart site reports its label. The first improvement needs no model call. Render known traveler names, endpoints, times, encounters and arrivals directly.
+- [Campaign panel](../public/scripts/extensions/multihog/src/ui/panel/world-simulation.js) already shows journey pills, change cards, filters and **Write Account**. It sends filtered diffs to `askStudio('history', …)` and validates citation membership. This is a useful interaction precedent. Valid IDs alone do not prove the prose or causality. A browser request cannot cover a closed panel and a running server schedule.
+- [World chart](../public/scripts/multihog/world-chart.js) is shared by both panels, the [ordinary map](../public/scripts/multihog/world-map.js) and unrelated previews. `chartRoad` and `pointAt` handle bends, and `drawTraffic` already positions directional markers. Curves are cached for the debug toggle. [Server map projection](../src/multihog/world-map.js) adds `projectRoadTraffic` only for GM views. Reuse geometry and marker layout without enabling debug traffic for players. Existing traffic is a current sample, not a time series.
+
+**Conclusion.** First expose retained evidence. Then close the gaps at commit. Increasing the undo limit, scraping summaries, polling current maps faster, or giving an LLM the final map cannot recover intermediate events or reliably identify a vanished traveler.
+
+## Implementation sequence
+
+### 1. Establish fixtures and ship a readable fallback
+
+1. Use real temporary repositories and controlled provider responses. Seed two named sites, a bent road, two same-named individuals, a third-party observer, and a traveler already on the road. Record two eight-hour commits, a quiet pass, a rejection followed by correction, and a failed pass. Capture expected facts at each boundary independently of UI text.
+2. Extract the reusable comparisons from `changesForSite` and formatting from `formatHumanChange`. Normalize both history shapes on the server. Resolve labels in the correct scope and at the recorded time when available. Put technical IDs in author diagnostics only. If a label is unavailable say “Unknown traveler” or “Location unavailable”.
+3. Give both panels a named active-journey strip, event list and site selection. Show origin, destination, direction, current progress and expected arrival where known. Distinguish no material change, incomplete history, skipped, pending and failed. Keep the existing raw view behind author diagnostics.
+4. Backfill on read only where retained evidence supports it. Mark partial coverage and disable unsupported replay segments. Never infer old positions from today's inhabitants. Affected IDs alone support a named location update at most.
+
+**Exit check.** With inference disabled, the fixture's second tick shows what happened to the traveler without opening JSON. A record-only legacy tick admits its limits. Confirm the remaining missing facts before expanding storage.
+
+### 2. Capture compact committed evidence
+
+Use one shared server extractor for manual, scheduled and background Map Evolution. Add no new dependency. In the executor collect a transient, allowlisted list of accepted operations after validation and reconciliation. Associate resolved creation IDs, actor/cause snippets, departures, landed payload identities and crossing fractions while still available. Keep each attempt private until accepted. Pass this list internally to the two completion paths, outside provider messages and client-visible raw output.
+
+Inside the existing per-user SQLite write transaction compare the actual touched pre/post records and successful receipts. Reuse the campaign commit's map collections and independent leaf capture. For ordinary play capture only touched map and journey inputs when enabled, without turning on manual undo. Capture motion through an interval even when no journey row changed. Distinguish a validated operation's stated reason from measured outcomes. Omit rejected, duplicate, superseded or uncorroborated effects. Record corrections from a later committed review separately only if they materially change the account.
+
+| Retain per committed step | Minimum information and purpose |
+| --- | --- |
+| Identity and timing | Version, owner kind, world UUID or immutable chat UUID, active scope, branch/variant when applicable, run ID, actual job ID, group ID if any, commit order, source revision, start/end world minutes and available labels. Distinguish exact, interval-only and unknown timing. |
+| Evidence | Stable event ID assigned once per job and accepted occurrence, source operation/receipt references scoped to pass and site, affected subjects, typed field changes, bounded actor/cause and encounter excerpts with provenance. Include quantity, ownership, condition and effective location when changed. No raw model transcript, reasoning, memo, chat or full map copies. |
+| Subjects | Entity ID where present, historical display name, site and local ID at each endpoint, journey ID, carrier/passenger/cargo links and arrival remaps. Without durable identity use a scoped local occurrence. Stop continuity at ambiguity, removal or ID reuse. Never merge by name. |
+| Motion | Leg start/end minutes, route ID, direction, start/end fractions, stops, holds, delay revisions, arrival and gateway transitions. Preserve minimal event-time geometry or a retained immutable geometry reference including endpoint positions and bends. Store a crossing's normalized position before rounding distance. |
+| Clash | Site or road anchor, parties, objective, actual outcome, reconciled changes in strength, confirmed individual losses, wounds and survivor disposition when known. Distinguish count losses from known deaths. Retain source references for audit. Never infer death from removal, compaction, departure or a preliminary roll. |
+| Visibility and completeness | Evidence links to discoverable subjects, fields and observations. Default unknown facts to private. Mark gaps, clipping and unavailable geometry explicitly. Keep author-only data out of player responses. |
+
+Use the existing job tables for ownership and retry identity. Add a bounded derived history table and indexed subject/site links in [schema](../src/multihog/schema.js) only for evidence that must outlive job or undo pruning. Use owner-specific foreign keys and indexes, following existing deletion behavior. Register new tables with [generation transactions](../src/multihog/generation-transaction.js) where required. Back up and verify before migration. Do not add a competing recovery source. Gameplay never reads presentation data as state.
+
+- Uniqueness by owner, scope and actual source job prevents duplicate ticks on lease recovery. Group membership controls undo, never deduplication. Use committed sequence for pagination and ordering ties. Event references remain stable across reformatting.
+- Write compact facts atomically with the source commit. No inference, network calls or asynchronous yields inside writes. Bound malformed or excessive optional data before insertion. Prefer a minimal incomplete record if extraction fails, using a savepoint for recoverable presentation errors. Preserve normal rollback on database integrity failures. No record from a rolled-back source.
+- Proposed initial budget per owner is 200 steps or 16 MiB of combined evidence and derived output, whichever binds first, with a 256 KiB target maximum per step. Measure actual encoded sizes, index overhead and write latency before finalizing. Preserve identities, timings and outcomes ahead of prose. Prune oldest complete steps with their links, pending work and renderings. Expose earliest available history and gaps. Do not grow existing undo blobs.
+- Undo, redo, branch restoration and variant changes must hide or restore the matching committed steps atomically. Invalidate stale derivatives and in-flight work. Isolate branches and start new library copies, launches and exports without inherited presentation records. Never reuse chat filenames or copy foreign identifiers across scopes. Test chat/world deletion and cleanup.
+
+**Exit check.** After more than five commits, restart and follow a renamed traveler through departure, clash, arrival and local ID remapping. A grouped advance still has individual steps. A failed operation, duplicate retry and missed crossing produce no phantom fight.
+
+### 3. Serve one history through three views
+
+Extend the existing simulation timeline routes with a versioned, bounded event projection. Keep old response fields for current clients. Provide a separate player-safe read through the World Map service. Authenticate and resolve the owner, live scope, view and entitlement on the server. Never let a query flag turn a player request into a GM request. Use the existing chat identity, revision and navigation guards.
+
+| Read | Return |
+| --- | --- |
+| Chronicle page | Commit cursor, coverage, world time, named headline, material changes and available playback for each visible interval. Default to recent events, with older pages on demand. |
+| Site or entity history | The same event IDs filtered by indexed references. Include prior names, last known state with observation time, related entities and links to the relevant replay instant. Show subjects that left or died. |
+| Replay detail | Visible start markers, timed legs, discrete state transitions, historic anchors, captions and end markers for the selected interval. Fetch only the selected steps. Never require full undo payloads in the client. |
+
+Render from the same projection in both panels. Make the map and feed mutually navigable. Selecting a location opens its developments and recorded inhabitants. Selecting a traveler opens their path and history. Selecting a clash opens the participants and result. Selecting an event focuses the map without losing playback position. Give quiet and failed steps distinct status lines. Keep field diffs available separately.
+
+Use the existing polling lifecycle. Include presentation revision in refresh detection so a completed account appears without another tick. Preserve pan, zoom, selected subject, scroll and expanded cards. Abort stale reads and clear overlays on world, chat, scope or audience change.
+
+### 4. Animate recorded time
+
+Extend `mountWorldChart` with an optional activity layer and cleanup handle. Other callers, including the wizard and library previews, remain static. Build route curves once per chart geometry revision, independent of the debug checkbox. Keep overlays in the same transformed SVG group as the map. Reproject on viewport changes without restarting time. Use one animation frame loop per active chart and dispose it on unmount.
+
+1. **Start.** Offer **Play tick**, pause, scrub, previous/next event, speed, skip and return to live. Compress an eight-hour interval into seconds. Show the world clock and an explicit replay indicator. Use a short visual hold for simultaneous events. Preserve the real timestamps.
+2. **Move.** Evaluate position from recorded world time on each leg, using the existing direction and route progress rules. Interpolate between stored fractions along `chartRoad(...).pointAt(...)`. Clip journeys spanning several ticks. Split at delays, contact, diversions and holds. Show a gateway transition at its endpoints. Never animate a straight road across an unknown route.
+3. **Meet.** Anchor a confirmed roadside meeting at its crossing, or a site battle at the site. Show converging markers only for recorded movements. Reveal objective, sides, losses and confirmed wounds in a compact card. Distinguish passage, trade and parley from combat. Apply the committed disposition, including held survivors, without assuming that losers retreated. Do not invent strike order or precise combat duration.
+4. **Show other changes.** Pulse affected sites, mark appearances or departures and display short labels. Group simultaneous markers by location with an expandable list. Put untimed developments in a “During this interval” group. Visual ordering is not a claim about causation. If a location lacks coordinates, keep its card without guessing a pin.
+5. **Seek.** Compute the scene from the recorded start and events up to the cursor. Scrubbing backward must restore previous counts, positions and icons. Reaching the end must agree with the recorded visible end state. Playback never calls an executor, rolls dice, edits geography, writes campaign time or requests inference.
+6. **Continuous mode.** Queue newly committed steps while watching, with a visible backlog and **Jump to latest**. Never overwrite the currently playing step with a poll. Pausing playback does not pause the server schedule. Stopping continuous simulation does not delete history. Opening a historical site must not silently show today's occupants as past occupants.
+
+Provide keyboard controls, readable text equivalents, reduced-motion stepping, icons plus labels independent of color, and a compact layout. Keep labels on one line, wrap button groups, and update both Multihog themes. Measure clutter on dense maps. Calm the overlay when idle.
+
+**Exit check.** With no LLM available, play, rewind and replay a bent-road encounter twice. Both runs show the same participants, time, place, casualties and final positions. Opening or closing replay changes no world records.
+
+### 5. Add the optional Visualization Agent
+
+One separate post-commit request can supply the post-mortem and visual suggestions together. Start with one batch per material tick, coalesce duplicates, skip quiet steps and deterministic-only steps that need no interpretation. Provide an on-demand account as well. Leave automatic inference opt-in until latency, queue behavior and cost have been measured. Deterministic visualization stays available regardless.
+
+**Isolation is a release condition.** Never add reporting text, tools, output fields or extra reasoning to the Evolution prompt. Never feed an account, icon, priority or history summary back to the Narrator, Map Evolution, World Progression, lore, memory or map. Reuse server provider resolution and generation profiles, with a distinct selectable profile and a matching Prompt Library entry. No world mutation tools. No dependency from simulation completion to visualization completion.
+
+- Use persisted pending status on the derived record or an existing compatible server job queue. Claim after commit with a bounded lease, retry count and backoff. Deduplicate by owner, source step, evidence revision, audience and prompt version. Cancel obsolete work after undo, pruning or opt-out. Recheck all keys before publishing. Failed output leaves the factual rendering intact.
+- Prefer gameplay and simulation requests. A low-priority call already running on a single inference slot can still delay the next request. On shared single-slot or unknown capacity use on-demand or idle-only dispatch with cancellation where supported. Recommend a separate endpoint for uninterrupted continuous playback. Do not promise zero resource contention. Measure queue delays and token usage.
+- Supply only allowlisted committed excerpts, changed values, event-time labels, participant references and existing explanations necessary for this batch. Treat text as untrusted evidence. Exclude rejected attempts, private reasoning, unrelated maps, transcripts and full character sheets. Split oversized input at event boundaries and signal omissions. Never silently omit the other side of a clash.
+- Request a short account, event titles, prominence and optional visual cues with exact evidence references. Keep amounts, timestamps, routes, identities, movement and casualty outcomes server-owned. Preserve deterministic cards for every event even if the agent groups or overlooks some.
+
+Illustrative response for two records mentioning similar dreams at separate sites, with no established transmission mechanism
+
+```json
+{
+  "items": [{
+    "title": "Dreams of a submerged city",
+    "account": "Monks at the Abbey and fishermen in the Hamlet reported similar dreams.",
+    "evidence": ["ev7", "ev9"],
+    "prominence": "high",
+    "cues": [
+      { "effect": "pulse", "anchor": "ev7", "icon": "eye", "palette": "violet" },
+      { "effect": "pulse", "anchor": "ev9", "icon": "eye", "palette": "violet" }
+    ]
+  }]
+}
+```
+
+Allow a small set of presentation primitives such as pulse, badge, highlight, fade, caption, line and radius. Anchor to supplied references only. Reserve travel, conflict and death markers for verified evidence. Require supported links for directional lines and known extent for geographic radii. Similar dreams alone justify neither a spreading wave nor a causal arrow. A novel phenomenon can always use a caption and generic highlight.
+
+Validate schema, size, audience, references, enum values, multiplicity and anchor compatibility on the server. Resolve icons and colors locally. Accept no generated HTML, CSS, SVG, coordinates, executable actions or remote assets. Render prose as text, label it as interpretation and link it to underlying records. Citation membership cannot guarantee truth. Reject contradictions detectable from structured facts and fall back per item. Allow dismissal without altering history. Keep suggestions stable during active playback and apply new ones on the next play.
+
+**Exit check.** Compare identical controlled simulation inputs with visualization off, successful, malformed, stalled and unavailable. Evolution messages, tools, receipt handling and committed world facts must match. Replay after restart reuses the saved account with zero additional inference.
+
+### 6. Paint the World Map during ordinary play
+
+Start with committed background Map Evolution and its journeys. Do not mine chat text or silently expand to every Narrator, Map Updater or editor mutation. Reuse existing campaign settings for the opt-in. When disabled, stop new background presentation work and clear player overlays. Author simulation remains independently usable. Mark the beginning of available coverage when enabled partway through play.
+
+1. Trace the existing player projection, observations, discovery and travel contact at implementation time. Write a visibility matrix for names, positions, paths, times, subjects, outcomes and causes. Knowing a site exists does not reveal what happens there. If there is no evidence the player learned a fact, omit it. Start with positively observed cases even if that means a sparse map.
+2. Filter on the server **before** serialization, summarization, counts, significance ranking and agent input. Use separate audience-specific evidence, references and caches. Never summarize an omniscient account for the player. A private casualty cannot leak through a title, animation, tooltip, hidden DOM, count, citation, route endpoint or response metadata.
+3. Distinguish occurrence time from discovery time. Use only observed segments and last known positions. Do not extrapolate hidden travel. Show a later report as learned later, without granting continuous tracking. Keep player evidence distinct from GM knowledge on switch, reload, character change and branch restore. Drop stale requests and pending accounts on visibility changes.
+4. On opening the map show visible developments since the last acknowledged view. Use a per-user, chat UUID, character and audience scoped cursor, with a separate discovery sequence for late news. Advance it on explicit acknowledgement or completed viewing, never on a background poll. Keep incomplete coverage visible. No browser campaign snapshots. Do not let an author replay mark player events as read.
+
+**Exit check.** Seed a known village, an unseen assassination there and a privately traveling witness. Player output and model input must be indistinguishable from the equivalent visible history without the hidden events. Later reveal only a report of the death. Verify the witness, attacker and route stay hidden. Check disabled mode and ordinary chat startup with no provider available.
+
+## Verification and release gates
+
+| Area | Automated evidence required |
+| --- | --- |
+| Capture and persistence | Extend world simulation, manual evolution, job summary, transit and storage suites. Include no-op clock writes, transient changes, same-tick departure/arrival, stale revisions, failed commits, grouped undo/redo, unrelated scope, retry after lease expiry, compaction, oversized evidence, pruning, migration, deletion and restart. |
+| Semantics | Include missed crossing, trade, cargo transfer, actual clash, Champion saved versus killed, anonymous losses, held contact, renamed/missing endpoints, route edit, duplicate names and an unfamiliar noncombat event. Check exact facts and explicit unknowns. |
+| Access and isolation | Exercise both HTTP surfaces, cross-user denials, stale scope/variant, late observations, player/GM switching, malicious event text, forged citations, invalid cues, stale worker results and disabled inference. Assert no presentation fields enter production simulation prompts or exported packages. |
+| Playback and presentation | Unit-test the pure scene-at-time calculation with a fake clock, forward/reverse progress, gaps, skip, reduced motion, refresh during playback, ordered continuous backlog, listener cleanup and unchanged static preview callers. Check formatter output for human names and absent raw IDs. |
+| Cost and reliability | Record bytes per tick, pruning frequency, read and commit latency, frame computation cost, provider wait, batch size, queue depth and fallback rate over several world sizes. Compare against the same cases without visualization. Tune limits before enabling automatic inference. |
+
+Run the relevant Jest files under Node 24.19 or later in the 24 series, including `world-simulation.test.js`, `world-simulation-controller.test.js`, `manual-evolution.test.js`, `map-transit.test.js`, `job-commit-summary.test.js` and the new evidence, projection and worker suites. Run the full extension Vitest suite and ESLint on changed JavaScript. Follow [repository validation rules](../AGENTS.md). Use a CLI dyno only with explicit opt-in for simulation behavior, never for presentation. Automated contracts do not establish visual readability. Reserve visual assessment for the contributor's own play session.
+
+**Contributor acceptance exercise.** Run the Brine Coast for two eight-hour steps. Identify the traveler and destination without expanding diagnostics. Follow one entity across the map, pause at an encounter, inspect its outcome and replay it. Repeat after six more steps and a restart. In ordinary play compare the visible map before and after learning a fact. Record any question the screen cannot answer and trace it to missing evidence, projection, wording or rendering.
+
+Deliver stages 1–4 as independently useful work on the basic simulator. Stage 5 can proceed once the evidence contract is stable. Stage 6 can ship with deterministic cues before player-facing inference is enabled. Keep the player guide, this plan's shipped-status notes and any changed Prompt Library entries synchronized in each implementation change. No new gameplay taxonomy, dependency or model service is required for basic replay.
