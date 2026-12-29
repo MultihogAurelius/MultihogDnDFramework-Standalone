@@ -51,7 +51,7 @@ export function createBlankWorldLibrary({ title, premise = '', time = 'Day 1, 08
     for (let regionIndex = 0; regionIndex < regions; regionIndex++) {
         const regionKey = `region-${regionIndex + 1}`;
         const regionLabel = `Region ${regionIndex + 1}`;
-        const x = regionIndex * 300;
+        const x = regionIndex * 65;
         locations.push({
             key: regionKey, category: 'LOC', role: 'lore', label: regionLabel, parentKey: null,
             keywords: { primary: [regionLabel], secondary: [] },
@@ -60,21 +60,28 @@ export function createBlankWorldLibrary({ title, premise = '', time = 'Day 1, 08
                 ...(loreNotes ? [{ key: 'Author lore', value: loreNotes }] : [])],
             extra: { extensions: { locationTier: 'T1' } }, map: null,
         });
-        territories[regionKey] = { x, y: 0, radius: 100, unit: 'km', state: regionIndex ? 'known' : 'visited' };
+        territories[regionKey] = { x, y: 0, radius: 25, unit: 'km', state: regionIndex ? 'known' : 'visited' };
         for (let siteIndex = 0; siteIndex < sites; siteIndex++) {
             const siteKey = `site-${regionIndex + 1}-${siteIndex + 1}`;
             const siteLabel = `${regionLabel} · Site ${siteIndex + 1}`;
-            const distance = 10 * (siteIndex + 1);
+            const isCenter = siteIndex === 0;
+            const bearing = isCenter ? 0 : Math.round(((siteIndex - 1) * 360) / Math.max(1, sites - 1));
+            const distance = isCenter ? 0 : 5 + ((siteIndex - 1) % 2) * 5;
+            const radians = (bearing * Math.PI) / 180;
             locations.push({
                 key: siteKey, category: 'LOC', role: 'lore', label: siteLabel, parentKey: regionKey,
                 keywords: { primary: [siteLabel], secondary: [] },
                 fields: [{ key: 'Overview', value: description || siteLabel }],
                 extra: { extensions: { locationTier: 'T2' } }, map: null,
             });
-            placedSites[siteKey] = {
-                x: x + distance, y: 0, state: siteIndex ? 'known' : 'visited',
-                placement: { relativeTo: regionKey, distance, bearing: 90, unit: 'km' },
-            };
+            placedSites[siteKey] = isCenter
+                ? { x, y: 0, state: 'visited', placement: { relativeTo: regionKey } }
+                : {
+                    x: x + Number((distance * Math.sin(radians)).toFixed(3)),
+                    y: Number((distance * Math.cos(radians)).toFixed(3)),
+                    state: 'known',
+                    placement: { relativeTo: regionKey, distance, bearing, unit: 'km' },
+                };
             instructions[siteKey] = { premise: description || siteLabel };
         }
     }

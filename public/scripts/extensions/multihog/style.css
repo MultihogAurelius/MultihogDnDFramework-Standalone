@@ -15425,9 +15425,9 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .mh-atlas > svg text { -webkit-user-select:none; user-select:none; }
 .mh-atlas > svg:focus:not(:focus-visible),
 .mh-atlas > svg g[role=button]:focus:not(:focus-visible) { outline:none; }
-.mh-atlas text { font:18px Georgia,serif; fill:#f9f2d9; paint-order:stroke; stroke:#17282e; stroke-width:4px; }
-.mh-atlas text.territory { font:italic 16px Georgia,serif; fill:#a6e3d6; letter-spacing:1px; }
-.mh-atlas text.road { font:14px sans-serif; fill:#e7c986; }
+.mh-atlas text { font:12.5px Georgia,serif; fill:#f9f2d9; paint-order:stroke; stroke:#17282e; stroke-width:3px; }
+.mh-atlas text.territory { font:italic 13.5px Georgia,serif; fill:#a6e3d6; letter-spacing:0.6px; }
+.mh-atlas text.road { font:11px sans-serif; fill:#e7c986; }
 .mh-atlas .mh-party { color:#ffcf66; pointer-events:none; filter:drop-shadow(0 1px 2px #101c20); }
 .mh-atlas .mh-party text { fill:currentColor; font:700 15px sans-serif; stroke-linejoin:round; }
 .mh-atlas :is(.mh-traveler, .mh-traveler-lines) { color:#ff9d90; pointer-events:none; }

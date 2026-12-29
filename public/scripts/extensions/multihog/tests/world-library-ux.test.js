@@ -15,7 +15,7 @@ import {
     validateWorldLibraryPackage,
     worldLibraryChart,
 } from '../../../multihog/world-library-package.js';
-import { buildGeneratedWorld, SALT_BELOW } from '../../../multihog/world-package.js';
+import { buildGeneratedWorld, packageChart, SALT_BELOW } from '../../../multihog/world-package.js';
 import { readFileSync } from 'node:fs';
 import {
     formatFriendlyWorldLabel,
@@ -46,6 +46,8 @@ describe('world library package chart and scenario conversion', () => {
         expect(chart.territories).toHaveLength(1);
         expect(chart.sites.length).toBe(SALT_BELOW.sites.length);
         expect(chart.routes).toHaveLength(SALT_BELOW.routes.length);
+        expect(packageChart(SALT_BELOW).territories[0].radius).toBe(20);
+        expect(SALT_BELOW.routes.every(route => route.km <= 20)).toBe(true);
     });
 
     it('converts AI-generated world drafts into valid multihog-world-library packages', () => {

@@ -32,7 +32,7 @@ export const SALT_BELOW = {
                 { id: 'mara', kind: 'CREATURE', name: 'Mara Venn', location: 'provisioner', state: 'ACTIVE', knowledge: 'KNOWN', behavior: 'Runs the shop and keeps the key. Sells only what she has.' },
                 { id: 'hound', kind: 'CREATURE', name: 'Hound', location: 'square', state: 'ACTIVE', knowledge: 'KNOWN', behavior: 'Follows the smell of fish.' },
             ] } },
-        { id: 'supply-port', name: 'Salt Port', state: 'located', bearing: 'N', km: 22,
+        { id: 'supply-port', name: 'Salt Port', state: 'located', bearing: 'N', km: 16,
             premise: 'A harbor on the far side of the mountain supplies the hamlet.',
             evolution: 'Dispatch the loaded caravan toward The Hamlet every seventh day if possible. Check snow, road access and available cargo before departure. A stranded shipment stays with its carrier. Replenishment requires an actual ship and workers.',
             map: { version: 3, kind: 'SETTLEMENT', site: 'Salt Port', areas: [
@@ -42,24 +42,24 @@ export const SALT_BELOW = {
                 { id: 'caravan', kind: 'CREATURE', name: 'The salt carter', location: 'pass', state: 'ACTIVE', knowledge: 'UNREVEALED', behavior: 'Drives the provision wagon to the hamlet when the pass is safe.' },
                 supplies('shipment', 'caravan', 20),
             ] } },
-        { id: 'ossuary', name: 'The Ossuary', bearing: 'NE', km: 11, state: 'located', premise: 'Tidal burial vaults lie beneath the salt works.', architect: 'Connect the lowering cage to burial galleries and a flooded reliquary.', evolution: 'Respect lasting consecration and leave undisturbed graves quiet.' },
-        { id: 'blackwood', name: 'The Blackwood', bearing: 'NW', km: 14, state: 'located', premise: 'Ancient pines shelter competing packs.', evolution: 'Predators may claim abandoned ground only if they can reach it.' },
-        { id: 'burrows', name: 'The Burrows', bearing: 'W', km: 19, premise: 'Blind scavengers nest among the roots.', evolution: 'Rapid reproduction is limited by food, space and competition.' },
-        { id: 'abbey', name: 'The Drowned Abbey', bearing: 'SE', km: 18, premise: 'The keepers of a submerged bell serve an intelligence under the seabed.',
+        { id: 'ossuary', name: 'The Ossuary', bearing: 'NE', km: 4, state: 'located', premise: 'Tidal burial vaults lie beneath the salt works.', architect: 'Connect the lowering cage to burial galleries and a flooded reliquary.', evolution: 'Respect lasting consecration and leave undisturbed graves quiet.' },
+        { id: 'blackwood', name: 'The Blackwood', bearing: 'NW', km: 5, state: 'located', premise: 'Ancient pines shelter competing packs.', evolution: 'Predators may claim abandoned ground only if they can reach it.' },
+        { id: 'burrows', name: 'The Burrows', bearing: 'W', km: 8, premise: 'Blind scavengers nest among the roots.', evolution: 'Rapid reproduction is limited by food, space and competition.' },
+        { id: 'abbey', name: 'The Drowned Abbey', bearing: 'SE', km: 9, premise: 'The keepers of a submerged bell serve an intelligence under the seabed.',
             architect: 'Connect cloisters around a flooded nave to an underwater archive.', updater: 'Consider who hears movement through flooded passages and can respond.',
             evolution: 'Surviving keepers try to repair shrines. Recruits must come from the coast. Destruction of the bell breaks coordination. Rising water threatens the supply route.' },
-        { id: 'breach', name: 'The Breach', bearing: 'S', km: 24, premise: 'A crack in the salt descends below the ocean floor.', evolution: 'Instability grows as the buried intelligence wakes. Look for actual disturbances.' },
+        { id: 'breach', name: 'The Breach', bearing: 'S', km: 13, premise: 'A crack in the salt descends below the ocean floor.', evolution: 'Instability grows as the buried intelligence wakes. Look for actual disturbances.' },
     ],
     routes: [
-        { from: 'supply-port', fromAreaId: 'pass', to: 'hamlet', toAreaId: 'gatehouse', name: 'Winter Road', km: 26, known: true },
-        { from: 'hamlet', to: 'ossuary', name: 'Salt Works Causeway', km: 13, known: true },
-        { from: 'hamlet', to: 'blackwood', name: 'Old Logging Track', km: 16, known: true },
-        { from: 'supply-port', to: 'blackwood', name: 'Highland Pass', km: 18, known: false },
-        { from: 'blackwood', to: 'burrows', name: 'Rootway Trail', km: 15, known: false },
-        { from: 'ossuary', to: 'abbey', name: 'Brine-Cutters’ Path', km: 23, known: false },
-        { from: 'hamlet', to: 'abbey', name: 'Low-Tide Causeway', km: 20, known: false },
-        { from: 'abbey', to: 'breach', name: 'Sunken Road', km: 19, known: false },
-        { from: 'burrows', to: 'breach', name: 'Coastward Track', km: 34, known: false },
+        { from: 'supply-port', fromAreaId: 'pass', to: 'hamlet', toAreaId: 'gatehouse', name: 'Winter Road', km: 20, known: true },
+        { from: 'hamlet', to: 'ossuary', name: 'Salt Works Causeway', km: 5, known: true },
+        { from: 'hamlet', to: 'blackwood', name: 'Old Logging Track', km: 6, known: true },
+        { from: 'supply-port', to: 'blackwood', name: 'Highland Pass', km: 15, known: false },
+        { from: 'blackwood', to: 'burrows', name: 'Rootway Trail', km: 7, known: false },
+        { from: 'ossuary', to: 'abbey', name: 'Brine-Cutters’ Path', km: 12, known: false },
+        { from: 'hamlet', to: 'abbey', name: 'Low-Tide Causeway', km: 11, known: false },
+        { from: 'abbey', to: 'breach', name: 'Sunken Road', km: 11, known: false },
+        { from: 'burrows', to: 'breach', name: 'Coastward Track', km: 18, known: false },
     ],
     lore: [{ id: 'guild', name: 'The Salt Cutters', category: 'FACTION', text: 'The cutters are owed three months of wages.' }],
     relationships: [{ from: 'guild', to: 'hamlet', text: 'Maintains the chain winch in exchange for dry sleeping quarters.' }],
@@ -287,7 +287,8 @@ export function buildGeneratedWorld({ title, premise, time, regionCount, sitesPe
 }
 
 export function packageChart(world) {
-    const radius = world.territoryRadiusKm ?? Math.max(30, ...world.sites.map(s => s.km || 0));
+    const outermost = Math.max(0, ...world.sites.map(s => s.km || 0));
+    const radius = world.territoryRadiusKm ?? Math.max(10, Math.ceil(outermost * 1.25));
     const territories = (world.regions || [world.territory || world.title]).map((label, index) => ({
         id: 'region-' + index, label, radius, x: index * radius * 2.5, y: 0,
     }));

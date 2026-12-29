@@ -11,6 +11,17 @@ function draw(parent, tag, attrs, content) {
     return node;
 }
 
+function makeZoomFixed(parent, ax, ay, attrs = {}) {
+    const group = draw(parent, 'g', {
+        ...attrs,
+        class: ['mh-zoom-fixed', attrs.class].filter(Boolean).join(' '),
+        'data-ax': ax,
+        'data-ay': ay,
+        transform: `translate(${ax} ${ay})`,
+    });
+    return group;
+}
+
 export function markerLayout(sites, territory, territories = [], party, routes = []) {
     const marked = sites.filter(site => Number.isFinite(site.x) && (!territory || site.territories.some(row => row.id === territory)));
     const visible = territories.filter(row => !territory || row.id === territory || row.ancestors?.includes(territory));
@@ -86,12 +97,12 @@ export function chartRoad(a, b, waypoints = []) {
 
 function drawParty(layer, placed, { x, y }) {
     const label = 'You are here';
-    placed.push({ left: x - 16, right: x + 16, top: y - 25, bottom: y + 16 });
-    const pos = placeLabel(placed, [[x, y - 34], [x, y + 36], [x + 76, y + 5], [x - 76, y + 5]], label.length * 8.5, 15);
-    const group = draw(layer, 'g', { class: 'mh-party', role: 'img', 'aria-label': label });
-    draw(group, 'circle', { cx: x, cy: y, r: 13, fill: 'none', stroke: 'currentColor', 'stroke-width': 3 });
-    draw(group, 'path', { d: `M${x} ${y - 14} l-8 -11 h16 Z`, fill: 'currentColor' });
-    draw(group, 'text', { ...pos, 'text-anchor': 'middle' }, label);
+    placed.push({ left: x - 11, right: x + 11, top: y - 18, bottom: y + 11 });
+    const pos = placeLabel(placed, [[x, y - 24], [x, y + 26], [x + 56, y + 4], [x - 56, y + 4]], label.length * 6.5, 12);
+    const group = makeZoomFixed(layer, x, y, { class: 'mh-party', role: 'img', 'aria-label': label });
+    draw(group, 'circle', { cx: 0, cy: 0, r: 9.5, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2 });
+    draw(group, 'path', { d: 'M0 -10 l-6 -8 h12 Z', fill: 'currentColor' });
+    draw(group, 'text', { x: pos.x - x, y: pos.y - y, 'text-anchor': 'middle' }, label);
 }
 
 function drawTraffic(layer, placed, roads, traffic, curves) {
@@ -117,23 +128,23 @@ function drawTraffic(layer, placed, roads, traffic, curves) {
             + ' · ' + Math.round(100 * (forward ? progress : 1 - progress)) + '%' + (held ? ' · Stopped with party' : '');
         tail.after(detail);
         tail = detail;
-        const group = draw(layer, 'g', { class: 'mh-traveler', role: 'img', 'aria-label': detail.textContent });
+        const group = makeZoomFixed(layer, x, y, { class: 'mh-traveler', role: 'img', 'aria-label': detail.textContent });
         const candidates = [];
         const text = draw(group, 'text', { 'text-anchor': 'middle' }, label);
-        const width = Math.max(50, text.getComputedTextLength() + 22);
+        const width = Math.max(44, text.getComputedTextLength() + 18);
         for (const sign of [-1, 1]) {
-            for (const d of [32, 56, 80, 104]) {
+            for (const d of [24, 42, 62, 84]) {
                 const cx = x + sign * nx * (d + width / 2);
-                candidates.push([Math.min(834 - width / 2, Math.max(6 + width / 2, cx)), y + sign * ny * d + 5]);
+                candidates.push([Math.min(834 - width / 2, Math.max(6 + width / 2, cx)), y + sign * ny * d + 4]);
             }
         }
-        const pos = placeLabel(placed, candidates, width, 14);
-        draw(lines, 'line', { x1: x, y1: y, x2: pos.x, y2: pos.y - 5, stroke: 'currentColor', opacity: 0.7 });
-        draw(group, 'circle', { cx: x, cy: y, r: 5, fill: 'currentColor', stroke: '#17282e', 'stroke-width': 2 });
-        draw(group, 'path', { transform: `translate(${pos.x - width / 2 + 9} ${pos.y - 5}) rotate(${angle})`, d: 'M10 0 L-7 -7 L-4 0 L-7 7 Z',
-            fill: 'currentColor', stroke: '#17282e', 'stroke-width': 2 });
-        text.setAttribute('x', pos.x + 11);
-        text.setAttribute('y', pos.y);
+        const pos = placeLabel(placed, candidates, width, 12);
+        draw(lines, 'line', { x1: x, y1: y, x2: pos.x, y2: pos.y - 4, stroke: 'currentColor', opacity: 0.7, 'vector-effect': 'non-scaling-stroke' });
+        draw(group, 'circle', { cx: 0, cy: 0, r: 4, fill: 'currentColor', stroke: '#17282e', 'stroke-width': 1.5 });
+        draw(group, 'path', { transform: `translate(${pos.x - x - width / 2 + 8} ${pos.y - y - 4}) rotate(${angle})`, d: 'M8 0 L-6 -5 L-3 0 L-6 5 Z',
+            fill: 'currentColor', stroke: '#17282e', 'stroke-width': 1.5 });
+        text.setAttribute('x', pos.x - x + 9);
+        text.setAttribute('y', pos.y - y);
     }
     if (traffic.time && tail === heading) heading.textContent += ' · No travelers in view';
 }
@@ -172,6 +183,10 @@ export function mountWorldChart(root, data, open) {
     }
     function transform() {
         layer.setAttribute('transform', 'translate(' + x + ' ' + y + ') scale(' + zoom + ')');
+        const inv = zoom >= 1 ? 1 / zoom : Math.min(1.25, 1 / zoom);
+        for (const el of layer.querySelectorAll?.('[data-ax]') || []) {
+            el.setAttribute('transform', `translate(${el.getAttribute('data-ax')} ${el.getAttribute('data-ay')}) scale(${inv})`);
+        }
         svg.querySelector('.scale').textContent = points.size || circles.length ? formatDistance(80 / scale / zoom, { precision: 3 }) : '';
         syncRoadLabelVisibility();
     }
@@ -210,13 +225,14 @@ export function mountWorldChart(root, data, open) {
         transform();
         const placed = [];
         for (const point of points.values()) {
-            placed.push({ left: point.x - 11, right: point.x + 11, top: point.y - 11, bottom: point.y + 11 });
+            placed.push({ left: point.x - 8, right: point.x + 8, top: point.y - 8, bottom: point.y + 8 });
         }
         for (const { id, label, x, y, r, radius, estimated } of circles) {
             const hue = 155 + (Array.from(id).reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) % 127, 0) * 47 % 127);
             const color = `hsl(${hue} 57% 72%)`;
             const ring = draw(layer, 'circle', { cx: x, cy: y, r, stroke: color, fill: color,
-                'fill-opacity': 0.1, 'stroke-opacity': 0.8, 'stroke-width': 1.5, 'stroke-dasharray': estimated ? '6 4' : 'none' });
+                'fill-opacity': 0.1, 'stroke-opacity': 0.8, 'stroke-width': 1.5,
+                'stroke-dasharray': estimated ? '6 4' : 'none', 'vector-effect': 'non-scaling-stroke' });
             draw(ring, 'title', {}, label + ' · ' + (estimated ? 'estimated ' : '') + 'radius ' + formatDistance(radius));
         }
         const pairs = new Map();
@@ -246,9 +262,10 @@ export function mountWorldChart(root, data, open) {
             const curve = chartRoad(a, b, (route.waypoints || []).map(project));
             if (trafficToggle?.checked) trafficCurves.set(route.id, { curve, a, b, route });
             const d = 'M ' + curve.points.map(p => p.x + ' ' + p.y).join(' L ');
-            const pathEl = draw(layer, 'path', { d, stroke: routeColor, fill: 'none', 'stroke-width': count === 0 ? 2.2 : 1.7,
+            const pathEl = draw(layer, 'path', { d, stroke: routeColor, fill: 'none', 'stroke-width': count === 0 ? 2 : 1.5,
                 ...(count && !route.waypoints?.length ? { 'stroke-dasharray': '6 6' } : {}),
-                'stroke-linecap': 'round', 'stroke-opacity': count === 0 ? 0.95 : 0.85, class: 'mh-route-path' });
+                'stroke-linecap': 'round', 'stroke-opacity': count === 0 ? 0.92 : 0.82,
+                'vector-effect': 'non-scaling-stroke', class: 'mh-route-path' });
             draw(pathEl, 'title', {}, [route.name, formatDistance(route.distance), a.site.label + ' → ' + b.site.label].filter(Boolean).join(' · '));
             if (curve.length) {
                 const { mx, my, nx, ny, length } = curve;
@@ -269,50 +286,55 @@ export function mountWorldChart(root, data, open) {
                 places.append(note);
             }
             if (!point) continue;
-            const group = draw(layer, 'g', { role: 'button', tabindex: 0, 'aria-label': button.textContent });
+            const { x, y } = point;
+            const group = makeZoomFixed(layer, x, y, { role: 'button', tabindex: 0, 'aria-label': button.textContent });
             group.onclick = button.onclick;
             group.onkeydown = event => {
                 if (['Enter', ' '].includes(event.key)) { event.preventDefault(); choose(site); }
             };
-            const { x, y } = point;
-            draw(group, 'circle', { cx: x, cy: y, r: 8, stroke: '#96ead7', 'stroke-width': 3, fill: site.state === 'visited' ? '#96ead7' : '#17282e' });
+            draw(group, 'circle', { cx: 0, cy: 0, r: 5.5, stroke: '#96ead7', 'stroke-width': 2, fill: site.state === 'visited' ? '#96ead7' : '#17282e' });
             const candidates = [];
-            for (const dy of [-20, 30, -34, 44, -52, 62]) candidates.push([x, y + dy]);
-            for (const dx of [26, -26, 44, -44]) candidates.push([x + dx, y - 10], [x + dx, y + 18]);
+            for (const dy of [-13, 21, -24, 32, -38, 46]) candidates.push([x, y + dy]);
+            for (const dx of [18, -18, 32, -32]) candidates.push([x + dx, y - 6], [x + dx, y + 14]);
             const label = draw(group, 'text', { 'text-anchor': 'middle', class: 'mh-site-label' }, site.label);
-            const size = Number.parseFloat(getComputedStyle(label).fontSize) || 18;
-            const pos = placeLabel(placed, candidates, label.getComputedTextLength() || site.label.length * size * 0.6, size);
-            label.setAttribute('x', pos.x);
-            label.setAttribute('y', pos.y);
+            const size = Number.parseFloat(getComputedStyle(label).fontSize) || 12.5;
+            const pos = placeLabel(placed, candidates, label.getComputedTextLength() || site.label.length * size * 0.58, size);
+            label.setAttribute('x', pos.x - x);
+            label.setAttribute('y', pos.y - y);
         }
         if (trafficToggle?.checked) drawTraffic(layer, placed, roads, data.traffic, trafficCurves);
         for (const { label, x, y, r } of circles) {
             const candidates = [
-                [x, y - r - 9], [x, y - r - 29], [x, y - r + 20],
-                [x, y + r + 19], [x, y + r + 39], [x, y + r - 10],
-                [x, y - r - 49], [x, y + r + 59],
+                [x, y - r - 8], [x, y - r - 24], [x, y - r + 16],
+                [x, y + r + 16], [x, y + r + 32], [x, y + r - 8],
+                [x, y - r - 40], [x, y + r + 48],
             ];
-            const pos = placeLabel(placed, candidates, label.length * 9.6, 16);
-            draw(layer, 'text', { x: pos.x, y: pos.y, class: 'territory', 'text-anchor': 'middle' }, label);
+            const pos = placeLabel(placed, candidates, label.length * 7.8, 13.5);
+            const tGroup = makeZoomFixed(layer, pos.x, pos.y);
+            draw(tGroup, 'text', { x: 0, y: 0, class: 'territory', 'text-anchor': 'middle' }, label);
         }
         for (const { text, mx, my, nx, ny, length } of roadLabels) {
             const tx = ny, ty = -nx;
             // Nudge away from the midpoint along the normal vector instead of stamping dead-center.
-            const candidates = [[mx + nx * 14, my + ny * 14], [mx - nx * 14, my - ny * 14]];
-            for (const d of [26, -26, 42, -42, 60, -60]) candidates.push([mx + nx * d, my + ny * d + 4]);
+            const candidates = [[mx + nx * 12, my + ny * 12], [mx - nx * 12, my - ny * 12]];
+            for (const d of [22, -22, 34, -34, 48, -48]) candidates.push([mx + nx * d, my + ny * d + 3]);
             for (const frac of [-0.22, 0.22]) {
                 const shift = frac * length;
-                candidates.push([mx + tx * shift + nx * 14, my + ty * shift + ny * 14]);
+                candidates.push([mx + tx * shift + nx * 12, my + ty * shift + ny * 12]);
             }
-            const label = draw(layer, 'text', { 'text-anchor': 'middle', class: 'road' }, text);
-            const size = Number.parseFloat(getComputedStyle(label).fontSize) || 14;
-            const pos = placeLabel(placed, candidates, label.getComputedTextLength() || text.length * size * 0.6, size, false);
+            const rGroup = makeZoomFixed(layer, mx, my);
+            const label = draw(rGroup, 'text', { 'text-anchor': 'middle', class: 'road' }, text);
+            const size = Number.parseFloat(getComputedStyle(label).fontSize) || 11;
+            const pos = placeLabel(placed, candidates, label.getComputedTextLength() || text.length * size * 0.56, size, false);
             if (!pos) {
-                label.remove();
+                rGroup.remove();
                 continue;
             }
-            label.setAttribute('x', pos.x);
-            label.setAttribute('y', pos.y);
+            rGroup.setAttribute('data-ax', pos.x);
+            rGroup.setAttribute('data-ay', pos.y);
+            rGroup.setAttribute('transform', `translate(${pos.x} ${pos.y})`);
+            label.setAttribute('x', 0);
+            label.setAttribute('y', 0);
         }
         syncRoadLabelVisibility();
     }
@@ -353,5 +375,22 @@ export function mountWorldChart(root, data, open) {
         transform();
     };
     svg.onlostpointercapture = () => { drag = null; };
+    svg.addEventListener?.('wheel', event => {
+        event.preventDefault();
+        const ctm = svg.getScreenCTM?.();
+        const step = event.deltaY < 0 ? 1.18 : 1 / 1.18;
+        const next = Math.min(32, Math.max(0.35, zoom * step));
+        if (ctm && ctm.a) {
+            const px = (event.clientX - ctm.e) / ctm.a;
+            const py = (event.clientY - ctm.f) / ctm.d;
+            x = px + (x - px) * next / zoom;
+            y = py + (y - py) * next / zoom;
+        } else {
+            x = 420 + (x - 420) * next / zoom;
+            y = 230 + (y - 230) * next / zoom;
+        }
+        zoom = next;
+        transform();
+    }, { passive: false });
     reset();
 }
