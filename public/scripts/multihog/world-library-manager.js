@@ -420,6 +420,14 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             <button type="button" class="rt-world-library-button" data-action="import"><i class="fa-solid fa-upload" aria-hidden="true"></i>Import world file</button>
             <input type="file" accept=".json,application/json" hidden>
         </div>
+        <details class="rt-world-library-starters">
+            <summary class="rt-world-library-button"><i class="fa-solid fa-box-archive" aria-hidden="true"></i>Starter worlds</summary>
+            <div class="rt-world-library-toolbar">
+                <button type="button" class="rt-world-library-button" data-action="quick-starter"><i class="fa-solid fa-anchor" aria-hidden="true"></i>The Salt Below (Darkest Dungeon Bootleg)</button>
+                <button type="button" class="rt-world-library-button" data-action="quick-diablo"><i class="fa-solid fa-skull" aria-hidden="true"></i>The Cathedral of Ash (Diablo Bootleg)</button>
+                <button type="button" class="rt-world-library-button" data-action="quick-starship"><i class="fa-solid fa-bug" aria-hidden="true"></i>Dropzone Bravo (Starship Troopers Bootleg)</button>
+            </div>
+        </details>
         <section data-active-sims-section hidden>
             <h4 class="rt-world-library-subhead">Active simulations</h4>
             <div data-active-sims class="rt-world-library-list"></div>

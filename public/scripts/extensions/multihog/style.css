@@ -15835,6 +15835,10 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .rt-world-library-subhead { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; opacity: .72; margin-bottom: 6px; }
 .rt-world-library-toolbar,
 .rt-world-library-row-actions { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.rt-world-library-starters { display: flex; flex-direction: column; gap: 7px; align-items: flex-start; }
+.rt-world-library-starters > summary { list-style: none; }
+.rt-world-library-starters > summary::-webkit-details-marker { display: none; }
+.rt-world-library-starters[open] > .rt-world-library-toolbar { margin-top: 6px; }
 .rt-world-library-button {
     display: inline-flex;
     align-items: center;
