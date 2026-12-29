@@ -30,7 +30,9 @@ export async function ensureCharacterSetupSession({ genre, prepare, expectedChat
     if (openingCampaign) throw new Error('A campaign is already opening for character setup.');
     const target = getChatIdentity(), signal = getChatViewSignal();
     if (expectedChatId && (target.state !== 'loaded' || target.chatId !== expectedChatId)) throw detached();
-    if (target.state !== 'unloaded' || target.chatId) {
+    const savedWorld = !expectedChatId ? getSelectedSavedWorld() : null;
+    const hasSelectedWorld = Boolean(savedWorld?.worldId && Number.isInteger(savedWorld.revision) && savedWorld.revision >= 1);
+    if ((target.state !== 'unloaded' || target.chatId) && !hasSelectedWorld) {
         const session = captureCharacterSetupSession(expectedChatId);
         if (prepare) {
             await flushStateSaves();
@@ -41,15 +43,17 @@ export async function ensureCharacterSetupSession({ genre, prepare, expectedChat
         return session;
     }
 
-    const assertAvailable = () => { if (signal.aborted || getChatIdentity().state !== 'unloaded') throw detached(); };
+    const assertAvailable = () => {
+        const current = getChatIdentity();
+        if (signal.aborted || current.state !== target.state || current.chatId !== target.chatId) throw detached();
+    };
     openingCampaign = true;
     try {
         await flushStateSaves();
         assertAvailable();
         if (prepare) await prepare();
         assertAvailable();
-        const savedWorld = getSelectedSavedWorld();
-        if (savedWorld?.worldId && Number.isInteger(savedWorld.revision) && savedWorld.revision >= 1) {
+        if (hasSelectedWorld) {
             const { characters, this_chid } = await import('../../script.js');
             let avatar = characters[this_chid]?.avatar || '';
             if (!avatar) {

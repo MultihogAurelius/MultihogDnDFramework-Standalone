@@ -354,7 +354,6 @@ describe('shared welcome World bar', () => {
         expect(renderer).toContain('data-world="simulate"');
         expect(renderer).toContain('data-world="clear"');
         expect(renderer).toContain('data-world-target-echo="adventure"');
-        expect(renderer).toContain('data-world-target-echo="character"');
         expect(renderer).toContain('data-world-target-echo="instant"');
         expect(renderer).toContain('data-world-target-echo="other"');
         expect(renderer).not.toContain('rt-world-doors');

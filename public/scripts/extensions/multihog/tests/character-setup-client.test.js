@@ -111,4 +111,23 @@ describe('campaign-bound character setup', () => {
             avatar: 'gm.png',
         }));
     });
+    it('also installs the selected saved world when a blank chat is already loaded', async () => {
+        state.identity = { state: 'loaded', chatId: 'blank-chat' };
+        setSelectedSavedWorld({ worldId: 'world-99', revision: 1, title: 'Dropzone Bravo' });
+        state.launch.mockImplementation(async args => {
+            const created = { chatId: 'world-chat-99', name: args.name };
+            state.identity = { state: 'loaded', ...created };
+            return created;
+        });
+        const session = await ensureCharacterSetupSession({ genre: 'scifi' });
+        expect(session.chatId).toBe('world-chat-99');
+        expect(state.open).not.toHaveBeenCalled();
+        expect(state.launch).toHaveBeenCalledWith(expect.objectContaining({
+            worldId: 'world-99',
+            revision: 1,
+            name: 'Dropzone Bravo Adventure',
+            ownerKey: 'gm',
+            avatar: 'gm.png',
+        }));
+    });
 });
