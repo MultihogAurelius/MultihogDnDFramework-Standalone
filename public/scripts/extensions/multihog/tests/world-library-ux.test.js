@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../../popup.js', () => ({
+    POPUP_TYPE: { TEXT: 1, CONFIRM: 2 },
+    POPUP_RESULT: { AFFIRMATIVE: 1, CANCELLED: 0 },
+    Popup: class {
+        show() { return Promise.resolve(0); }
+    },
+}));
+
+vi.mock('../src/ui/settings-popup.js', () => ({ applySettingsThemeToPopup: () => {} }));
+
+import {
+    scenarioPackageToLibraryWorld,
+    validateWorldLibraryPackage,
+    worldLibraryChart,
+} from '../../../multihog/world-library-package.js';
+import { buildGeneratedWorld, SALT_BELOW } from '../../../multihog/world-package.js';
+import {
+    formatFriendlyWorldLabel,
+    formatHumanChange,
+    formatIndependentTickSummary,
+} from '../../../multihog/world-simulation-ui.js';
+
+describe('world library package chart and scenario conversion', () => {
+    it('converts SALT_BELOW into a valid multihog-world-library package and chart', () => {
+        const pkg = scenarioPackageToLibraryWorld(SALT_BELOW, {
+            id: '11111111-1111-4111-8111-111111111111',
+            worldId: '22222222-2222-4222-8222-222222222222',
+            now: 1700000000000,
+        });
+        expect(() => validateWorldLibraryPackage(pkg)).not.toThrow();
+        expect(pkg.title).toBe('The Salt Below');
+        expect(pkg.locations.some(loc => loc.key === 'hamlet' && loc.map)).toBe(true);
+        expect(pkg.locations.some(loc => loc.key === 'supply-port' && loc.map)).toBe(true);
+        expect(pkg.geography.routes).toHaveLength(1);
+        expect(pkg.simulation.campaignConfig.worldInstructions.sites.hamlet.evolution).toContain('party reserve');
+
+        const chart = worldLibraryChart(pkg);
+        expect(chart.territories).toHaveLength(1);
+        expect(chart.sites.length).toBe(SALT_BELOW.sites.length);
+        expect(chart.routes).toHaveLength(1);
+    });
+
+    it('converts AI-generated world drafts into valid multihog-world-library packages', () => {
+        const generated = buildGeneratedWorld(
+            { title: 'Ash Vale', premise: 'Volcanic trade basin.', time: 'Day 1, 08:00', regionCount: 2, sitesPerRegion: 1 },
+            JSON.stringify({
+                regions: ['North Rim', 'South Basin'],
+                campaign: 'Ash falls every tenth day.',
+                sites: [
+                    { id: 'ash-gate', name: 'Ash Gate', premise: 'Pass fort.', evolution: 'Holds grain.', bearingHint: 'N',
+                        rooms: [{ name: 'Gate', detail: 'Iron portcullis.' }, { name: 'Store', detail: 'Salted oats.' }] },
+                    { id: 'ember-port', name: 'Ember Port', premise: 'River dock.', evolution: 'Runs barges.', bearingHint: 'S',
+                        rooms: [{ name: 'Wharf', detail: 'Charcoal cranes.' }, { name: 'Inn', detail: 'Warm hearth.' }] },
+                ],
+                roads: [{ name: 'Cinder Road', from: 'ash-gate', to: 'ember-port', km: 12 }],
+                factions: [{ name: 'Ash Wardens', text: 'Patrol the rim.' }],
+                lore: [{ name: 'The Red Fog', text: 'Slows caravans.' }],
+            }),
+        );
+        const pkg = scenarioPackageToLibraryWorld(generated, {
+            id: '33333333-3333-4333-8333-333333333333',
+            worldId: '44444444-4444-4444-8444-444444444444',
+            now: 1700000000000,
+        });
+        expect(() => validateWorldLibraryPackage(pkg)).not.toThrow();
+        expect(pkg.geography.routes).toHaveLength(1);
+        expect(pkg.simulation.campaignConfig.worldInstructions.campaign).toContain('Ash Wardens');
+    });
+});
+
+describe('world simulation UI formatting helpers', () => {
+    it('omits short UUIDs for unique titles and disambiguates duplicate titles', () => {
+        const worlds = [
+            { id: 'aaaaaaaa-1111-4111-8111-111111111111', title: 'Salt Coast', revision: 1 },
+            { id: 'bbbbbbbb-2222-4222-8222-222222222222', title: 'Iron Reach', revision: 2 },
+            { id: 'cccccccc-3333-4333-8333-333333333333', title: 'Iron Reach', revision: 3 },
+        ];
+        expect(formatFriendlyWorldLabel(worlds[0], worlds)).toBe('Salt Coast');
+        expect(formatFriendlyWorldLabel(worlds[1], worlds)).toBe('Iron Reach · bbbbbbbb');
+        expect(formatFriendlyWorldLabel(worlds[2], worlds)).toBe('Iron Reach · cccccccc');
+    });
+
+    it('formats changes and independent ticks with clean UTF-8 punctuation and zero mojibake', () => {
+        const line = formatHumanChange({
+            name: 'Camping supplies',
+            kind: 'updated',
+            site: 'The Hamlet',
+            fields: ['count'],
+            before: { count: 12 },
+            after: { count: 4 },
+        });
+        expect(line).toBe('Camping supplies at The Hamlet — count: 12 → 4');
+        expect(line).not.toMatch(/â€”|Â·|â†’/);
+
+        expect(formatIndependentTickSummary({
+            timeLabel: 'Day 2, 08:00', status: 'finalized', output: { changed: false },
+        })).toBe('Day 2, 08:00 · Quiet tick (no changes)');
+        expect(formatIndependentTickSummary({
+            timeLabel: 'Day 2, 16:00', status: 'finalized', output: { changed: true, affectedIds: ['LOC:1', 'LOC:2'] },
+        })).toBe('Day 2, 16:00 · Updated 2 records');
+        expect(formatIndependentTickSummary({
+            timeLabel: 'Day 3, 00:00', status: 'finalized', output: { skipped: 'busy' },
+        })).toBe('Day 3, 00:00 · Skipped (busy)');
+    });
+});

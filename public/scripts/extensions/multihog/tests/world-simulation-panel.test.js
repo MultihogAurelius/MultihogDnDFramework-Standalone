@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
     getStatus: vi.fn(),
     getTimeline: vi.fn(),
     listProfiles: vi.fn(),
+    previewWorld: vi.fn(),
     exportSim: vi.fn(),
     launchWorld: vi.fn(),
     startSim: vi.fn(),
@@ -18,17 +19,27 @@ const state = vi.hoisted(() => ({
     setSchedule: vi.fn(),
     openWorldChat: vi.fn(),
     onChanged: vi.fn(),
+    storage: new Map(),
 }));
 
 vi.mock('../../../popup.js', () => ({
-    POPUP_TYPE: { TEXT: 1 },
+    POPUP_TYPE: { TEXT: 1, CONFIRM: 2 },
+    POPUP_RESULT: { AFFIRMATIVE: 1, CANCELLED: 0 },
     Popup: class {
         constructor(host, type, text, options) {
             this.host = host;
+            this.type = type;
             this.options = options;
             state.popups.push(this);
         }
         show() {
+            // Auto-drive themed text prompt popups using state.promptValue (matching prior window.prompt tests).
+            if (this.type === 2) {
+                const input = findByAttr(this.host, 'promptInput');
+                if (state.promptValue === null) return Promise.resolve(0);
+                if (input) input.value = state.promptValue;
+                return Promise.resolve(1);
+            }
             return new Promise(resolve => { this.resolveShow = resolve; });
         }
         close(value) { this.resolveShow?.(value); }
@@ -53,6 +64,7 @@ vi.mock('../../../multihog/world-library-client.js', async importOriginal => {
         getWorldSimulationStatus: state.getStatus,
         getWorldSimulationTimeline: state.getTimeline,
         listWorldSimulationProfiles: state.listProfiles,
+        previewSavedWorld: state.previewWorld,
         exportWorldSimulation: state.exportSim,
         launchSavedWorld: state.launchWorld,
         startWorldSimulation: state.startSim,
@@ -61,30 +73,61 @@ vi.mock('../../../multihog/world-library-client.js', async importOriginal => {
     };
 });
 
-/** Minimal DOM stand-in: the panel only stores elements, queries them by selector and
- *  dispatches one captured click listener, so no HTML parsing is required. */
+function findByAttr(root, datasetKey) {
+    if (!root) return null;
+    if (root.dataset && Object.hasOwn(root.dataset, datasetKey)) return root;
+    for (const child of root.children || []) {
+        const match = findByAttr(child, datasetKey);
+        if (match) return match;
+    }
+    return null;
+}
+
+/** Minimal DOM stand-in supporting elements, classList, dataset, attributes, and events. */
 class FakeElement {
     constructor(tagName) {
         this.tagName = tagName;
         this.children = [];
         this.dataset = {};
+        this.attributes = new Map();
+        this.classes = new Set();
         this.disabled = false;
+        this.hidden = false;
+        this.open = false;
         this.value = '';
         this.textContent = '';
         this.queries = new Map();
         this.listeners = new Map();
+        this.classList = {
+            add: (...names) => names.forEach(n => this.classes.add(n)),
+            remove: (...names) => names.forEach(n => this.classes.delete(n)),
+            toggle: (name, force) => {
+                const next = force !== undefined ? Boolean(force) : !this.classes.has(name);
+                if (next) this.classes.add(name);
+                else this.classes.delete(name);
+                return next;
+            },
+            contains: name => this.classes.has(name),
+        };
     }
-    set className(value) { this._className = value; }
+    set className(value) {
+        this._className = value;
+        this.classes = new Set(String(value || '').split(/\s+/).filter(Boolean));
+    }
     get className() { return this._className || ''; }
     set innerHTML(value) { this._innerHTML = value; }
     get innerHTML() { return this._innerHTML || ''; }
+    setAttribute(name, value) { this.attributes.set(name, String(value)); }
+    getAttribute(name) { return this.attributes.get(name) ?? null; }
     append(...nodes) { this.children.push(...nodes); }
     replaceChildren(...nodes) { this.children = [...nodes]; }
     addEventListener(type, listener) { this.listeners.set(type, listener); }
+    dispatch(type, event = {}) { this.listeners.get(type)?.(event); }
     querySelector(selector) {
         if (!this.queries.has(selector)) this.queries.set(selector, new FakeElement('div'));
         return this.queries.get(selector);
     }
+    querySelectorAll() { return []; }
 }
 
 function statusFixture(overrides = {}) {
@@ -113,7 +156,9 @@ async function openPanel() {
     const host = popup.host;
     return {
         promise, popup, host,
-        click: action => host.listeners.get('click')({ target: { closest: () => ({ dataset: { action } }) } }),
+        click: (action, extraDataset = {}) => host.listeners.get('click')({
+            target: { closest: () => ({ dataset: { action, ...extraDataset } }) },
+        }),
     };
 }
 
@@ -122,11 +167,12 @@ beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
     state.uuidCounter = 0;
     state.popups = [];
+    state.storage.clear();
     state.identity = { state: 'unloaded', chatId: '' };
     state.promptValue = 'Foo';
     for (const fn of [state.listSimulations, state.getStatus, state.getTimeline, state.listProfiles,
-        state.exportSim, state.launchWorld, state.startSim, state.advanceSim, state.setSchedule,
-        state.openWorldChat, state.onChanged]) fn.mockReset();
+        state.previewWorld, state.exportSim, state.launchWorld, state.startSim, state.advanceSim,
+        state.setSchedule, state.openWorldChat, state.onChanged]) fn.mockReset();
     state.listSimulations.mockResolvedValue([{
         simulationId: 'sim-1', worldId: 'sim-1', libraryWorldId: 'lib-1', libraryRevision: 4,
         title: 'Sim World', revision: 5, status: 'idle', chatId: null, schedule: null,
@@ -134,11 +180,15 @@ beforeEach(() => {
     state.getStatus.mockResolvedValue(statusFixture());
     state.getTimeline.mockResolvedValue([]);
     state.listProfiles.mockResolvedValue([{ id: 'prof-1', name: 'Profile', revision: 2 }]);
+    state.previewWorld.mockRejectedValue(new Error('no preview in test'));
     state.launchWorld.mockImplementation(async args => ({ chatId: args.chatId, name: args.name }));
     state.openWorldChat.mockImplementation(async ({ chatId }) => { state.identity = { state: 'loaded', chatId }; });
     globalThis.document = { createElement: tag => new FakeElement(tag) };
     globalThis.Option = class { constructor(text, value) { this.text = text; this.value = value; } };
-    globalThis.prompt = vi.fn(() => state.promptValue);
+    globalThis.localStorage = {
+        getItem: key => state.storage.get(key) ?? null,
+        setItem: (key, value) => { state.storage.set(key, String(value)); },
+    };
 });
 
 afterEach(async () => {
@@ -147,7 +197,7 @@ afterEach(async () => {
     vi.useRealTimers();
     delete globalThis.document;
     delete globalThis.Option;
-    delete globalThis.prompt;
+    delete globalThis.localStorage;
 });
 
 describe('world simulation panel export & launch retry identities', () => {
@@ -359,6 +409,83 @@ describe('world simulation panel export & launch retry identities', () => {
         expect(exports).toHaveLength(2);
         expect(exports[1].expectedWorldRevision).toBe(8);
         expect(exports[1].mutationId).not.toBe(exports[0].mutationId);
+        panel.popup.close();
+        await panel.promise;
+    });
+});
+
+describe('world simulation panel UX', () => {
+    it('defaults to Simple mode and persists Advanced mode toggles', async () => {
+        const panel = await openPanel();
+        expect(panel.host.dataset.simMode).toBe('simple');
+        expect(panel.host.classList.contains('is-advanced')).toBe(false);
+
+        panel.click('mode-advanced');
+        expect(panel.host.dataset.simMode).toBe('advanced');
+        expect(panel.host.classList.contains('is-advanced')).toBe(true);
+        expect(state.storage.get('multihog.worldSimulationMode')).toBe('advanced');
+
+        panel.click('mode-simple');
+        expect(panel.host.dataset.simMode).toBe('simple');
+        expect(panel.host.classList.contains('is-advanced')).toBe(false);
+        expect(state.storage.get('multihog.worldSimulationMode')).toBe('simple');
+        panel.popup.close();
+        await panel.promise;
+    });
+
+    it('shows the start card and hides runtime controls when no runtime exists yet', async () => {
+        state.listSimulations.mockResolvedValueOnce([]);
+        const panel = await openPanel();
+        expect(panel.host.querySelector('[data-start-card]').hidden).toBe(false);
+        expect(panel.host.querySelector('[data-runtime-controls]').hidden).toBe(true);
+        panel.popup.close();
+        await panel.promise;
+    });
+
+    it('forwards duration preset and optional event prose into advanceWorldSimulation and clears event input', async () => {
+        const panel = await openPanel();
+        panel.host.querySelector('[data-profile]').value = 'prof-1';
+        panel.click('preset', { presetHours: '24' });
+        expect(panel.host.querySelector('[data-hours]').value).toBe('24');
+
+        panel.host.querySelector('[data-event]').value = 'Early snow closes the pass';
+        state.advanceSim.mockResolvedValueOnce({ result: { run: { jobs: [{ output: { timeLabel: 'Day 2, 08:00' } }] } } });
+        await panel.click('advance');
+
+        expect(state.advanceSim).toHaveBeenCalledWith(expect.objectContaining({
+            options: { advanceMinutes: 1440, instruction: 'Early snow closes the pass' },
+        }));
+        expect(panel.host.querySelector('[data-event]').value).toBe('');
+        panel.popup.close();
+        await panel.promise;
+    });
+
+    it('keeps expanded timeline entries open across polling refreshes when timeline is unchanged or updated', async () => {
+        const tick1 = { id: 'run-1', status: 'finalized', timeLabel: 'Day 1, 16:00', output: { changed: false } };
+        const tick2 = { id: 'run-2', status: 'finalized', timeLabel: 'Day 2, 00:00', output: { changed: true, affectedIds: ['LOC:1'] } };
+        state.getTimeline.mockResolvedValueOnce([tick1]);
+        const panel = await openPanel();
+        const timeline = panel.host.querySelector('[data-timeline]');
+        const firstDetail = timeline.children.find(child => child.tagName === 'details');
+        expect(firstDetail).toBeTruthy();
+        firstDetail.open = true;
+        firstDetail.dispatch('toggle');
+
+        // Unchanged poll should not replace the DOM node.
+        state.getTimeline.mockResolvedValueOnce([tick1]);
+        vi.advanceTimersByTime(2000);
+        await flush();
+        expect(timeline.children.find(child => child.tagName === 'details')).toBe(firstDetail);
+        expect(firstDetail.open).toBe(true);
+
+        // Updated poll rebuilds timeline but preserves open state for run-1.
+        state.getTimeline.mockResolvedValueOnce([tick1, tick2]);
+        vi.advanceTimersByTime(2000);
+        await flush();
+        const rebuiltDetails = timeline.children.filter(child => child.tagName === 'details');
+        expect(rebuiltDetails).toHaveLength(2);
+        expect(rebuiltDetails[0].open).toBe(true);
+        expect(rebuiltDetails[1].open).toBe(false);
         panel.popup.close();
         await panel.promise;
     });

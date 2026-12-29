@@ -1,23 +1,28 @@
 import { getCurrentChatName, getRequestHeaders } from '../../../../../../script.js';
 import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
 import { submitEvolutionTask } from '../../../../../chat-submission-service.js';
-import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../../../popup.js';
+import { Popup, POPUP_TYPE } from '../../../../../popup.js';
 import { multihogFetchJson } from '../../../../../multihog/api-fetch.js';
 import { readCampaignMaps } from '../../../../../multihog/campaign-lore-views.js';
-import { readCampaignLoreContext } from '../../../../../multihog/lore-catalog.js';
 import { askStudio } from '../../../../../multihog/studio-assistant.js';
 import { generateUuid } from '../../../../../multihog/uuid.js';
-import { createMutationEnvelopeStore } from '../../../../../multihog/mutation-envelope.js';
-
-const campaignExportMutations = createMutationEnvelopeStore();
 import { createGeographyDraft, mountReview, parseGeographyDraft } from '../../../../../multihog/world-review.js';
 import { mountWorldChart } from '../../../../../multihog/world-chart.js';
+import {
+    formatHumanChange,
+    readSimulationUiMode,
+    SIMULATION_DURATION_PRESETS,
+    writeSimulationUiMode,
+} from '../../../../../multihog/world-simulation-ui.js';
 import { getCampaignComponentRevision, flushStateSaves, readStateComponent } from '../../state/sqlite-state-store.js';
 import { currentCampaignTimeMinutes, currentCampaignTimeLabel, delayJourney, setCampaignTimeLabel } from '../../../map-evolution-debug.js';
 import { readEvolutionCurveballSettings } from '../../../map-evolution-curveballs.js';
 import { simulationEntry, filterTimeline, runSimulation, simulationSchedule } from '../../../world-simulation.js';
+import { applySettingsThemeToPopup } from '../settings-popup.js';
+import { exportActiveCampaignWorld } from './world-export.js';
 
-const button = (action, icon, label) => `<button type="button" data-action="${action}"><i class="fa-solid fa-${icon}" aria-hidden="true"></i>${label}</button>`;
+const button = (action, icon, label, extraClass = '') =>
+    `<button type="button"${extraClass ? ` class="${extraClass}"` : ''} data-action="${action}"><i class="fa-solid fa-${icon}" aria-hidden="true"></i>${label}</button>`;
 
 function choices(select, rows, empty) {
     const previous = select.value;
@@ -34,97 +39,167 @@ function changeDetails(change) {
     const detail = document.createElement('details');
     const summary = document.createElement('summary');
     const pre = document.createElement('pre');
-    const value = (row, field) => row?.[field] == null ? 'â€”' : JSON.stringify(row[field]);
-    summary.textContent = `${change.name} Â· ${change.kind} Â· ${change.site}`;
-    pre.textContent = change.fields.map(field => `${field}: ${value(change.before, field)} â†’ ${value(change.after, field)}`).join('\n');
+    const value = (row, field) => row?.[field] == null ? '—' : JSON.stringify(row[field]);
+    summary.textContent = `${change.name} · ${change.kind} · ${change.site}`;
+    pre.textContent = change.fields.map(field => `${field}: ${value(change.before, field)} → ${value(change.after, field)}`).join('\n');
     detail.append(summary, pre);
     return detail;
+}
+
+function renderTickCard(tick) {
+    const card = document.createElement('article');
+    card.className = 'rt-sim-chronicle-item';
+    const heading = document.createElement('h5');
+    heading.textContent = `${tick.timeLabel} · ${tick.status || (tick.changes.length ? 'Committed' : 'No matching changes')}`;
+    card.append(heading);
+    if (tick.changes.length) {
+        const list = document.createElement('ul');
+        list.className = 'rt-sim-chronicle-list';
+        for (const change of tick.changes) {
+            const item = document.createElement('li');
+            item.textContent = formatHumanChange(change);
+            list.append(item);
+        }
+        card.append(list);
+    } else if (!tick.regional) {
+        const quiet = document.createElement('p');
+        quiet.className = 'rt-world-library-help';
+        quiet.textContent = 'No recorded changes on this tick.';
+        card.append(quiet);
+    }
+    if (tick.regional) {
+        const regional = document.createElement('div');
+        regional.className = 'rt-sim-regional-report';
+        regional.textContent = tick.regional;
+        card.append(regional);
+    }
+    if (tick.changes.length) {
+        const rawGroup = document.createElement('details');
+        rawGroup.className = 'rt-sim-advanced-only rt-sim-raw-diffs';
+        const rawSummary = document.createElement('summary');
+        rawSummary.textContent = `Field diffs (${tick.changes.length})`;
+        rawGroup.append(rawSummary, ...tick.changes.map(changeDetails));
+        card.append(rawGroup);
+    }
+    return card;
 }
 
 export async function openWorldSimulation({ siteId = '' } = {}) {
     const host = document.createElement('div');
     host.className = 'rt-map-studio rt-world-simulation';
+    let uiMode = readSimulationUiMode();
+    const presetMarkup = SIMULATION_DURATION_PRESETS.map(preset =>
+        `<button type="button" class="rt-sim-preset-btn" data-action="preset" data-preset-hours="${preset.hours}" data-preset-step="${preset.stepHours}" aria-pressed="false">${preset.label}</button>`).join('');
     host.innerHTML = `
-        <h3>Simulate a World</h3>
-        <p data-world></p>
+        <header class="rt-sim-header">
+            <div class="rt-sim-header-copy">
+                <div class="rt-sim-title-row">
+                    <h3>Simulate a World</h3>
+                    <span class="rt-sim-badge">Active Campaign</span>
+                </div>
+                <p data-world></p>
+            </div>
+            <div class="rt-sim-mode-toggle" role="group" aria-label="Simulation view mode">
+                <button type="button" data-action="mode-simple" aria-pressed="${uiMode === 'simple'}">Simple</button>
+                <button type="button" data-action="mode-advanced" aria-pressed="${uiMode === 'advanced'}">Advanced</button>
+            </div>
+        </header>
         <p data-guidance></p>
-        <div class="rt-studio-bar">
+        <div class="rt-studio-bar rt-sim-top-bar">
             ${button('create', 'globe', 'Create or Manage Worlds')}
             ${button('export', 'download', 'Export World As…')}
-            ${button('play', 'person-walking', 'Enter Play')}
+            ${button('play', 'person-walking', 'Enter Play', 'is-primary')}
         </div>
         <p role="status" aria-live="polite"></p>
         <div data-simulation hidden>
             <div class="rt-simulation-layout">
                 <section>
                     <h4>World map</h4>
-                    <p>Author view · includes undiscovered geography.</p>
+                    <p class="rt-world-library-help">Author view · includes undiscovered geography.</p>
                     <div class="mh-world" data-chart></div>
-                    <div class="rt-studio-bar">
-                        ${button('edit-map', 'pen-to-square', 'Edit Geography')}
+                    <div class="rt-sim-selected-site" data-selected-site-bar hidden>
+                        <span data-selected-site-label></span>
                         ${button('local-map', 'map-location-dot', 'Open Site Map')}
                     </div>
-                    <label>Local site<select data-local-site></select></label>
-                    <section data-map-editor hidden>
-                        <label>Describe a map change<textarea data-map-instruction rows="2" maxlength="7000"></textarea></label>
+                    <div class="rt-sim-advanced-only rt-sim-map-tools">
+                        <label>Local site<select data-local-site></select></label>
                         <div class="rt-studio-bar">
-                            ${button('draft-map', 'wand-magic-sparkles', 'Draft With AI')}
-                            ${button('preview-map', 'eye', 'Preview Changes')}
-                            ${button('commit-map', 'check', 'Apply to Campaign')}
-                            ${button('cancel-map', 'xmark', 'Discard Draft')}
+                            ${button('edit-map', 'pen-to-square', 'Edit Geography')}
                         </div>
-                        <div class="mh-world-form" data-map-form></div>
-                    </section>
+                        <section data-map-editor hidden>
+                            <label>Describe a map change<textarea data-map-instruction rows="2" maxlength="7000"></textarea></label>
+                            <div class="rt-studio-bar">
+                                ${button('draft-map', 'wand-magic-sparkles', 'Draft With AI')}
+                                ${button('preview-map', 'eye', 'Preview Changes')}
+                                ${button('commit-map', 'check', 'Apply to Campaign')}
+                                ${button('cancel-map', 'xmark', 'Discard Draft')}
+                            </div>
+                            <div class="mh-world-form" data-map-form></div>
+                        </section>
+                    </div>
                 </section>
                 <section>
-                    <h4>Simulation</h4>
+                    <h4>Advance time</h4>
                     <div class="rt-studio-bar" data-start-clock hidden>
                         <label>Starting time<input data-start-time placeholder="Day 1, 08:00"></label>
                         ${button('start-clock', 'clock', 'Set Starting Time')}
                     </div>
                     <section data-settings>
-                        <div class="rt-studio-bar">
-                            <label>Scope<select data-scope></select></label>
-                            <label>Duration (hours)<input type="number" data-duration value="24" min="1" max="876000"></label>
-                            <label>Tick interval (hours)<input type="number" data-step value="8" min="1" max="876000"></label>
+                        <div class="rt-sim-presets" role="group" aria-label="Quick duration presets">
+                            ${presetMarkup}
                         </div>
-                        <div class="rt-studio-bar">
-                            <label class="rt-simulation-check"><input type="checkbox" data-continuous> Run until stopped</label>
-                            <label class="rt-simulation-check"><input type="checkbox" data-report checked> Regional reports</label>
-                            <label class="rt-simulation-check"><input type="checkbox" data-curveballs checked> Curveballs</label>
+                        <label class="rt-simulation-check"><input type="checkbox" data-continuous> Run continuously until stopped</label>
+                        <label>Introduce an event (optional)<textarea data-event rows="2" maxlength="8000" placeholder="e.g., Early snow closes the mountain pass"></textarea></label>
+                        <div class="rt-sim-advanced-only rt-sim-advanced-settings">
+                            <div class="rt-studio-bar">
+                                <label>Scope<select data-scope></select></label>
+                                <label>Duration (hours)<input type="number" data-duration value="24" min="1" max="876000"></label>
+                                <label>Tick interval (hours)<input type="number" data-step value="8" min="1" max="876000"></label>
+                            </div>
+                            <div class="rt-studio-bar">
+                                <label class="rt-simulation-check"><input type="checkbox" data-report checked> Regional reports</label>
+                                <label class="rt-simulation-check"><input type="checkbox" data-curveballs checked> Curveballs</label>
+                            </div>
                         </div>
-                        <label>Event for the next tick<textarea data-event rows="2" maxlength="8000" placeholder="Early snow closes the mountain pass"></textarea></label>
                     </section>
-                    <div class="rt-studio-bar">
-                        ${button('save', 'play', 'Run Simulation')}${button('stop', 'stop', 'Stop After Tick')}
+                    <div class="rt-studio-bar rt-sim-run-bar">
+                        ${button('save', 'play', 'Advance World', 'is-primary')}
+                        ${button('stop', 'stop', 'Stop After Tick')}
                         <output data-schedule></output>
                     </div>
                 </section>
             </div>
             <div data-author>
-                <div class="rt-studio-fields">
-                    <section><h4>Journeys</h4>
+                <section class="rt-sim-section" data-journeys-section hidden>
+                    <h4>Active journeys</h4>
+                    <div class="rt-sim-journey-strip" data-journeys-list></div>
+                    <div class="rt-sim-advanced-only">
                         <div class="rt-studio-bar"><label>In-transit route<select data-journey></select></label>
                             <label>Delay (hours)<input data-delay type="number" min="1" max="8760" value="24"></label></div>
                         <label>Reason for delay<input data-reason maxlength="500"></label>
                         <div class="rt-studio-bar">${button('delay', 'hourglass-half', 'Delay Journey')}</div>
-                    </section>
-                    <section><h4>Timeline</h4>
+                    </div>
+                </section>
+                <section class="rt-sim-section">
+                    <h4>Chronicle</h4>
+                    <div class="rt-sim-advanced-only rt-sim-filters">
                         <label>Tick<select data-tick></select></label>
                         <div class="rt-studio-bar">
                             <label>Site<select data-site></select></label><label>Room<select data-room></select></label>
                             <label>Faction<input data-faction></label><label>Subject<input data-subject></label>
                         </div>
-                        <div data-feed></div>
+                    </div>
+                    <div data-feed></div>
+                    <div class="rt-sim-advanced-only rt-sim-advanced-author">
                         <label>Compare with<select data-branch></select></label>
                         <div data-comparison></div>
                         <details><summary>Diagnostics</summary><pre data-diagnostics></pre></details>
                         <details><summary>Current site state</summary><pre data-raw></pre></details>
-                    </section>
-                </div>
-                <div class="rt-studio-bar">${button('account', 'book-open', 'Write Account')}
-                    ${button('advice', 'lightbulb', 'Request Advice')}</div>
-                <div data-account></div>
+                        <div class="rt-studio-bar">${button('account', 'book-open', 'Write Account')}
+                            ${button('advice', 'lightbulb', 'Request Advice')}</div>
+                        <div data-account></div>
+                    </div>
+                </section>
             </div>
         </div>`;
     const field = key => host.querySelector(`[data-${key}]`);
@@ -132,11 +207,40 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     const status = host.querySelector('[role=status]');
     let active = getChatIdentity(), signal = getChatViewSignal();
     let mapCount = null;
-    let chart = null, geography = null, sites = [], records = [], comparison = [], busy = false, running = false, stop = null;
+    let chart = null, geography = null, sites = [], records = [], comparison = [], activeJourneys = [];
+    let busy = false, running = false, stop = null;
     const dialog = new Popup(host, POPUP_TYPE.TEXT, '', { wide: true, large: true, leftAlign: true,
         allowVerticalScrolling: true, okButton: 'Close', onClosing: () => !busy });
     dialog.dlg.classList.add('rt-world-simulation-dialog');
+    applySettingsThemeToPopup(dialog);
     const loaded = () => active.state === 'loaded' && !signal.aborted && getChatIdentity().chatId === active.chatId;
+
+    function applyUiMode(nextMode) {
+        uiMode = writeSimulationUiMode(nextMode);
+        if (host.dataset) host.dataset.simMode = uiMode;
+        host.classList?.toggle?.('is-advanced', uiMode === 'advanced');
+        const simpleBtn = action('mode-simple');
+        const advBtn = action('mode-advanced');
+        simpleBtn?.setAttribute?.('aria-pressed', String(uiMode === 'simple'));
+        advBtn?.setAttribute?.('aria-pressed', String(uiMode === 'advanced'));
+        simpleBtn?.classList?.toggle?.('is-active', uiMode === 'simple');
+        advBtn?.classList?.toggle?.('is-active', uiMode === 'advanced');
+        paintJourneys();
+    }
+
+    function syncPresetHighlights() {
+        const hours = Number(field('duration').value);
+        const step = Number(field('step').value);
+        const continuous = Boolean(field('continuous').checked);
+        for (const presetBtn of host.querySelectorAll?.('[data-action="preset"]') || []) {
+            const matches = !continuous
+                && Number(presetBtn.dataset?.presetHours) === hours
+                && Number(presetBtn.dataset?.presetStep) === step;
+            presetBtn.setAttribute?.('aria-pressed', String(matches));
+            presetBtn.classList?.toggle?.('is-active', matches);
+        }
+    }
+
     function capture() {
         const next = getChatIdentity();
         if (next.chatId !== active.chatId || signal.aborted) {
@@ -145,9 +249,11 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
             sites = [];
             records = [];
             comparison = [];
+            activeJourneys = [];
             closeGeography();
             field('account').replaceChildren();
             paintChart(null);
+            paintJourneys();
             paintTimeline();
         }
         active = next;
@@ -157,11 +263,42 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     const assertActive = () => { if (!loaded()) throw new Error('The active world changed.'); };
     const report = text => { status.textContent = text; };
 
+    function paintJourneys() {
+        const section = field('journeys-section');
+        const list = field('journeys-list');
+        if (!section || !list) return;
+        section.hidden = !activeJourneys.length && uiMode !== 'advanced';
+        list.replaceChildren();
+        if (!activeJourneys.length) {
+            const empty = document.createElement('p');
+            empty.className = 'rt-world-library-help';
+            empty.textContent = 'No active journeys in transit.';
+            list.append(empty);
+            return;
+        }
+        for (const row of activeJourneys) {
+            const pill = document.createElement('div');
+            pill.className = 'rt-sim-journey-item';
+            const carrier = row.payload?.carrier?.name || 'Traveler';
+            pill.textContent = `${carrier} · arrives ${row.arrivesAtLabel || 'unknown'}`;
+            list.append(pill);
+        }
+    }
+
+    function syncSelectedSiteBar() {
+        const bar = field('selected-site-bar');
+        const label = field('selected-site-label');
+        if (!bar || !label) return;
+        const selected = sites.find(row => row.entryId === field('local-site').value);
+        bar.hidden = !selected;
+        label.textContent = selected ? `Selected: ${selected.siteRoot}` : '';
+    }
+
     function sync() {
         const clockReady = loaded() && currentCampaignTimeMinutes() >= 0;
         const entry = simulationEntry({ loaded: loaded(), mapCount, clockReady });
         field('world').textContent = loaded() && mapCount != null
-            ? [getCurrentChatName(), mapCount === 1 ? '1 map' : mapCount + ' maps', currentCampaignTimeLabel()].filter(Boolean).join(' Â· ')
+            ? [getCurrentChatName(), mapCount === 1 ? '1 map' : mapCount + ' maps', currentCampaignTimeLabel()].filter(Boolean).join(' · ')
             : '';
         field('guidance').textContent = entry.guidance;
         action('create').hidden = loaded() && Boolean(mapCount || chart?.active || entry.run);
@@ -176,7 +313,9 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         field('start-clock').hidden = clockReady;
         field('start-time').disabled = busy;
         try { field('schedule').textContent = schedule().label; } catch (error) { field('schedule').textContent = error.message; }
-        for (const control of host.querySelectorAll('button[data-action]')) control.disabled = busy;
+        for (const control of host.querySelectorAll?.('button[data-action]') || []) control.disabled = busy;
+        action('mode-simple').disabled = false;
+        action('mode-advanced').disabled = false;
         action('save').disabled = busy || !entry.run || Boolean(geography);
         action('delay').disabled = busy || Boolean(geography) || !field('journey').value;
         action('edit-map').disabled = busy || !chart?.source || chart.disabled || Boolean(geography);
@@ -184,7 +323,10 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         action('commit-map').disabled = busy || !geography?.approved;
         action('export').disabled = busy || Boolean(geography);
         action('start-clock').disabled = busy || Boolean(geography);
+        action('stop').hidden = !running;
         action('stop').disabled = !running || stop.signal.aborted;
+        syncSelectedSiteBar();
+        syncPresetHighlights();
     }
 
     function paintTimeline() {
@@ -196,21 +338,13 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         const ticks = filtered.filter(tick => !selectedTick || tick.id === selectedTick).reverse();
         const feed = field('feed');
         feed.replaceChildren();
-        for (const tick of ticks) {
-            const heading = document.createElement('h5');
-            heading.textContent = `${tick.timeLabel} Â· ${tick.status || (tick.changes.length ? 'Committed' : 'No matching changes')}`;
-            feed.append(heading, ...tick.changes.map(changeDetails));
-            if (tick.regional) {
-                const regional = document.createElement('details');
-                const label = document.createElement('summary');
-                const text = document.createElement('pre');
-                label.textContent = 'Regional report';
-                text.textContent = tick.regional;
-                regional.append(label, text);
-                feed.append(regional);
-            }
+        for (const tick of ticks) feed.append(renderTickCard(tick));
+        if (!ticks.length) {
+            const empty = document.createElement('p');
+            empty.className = 'rt-world-library-help';
+            empty.textContent = 'No recorded ticks yet. Choose a duration and advance the world to start its chronicle.';
+            feed.append(empty);
         }
-        if (!ticks.length) feed.textContent = 'No recorded ticks yet.';
         field('diagnostics').textContent = JSON.stringify(ticks.map(({ changes, regional, ...tick }) => tick), null, 2);
         field('raw').textContent = selected ? JSON.stringify(selected.document, null, 2) : 'Select a site to inspect its current state.';
         const other = field('comparison');
@@ -221,7 +355,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
             for (const tick of comparable) {
                 const heading = document.createElement('h5');
                 const changes = selected ? tick.changes.filter(change => change.site === selected.siteRoot) : tick.changes;
-                heading.textContent = `${tick.timeLabel} Â· ${tick.status || (changes.length ? 'Committed' : 'No matching changes')}`;
+                heading.textContent = `${tick.timeLabel} · ${tick.status || (changes.length ? 'Committed' : 'No matching changes')}`;
                 other.append(heading, ...changes.map(changeDetails));
             }
             if (!comparable.length) other.textContent = 'This branch has no recorded ticks.';
@@ -262,8 +396,9 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         choices(field('local-site'), options, 'Select a site');
         if (!geography) paintChart(chart);
         const { value } = readStateComponent('map', { fields: ['mapEvolutionJourneys'] });
-        choices(field('journey'), (value.mapEvolutionJourneys || []).filter(row => row.status === 'in_transit' && row.connectionKind === 'route')
-            .map(row => [row.id, `${row.payload?.carrier?.name || 'Traveler'} · ${row.arrivesAtLabel}`]), 'Select a journey');
+        activeJourneys = (value.mapEvolutionJourneys || []).filter(row => row.status === 'in_transit' && row.connectionKind === 'route');
+        choices(field('journey'), activeJourneys.map(row => [row.id, `${row.payload?.carrier?.name || 'Traveler'} · ${row.arrivesAtLabel}`]), 'Select a journey');
+        paintJourneys();
         if (mapped.error) report(mapped.error);
         const [timeline, branches] = await Promise.all([
             readWorld('evolution/timeline', { chatId: active.chatId }, signal),
@@ -369,97 +504,19 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
             afterTick: async (count, output) => {
                 field('event').value = '';
                 sync();
-                report(`Tick ${count} committed Â· ${output.timeLabel}`);
-                try { await refreshAuthor(); } catch (error) { report(`Tick ${count} committed Â· ${output.timeLabel}. ${error.message}`); }
+                report(`Tick ${count} committed · ${output.timeLabel}`);
+                try { await refreshAuthor(); } catch (error) { report(`Tick ${count} committed · ${output.timeLabel}. ${error.message}`); }
             } });
         report(`${stop.signal.aborted ? 'Stopped' : 'Completed'} after ${ticks} tick${ticks === 1 ? '' : 's'}.`);
     }
 
     async function exportBaseline() {
+        const { saved, cancelled } = await exportActiveCampaignWorld();
+        if (cancelled) return;
         assertActive();
-        await flushStateSaves();
+        report(`Saved “${saved.world.title}” as library world ${saved.world.id}.`);
         capture();
-        assertActive();
-        const exportTarget = { chatId: active.chatId, revision: active.revision, loadToken: active.loadToken };
-        const exportSignal = signal;
-        const assertExportTarget = () => {
-            const identity = getChatIdentity();
-            if (exportSignal.aborted || identity.state !== 'loaded' || identity.chatId !== exportTarget.chatId
-                || identity.revision !== exportTarget.revision || identity.loadToken !== exportTarget.loadToken) {
-                throw new Error('The active world changed during export.');
-            }
-        };
-        const form = document.createElement('div');
-        form.className = 'rt-map-studio';
-        form.innerHTML = '<h3>Export World As…</h3>'
-            + '<p>Save an independent library copy of the complete world map, local maps, permanent location lore and world-owned simulation state.</p>'
-            + '<p>Messages, protagonist and party state, player knowledge, quests, memo, Narrator settings and execution history stay behind. Absolute world time is preserved.</p>'
-            + '<label>World name<input data-export-name maxlength="120"></label><p data-export-status role="status"></p>';
-        form.querySelector('[data-export-name]').value = `${getCurrentChatName().slice(0, 100)} · World`;
-        const result = await new Popup(form, POPUP_TYPE.CONFIRM, '', { okButton: 'Export World', leftAlign: true }).show();
-        if (result !== POPUP_RESULT.AFFIRMATIVE) return;
-        assertExportTarget();
-        const name = form.querySelector('[data-export-name]').value.trim();
-        if (!name) throw new Error('Enter a world name.');
-        const [{ inspectAdventureScopeState }, { exportCampaignWorldAs, requireWorldExportReceipt }] = await Promise.all([
-            import('../../../../../multihog/adventure-wizard-client.js'),
-            import('../../../../../multihog/world-library-client.js'),
-        ]);
-        assertExportTarget();
-        capture();
-        assertActive();
-        const scopeContext = readCampaignLoreContext();
-        if (!scopeContext || scopeContext.chatId !== active.chatId) throw new Error('Load a campaign before exporting.');
-        // Pin every authority the export candidate binds before the asynchronous
-        // scope inspection so a navigation, scope retarget or revision change
-        // during the inspection can never mix campaigns into one candidate.
-        const pinned = {
-            chatId: active.chatId,
-            revision: active.revision,
-            loadToken: active.loadToken,
-            signal,
-            scopeId: scopeContext.scopeId,
-            componentRevisions: Object.fromEntries(['campaign-config', 'scheduler', 'map', 'tracker'].map(component => [
-                component, getCampaignComponentRevision(active.chatId, component),
-            ])),
-            globalRevision: readStateComponent('global-config', { fields: [] }).revision,
-        };
-        const scope = await inspectAdventureScopeState();
-        capture();
-        const identity = getChatIdentity();
-        const scopeAfter = readCampaignLoreContext();
-        if (pinned.signal.aborted || identity.state !== 'loaded' || identity.chatId !== pinned.chatId
-            || identity.revision !== pinned.revision || identity.loadToken !== pinned.loadToken) {
-            throw new Error('The active world changed during export inspection.');
-        }
-        if (!scopeAfter || scopeAfter.chatId !== pinned.chatId || scopeAfter.scopeId !== pinned.scopeId
-            || scope.chatId !== pinned.chatId || scope.scopeId !== pinned.scopeId) {
-            throw new Error('The campaign lore scope changed during export inspection.');
-        }
-        for (const [component, revision] of Object.entries(pinned.componentRevisions)) {
-            if (getCampaignComponentRevision(pinned.chatId, component) !== revision) {
-                throw new Error('The campaign state changed during export inspection.');
-            }
-        }
-        if (readStateComponent('global-config', { fields: [] }).revision !== pinned.globalRevision) {
-            throw new Error('The campaign state changed during export inspection.');
-        }
-        const candidate = { chatId: pinned.chatId, expectedChatRevision: pinned.revision, loadToken: pinned.loadToken,
-            expectedScopeRevision: scope.scopeRevision, expectedGlobalRevision: pinned.globalRevision,
-            componentRevisions: pinned.componentRevisions, bookRevisions: scope.bookRevisions, name };
-        const key = `${active.chatId}:${JSON.stringify(candidate)}`;
-        const args = campaignExportMutations.get(key, () => candidate);
-        try {
-            const saved = requireWorldExportReceipt(await exportCampaignWorldAs({ ...args, signal }));
-            campaignExportMutations.acknowledge(key);
-            assertActive();
-            report(`Saved “${saved.world.title}” as library world ${saved.world.id}.`);
-            capture();
-            if (loaded()) await refreshAuthor();
-        } catch (error) {
-            campaignExportMutations.fail(key, error);
-            throw error;
-        }
+        if (loaded()) await refreshAuthor();
     }
 
     async function writeAccount(kind) {
@@ -510,7 +567,22 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         sync();
     };
     host.onclick = async event => {
-        const task = event.target.closest('button[data-action]')?.dataset.action;
+        const btn = event.target.closest('button[data-action]');
+        const task = btn?.dataset.action;
+        if (task === 'mode-simple' || task === 'mode-advanced') {
+            applyUiMode(task === 'mode-advanced' ? 'advanced' : 'simple');
+            return;
+        }
+        if (task === 'preset') {
+            if (busy) return;
+            const presetHours = Number(btn.dataset?.presetHours);
+            const presetStep = Number(btn.dataset?.presetStep);
+            if (Number.isFinite(presetHours) && presetHours > 0) field('duration').value = String(presetHours);
+            if (Number.isFinite(presetStep) && presetStep > 0) field('step').value = String(presetStep);
+            field('continuous').checked = false;
+            sync();
+            return;
+        }
         if (task === 'stop' && running) { stop.abort(); sync(); report('Stopping after the current tick.'); return; }
         if (!task || busy) return;
         busy = true;
@@ -579,6 +651,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
             sync();
         }
     };
+    applyUiMode(uiMode);
     sync();
     if (loaded()) {
         try { await refreshAuthor(); } catch (error) { report(error.message); }

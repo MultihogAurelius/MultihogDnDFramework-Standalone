@@ -1,10 +1,18 @@
 import { Popup, POPUP_TYPE } from '../popup.js';
 import { applySettingsThemeToPopup } from '../extensions/multihog/src/ui/settings-popup.js';
 import {
-    deleteSavedWorld, downloadSavedWorldPackage, duplicateSavedWorld, importSavedWorld, listSavedWorlds,
-    previewSavedWorld, readSavedWorldFile, renameSavedWorld, savedWorldPreviewSummary,
+    createSavedWorld, deleteSavedWorld, downloadSavedWorldPackage, duplicateSavedWorld, importSavedWorld,
+    listSavedWorlds, listWorldSimulations, previewSavedWorld, readSavedWorldFile, renameSavedWorld, savedWorldPreviewSummary,
 } from './world-library-client.js';
+import { scenarioPackageToLibraryWorld, worldLibraryChart } from './world-library-package.js';
+import { buildGeneratedWorld, SALT_BELOW, validateWorldPackage } from './world-package.js';
+import { mountWorldChart } from './world-chart.js';
 import { createMutationEnvelopeStore } from './mutation-envelope.js';
+import {
+    formatFriendlyWorldLabel,
+    openThemedConfirm,
+    openThemedTextPrompt,
+} from './world-simulation-ui.js';
 
 const libraryMutations = createMutationEnvelopeStore();
 
@@ -15,70 +23,426 @@ function element(tag, className, text) {
     return node;
 }
 
-function button(label, action, id = '') {
-    const node = element('button', 'rt-world-library-button', label);
+function actionButton(label, action, { id = '', icon = '', variant = '' } = {}) {
+    const node = element('button', `rt-world-library-button${variant ? ` ${variant}` : ''}`);
     node.type = 'button';
     node.dataset.action = action;
     if (id) node.dataset.id = id;
+    if (icon) {
+        const i = element('i', `fa-solid fa-${icon}`);
+        i.setAttribute('aria-hidden', 'true');
+        node.append(i);
+    }
+    node.append(label);
     return node;
 }
 
-function worldRow(world, onSelect) {
+function mountOptionalChart(container, pkg, onSelect) {
+    if (!container) return;
+    if (typeof document.createElementNS !== 'function' || !pkg) {
+        container.hidden = true;
+        return;
+    }
+    const chart = worldLibraryChart(pkg);
+    if (!chart.territories.length && !chart.sites.length) {
+        container.hidden = true;
+        return;
+    }
+    container.hidden = false;
+    mountWorldChart(container, chart, site => onSelect?.(site));
+}
+
+function worldRow(world, allWorlds, { simulateMode = false, onSelect }) {
     const row = element('div', 'rt-world-library-row');
     row.dataset.id = world.id;
+    row.title = `ID: ${world.id} · revision ${world.revision}`;
     const copy = element('div', 'rt-world-library-row-copy');
-    copy.append(element('strong', '', world.title));
-    copy.append(element('small', '', `${world.id} · revision ${world.revision}`));
+    copy.append(element('strong', '', formatFriendlyWorldLabel(world, allWorlds)));
     const actions = element('div', 'rt-world-library-row-actions');
-    const preview = button('Preview', 'preview', world.id);
+    const preview = actionButton('Preview', 'preview', { id: world.id, icon: 'eye' });
     preview.addEventListener('click', () => onSelect(world));
-    actions.append(preview, button('Simulate', 'simulate', world.id),
-        button('Rename', 'rename', world.id), button('Duplicate', 'duplicate', world.id),
-        button('Export file', 'download', world.id), button('Delete', 'delete', world.id));
+    const simulate = actionButton('Simulate', 'simulate', {
+        id: world.id,
+        icon: 'clock',
+        variant: simulateMode ? 'is-primary' : '',
+    });
+    const rename = actionButton('Rename', 'rename', { id: world.id, icon: 'pen' });
+    const duplicate = actionButton('Duplicate', 'duplicate', { id: world.id, icon: 'copy' });
+    const download = actionButton('Export file', 'download', { id: world.id, icon: 'download' });
+    const remove = actionButton('Delete', 'delete', { id: world.id, icon: 'trash', variant: 'is-danger' });
+    if (simulateMode) {
+        actions.append(simulate, preview, rename, duplicate, download, remove);
+    } else {
+        actions.append(preview, simulate, rename, duplicate, download, remove);
+    }
     row.append(copy, actions);
     return row;
 }
 
+function activeSimulationRow(sim) {
+    const row = element('div', 'rt-world-library-row rt-world-library-active-sim');
+    row.dataset.id = sim.libraryWorldId;
+    row.title = `Runtime: ${sim.worldId} · revision ${sim.revision}`;
+    const copy = element('div', 'rt-world-library-row-copy');
+    copy.append(element('strong', '', sim.title || 'Active simulation'));
+    const statusLabel = sim.schedule?.enabled
+        ? `Running continuously · +${sim.schedule.advanceMinutes / 60} h every ${sim.schedule.intervalMs / 1000} s`
+        : (sim.status === 'running' ? 'Tick in progress' : 'Ready to resume');
+    copy.append(element('small', '', statusLabel));
+    const actions = element('div', 'rt-world-library-row-actions');
+    actions.append(actionButton('Open Simulation', 'simulate', {
+        id: sim.libraryWorldId,
+        icon: 'play',
+        variant: 'is-primary',
+    }));
+    row.append(copy, actions);
+    return row;
+}
+
+/** Add the bundled starter world directly into the library. */
+async function saveStarterWorld(title) {
+    const customTitle = String(title || SALT_BELOW.title).trim();
+    if (!customTitle) throw new Error('Enter a world name.');
+    const pkg = scenarioPackageToLibraryWorld({ ...SALT_BELOW, title: customTitle });
+    const mutationKey = `starter:${JSON.stringify([customTitle])}`;
+    const args = libraryMutations.get(mutationKey, () => ({ package: pkg, name: customTitle }));
+    try {
+        const result = await importSavedWorld(args.package, { name: args.name, mutationId: args.mutationId });
+        libraryMutations.acknowledge(mutationKey);
+        return result;
+    } catch (error) {
+        libraryMutations.fail(mutationKey, error);
+        throw error;
+    }
+}
+
+/**
+ * Create-world dialog with three tabs: Generate with AI, Starter World (The Salt Below),
+ * and Blank Scaffold. Validates inline and never closes or wipes inputs on error.
+ */
+async function openCreateWorldDialog() {
+    const form = element('div', 'rt-map-studio rt-world-library-manager rt-world-create-dialog');
+    form.innerHTML = `
+        <h3>Create World</h3>
+        <p class="rt-world-library-help">Adds an independent world to your library without opening a chat or Narrator.</p>
+        <div class="rt-world-create-tabs" role="tablist" aria-label="Creation method">
+            <button type="button" class="rt-world-library-button is-active" data-create-tab="ai" role="tab" aria-selected="true"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>Generate with AI</button>
+            <button type="button" class="rt-world-library-button" data-create-tab="starter" role="tab" aria-selected="false"><i class="fa-solid fa-anchor" aria-hidden="true"></i>Starter World</button>
+            <button type="button" class="rt-world-library-button" data-create-tab="blank" role="tab" aria-selected="false"><i class="fa-solid fa-border-none" aria-hidden="true"></i>Blank Scaffold</button>
+        </div>
+
+        <section data-create-pane="ai">
+            <div class="rt-world-create-grid">
+                <label>World name<input data-ai-name maxlength="120" placeholder="e.g., The Brine Coast"></label>
+                <label>Starting time<input data-ai-time value="Day 1, 08:00" maxlength="80"></label>
+            </div>
+            <label>Premise<textarea data-ai-premise rows="3" maxlength="8000" placeholder="Describe the places, tensions, and conflicts of your world"></textarea></label>
+            <div class="rt-world-create-grid">
+                <label>Regions<input type="number" data-ai-regions min="1" max="4" value="2"></label>
+                <label>Sites per region<input type="number" data-ai-sites min="1" max="3" value="2"></label>
+            </div>
+            <label>Map flavor &amp; lore (optional)<textarea data-ai-flavor rows="2" maxlength="8000" placeholder="Terrain, climate, naming style, and roads between settlements"></textarea></label>
+            <div class="rt-world-library-toolbar">
+                <button type="button" class="rt-world-library-button is-primary" data-create-action="ai-generate"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span data-ai-gen-label>Generate Preview</span></button>
+                <button type="button" class="rt-world-library-button is-primary" data-create-action="ai-save" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save to Library</button>
+            </div>
+            <div data-ai-preview hidden>
+                <p class="rt-world-library-help" data-ai-summary></p>
+                <div class="mh-world rt-world-library-chart" data-ai-chart hidden></div>
+                <details><summary>Sites, roads, and lore</summary><pre data-ai-review></pre></details>
+            </div>
+        </section>
+
+        <section data-create-pane="starter" hidden>
+            <p class="rt-world-library-help"><strong>The Salt Below</strong> — a coastal expedition setting with The Hamlet, Salt Port, the Winter Road, two detailed local maps, and seven locations ready to simulate or play immediately.</p>
+            <label>World name<input data-starter-name maxlength="120" value="The Salt Below"></label>
+            <div class="mh-world rt-world-library-chart" data-starter-chart hidden></div>
+            <div class="rt-world-library-toolbar">
+                <button type="button" class="rt-world-library-button is-primary" data-create-action="starter-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>
+            </div>
+        </section>
+
+        <section data-create-pane="blank" hidden>
+            <p class="rt-world-library-help">Creates placeholder regions and sites without AI. No local maps or roads are generated yet — use this when you want a minimal starting scaffold.</p>
+            <div class="rt-world-create-grid">
+                <label>World name<input data-name maxlength="120" placeholder="e.g., My Custom World"></label>
+                <label>Starting time<input data-time value="Day 1, 08:00" maxlength="80"></label>
+            </div>
+            <label>Premise<textarea data-premise rows="3" maxlength="8000" placeholder="Describe the setting"></textarea></label>
+            <div class="rt-world-create-grid">
+                <label>Regions<input type="number" data-regions min="1" max="4" value="1"></label>
+                <label>Sites per region<input type="number" data-sites min="1" max="8" value="1"></label>
+            </div>
+            <label>Map flavor (optional)<textarea data-flavor rows="2" maxlength="2000"></textarea></label>
+            <label>Lore notes (optional)<textarea data-lore rows="2" maxlength="8000"></textarea></label>
+            <div class="rt-world-library-toolbar">
+                <button type="button" class="rt-world-library-button is-primary" data-create-action="blank-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Create Blank World</button>
+            </div>
+        </section>
+
+        <p data-status role="status" aria-live="polite" class="rt-world-prompt-status"></p>`;
+
+    const q = sel => form.querySelector(sel);
+    const status = q('[data-status]');
+    const report = msg => { if (status) status.textContent = String(msg || ''); };
+    let busy = false;
+    let created = false;
+    let aiDraftLibraryPkg = null;
+
+    const dialog = new Popup(form, POPUP_TYPE.TEXT, '', {
+        okButton: 'Close',
+        wide: true,
+        large: true,
+        leftAlign: true,
+        allowVerticalScrolling: true,
+        onClosing: () => !busy,
+    });
+    applySettingsThemeToPopup(dialog);
+
+    function setTab(tab) {
+        for (const btn of form.querySelectorAll?.('[data-create-tab]') || []) {
+            const active = btn.dataset.createTab === tab;
+            btn.classList?.toggle?.('is-active', active);
+            btn.setAttribute?.('aria-selected', String(active));
+        }
+        for (const pane of form.querySelectorAll?.('[data-create-pane]') || []) {
+            pane.hidden = pane.dataset.createPane !== tab;
+        }
+        report('');
+        if (tab === 'starter') {
+            try {
+                const pkg = scenarioPackageToLibraryWorld(SALT_BELOW);
+                mountOptionalChart(q('[data-starter-chart]'), pkg, site => report(site.label));
+            } catch { /* ignore preview errors */ }
+        }
+    }
+
+    function invalidateAiDraft() {
+        aiDraftLibraryPkg = null;
+        const saveBtn = q('[data-create-action="ai-save"]');
+        if (saveBtn) saveBtn.disabled = true;
+        const preview = q('[data-ai-preview]');
+        if (preview) preview.hidden = true;
+        const genLabel = q('[data-ai-gen-label]');
+        if (genLabel) genLabel.textContent = 'Generate Preview';
+    }
+
+    form.addEventListener('input', event => {
+        const target = event?.target;
+        if (!target) return;
+        if (['ai-name', 'ai-time', 'ai-premise', 'ai-regions', 'ai-sites', 'ai-flavor']
+            .some(attr => target === q(`[data-${attr}]`))) {
+            invalidateAiDraft();
+        }
+    });
+
+    form.addEventListener('click', async event => {
+        const tabBtn = event.target.closest('[data-create-tab]');
+        if (tabBtn && !busy) {
+            setTab(tabBtn.dataset.createTab);
+            return;
+        }
+        const actionBtn = event.target.closest('[data-create-action]');
+        const action = actionBtn?.dataset.createAction;
+        if (!action || busy) return;
+
+        if (action === 'ai-generate') {
+            const title = q('[data-ai-name]').value.trim();
+            const premise = q('[data-ai-premise]').value.trim();
+            const time = q('[data-ai-time]').value.trim();
+            const regionCount = Number(q('[data-ai-regions]').value);
+            const sitesPerRegion = Number(q('[data-ai-sites]').value);
+            const flavor = q('[data-ai-flavor]').value.trim();
+            if (!title || !premise) { report('Enter a world name and premise.'); return; }
+            if (!Number.isInteger(regionCount) || regionCount < 1 || regionCount > 4
+                || !Number.isInteger(sitesPerRegion) || sitesPerRegion < 1 || sitesPerRegion > 3) {
+                report('Choose 1–4 regions and 1–3 sites per region.');
+                return;
+            }
+            try {
+                validateWorldPackage({ format: 'multihog-world', version: 1, title, premise, time });
+            } catch (error) {
+                report(error.message);
+                return;
+            }
+            busy = true;
+            form.inert = true;
+            report('Generating sites, roads, factions, and lore…');
+            try {
+                const { askStudio } = await import('./studio-assistant.js');
+                const response = await askStudio('world', { title, premise, time, regionCount, sitesPerRegion }, flavor);
+                const scenario = buildGeneratedWorld({ title, premise, time, regionCount, sitesPerRegion }, response);
+                const libPkg = scenarioPackageToLibraryWorld(scenario);
+                aiDraftLibraryPkg = libPkg;
+                const summary = savedWorldPreviewSummary(libPkg);
+                q('[data-ai-summary]').textContent = `${summary.locations} locations · ${summary.routes} routes · ${summary.clock}`;
+                mountOptionalChart(q('[data-ai-chart]'), libPkg, site => report(site.label));
+                const reviewEl = q('[data-ai-review]');
+                if (reviewEl) {
+                    reviewEl.textContent = [
+                        libPkg.simulation?.campaignConfig?.worldInstructions?.campaign || '',
+                        ...scenario.sites.map(s => `${s.name}: ${s.premise || ''}`),
+                        ...scenario.routes.map(r => `${r.name} (${r.km} km)`),
+                    ].filter(Boolean).join('\n\n');
+                }
+                q('[data-ai-preview]').hidden = false;
+                q('[data-create-action="ai-save"]').disabled = false;
+                q('[data-ai-gen-label]').textContent = 'Regenerate Preview';
+                report('Preview ready. Review the map and click Save to Library.');
+            } catch (error) {
+                report(error.message);
+            } finally {
+                busy = false;
+                form.inert = false;
+            }
+            return;
+        }
+
+        if (action === 'ai-save') {
+            if (!aiDraftLibraryPkg) { report('Generate a preview first.'); return; }
+            busy = true;
+            form.inert = true;
+            report('Saving world to library…');
+            const mutationKey = `create-ai:${JSON.stringify(aiDraftLibraryPkg)}`;
+            try {
+                const args = libraryMutations.get(mutationKey, () => ({ package: aiDraftLibraryPkg, name: aiDraftLibraryPkg.title }));
+                await importSavedWorld(args.package, { name: args.name, mutationId: args.mutationId });
+                libraryMutations.acknowledge(mutationKey);
+                created = true;
+                busy = false;
+                await dialog.completeAffirmative();
+            } catch (error) {
+                libraryMutations.fail(mutationKey, error);
+                report(error.message);
+            } finally {
+                busy = false;
+                form.inert = false;
+            }
+            return;
+        }
+
+        if (action === 'starter-save') {
+            const name = q('[data-starter-name]').value.trim();
+            if (!name) { report('Enter a world name.'); return; }
+            busy = true;
+            form.inert = true;
+            report('Adding starter world…');
+            try {
+                await saveStarterWorld(name);
+                created = true;
+                busy = false;
+                await dialog.completeAffirmative();
+            } catch (error) {
+                report(error.message);
+            } finally {
+                busy = false;
+                form.inert = false;
+            }
+            return;
+        }
+
+        if (action === 'blank-save') {
+            const name = q('[data-name]').value.trim();
+            const premise = q('[data-premise]').value.trim();
+            const time = q('[data-time]').value.trim();
+            const regionCount = q('[data-regions]').value;
+            const sitesPerRegion = q('[data-sites]').value;
+            const mapFlavor = q('[data-flavor]').value.trim();
+            const lore = q('[data-lore]').value.trim();
+            if (!name || !premise) { report('Enter a world name and premise.'); return; }
+            busy = true;
+            form.inert = true;
+            report('Creating blank world…');
+            const mutationKey = `create:${JSON.stringify({ title: name, premise, time, regionCount, sitesPerRegion, mapFlavor, lore })}`;
+            try {
+                const args = libraryMutations.get(mutationKey, () => ({ title: name, premise, time, regionCount, sitesPerRegion, mapFlavor, lore }));
+                await createSavedWorld({ ...args, mutationId: args.mutationId });
+                libraryMutations.acknowledge(mutationKey);
+                created = true;
+                busy = false;
+                await dialog.completeAffirmative();
+            } catch (error) {
+                libraryMutations.fail(mutationKey, error);
+                report(error.message);
+            } finally {
+                busy = false;
+                form.inert = false;
+            }
+        }
+    });
+
+    await dialog.show();
+    return created;
+}
+
 /**
  * Manage only explicitly saved library entries. This popup never lists or opens chats.
- * The optional onChanged callback is used by the adventure picker to refresh its draft choices.
+ * When mode === 'simulate', emphasizes active background simulations and 1-click Simulate.
  */
-export async function openWorldLibraryManager({ onChanged = () => {} } = {}) {
+export async function openWorldLibraryManager({ mode = 'manage', onChanged = () => {} } = {}) {
+    const simulateMode = mode === 'simulate';
     const host = element('div', 'rt-world-library-manager');
     host.innerHTML = `
-        <h3>World Library</h3>
-        <p class="rt-world-library-help">Only explicitly saved worlds appear here. Browsing or editing a campaign does not add it to the library.</p>
+        <h3>${simulateMode ? 'Simulate a World' : 'World Library'}</h3>
+        <p class="rt-world-library-help">${simulateMode
+        ? 'Advance a saved world forward in time without a player character or chat, or resume an active simulation.'
+        : 'Saved worlds are reusable across adventures and independent simulations. Export any campaign from its World Map.'}</p>
         <div class="rt-world-library-toolbar">
-            <button type="button" class="rt-world-library-button" data-action="create">Create world</button>
-            <button type="button" class="rt-world-library-button" data-action="import">Import world file</button>
+            <button type="button" class="rt-world-library-button${simulateMode ? '' : ' is-primary'}" data-action="create"><i class="fa-solid fa-plus" aria-hidden="true"></i>Create world</button>
+            <button type="button" class="rt-world-library-button" data-action="import"><i class="fa-solid fa-upload" aria-hidden="true"></i>Import world file</button>
             <input type="file" accept=".json,application/json" hidden>
         </div>
+        <section data-active-sims-section hidden>
+            <h4 class="rt-world-library-subhead">Active simulations</h4>
+            <div data-active-sims class="rt-world-library-list"></div>
+        </section>
         <div data-list class="rt-world-library-list" aria-live="polite"></div>
         <section data-preview hidden>
             <h4 data-preview-title></h4>
-            <p data-preview-meta></p>
+            <p class="rt-world-library-help" data-preview-meta></p>
+            <div class="mh-world rt-world-library-chart" data-preview-chart hidden></div>
             <div data-preview-labels></div>
-            <details><summary>Read-only world package</summary><pre data-preview-package></pre></details>
+            <details><summary>Technical world package (JSON)</summary><pre data-preview-package></pre></details>
         </section>
         <p data-status role="status" aria-live="polite"></p>`;
     const list = host.querySelector('[data-list]');
+    const activeSimsSection = host.querySelector('[data-active-sims-section]');
+    const activeSimsList = host.querySelector('[data-active-sims]');
     const preview = host.querySelector('[data-preview]');
+    const previewChart = host.querySelector('[data-preview-chart]');
     const status = host.querySelector('[data-status]');
     const file = host.querySelector('input[type=file]');
-    let worlds = [], selected = null, busy = false, requestSerial = 0, previewController = null;
+    let worlds = [], activeSims = [], selected = null, busy = false, requestSerial = 0, previewController = null;
     const dialog = new Popup(host, POPUP_TYPE.TEXT, '', { leftAlign: true, wide: true, large: true,
         allowVerticalScrolling: true, okButton: 'Close', onClosing: () => !busy });
     applySettingsThemeToPopup(dialog);
 
     function report(message) { status.textContent = String(message || ''); }
+    function renderActiveSimulations() {
+        if (!activeSimsSection || !activeSimsList) return;
+        const visible = simulateMode ? activeSims.filter(sim => worlds.some(world => world.id === sim.libraryWorldId)) : [];
+        activeSimsSection.hidden = !visible.length;
+        activeSimsList.replaceChildren();
+        for (const sim of visible) activeSimsList.append(activeSimulationRow(sim));
+    }
     function renderList() {
         list.replaceChildren();
+        renderActiveSimulations();
         if (!worlds.length) {
-            list.append(element('p', 'rt-world-library-empty',
-                'The library is empty. Create or import a world, or use Export World As… from a campaign World Map.'));
+            const empty = element('div', 'rt-world-library-empty');
+            empty.append(element('p', '',
+                'Your library is empty. Load the bundled starter world, create a new world, import a file, or export one from a campaign World Map.'));
+            const emptyActions = element('div', 'rt-world-library-toolbar');
+            emptyActions.append(
+                actionButton('Load Starter World (The Salt Below)', 'quick-starter', { icon: 'anchor', variant: 'is-primary' }),
+                actionButton('Create world', 'create', { icon: 'plus' }),
+                actionButton('Import world file', 'import', { icon: 'upload' }),
+            );
+            empty.append(emptyActions);
+            list.append(empty);
             return;
         }
-        for (const world of worlds) list.append(worldRow(world, selectWorld));
+        for (const world of worlds) list.append(worldRow(world, worlds, { simulateMode, onSelect: selectWorld }));
     }
     function findWorld(id) { return worlds.find(world => world.id === id) || null; }
     function showPreview(packageValue, revision) {
@@ -86,11 +450,14 @@ export async function openWorldLibraryManager({ onChanged = () => {} } = {}) {
         preview.hidden = false;
         host.querySelector('[data-preview-title]').textContent = summary.title;
         host.querySelector('[data-preview-meta]').textContent =
-            `${summary.id} · revision ${summary.revision} · ${summary.locations} locations · ${summary.routes} routes · ${summary.journeys} active journeys${summary.clock ? ` · ${summary.clock}` : ''}`;
+            `${summary.locations} location${summary.locations === 1 ? '' : 's'} · ${summary.routes} route${summary.routes === 1 ? '' : 's'} · ${summary.journeys} active journey${summary.journeys === 1 ? '' : 's'}${summary.clock ? ` · ${summary.clock}` : ''}`;
+        mountOptionalChart(previewChart, packageValue, site => report(site.label));
         const labels = host.querySelector('[data-preview-labels]');
         labels.replaceChildren();
         for (const label of summary.labels) labels.append(element('span', 'rt-world-library-label', label));
-        if (summary.labels.length > summary.locations) labels.append(element('span', '', ` … ${summary.locations - summary.labels.length} more`));
+        if (summary.locations > summary.labels.length) {
+            labels.append(element('span', 'rt-world-library-help', ` … ${summary.locations - summary.labels.length} more`));
+        }
         host.querySelector('[data-preview-package]').textContent = JSON.stringify(packageValue, null, 2);
     }
     async function selectWorld(world) {
@@ -115,9 +482,13 @@ export async function openWorldLibraryManager({ onChanged = () => {} } = {}) {
         previewController?.abort();
         report('Loading saved worlds…');
         try {
-            const next = await listSavedWorlds();
+            const [next, sims] = await Promise.all([
+                listSavedWorlds(),
+                simulateMode ? listWorldSimulations().catch(() => []) : Promise.resolve([]),
+            ]);
             if (serial !== requestSerial) return;
             worlds = next;
+            activeSims = Array.isArray(sims) ? sims : [];
             if (selected) selected = worlds.find(world => world.id === selected.id) || null;
             renderList();
             report(worlds.length ? '' : 'No saved worlds yet.');
@@ -135,9 +506,14 @@ export async function openWorldLibraryManager({ onChanged = () => {} } = {}) {
         let mutationKey = null;
         try {
             if (action === 'rename') {
-                const name = globalThis.prompt('Rename saved world', world.title);
+                const name = await openThemedTextPrompt({
+                    title: 'Rename Saved World',
+                    label: 'World name',
+                    value: world.title,
+                    okButton: 'Rename',
+                    emptyError: 'Enter a world name.',
+                });
                 if (name === null) return;
-                if (!name.trim()) throw new Error('Enter a world name.');
                 mutationKey = `rename:${JSON.stringify([world.id, name, world.revision])}`;
                 const args = libraryMutations.get(mutationKey, () => ({ worldId: world.id, name, expectedRevision: world.revision }));
                 await renameSavedWorld(args.worldId, args.name, args.expectedRevision, { mutationId: args.mutationId });
@@ -147,7 +523,13 @@ export async function openWorldLibraryManager({ onChanged = () => {} } = {}) {
                     name: `${world.title} copy` }));
                 await duplicateSavedWorld(args.worldId, args.expectedRevision, { name: args.name, mutationId: args.mutationId });
             } else if (action === 'delete') {
-                if (!globalThis.confirm(`Delete “${world.title}” from the library? Existing adventures and simulations keep their own copies.`)) return;
+                const confirmed = await openThemedConfirm({
+                    title: 'Delete Saved World',
+                    body: `Delete “${world.title}” from the library? Existing adventures and simulations keep their own copies.`,
+                    okButton: 'Delete',
+                    destructive: true,
+                });
+                if (!confirmed) return;
                 mutationKey = `delete:${JSON.stringify([world.id, world.revision])}`;
                 const args = libraryMutations.get(mutationKey, () => ({ worldId: world.id, expectedRevision: world.revision }));
                 await deleteSavedWorld(args.worldId, args.expectedRevision, { mutationId: args.mutationId });
@@ -167,57 +549,45 @@ export async function openWorldLibraryManager({ onChanged = () => {} } = {}) {
         } finally { busy = false; host.inert = false; }
     }
     host.addEventListener('click', async event => {
-        const action = event.target.closest('button[data-action]')?.dataset.action;
+        const actionBtn = event.target.closest('button[data-action]');
+        const action = actionBtn?.dataset.action;
         if (!action || busy) return;
         if (['rename', 'duplicate', 'delete', 'download'].includes(action)) {
-            const id = event.target.closest('button[data-action]').dataset.id;
+            const id = actionBtn.dataset.id;
             selected = findWorld(id) || selected;
             if (selected?.id === id) await mutate(action);
             return;
         }
         if (action === 'simulate') {
-            const world = findWorld(event.target.closest('button[data-action]').dataset.id);
+            const world = findWorld(actionBtn.dataset.id);
             if (!world) return;
             const { openIndependentWorldSimulation } = await import('./world-simulation-panel.js');
             await openIndependentWorldSimulation({ worldId: world.id, revision: world.revision, onChanged: refresh });
             return;
         }
         if (action === 'import') { file.click(); return; }
-        if (action === 'create') {
-            const form = element('div', 'rt-world-library-manager');
-            form.innerHTML = '<h3>Create world</h3><p>This creates an independent library entry without opening a chat or Narrator.</p>'
-                + '<label>World name<input data-name maxlength="120"></label>'
-                + '<label>Premise<textarea data-premise rows="4" maxlength="8000"></textarea></label>'
-                + '<label>Starting time<input data-time value="Day 1, 08:00"></label>'
-                + '<label>Regions <input type="number" data-regions min="1" max="4" value="1"></label>'
-                + '<label>Sites per region <input type="number" data-sites min="1" max="8" value="1"></label>'
-                + '<label>Map flavor (optional)<textarea data-flavor rows="2" maxlength="2000"></textarea></label>'
-                + '<label>Lore notes (optional)<textarea data-lore rows="3" maxlength="8000"></textarea></label>'
-                + '<p data-status role="status"></p>';
-            const createDialog = new Popup(form, POPUP_TYPE.CONFIRM, '', { okButton: 'Create', leftAlign: true });
-            const result = await createDialog.show();
-            if (result !== 1) return;
-            const name = form.querySelector('[data-name]').value.trim();
-            const premise = form.querySelector('[data-premise]').value.trim();
-            const time = form.querySelector('[data-time]').value.trim();
-            const regionCount = form.querySelector('[data-regions]').value;
-            const sitesPerRegion = form.querySelector('[data-sites]').value;
-            const mapFlavor = form.querySelector('[data-flavor]').value.trim();
-            const lore = form.querySelector('[data-lore]').value.trim();
-            if (!name || !premise) { report('Enter a world name and premise.'); return; }
-            busy = true; host.inert = true;
-            const mutationKey = `create:${JSON.stringify({ title: name, premise, time, regionCount, sitesPerRegion, mapFlavor, lore })}`;
+        if (action === 'quick-starter') {
+            busy = true;
+            host.inert = true;
+            report('Adding The Salt Below…');
             try {
-                const { createSavedWorld } = await import('./world-library-client.js');
-                const args = libraryMutations.get(mutationKey, () => ({ title: name, premise, time, regionCount, sitesPerRegion, mapFlavor, lore }));
-                await createSavedWorld({ ...args, mutationId: args.mutationId });
-                libraryMutations.acknowledge(mutationKey);
-                report('World created.');
+                await saveStarterWorld(SALT_BELOW.title);
+                report('Added The Salt Below to your library.');
                 await refresh();
             } catch (error) {
-                libraryMutations.fail(mutationKey, error);
                 report(error.message);
-            } finally { busy = false; host.inert = false; }
+            } finally {
+                busy = false;
+                host.inert = false;
+            }
+            return;
+        }
+        if (action === 'create') {
+            const created = await openCreateWorldDialog();
+            if (created) {
+                report('World saved to library.');
+                await refresh();
+            }
         }
     });
     file.addEventListener('change', async () => {

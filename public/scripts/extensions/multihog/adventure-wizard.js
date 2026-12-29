@@ -339,14 +339,17 @@ export function bindAdventureWizardEvents(rootEl) {
             && section.isConnected
             && selectionSerial === worldPreviewSerial;
         try {
-            const { listSavedWorlds } = await import('../../multihog/world-library-client.js');
+            const [{ listSavedWorlds }, { formatFriendlyWorldLabel }] = await Promise.all([
+                import('../../multihog/world-library-client.js'),
+                import('../../multihog/world-simulation-ui.js'),
+            ]);
             const worlds = await listSavedWorlds({ signal: controller.signal });
             if (!isCurrent()) return;
             campaigns.clear();
             picker.replaceChildren(new Option('New adventure without a saved world', ''));
             for (const world of worlds) {
                 campaigns.set(world.id, world);
-                picker.add(new Option(`${world.title} · ${world.id.slice(0, 8)} · rev ${world.revision}`, world.id));
+                picker.add(new Option(formatFriendlyWorldLabel(world, worlds), world.id));
             }
             if (worldSelection && campaigns.has(worldSelection.worldId)) {
                 const current = campaigns.get(worldSelection.worldId);
@@ -356,7 +359,7 @@ export function bindAdventureWizardEvents(rootEl) {
                 worldSelection = null;
                 picker.value = '';
             }
-            paintWorldPreview(worldSelection ? `Saved world ${worldSelection.worldId} selected at revision ${worldSelection.revision}.` : 'No saved world selected.');
+            paintWorldPreview(worldSelection ? `Selected “${worldSelection.title}”.` : 'No saved world selected.');
             saveWizardDraft();
         } catch (error) {
             if (isCurrent()) toastr.error(error.message);

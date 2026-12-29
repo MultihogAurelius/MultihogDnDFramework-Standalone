@@ -1,4 +1,5 @@
-import { validateWorldPackage } from './world-package.js';
+import { packageChart, validateWorldPackage } from './world-package.js';
+import { generateUuid } from './uuid.js';
 import { parseInWorldTime } from '../extensions/multihog/memo-processor.js';
 import { CALENDAR_DATE_PATTERN } from './calendar-date.js';
 import {
@@ -709,4 +710,177 @@ export function worldLibrarySummary(world) {
         journeys: world.simulation.map.mapEvolutionJourneys.length,
         clock: world.simulation.clock.label,
     };
+}
+
+/**
+ * Convert a multihog-world-library v1 package into chart data consumable by mountWorldChart.
+ */
+export function worldLibraryChart(pkg) {
+    const locations = new Map((pkg?.locations || []).map(location => [location.key, location]));
+    const territories = Object.entries(pkg?.geography?.territories || {}).map(([id, row]) => {
+        const location = locations.get(id);
+        return {
+            id,
+            label: location?.label || id,
+            x: Number(row?.x) || 0,
+            y: Number(row?.y) || 0,
+            radius: Number(row?.radius) || 30,
+            state: row?.state || 'known',
+        };
+    });
+    const territoriesById = new Map(territories.map(territory => [territory.id, territory]));
+    const sites = Object.entries(pkg?.geography?.sites || {}).map(([id, row]) => {
+        const location = locations.get(id);
+        const parentKey = location?.parentKey || null;
+        const parentTerritory = parentKey ? territoriesById.get(parentKey) : null;
+        return {
+            id,
+            label: location?.label || id,
+            x: Number(row?.x) || 0,
+            y: Number(row?.y) || 0,
+            state: row?.state || 'known',
+            hasMap: Boolean(location?.map),
+            territories: parentTerritory ? [parentTerritory] : [],
+        };
+    });
+    const routes = (pkg?.geography?.routes || []).map(route => ({ ...route }));
+    return { territories, sites, routes };
+}
+
+function clampInstructionText(value, limit = 8000) {
+    const textValue = String(value ?? '').trim();
+    return textValue.length > limit ? textValue.slice(0, limit).trimEnd() : textValue;
+}
+
+/**
+ * Convert a validated v1 scenario package (e.g. SALT_BELOW or buildGeneratedWorld output)
+ * into a full multihog-world-library v1 package suitable for import, preview, and simulation.
+ */
+export function scenarioPackageToLibraryWorld(scenarioPackage, { id, worldId, now = Date.now() } = {}) {
+    const world = validateWorldPackage(scenarioPackage);
+    const chart = packageChart(world);
+    const locations = [];
+    const territories = {};
+    const placedSites = {};
+    const siteInstructions = {};
+
+    const regionKeys = chart.territories.map((region, index) => {
+        const key = `region-${index + 1}`;
+        locations.push({
+            key,
+            category: 'LOC',
+            role: 'lore',
+            label: region.label,
+            parentKey: null,
+            keywords: { primary: [region.label], secondary: [] },
+            fields: [{ key: 'Overview', value: clampInstructionText(world.premise || region.label) }],
+            extra: { extensions: { locationTier: 'T1' } },
+            map: null,
+        });
+        territories[key] = {
+            x: region.x,
+            y: region.y,
+            radius: region.radius,
+            unit: 'km',
+            state: index === 0 ? 'visited' : 'known',
+        };
+        return key;
+    });
+
+    const chartSitesById = new Map(chart.sites.map(site => [site.id, site]));
+    for (const site of world.sites) {
+        const regionIndex = Number.isInteger(site.region) ? site.region : 0;
+        const parentKey = regionKeys[regionIndex] || regionKeys[0];
+        const point = chartSitesById.get(site.id);
+        const overview = clampInstructionText(site.premise || site.name);
+        const mapDoc = site.map ? normalizeDungeonMapDocument(site.map, site.name) : null;
+        locations.push({
+            key: site.id,
+            category: 'LOC',
+            role: 'lore',
+            label: site.name,
+            parentKey,
+            keywords: { primary: [site.name], secondary: [] },
+            fields: [{ key: 'Overview', value: overview }],
+            extra: { extensions: { locationTier: 'T2' } },
+            map: mapDoc ? { document: mapDoc, operationIds: [], hostKey: null, hostAreaId: null } : null,
+        });
+        placedSites[site.id] = {
+            x: Number(point?.x) || 0,
+            y: Number(point?.y) || 0,
+            state: site.state || 'hidden',
+        };
+        const guidance = {};
+        for (const field of ['premise', 'architect', 'updater', 'evolution']) {
+            if (typeof site[field] === 'string' && site[field].trim()) {
+                guidance[field] = clampInstructionText(site[field]);
+            }
+        }
+        if (Object.keys(guidance).length) siteInstructions[site.id] = guidance;
+    }
+
+    const routes = world.routes.map((route, index) => ({
+        id: `route-${index + 1}`,
+        from: route.from,
+        to: route.to,
+        name: route.name,
+        distance: route.km,
+        known: Boolean(route.known),
+        bends: Array.isArray(route.bends) ? structuredClone(route.bends) : [],
+        ...(route.fromAreaId ? { fromAreaId: route.fromAreaId } : {}),
+        ...(route.toAreaId ? { toAreaId: route.toAreaId } : {}),
+    }));
+
+    const nameById = new Map([
+        ...world.sites.map(site => [site.id, site.name]),
+        ...world.lore.map(entry => [entry.id, entry.name]),
+    ]);
+    const loreLines = world.lore.map(entry => `- ${entry.category}: ${entry.name} — ${entry.text}`);
+    const relationLines = world.relationships.map(rel =>
+        `- ${nameById.get(rel.from) || rel.from} → ${nameById.get(rel.to) || rel.to}: ${rel.text}`);
+    const campaign = clampInstructionText([
+        world.premise,
+        world.campaign,
+        loreLines.length ? `Lore:\n${loreLines.join('\n')}` : '',
+        relationLines.length ? `Relationships:\n${relationLines.join('\n')}` : '',
+    ].filter(Boolean).join('\n\n'));
+
+    const clockLabel = world.time || 'Day 1, 08:00';
+    const clockMinutes = parseWorldLibraryClock(clockLabel);
+    check(clockMinutes !== null, 'Invalid starting time.');
+
+    return validateWorldLibraryPackage({
+        format: WORLD_LIBRARY_FORMAT,
+        version: WORLD_LIBRARY_VERSION,
+        id: id || generateUuid(),
+        revision: 1,
+        title: world.title,
+        createdAt: now,
+        updatedAt: now,
+        geography: {
+            worldId: worldId || generateUuid(),
+            initialized: true,
+            territories,
+            sites: placedSites,
+            routes,
+        },
+        locations,
+        simulation: {
+            clock: { label: clockLabel, minutes: clockMinutes },
+            scheduler: {
+                mapEvolutionEnabled: true,
+                mapEvolutionIntervalHours: world.settings?.intervalHours || 8,
+                mapEvolutionTickScope: 'all',
+                mapEvolutionTickCount: 1,
+            },
+            map: {
+                mapEvolutionJourneys: [],
+                mapEvolutionSelectedSiteIds: [],
+            },
+            campaignConfig: {
+                worldInstructions: { campaign, sites: siteInstructions },
+                syspromptModules: { world_maps: true, dungeon_reality_and_hidden_mapping: true },
+            },
+        },
+    });
 }

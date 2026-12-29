@@ -4,6 +4,7 @@ import { Popup, POPUP_TYPE } from '../popup.js';
 import { multihogFetchJson } from './api-fetch.js';
 import { generateUuid } from './uuid.js';
 import { mountWorldChart } from './world-chart.js';
+import { formatFriendlyWorldLabel } from '../../multihog/world-simulation-ui.js';
 import { SALT_BELOW, packageChart, buildGeneratedWorld, validateWorldPackage } from './world-package.js';
 
 /** @deprecated Chat-based scenario compatibility only. Use listAdventureWorlds for the saved-world picker. */
@@ -31,7 +32,7 @@ export async function listAdventureWorlds() {
     const { listSavedWorlds } = await import('./world-library-client.js');
     const worlds = await listSavedWorlds();
     return worlds.map(world => ({ ...world, worldId: world.id, chatId: null, name: world.title,
-        label: `${world.title} · ${world.id.slice(0, 8)} · rev ${world.revision}` }));
+        label: formatFriendlyWorldLabel(world, worlds) }));
 }
 
 /** The public world manager never navigates to a chat during selection or preview. */

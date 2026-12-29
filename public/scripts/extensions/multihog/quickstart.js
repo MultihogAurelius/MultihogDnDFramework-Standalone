@@ -255,8 +255,8 @@ export function bindQuickStartEvents(rootEl) {
         if (!button || button.disabled) return;
         button.disabled = true;
         try {
-            if (button.dataset.world === 'create') await (await import('../../multihog/world-library-manager.js')).openWorldLibraryManager();
-            if (button.dataset.world === 'simulate') await (await import('../../multihog/world-library-manager.js')).openWorldLibraryManager();
+            if (button.dataset.world === 'create') await (await import('../../multihog/world-library-manager.js')).openWorldLibraryManager({ mode: 'manage' });
+            if (button.dataset.world === 'simulate') await (await import('../../multihog/world-library-manager.js')).openWorldLibraryManager({ mode: 'simulate' });
         } catch (error) {
             globalThis.toastr?.error(error.message, 'World');
         } finally {
