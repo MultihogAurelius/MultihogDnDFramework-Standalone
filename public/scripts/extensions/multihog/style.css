@@ -15968,10 +15968,45 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .rt-world-prompt input { font-size: 13px; }
 .rt-world-prompt-status { margin: 0; min-height: 1.2em; font-size: 12px; color: #fcd98a; }
 .rt-aw-world-preview { margin: 5px 0 8px; font-size: 11px; line-height: 1.4; opacity: .78; overflow-wrap: anywhere; }
-.rt-independent-simulation [data-runtime] { padding: 9px 10px; border-radius: 8px; background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; gap: 4px; }
+.rt-independent-simulation [data-runtime] { position: relative; padding: 9px 10px; border-radius: 8px; background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; gap: 4px; }
 .rt-simulation-identity { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.rt-independent-simulation [data-runtime][data-working="true"] { padding-inline-start: calc(20px + .85em); }
+.rt-independent-simulation [data-runtime][data-working="true"]::before,
+.rt-sim-writing[data-working="true"]::before {
+    content: "";
+    box-sizing: border-box;
+    display: inline-block;
+    width: .85em;
+    height: .85em;
+    border: 2px solid var(--rt-sim-activity-color, #5eead4);
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+}
+.rt-independent-simulation [data-runtime][data-working="true"]::before {
+    position: absolute;
+    inset-inline-start: 10px;
+    inset-block-start: calc(9px + (1lh - .85em) / 2);
+}
+.rt-sim-writing[data-working="true"]::before {
+    margin-inline-end: .45em;
+    vertical-align: -.05em;
+}
+.rt-sim-writing:empty { position: absolute; }
+@media (prefers-reduced-motion: no-preference) {
+    .rt-independent-simulation [data-runtime][data-working="true"]::before,
+    .rt-sim-writing[data-working="true"]::before { animation: rt-sim-activity-spin 1s linear infinite; }
+}
+@keyframes rt-sim-activity-spin {
+    to { transform: rotate(1turn); }
+}
 
 /* Shared Simple vs. Advanced simulation chrome. */
+.rt-sim-stack { display: flex; flex-direction: column; gap: 10px; }
+.rt-sim-stack > .rt-sim-preset-btn { align-self: flex-start; }
+.rt-sim-stack > .rt-sim-presets,
+.rt-sim-stack > .rt-sim-advanced-settings { margin-top: 0; }
+.rt-sim-stack > .rt-sim-chronicle-item { margin-bottom: 0; }
+.rt-world-simulation .rt-sim-stack[data-feed] { margin-top: 8px; }
 .rt-sim-header {
     display: flex;
     flex-wrap: wrap;
@@ -16109,14 +16144,24 @@ html.rt-cyoa-active #send_textarea::placeholder {
     border: 1px solid rgba(255, 255, 255, .12);
     background: rgba(255, 255, 255, .025);
 }
-.rt-sim-chronicle-item h5 { margin: 0 0 6px; font-size: 13px; }
+.rt-sim-chronicle-item h5 { margin: 0 0 8px; font-size: 13px; }
 .rt-sim-chronicle-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; line-height: 1.4; }
 .rt-sim-chronicle-group { margin-block: 8px; overflow-wrap: anywhere; }
-.rt-sim-chronicle-group h6 { margin: 1em 0 .3em; font-size: 16px; }
-.rt-sim-chronicle-group .rt-chronicle-prose { max-width: 72ch; font: 1.08rem/1.65 Georgia, serif; white-space: pre-line; margin: .25em 0 .55em; }
+.rt-sim-chronicle-group h6 { margin: .75em 0 .3em; font-size: 15px; }
+.rt-sim-chronicle-group .rt-chronicle-prose {
+    max-width: 72ch;
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.55;
+    white-space: pre-line;
+    margin: .25em 0 .55em;
+}
 .rt-sim-chronicle-group .is-cited { border-inline-start: 3px solid #5eead4; padding-inline-start: .6em; }
 .rt-entity-choices { max-height: 14rem; overflow: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .45rem; margin-block: .6rem; }
-.rt-chronicle-auto, .rt-entity-choices label:not([hidden]) { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+.rt-world-library-manager .rt-chronicle-auto,
+.rt-world-simulation .rt-chronicle-auto,
+.rt-entity-choices label:not([hidden]) { display: flex; align-items: center; gap: .5rem; cursor: pointer; }
+.rt-sim-stack > .rt-chronicle-auto { align-self: flex-start; }
 .rt-entity-choices label[hidden] { display: none; }
 .rt-chronicle-auto input[type="checkbox"], .rt-entity-choices input[type="checkbox"] { width: 1rem; height: 1rem; flex: none; accent-color: #5eead4; }
 .rt-chronicle-auto:focus-within, .rt-entity-choices label:focus-within { outline: 1px solid currentColor; }

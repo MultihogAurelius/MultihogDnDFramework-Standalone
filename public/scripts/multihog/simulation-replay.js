@@ -117,11 +117,13 @@ export function appendSimulationActivity(root, activity, onReplay, {
         if (!groups.has(key)) groups.set(key, { label: site?.label || event.name, events: [] });
         groups.get(key).events.push({ event, index });
     }
-    if (replayable(activity)) root.append(button('Play tick', onReplay));
+    const canReplay = replayable(activity);
+    const canWrite = reader && !query && groups.size > 0;
     const paragraphs = [], disclosures = [];
     const tools = document.createElement('div');
     tools.className = 'rt-world-library-toolbar';
-    if (reader && !query && groups.size) root.append(tools);
+    if (canReplay) tools.append(button('Play tick', onReplay));
+    if (canReplay || canWrite) root.append(tools);
     for (const [key, group] of groups) {
         const section = document.createElement('section');
         section.className = 'rt-sim-chronicle-group';
@@ -173,7 +175,7 @@ export function appendSimulationActivity(root, activity, onReplay, {
         }
         root.append(section);
     }
-    if (!query && groups.size) reader?.story(tools, groups, tickId, previous, paragraphs, disclosures);
+    if (canWrite) reader.story(tools, groups, tickId, previous, paragraphs, disclosures);
     if (!groups.size) {
         const message = document.createElement('p');
         message.textContent = siteId || query ? 'No matching developments in the retained record.'

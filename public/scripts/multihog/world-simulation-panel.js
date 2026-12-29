@@ -68,7 +68,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             <p class="rt-world-library-help">Start an independent simulation copy of this world. Your saved library entry remains untouched until you save evolved state back.</p>
             <button type="button" class="rt-world-library-button is-primary" data-action="start"><i class="fa-solid fa-play" aria-hidden="true"></i>Start Simulation</button>
         </section>
-        <div data-runtime-controls>
+        <div class="rt-sim-stack" data-runtime-controls>
             <div class="rt-sim-presets" role="group" aria-label="Quick duration presets">${presetMarkup}</div>
             <label>Introduce an event (optional)<textarea data-event rows="2" maxlength="8000" placeholder="e.g., Early snow closes the mountain pass"></textarea></label>
             <div class="rt-sim-advanced-only rt-world-library-toolbar rt-sim-advanced-settings">
@@ -85,7 +85,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 <button type="button" class="rt-world-library-button" data-action="launch"><i class="fa-solid fa-person-walking" aria-hidden="true"></i>Play This World</button>
             </div>
             <p class="rt-world-library-help">Continuous ticks run on the server and keep running after this panel closes.</p>
-            <div data-timeline></div>
+            <div class="rt-sim-stack" data-timeline></div>
         </div>
         <p data-status role="status" aria-live="polite"></p>`;
     const status = host.querySelector('[data-status]');
@@ -99,7 +99,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     const interval = host.querySelector('[data-interval]');
     if (!hours.value) hours.value = '8';
     if (!interval.value) interval.value = '5';
-    let library = { worldId, revision }, simulation = null, current = null, busy = false, refreshing = false;
+    let library = { worldId, revision }, simulation = null, current = null, pendingAction = '', refreshing = false;
     let exported = null, adventureLauncher = null;
     // One unresolved export/launch operation per action; see operationFence below.
     const operationFences = new Map();
@@ -118,7 +118,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     }
     const dialog = new Popup(host, POPUP_TYPE.TEXT, '', { leftAlign: true, wide: true, large: true,
         allowVerticalScrolling: true, okButton: 'Close', onClosing: () => {
-            if (busy) return false;
+            if (pendingAction) return false;
             invalidatePanel();
             return true;
         } });
@@ -153,6 +153,10 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         if (startCard) startCard.hidden = Boolean(simulation);
         if (runtimeControls) runtimeControls.hidden = !simulation;
         const runtime = host.querySelector('[data-runtime]');
+        const tickRunning = pendingAction === 'advance' || Boolean(current?.activeRun);
+        const scheduleEnabled = Boolean(current?.schedule?.enabled);
+        const startingSchedule = pendingAction === 'continuous' && !scheduleEnabled;
+        runtime.dataset.working = String(Boolean(simulation) && (tickRunning || scheduleEnabled || startingSchedule));
         runtime.replaceChildren();
         if (!simulation) {
             runtime.append(node('p', 'rt-world-library-help', 'No independent runtime started yet for this world.'));
@@ -163,7 +167,10 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             const journeys = (current?.journeys || []).filter(journey => journey.status === 'in_transit');
             const journeyCount = journeys.length;
             if (journeyCount > 0) headlineParts.push(`${journeyCount} active journey${journeyCount === 1 ? '' : 's'}`);
-            headlineParts.push(current?.activeRun ? 'Tick in progress…' : (current?.schedule?.enabled ? 'Running continuously' : 'Idle'));
+            if (tickRunning) headlineParts.push('Tick in progress…');
+            else if (scheduleEnabled) headlineParts.push('Running continuously');
+            else if (startingSchedule) headlineParts.push('Starting continuous simulation…');
+            else headlineParts.push('Idle');
             runtime.append(node('p', 'rt-simulation-identity', headlineParts.join(' · ')));
             if (journeyCount) {
                 const list = node('ul', 'rt-sim-journey-strip');
@@ -178,7 +185,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         }
         for (const action of ['start', 'advance', 'continuous', 'stop-continuous', 'refresh', 'export', 'launch']) {
             const button = host.querySelector(`[data-action="${action}"]`);
-            button.disabled = busy || (action === 'start' && Boolean(simulation)) || (action !== 'start' && !simulation);
+            button.disabled = Boolean(pendingAction) || (action === 'start' && Boolean(simulation)) || (action !== 'start' && !simulation);
         }
         host.querySelector('[data-action="advance"]').disabled ||= !profile.value || !current || Boolean(current.activeRun);
         host.querySelector('[data-action="continuous"]').disabled ||= !profile.value || !current
@@ -372,7 +379,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             return;
         }
         if (action === 'preset') {
-            if (busy || closed) return;
+            if (pendingAction || closed) return;
             const presetHours = Number(btn.dataset?.presetHours);
             if (Number.isFinite(presetHours) && presetHours > 0) {
                 hours.value = String(presetHours);
@@ -380,9 +387,9 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             }
             return;
         }
-        if (!action || busy || closed) return;
+        if (!action || pendingAction || closed) return;
         invalidateRefresh();
-        busy = true;
+        pendingAction = action;
         render();
         try {
             if (action === 'start') {
@@ -534,7 +541,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                     throw error;
                 }
             }
-        } catch (error) { report(error.message); } finally { busy = false; render(); }
+        } catch (error) { report(error.message); } finally { pendingAction = ''; render(); }
     });
     applyUiMode(uiMode);
     try {
@@ -548,7 +555,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     if (closed) return exported;
     render();
     const poller = setInterval(() => {
-        if (!closed && simulation && !busy && !refreshing) void refresh().catch(error => report(error.message));
+        if (!closed && simulation && !pendingAction && !refreshing) void refresh().catch(error => report(error.message));
     }, 2000);
     try { await dialog.show(); } finally { clearInterval(poller); invalidatePanel(); }
     return exported;

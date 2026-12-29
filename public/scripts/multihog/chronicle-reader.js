@@ -115,11 +115,13 @@ export function createChronicleReader() {
             action.type = 'button';
             action.className = 'rt-sim-preset-btn';
             const status = node('span', '');
-            status.className = 'rt-world-library-help';
+            status.className = 'rt-world-library-help rt-sim-writing';
+            status.setAttribute('role', 'status');
             root.append(action, status);
             async function write() {
                 action.disabled = true;
-                status.textContent = ' Writing local history…';
+                status.setAttribute('data-working', 'true');
+                status.textContent = 'Writing local history…';
                 let pending = accounts.get(cacheKey);
                 if (!pending) {
                     pending = import('./studio-assistant.js').then(({ askStudio }) => askStudio('chronicle', request))
@@ -139,8 +141,10 @@ export function createChronicleReader() {
                     status.textContent = 'AI account · Supporting records are marked below.';
                 } catch {
                     if (accounts.get(cacheKey) === pending) accounts.delete(cacheKey);
-                    status.textContent = ' Account unavailable. Recorded events remain available.';
+                    status.textContent = 'Account unavailable. Recorded events remain available.';
                     action.disabled = false;
+                } finally {
+                    status.setAttribute('data-working', 'false');
                 }
             }
             action.onclick = write;

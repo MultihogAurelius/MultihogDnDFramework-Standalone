@@ -455,8 +455,15 @@ describe('world simulation panel UX', () => {
         expect(panel.host.querySelector('[data-hours]').value).toBe('24');
 
         panel.host.querySelector('[data-event]').value = 'Early snow closes the pass';
-        state.advanceSim.mockResolvedValueOnce({ result: { run: { jobs: [{ output: { timeLabel: 'Day 2, 08:00' } }] } } });
-        await panel.click('advance');
+        const tick = Promise.withResolvers();
+        state.advanceSim.mockReturnValueOnce(tick.promise);
+        const advance = panel.click('advance');
+        const runtime = panel.host.querySelector('[data-runtime]');
+        expect(runtime.dataset.working).toBe('true');
+        expect(runtime.children[0].textContent).toContain('Tick in progress');
+        tick.resolve({ result: { run: { jobs: [{ output: { timeLabel: 'Day 2, 08:00' } }] } } });
+        await advance;
+        expect(runtime.dataset.working).toBe('false');
 
         expect(state.advanceSim).toHaveBeenCalledWith(expect.objectContaining({
             options: { advanceMinutes: 1440, instruction: 'Early snow closes the pass' },
@@ -464,6 +471,24 @@ describe('world simulation panel UX', () => {
         expect(panel.host.querySelector('[data-event]').value).toBe('');
         panel.popup.close();
         await panel.promise;
+    });
+
+    it('indicates continuous operation between ticks and a tick still running after the schedule stops', async () => {
+        const schedule = { enabled: true, advanceMinutes: 480, intervalMs: 5000 };
+        state.getStatus.mockResolvedValueOnce(statusFixture({ schedule }));
+        const panel = await openPanel();
+        const runtime = panel.host.querySelector('[data-runtime]');
+        expect(runtime.dataset.working).toBe('true');
+        expect(runtime.children[0].textContent).toContain('Running continuously');
+
+        state.getStatus.mockResolvedValueOnce(statusFixture({ activeRun: { id: 'run-1' } }));
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(runtime.dataset.working).toBe('true');
+        expect(runtime.children[0].textContent).toContain('Tick in progress');
+
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(runtime.dataset.working).toBe('false');
+        expect(runtime.children[0].textContent).toContain('Idle');
     });
 
     it('keeps Chronicle evidence open across polling refreshes when timeline is unchanged or updated', async () => {

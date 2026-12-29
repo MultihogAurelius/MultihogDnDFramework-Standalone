@@ -199,7 +199,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
                             <label>Faction<input data-faction></label><label>Subject<input data-subject></label>
                         </div>
                     </div>
-                    <div data-feed></div>
+                    <div class="rt-sim-stack" data-feed></div>
                     <div class="rt-sim-advanced-only rt-sim-advanced-author">
                         <label>Compare with<select data-branch></select></label>
                         <div data-comparison></div>

@@ -115,7 +115,8 @@ describe('world simulation UI formatting helpers', () => {
             const replay = vi.fn();
             const root = element('article');
             appendSimulationActivity(root, activity, replay);
-            const [play, portGroup, passGroup, gap] = root.children;
+            const [tools, portGroup, passGroup, gap] = root.children;
+            const [play] = tools.children;
             expect(play.textContent).toBe('Play tick');
             play.onclick();
             expect(replay).toHaveBeenCalledOnce();
