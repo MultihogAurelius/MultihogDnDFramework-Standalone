@@ -2,9 +2,14 @@
 
 ## Current status and next step
 
-**Quiet-tick restraint is implemented offline in both author simulators.** Next steps are an optional focused live CLI dyno run (requires fresh contributor opt-in) and the [contributor play checks](#contributor-checks-still-open) before moving to [Stage 6](#6-paint-the-world-map-during-ordinary-play).
+**Stage 5 engineering work is complete and offline-verified through `3d7942a94`.** Persistence and the [5k/10k/20k budget comparison](#empirical-comparison-results) landed through `ea17504d8`; [quiet-tick restraint](#quiet-tick-restraint) landed in `3d7942a94`.
 
-Persistence and the [budget comparison](#empirical-comparison-results) are complete through `ea17504d8`. Keep **20,000 input tokens** as the default and hard ceiling. Leave context packing unchanged unless a concrete failure at the supported budget warrants reopening it. No model lookup tools, new settings or changes to Map Evolution are needed for this task.
+**Agent handoff — what to do next.** Do not silently run live dyno inference and do not jump into Stage 6 without confirming the Stage 5 gate with the contributor first (unless the contributor explicitly instructs you to run the dyno or proceed to Stage 6). Offer the contributor two clear options:
+
+1. **Recommended if local inference is available:** Run the focused live CLI dyno (`node scripts/test-chronicle-budgets.js --case quiet_tick_no_cue,salt_port_strike --reps 3 --retries 1`) to verify live model `routineSources` behavior, then complete the [contributor play checks](#contributor-checks-still-open).
+2. **If waiving or deferring Stage 5 live checks:** Proceed directly to **[Stage 6: Paint the World Map during ordinary play](#6-paint-the-world-map-during-ordinary-play)**.
+
+Fixed constraints that remain in force: keep **20,000 input tokens** as the default and hard ceiling, leave context packing unchanged unless a concrete failure at 20k warrants reopening it, and keep Chronicle/visualization strictly isolated from Map Evolution and the Narrator. No model lookup tools, new settings, or changes to Map Evolution are needed for Stage 5.
 
 ### Progress on this branch
 
@@ -13,17 +18,33 @@ Persistence and the [budget comparison](#empirical-comparison-results) are compl
 | Implemented · Stages 1–3 | Author Chronicle, evidence and entity history | Both simulators retain bounded activity per committed job. Authors can inspect recorded facts and follow several entities across retained ticks. |
 | Implemented · Stage 4 | Full-map replay | Journeys, local events without travel, timeline stops and synchronized captions work in both panels. Independent replay can follow new ticks. |
 | Implemented · Stage 5 | Visualization Agent | One request can produce location prose and captions. Automatic writing is opt-in while the panel is open. The server supplies budgeted historical context. |
-| Implemented · Stage 5 | [Persistent Chronicles and historical context](#persistent-chronicles-and-historical-context) | Accounts persist in SQLite and reopen without inference; the server resolves authoritative evidence and budgets historical context up to 20,000 input tokens. |
+| Implemented · Stage 5 | [Persistent Chronicles and historical context](#persistent-chronicles-and-historical-context) | Accounts persist in SQLite and reopen without inference; the server resolves authoritative evidence and budgets historical context up to 20,000 input tokens (`ea17504d8`). |
 | Completed · Stage 5 | [Empirical comparison at 5k, 10k and 20k](#empirical-comparison-at-5k-10k-and-20k) | Paired 3-rep live dyno and exit checks passed via `scripts/test-chronicle-budgets.js`. Recommended default and ceiling remain **20,000 tokens**. |
-| Implemented · Stage 5 | [Quiet-tick restraint](#quiet-tick-restraint) | Explicit validated `routineSources` omit redundant map cues while preserving Chronicle prose, **Recorded events**, **Entity history**, and factual fallback for uninterpreted/legacy/invalid references. Pending optional live dyno opt-in and contributor play check. |
+| Implemented · Stage 5 | [Quiet-tick restraint](#quiet-tick-restraint) | Shipped and offline-verified (`3d7942a94`). Explicit validated `routineSources` omit redundant map cues while preserving Chronicle prose, **Recorded events**, **Entity history**, and factual fallback for uninterpreted/legacy/invalid references. Pending optional live dyno opt-in and contributor play check. |
 | Deferred | Additional author features | Longer indexed histories, richer clash evidence and battle cards, linked historical site inspection and unattended writing. |
-| Planned · Stage 6 | Ordinary gameplay | Character-knowledge filtering and opt-in map activity during play remain unimplemented. |
+| **Next · Stage 6** | [Ordinary gameplay](#6-paint-the-world-map-during-ordinary-play) | Character-knowledge filtering and opt-in map activity during play remain unimplemented. Gated on Stage 5 contributor review. |
 
 ### Next engineering tasks
 
+#### Stage 5 handoff gate
+
+- **Optional live CLI dyno (requires fresh contributor opt-in):** Run `node scripts/test-chronicle-budgets.js --case quiet_tick_no_cue,salt_port_strike --reps 3 --retries 1` against the original model and settings where available. The harness already records `rawRoutineSources`, `acceptedRoutineSources`, `rejectedRoutineSources`, `malformedRoutineSources`, and `emptyBeatsWithoutRoutine` separately from `droppedBeats` and `acceptedBeats`, and `quiet_tick_no_cue` requires an explicit routine classification (`explicitRoutineCount > 0 && beatCount === 0 && !replayedClashAsNew`). Report first attempts, exact rejections, retries, routine decisions, and retained meaningful developments separately. Do not claim a live improvement from offline fixture tests.
+- **Contributor play checks:** Complete the checklist in [Contributor checks still open](#contributor-checks-still-open) before treating Stage 5 as closed.
+
+#### Stage 6: Ordinary gameplay
+
+Once the contributor clears Stage 5 (or explicitly waives its live checks), start [Stage 6: Paint the World Map during ordinary play](#6-paint-the-world-map-during-ordinary-play). Begin by tracing existing player projection, observations, discovery, and travel contact, and writing a visibility matrix before editing code. Filter strictly on the server before serialization, summarization, counts, significance ranking, or model input, and keep player and author audiences strictly separate.
+
+### Completed engineering tasks
+
+- [x] **Save and reopen.** Implemented [persistence and reuse](#persistence-and-reuse) in both simulators (`multihog_chronicle_accounts`, `src/multihog/chronicle-store.js`, `src/multihog/utility-intents.js`, `src/multihog/utility-generation-executor.js`, timeline hydration in `src/multihog/simulation-timeline.js` and `src/multihog/world-simulation.js`, and client hydration/regeneration in `public/scripts/multihog/chronicle-reader.js`). Restart tests reopen prose, sources and captions with zero provider calls.
+- [x] **Build historical context.** Applied the [20,000-token input ceiling](#input-budget) in `src/multihog/chronicle-context.js` with `tiktoken` (`cl100k_base`) counting, conservative model safety margins, smaller model context-window headroom, current-evidence preservation and place/event splitting without lookup tools.
+- [x] **Measure and decide.** Ran the [5k/10k/20k comparison](#empirical-comparison-results) against the six-record baseline through real save, restart and reload (`target.inputTokenBudget`: `5000`, `10000`, `20000`). Retained **20,000 tokens** as both the default and hard ceiling.
+- [x] **Restrain quiet-tick cues.** Shipped in `3d7942a94`. Added validated additive `routineSources` / `routineEventIds` across prompt (`chronicle-v3`), format (`formatVersion: 2`), reader, persistence, replay scheduler, both author panels, and dyno telemetry. Recorded events, entity history, travel/encounters, and legacy/uninterpreted fallbacks remain intact.
+
 #### Quiet-tick restraint
 
-**Shipped offline (pending optional live dyno check and contributor play review).** Both failures documented below are fixed:
+**Shipped offline in `3d7942a94` (pending optional live dyno check and contributor play review).** Both failures are fixed:
 
 1. The Visualization Agent prompt (`chronicleSystemPrompt`, `chronicle-v3`, `formatVersion: 2`) now lets the model classify routine local records via an additive `routineSources` array beside `sources` and `beats` without keyword rules or changes to Map Evolution. Tightened wording added only +24 tokens over the previous prompt (`437` vs `413` `cl100k_base` tokens).
 2. `readChronicle`, `validateAndMergeChronicleBatches`, `createChronicleReader`, `simulationSchedule`, `replayable`, `appendSimulationActivity`, `createSimulationReplay`, and both author panels enforce the distinction end to end:
@@ -39,24 +60,11 @@ Persistence and the [budget comparison](#empirical-comparison-results) are compl
 - **Prompt & registry:** [gameplay-prompts.js](../public/scripts/multihog/gameplay-prompts.js) (`chronicleSystemPrompt`) and [prompt-registry.js](../public/scripts/multihog/prompt-registry.js) (`maps.chronicle`). Version constants bumped in [chronicle-context.js](../src/multihog/chronicle-context.js) (`CHRONICLE_PROMPT_VERSION = 'chronicle-v3'`, `CHRONICLE_FORMAT_VERSION = 2`).
 - **Validation & persistence:** [chronicle-reader.js](../public/scripts/multihog/chronicle-reader.js) exports `isRoutineSuppressible(event)` (protects `arrival`, `departure`, `encounter`, `travel`, unknown kinds, and any event with `journeyId`), validates integer current refs against `place.current` (rejecting foreign, historical, ambiguous, malformed, and conflicting refs against valid, rejected, or overflow beats), and exposes `reader.interpretation(tickId, activity)` with complete-account precedence over filtered accounts (blocking filtered overrides of complete factual fallbacks while allowing omitted sites to be covered). [chronicle-context.js](../src/multihog/chronicle-context.js) maps validated refs to durable `routineEventIds` and strips cross-batch cue conflicts. [chronicle-store.js](../src/multihog/chronicle-store.js) persists and reopens `routineEventIds` in `payload_json` without migrating schema or triggering rewrites on version change.
 - **Replay & both panels:** [simulation-replay.js](../public/scripts/multihog/simulation-replay.js) keeps `activity.events` intact, excludes only validated routine IDs from `replayable`, `simulationSchedule` timing/stops/uncovered groups, **Play tick**, queue admission, **Jump to latest**, and **Next event**, rechecks queued ticks at playback start without stalling, and freezes an active schedule until its next playthrough. Wired in both [world-simulation-panel.js](../public/scripts/multihog/world-simulation-panel.js) (including **Follow new ticks** visibility and `recheckQueue()`) and [world-simulation.js](../public/scripts/extensions/multihog/src/ui/panel/world-simulation.js).
-- **Implementation checklist**
-  - [x] **Prompt and contract.** Updated `chronicleSystemPrompt` and `maps.chronicle` together with additive `routineSources`, leaving significance judgment to the model and empty `beats: []` insufficient for suppression.
-  - [x] **Validate and save.** Hardened `readChronicle`, `validateAndMergeChronicleBatches`, and `chronicle-store.js`; bumped to `chronicle-v3` / `formatVersion: 2`; legacy v1 accounts retain factual fallback.
-  - [x] **Carry the distinction through replay.** Preserved routine IDs across save, restart, hydration, regeneration, undo/redo, and split batches without mutating `activity` or `entityHistory`.
-  - [x] **Keep both panels consistent.** Unified eligibility across **Play tick**, event stepping, **Follow new ticks**, queue admission, and **Jump to latest** with frozen active schedules.
-  - [x] **Prove the distinction.** Added offline cases in `chronicle-reader.test.js`, `world-library-ux.test.js`, `world-simulation-panel.test.js`, `world-simulation.test.js`, `chronicle-persistence.test.js`, and `multihog-utility-generation.test.js`.
-  - [x] **Validate and document.** Extension Vitest: **379/379 files (2,916/2,916 tests) passed**. Targeted Jest (`chronicle-persistence.test.js`, `multihog-utility-generation.test.js`, `world-simulation.test.js`, `manual-evolution.test.js`): **4/4 suites (158/158 tests) passed**. `scripts/test-chronicle-budgets.js --dry-run --case quiet_tick_no_cue,salt_port_strike`: **8/8 arm-case checks and 8/8 exit checks passed**. No live model inference was run.
-
-**Model verification requires fresh contributor opt-in.** Telemetry in [scripts/test-chronicle-budgets.js](../scripts/test-chronicle-budgets.js) now tracks `rawRoutineSources`, `acceptedRoutineSources`, `rejectedRoutineSources`, `malformedRoutineSources`, and `emptyBeatsWithoutRoutine` separately from `droppedBeats` and `acceptedBeats`, and `quiet_tick_no_cue` checks require an explicit routine classification (`explicitRoutineCount > 0 && beatCount === 0 && !replayedClashAsNew`). When opted in, run `node scripts/test-chronicle-budgets.js --case quiet_tick_no_cue,salt_port_strike --reps 3 --retries 1` with the original model and settings where available. Do not claim a live model improvement from offline fixture tests.
-
-**Handoff gate.** Leave [Stage 6](#6-paint-the-world-map-during-ordinary-play) for a separate change after the optional live dyno check and contributor play-session review below.
-
-### Completed engineering tasks
-
-- [x] **Save and reopen.** Implemented [persistence and reuse](#persistence-and-reuse) in both simulators (`multihog_chronicle_accounts`, `src/multihog/chronicle-store.js`, `src/multihog/utility-intents.js`, `src/multihog/utility-generation-executor.js`, timeline hydration in `src/multihog/simulation-timeline.js` and `src/multihog/world-simulation.js`, and client hydration/regeneration in `public/scripts/multihog/chronicle-reader.js`). Restart tests reopen prose, sources and captions with zero provider calls.
-- [x] **Build historical context.** Applied the [20,000-token input ceiling](#input-budget) in `src/multihog/chronicle-context.js` with `tiktoken` (`cl100k_base`) counting, conservative model safety margins, smaller model context-window headroom, current-evidence preservation and place/event splitting without lookup tools.
-- [x] **Measure and decide.** Ran the [5k/10k/20k comparison](#empirical-comparison-results) against the six-record baseline through real save, restart and reload (`target.inputTokenBudget`: `5000`, `10000`, `20000`). Retained **20,000 tokens** as both the default and hard ceiling.
-- [x] **Restrain quiet-tick cues.** Added validated additive `routineSources` / `routineEventIds` across prompt (`chronicle-v3`), format (`formatVersion: 2`), reader, persistence, replay scheduler, both author panels, and dyno telemetry. Recorded events, entity history, travel/encounters, and legacy/uninterpreted fallbacks remain intact.
+- **Offline verification (`3d7942a94`):**
+  - Extension Vitest: **379/379 files (2,916/2,916 tests) passed**.
+  - Targeted Jest (`chronicle-persistence.test.js`, `multihog-utility-generation.test.js`, `world-simulation.test.js`, `manual-evolution.test.js`): **4/4 suites (158/158 tests) passed**.
+  - Budget harness dry-run (`node scripts/test-chronicle-budgets.js --dry-run --case quiet_tick_no_cue,salt_port_strike`): **8/8 arm-case checks and 8/8 exit checks passed**.
+  - No live model inference was run.
 
 ### Contributor checks still open
 
@@ -147,7 +155,7 @@ On `same_named_crews`, the automated `quarryNoLeak` regex flagged 2/3 runs each 
 
 **Observed regressions and priority**
 
-1. **Quiet-tick beat restraint (`quiet_tick_no_cue`).** All 12/12 runs emitted 1 routine beat instead of `beats: []` (none replayed the Day 1 clash as new), and larger histories occasionally encouraged routine-ledger recapping (and in `20k` rep 1, leading with the Day 1 clash before reporting the quiet round). This is the [next engineering task](#quiet-tick-restraint), including the independent fallback issue.
+1. **Quiet-tick beat restraint (`quiet_tick_no_cue`).** All 12/12 runs emitted 1 routine beat instead of `beats: []` (none replayed the Day 1 clash as new), and larger histories occasionally encouraged routine-ledger recapping (and in `20k` rep 1, leading with the Day 1 clash before reporting the quiet round). Addressed offline in [quiet-tick restraint](#quiet-tick-restraint) (`3d7942a94`); live model verification awaits contributor opt-in.
 2. **Non-monotonic greedy bin-packing (`src/multihog/chronicle-context.js`).** Skipping oversized recent ticks to pack smaller older ticks let `5k` pull in Day 1–2 on `recurring_quiet_steps` while `10k` missed them (`[4..11]`), causing `10k` to call the recurring valve leak *"a new turn rather than a long-running one"*. Deferred. Preserve the measured 20k behavior. Revisit only with a reproducible continuity regression at the supported budget.
 3. **Split-request overhead at `5k` (`split_oversized_current`).** Splitting 6 detailed places into 2 sequential batches omitted history, added ~12 s latency (`37.6 s` vs `25.6 s` at `10k`), and triggered 6 duplicate-reference dropped beats in rep 2 (`readChronicle` rejected the duplicates and preserved all 6 valid places/beats).
 4. **Baseline malformed JSON attempt 1 (`quiet_tick_no_cue` rep 3).** Split one place object across two array elements (`{"key":"p0","prose":"..."},{"sources":[1],"beats":[...]}`), rejected as `Invalid account` and recovered on attempt 2 via `modelCorrection`.
