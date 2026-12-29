@@ -411,3 +411,32 @@ test('launch restores the exact validated clock without memo injection', () => {
     expect(memo).toBe('[TIME]\nCurrent Time: Day 4, 06:30\n[/TIME]');
     expect(memo).not.toContain('[QUESTS]');
 });
+
+test('import rejects malformed journey cargo and passengers atomically', () => {
+    const valid = exportedWorld('Malformed cargo');
+    const route = valid.geography.routes[0];
+    const before = listWorldLibrary(app).length;
+    const baseJourney = payload => ({
+        id: 'bad-cargo-journey', status: 'in_transit', connectionKind: 'route', routeId: route.id,
+        fromSiteId: route.from, toSiteId: route.to, entityId: 'carrier-entity',
+        departedAtMinutes: 480, travelMinutes: 60, arrivesAtMinutes: 540,
+        payload: {
+            carrier: { id: 'carrier', entity_id: 'carrier-entity', kind: 'GROUP', name: 'Caravan' },
+            ...payload,
+        },
+    });
+    for (const [label, payload, pattern] of [
+        ['cargo null entry', { cargo: [null] }, /cargo item must be an object/i],
+        ['cargo missing id', { cargo: [{}] }, /cargo item needs an ID/i],
+        ['cargo object', { cargo: { id: 'crate', kind: 'OBJECT', name: 'Crate' } }, /cargo must be an array/i],
+        ['cargo null', { cargo: null }, /cargo must be an array/i],
+        ['passengers null entry', { passengers: [null] }, /passenger must be an object/i],
+        ['passengers object', { passengers: { id: 'p1', name: 'Guest' } }, /passengers must be an array/i],
+    ]) {
+        const candidate = structuredClone(valid);
+        candidate.simulation.map.mapEvolutionJourneys = [baseJourney(payload)];
+        expect(() => importWorldLibrary(app, candidate, { mutationId: `reject-${label}` }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_LIBRARY', message: expect.stringMatching(pattern) }));
+    }
+    expect(listWorldLibrary(app)).toHaveLength(before);
+});

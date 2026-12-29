@@ -106,6 +106,9 @@ import {
     appendEvolutionBacklogEntry,
     appendEvolutionThreads,
     applyCompressedThreadDigests,
+    applyLayeredThreadDigests,
+    MAX_EVOLUTION_AT_CHARS,
+    normalizeEvolutionThread,
     annotateEvolutionSitePresence,
     buildReportOutcomeStamps,
     clearEvolutionHistoryForSite,
@@ -1495,5 +1498,33 @@ describe('Map Evolution', () => {
             intervalHours: 2,
             allowDayZero: true,
         })).toEqual({ lastMins: -1, nextMins: 119 });
+    });
+
+    it('clips oversized and multiline at timestamps across thread, backlog, and digest helpers', () => {
+        const hugeAt = `Day 1,\n${'X'.repeat(500)}`;
+        const thread = normalizeEvolutionThread({ id: 't1', at: hugeAt, cause: 'Moved.' });
+        expect(thread.at.length).toBeLessThanOrEqual(MAX_EVOLUTION_AT_CHARS);
+        expect(thread.at).not.toContain('\n');
+
+        const backlog = appendEvolutionBacklogEntry({}, 'LOC:1', {
+            kind: 'commit', at: hugeAt, elapsedMinutes: 60, operationId: 'op-1', summary: 'Changed.',
+        });
+        expect(backlog['LOC:1'][0].at.length).toBeLessThanOrEqual(MAX_EVOLUTION_AT_CHARS);
+        expect(backlog['LOC:1'][0].at).not.toContain('\n');
+
+        const layered = applyLayeredThreadDigests({}, 'LOC:1', {
+            newArcDigests: [{ at: hugeAt, summary: 'Arc summary.' }],
+            newEraDigests: [{ at: hugeAt, summary: 'Era summary.' }],
+        });
+        for (const entry of layered['LOC:1']) {
+            expect(entry.at.length).toBeLessThanOrEqual(MAX_EVOLUTION_AT_CHARS);
+            expect(entry.at).not.toContain('\n');
+        }
+
+        const compressed = applyCompressedThreadDigests({}, 'LOC:1', [
+            { at: hugeAt, summary: 'Compressed summary.' },
+        ]);
+        expect(compressed['LOC:1'][0].at.length).toBeLessThanOrEqual(MAX_EVOLUTION_AT_CHARS);
+        expect(compressed['LOC:1'][0].at).not.toContain('\n');
     });
 });

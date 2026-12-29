@@ -209,7 +209,24 @@ function journey(value) {
     if (value.delayMinutes !== undefined) check(Number.isSafeInteger(value.delayMinutes) && value.delayMinutes >= 0,
         'Journey delay must be a non-negative integer.');
     check(value.status === undefined || ['in_transit', 'arrived', 'destroyed'].includes(value.status), 'Invalid journey status.');
-    if (value.payload != null) object(value.payload, 'Journey payload must be an object or null.');
+    if (value.payload != null) {
+        object(value.payload, 'Journey payload must be an object or null.');
+        if (value.payload.cargo !== undefined) {
+            list(value.payload.cargo, 'Journey cargo must be an array.', 1024);
+            for (const item of value.payload.cargo) {
+                object(item, 'Each journey cargo item must be an object.');
+                text(item.id, 'Each journey cargo item needs an ID.', { maximum: 256 });
+            }
+        }
+        if (value.payload.passengers !== undefined) {
+            list(value.payload.passengers, 'Journey passengers must be an array.', 1024);
+            for (const item of value.payload.passengers) {
+                object(item, 'Each journey passenger must be an object.');
+                if (item.id !== undefined) text(item.id, 'Each journey passenger ID must be a non-empty string.', { maximum: 256 });
+                else text(item.name, 'Each journey passenger needs an ID or name.', { maximum: 256 });
+            }
+        }
+    }
     if (value.status === undefined || value.status === 'in_transit') {
         object(value.payload, 'An in-transit journey requires a payload.');
         object(value.payload.carrier, 'An in-transit journey requires a carrier.');

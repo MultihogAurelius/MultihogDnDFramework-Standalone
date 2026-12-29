@@ -89,8 +89,52 @@ function runtimeSettings(repository, run) {
     ]);
 }
 
-function complete(repository, job, output, componentWrites = [], loreWrite = null, loreRepository = null, simulationTransit = null) {
-    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output, componentWrites, loreWrite, loreRepository, simulationTransit });
+function complete(repository, job, output, componentWrites = [], loreWrite = null, loreRepository = null, simulationTransit = null, loreChecks = null) {
+    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output, componentWrites, loreWrite, loreRepository, simulationTransit, loreChecks });
+}
+
+function summarizeClashReconciliation(clashReceipts, clashAdjustments) {
+    const summaries = (Array.isArray(clashReceipts) ? clashReceipts : [])
+        .map(receipt => String(receipt?.summary || '').trim())
+        .filter(Boolean);
+    if (summaries.length) return summaries.join('; ');
+    return (Array.isArray(clashAdjustments) ? clashAdjustments : [])
+        .map(adj => (adj.action === 'marked_dead' || adj.action === 'blocked_ghost_departure'
+            ? `${adj.assetId} DEAD (clash casualties)`
+            : `${adj.assetId} ${adj.action} (${adj.fromCount ?? '?'}→${adj.toCount ?? '?'})`))
+        .join('; ');
+}
+
+function threadsFromClashAdjustments(clashReceipts, clashAdjustments, existingThreads, { at, jobId }) {
+    const covered = new Set((Array.isArray(existingThreads) ? existingThreads : [])
+        .map(thread => thread?.subjectId)
+        .filter(Boolean));
+    const receipts = Array.isArray(clashReceipts) ? clashReceipts : [];
+    const threads = [];
+    for (const [index, adj] of (Array.isArray(clashAdjustments) ? clashAdjustments : []).entries()) {
+        if (!adj?.assetId || covered.has(adj.assetId)) continue;
+        const receipt = receipts.find(item =>
+            item?.attacker?.asset_ids?.includes(adj.assetId)
+            || item?.defender?.asset_ids?.includes(adj.assetId));
+        const onAttacker = Boolean(receipt?.attacker?.asset_ids?.includes(adj.assetId));
+        const opposingActor = (onAttacker ? receipt?.defender?.asset_ids?.[0] : receipt?.attacker?.asset_ids?.[0]) || 'combat';
+        const killed = adj.action === 'marked_dead' || adj.action === 'blocked_ghost_departure';
+        const cause = String(receipt?.summary || (killed ? 'Wiped out in combat.' : 'Clash casualties reconciled.')).trim();
+        threads.push({
+            id: `${receipt?.clash_id || `clash:${jobId}`}:${adj.assetId}:${index}`,
+            at,
+            status: killed ? 'resolved' : 'open',
+            op: 'SET_ASSET',
+            subjectId: adj.assetId,
+            actor: opposingActor,
+            cause,
+            summary: killed
+                ? `${adj.assetId} DEAD by ${opposingActor}: ${cause}`
+                : `SET_ASSET ${adj.assetId} by ${opposingActor}: ${cause}`,
+        });
+        covered.add(adj.assetId);
+    }
+    return threads;
 }
 
 function skipFrozenOperations(transaction, errors) {
@@ -310,6 +354,10 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const sitesById = new Map(sites.map(site => [site.entryId, site]));
     const mappedSiteIds = new Set(sites.map(site => site.entryId));
     const scopeState = lore.getScopeState(scopeId);
+    const loreChecks = {
+        expectedScopeRevision: scopeState.revision,
+        expectedBookRevisions: Object.fromEntries(sites.map(site => [site.bookName, site.bookRevision])),
+    };
     const world = scopeState?.value?.spatial || null;
     const worldRoutes = Array.isArray(world?.routes) ? world.routes : [];
     const worldSites = world?.sites || {};
@@ -781,10 +829,10 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 sites: [],
                 ...(manual?.timeAdvance ? { timeLabel: manual.timeAdvance.timeLabel } : {}),
                 baselinedSites: selection.baseline.map(site => site.siteRoot),
-            }, writes, buildLoreWrite(), lore, transit?.finish(pendingDocsBySite.keys()));
+            }, writes, buildLoreWrite(), lore, transit?.finish(pendingDocsBySite.keys()), loreChecks);
         }
         return complete(repository, job, { changed: false, skipped: selection.baseline.length ? 'baseline' : 'not_due',
-            baselinedSites: selection.baseline.map(site => site.siteRoot) }, mapStateWrites(documents, stateOperations));
+            baselinedSites: selection.baseline.map(site => site.siteRoot) }, mapStateWrites(documents, stateOperations), null, null, null, loreChecks);
     }
     const { profile, secrets } = ensureProviderContext();
     const results = [];
@@ -934,7 +982,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 errors: committed.errors?.map(({ code, path, field, frozenAreaId }) => ({ code, path, field, frozenAreaId })),
             });
             if (exhausted) throw new MultihogStateError(error?.hint || 'Map Evolution transaction was rejected.',
-                error?.code || 'MAP_EVOLUTION_COMMIT_FAILED', 502, committed.errors);
+                error?.code || 'MAP_EVOLUTION_COMMIT_FAILED', error?.code === 'REVISION_CONFLICT' ? 409 : 502, committed.errors);
             userPrompt = correctionPrompt({ ...prompt.options, priorOutput: raw, errors: committed.errors, attempt: attempt + 1, clashReceipts });
             repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });
         }
@@ -987,20 +1035,32 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             delete nextDue[key];
             setStateOp('mapEvolutionNextDueBySite', { ...nextDue });
         }
+        const noopTransaction = isEvolutionNoop(transaction);
+        const clashChanged = clashAdjustments.length > 0;
+        const siteChanged = (!noopTransaction && !committed.alreadyApplied) || clashChanged;
+        const txDigest = summarizeEvolutionDigest(site.siteRoot, transaction);
+        const siteDigest = txDigest || (clashChanged ? summarizeClashReconciliation(clashReceipts, clashAdjustments) : '');
         const backlog = worldMode ? settings.mapEvolutionBacklogBySite : appendEvolutionBacklogEntry(settings.mapEvolutionBacklogBySite, site.entryId, {
-            kind: isEvolutionNoop(transaction) ? 'quiet' : 'commit', at: windowEndTime,
+            kind: (!noopTransaction || clashChanged) ? 'commit' : 'quiet', at: windowEndTime,
             elapsedMinutes: elapsed, operationId: committed.operationId || '',
             ...(curveball && { rolls: [{ at: windowEndTime, ...curveball }] }),
-            summary: summarizeEvolutionDigest(site.siteRoot, transaction)
-                || 'No material map change was committed.',
+            summary: siteDigest
+                || (clashChanged ? 'Authoritative clash casualties committed.' : 'No material map change was committed.'),
         });
         if (!worldMode) settings.mapEvolutionBacklogBySite = backlog;
-        const siteDigest = summarizeEvolutionDigest(site.siteRoot, transaction);
         if (siteDigest) digest.push(siteDigest);
-        if ((!worldMode || transit) && !isEvolutionNoop(transaction) && !committed.alreadyApplied) {
-            const threads = threadsFromMapTransaction(transaction, { at: windowEndTime, createdAssets: committed.createdAssets || [] });
-            if (!worldMode) settings.mapEvolutionThreadsBySite = appendEvolutionThreads(settings.mapEvolutionThreadsBySite, site.entryId, threads);
-            transit?.explain(site.entryId, threads, activeDocument);
+        if ((!worldMode || transit) && siteChanged) {
+            const txThreads = (!noopTransaction && !committed.alreadyApplied)
+                ? threadsFromMapTransaction(transaction, { at: windowEndTime, createdAssets: committed.createdAssets || [] })
+                : [];
+            const clashThreads = clashChanged
+                ? threadsFromClashAdjustments(clashReceipts, clashAdjustments, txThreads, { at: windowEndTime, jobId: job.id })
+                : [];
+            const threads = [...txThreads, ...clashThreads];
+            if (threads.length) {
+                if (!worldMode) settings.mapEvolutionThreadsBySite = appendEvolutionThreads(settings.mapEvolutionThreadsBySite, site.entryId, threads);
+                transit?.explain(site.entryId, threads, activeDocument);
+            }
         }
         const compressed = worldMode ? null : await compressEvolutionThreads({
             settings,
@@ -1015,7 +1075,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         if (compressed?.document) recordSiteDoc(site, compressed.document);
         if (!worldMode) {
             settings.mapEvolutionWorldReportApplications = stampEvolutionReports(settings, site.entryId, rawOutcomes, pressures,
-                { noop: isEvolutionNoop(transaction), digest: siteDigest, currentTime: windowEndTime });
+                { noop: !siteChanged, digest: siteDigest, currentTime: windowEndTime });
         }
         setStateOp('mapEvolutionLastFiredBySite', fired);
         if (!worldMode) {
@@ -1030,7 +1090,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         results.push({ siteRoot: site.siteRoot, entryId: site.entryId, trigger: manual ? 'manual' : trigger,
             ...(manual?.simulation && { rejections, attempts: rejections.length + 1, elapsedMinutes: elapsed,
                 curveball: curveball?.category || null }),
-            changed: !isEvolutionNoop(transaction) && !committed.alreadyApplied,
+            changed: siteChanged,
             operationId: committed.operationId || null,
             departed: finalDepartures.length,
             ...(compressed?.compactedAssetIds?.length ? { compactedAssets: compressed.compactedAssetIds.length } : {}),
@@ -1109,5 +1169,5 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         sites: results,
         ...(manual?.timeAdvance ? { timeLabel: manual.timeAdvance.timeLabel } : {}),
         baselinedSites: selection.baseline.map(site => site.siteRoot),
-    }, writes, buildLoreWrite(), lore, transit?.finish(pendingDocsBySite.keys()));
+    }, writes, buildLoreWrite(), lore, transit?.finish(pendingDocsBySite.keys()), loreChecks);
 }

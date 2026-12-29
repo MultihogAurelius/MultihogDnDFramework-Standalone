@@ -801,3 +801,30 @@ test('independent export requires an explicit world-owned campaign configuration
         title: 'Missing owner', mutationId: 'missing-config-export', expected: { worldRevision: simulation.revision } }))
         .toThrow(expect.objectContaining({ code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' }));
 });
+
+test('independent world noop ticks reject concurrent map-book edits without advancing watermarks', async () => {
+    const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'Noop race source', mutationId: 'noop-race-source', world: SALT_BELOW });
+    const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'Noop race', mutationId: 'noop-race-export' });
+    const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'noop-race-start' });
+    const [map] = lore.listMaps({ scopeId: simulation.worldId });
+    const schedulerBefore = state.getStoredComponent('campaign', simulation.worldId, 'scheduler');
+    runtime.queueTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'noop-race-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { siteIds: [map.entryId], advanceMinutes: 60 } });
+    let editedBook;
+    const provider = { async *dispatch() {
+        const book = lore.getBook(map.book);
+        const firstKey = Object.keys(book.entries)[0];
+        book.entries[firstKey].comment += ' (concurrent edit)';
+        lore.replaceBook(map.book, book, { expectedRevision: lore.getBookRevision(map.book) });
+        editedBook = lore.getBook(map.book);
+        yield { type: 'delta', text: JSON.stringify({ noop: true }) };
+    } };
+    const result = await runWorldSimulationTick({ runtime, worldId: simulation.worldId,
+        coordinator: { provider, directories, readSecret: () => 'fixture' } });
+    expect(result.run.status).toBe('failed');
+    expect(result.run.error).toEqual(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    expect(lore.getBook(map.book)).toEqual(editedBook);
+    expect(state.getStoredComponent('campaign', simulation.worldId, 'scheduler').value.mapEvolutionLastFiredBySite)
+        .toEqual(schedulerBefore.value.mapEvolutionLastFiredBySite);
+    expect(runtime.get(simulation.worldId).revision).toBe(simulation.revision);
+});

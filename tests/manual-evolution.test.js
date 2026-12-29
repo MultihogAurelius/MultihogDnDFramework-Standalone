@@ -694,4 +694,143 @@ describe('durable manual Map Evolution', () => {
         expect(disabledPrompts[0]).not.toContain('CURVEBALL FOR THIS WINDOW');
         expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionBacklogBySite[siteId].at(-1).rolls).toHaveLength(1);
     });
+
+    test('clash casualties reconciled after a noop response mark the site changed and queue Location Overview review', async () => {
+        lore.replaceBook('Clash atlas', { entries: {} }, { scopeId: chat.chatId });
+        const { created: [village] } = lore.commitEntries({
+            scopeId: chat.chatId, mutationId: 'clash-noop-seed',
+            operations: [{
+                op: 'create', category: 'LOC', book: 'Clash atlas', label: 'Millbrook',
+                keys: ['Millbrook'], fields: { Overview: 'A quiet farming village.' },
+                extensions: { locationTier: 'T2' },
+                map: { document: {
+                    version: 3, site: 'Millbrook', kind: 'SETTLEMENT',
+                    areas: [{ id: 'gate', name: 'North Gate', knowledge: 'KNOWN', geometry: ['Timber gate.'], connections: [] }],
+                    assets: [
+                        { id: 'raiders', kind: 'GROUP', name: 'Goblin raiders', location: 'gate', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 8, detail: 'Attacking.' },
+                        { id: 'militia', kind: 'GROUP', name: 'Village militia', location: 'gate', state: 'ALERT', knowledge: 'KNOWN', count: 6, detail: 'Defending.' },
+                    ],
+                } },
+            }],
+        });
+        siteId = village.id;
+        const queued = chats.queueEvolutionTask({ ...request({ lookback: 0 }), mutationId: 'clash-noop-job' });
+        const job = state.claimNextJob({ kinds: ['map-evolution'] });
+        let step = 0;
+        const run = await executeMapEvolutionJob({
+            repository: state, chats, lore, job, directories, readSecret: () => 'fixture',
+            testHooks: { rollClashDie: sides => (sides === 6 ? 3 : 1) },
+            provider: { async *dispatch() {
+                step++;
+                if (step === 1) {
+                    yield {
+                        type: 'tool_call', id: 'call-1', name: 'ResolveClash',
+                        arguments: JSON.stringify({
+                            clashes: [{
+                                attacker_ids: ['raiders'], defender_ids: ['militia'],
+                                attacker_quality: 'irregular', defender_quality: 'trained',
+                                fortification: 'light', tactical_edge: 'even', engagement: 'desperate',
+                                objective: 'break the north gate',
+                            }],
+                        }),
+                    };
+                    return;
+                }
+                yield { type: 'delta', text: JSON.stringify({ noop: true }) };
+            } },
+        });
+        const evoJob = run.jobs.find(row => row.id === job.id);
+        expect(evoJob.status).toBe('succeeded');
+        expect(evoJob.output.changed).toBe(true);
+        expect(evoJob.output.sites[0].changed).toBe(true);
+        const afterDoc = lore.getMap(siteId).document;
+        expect(afterDoc.assets.find(a => a.id === 'raiders').state).toBe('DEAD');
+        expect(afterDoc.assets.find(a => a.id === 'militia').state).toBe('DEAD');
+
+        const mapValue = state.getComponent('campaign', chat.chatId, 'map').value;
+        const backlog = mapValue.mapEvolutionBacklogBySite[siteId];
+        expect(backlog.at(-1).kind).toBe('commit');
+        expect(backlog.at(-1).summary).not.toBe('No material map change was committed.');
+        expect(mapValue.mapEvolutionThreadsBySite[siteId]).toEqual(expect.arrayContaining([
+            expect.objectContaining({ subjectId: 'raiders', status: 'resolved' }),
+            expect.objectContaining({ subjectId: 'militia', status: 'resolved' }),
+        ]));
+
+        const review = state.claimNextJob({ kinds: ['lorebook-agent'] });
+        expect(review?.payload?.locationReview?.sourceId).toBe(job.id);
+        const changedIds = review.payload.locationReview.changes.flatMap(change => change.deltas.map(delta => delta.id));
+        expect(changedIds).toEqual(expect.arrayContaining(['raiders', 'militia']));
+        expect(chats.queueEvolutionTask({ ...request({ lookback: 0 }), mutationId: 'clash-noop-job' }).runId).toBe(queued.runId);
+    });
+
+    test.each(['scope', 'book'])('noop completion rejects concurrent %s edits without advancing watermarks', async kind => {
+        const queued = chats.queueEvolutionTask({ ...request({ lookback: 0 }), mutationId: `noop-race-${kind}` });
+        const job = state.claimNextJob({ kinds: ['map-evolution'] });
+        const schedulerBefore = state.getComponent('campaign', chat.chatId, 'scheduler');
+        const mapBefore = state.getComponent('campaign', chat.chatId, 'map');
+        let mutatedState;
+        const raceProvider = { async *dispatch() {
+            if (kind === 'scope') {
+                const scope = lore.getScopeState(chat.chatId);
+                lore.saveScopeState({
+                    scopeId: chat.chatId, mutationId: `concurrent-scope-${kind}`, expectedRevision: scope.revision,
+                    state: { ...scope.value, pinnedRouterKeys: [siteId] },
+                });
+                mutatedState = lore.getScopeState(chat.chatId);
+            } else {
+                const bookName = lore.getMap(siteId).book;
+                const book = lore.getBook(bookName);
+                const firstKey = Object.keys(book.entries)[0];
+                book.entries[firstKey].comment += ' (edited)';
+                lore.replaceBook(bookName, book, { expectedRevision: lore.getBookRevision(bookName) });
+                mutatedState = lore.getBook(bookName);
+            }
+            yield { type: 'delta', text: JSON.stringify({ noop: true }) };
+        } };
+        await expect(executeMapEvolutionJob({
+            repository: state, chats, lore, job, directories, readSecret: () => 'fixture', provider: raceProvider,
+        })).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+
+        const actual = kind === 'scope' ? lore.getScopeState(chat.chatId) : lore.getBook(lore.getMap(siteId).book);
+        expect(actual).toEqual(mutatedState);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(schedulerBefore);
+        expect(state.getComponent('campaign', chat.chatId, 'map')).toEqual(mapBefore);
+        expect(state.getGenerationRun(queued.runId).jobs.find(item => item.id === job.id).status).toBe('running');
+    });
+
+    test('compression clips oversized provider timestamps before persisting threads', async () => {
+        field('global-config', 'mapEvolutionCompressThreshold', 500);
+        const hugeAt = 'A'.repeat(1024 * 1024);
+        const seededArcs = Array.from({ length: 6 }, (_, index) => ({
+            id: `digest:l0:${index}:old`, at: `Day ${index + 1}`, status: 'transformed', op: 'DIGEST',
+            subjectId: '', actor: '', cause: `Arc ${index}.`, summary: `Arc ${index} summary.`,
+            compressed: true, layer: 0,
+        }));
+        const closed = Array.from({ length: 12 }, (_, index) => ({
+            id: `closed:${index}`, at: 'Day 1, 09:00', status: 'resolved', op: 'MOVE_ASSET',
+            subjectId: `patrol-${index}`, cause: 'The patrol returned to its usual route. '.repeat(100),
+        }));
+        field('map', 'mapEvolutionThreadsBySite', { [siteId]: [...seededArcs, ...closed] });
+        const queued = chats.queueEvolutionTask({ ...request({ lookback: 0 }), mutationId: 'compress-huge-at' });
+        await new GenerationCoordinator(state, {
+            chats, lore, directories, readSecret: () => 'fixture-secret',
+            provider: { async *dispatch(input) {
+                if (input.purpose === 'map-evolution-compress') {
+                    yield { type: 'delta', text: JSON.stringify({
+                        digests: [{ at: hugeAt, summary: 'Patrols settled.' }],
+                        era_digests: [{ at: hugeAt, summary: 'An entire era settled.' }],
+                    }) };
+                    return;
+                }
+                yield { type: 'delta', text: JSON.stringify(transaction) };
+            } },
+        }).waitForIdle();
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        const threads = state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionThreadsBySite[siteId];
+        const serialized = JSON.stringify(threads);
+        expect(serialized.length).toBeLessThan(10_000);
+        for (const entry of threads.filter(item => item.compressed)) {
+            expect(entry.at.length).toBeLessThanOrEqual(120);
+        }
+    });
 });

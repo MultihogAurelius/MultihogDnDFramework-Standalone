@@ -9,6 +9,7 @@ import { editMapAsset } from '../src/lorebooks/map-asset-edit.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { executeMapEvolutionJob } from '../src/multihog/map-evolution-executor.js';
 import { applyGeography, projectWorld } from '../src/lorebooks/spatial-world.js';
 import { executeNarratorJob } from '../src/multihog/narrator-executor.js';
 import { formatCampaignTime } from '../src/multihog/campaign-time.js';
@@ -1546,5 +1547,115 @@ describe('Map Evolution ResolveClash autoresolve tool', () => {
             lState.close(); lChats.close(); lLore.close(); lApp.close();
             fs.rmSync(localRoot, { recursive: true, force: true });
         }
+    });
+
+    async function expectMalformedArrivalFails(label, payloadExtra) {
+        const localRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'transit-malformed-'));
+        const localDirs = {
+            root: localRoot,
+            chats: path.join(localRoot, 'chats'),
+            groupChats: path.join(localRoot, 'group chats'),
+            groups: path.join(localRoot, 'groups'),
+            worlds: path.join(localRoot, 'worlds'),
+        };
+        for (const dir of Object.values(localDirs)) fs.mkdirSync(dir, { recursive: true });
+        const lApp = new AppStateRepository(localRoot);
+        const lLore = new LorebookRepository(localRoot);
+        const lChats = new ChatStateRepository(localDirs, { reconcileProjections: false });
+        const lState = new MultihogRepository(localRoot);
+        try {
+            const lChat = lChats.createChat({
+                kind: 'character', ownerKey: 'fixture', name: `Malformed ${label}`, mutationId: 'create',
+                messages: [{ is_user: false, mes: 'Away. (Location: Elsewhere)' }],
+            });
+            const lProfile = lState.saveGenerationProfile({
+                name: 'Evo', provider: 'openai', config: { model: 'm' },
+                secretRefs: { apiKey: 'api_key_openai' }, mutationId: 'prof', expectedRevision: 0,
+            });
+            const setL = (comp, k, v) => {
+                const sc = comp === 'global-config' ? 'global' : 'campaign';
+                const sid = sc === 'global' ? 'current' : lChat.chatId;
+                lState.commitComponent({
+                    scope: sc, scopeId: sid, component: comp, mutationId: crypto.randomUUID(),
+                    expectedRevision: lState.getComponent(sc, sid, comp).revision,
+                    operations: [{ type: 'set', path: k, value: v }],
+                });
+            };
+            setL('global-config', 'mapEvolutionEnabled', false);
+            setL('scheduler', 'use24hTime', true);
+            setL('tracker', 'currentMemo', `[TIME]\nCurrent Time: ${formatCampaignTime(lState.database, lChat.chatId, 16 * 60)}\n[/TIME]`);
+
+            const created = lLore.commitEntries({
+                scopeId: lChat.chatId, mutationId: 'seed',
+                operations: [
+                    {
+                        op: 'create', book: 'Transit', category: 'LOC', label: 'Origin', keys: ['Origin'],
+                        map: { document: { version: 3, site: 'Origin', kind: 'SETTLEMENT',
+                            areas: [{ id: 'gate', name: 'Gate', knowledge: 'KNOWN', geometry: [], connections: [] }], assets: [] } },
+                    },
+                    {
+                        op: 'create', book: 'Transit', category: 'LOC', label: 'Dest', keys: ['Dest'],
+                        map: { document: { version: 3, site: 'Dest', kind: 'SETTLEMENT',
+                            areas: [{ id: 'square', name: 'Square', knowledge: 'KNOWN', geometry: [], connections: [] }], assets: [] } },
+                    },
+                ],
+            });
+            const [originId, destId] = created.created.map(row => row.id);
+            const beforeDoc = lLore.getMap(destId).document;
+            setL('map', 'mapEvolutionJourneys', [{
+                id: 'j-bad-cargo', status: 'in_transit', departureOperationId: 'dep-bad', arrivalOperationId: '',
+                fromSiteId: originId, toSiteId: destId, connectionKind: 'route', routeId: 'r-1', distanceKm: 10,
+                entryAreaId: 'square', departedAtMinutes: 8 * 60, departedAtLabel: 'Day 1, 08:00',
+                travelMinutes: 120, arrivesAtMinutes: 10 * 60, arrivesAtLabel: 'Day 1, 10:00',
+                entityId: 'ent-bad',
+                payload: {
+                    carrier: { id: 'caravan', entity_id: 'ent-bad', kind: 'GROUP', name: 'Caravan', location: 'gate', state: 'ACTIVE', count: 2 },
+                    ...payloadExtra,
+                },
+                handoff: { observable: 'A caravan arrived.', actorIntent: '', sourceThreadIds: [] },
+            }]);
+            lChats.queueEvolutionTask({
+                chatId: lChat.chatId, expectedRevision: lChat.revision, loadToken: lChat.loadToken,
+                profileId: lProfile.id, expectedProfileRevision: lProfile.revision,
+                mutationId: 'malformed-arrival-q', options: { siteIds: [destId] },
+            });
+            let providerCalls = 0;
+            const job = lState.claimNextJob({ kinds: ['map-evolution'] });
+            let caught = null;
+            try {
+                await executeMapEvolutionJob({
+                    repository: lState, chats: lChats, lore: lLore, job, directories: localDirs, readSecret: () => 'x',
+                    provider: { async *dispatch() { providerCalls++; yield { type: 'delta', text: '{"noop":true}' }; } },
+                });
+            } catch (error) {
+                caught = error;
+            }
+            return {
+                code: caught?.code,
+                providerCalls,
+                afterDoc: lLore.getMap(destId).document,
+                beforeDoc,
+                status: lState.getComponent('campaign', lChat.chatId, 'map').value.mapEvolutionJourneys[0].status,
+            };
+        } finally {
+            lState.close(); lChats.close(); lLore.close(); lApp.close();
+            fs.rmSync(localRoot, { recursive: true, force: true });
+        }
+    }
+
+    test('malformed arriving journey with null cargo item fails cleanly without retiring the journey', async () => {
+        const result = await expectMalformedArrivalFails('null cargo item', { cargo: [null] });
+        expect(result.code).toBe('MAP_ARRIVAL_FAILED');
+        expect(result.providerCalls).toBe(0);
+        expect(result.afterDoc).toEqual(result.beforeDoc);
+        expect(result.status).toBe('in_transit');
+    });
+
+    test('malformed arriving journey with object cargo fails cleanly without retiring the journey', async () => {
+        const result = await expectMalformedArrivalFails('object cargo', { cargo: { id: 'crate', kind: 'OBJECT', name: 'Crate', count: 1 } });
+        expect(result.code).toBe('MAP_ARRIVAL_FAILED');
+        expect(result.providerCalls).toBe(0);
+        expect(result.afterDoc).toEqual(result.beforeDoc);
+        expect(result.status).toBe('in_transit');
     });
 });

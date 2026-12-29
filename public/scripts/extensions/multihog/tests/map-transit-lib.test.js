@@ -435,4 +435,27 @@ describe('map-transit-lib & DEPART_ASSET', () => {
             }],
         }, { transitContext: baseTransit() }).errors[0].code).toBe('INVALID_TRAVEL_MINUTES');
     });
+
+    it('fails cleanly without throwing or dropping cargo when journey payload cargo or passengers are malformed', () => {
+        const dest = villageDoc();
+        const base = payload => ({
+            id: 'j-malformed', status: 'in_transit', fromSiteId: 'LOC:1', toSiteId: 'LOC:2',
+            connectionKind: 'route', routeId: ROUTE.id, departedAtMinutes: 480, travelMinutes: 60, arrivesAtMinutes: 540,
+            entityId: 'ent-malformed',
+            payload: {
+                carrier: { id: 'caravan', entity_id: 'ent-malformed', kind: 'GROUP', name: 'Caravan', location: 'square', state: 'ACTIVE', count: 2 },
+                ...payload,
+            },
+        });
+        for (const payload of [
+            { cargo: [null] },
+            { cargo: { id: 'crate', kind: 'OBJECT', name: 'Crate' } },
+            { passengers: [null] },
+            { passengers: { id: 'p1', name: 'Guest' } },
+        ]) {
+            const result = applyJourneyArrivalToDocument(dest, base(payload), { currentTime: 'Day 1, 09:00' });
+            expect(result.ok).toBe(false);
+            expect(result.error).toBeTruthy();
+        }
+    });
 });

@@ -329,6 +329,12 @@ export function evolutionAttentionHint(backlog, threads) {
 }
 
 const MAX_DEBUG_ROLLS = 30;
+export const MAX_EVOLUTION_AT_CHARS = 120;
+
+function normalizeEvolutionAt(value, fallback = 'Unknown') {
+    const cleaned = String(value || '').replace(/\s+/g, ' ').trim().slice(0, MAX_EVOLUTION_AT_CHARS).trim();
+    return cleaned || fallback;
+}
 
 function normalizeEvolutionBacklogEntry(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -345,7 +351,7 @@ function normalizeEvolutionBacklogEntry(value) {
     return {
         kind,
         ...(rolls.length && { rolls }),
-        at: String(value.at || '').trim() || 'Unknown',
+        at: normalizeEvolutionAt(value.at, 'Unknown'),
         elapsedMinutes: Number.isFinite(elapsedValue) && elapsedValue >= 0 ? Math.floor(elapsedValue) : -1,
         passes: Math.max(1, Math.min(1000000, Math.floor(Number.isFinite(passesValue) ? passesValue : 1))),
         operationId: kind === 'commit' ? String(value.operationId || '').trim().slice(0, 120) : '',
@@ -726,7 +732,7 @@ export function normalizeEvolutionThread(value) {
     if (!cause) return null;
     return {
         id: String(value.id || '').trim().slice(0, 160),
-        at: String(value.at || '').trim() || 'Unknown',
+        at: normalizeEvolutionAt(value.at, 'Unknown'),
         status: normalizeThreadStatus(value.status),
         op: String(value.op || '').trim().slice(0, 40),
         subjectId: String(value.subjectId || value.subject_id || '').trim().slice(0, 120),
@@ -1183,7 +1189,7 @@ export function applyLayeredThreadDigests(threadsBySite, siteRoot, {
     const buildDigest = (digest, index, layer) => {
         const summary = String(digest?.summary || digest?.cause || '').trim();
         if (!summary) return null;
-        const at = String(digest?.at || digest?.span || '').trim() || 'Compressed history';
+        const at = normalizeEvolutionAt(digest?.at || digest?.span, 'Compressed history');
         return normalizeEvolutionThread({
             id: String(digest?.id || `digest:l${layer}:${index}:${at}`).trim().slice(0, 160),
             at,
@@ -1221,7 +1227,7 @@ export function applyCompressedThreadDigests(threadsBySite, siteRoot, digests) {
     const digestEntries = (Array.isArray(digests) ? digests : []).map((digest, index) => {
         const summary = String(digest?.summary || digest?.cause || '').trim();
         if (!summary) return null;
-        const at = String(digest?.at || digest?.span || '').trim() || 'Compressed history';
+        const at = normalizeEvolutionAt(digest?.at || digest?.span, 'Compressed history');
         return normalizeEvolutionThread({
             id: String(digest?.id || `digest:${index}:${at}`).trim().slice(0, 160),
             at,

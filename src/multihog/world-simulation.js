@@ -514,10 +514,11 @@ export class WorldSimulationRuntime {
     recordProviderAccounting() { return null; }
 
     completeJob({ jobId, leaseToken, output = null, error = null, componentWrites = [], loreWrite = null, loreRepository = this.lore,
-        simulationTransit = null }) {
+        simulationTransit = null, loreChecks = null }) {
         const id = String(jobId || '');
         const result = this.#mutation(`world-job-complete:${id}:${leaseToken}`,
             { action: 'world.simulation.complete', jobId: id, leaseToken, output, error,
+                ...(loreChecks ? { loreChecks } : {}),
                 componentWrites, loreWrite: loreWrite ? { operations: loreWrite.operations, expectedScopeRevision: loreWrite.expectedScopeRevision,
                     expectedBookRevisions: loreWrite.expectedBookRevisions } : null }, () => {
                 const now = Date.now();
@@ -539,6 +540,26 @@ export class WorldSimulationRuntime {
                 // The executor checked at entry, but input may have changed while the provider ran.
                 // Recheck under this transaction's write lock before any component or lore mutation.
                 assertIndependentInputRevisions(this, runView(this.database, run), job);
+                if (loreChecks) {
+                    const scopeId = String(parse(run.prompt_snapshot_json, {})?.manualEvolution?.scopeId || worldId);
+                    const actual = Number(this.database.prepare('SELECT revision FROM scope_state WHERE scope_id = ?').get(scopeId)?.revision || 0);
+                    if (actual !== loreChecks.expectedScopeRevision) {
+                        throw new MultihogRevisionConflictError(
+                            loreChecks.expectedScopeRevision,
+                            actual,
+                            `Lore scope "${scopeId}" changed (${loreChecks.expectedScopeRevision} → ${actual}).`,
+                        );
+                    }
+                    for (const [name, expected] of Object.entries(loreChecks.expectedBookRevisions || {})) {
+                        const book = this.database.prepare(`SELECT b.revision FROM lorebooks b JOIN scope_books s ON s.lorebook_id = b.id
+                            WHERE s.scope_id = ? AND b.name = ? COLLATE NOCASE`).get(scopeId, name);
+                        if (!book || Number(book.revision) !== expected) {
+                            const actualBookRev = book ? Number(book.revision) : 'missing';
+                            throw new MultihogStateError(
+                                `Scoped lorebook "${name}" changed (${expected} → ${actualBookRev}).`, 'REVISION_CONFLICT', 409);
+                        }
+                    }
+                }
                 const before = (componentWrites.length || loreWrite) ? captureEvolutionLeaves(this.repository, worldId, componentWrites, loreWrite?.operations) : null;
                 for (const write of componentWrites) {
                     const actual = this.repository.getComponent('campaign', worldId, write.component).revision;
