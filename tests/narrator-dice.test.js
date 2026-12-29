@@ -74,6 +74,51 @@ test('dice definitions are frozen with the prompt and server execution needs no 
     expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The lock opens.');
 });
 
+test('start_combat switches the same run to the combat roll format immediately', async () => {
+    queue();
+    const frozen = repository.getGenerationRun(queued.runId).promptSnapshot;
+    // The frozen snapshot predates combat: its managed main carries the dice-tool DC format.
+    expect(frozen.managedMain).toContain('Output the DC, roll');
+
+    const requests = [];
+    const combatBlock = '[COMBAT]\nENEMIES:\nGoblin One: 18/18 HP\n'
+        + 'Att/def: Rusty Blade (1 attack, +4 / 1d8+2 Slashing) | Leather (AC: 13)\n'
+        + 'Saves: Fort +2, Ref +4, Will +1\nStatus: Healthy\n[/COMBAT]';
+    const provider = { async *dispatch(request) {
+        requests.push(request);
+        if (request.purpose === 'combat-initializer') {
+            yield { type: 'delta', text: combatBlock };
+            return;
+        }
+        if (request.purpose !== 'narrator') {
+            yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+            return;
+        }
+        const narratorCalls = requests.filter(item => item.purpose === 'narrator').length;
+        if (narratorCalls === 1) {
+            yield { type: 'tool_call', id: 'start-0', name: 'start_combat',
+                arguments: JSON.stringify({ enemies: ['Goblin One'], context: 'A goblin bursts from the shadows.' }) };
+        } else {
+            yield { type: 'delta', text: 'The goblin charges.' };
+        }
+    } };
+    await executeNarratorJob({ repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key' });
+
+    const narratorRequests = requests.filter(item => item.purpose === 'narrator');
+    expect(narratorRequests.length).toBeGreaterThanOrEqual(2);
+    const systemText = request => request.messages
+        .filter(message => message.role === 'system').map(message => message.content).join('\n');
+    // The first narrator call ran with the pre-combat frozen prompt.
+    expect(systemText(narratorRequests[0])).toContain('Output the DC, roll');
+    // Every narrator call after start_combat committed uses the combat attack-vs-AC format.
+    for (const request of narratorRequests.slice(1)) {
+        expect(systemText(request)).toContain('ROLL FORMAT');
+        expect(systemText(request)).toContain('vs AC');
+        expect(systemText(request)).not.toContain('Output the DC, roll');
+        expect(systemText(request)).not.toContain('When calling start_combat');
+    }
+});
+
 test('lost acknowledgement, retry and restart return the same committed random answer', () => {
     queue(); const random = jest.fn(() => 18);
     repository.testHooks.afterCommit = () => { throw new Error('lost dice acknowledgement'); };

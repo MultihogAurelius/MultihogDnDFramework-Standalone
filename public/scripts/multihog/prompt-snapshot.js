@@ -39,6 +39,7 @@ import { isInitialScenarioTurn, scenarioContext } from './scenario-context.js';
 import { CUSTOM_PROMPT_KIND, LEGACY_PROMPT_IDS, legacyPromptContributions } from './sillytavern-legacy-prompts.js';
 import { applyPromptRegexScripts, REGEX_PLACEMENT } from './prompt-regex.js';
 import { applyBenchPromptRules, BENCH_TOOL_NAME, benchTriggerMode, hideBenchTagTiming } from './bench-contract.js';
+import { transformBaseSectionContent } from './prompt-sections.js';
 
 export const RNG_QUEUE_LEN = 12;
 export const RNG_QUEUE_VERSION = 'v7.0';
@@ -841,6 +842,65 @@ function chatMessages(snapshot, resolveMedia, { includeReasoningContinuity = fal
 
 function joinContents(items) {
     return items.map(item => item.content).filter(Boolean).join('\n\n');
+}
+
+/**
+ * Compose-time combat activation. A run's prompt snapshot freezes the tracker memo
+ * at run start, so a start_combat committed mid-run would otherwise leave every later
+ * provider call in the same run with the pre-combat <rng_system> roll format (DC
+ * parentheses instead of attack-vs-AC) and a stale memo contribution. When the live
+ * tracker entered combat after the snapshot was frozen, return a patched copy whose
+ * combat-dependent sections reflect the live state immediately; otherwise return the
+ * snapshot unchanged. The frozen snapshot itself is never mutated.
+ */
+export function applyLiveCombatActivation(promptSnapshot, liveTracker) {
+    const snapshot = asObject(promptSnapshot);
+    const trackerKey = MULTIHOG_COMPONENTS.TRACKER;
+    const frozenMemo = String(componentValue(snapshot, trackerKey).currentMemo || '');
+    const live = asObject(liveTracker);
+    const liveMemo = String(live.currentMemo || '');
+    if (!liveMemo || liveMemo === frozenMemo) return promptSnapshot;
+    if (!isCombatMemoActive(liveMemo) || isCombatMemoActive(frozenMemo)) return promptSnapshot;
+
+    const patched = {
+        ...snapshot,
+        components: {
+            ...asObject(snapshot.components),
+            [trackerKey]: {
+                ...asObject(snapshot.components?.[trackerKey]),
+                value: { ...componentValue(snapshot, trackerKey), ...live, currentMemo: liveMemo },
+            },
+        },
+    };
+    // start_combat is no longer callable once combat is live; drop it so the
+    // composer cannot re-advertise the tool hint from the frozen snapshot.
+    delete patched.startCombatTool;
+
+    const settings = mergeSnapshotSettings(patched);
+    // Only the hybrid dice-tool/queue rng_system branches depend on combat state;
+    // custom RNG guidance and the disabled-RNG fallback do not.
+    const combatDependentRng = settings.customRng == null && settings.rngEnabled
+        && (settings.diceFunctionTool || settings.diceD100Mode);
+    if (combatDependentRng) {
+        const spliceRngSystem = value => String(value).replace(/<rng_system>([\s\S]*?)<\/rng_system>/i,
+            (match, inner) => transformBaseSectionContent('rng_system', inner, settings));
+        if (typeof patched.managedMain === 'string') patched.managedMain = spliceRngSystem(patched.managedMain);
+        if (Array.isArray(patched.contributions)) {
+            patched.contributions = patched.contributions.map(item => (item?.kind === 'managed-main' && typeof item.content === 'string'
+                ? { ...item, content: spliceRngSystem(item.content) }
+                : item));
+        }
+    }
+    if (Array.isArray(patched.contributions)) {
+        patched.contributions = patched.contributions.map(item => {
+            if (item?.kind !== 'memo') return item;
+            const content = text(expandPromptMacros(
+                `${STATE_MEMO_INJECT_PREAMBLE}\n\n## TRACKER STATE 0 (Current)\n${memoForPrompt(liveMemo, { ...settings, overdueBenchNames: snapshot.overdueBenchNames })}`,
+                patched));
+            return content ? { ...item, content } : item;
+        });
+    }
+    return patched;
 }
 
 /**

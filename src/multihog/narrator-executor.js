@@ -1,5 +1,5 @@
 import { prepareBatch, commitBatch, visibleBeat, combatEndLine, combatRetryTurnLine } from './combat-chain.js';
-import { completeCombatFooter, expandPromptMacros } from '../../public/scripts/multihog/prompt-snapshot.js';
+import { applyLiveCombatActivation, completeCombatFooter, expandPromptMacros } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { applyPromptRegexScripts, REGEX_PLACEMENT } from '../../public/scripts/multihog/prompt-regex.js';
 import { measurePromptText } from './prompt-accounting.js';
 import { modelCorrection } from './model-correction.js';
@@ -294,7 +294,7 @@ export async function executeNarratorJob({
             countTokens: list => list.reduce((sum, item) => sum + measurePromptText(typeof item.content === 'string' ? item.content : JSON.stringify(item.content ?? '')).textTokens + 6, 0),
         } : {}),
     };
-    let messages = composeNarratorMessages(run.promptSnapshot, composeOptions);
+    let messages = composeNarratorMessages(applyLiveCombatActivation(run.promptSnapshot, liveTracker), composeOptions);
     let initialMessageCount = messages.length;
     let batchStarted = false;
     // Replay any stored tool calls from a resumed run.
@@ -531,7 +531,8 @@ export async function executeNarratorJob({
             }
             delete activeTools[START_COMBAT_TOOL_NAME];
             if (batch.rolls && !run.promptSnapshot.dicePolicy) for (const name of diceNames) delete activeTools[name];
-            const base = composeNarratorMessages(run.promptSnapshot, { ...composeOptions, omitRng: true });
+            const batchTracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER).value;
+            const base = composeNarratorMessages(applyLiveCombatActivation(run.promptSnapshot, batchTracker), { ...composeOptions, omitRng: true });
             messages = [...base, ...messages.slice(initialMessageCount)];
         }
         const prefix = batch?.prefix ? batch.prefix + '\n\n' : '';
@@ -786,10 +787,15 @@ export async function executeNarratorJob({
                         delete activeTools.long_rest;
                         delete activeTools.travel;
                         delete activeTools.survey;
-                        const schedule = repository.getComponent('campaign', run.chatId, 'tracker').value.combatSchedule;
-                        if (schedule?.summary) {
-                            composeOptions.combatSchedule = schedule;
-                            const base = composeNarratorMessages(run.promptSnapshot, composeOptions);
+                        const liveValue = repository.getComponent('campaign', run.chatId, 'tracker').value;
+                        const schedule = liveValue.combatSchedule;
+                        if (schedule?.summary) composeOptions.combatSchedule = schedule;
+                        // The frozen snapshot predates this combat: switch its combat-dependent
+                        // sections (rng_system roll format, memo contribution) to the live
+                        // tracker immediately instead of waiting for the next run's snapshot.
+                        const combatSnapshot = applyLiveCombatActivation(run.promptSnapshot, liveValue);
+                        if (schedule?.summary || combatSnapshot !== run.promptSnapshot) {
+                            const base = composeNarratorMessages(combatSnapshot, composeOptions);
                             messages = [...base, ...messages.slice(initialMessageCount)];
                             initialMessageCount = base.length;
                         }
