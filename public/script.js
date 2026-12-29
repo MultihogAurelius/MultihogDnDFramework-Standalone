@@ -1066,6 +1066,7 @@ export async function selectCharacterById(id, { switchMenu = true, signal } = {}
             this_edit_mes_id = undefined;
             selected_button = 'character_edit';
             setCharacterId(id);
+            setActiveCharacter(characters[id].avatar);
             chat_metadata = {};
             await loadOrCreateCharacterChat();
         }
@@ -7917,6 +7918,7 @@ export async function createNarratorCampaign(avatar, signal, title) {
     this_edit_mes_id = undefined;
     selected_button = 'character_edit';
     setCharacterId(narratorIndex);
+    setActiveCharacter(avatar);
     characters[narratorIndex].chat = created.name;
     chat_metadata = { multihogProgression: created.multihogProgression };
     setLoadedChatIdentity(created);

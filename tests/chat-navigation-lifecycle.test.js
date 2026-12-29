@@ -14,6 +14,8 @@ function implementation(name) {
 }
 const getChatSource = implementation('getChat');
 const openCharacterChatSource = implementation('openCharacterChat');
+const selectCharacterByIdSource = implementation('selectCharacterById');
+const createNarratorCampaignSource = implementation('createNarratorCampaign');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function deferred() {
     let resolve, reject;
@@ -182,4 +184,57 @@ test('opening adopts the replacement view when the server assigns a canonical ch
     expect(getChatIdentity()).toEqual(expect.objectContaining({ state: 'loaded', chatId: 'canonical-chat' }));
     expect(getChatViewSignal().aborted).toBe(false);
     expect(createOrEditCharacter).toHaveBeenCalledTimes(1);
+});
+
+test('selectCharacterById records the selected narrator as active_character for auto-load', async () => {
+    const setActiveCharacter = jest.fn();
+    const setCharacterId = jest.fn();
+    const loadOrCreateCharacterChat = jest.fn(async () => {});
+    const dependencies = {
+        characters: [{ name: 'Game Master', avatar: 'Game Master.png' }],
+        isChatSaving: false, selected_group: null, is_group_generating: false,
+        this_chid: undefined, is_send_press: false, selected_button: '', chat_metadata: {},
+        setCharacterId, setCharacterName: jest.fn(), setActiveCharacter,
+        resetSelectedGroup: jest.fn(), clearChat: jest.fn(async () => {}),
+        cancelTtsPlay: jest.fn(), this_edit_mes_id: undefined,
+        loadOrCreateCharacterChat, unshallowCharacter: jest.fn(async () => {}),
+        select_selected_character: jest.fn(), toastr: { info: jest.fn() }, t: strings => strings[0],
+    };
+    const select = new Function(...Object.keys(dependencies), `${selectCharacterByIdSource}\nreturn selectCharacterById;`)(...Object.values(dependencies));
+    await select(0);
+    expect(setCharacterId).toHaveBeenCalledWith(0);
+    expect(setActiveCharacter).toHaveBeenCalledWith('Game Master.png');
+    expect(loadOrCreateCharacterChat).toHaveBeenCalledTimes(1);
+});
+
+test('createNarratorCampaign records the narrator as active_character for auto-load', async () => {
+    const controller = new AbortController();
+    const setActiveCharacter = jest.fn();
+    const setCharacterId = jest.fn();
+    const getChatResult = jest.fn(async () => {});
+    const characters = [{ name: 'Game Master', avatar: 'Game Master.png', shallow: false, chat: '' }];
+    const dependencies = {
+        pendingNarratorCampaign: null,
+        characters, getChatIdentity, getChatViewSignal, setLoadedChatIdentity,
+        isChatSaving: false, is_send_press: false, is_group_generating: false,
+        unshallowCharacter: jest.fn(async () => {}),
+        generateUuid: () => 'campaign-uuid',
+        humanizedDateTime: () => '2026-12-29@16h30m28s428ms',
+        createSqliteChat: jest.fn(async ({ chatId, name }) => ({
+            chatId, name, revision: 1, loadToken: 'tok', multihogProgression: { version: 1 },
+        })),
+        getRequestHeaders: () => ({}),
+        preserveNeutralChat: jest.fn(),
+        clearChat: jest.fn(async () => {}),
+        resetSelectedGroup: jest.fn(), cancelTtsPlay: jest.fn(),
+        this_edit_mes_id: undefined, selected_button: '', chat_metadata: {},
+        setCharacterId, setActiveCharacter, getChatResult,
+        eventSource: { emit: jest.fn(async () => {}) },
+        event_types: { CHAT_CREATED: 'chat-created' },
+    };
+    const create = new Function(...Object.keys(dependencies), `${createNarratorCampaignSource}\nreturn createNarratorCampaign;`)(...Object.values(dependencies));
+    await create('Game Master.png', controller.signal);
+    expect(setCharacterId).toHaveBeenCalledWith(0);
+    expect(setActiveCharacter).toHaveBeenCalledWith('Game Master.png');
+    expect(getChatResult).toHaveBeenCalledTimes(1);
 });
