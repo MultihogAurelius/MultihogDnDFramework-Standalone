@@ -398,7 +398,10 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
         </section>
         <div data-list class="rt-world-library-list" aria-live="polite"></div>
         <section data-preview hidden>
-            <h4 data-preview-title></h4>
+            <div class="rt-world-library-preview-head">
+                <h4 data-preview-title></h4>
+                <button type="button" class="rt-world-library-button" data-action="close-preview"><i class="fa-solid fa-xmark" aria-hidden="true"></i>Close preview</button>
+            </div>
             <p class="rt-world-library-help" data-preview-meta></p>
             <div class="mh-world rt-world-library-chart" data-preview-chart hidden></div>
             <div data-preview-labels></div>
@@ -445,6 +448,24 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
         for (const world of worlds) list.append(worldRow(world, worlds, { simulateMode, onSelect: selectWorld }));
     }
     function findWorld(id) { return worlds.find(world => world.id === id) || null; }
+    function syncPreviewButtons() {
+        const activeId = !preview.hidden ? selected?.id : '';
+        for (const btn of list.querySelectorAll?.('button[data-action="preview"]') || []) {
+            const active = Boolean(activeId && btn.dataset?.id === activeId);
+            btn.classList?.toggle?.('is-active', active);
+            btn.setAttribute?.('aria-pressed', String(active));
+        }
+    }
+    function closePreview() {
+        requestSerial++;
+        previewController?.abort();
+        selected = null;
+        preview.hidden = true;
+        previewChart.hidden = true;
+        previewChart.replaceChildren();
+        syncPreviewButtons();
+        report('');
+    }
     function showPreview(packageValue, revision) {
         const summary = savedWorldPreviewSummary({ ...packageValue, revision });
         preview.hidden = false;
@@ -459,14 +480,20 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             labels.append(element('span', 'rt-world-library-help', ` … ${summary.locations - summary.labels.length} more`));
         }
         host.querySelector('[data-preview-package]').textContent = JSON.stringify(packageValue, null, 2);
+        syncPreviewButtons();
     }
     async function selectWorld(world) {
         if (busy) return;
+        if (!preview.hidden && selected?.id === world.id) {
+            closePreview();
+            return;
+        }
         const serial = ++requestSerial;
         previewController?.abort();
         previewController = new AbortController();
         selected = world;
         preview.hidden = true;
+        syncPreviewButtons();
         report(`Loading ${world.title}…`);
         try {
             const result = await previewSavedWorld(world.id, world.revision, { signal: previewController.signal });
@@ -565,6 +592,7 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             await openIndependentWorldSimulation({ worldId: world.id, revision: world.revision, onChanged: refresh });
             return;
         }
+        if (action === 'close-preview') { closePreview(); return; }
         if (action === 'import') { file.click(); return; }
         if (action === 'quick-starter') {
             busy = true;

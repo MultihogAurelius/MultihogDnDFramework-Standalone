@@ -15888,6 +15888,13 @@ html.rt-cyoa-active #send_textarea::placeholder {
     border: 1px solid rgba(255, 190, 70, .25);
     border-radius: 8px;
 }
+.rt-world-library-preview-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
 .rt-world-library-chart.mh-world,
 .rt-sim-preview-chart.mh-world {
     box-sizing: border-box;
