@@ -63,13 +63,14 @@ export async function ensureCharacterSetupSession({ genre, prepare, expectedChat
             if (!avatar) throw new Error('Choose a Narrator before launching this world.');
             assertAvailable();
             const { createAdventureWorldLauncher } = await import('./adventure-world-launch.js');
+            // Do not pass the outgoing chat view signal into launch(): openCharacterChat() clears
+            // and aborts the previous view while switching to the newly installed world chat.
             const created = await createAdventureWorldLauncher().launch({
                 worldId: savedWorld.worldId,
                 revision: savedWorld.revision,
                 name: `${savedWorld.title || 'Saved World'} Adventure`,
                 ownerKey: avatar.replace(/\.png$/i, ''),
                 avatar,
-                signal,
             });
             const current = getChatIdentity();
             if (current.state !== 'loaded' || current.chatId !== created.chatId) throw detached();
