@@ -181,9 +181,9 @@ async function openCreateWorldDialog() {
                 <label>World name<input data-diablo-name maxlength="120" value="The Cathedral of Ash (Diablo Bootleg)"></label>
                 <button type="button" class="rt-world-library-button is-primary" data-create-action="diablo-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>
             </div>
-            <p class="rt-world-library-help"><strong>Dropzone Bravo (Starship Troopers Bootleg)</strong> — Doomguy, Duke Nukem, JC Denton, Max Payne, Super Mario, Gordon Freeman, Lara Croft, and a Whiterun Guard holding out against massive bug swarms and heavy hive bosses.</p>
+            <p class="rt-world-library-help"><strong>Dropzone Bravo (Starship Troopers with Popular Game Characters)</strong> — Doomguy, Duke Nukem, JC Denton, Max Payne, Super Mario, Gordon Freeman, Lara Croft, and a Whiterun Guard holding out against massive bug swarms and heavy hive bosses.</p>
             <div class="rt-world-library-toolbar">
-                <label>World name<input data-starship-name maxlength="120" value="Dropzone Bravo (Starship Troopers Bootleg)"></label>
+                <label>World name<input data-starship-name maxlength="120" value="Dropzone Bravo (Starship Troopers with Popular Game Characters)"></label>
                 <button type="button" class="rt-world-library-button is-primary" data-create-action="starship-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>
             </div>
         </section>
@@ -425,7 +425,7 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             <div class="rt-world-library-toolbar">
                 <button type="button" class="rt-world-library-button" data-action="quick-starter"><i class="fa-solid fa-anchor" aria-hidden="true"></i>The Salt Below (Darkest Dungeon Bootleg)</button>
                 <button type="button" class="rt-world-library-button" data-action="quick-diablo"><i class="fa-solid fa-skull" aria-hidden="true"></i>The Cathedral of Ash (Diablo Bootleg)</button>
-                <button type="button" class="rt-world-library-button" data-action="quick-starship"><i class="fa-solid fa-bug" aria-hidden="true"></i>Dropzone Bravo (Starship Troopers Bootleg)</button>
+                <button type="button" class="rt-world-library-button" data-action="quick-starship"><i class="fa-solid fa-bug" aria-hidden="true"></i>Dropzone Bravo (Starship Troopers with Popular Game Characters)</button>
             </div>
         </details>
         <section data-active-sims-section hidden>
@@ -475,7 +475,7 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             emptyActions.append(
                 actionButton('Load Starter: The Salt Below (Darkest Dungeon Bootleg)', 'quick-starter', { icon: 'anchor', variant: 'is-primary' }),
                 actionButton('Load Starter: The Cathedral of Ash (Diablo Bootleg)', 'quick-diablo', { icon: 'skull' }),
-                actionButton('Load Starter: Dropzone Bravo (Starship Troopers Bootleg)', 'quick-starship', { icon: 'bug' }),
+                actionButton('Load Starter: Dropzone Bravo (Starship Troopers with Popular Game Characters)', 'quick-starship', { icon: 'bug' }),
                 actionButton('Create world', 'create', { icon: 'plus' }),
                 actionButton('Import world file', 'import', { icon: 'upload' }),
             );

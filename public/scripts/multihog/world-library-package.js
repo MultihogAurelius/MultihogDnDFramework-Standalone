@@ -1116,7 +1116,7 @@ export function buildDiabloBootlegWorld({ id, worldId, title = DIABLO_BOOTLEG_TI
     });
 }
 
-export const STARSHIP_BOOTLEG_TITLE = 'Dropzone Bravo (Starship Troopers Bootleg)';
+export const STARSHIP_BOOTLEG_TITLE = 'Dropzone Bravo (Starship Troopers with Popular Game Characters)';
 
 /**
  * Build a validated multihog-world-library package in Starship Troopers style:
