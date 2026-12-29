@@ -6,8 +6,10 @@ import {
 } from './world-library-client.js';
 import {
     buildDiabloBootlegWorld,
+    buildStarshipBootlegWorld,
     DIABLO_BOOTLEG_TITLE,
     scenarioPackageToLibraryWorld,
+    STARSHIP_BOOTLEG_TITLE,
     worldLibraryChart,
 } from './world-library-package.js';
 import { buildGeneratedWorld, SALT_BELOW, validateWorldPackage } from './world-package.js';
@@ -106,12 +108,18 @@ function activeSimulationRow(sim) {
 
 /** Add the bundled starter world directly into the library. */
 async function saveStarterWorld(title, kind = 'salt') {
-    const defaultTitle = kind === 'diablo' ? DIABLO_BOOTLEG_TITLE : SALT_BELOW.title;
+    const defaultTitle = kind === 'diablo'
+        ? DIABLO_BOOTLEG_TITLE
+        : kind === 'starship'
+            ? STARSHIP_BOOTLEG_TITLE
+            : SALT_BELOW.title;
     const customTitle = String(title || defaultTitle).trim();
     if (!customTitle) throw new Error('Enter a world name.');
     const pkg = kind === 'diablo'
         ? buildDiabloBootlegWorld({ title: customTitle })
-        : scenarioPackageToLibraryWorld({ ...SALT_BELOW, title: customTitle });
+        : kind === 'starship'
+            ? buildStarshipBootlegWorld({ title: customTitle })
+            : scenarioPackageToLibraryWorld({ ...SALT_BELOW, title: customTitle });
     const mutationKey = `starter:${JSON.stringify([kind, customTitle])}`;
     const args = libraryMutations.get(mutationKey, () => ({ package: pkg, name: customTitle }));
     try {
@@ -172,6 +180,11 @@ async function openCreateWorldDialog() {
             <div class="rt-world-library-toolbar">
                 <label>World name<input data-diablo-name maxlength="120" value="The Cathedral of Ash (Diablo Bootleg)"></label>
                 <button type="button" class="rt-world-library-button is-primary" data-create-action="diablo-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>
+            </div>
+            <p class="rt-world-library-help"><strong>Dropzone Bravo (Starship Troopers Bootleg)</strong> — Doomguy, Duke Nukem, JC Denton, Max Payne, Super Mario, Gordon Freeman, Lara Croft, and a Whiterun Guard holding out against massive bug swarms and heavy hive bosses.</p>
+            <div class="rt-world-library-toolbar">
+                <label>World name<input data-starship-name maxlength="120" value="Dropzone Bravo (Starship Troopers Bootleg)"></label>
+                <button type="button" class="rt-world-library-button is-primary" data-create-action="starship-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>
             </div>
         </section>
 
@@ -334,9 +347,10 @@ async function openCreateWorldDialog() {
             return;
         }
 
-        if (action === 'starter-save' || action === 'diablo-save') {
-            const kind = action === 'diablo-save' ? 'diablo' : 'salt';
-            const name = q(kind === 'diablo' ? '[data-diablo-name]' : '[data-starter-name]').value.trim();
+        if (action === 'starter-save' || action === 'diablo-save' || action === 'starship-save') {
+            const kind = action === 'diablo-save' ? 'diablo' : action === 'starship-save' ? 'starship' : 'salt';
+            const inputSel = kind === 'diablo' ? '[data-diablo-name]' : kind === 'starship' ? '[data-starship-name]' : '[data-starter-name]';
+            const name = q(inputSel).value.trim();
             if (!name) { report('Enter a world name.'); return; }
             busy = true;
             form.inert = true;
@@ -453,6 +467,7 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             emptyActions.append(
                 actionButton('Load Starter: The Salt Below (Darkest Dungeon Bootleg)', 'quick-starter', { icon: 'anchor', variant: 'is-primary' }),
                 actionButton('Load Starter: The Cathedral of Ash (Diablo Bootleg)', 'quick-diablo', { icon: 'skull' }),
+                actionButton('Load Starter: Dropzone Bravo (Starship Troopers Bootleg)', 'quick-starship', { icon: 'bug' }),
                 actionButton('Create world', 'create', { icon: 'plus' }),
                 actionButton('Import world file', 'import', { icon: 'upload' }),
             );
@@ -609,9 +624,9 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
         }
         if (action === 'close-preview') { closePreview(); return; }
         if (action === 'import') { file.click(); return; }
-        if (action === 'quick-starter' || action === 'quick-diablo') {
-            const kind = action === 'quick-diablo' ? 'diablo' : 'salt';
-            const title = kind === 'diablo' ? DIABLO_BOOTLEG_TITLE : SALT_BELOW.title;
+        if (action === 'quick-starter' || action === 'quick-diablo' || action === 'quick-starship') {
+            const kind = action === 'quick-diablo' ? 'diablo' : action === 'quick-starship' ? 'starship' : 'salt';
+            const title = kind === 'diablo' ? DIABLO_BOOTLEG_TITLE : kind === 'starship' ? STARSHIP_BOOTLEG_TITLE : SALT_BELOW.title;
             busy = true;
             host.inert = true;
             report(`Adding ${title}…`);

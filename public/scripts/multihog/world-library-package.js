@@ -1115,3 +1115,200 @@ export function buildDiabloBootlegWorld({ id, worldId, title = DIABLO_BOOTLEG_TI
         },
     });
 }
+
+export const STARSHIP_BOOTLEG_TITLE = 'Dropzone Bravo (Starship Troopers Bootleg)';
+
+/**
+ * Build a validated multihog-world-library package in Starship Troopers style:
+ * a fortified outpost staffed by classic/meme video-game characters facing swarms
+ * of mostly weak bugs plus a few tough heavy specimens.
+ */
+export function buildStarshipBootlegWorld({ id, worldId, title = STARSHIP_BOOTLEG_TITLE, now = Date.now() } = {}) {
+    const cleanTitle = String(title || STARSHIP_BOOTLEG_TITLE).trim();
+    const room = (roomId, name, geometry, edges, knowledge = 'UNREVEALED') => ({
+        id: roomId,
+        name,
+        geometry: [geometry],
+        knowledge,
+        connections: edges.map(to => typeof to === 'string' ? { to, state: 'OPEN', detail: '' } : to),
+    });
+    const makeLocation = ({ key, label, parentKey, tier, overview, mapDoc, hostKey = null, hostAreaId = null }) => ({
+        key,
+        category: 'LOC',
+        role: 'lore',
+        label,
+        parentKey,
+        keywords: { primary: [label], secondary: [] },
+        fields: [{ key: 'Overview', value: clampInstructionText(overview) }],
+        extra: { extensions: { locationTier: tier } },
+        map: mapDoc
+            ? { document: normalizeDungeonMapDocument(mapDoc, label), operationIds: [], hostKey, hostAreaId }
+            : null,
+    });
+
+    const locations = [
+        makeLocation({
+            key: 'klendathu-rim',
+            label: 'Klendathu Rim',
+            parentKey: null,
+            tier: 'T1',
+            overview: 'A sun-bleached red-dust basin cratered by drop-pods and buzzing with endless insectoid swarms. Colonial troopers hold Dropzone Bravo while fighting to reach the Hive Crater.',
+        }),
+        makeLocation({
+            key: 'dropzone-bravo',
+            label: 'Dropzone Bravo',
+            parentKey: 'klendathu-rim',
+            tier: 'T2',
+            overview: 'A sandbagged landing outpost with a steel perimeter fence, armory, medbay, mess hall, and generator shack. Defended by an absurdly mismatched squad of legendary and memey video game veterans.',
+            mapDoc: {
+                version: 3,
+                kind: 'SETTLEMENT',
+                site: 'Dropzone Bravo',
+                areas: [
+                    room('gate', 'Main Gate', 'Razor wire, sandbags, and twin floodlights guard the red-dust road.', ['courtyard'], 'VISITED'),
+                    room('courtyard', 'Landing Courtyard', 'Scorched steel pads surrounded by stacked ammo crates and parked buggies.', ['gate', 'armory', 'medbay', 'command'], 'VISITED'),
+                    room('armory', 'The Armory', 'Shotguns, dual pistols, oversized wrenches, and suspicious crates of gum.', ['courtyard'], 'DISCOVERED'),
+                    room('medbay', 'Medbay & Mess', 'Stims, bandages, painkillers, and mystery coffee brewing under fluorescent buzz.', ['courtyard'], 'DISCOVERED'),
+                    room('command', 'Command Bunker', 'Flickering radar maps track bug tunnels beneath the crater.', ['courtyard'], 'DISCOVERED'),
+                ],
+                assets: [
+                    { id: 'ammo-supplies', kind: 'OBJECT', name: 'Outpost ammo & stims', location: 'armory', state: 'INTACT', knowledge: 'KNOWN', count: 24, detail: 'Shells, magazines, grenades, painkillers, and emergency rations.' },
+                    { id: 'doomguy', kind: 'CREATURE', name: 'Doomguy', location: 'courtyard', state: 'ACTIVE', knowledge: 'KNOWN', is_champion: true, detail: 'Champion (elite): silent green-armored marine clutching a double-barreled shotgun. Never complains; just rips and tears bugs.' },
+                    { id: 'duke', kind: 'CREATURE', name: 'Duke Nukem', location: 'armory', state: 'ACTIVE', knowledge: 'KNOWN', is_champion: true, detail: 'Champion (elite): aviator shades, flat-top, cigar, golden pistol, and zero bubblegum left.' },
+                    { id: 'jc-denton', kind: 'CREATURE', name: 'JC Denton', location: 'command', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Veteran-tier recruit: black trenchcoat, night-shaded sunglasses, nano-augmented reflexes, and relentlessly deadpan commentary (“My vision is augmented.”).' },
+                    { id: 'max-payne', kind: 'CREATURE', name: 'Max Payne', location: 'medbay', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Veteran-tier recruit: rumpled leather jacket, dual pistols, grim noir monologues, dives sideways through firefights, and hoards painkillers.' },
+                    { id: 'mario', kind: 'CREATURE', name: 'Super Mario', location: 'courtyard', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Trained-tier recruit: red cap, denim overalls, impossible vertical leap, heavy pipe wrench, and suspiciously cheerful war cries.' },
+                    { id: 'skyrim-guard', kind: 'CREATURE', name: 'Whiterun Guard', location: 'gate', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Rabble-tier recruit: iron helmet, battered shield, and bad knee. “I used to be a drop-trooper like you, then I took an arrow in the knee.”' },
+                    { id: 'gordon', kind: 'CREATURE', name: 'Gordon Freeman', location: 'command', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Trained-tier recruit: orange hazard suit, thick glasses, trusty crowbar. Speaks zero words and fixes the radar anyway.' },
+                    { id: 'lara', kind: 'CREATURE', name: 'Lara Croft', location: 'gate', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Veteran-tier recruit: agile scout with dual pistols and climbing rig who maps subterranean bug chambers.' },
+                ],
+            },
+        }),
+        makeLocation({
+            key: 'crash-ridge',
+            label: 'Crash Ridge',
+            parentKey: 'klendathu-rim',
+            tier: 'T2',
+            overview: 'A jagged gully littered with wrecked drop-pods and buzzing with huge packs of flimsy Warrior Drones.',
+            mapDoc: {
+                version: 3,
+                kind: 'DUNGEON',
+                site: 'Crash Ridge',
+                areas: [
+                    room('pod-field', 'Drop-Pod Field', 'Twisted metal hulls jut out of red sand crawling with skittering silhouettes.', ['choke-pass', 'canyon-nest']),
+                    room('choke-pass', 'Boulder Choke', 'A narrow rock slot ideal for laying down shotgun fire.', ['pod-field']),
+                    room('canyon-nest', 'Shallow Nest', 'Warm dirt tunnels packed with clicking, brittle drones.', ['pod-field']),
+                ],
+                assets: [
+                    { id: 'ridge-drones', kind: 'CREATURE', name: 'Warrior Drone Swarm', location: 'pod-field', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 18, detail: 'Rabble-tier bugs: abundant, loud, fragile, and die easily to concentrated fire—dangerous only in huge waves.' },
+                    { id: 'ridge-hoppers', kind: 'CREATURE', name: 'Hopper Skirmishers', location: 'canyon-nest', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 8, detail: 'Irregular-tier bugs: winged ambushers that leap over cover but shatter quickly.' },
+                    { id: 'salvage-crate', kind: 'OBJECT', name: 'Drop-Pod Supply Crate', location: 'choke-pass', state: 'INTACT', knowledge: 'UNREVEALED', count: 10, detail: 'Unopened ammo tins and flare packs from the wrecked transport.' },
+                ],
+            },
+        }),
+        makeLocation({
+            key: 'relay-tower',
+            label: 'Outpost Whiskey',
+            parentKey: 'klendathu-rim',
+            tier: 'T2',
+            overview: 'A breached radar relay overrun by swarms of tunnel skitterers, acid spitters, and a heavy artillery Plasma Bug.',
+            mapDoc: {
+                version: 3,
+                kind: 'DUNGEON',
+                site: 'Outpost Whiskey',
+                areas: [
+                    room('breached-wall', 'Breached Perimeter', 'Punched-in concrete slabs surround empty shell casings.', ['generator-shed', 'tower-roof']),
+                    room('generator-shed', 'Generator Shed', 'Sparking cables dangle over a quiet diesel unit.', ['breached-wall']),
+                    room('tower-roof', 'Relay Roof', 'Bent dish panels overlook the crater floor.', ['breached-wall']),
+                ],
+                assets: [
+                    { id: 'whiskey-skitterers', kind: 'CREATURE', name: 'Tunnel Skitterers', location: 'breached-wall', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 14, detail: 'Rabble-tier bugs: weak swarming pests rushing through every gap.' },
+                    { id: 'acid-spitters', kind: 'CREATURE', name: 'Acid Spitters', location: 'generator-shed', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 5, detail: 'Trained-tier bugs: tougher ranged arachnids lobbing corrosive bile.' },
+                    { id: 'plasma-bug', kind: 'CREATURE', name: 'Plasma Bug', location: 'tower-roof', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 1, detail: 'Veteran-tier heavy bug: bloated armored artillery beetle glowing with superheated plasma.' },
+                ],
+            },
+        }),
+        makeLocation({
+            key: 'hive-crater',
+            label: 'The Hive Crater',
+            parentKey: 'klendathu-rim',
+            tier: 'T2',
+            overview: 'The colossal brood-pit at the edge of Klendathu Rim, choked with endless swarmlings, armored royal beetles, a Tanker Bug, and the Brain Bug deep below.',
+            mapDoc: {
+                version: 3,
+                kind: 'DUNGEON',
+                site: 'The Hive Crater',
+                areas: [
+                    room('crater-rim', 'Crater Rim', 'Steam and clicking mandibles rise from a mile-wide pit.', ['brood-tunnel']),
+                    room('brood-tunnel', 'Brood Tunnels', 'Sticky chitin corridors branching toward the deep chamber.', ['crater-rim', 'brain-chamber']),
+                    room('brain-chamber', 'Deep Brain Chamber', 'A glistening cavern pulsing with pheromone lamps and royal guards.', ['brood-tunnel']),
+                ],
+                assets: [
+                    { id: 'hive-swarmlings', kind: 'CREATURE', name: 'Brood Swarmlings', location: 'crater-rim', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 24, detail: 'Rabble-tier bugs: enormous waves of weak, squishy hatchlings.' },
+                    { id: 'royal-beetles', kind: 'CREATURE', name: 'Royal Guard Beetles', location: 'brood-tunnel', state: 'ACTIVE', knowledge: 'UNREVEALED', count: 4, detail: 'Veteran-tier tough bugs: thick chitin plates that shrug off glancing shots.' },
+                    { id: 'tanker-bug', kind: 'CREATURE', name: 'Tanker Bug', location: 'brood-tunnel', state: 'ACTIVE', knowledge: 'UNREVEALED', is_champion: true, detail: 'Champion (elite): colossal armored beetle belching fiery corrosive spray.' },
+                    { id: 'brain-bug', kind: 'CREATURE', name: 'The Brain Bug', location: 'brain-chamber', state: 'DORMANT', knowledge: 'UNREVEALED', is_champion: true, detail: 'Champion (elite): bloated, telepathic hive commander coordinating the entire swarm. Physically soft if cornered.' },
+                ],
+            },
+        }),
+    ];
+
+    const clockLabel = 'Day 1, 08:00';
+    const clockMinutes = parseWorldLibraryClock(clockLabel);
+    check(clockMinutes !== null, 'Invalid starting time.');
+
+    return validateWorldLibraryPackage({
+        format: WORLD_LIBRARY_FORMAT,
+        version: WORLD_LIBRARY_VERSION,
+        id: id || generateUuid(),
+        revision: 1,
+        title: cleanTitle,
+        createdAt: now,
+        updatedAt: now,
+        geography: {
+            worldId: worldId || generateUuid(),
+            initialized: true,
+            territories: {
+                'klendathu-rim': { x: 0, y: 0, radius: 22, unit: 'km', state: 'visited' },
+            },
+            sites: {
+                'dropzone-bravo': { x: 0, y: 0, state: 'visited' },
+                'crash-ridge': { x: 4.24, y: 4.24, state: 'located' },
+                'relay-tower': { x: -5.66, y: 5.66, state: 'located' },
+                'hive-crater': { x: 0, y: 15, state: 'located' },
+            },
+            routes: [
+                { id: 'route-ridge', from: 'dropzone-bravo', to: 'crash-ridge', name: 'Pod Convoy Track', distance: 8, unit: 'km', known: true },
+                { id: 'route-whiskey', from: 'dropzone-bravo', to: 'relay-tower', name: 'Relay Service Road', distance: 10, unit: 'km', known: true },
+                { id: 'route-hive', from: 'crash-ridge', to: 'hive-crater', name: 'Canyon Assault Trail', distance: 14, unit: 'km', known: false },
+                { id: 'route-whiskey-hive', from: 'relay-tower', to: 'hive-crater', name: 'Crater Ridge Path', distance: 13, unit: 'km', known: false },
+            ],
+        },
+        locations,
+        simulation: {
+            clock: { label: clockLabel, minutes: clockMinutes },
+            scheduler: {
+                mapEvolutionEnabled: true,
+                mapEvolutionIntervalHours: 8,
+                mapEvolutionTickScope: 'all',
+                mapEvolutionTickCount: 1,
+            },
+            map: {
+                mapEvolutionJourneys: [],
+                mapEvolutionSelectedSiteIds: [],
+            },
+            campaignConfig: {
+                worldInstructions: {
+                    campaign: 'Starship Troopers tone with classic/meme video game heroes: punchy action, cheesy one-liners, and deadpan contrasts. Most bugs are abundant, fragile rabble swarms; only Acid Spitters, Plasma Bugs, Royal Guard Beetles, the Tanker Bug, and the Brain Bug are genuinely tough. Track ammo, stims, and casualties honestly. If the Brain Bug falls, bug coordination breaks down.',
+                    sites: {
+                        'dropzone-bravo': { premise: 'Fortified outpost staffed by an absurd squad of video game icons.', evolution: 'Keep the squad in character. Bugs probe the gate in weak waves unless driven back or reinforced from the Crater.' },
+                        'crash-ridge': { premise: 'Wrecked drop-pod gully swarming with weak Warrior Drones.', evolution: 'Drones reproduce rapidly only if left uncontested; clear nests hold until reinforced from the Crater.' },
+                        'relay-tower': { premise: 'Breached radar outpost held by skitterers, spitters, and a Plasma Bug.', evolution: 'Restoring the relay improves intel on Hive Crater movements.' },
+                        'hive-crater': { premise: 'Deep brood-pit housing the Tanker Bug and Brain Bug.', evolution: 'The Brain Bug directs surviving bug groups across the basin. If killed or captured, swarms turn disorganized.' },
+                    },
+                },
+                syspromptModules: { world_maps: true, dungeon_reality_and_hidden_mapping: true },
+            },
+        },
+    });
+}

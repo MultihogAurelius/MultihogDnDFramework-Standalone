@@ -13,8 +13,10 @@ vi.mock('../../../multihog/studio-assistant.js', () => ({ askStudio: vi.fn() }))
 
 import {
     buildDiabloBootlegWorld,
+    buildStarshipBootlegWorld,
     DIABLO_BOOTLEG_TITLE,
     scenarioPackageToLibraryWorld,
+    STARSHIP_BOOTLEG_TITLE,
     validateWorldLibraryPackage,
     worldLibraryChart,
 } from '../../../multihog/world-library-package.js';
@@ -71,6 +73,22 @@ describe('world library package chart and scenario conversion', () => {
         expect(byKey.get('cathedral').map).toMatchObject({ hostKey: 'tristram', hostAreaId: 'cathedral-steps' });
         expect(byKey.get('hell').map).toMatchObject({ hostKey: 'cathedral', hostAreaId: 'hell-stair' });
         expect(pkg.locations.filter(loc => loc.extra.extensions.locationTier === 'T3')).toHaveLength(2);
+    });
+
+    it('builds the Starship Troopers bootleg starter world with classic characters and bug swarms', () => {
+        const pkg = buildStarshipBootlegWorld({
+            id: '55555555-5555-4555-8555-555555555555',
+            worldId: '66666666-6666-4666-8666-666666666666',
+            now: 1700000000000,
+        });
+        expect(() => validateWorldLibraryPackage(pkg)).not.toThrow();
+        expect(pkg.title).toBe(STARSHIP_BOOTLEG_TITLE);
+        const outpost = pkg.locations.find(loc => loc.key === 'dropzone-bravo');
+        const names = outpost.map.document.assets.map(asset => asset.name);
+        expect(names).toEqual(expect.arrayContaining(['Doomguy', 'Duke Nukem', 'JC Denton', 'Max Payne', 'Super Mario', 'Whiterun Guard']));
+        const chart = worldLibraryChart(pkg);
+        expect(chart.sites).toHaveLength(4);
+        expect(chart.routes).toHaveLength(4);
     });
 
     it('converts AI-generated world drafts into valid multihog-world-library packages', () => {

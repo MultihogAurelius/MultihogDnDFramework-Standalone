@@ -10,7 +10,7 @@ import { installWorld } from '../src/multihog/world-package.js';
 import { createBlankWorldLibrary } from '../src/multihog/world-library-create.js';
 import { exportCampaignWorld, importWorldLibrary, launchWorldLibrary, listWorldLibrary } from '../src/multihog/world-library.js';
 import { SALT_BELOW } from '../public/scripts/multihog/world-package.js';
-import { buildDiabloBootlegWorld, validateWorldLibraryPackage } from '../public/scripts/multihog/world-library-package.js';
+import { buildDiabloBootlegWorld, buildStarshipBootlegWorld, validateWorldLibraryPackage } from '../public/scripts/multihog/world-library-package.js';
 import { applyJourneyArrivalToDocument, dueJourneysAt } from '../public/scripts/extensions/multihog/map-transit-lib.js';
 
 let root, directories, app, lore, chats, state;
@@ -478,4 +478,23 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
     expect(depth1.hostAreaId).toBe('cathedral-steps');
     expect(depth2.hostEntryId).toBe(byLabel.get('Depth 1 — Cathedral & Catacombs').id);
     expect(depth2.hostAreaId).toBe('hell-stair');
+});
+
+test('Starship Troopers bootleg starter world imports and launches cleanly', () => {
+    const starship = buildStarshipBootlegWorld();
+    const imported = importWorldLibrary(app, starship, { mutationId: 'import-starship-bootleg' });
+    const launched = launchWorldLibrary({
+        app,
+        chats,
+        lore,
+        worldId: imported.world.id,
+        expectedWorldRevision: imported.world.revision,
+        ownerKey: 'fixture',
+        name: 'Bug Hunt Run',
+        mutationId: 'launch-starship-bootleg',
+    });
+    const entries = lore.catalog({ scopeId: launched.chatId });
+    expect(entries.map(entry => entry.label)).toEqual(expect.arrayContaining([
+        'Dropzone Bravo', 'Crash Ridge', 'Outpost Whiskey', 'The Hive Crater',
+    ]));
 });
