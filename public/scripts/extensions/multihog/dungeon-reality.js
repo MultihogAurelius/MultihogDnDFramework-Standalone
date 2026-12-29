@@ -3727,6 +3727,31 @@ export function pickActiveSiteForLocation(sites, currentLocation) {
     return candidates.length === 1 ? candidates[0] : best.site;
 }
 
+/** Return a constrained repair only for a recognized room-scale destination. */
+export function mappedRoomRepair(sites, message) {
+    const field = Array.from(message.matchAll(LOCATION_RE)).at(-1);
+    const location = field?.[1].trim();
+    if (!location || isOpenCountryLocation(location)) return null;
+    const site = pickActiveSiteForLocation(Object.values(sites), location);
+    const map = site?.document;
+    if (!['DUNGEON', 'INTERIOR'].includes(map?.kind) || !map?.areas?.length) return null;
+
+    const parts = splitLocationSegments(location);
+    const path = splitLocationSegments(site.siteRoot);
+    const score = locationPathMatchScore(location, site.siteRoot);
+    // The active-site resolver also accepts a single omitted gateway.
+    const shortPath = [...path.slice(0, -2), path.at(-1)];
+    const match = score || locationPathMatchScore(location, shortPath.join(' :: '));
+    if (!match) return null;
+    const rooms = map.areas.map(area => area.name).filter(Boolean);
+    if (score && score.depth === path.length && score.endIndex === parts.length - 2
+        && rooms.includes(parts.at(-1))) return null;
+    const prefix = parts.slice(0, match.endIndex + 1 - match.depth);
+    // A missing gateway must not authorize moving an already located party.
+    const namedRoom = match.endIndex === parts.length - 2 && rooms.includes(parts.at(-1));
+    return { start: field.index, end: field.index + field[0].length, path: [...prefix, ...path], rooms: namedRoom ? [parts.at(-1)] : rooms };
+}
+
 /** Resolve the stored site active under the current footer hierarchy. */
 export function resolveActiveDungeonSite(state, currentLocation) {
     if (!state?.sites) return null;

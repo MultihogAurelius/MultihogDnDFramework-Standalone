@@ -1,5 +1,5 @@
 import { prepareBatch, commitBatch, visibleBeat, combatEndLine, combatRetryTurnLine } from './combat-chain.js';
-import { applyLiveCombatActivation, completeCombatFooter, expandPromptMacros } from '../../public/scripts/multihog/prompt-snapshot.js';
+import { applyLiveCombatActivation, completeCombatFooter, expandPromptMacros, mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { applyPromptRegexScripts, REGEX_PLACEMENT } from '../../public/scripts/multihog/prompt-regex.js';
 import { measurePromptText } from './prompt-accounting.js';
 import { modelCorrection } from './model-correction.js';
@@ -17,7 +17,10 @@ import { START_COMBAT_TOOL_NAME } from '../../public/scripts/multihog/combat-too
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { attachJourney, executeTravel, survey, SURVEY_TOOL, TRAVEL_TOOL } from './party-travel.js';
 import { presentTravelDistances } from '../../public/scripts/multihog/spatial-presentation.js';
-import { TRAVEL_NARRATION_READY, TRAVEL_NARRATION_RETRY } from '../../public/scripts/multihog/spatial-prompts.js';
+import { stripCyoaChoiceBlocks } from '../../public/scripts/extensions/multihog/src/state/present-now.js';
+import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
+import { findLatestDungeonLocation, mappedRoomRepair } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { MAPPED_ROOM_REPAIR, TRAVEL_NARRATION_READY, TRAVEL_NARRATION_RETRY } from '../../public/scripts/multihog/spatial-prompts.js';
 import { BENCH_TOOL_NAME } from '../../public/scripts/multihog/bench-contract.js';
 import { normalizeBenchRequest } from './bench-timers.js';
 import { buildToolInvocationMessage, resolveToolDisplayName } from '../../public/scripts/multihog/tool-invocation-format.js';
@@ -129,6 +132,44 @@ function assistantPayload(run, draftPayload) {
         mes,
         extra,
     };
+}
+
+async function correctMappedRoom(reply, snapshot, provider, request) {
+    if (!snapshot.lore?.maps || !isLocationMappingEnabled(mergeSnapshotSettings(snapshot))) return;
+    const repair = mappedRoomRepair(snapshot.lore.maps, reply.mes);
+    if (!repair) return;
+    const { start, end, path, rooms } = repair;
+    const narration = stripCyoaChoiceBlocks(reply.mes.slice(0, start))
+        .replace(/(?:\(Status:|\(XP:)[^\r\n]*$/i, '')
+        .replace(/^\s*\d+[.)]\s+.*$/gm, '')
+        .replace(/[\s*|]+$/, '').slice(-1600);
+    const previous = findLatestDungeonLocation((snapshot.chat?.messages || []).map(row => row.payload || row));
+    const messages = [
+        { role: 'system', content: MAPPED_ROOM_REPAIR },
+        { role: 'user', content: JSON.stringify({ path: path.join(', '), rooms, previous, narration }) },
+    ];
+    for (let attempt = 0; attempt < 2; attempt++) {
+        request.signal?.throwIfAborted();
+        let answer = '';
+        let invalid = false;
+        try {
+            for await (const event of provider.dispatch({ ...request, purpose: 'narrator:location', messages, tools: [] })) {
+                if (event.type === 'delta') answer += event.text || '';
+                if (event.type === 'tool_call' || event.finishReason === 'length') invalid = true;
+            }
+        } catch {
+            request.signal?.throwIfAborted();
+            invalid = true;
+        }
+        const corrected = rooms.map(room => `(Location: ${[...path, room].join(', ')})`).find(field => field === answer.trim());
+        if (!invalid && corrected) {
+            reply.mes = reply.mes.slice(0, start) + corrected + reply.mes.slice(end);
+            reply.extra.token_count = measurePromptText(reply.mes).textTokens;
+            return;
+        }
+        messages.push(...modelCorrection({ message: 'Return only (Location: ' + path.join(', ') + ', ROOM) replacing ROOM with one exact listed name.' }));
+    }
+    throw new MultihogStateError('Could not confirm the occupied room after two Location corrections. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
 }
 
 function parseToolArguments(raw) {
@@ -855,6 +896,10 @@ export async function executeNarratorJob({
     invoke('beforeFinalize');
     signal?.throwIfAborted();
     const finalizedPayload = assistantPayload(run, finalDraftPayload);
+    await correctMappedRoom(finalizedPayload, run.promptSnapshot, provider, {
+        runId: run.id, jobId: job.id, profile: narratorProfile, secrets, signal,
+    });
+    signal?.throwIfAborted();
     attachJourney(repository, run, finalizedPayload);
     const combatSlices = combatDone && Array.isArray(rawSlices) && rawSlices.length
         ? reconcileFinalCombatSlices(rawSlices, rawFinalMes, finalizedPayload.mes, run.promptSnapshot)

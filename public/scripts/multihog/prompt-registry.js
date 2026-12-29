@@ -1299,6 +1299,16 @@ function buildStaticEntries() {
     // 11. Read-only fixed structural & technical contracts (inspectable & searchable)
     entries.push(
         makeReadonlyEntry({
+            id: 'readonly.mappedRoomRepair',
+            name: 'Mapped Room Footer Correction',
+            category: 'narrator',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Requests just the corrected Location field using the current map and narration.',
+            whenSent: 'Before committing a mapped dungeon or interior reply with an incomplete path or invalid room, at most twice.',
+            readonlyReason: 'Only a complete mapped path and one exact room can be accepted.',
+            getText: () => spatialPrompts.MAPPED_ROOM_REPAIR,
+        }),
+        makeReadonlyEntry({
             id: 'readonly.stateMemoInjectPreamble',
             name: 'State Memo Injection Preamble',
             category: 'narrator',

@@ -754,6 +754,60 @@ describe('post-turn Map Agent architecture', () => {
         });
     });
 
+    it.each([
+        ['Gate Landing', 0, true],
+        ['', 1, true],
+        ['Imaginary Room', 2, true],
+        ['Invalid', 2, false],
+    ])('validates the room before committing a turn ending in "%s"', async (room, calls, success) => {
+        const map = { ...makeDungeonTopology(), assets: [] };
+        lore.replaceBook('Locations', { entries: { 0: {
+            uid: 0, comment: map.site, key: [map.site], extensions: { rpgCategory: 'LOC' },
+            content: `[CORE]Site.[/CORE]\n[MAP]\n${JSON.stringify(map)}\n[/MAP]`,
+        } } }, { scopeId: chat.chatId });
+        const narration = location => `Earlier scene. ${'x'.repeat(1800)}\nYou stand on the landing.\n<choices>1. Look around.</choices>\n***(Status: 85/85 HP) | (XP: 48,000/64,000) | (Location: ${location})***\n***Level 9 | 08:27 AM, Day 1***`;
+        const original = narration([map.site, room].filter(Boolean).join(', '));
+        const requests = [];
+        let corrections = 0;
+        const provider = {
+            async* dispatch(request) {
+                requests.push(request);
+                let text = 'NO_CHANGES_DETECTED';
+                if (request.purpose === 'narrator') text = original;
+                if (request.purpose === 'narrator:location') {
+                    corrections++;
+                    text = success && corrections === calls ? '(Location: Ashen Cistern, Gate Landing)'
+                        : 'Changed prose (Location: Ashen Cistern, Outer Hall)';
+                }
+                if (request.purpose === 'map-updater:classify') text = '{"action":"NO_OP"}';
+                yield { type: 'delta', text };
+                yield { type: 'done', finishReason: 'stop' };
+            },
+        };
+        const { queued, done } = runTurnWithProvider('Look around.', provider);
+        await done;
+        expect(requests.filter(r => r.purpose === 'narrator')).toHaveLength(1);
+        expect(corrections).toBe(calls);
+        for (const request of requests.filter(r => r.purpose === 'narrator:location')) {
+            expect(request.tools).toEqual([]);
+            expect(blob(request)).toContain('Outer Hall');
+            expect(blob(request)).toContain('You stand on the landing.');
+            expect(blob(request)).not.toMatch(/Earlier scene|Look around|Status:|XP:|MAPPED_SITES|TRACKER STATE/);
+            expect(JSON.parse(request.messages[1].content).narration.length).toBeLessThanOrEqual(1600);
+        }
+        const stored = chats.getChat(chat.chatId);
+        if (success) {
+            expect(stored.messages.at(-1).mes).toBe(narration('Ashen Cistern, Gate Landing'));
+            expect(blob(requests.find(r => r.purpose === 'state-tracker'))).toContain('Ashen Cistern, Gate Landing');
+        } else {
+            const run = multihog.getGenerationRun(queued.runId);
+            expect(run.jobs.find(job => job.kind === 'narrator')).toMatchObject({ status: 'failed', attempts: 1, error: { code: 'NARRATOR_LOCATION_INVALID' } });
+            expect(stored.drafts.find(row => row.draftId === run.draftId).payload.mes).toBe(original);
+            expect(stored.messages.at(-1).is_user).toBe(true);
+            expect(requests.some(r => r.purpose.startsWith('map-updater'))).toBe(false);
+        }
+    });
+
     it.each([false, true])('reviews similarly named hosted dungeons before creation (separate=%s)', async separate => {
         const title = 'Depth 1 — Cathedral & Catacombs';
         const root = 'Tristram :: Cathedral Approach :: ' + title;

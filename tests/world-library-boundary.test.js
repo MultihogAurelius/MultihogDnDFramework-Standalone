@@ -1,5 +1,5 @@
 import { loadDungeonMapContext } from '../src/multihog/dungeon-map-context.js';
-import { buildMappedSitesInjection, pickActiveSiteForLocation } from '../public/scripts/extensions/multihog/dungeon-reality.js';
+import { buildMappedSitesInjection, mappedRoomRepair, pickActiveSiteForLocation } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -493,6 +493,17 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
         kind: 'SUBDUNGEON', name: title, location: 'cathedral-steps',
     }));
     expect(depth1.document.assets).toContainEqual(expect.objectContaining({ kind: 'SUBDUNGEON', location: 'hell-stair' }));
+    const checkRoom = location => mappedRoomRepair(sites, `***(Location: ${location})***`);
+    expect(checkRoom(gateway)).toBeNull();
+    expect(checkRoom('Khanduras, Tristram, ' + title + ', Desecrated Nave').rooms).toEqual(['Desecrated Nave']);
+    expect(checkRoom('Khanduras, [OPEN]')).toBeNull();
+    expect(checkRoom('Khanduras, Unmapped Ruins')).toBeNull();
+    expect(checkRoom(gateway + ', ' + title + ', Desecrated Nave')).toBeNull();
+    for (const invalid of [gateway + ', ' + title, 'Khanduras, Tristram, ' + title, 'Khanduras, Tristram, ' + title + ', Desecrated Nave']) {
+        const repair = checkRoom(invalid);
+        expect(repair.path.join(', ')).toBe(gateway + ', ' + title);
+        expect(repair.rooms).toContain('Desecrated Nave');
+    }
     for (const location of [gateway + ', ' + title, 'Khanduras, Tristram, ' + title, gateway + ', ' + title + ', Desecrated Nave']) {
         const context = loadDungeonMapContext({
             lore, run: { chatId: launched.chatId },
