@@ -154,7 +154,7 @@ async function openCreateWorldDialog() {
         </section>
 
         <section data-create-pane="starter" hidden>
-            <p class="rt-world-library-help"><strong>The Salt Below</strong> — a coastal expedition setting with The Hamlet and three nearby sites in The Brine Coast, plus The Breach in The Drowned Reach farther away for deeper descents.</p>
+            <p class="rt-world-library-help"><strong>The Salt Below</strong> — The Hamlet (with five recruits and two champions), Salt Port, and three nearby dungeons (The Ossuary, The Warrens, The Sunken Cove) in The Brine Coast, plus the distant vampire-haunted Breach in The Crimson Seat.</p>
             <div class="rt-world-library-toolbar">
                 <label>World name<input data-starter-name maxlength="120" value="The Salt Below"></label>
                 <button type="button" class="rt-world-library-button is-primary" data-create-action="starter-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>

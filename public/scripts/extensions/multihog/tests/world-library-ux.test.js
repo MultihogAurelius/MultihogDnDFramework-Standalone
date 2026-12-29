@@ -48,7 +48,7 @@ describe('world library package chart and scenario conversion', () => {
         const chart = worldLibraryChart(pkg);
         expect(chart.territories).toHaveLength(2);
         expect(chart.sites.length).toBe(SALT_BELOW.sites.length);
-        expect(SALT_BELOW.sites.filter(site => (site.region || 0) === 0)).toHaveLength(4);
+        expect(SALT_BELOW.sites.filter(site => (site.region || 0) === 0)).toHaveLength(5);
         expect(SALT_BELOW.sites.filter(site => site.region === 1).map(site => site.id)).toEqual(['breach']);
         expect(chart.routes).toHaveLength(SALT_BELOW.routes.length);
         expect(packageChart(SALT_BELOW).territories[0].radius).toBe(20);
