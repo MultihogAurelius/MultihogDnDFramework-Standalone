@@ -125,7 +125,7 @@ async function saveStarterWorld(title, kind = 'salt') {
 }
 
 /**
- * Create-world dialog with three tabs: Generate with AI, Starter World (The Salt Below),
+ * Create-world dialog with three tabs: Generate with AI, Starter Worlds (The Salt Below & Diablo Bootleg),
  * and Blank Scaffold. Validates inline and never closes or wipes inputs on error.
  */
 async function openCreateWorldDialog() {
@@ -135,7 +135,7 @@ async function openCreateWorldDialog() {
         <p class="rt-world-library-help">Adds an independent world to your library without opening a chat or Narrator.</p>
         <div class="rt-world-create-tabs" role="tablist" aria-label="Creation method">
             <button type="button" class="rt-world-library-button is-active" data-create-tab="ai" role="tab" aria-selected="true"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>Generate with AI</button>
-            <button type="button" class="rt-world-library-button" data-create-tab="starter" role="tab" aria-selected="false"><i class="fa-solid fa-anchor" aria-hidden="true"></i>Starter World</button>
+            <button type="button" class="rt-world-library-button" data-create-tab="starter" role="tab" aria-selected="false"><i class="fa-solid fa-anchor" aria-hidden="true"></i>Starter Worlds</button>
             <button type="button" class="rt-world-library-button" data-create-tab="blank" role="tab" aria-selected="false"><i class="fa-solid fa-border-none" aria-hidden="true"></i>Blank Scaffold</button>
         </div>
 
@@ -448,7 +448,7 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
         if (!worlds.length) {
             const empty = element('div', 'rt-world-library-empty');
             empty.append(element('p', '',
-                'Your library is empty. Load the bundled starter world, create a new world, import a file, or export one from a campaign World Map.'));
+                'Your library is empty. Load a bundled starter world, create a new world, import a file, or export one from a campaign World Map.'));
             const emptyActions = element('div', 'rt-world-library-toolbar');
             emptyActions.append(
                 actionButton('Load Starter: The Salt Below (Darkest Dungeon Bootleg)', 'quick-starter', { icon: 'anchor', variant: 'is-primary' }),
