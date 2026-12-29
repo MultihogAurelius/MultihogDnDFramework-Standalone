@@ -19,11 +19,30 @@ jobs:
 
     steps:
       - name: Remove Pending Labels on Close
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
-          actions: remove-labels
-          token: ${{ github.token }}
-          issue-number: ${{ github.event.issue.number || github.event.pull_request.number }}
-          labels: '🚏 Awaiting User Response,🧑‍💻 In Progress,📌 Keep Open,🚫 Merge Conflicts,🔬 Needs Testing,🔨 Needs Work,⚰️ Stale,⛔ Waiting For External/Upstream'
+          github-token: ${{ github.token }}
+          script: |
+            const issue_number = context.payload.issue?.number ?? context.payload.pull_request?.number;
+            const labels = [
+              '🚏 Awaiting User Response',
+              '🧑‍💻 In Progress',
+              '📌 Keep Open',
+              '🚫 Merge Conflicts',
+              '🔬 Needs Testing',
+              '🔨 Needs Work',
+              '⚰️ Stale',
+              '⛔ Waiting For External/Upstream',
+            ];
+            for (const name of labels) {
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number,
+                  name,
+                });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
