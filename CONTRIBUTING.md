@@ -9,7 +9,7 @@ Make the benefit clear enough to justify the work of reviewing and maintaining t
 
 ## What belongs here
 
-I welcome focused fixes and improvements that make MultiHog better for players and campaign creators. That could mean fixing a lost turn after a reload, making character creation easier, speeding up long campaigns, or adding a feature many groups could use.
+I welcome focused fixes and improvements that make Multihog better for players and campaign creators. That could mean fixing a lost turn after a reload, making character creation easier, speeding up long campaigns, or adding a feature many groups could use.
 
 **Give each PR one clear purpose.** Keep unrelated cleanup and extra features separate. After the opening summary, show me what changes for users and how you checked it. For a bug, give me steps to reproduce it and the result after the fix. For a feature, walk me through a typical use case. Flag any trade-offs, especially for existing saves.
 
