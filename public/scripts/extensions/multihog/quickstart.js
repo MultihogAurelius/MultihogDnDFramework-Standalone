@@ -2,6 +2,7 @@ import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { readCreatorPreferences, readCharacterCreationConfiguration } from '../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../multihog/character-creator-editor.js';
 import { CHARACTER_CREATION_GENRES, ensureCharacterSetupSession } from '../../multihog/character-setup-client.js';
+import { getSelectedSavedWorld } from '../../multihog/selected-world-state.js';
 import {
     getArchetypesForGenre,
     generateQuickStartCharacter,
@@ -62,7 +63,7 @@ function setQuickStartStatus(rootEl, text) {
  */
 function setQuickStartBusy(rootEl, disabled) {
     if (!rootEl) return;
-    const hasSelectedGenre = Boolean(rootEl.querySelector('.rt-quickstart-genre-btn.is-selected'));
+    const hasSelectedGenre = Boolean(rootEl.querySelector('.rt-quickstart-genre-btn.is-selected')) || Boolean(getSelectedSavedWorld());
     const hasOnboardingName = Boolean(/** @type {HTMLInputElement|null} */ (rootEl.querySelector('#rt-onboarding-rolled-name'))?.value?.trim());
     rootEl.querySelectorAll('.rt-quickstart button, .rt-random-char-btn').forEach((btn) => {
         const btnEl = /** @type {HTMLButtonElement} */ (btn);
@@ -337,8 +338,9 @@ export function bindQuickStartEvents(rootEl) {
     rollButton?.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!selectedGenre) return;
-        selectedName = pickGenreCharacterName(selectedGenre);
+        const effectiveGenre = selectedGenre || (getSelectedSavedWorld() ? 'fantasy' : '');
+        if (!effectiveGenre) return;
+        selectedName = pickGenreCharacterName(effectiveGenre);
         if (nameInput) nameInput.value = selectedName;
         if (startButton) startButton.disabled = false;
         setQuickStartStatus(rootEl, 'Name ready — reroll or begin');
@@ -367,7 +369,8 @@ export function bindQuickStartEvents(rootEl) {
     startButton?.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!selectedGenre) return;
-        void runQuickStart(selectedGenre, rootEl, selectedName, instructionsInput?.value || '', persistQuickStartOptions);
+        const effectiveGenre = selectedGenre || (getSelectedSavedWorld() ? 'fantasy' : '');
+        if (!effectiveGenre) return;
+        void runQuickStart(effectiveGenre, rootEl, selectedName, instructionsInput?.value || '', persistQuickStartOptions);
     });
 }

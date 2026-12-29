@@ -2246,8 +2246,8 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
                         <div class="rt-aw-pane" data-aw-pane="world">
                             <div class="rt-world-target-echo" data-world-target-echo="adventure">Using a fresh world (choose a saved world above to reuse one).</div>
-                            <div class="rt-aw-field-label">Genre</div>
-                            <div class="rt-aw-btn-group" role="group" aria-label="Create Adventure genre">
+                            <div class="rt-aw-field-label" data-genre-picker>Genre</div>
+                            <div class="rt-aw-btn-group" data-genre-picker role="group" aria-label="Create Adventure genre">
                                 <button type="button" class="rt-aw-genre-btn is-selected" data-genre="fantasy" aria-pressed="true">⚔️ Fantasy</button>
                                 <button type="button" class="rt-aw-genre-btn" data-genre="realistic" aria-pressed="false">🏙️ Modern</button>
                                 <button type="button" class="rt-aw-genre-btn" data-genre="scifi" aria-pressed="false">🚀 Sci-Fi</button>
@@ -2482,7 +2482,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 <div class="rt-onboarding-drawer-body-inner">
                 <div class="rt-quickstart">
                     <div class="rt-quickstart-sub">Choose a genre, optionally enter a name or Initial Setup, then begin. Leave the name blank to let the AI choose it. The extension uses your Narrator Configuration, starts at Level 1 with 0 XP unless Random Level is on, rolls a class and other unspecified details, and builds a Lorebook Agent Player Card for this chat. Uncheck Send Starter Message if you want to type your own first action instead of letting the AI open the campaign.</div>
-                    <div class="rt-quickstart-genres" role="group" aria-label="Quick Start genre">
+                    <div class="rt-quickstart-genres" data-genre-picker role="group" aria-label="Quick Start genre">
                         <button type="button" class="rt-quickstart-genre-btn" data-genre="fantasy" aria-pressed="false">⚔️ Fantasy</button>
                         <button type="button" class="rt-quickstart-genre-btn" data-genre="realistic" aria-pressed="false">🏙️ Modern</button>
                         <button type="button" class="rt-quickstart-genre-btn" data-genre="scifi" aria-pressed="false">🚀 Sci-Fi</button>

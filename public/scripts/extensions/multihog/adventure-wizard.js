@@ -298,13 +298,21 @@ export function bindAdventureWizardEvents(rootEl) {
         setSelectedSavedWorld(worldSelection);
         if (clearWorldBtn) clearWorldBtn.hidden = !worldSelection;
         if (openWorldBtn) openWorldBtn.hidden = !worldSelection;
+        for (const el of rootEl.querySelectorAll?.('[data-genre-picker]') || []) {
+            el.hidden = Boolean(worldSelection);
+        }
+        const qsBegin = rootEl.querySelector('#rt-quickstart-begin');
+        const qsRoll = rootEl.querySelector('#rt-quickstart-roll-name');
+        const hasQsGenre = Boolean(rootEl.querySelector('.rt-quickstart-genre-btn.is-selected'));
+        if (qsBegin && !qsBegin.classList.contains('is-busy')) qsBegin.disabled = !(worldSelection || hasQsGenre);
+        if (qsRoll && !qsRoll.classList.contains('is-busy')) qsRoll.disabled = !(worldSelection || hasQsGenre);
         const label = worldSelection?.title || 'Saved world';
         for (const el of rootEl.querySelectorAll?.('[data-world-target-echo]') || []) {
             if (worldSelection) {
                 el.hidden = false;
                 el.textContent = el.dataset?.worldTargetEcho === 'adventure'
-                    ? `Using saved world: ${label} (selected above)`
-                    : `Will launch in saved world: ${label}`;
+                    ? `Using saved world: ${label} (genre follows the world)`
+                    : `Will launch in saved world: ${label} (genre follows the world)`;
             } else if (el.dataset?.worldTargetEcho === 'adventure') {
                 el.hidden = false;
                 el.textContent = 'Using a fresh world (choose a saved world above to reuse one).';
