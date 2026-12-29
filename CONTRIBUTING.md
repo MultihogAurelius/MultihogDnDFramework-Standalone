@@ -19,6 +19,14 @@ I welcome focused fixes and improvements that make Multihog better for players a
 
 Independent plugins, optional adapters and external bridges belong in their own repositories, even if packaged under `extras/`. If the framework blocks a plugin, explain the limitation and submit the smallest useful framework change separately.
 
+## Negative engineering
+
+**Multihog operates on the principle of negative engineering. Do the most with the least.**
+
+For every dependency, abstraction or setting you add, ask yourself one question. **What would we lose if we removed it?** If the feature would work just as well and remain just as safe, testable and easy to maintain, leave it out.
+
+Unnecessary dependencies and anything else that isn’t load-bearing for the feature are **pure heresy**. I’ll smite the PR on the spot (`P0: HARD_INTERRUPT | DROP`).
+
 ## Proportionality
 
 **The more lines you add and the more deeply you change core behavior, the greater and more widespread the benefit must be.** Even a small edit can carry significant risk if it changes how every campaign works.
