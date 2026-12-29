@@ -245,6 +245,25 @@ function assertLibraryRevision(database, world, expectedRevision) {
     }
 }
 
+function uniqueLibraryChatName(database, { kind, ownerKey, name, mutationId }) {
+    const base = String(name || '').trim();
+    if (!database || !base) return base;
+    const hasReceipt = database.prepare('SELECT 1 FROM chat_mutation_receipts WHERE mutation_id = ? LIMIT 1').get(mutationId);
+    if (hasReceipt) return base;
+    const owner = database.prepare('SELECT id FROM chat_owners WHERE kind = ? AND external_key = ?').get(kind, ownerKey);
+    if (!owner) return base;
+    const exists = candidate => Boolean(database.prepare(
+        'SELECT 1 FROM chats WHERE owner_id = ? AND normalized_name = ? AND deleted_at IS NULL LIMIT 1',
+    ).get(owner.id, candidate.trim().toLowerCase()));
+    if (!exists(base)) return base;
+    for (let n = 2; n < 1000; n++) {
+        const suffix = ` (${n})`;
+        const candidate = `${base.slice(0, Math.max(1, 200 - suffix.length)).trimEnd()}${suffix}`;
+        if (!exists(candidate)) return candidate;
+    }
+    return base;
+}
+
 /** Install through chat.create so recovery, receipts, rollback and projections stay unified. */
 export function installLibraryWorld(chats, lore, {
     kind = 'character', ownerKey, name, mutationId, chatId, world: input = null,
@@ -279,10 +298,11 @@ export function installLibraryWorld(chats, lore, {
         throw invalid('The destination chat UUID is invalid.', 'INVALID_WORLD_TARGET', 400);
     }
     const library = { id: libraryId, revision: libraryRevision };
+    const chatName = reuseChatId ? name : uniqueLibraryChatName(chats.database, { kind, ownerKey, name, mutationId });
     const created = chats.createChat({
         kind,
         ownerKey,
-        name,
+        name: chatName,
         mutationId,
         chatId: targetChatId,
         messages: [],

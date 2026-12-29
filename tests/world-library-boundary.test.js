@@ -507,4 +507,18 @@ test('Starship Troopers bootleg starter world imports and launches cleanly', () 
     expect(scope.spatial.sites[byLabel.get('Dropzone Bravo').id].state).toBe('visited');
     expect(scope.spatial.sites[byLabel.get('Crash Ridge').id].state).toBe('located');
     expect(scope.spatial.routes.some(route => route.known === true)).toBe(true);
+
+    // Launching the same world a second time with the same display name succeeds with a numeric suffix.
+    const second = launchWorldLibrary({
+        app,
+        chats,
+        lore,
+        worldId: imported.world.id,
+        expectedWorldRevision: imported.world.revision,
+        ownerKey: 'fixture',
+        name: 'Bug Hunt Run',
+        mutationId: 'launch-starship-bootleg-2',
+    });
+    expect(second.chatId).not.toBe(launched.chatId);
+    expect(second.name).toBe('Bug Hunt Run (2)');
 });
