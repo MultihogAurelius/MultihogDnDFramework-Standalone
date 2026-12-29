@@ -7391,11 +7391,14 @@ textarea.rt-cr-input {
 
 .rt-map-studio label {
     display: grid;
-    flex: 1 1 135px;
+    flex: 0 0 auto;
     min-width: 0;
     margin-top: 8px;
     gap: 4px;
     overflow-wrap: anywhere;
+}
+.rt-studio-bar > label {
+    flex: 1 1 135px;
 }
 
 .rt-map-studio :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
@@ -15958,8 +15961,11 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .rt-world-create-dialog section { display: flex; flex-direction: column; gap: 8px; }
 .rt-world-create-dialog section[hidden],
 .rt-world-library-manager [hidden] { display: none; }
-.rt-world-prompt { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.rt-world-prompt h3 { margin: 0; }
+.rt-world-prompt { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-bottom: 0; }
+.rt-world-prompt h3 { margin: 0; font-size: 16px; }
+.rt-world-prompt p { margin: 0; font-size: 12.5px; line-height: 1.45; opacity: 0.8; }
+.rt-world-prompt label { margin-top: 4px; font-size: 12px; font-weight: 600; flex: 0 0 auto; }
+.rt-world-prompt input { font-size: 13px; }
 .rt-world-prompt-status { margin: 0; min-height: 1.2em; font-size: 12px; color: #fcd98a; }
 .rt-aw-world-preview { margin: 5px 0 8px; font-size: 11px; line-height: 1.4; opacity: .78; overflow-wrap: anywhere; }
 .rt-independent-simulation [data-runtime] { padding: 9px 10px; border-radius: 8px; background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; gap: 4px; }

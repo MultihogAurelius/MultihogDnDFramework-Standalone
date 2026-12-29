@@ -46,6 +46,7 @@ export async function exportActiveCampaignWorld() {
     nameInput.value = `${getCurrentChatName().slice(0, 100)} · World`;
     const popup = new Popup(form, POPUP_TYPE.CONFIRM, '', {
         okButton: 'Export World',
+        cancelButton: 'Cancel',
         leftAlign: true,
         onClosing: dialog => {
             if (dialog?.result !== POPUP_RESULT.AFFIRMATIVE && dialog?.result !== 1) return true;
