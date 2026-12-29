@@ -1246,7 +1246,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
         // toggle controls tool availability; these settings remain global.
         mapArchitectLookback: 12,
 
-        mapArchitectMaxTokens: 25000,
+        mapArchitectMaxTokens: 0,
 
 
         mapArchitectSystemPrompt: DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT,
@@ -1281,7 +1281,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         mapUpdaterRunEvery: 1,
 
-        mapUpdaterMaxTokens: 25000,
+        mapUpdaterMaxTokens: 0,
 
         mapUpdaterSystemPrompt: DEFAULT_MAP_UPDATER_SYSTEM_PROMPT,
 
@@ -1325,7 +1325,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         mapEvolutionLookback: 20,
 
-        mapEvolutionMaxTokens: 25000,
+        mapEvolutionMaxTokens: 0,
 
         mapEvolutionCompressEnabled: true,
 

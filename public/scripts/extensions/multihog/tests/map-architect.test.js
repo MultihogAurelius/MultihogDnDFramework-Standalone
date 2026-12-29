@@ -131,19 +131,20 @@ describe('Map Architect component', () => {
         expect(result.error).toMatch(/incomplete|Invalid JSON/i);
     });
 
-    it('defaults Map Architect max output tokens to 25000 without capping below that', () => {
+    it('defaults Map Architect max output tokens to 0 with no hard-coded cap', () => {
         const defaults = readFileSync(new URL('../src/state/defaults.js', import.meta.url), 'utf8');
         const architect = readFileSync(new URL('../../../../script.js', import.meta.url), 'utf8');
         const controls = readFileSync(new URL('../../../multihog/native-agent-configuration.js', import.meta.url), 'utf8');
         const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
-        expect(defaults).toContain('mapArchitectMaxTokens: 25000');
+        expect(defaults).toContain('mapArchitectMaxTokens: 0');
         const routing = readFileSync(new URL('../../../multihog/generation-configuration.js', import.meta.url), 'utf8');
-        expect(routing).toContain("'map-architect': ['mapArchitectMaxTokens', 1000, 25000]");
+        expect(routing).toContain("'map-architect': ['mapArchitectMaxTokens', 0, 0]");
         expect(architect).toContain("readFirstPartyAgentConnection('map-architect')");
         expect(architect).toContain("profileKey: 'manual-map-architect'");
-        expect(controls).toContain("'mapArchitectMaxTokens', 'number', 1000, 32000, 25000");
+        expect(controls).toContain("'mapArchitectMaxTokens', 'number', 0, Number.MAX_SAFE_INTEGER, 0");
         expect(controls).not.toContain('getSettings');
-        expect(settingsMarkup).toMatch(/id="rpg_map_architect_max_tokens"[^>]*max="32000"/);
+        expect(settingsMarkup).toMatch(/id="rpg_map_architect_max_tokens"[^>]*min="0"[^>]*value="0"/);
+        expect(settingsMarkup).not.toMatch(/id="rpg_map_architect_max_tokens"[^>]*max=/);
         expect(settingsMarkup).toContain('<b>Persistent Local Maps</b>');
         expect(settingsMarkup).toContain('<b>Map Architect</b>');
         expect(settingsMarkup).not.toContain('<b>Architect Prompt</b>');

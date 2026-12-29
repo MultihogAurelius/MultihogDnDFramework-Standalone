@@ -61,7 +61,6 @@ const OPENAI_RESPONSES_REQUEST_FIELDS = new Set([
     'model', 'input', 'instructions', 'store', 'stream', 'include', 'max_output_tokens',
     'temperature', 'top_p', 'reasoning', 'user', 'text', 'tools', 'tool_choice',
 ]);
-const MAX_COMPLETION_TOKENS = 131_072;
 const PROVIDER_TIMEOUT_MS = 180_000;
 // Streaming requests are bounded by inactivity (any bytes reset it) plus a hard ceiling,
 // so slow reasoning models that keep the connection busy are not cut off at a fixed total.
@@ -86,7 +85,7 @@ export function normalizeProviderReasoning(value) {
     const reasoning = {};
     const rawBudget = Number(source.budget ?? source.max_tokens);
     if (Number.isSafeInteger(rawBudget) && rawBudget > 0) {
-        reasoning.budget = Math.min(rawBudget, 1_000_000);
+        reasoning.budget = rawBudget;
     } else {
         const effort = String(source.effort || '').trim().toLowerCase();
         if (effort === 'min') reasoning.effort = 'minimal';
@@ -230,7 +229,7 @@ export function buildProviderRequest({ profile, secrets = {}, messages, tools = 
         && normalizeApiFormat(config.apiFormat) === OPENAI_API_FORMATS.RESPONSES;
     if (useResponses) {
         const maxTokens = config.max_tokens != null && Number.isFinite(Number(config.max_tokens)) && Number(config.max_tokens) > 0
-            ? Math.min(Number(config.max_tokens), MAX_COMPLETION_TOKENS)
+            ? Number(config.max_tokens)
             : undefined;
         const reasoning = normalizeProviderReasoning(config.reasoning);
         const body = buildResponsesRequestBody({
@@ -296,7 +295,7 @@ export function buildProviderRequest({ profile, secrets = {}, messages, tools = 
     if (config.temperature != null) body.temperature = Number(config.temperature);
     if (config.max_tokens != null && Number.isFinite(Number(config.max_tokens)) && Number(config.max_tokens) > 0) {
         const tokenLimitField = provider === 'openai' ? 'max_completion_tokens' : 'max_tokens';
-        body[tokenLimitField] = Math.min(Number(config.max_tokens), MAX_COMPLETION_TOKENS);
+        body[tokenLimitField] = Number(config.max_tokens);
     }
     if (responseFormat) body.response_format = responseFormat;
     else if (config.response_format) body.response_format = config.response_format;

@@ -89,8 +89,7 @@ Do not include the site name in keywords. Output only the JSON object.`;
         const globalConfig = run?.promptSnapshot?.components?.['global-config']?.value || {};
         const briefSystem = String(globalConfig.mapArchitectBriefSystemPrompt || '').trim() || DEFAULT_MAP_ARCHITECT_BRIEF_SYSTEM_PROMPT;
         const text = await collectModelText(provider, { purpose: 'map-architect:brief', runId: run.id, jobId: job.id, signal,
-            profile: { ...profile, config: { ...profile.config, stream: true,
-                max_tokens: Math.min(20000, Math.max(1000, Number(profile.config?.max_tokens) || 4000)) } }, secrets,
+            profile: { ...profile, config: { ...profile.config, stream: true } }, secrets,
             messages: [{ role: 'system', content: briefSystem }, { role: 'user', content: user }] },
         { errorPrefix: 'MAP_ARCHITECT_BRIEF', maxOutputBytes: 64 * 1024 });
         const parsed = parseMapArchitectResponse(text).value;
@@ -208,7 +207,6 @@ export async function synthesizePostTurnCreateBrief({
                 config: {
                     ...profile.config,
                     stream: true,
-                    max_tokens: Math.min(20000, Math.max(1000, Number(profile.config?.max_tokens) || 4000)),
                 },
             },
             secrets,

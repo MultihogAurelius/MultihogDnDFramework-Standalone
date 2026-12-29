@@ -593,7 +593,7 @@ describe('native agent configuration ownership', () => {
         const f = fixture(); const editor = createAgentConfigurationEditor('global-config', { read: f.read,
             identity: () => ({ state: 'loaded', chatId: 'a' }), signal: () => new AbortController().signal });
         for (const changes of [{ mapEvolutionOnSitePreset: 'unknown' }, { mapEvolutionLookback: -1 },
-            { mapEvolutionMaxTokens: 500 }, { mapEvolutionSystemPrompt: false }, { currentMemo: 'wrong owner' }]) {
+            { mapEvolutionMaxTokens: -1 }, { mapEvolutionSystemPrompt: false }, { currentMemo: 'wrong owner' }]) {
             expect(() => editor.stage(changes)).toThrow('Valid owning');
         }
         f.write.mockRejectedValueOnce(new Error('toggle failed'));
