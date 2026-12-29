@@ -149,6 +149,10 @@ Use the in-app update prompt, or stop Multihog and run `git pull --ff-only origi
 
 ---
 
+## Contributing
+
+Read the [10-second rule for pull requests and boons](CONTRIBUTING.md) before submitting a change.
+
 ## License
 
 Copyright (c) 2026 MultihogAurelius for the Multihog contributions. SillyTavern and third-party components retain their existing copyright and license notices.

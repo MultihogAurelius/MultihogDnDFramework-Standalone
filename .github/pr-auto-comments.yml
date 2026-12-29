@@ -7,7 +7,7 @@ labels:
           Hey @{{ pull_request.user.login }}, thanks for your contribution!
           Unfortunately, this PR has been marked as invalid.
 
-          Please check that you've followed the PR template, included all relevant details, and are targeting the correct branch (`staging` for regular contributions, `release` only for hotfixes).
+          Please read the [10-second rule for pull requests and boons](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/blob/main/CONTRIBUTING.md) before resubmitting.
 
           If you need help, feel free to ask!
 

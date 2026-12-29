@@ -1,5 +1,10 @@
-<!-- Put X in the box below to confirm -->
+<!-- Replace this comment with 2–3 short sentences in plain English. Zero jargon.
+What problem do users face, and what gets better for them?
+Why must this live in main? Why can't a standalone plugin solve it?
+A tech-savvy reader should see why the benefit justifies the maintenance in 10 seconds.
+Unclear summaries and apparent unedited AI output mean immediate rejection.
+Keep independent plugins, adapters and bridges in their own repositories.
+Answer clarifying questions personally in your own words. Relaying an AI assistant's answer means immediate rejection.
+-->
 
-## Checklist:
-
-- [ ] I have read the [Contribution guidelines](https://github.com/SillyTavern/SillyTavern/blob/release/CONTRIBUTING.md).
+[PR and boon policy](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/blob/main/CONTRIBUTING.md)
