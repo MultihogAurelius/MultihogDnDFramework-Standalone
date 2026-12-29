@@ -1623,9 +1623,6 @@
                                         <label style="flex:1; min-width:140px;">Story Lookback
                                             <input id="rpg_map_architect_lookback" type="text" inputmode="numeric" pattern="[0-9]*" min="0" max="100" class="text_pole" title="Recent chat messages supplied to Map Architect as established context." />
                                         </label>
-                                        <label style="flex:1; min-width:140px;">Max Output Tokens per Pass
-                                            <input id="rpg_map_architect_max_tokens" type="text" inputmode="numeric" pattern="[0-9]*" min="0" value="0" class="text_pole" title="Optional maximum generation length per pass. 0 uses the connection preset without overriding it." />
-                                        </label>
                                     </div>
                                     <div class="flex-container gap-1" style="align-items:center; margin-bottom:4px;">
                                         <span style="font-size:0.78em; opacity:0.65; flex:1;">Content-placement system prompt. The topology pass uses a separate strict structural contract.</span>
@@ -1653,9 +1650,6 @@
                                     <div class="flex-container gap-1" style="align-items:end; flex-wrap:wrap;">
                                         <label style="flex:1; min-width:140px;">Run Every N Messages
                                             <input id="rpg_map_updater_run_every" type="text" inputmode="numeric" pattern="[0-9]*" min="1" max="50" class="text_pole" title="How often the Map Updater auto-fires while inside a mapped site. 1 = every turn." />
-                                        </label>
-                                        <label style="flex:1; min-width:140px;">Max Output Tokens
-                                            <input id="rpg_map_updater_max_tokens" type="text" inputmode="numeric" pattern="[0-9]*" min="0" value="0" class="text_pole" title="Optional maximum generation length for a map occupancy update. 0 uses the connection preset without overriding it." />
                                         </label>
                                     </div>
                                     <div class="flex-container gap-1" style="align-items:center; margin-bottom:4px;">
@@ -1722,9 +1716,6 @@
                                     <div class="flex-container gap-1" style="align-items:end; flex-wrap:wrap;">
                                         <label style="flex:1; min-width:140px;">Story Lookback
                                             <input id="rpg_map_evolution_lookback" type="text" inputmode="numeric" pattern="[0-9]*" min="0" max="100" value="20" class="text_pole" title="Recent user turns supplied to every due map. The prompt applies only facts relevant to each site (for example stale occupants who left elsewhere). 0 skips recent story entirely." />
-                                        </label>
-                                        <label style="flex:1; min-width:140px;">Max Output Tokens
-                                            <input id="rpg_map_evolution_max_tokens" type="text" inputmode="numeric" pattern="[0-9]*" min="0" value="0" class="text_pole" title="Optional maximum generation length for one Map Evolution site pass. 0 uses the connection preset without overriding it." />
                                         </label>
                                     </div>
                                     <label>Current map evolution style

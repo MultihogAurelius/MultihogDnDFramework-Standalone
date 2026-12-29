@@ -1373,8 +1373,7 @@ describe('Map Evolution', () => {
         expect(nativeScheduleSource).toContain('\'#rpg_map_evolution_interval_selected_hint\'');
         expect(nativeScheduleSource).toContain('values.mapEvolutionTickScope === \'selected\'');
         expect(settingsMarkup).toMatch(/id="rpg_map_evolution_lookback"[^>]*max="100"/);
-        expect(settingsMarkup).toMatch(/id="rpg_map_evolution_max_tokens"[^>]*min="0"[^>]*value="0"/);
-        expect(settingsMarkup).not.toMatch(/id="rpg_map_evolution_max_tokens"[^>]*max=/);
+        expect(settingsMarkup).not.toContain('id="rpg_map_evolution_max_tokens"');
         expect(settingsMarkup).toContain('id="rpg_map_evolution_compress_enabled"');
         expect(settingsMarkup).toMatch(/id="rpg_map_evolution_compress_threshold"[^>]*value="3500"/);
         expect(settingsMarkup).toMatch(/id="rpg_map_evolution_narrator_commit_tokens"[^>]*value="2000"/);

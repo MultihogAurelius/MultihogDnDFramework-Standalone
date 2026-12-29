@@ -4,18 +4,19 @@ import { readStateComponent } from '../extensions/multihog/src/state/sqlite-stat
 
 const limits = Object.freeze({ 'party-recruitment': ['levelUpMaxTokens', 0, 0], 'combat-initializer': ['maxTokens', 0, 0],
     'state-tracker': ['maxTokens', 0, 0], 'lorebook-agent': ['routerMaxTokens', 0, 0],
-    'map-architect': ['mapArchitectMaxTokens', 0, 0], 'map-updater': ['mapUpdaterMaxTokens', 0, 0],
-    'map-evolution': ['mapEvolutionMaxTokens', 0, 0], 'world-progression': ['routerMaxTokens', 0, 0] });
+    'map-architect': null, 'map-updater': null,
+    'map-evolution': null, 'world-progression': ['routerMaxTokens', 0, 0] });
 
 /** Explicit routing inputs only; no prompts, media, lore or writable state. */
 export function readAgentConnection(kind, { read = readStateComponent } = {}) {
-    const keys = AGENT_CONNECTION_BINDINGS[kind], limit = limits[kind];
-    if (!keys || !limit) throw new TypeError('Unknown first-party agent connection.');
-    const view = read('global-config', { fields: [...keys, limit[0]] });
+    const keys = AGENT_CONNECTION_BINDINGS[kind];
+    if (!keys || !(kind in limits)) throw new TypeError('Unknown first-party agent connection.');
+    const limit = limits[kind];
+    const view = read('global-config', { fields: limit ? [...keys, limit[0]] : [...keys] });
     if (view.scopeId !== 'current') throw new Error('Agent connection authority is not loaded.');
     const value = view.value;
     return Object.freeze({ connectionSource: value[keys[0]] || 'default', connectionProfileId: value[keys[1]] || '',
-        completionPresetId: value[keys[2]] || '', maxTokens: Math.max(limit[1], Number(value[limit[0]]) || limit[2]) });
+        completionPresetId: value[keys[2]] || '', maxTokens: limit ? Math.max(limit[1], Number(value[limit[0]]) || limit[2]) : 0 });
 }
 
 /** Narrator combat selection and post-turn profile bindings use one captured configuration view. */

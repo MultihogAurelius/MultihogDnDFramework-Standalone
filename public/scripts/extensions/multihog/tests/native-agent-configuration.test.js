@@ -455,11 +455,11 @@ describe('native agent configuration ownership', () => {
     });
     it('coalesces only edited global fields for 600ms and joins the common save drain', async () => {
         vi.useFakeTimers(); const f = fixture();
-        f.input('system_prompt', 'Edited'); f.input('lookback', '0'); f.input('max_tokens', '32000');
+        f.input('system_prompt', 'Edited'); f.input('lookback', '0');
         await vi.advanceTimersByTimeAsync(599); expect(f.write).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(1);
         expect(f.write).toHaveBeenCalledExactlyOnceWith('global-config', {
-            mapEvolutionSystemPrompt: 'Edited', mapEvolutionLookback: 0, mapEvolutionMaxTokens: 32000,
+            mapEvolutionSystemPrompt: 'Edited', mapEvolutionLookback: 0,
         }, { expectedRevision: 3, mutationId: 'configuration-edit' });
         f.input('compress_prompt', 'Other'); await f.flush(); expect(f.values['global-config'].mapEvolutionCompressSystemPrompt).toBe('Other');
     });
@@ -593,7 +593,7 @@ describe('native agent configuration ownership', () => {
         const f = fixture(); const editor = createAgentConfigurationEditor('global-config', { read: f.read,
             identity: () => ({ state: 'loaded', chatId: 'a' }), signal: () => new AbortController().signal });
         for (const changes of [{ mapEvolutionOnSitePreset: 'unknown' }, { mapEvolutionLookback: -1 },
-            { mapEvolutionMaxTokens: -1 }, { mapEvolutionSystemPrompt: false }, { currentMemo: 'wrong owner' }]) {
+            { mapEvolutionSystemPrompt: false }, { currentMemo: 'wrong owner' }]) {
             expect(() => editor.stage(changes)).toThrow('Valid owning');
         }
         f.write.mockRejectedValueOnce(new Error('toggle failed'));
