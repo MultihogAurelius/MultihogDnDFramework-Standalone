@@ -124,6 +124,8 @@ Before committing, check that intended tests pass, run `git diff --check`, and i
 
 Use headless CLI harnesses in `scripts/test-*-prompt.js` only to evaluate behavior in the simulation layer: how the world changes over time, whether agents behave coherently, and whether causes produce durable and inspectable consequences. Extend the existing harness for the simulation area (e.g. `scripts/test-spatial-prompt.js`) and keep offline contract/mock tests in `tests/`. UI controls, screens, layout, and other presentation behavior are outside dyno scope.
 
+Consult [the spatial navigation dyno](docs/spatial-navigation-dyno.md) when testing hosted-map occupancy, Narrator Location repair, relay consistency, or duplicate-map prevention.
+
 ### Development loop
 
 1. Define the simulation behavior to evaluate and capture a baseline before tuning. Use the smallest simulation that can expose the failure.
