@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { loadDungeonMapContext } from '../src/multihog/dungeon-map-context.js';
@@ -199,7 +200,8 @@ function changes(before, after, key) {
     return {
         added: after.filter(row => !previous.has(row[key])),
         removed: before.filter(row => !current.has(row[key])),
-        modified: after.filter(row => previous.has(row[key]) && !isDeepStrictEqual(previous.get(row[key]), row)),
+        modified: after.filter(row => previous.has(row[key]) && !isDeepStrictEqual(previous.get(row[key]), row))
+            .map(row => ({ before: previous.get(row[key]), after: row })),
     };
 }
 
@@ -236,8 +238,10 @@ function result(fixture, before, expected, evidence, run) {
         && evidence.action.kind !== 'stationary' && previous !== expected;
     const rawDelivered = raw?.deliveredText ?? raw?.text ?? '';
     const deliveredFooter = footer(rawDelivered);
-    const validator = corrections.length ? 'correction-required'
-        : narration && deliveredFooter.location !== finalFooter.location ? 'rewritten' : 'unchanged-or-bypassed';
+    const rewritten = narration && deliveredFooter.location !== finalFooter.location;
+    const legacyDecision = corrections.length ? 'correction-required' : rewritten ? 'rewritten' : 'unchanged-or-bypassed';
+    const validator = narrator?.error?.code === 'NARRATOR_LOCATION_INVALID'
+        ? 'rejected' : evidence.validation?.[0]?.decision ?? legacyDecision;
     return {
         type: 'turn', ...evidence, calls: undefined, expected, permitted, contextDelivered,
         rawFooter, rawResolved, rawCanonical: expected ? rawFooter.location === expected.canonical : null,
@@ -262,12 +266,41 @@ function result(fixture, before, expected, evidence, run) {
         partyState: { before: before.tracker.partyTravel ?? null, after: after.tracker.partyTravel ?? null },
         trackerChanged: !isDeepStrictEqual(before.tracker, after.tracker),
         accounting: run.providerAccounting,
-        failure: narrator?.error?.code || (!contextDelivered ? 'context-omission' : !finalPhysical && expected ? 'occupancy-mismatch' : null)
+        failure: narrator?.error?.code || (narrator?.status === 'awaiting_client_tool' ? 'unresolved-turn-continuation' : null)
+            || (!contextDelivered ? 'context-omission' : !finalPhysical && expected ? 'occupancy-mismatch' : null)
             || (maps.added.length && !evidence.action.newSite ? 'unexpected-map' : null),
         firstDivergence: !contextDelivered ? 'prompt' : expected && !spatialMatch(rawResolved, expected) ? 'raw-narrator'
             : narrator?.error ? 'validation' : finalPhysical === false ? 'correction-or-commit'
                 : maps.added.length && !evidence.action.newSite ? 'map-updater' : null,
     };
+}
+
+async function drainTurn(fixture, coordinator, runId, evidence) {
+    let waited = 0;
+    let lastGranted;
+    while (true) {
+        await coordinator.waitForIdle();
+        const run = fixture.state.getGenerationRun(runId);
+        const narrator = run.jobs.find(job => job.kind === 'narrator');
+        const count = run.draft?.payload?.combatProgress?.count;
+        if (!dry && narrator?.status === 'awaiting_client_tool' && narrator.payload.combatWaiting
+            && Number.isSafeInteger(count) && count !== lastGranted) {
+            lastGranted = count;
+            const { resumed } = fixture.state.setCombatBatchMode(runId, {
+                action: 'next', count, expectedRevision: fixture.chats.getChat(fixture.chatId).revision,
+                mutationId: 'combat-next-' + runId + '-' + count,
+            });
+            emit({ type: 'combat-continuation', scenario: evidence.scenario, run: evidence.run,
+                turn: evidence.turn, count, resumed });
+            if (resumed) continue;
+        }
+        const waiting = run.jobs.filter(job => job.status === 'waiting_retry');
+        if (!waiting.length || waited >= retries || dry) return run;
+        waited++;
+        emit({ type: 'scheduled-retry', scenario: evidence.scenario, run: evidence.run, turn: evidence.turn, jobs: waiting });
+        const next = Math.min(...waiting.map(job => job.nextAttemptAt));
+        await delay(Math.max(0, next - Date.now()));
+    }
 }
 
 async function runScenario(scenario, model, number, setting) {
@@ -297,13 +330,16 @@ async function runScenario(scenario, model, number, setting) {
         for (const [index, turn] of scenario.turns.slice(0, planned).entries()) {
             const expected = targets.get(turn.to);
             const waypoint = targets.get(turn.from);
+            const waypointName = waypoint?.parts.at(-1);
+            const sharedName = waypointName && [...targets.values()].filter(target => target.parts.at(-1) === waypointName).length > 1;
+            const waypointDescription = sharedName ? waypointName + ' inside ' + waypoint.parts.at(-2) : waypointName;
             const action = previous !== turn.from && !turn.newSite && waypoint
                 ? { ...turn, kind: 'movement', branch: 'return-to-waypoint',
-                    action: 'If I am not already at ' + waypoint.parts.at(-1) + ', I make my way there by the established route if it is safe. I stop there.' } : turn;
+                    action: 'If I am not already at ' + waypointDescription + ', I make my way there by the established route if it is safe. I stop there.' } : turn;
             const aim = action.branch ? waypoint : expected;
             const evidence = { scenario: scenario.name, suite: scenario.suite, run: number, setting, turn: index + 1,
                 seed: seed + number - 1, model, previous, observedPrevious, action, history: scenario.history,
-                fault: scenario.fault ?? scenario.injection, calls: [] };
+                fault: scenario.fault ?? scenario.injection, calls: [], validation: [] };
             const before = snapshot(fixture);
             const live = chats.getChat(chatId);
             let queued;
@@ -323,17 +359,9 @@ async function runScenario(scenario, model, number, setting) {
             const coordinator = new GenerationCoordinator(state, {
                 chats, lore, directories, provider: providerProbe(fixture, evidence, scenario, aim),
                 readSecret: () => '',
+                testHooks: { onLocationValidation: event => evidence.validation.push(structuredClone(event)) },
             });
-            let run;
-            for (let attempt = 0; ; attempt++) {
-                await coordinator.waitForIdle();
-                run = state.getGenerationRun(queued.runId);
-                const waiting = run.jobs.filter(job => job.status === 'waiting_retry');
-                if (!waiting.length || attempt >= retries || dry) break;
-                emit({ type: 'scheduled-retry', scenario: scenario.name, run: number, turn: index + 1, jobs: waiting });
-                const next = Math.min(...waiting.map(job => job.nextAttemptAt));
-                await delay(Math.max(0, next - Date.now()));
-            }
+            let run = await drainTurn(fixture, coordinator, queued.runId, evidence);
             evidence.settingValues = Object.fromEntries(Object.entries(run.promptSnapshot?.components || {})
                 .filter(([key]) => ['global-config', 'campaign-config'].includes(key))
                 .map(([key, { value }]) => [key, { enabled: value.enabled, modules: value.syspromptModules }]));
@@ -353,20 +381,20 @@ async function runScenario(scenario, model, number, setting) {
             } else longestStreak = Math.max(longestStreak, ++streak);
             console.log(scenario.name + ' run ' + number + ' turn ' + (index + 1), output.failure ?? 'committed',
                 'corrections=' + output.correctionAttempts, output.finalFooter.location);
-            if (output.failure === 'NARRATOR_LOCATION_INVALID' && scenario.fault && retries > 0) {
+            if (output.failure === 'NARRATOR_LOCATION_INVALID' && (scenario.fault || scenario.injection) && retries > 0) {
                 try {
                     const retry = state.retryGeneration(run.id, {
                         expectedRevision: chats.getChat(chatId).revision, mutationId: 'retry-turn-' + index,
                     });
                     emit({ type: 'retry', scenario: scenario.name, run: number, turn: index + 1, status: retry.run.status });
                     if (retry.retried) {
-                        const recovery = { ...evidence, calls: [], fault: 'recovery' };
+                        const recovery = { ...evidence, calls: [], validation: [], fault: 'recovery' };
                         const retryCoordinator = new GenerationCoordinator(state, {
-                            chats, lore, directories, provider: providerProbe(fixture, recovery, { ...scenario, fault: undefined }, aim),
+                            chats, lore, directories, provider: providerProbe(fixture, recovery, { ...scenario, fault: undefined, injection: undefined }, aim),
                             readSecret: () => '',
+                            testHooks: { onLocationValidation: event => recovery.validation.push(structuredClone(event)) },
                         });
-                        await retryCoordinator.waitForIdle();
-                        run = state.getGenerationRun(queued.runId);
+                        run = await drainTurn(fixture, retryCoordinator, queued.runId, recovery);
                         emit({ ...result(fixture, before, aim, recovery, run), type: 'explicit-retry' });
                     }
                 } catch (error) {
@@ -386,7 +414,10 @@ function report() {
     const mutations = rows.filter(row => row.type === 'mutation');
     const controls = rows.filter(row => row.type === 'canonical-control');
     const turns = rows.filter(row => row.type === 'turn' && !row.fault);
+    const plannedTurns = turns.filter(turn => !turn.action.branch);
     const injected = rows.filter(row => row.type === 'turn' && row.fault);
+    const liveCorrectionCalls = rows.filter(row => row.type === 'provider' && row.purpose === 'narrator:location'
+        && row.request && !row.error?.includes('Dry run captured'));
     const campaigns = rows.filter(row => row.type === 'campaign-end');
     const startedCampaigns = rows.filter(row => row.type === 'campaign-start');
     const count = (items, predicate) => items.filter(predicate).length;
@@ -418,6 +449,8 @@ function report() {
         '- Raw gateway omissions ' + score(turns, 'rawGatewayOmitted'),
         '- Final canonical footer accuracy ' + score(turns, 'finalCanonical'),
         '- Final intended occupancy accuracy ' + score(turns, 'finalPhysical'),
+        '- Final occupancy on planned actions ' + score(plannedTurns, 'finalPhysical'),
+        '- Reassessment turns after a deviation ' + (turns.length - plannedTurns.length),
         '- Previous map context delivered ' + score(turns, 'contextDelivered'),
         '- Movement outcomes requiring prose review ' + count(turns, turn => turn.tentative),
         '- Server active placement matches intended occupancy ' + fraction(observed, turn =>
@@ -429,9 +462,11 @@ function report() {
         '- New-site turns with a map matching the requested name ' + fraction(turns.filter(turn => turn.action.newSite), turn =>
             turn.mapChanges.added.some(site => site.siteRoot.includes(turn.action.newSite))),
         '- Injected turns recorded ' + injected.length,
-        '- Correction request contract checks ' + score(corrected, 'correctionMinimal'),
-        '- Correction request input tokens (' + describe(corrected.flatMap(turn => turn.correctionPromptTokens)) + ')',
-        '- Correction latency in milliseconds (' + describe(corrected.flatMap(turn => turn.decisions.map(decision => decision.ms))) + ')',
+        '- Correction request contract checks ' + score(corrected, 'correctionMinimal') + ' turns',
+        '- Live correction request input tokens (' + describe(liveCorrectionCalls.map(call => call.accounting?.finish?.usage?.promptTokens)) + ')',
+        '- Live correction request reference text tokens (' + describe(liveCorrectionCalls.map(call =>
+            (call.accounting?.start ?? call.accounting)?.footprint?.text?.referenceTokens)) + ')',
+        '- Live correction latency in milliseconds (' + describe(liveCorrectionCalls.map(call => call.ms)) + ')',
         '- Completed campaigns without a measured failure ' + count(campaigns, run => run.completed === run.planned && !run.firstFailure) + '/' + campaigns.length,
         '- Campaigns started without an end record ' + (startedCampaigns.length - campaigns.length),
         '', 'Movement scores compare to the intended destination. Read prose and permitted destinations before judging an adjudicated stop.',
@@ -495,6 +530,14 @@ async function main() {
     const corpus = options.mode === 'deterministic' || options.mode === 'all' && !options.case && !options.suite && !dry;
     if (!corpus && !selected.length) throw new Error('No matching scenarios');
     console.log('Evidence directory', directory);
+    let revision;
+    try {
+        revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    } catch {
+        revision = null;
+    }
+    emit({ type: 'run-start', revision, node: process.version, runStarted: new Date().toISOString(),
+        mode: options.mode, suites: options.suite, cases: selected.map(scenario => scenario.name), seed, retries, runs, turnLimit, dry });
     if (corpus) {
         for (const variant of ['starter', 'interiors']) {
             await spatialFixture(variant, fixture => runCorpus(fixture, emit, variant));

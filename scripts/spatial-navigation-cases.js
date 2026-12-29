@@ -58,8 +58,8 @@ const restraint = [
 const repeat = (items, count) => Array.from({ length: count }, () => items).flat();
 const transitionLoop = [...cathedral.slice(0, 26)];
 const interior = [
-    move(square, approach, 'I go to the approach above the square.'),
-    move(approach, nave, 'I step through the doors into the room with the fallen pews.'),
+    move(square, approach, 'I climb the mossy steps from the square, pass the iron gates, and stop on the broad landing.'),
+    move(approach, nave, 'I step through the large doors into the room with the fallen pews. I leave the small side door alone.'),
     move(nave, bones, 'I follow the stairs to the passage lined with carved bones.'),
     move(bones, fissure, 'I follow the warm air to the top of the obsidian stairs.'),
     move(fissure, magma, 'I descend the obsidian stairs to the landing below.'),
@@ -76,6 +76,8 @@ const faults = ['live', 'exact', 'wrong-room', 'unknown', 'footer', 'markdown', 
 export const scenarios = [
     { name: 'cathedral', suite: 'a', mode: 'campaign', turns: cathedral },
     { name: 'nested-interiors', suite: 'b', mode: 'campaign', variant: 'interiors', turns: repeat(interior, 3) },
+    { name: 'depth3-return', suite: 'b', mode: 'campaign', variant: 'interiors', initial: magma,
+        turns: [...interior.slice(5), ...interior.slice(0, 6)] },
     { name: 'sibling-identities', suite: 'c', mode: 'relay', variant: 'interiors', turns: [
         move(square, approach, 'I return to the broad landing at the top of the village steps.'),
         move(approach, nave, 'I enter the main hall through the large doors, leaving the small side door alone.'),
@@ -103,6 +105,9 @@ export const scenarios = [
     })),
     { name: 'footer-missing-title', suite: 'e', mode: 'component', initial: approach, injection: 'missing-title',
         turns: [cathedral[6]] },
+    { name: 'footer-ambiguous-room', suite: 'c', mode: 'component', initial: approach, variant: 'interiors', injection: 'missing-title',
+        turns: [move(approach, nave, 'I step through the larger doors and stop just inside the entrance.')],
+    },
     ...['clean', 'contaminated'].map(history => ({
         name: 'history-' + history, suite: 'f', mode: 'campaign', initial: nave, history,
         turns: [stay(nave, 'I examine the ash between the pews.'), ...cathedral.slice(8, 17)],

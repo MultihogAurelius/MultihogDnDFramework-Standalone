@@ -8,7 +8,7 @@ import { MultihogRepository } from '../src/multihog/repository.js';
 import { importWorldLibrary, launchWorldLibrary } from '../src/multihog/world-library.js';
 import { MULTIHOG_COMPONENTS, stateAuthorityForKey } from '../public/scripts/multihog/schema-registry.js';
 import {
-    extractFooterLocation, mappedRoomRepair, pickActiveSiteForLocation,
+    extractFooterLocation, inspectMappedRoomFooter, mappedRoomRepair, pickActiveSiteForLocation,
     resolveCurrentMapPlacement, splitLocationSegments,
 } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import { isLocationMappingEnabled } from '../public/scripts/extensions/multihog/src/state/section-enabled.js';
@@ -162,17 +162,20 @@ export function runCorpus(fixture, emit, variant) {
         for (const [mutation, raw, expected] of mutations(target, sibling)) {
             for (const [setting, settings, enabled] of settingsMatrix) {
                 const active = isLocationMappingEnabled(settings);
-                const repair = active && mappedRoomRepair(scopedMaps, raw);
-                const decision = !active ? 'bypassed' : !repair ? 'accepted' : repair.namedRoom ? 'canonicalized' : 'correction-required';
+                const inspection = active ? inspectMappedRoomFooter(scopedMaps, raw) : null;
+                const repair = inspection?.repair;
+                const decision = !active ? 'bypassed' : inspection?.decision === 'ambiguous-site' ? 'ambiguous'
+                    : !repair ? 'accepted' : repair.namedRoom ? 'canonicalized' : 'correction-required';
                 const final = repair?.namedRoom ? raw.slice(0, repair.start) + field([...repair.path, repair.namedRoom].join(', ')) + raw.slice(repair.end) : raw;
                 const resolved = locate(scopedMaps, footer(final).location);
                 const canonical = footer(final).location === target.canonical;
                 const occupancy = resolved.siteId === target.siteId && resolved.areaId === target.areaId;
                 const expectedDecision = !enabled ? 'bypassed' : expected;
                 const passed = expectedDecision === 'semantic-control' ? !occupancy
-                    : expectedDecision === 'flagged' ? decision === 'correction-required' || decision === 'canonicalized' && occupancy
+                    : expectedDecision === 'flagged' ? ['correction-required', 'ambiguous'].includes(decision) || decision === 'canonicalized' && occupancy
                         : expectedDecision === decision && (expectedDecision !== 'canonicalized' || canonical && occupancy);
-                emit({ type: 'mutation', variant, key, mutation, setting, target, raw, resolved, decision, expectedDecision, canonical, occupancy, passed });
+                emit({ type: 'mutation', variant, key, mutation, setting, target, raw, resolved, decision,
+                    inspection: inspection?.decision, expectedDecision, canonical, occupancy, passed });
             }
         }
     }
