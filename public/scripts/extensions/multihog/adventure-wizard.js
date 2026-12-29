@@ -44,6 +44,7 @@ import {
     resolveInstantActionStartingLevel,
 } from './src/state/instant-action-instructions.js';
 import { createAdventureWizardCoordinator } from './src/state/adventure-wizard-coordinator.js';
+import { applyWorldCreationLock, neutralizeWorldCreationInputs } from './src/state/world-creation-lock.js';
 import { ADVENTURE_DEFAULT_COUNTS } from './adventure-wizard-prompts.js';
 import {
     addPlayerCardToLorebookAgent,
@@ -304,6 +305,7 @@ export function bindAdventureWizardEvents(rootEl) {
                 control.disabled = Boolean(worldSelection);
             }
         }
+        applyWorldCreationLock(rootEl, Boolean(worldSelection));
         const qsBegin = rootEl.querySelector('#rt-quickstart-begin');
         const qsRoll = rootEl.querySelector('#rt-quickstart-roll-name');
         const hasQsGenre = Boolean(rootEl.querySelector('.rt-quickstart-genre-btn.is-selected'));
@@ -314,7 +316,7 @@ export function bindAdventureWizardEvents(rootEl) {
             if (worldSelection) {
                 el.hidden = false;
                 el.textContent = el.dataset?.worldTargetEcho === 'adventure'
-                    ? `Using saved world: ${label} (genre follows the world)`
+                    ? `Using saved world: ${label} (genre follows the world; world-creation options are taken away)`
                     : `Will launch in saved world: ${label} (genre follows the world)`;
             } else if (el.dataset?.worldTargetEcho === 'adventure') {
                 el.hidden = false;
@@ -324,6 +326,7 @@ export function bindAdventureWizardEvents(rootEl) {
                 el.textContent = '';
             }
         }
+        refreshMeta();
     }
     function paintWorldPreview(text = '') {
         if (worldPreviewHost) worldPreviewHost.textContent = text;
@@ -706,10 +709,13 @@ export function bindAdventureWizardEvents(rootEl) {
     }
 
     function refreshMeta() {
-        const counts = readCounts();
-        const importInput = importControls?.hasSource() ? importControls.getValue() : null;
+        const { counts, importInput, includeEconomy } = neutralizeWorldCreationInputs({
+            worldSelected: Boolean(worldSelection),
+            counts: readCounts(),
+            importInput: importControls?.hasSource() ? importControls.getValue() : null,
+            includeEconomy: economyAnchorCb ? Boolean(economyAnchorCb.checked) : true,
+        });
         const includeCharacter = createCharCb ? Boolean(createCharCb.checked) : true;
-        const includeEconomy = economyAnchorCb ? Boolean(economyAnchorCb.checked) : true;
         const estimate = estimateAdventureModelCalls({ importInput, counts, includeEconomy, includeCharacter });
         if (callEstimateEl) {
             const approx = estimate.uncertain ? '~' : '';
@@ -792,10 +798,15 @@ export function bindAdventureWizardEvents(rootEl) {
     }
 
     function readWizardConfig() {
-        const counts = readCounts();
-        const importInput = importControls?.hasSource() ? importControls.getValue() : null;
+        const { counts, importInput, includeEconomy, premise, worldInstructions } = neutralizeWorldCreationInputs({
+            worldSelected: Boolean(worldSelection),
+            counts: readCounts(),
+            importInput: importControls?.hasSource() ? importControls.getValue() : null,
+            includeEconomy: economyAnchorCb ? Boolean(economyAnchorCb.checked) : true,
+            premise: premiseInput?.value?.trim() || '',
+            worldInstructions: worldInstructionsInput?.value?.trim() || '',
+        });
         const includeCharacter = createCharCb ? Boolean(createCharCb.checked) : true;
-        const includeEconomy = economyAnchorCb ? Boolean(economyAnchorCb.checked) : true;
         const totalEntities = counts.LOC + counts.FAC + counts.NPC;
         const resolved = latestResolvedConnections || resolveAdventureStageConnections({
             worldChoice: worldModelSelect?.value || 'agent:lorebook',
@@ -815,8 +826,8 @@ export function bindAdventureWizardEvents(rootEl) {
             genre: selectedGenre,
             libraryWorld: worldSelection ? { ...worldSelection } : null,
             deferOpening: Boolean(worldSelection),
-            premise: premiseInput?.value?.trim() || '',
-            worldInstructions: worldInstructionsInput?.value?.trim() || '',
+            premise,
+            worldInstructions,
             importInput,
             counts,
             economyAnchor: includeEconomy,
@@ -873,10 +884,11 @@ export function bindAdventureWizardEvents(rootEl) {
         }
         if (fillMeBtn) fillMeBtn.disabled = busy || Boolean(s?.openingDone);
         if (fillMeInstructionsBtn) fillMeInstructionsBtn.disabled = busy || Boolean(s?.openingDone);
-        if (fillPageBtn) fillPageBtn.disabled = busy || Boolean(s?.openingDone) || currentTab === 'review';
+        const worldTabTakenAway = currentTab === 'world' && Boolean(worldSelection);
+        if (fillPageBtn) fillPageBtn.disabled = busy || Boolean(s?.openingDone) || currentTab === 'review' || worldTabTakenAway;
         if (resetAllBtn) resetAllBtn.disabled = busy || Boolean(s?.openingDone);
         if (autofillRunBtn) autofillRunBtn.disabled = busy || Boolean(s?.openingDone);
-        if (autofillRunPageBtn) autofillRunPageBtn.disabled = busy || Boolean(s?.openingDone) || currentTab === 'review';
+        if (autofillRunPageBtn) autofillRunPageBtn.disabled = busy || Boolean(s?.openingDone) || currentTab === 'review' || worldTabTakenAway;
         if (autofillCancelPromptBtn) autofillCancelPromptBtn.disabled = busy;
         if (autofillInstructionsInput) autofillInstructionsInput.disabled = busy;
         if (cancelBtn) {
@@ -929,6 +941,10 @@ export function bindAdventureWizardEvents(rootEl) {
         if (worldModelSelect) worldModelSelect.disabled = lockFields;
         if (scenarioModelSelect) scenarioModelSelect.disabled = lockFields;
         importControls?.setDisabled(lockFields);
+        // Re-apply the saved-world lock last: the loops above re-enable controls
+        // on every render, and world-creation fields stay taken away while a
+        // saved world is loaded.
+        applyWorldCreationLock(rootEl, Boolean(worldSelection));
     }
 
     function renderReview(s) {
@@ -1219,7 +1235,7 @@ export function bindAdventureWizardEvents(rootEl) {
         const applyCharacter = page === 'all' || page === 'character';
         const applyAdventure = page === 'all' || page === 'adventure';
 
-        if (applyWorld && typeof filled.genre === 'string' && ['fantasy', 'realistic', 'scifi', 'horror'].includes(filled.genre)) {
+        if (applyWorld && !worldSelection && typeof filled.genre === 'string' && ['fantasy', 'realistic', 'scifi', 'horror'].includes(filled.genre)) {
             selectedGenre = filled.genre;
             genreButtons.forEach(b => {
                 const isSel = b.getAttribute('data-genre') === selectedGenre;
@@ -1235,7 +1251,7 @@ export function bindAdventureWizardEvents(rootEl) {
                 startTimeInput.dispatchEvent(new Event('input', { bubbles: true }));
             }
         }
-        if (applyWorld) {
+        if (applyWorld && !worldSelection) {
             if (premiseInput && typeof filled.premise === 'string') premiseInput.value = filled.premise;
             if (worldInstructionsInput && typeof filled.worldInstructions === 'string') worldInstructionsInput.value = filled.worldInstructions;
             countsTouchedByUser = true;
@@ -1319,6 +1335,7 @@ export function bindAdventureWizardEvents(rootEl) {
             picker.value = '';
         }
         paintWorldPreview('No saved world selected. A new adventure will not import the currently open campaign.');
+        syncSharedWorldTarget();
         clearOnboardingDraft('adventureWizard');
         coordinator.noteUpstreamChange(readWizardConfig());
         refreshMeta();
@@ -1329,6 +1346,10 @@ export function bindAdventureWizardEvents(rootEl) {
 
     async function runAutofill({ instructions = '', page = 'all', triggerBtn = fillMeBtn, closePrompt = page === 'all' } = {}) {
         if (autofillRunning || latestState?.running) return;
+        if (page === 'world' && worldSelection) {
+            toastr.warning('World-creation fields are taken away while a saved world is loaded. Fill the Character or Opener tab, or clear the world to start fresh.', 'Fill This Page');
+            return;
+        }
         if (page === 'character' && createCharCb && !createCharCb.checked) {
             toastr.warning('Enable "Create character" first to fill the Character tab.', 'Fill This Page');
             return;

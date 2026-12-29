@@ -218,6 +218,15 @@ Retain the existing manual **Choose Scenario** functionality for users who prefe
 
 Keep button labels on one line and allow control groups to wrap on narrow screens.
 
+### Saved-world mode (shipped)
+
+When a saved world is selected in the shared **World** bar, the world already embeds its premise, calendar, economy, and entities in its maps and Location entries, so the wizard takes its world-creation controls away instead of letting them contradict the world's canon:
+
+- World-creation blocks in the World tab (Time & Date, Premise, Import Existing Material, Additional Entities counts, World Instructions, Generate Economy Anchor) and the World Generation model picker carry a `data-world-creation` attribute in [renderer.js](../public/scripts/extensions/multihog/renderer.js). `applyWorldCreationLock` in [world-creation-lock.js](../public/scripts/extensions/multihog/src/state/world-creation-lock.js) hides those hosts and disables their controls while a world is selected, mirroring the existing `[data-genre-picker]` treatment; `updateButtons` re-applies the lock last on every render because its loops re-enable controls.
+- `neutralizeWorldCreationInputs` (same module) zeroes the entity counts, import source, economy flag, premise, and world instructions in `readWizardConfig` and `refreshMeta` ([adventure-wizard.js](../public/scripts/extensions/multihog/adventure-wizard.js)) while a world is selected, so stages 2–5 skip and a restored draft cannot silently feed them. Typed values stay in the draft and return when the world is cleared.
+- The run then launches the world, generates the scenario grounded in the campaign lore catalog on the server ([adventure-generation.js](../src/multihog/adventure-generation.js), which also falls back to the campaign's existing economy anchor), creates the character, and defers the opening. The Character tab, Opener tab, and Scenario Generation model picker stay editable; auto-fill skips world fields and Fill This Page on the World tab warns.
+- Verify with [world-creation-lock.test.js](../public/scripts/extensions/multihog/tests/world-creation-lock.test.js) and [adventure-wizard-saved-world.test.js](../public/scripts/extensions/multihog/tests/adventure-wizard-saved-world.test.js).
+
 ## 4. Implementation and persistence
 
 - Extend [quickstart.js](../public/scripts/extensions/multihog/quickstart.js) with a sequential wizard coordinator while retaining the existing quick-start behavior.
