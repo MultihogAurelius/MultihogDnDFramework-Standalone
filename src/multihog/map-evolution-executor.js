@@ -266,11 +266,9 @@ function appendToolExchange(messages, assistantText, toolCalls, toolResults) {
     ];
 }
 
-function promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, reports, digest, trigger, { outgoingRoutes = '', inboundJourneys = [], documentOverride = null, authorOnly = false } = {}) {
+function promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, reports, digest, trigger, { outgoingRoutes = '', inboundJourneys = [], documentOverride = null, authorOnly = false, partyIsHere = false } = {}) {
     const activeDoc = documentOverride || site.document;
     const activeSite = documentOverride ? { ...site, document: documentOverride } : site;
-    const partyIsHere = !authorOnly && normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(
-        pickActiveSiteForLocation([activeSite], currentLocation)?.siteRoot);
     const bubble = partyIsHere ? resolvePlayerBubble(activeDoc, currentLocation, {
         combatActive: isCombatMemoActive(settings.currentMemo),
     }) : { frozenAreaIds: [], combatActive: false, area: null };
@@ -371,7 +369,9 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         if (manual) throw new MultihogStateError('Set a valid campaign time before running Map Evolution.', 'MAP_TIME_REQUIRED', 409);
         return complete(repository, job, { changed: false, skipped: 'time-unavailable' });
     }
-    const currentRoot = worldMode ? '' : pickActiveSiteForLocation(sites, currentLocation)?.siteRoot || '';
+    const occupiedSite = worldMode ? null : pickActiveSiteForLocation(sites, currentLocation);
+    const currentRoot = occupiedSite?.siteRoot || '';
+    const currentSiteId = occupiedSite?.entryId || '';
     let fired = asObject(settings.mapEvolutionLastFiredBySite);
     const nextDue = { ...asObject(settings.mapEvolutionNextDueBySite) };
     let journeys = normalizeJourneysList(settings.mapEvolutionJourneys);
@@ -493,7 +493,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         }
         arrivedSiteIds.add(site.entryId);
     };
-    const intervalHoursFor = evolutionIntervalHoursForSettings(settings, worldMode ? '' : pickActiveSiteForLocation(sites, currentLocation)?.entryId || '');
+    const intervalHoursFor = evolutionIntervalHoursForSettings(settings, currentSiteId);
     if (worldMode && !scheduled) settings.mapEvolutionTickScope = 'all';
     const selection = manual && !scheduled ? { baseline: [], due: sites.filter(site => manual.siteIds.includes(site.entryId)) } : pickSitesForEvolutionTick(sites, {
         scope: settings.mapEvolutionTickScope,
@@ -509,7 +509,6 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     });
     // The same required job owns departure and interval work. Failure cannot consume
     // the departure marker, and names/renames are never the remembered identity.
-    const currentSiteId = worldMode ? '' : pickActiveSiteForLocation(sites, currentLocation)?.entryId || '';
     const departure = !manual && !worldMode && settings.mapEvolutionLastSiteId && settings.mapEvolutionLastSiteId !== currentSiteId
         ? sites.find(site => site.entryId === settings.mapEvolutionLastSiteId) : null;
     const exitSite = departure && lastMinutes(fired, departure.entryId) !== currentMinutes ? departure : null;
@@ -868,6 +867,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             inboundJourneys,
             documentOverride: docOverride,
             authorOnly: worldMode,
+            partyIsHere: currentSiteId === site.entryId,
         });
         // A retry of this generation must see the same opportunity, even after a worker restart.
         const elapsed = prompt.options.timeWindow.elapsedMinutes;

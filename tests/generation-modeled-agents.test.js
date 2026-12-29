@@ -1076,6 +1076,33 @@ describe('complete server-owned modeled-agent pipeline', () => {
         else expect(scheduler.mapEvolutionLastFiredBySite || {}).toEqual({});
     });
 
+    test('Evolution freezes the occupied room only on the exact site when two site names are similar', async () => {
+        for (const [index, site] of ['Red Keep', 'Red Keel'].entries()) {
+            lore.replaceBook(`Similar Atlas ${index}`, { entries: { 0: { uid: 0, comment: site, key: [site],
+                content: `[CORE]\n${site}\n[/CORE]\n[MAP]\n${JSON.stringify({ version: 3, site, kind: 'INTERIOR',
+                    areas: [{ id: 'hall', name: 'Entrance Hall', knowledge: 'KNOWN', geometry: ['Empty hall.'], connections: [] }], assets: [] })}\n[/MAP]`,
+                extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
+        }
+        commit('tracker', [{ type: 'set', path: 'currentMemo', value: '[TIME]\n06:00 AM, Day 2\n[/TIME]' }], 'evo-time');
+        const ids = lore.catalog({ scopeId: chat.chatId }).map(row => row.id);
+        commit('scheduler', [{ type: 'set', path: 'mapEvolutionLastFiredBySite',
+            value: Object.fromEntries(ids.map(id => [id, '06:00 AM, Day 1'])) }], 'evo-clocks');
+        commit('scheduler', [{ type: 'set', path: 'mapEvolutionNextDueBySite',
+            value: Object.fromEntries(ids.map(id => [id, 0])) }], 'evo-due-times');
+        const { job } = claimLoreCompletion('map-evolution', 'You stand in the hall.\n(Location: Red Keel, Entrance Hall)');
+        const prompts = [];
+        await executeMapEvolutionJob({
+            repository: multihog, chats, lore, job, directories, readSecret: () => SECRET,
+            provider: { async *dispatch(request) {
+                prompts.push(request.messages.at(-1).content);
+                yield { type: 'delta', text: JSON.stringify({ operation_id: 'similar-site-check', operations: [] }) };
+            } },
+        });
+        expect(prompts).toHaveLength(2);
+        expect(prompts.filter(prompt => prompt.includes('Party is not inside this site. No freeze.'))).toHaveLength(1);
+        expect(prompts.filter(prompt => prompt.includes('Party is not inside this site. No freeze.'))[0]).toContain('Red Keep');
+    });
+
     test('multi-site Evolution prepares all sites before atomically committing their maps and clocks', async () => {
         for (const [index, site] of ['Old Ward', 'River Ward'].entries()) {
             lore.replaceBook(`Atlas ${index}`, { entries: { 0: { uid: 0, comment: site, key: [site],

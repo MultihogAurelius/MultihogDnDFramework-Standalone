@@ -54,6 +54,8 @@ export function composeLorebookAgentContext({ lore, catalog, scope, settings, me
             return [{
                 uid: row.entry.uid,
                 entryId: row.id,
+                hostEntryId: stored.hostEntryId,
+                hostAreaId: stored.hostAreaId,
                 siteRoot: stored.document.site || row.path || row.entry.comment || row.id,
                 kind: normalizeMapSiteKind(stored.document.kind),
                 document: stored.document,

@@ -19,7 +19,7 @@ import { attachJourney, executeTravel, survey, SURVEY_TOOL, TRAVEL_TOOL } from '
 import { presentTravelDistances } from '../../public/scripts/multihog/spatial-presentation.js';
 import { stripCyoaChoiceBlocks } from '../../public/scripts/extensions/multihog/src/state/present-now.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
-import { findLatestDungeonLocation, mappedRoomRepair } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { extractFooterLocation, findLatestDungeonLocation, mappedRoomRepair, pickActiveSiteForLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { MAPPED_ROOM_REPAIR, TRAVEL_NARRATION_READY, TRAVEL_NARRATION_RETRY } from '../../public/scripts/multihog/spatial-prompts.js';
 import { BENCH_TOOL_NAME } from '../../public/scripts/multihog/bench-contract.js';
 import { normalizeBenchRequest } from './bench-timers.js';
@@ -136,6 +136,14 @@ function assistantPayload(run, draftPayload) {
 
 async function correctMappedRoom(reply, snapshot, provider, request) {
     if (!snapshot.lore?.maps || !isLocationMappingEnabled(mergeSnapshotSettings(snapshot))) return;
+    const previousLocation = () => findLatestDungeonLocation((snapshot.chat?.messages || []).map(row => row.payload || row));
+    if (!extractFooterLocation(reply.mes)) {
+        const previousSite = pickActiveSiteForLocation(Object.values(snapshot.lore.maps), previousLocation());
+        if (['DUNGEON', 'INTERIOR'].includes(previousSite?.document?.kind)) {
+            throw new MultihogStateError('The reply has no usable Location field after a mapped room. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
+        }
+        return;
+    }
     const repair = mappedRoomRepair(snapshot.lore.maps, reply.mes);
     if (!repair) return;
     const { start, end, path, rooms } = repair;
@@ -149,7 +157,7 @@ async function correctMappedRoom(reply, snapshot, provider, request) {
         .replace(/(?:\(Status:|\(XP:)[^\r\n]*$/i, '')
         .replace(/^\s*\d+[.)]\s+.*$/gm, '')
         .replace(/[\s*|]+$/, '').slice(-1600);
-    const previous = findLatestDungeonLocation((snapshot.chat?.messages || []).map(row => row.payload || row));
+    const previous = previousLocation();
     const messages = [
         { role: 'system', content: MAPPED_ROOM_REPAIR },
         { role: 'user', content: JSON.stringify({ path: path.join(', '), rooms, previous, narration }) },

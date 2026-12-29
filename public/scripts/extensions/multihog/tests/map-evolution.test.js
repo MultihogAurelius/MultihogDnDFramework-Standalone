@@ -527,6 +527,15 @@ describe('Map Evolution', () => {
         expect(hoursFor('LOC:13')).toBe(1);
     });
 
+    it('marks only the exact active site when two names are similar', () => {
+        const sites = [
+            { entryId: 'LOC:1', siteRoot: 'Marches :: Red Keep' },
+            { entryId: 'LOC:2', siteRoot: 'Marches :: Red Keel' },
+        ];
+        const annotated = annotateEvolutionSitePresence(sites, 'Marches, Red Keel, Entrance Hall');
+        expect(annotated.sites.filter(site => site.current).map(site => site.entryId)).toEqual(['LOC:2']);
+    });
+
     it('stamps a first-visit baseline and later fires on elapsed in-world hours', () => {
         expect(siteEvolutionDue(null, 8 * 60, 4)).toEqual({ due: false, baseline: true });
         expect(siteEvolutionDue(8 * 60, 8 * 60 + 3 * 60, 4)).toEqual({ due: false, baseline: false });

@@ -3,7 +3,7 @@ import { normalizeCalendarDates } from '../../multihog/calendar-date.js';
  * Pure Map Evolution helpers: scheduled site selection, digest, player bubble, interval due.
  * Kept out of map-evolution.js so filters stay testable without the LLM pass / router.
  */
-import { dungeonSiteRootsMatch, normalizeDungeonLabel, pickActiveSiteForLocation, resolveCurrentMapPlacement } from './dungeon-reality.js';
+import { normalizeDungeonLabel, pickActiveSiteForLocation, resolveCurrentMapPlacement } from './dungeon-reality.js';
 import { findNthUserMessageStartIdx, formatAgentChatLogFromIndex, parseInWorldTime } from './memo-processor.js';
 
 export const DEFAULT_MAP_EVOLUTION_LOOKBACK = 20;
@@ -145,7 +145,7 @@ export function annotateEvolutionSitePresence(sites, currentLocation) {
         currentRoot,
         sites: rows.map(site => ({
             ...site,
-            current: dungeonSiteRootsMatch(site.siteRoot, currentRoot),
+            current: site === active,
         })),
     };
 }

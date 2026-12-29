@@ -815,6 +815,34 @@ describe('post-turn Map Agent architecture', () => {
         }
     });
 
+    it('retains a footerless draft when committed history places the party inside a mapped dungeon', async () => {
+        const map = { ...makeDungeonTopology(), assets: [] };
+        lore.replaceBook('Locations', { entries: { 0: {
+            uid: 0, comment: map.site, key: [map.site], extensions: { rpgCategory: 'LOC' },
+            content: `[CORE]Site.[/CORE]\n[MAP]\n${JSON.stringify(map)}\n[/MAP]`,
+        } } }, { scopeId: chat.chatId });
+        const current = chats.getChat(chat.chatId);
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: current.revision, loadToken: current.loadToken, mutationId: 'room-history',
+            operations: [{ type: 'message.append', payload: { is_user: false, mes: '(Location: Ashen Cistern, Gate Landing)' } }],
+        });
+        const original = 'You listen briefly at the gate.';
+        const requests = [];
+        const { queued, done } = runTurnWithProvider('I pause to listen.', { async* dispatch(request) {
+            requests.push(request.purpose);
+            yield { type: 'delta', text: request.purpose === 'narrator' ? original : 'NO_CHANGES_DETECTED' };
+            yield { type: 'done', finishReason: 'stop' };
+        } });
+        await done;
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.assistantMessage).toBeNull();
+        expect(run.jobs.find(job => job.kind === 'narrator')).toMatchObject({
+            status: 'failed', attempts: 1, error: { code: 'NARRATOR_LOCATION_INVALID' },
+        });
+        expect(run.draft.payload.mes).toBe(original);
+        expect(requests).toEqual(['narrator']);
+    });
+
     it.each([false, true])('reviews similarly named hosted dungeons before creation (separate=%s)', async separate => {
         const title = 'Depth 1 — Cathedral & Catacombs';
         const root = 'Tristram :: Cathedral Approach :: ' + title;

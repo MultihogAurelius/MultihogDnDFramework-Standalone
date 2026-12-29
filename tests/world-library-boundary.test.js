@@ -499,6 +499,11 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
     expect(checkRoom('Khanduras, [OPEN]')).toBeNull();
     expect(checkRoom('Khanduras, Unmapped Ruins')).toBeNull();
     expect(checkRoom(gateway + ', ' + title + ', Desecrated Nave')).toBeNull();
+    expect(checkRoom(gateway + ', Desecrated Nave')).toMatchObject({
+        path: ['Khanduras', 'Tristram', 'Cathedral Approach', title],
+        namedRoom: 'Desecrated Nave',
+    });
+    expect(checkRoom(gateway + ', outside the Desecrated Nave')).toBeNull();
     const deepest = 'Depth 2 — Caves & Hellscape';
     const deepPath = [gateway, title, 'Fissure to the Depths', deepest];
     for (const shortened of [
@@ -530,6 +535,10 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
         expect(context.siteRoot).toBe(depth1.document.site);
         expect(pickActiveSiteForLocation(sites, location)?.siteRoot).toBe(depth1.document.site);
     }
+    expect(loadDungeonMapContext({
+        lore, run: { chatId: launched.chatId }, siteId: depth1.entryId,
+        chats: { getChat: () => ({ messages: [{ mes: '(Location: ' + [...deepPath, 'Magma Throat'].join(', ') + ')' }] }) },
+    }).isActiveSite).toBe(false);
 });
 
 test('an exact mapped path outranks a similar path independently of catalogue order', () => {
@@ -537,6 +546,16 @@ test('an exact mapped path outranks a similar path independently of catalogue or
     const keel = { siteRoot: 'Marches :: Red Keel', entryId: 'LOC:2' };
     expect(pickActiveSiteForLocation([keep, keel], 'Marches, Red Keel, Entrance Hall')).toBe(keel);
     expect(pickActiveSiteForLocation([keel, keep], 'Marches, Red Keep, Entrance Hall')).toBe(keep);
+});
+
+test('a same-named host building keeps a title-omitted footer on the host map', () => {
+    const host = { siteRoot: 'Marches :: Red Keep', document: { kind: 'SETTLEMENT',
+        areas: [{ name: 'Steps' }], assets: [{ name: 'Entrance Hall', kind: 'BUILDING' }] } };
+    const child = { siteRoot: 'Marches :: Red Keep :: Steps :: Crypt', document: { kind: 'INTERIOR',
+        areas: [{ name: 'Entrance Hall' }] } };
+    const location = 'Marches, Red Keep, Steps, Entrance Hall';
+    expect(pickActiveSiteForLocation([host, child], location)).toBe(host);
+    expect(mappedRoomRepair([host, child], '(Location: ' + location + ')')).toBeNull();
 });
 
 test.each(['Nave, East Transept', 'Vestry / Sacristy', 'Library (Lower Level)'])(

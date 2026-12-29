@@ -3224,6 +3224,8 @@ export class MultihogRepository {
                             scopedMaps[normalizeDungeonLabel(siteRoot)] = {
                                 siteRoot,
                                 entryId: row.public_id,
+                                hostEntryId: stored.hostEntryPublicId,
+                                hostAreaId: stored.hostAreaId,
                                 document: stored.document,
                                 locationEntries: locEntries
                                     .filter(loc => descendants.has(Number(loc.id))

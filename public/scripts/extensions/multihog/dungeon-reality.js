@@ -3722,22 +3722,38 @@ function pickActiveSiteMatch(sites, currentLocation) {
     const sameLabel = (left, right) => Boolean(left && right && normalizeDungeonLabel(left) === normalizeDungeonLabel(right));
     while (active.endIndex + 1 < footer.length) {
         const host = splitLocationSegments(active.site.siteRoot);
+        const hostDocument = siteDocument(active.site);
         const next = active.endIndex + 1;
         const candidates = (sites || []).flatMap(site => {
             const path = splitLocationSegments(site.siteRoot);
             const parent = path.slice(0, -2);
             const prefixLength = parent.length - host.length;
             const start = active.start - prefixLength;
+            const gateway = hostDocument?.areas?.some(area => (!site.hostAreaId || site.hostAreaId === area.id)
+                && sameLabel(area.name, path.at(-2)));
             if (prefixLength < 0 || start < 0
+                || site.hostEntryId && active.site.entryId && site.hostEntryId !== active.site.entryId
                 || !host.every((part, i) => sameLabel(part, parent[prefixLength + i]))
                 || !parent.slice(0, prefixLength).every((part, i) => sameLabel(part, footer[start + i]))
-                || !siteDocument(active.site)?.areas?.some(area => sameLabel(area.name, path.at(-2)))) return [];
+                || !gateway) return [];
             const gatewayGiven = sameLabel(footer[next], path.at(-2));
             const endIndex = next + Number(gatewayGiven);
-            return sameLabel(footer[endIndex], path.at(-1)) ? [{ site, start, endIndex }] : [];
+            if (sameLabel(footer[endIndex], path.at(-1))) return [{ site, start, endIndex, childNamed: true }];
+            // A named gateway followed by an exact child room can identify an
+            // omitted title. An equally named place on the host is ambiguous.
+            const child = siteDocument(site);
+            const leaf = footer[endIndex];
+            if (!gatewayGiven || endIndex !== footer.length - 1
+                || !['DUNGEON', 'INTERIOR'].includes(child?.kind)
+                || child.areas?.filter(area => area.name === leaf).length !== 1
+                || hostDocument.areas.some(area => sameLabel(area.name, leaf))
+                || hostDocument.assets?.some(asset => asset.kind === 'BUILDING' && sameLabel(asset.name, leaf))) return [];
+            return [{ site, start, endIndex: next }];
         });
-        if (candidates.length !== 1) break;
-        active = candidates[0];
+        const named = candidates.filter(candidate => candidate.childNamed);
+        const matches = named.length ? named : candidates;
+        if (matches.length !== 1) break;
+        active = matches[0];
     }
     return active;
 }
