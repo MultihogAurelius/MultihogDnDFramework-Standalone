@@ -77,7 +77,7 @@ export function readChronicle(text, request) {
         }
         return { key: place.key, prose: row.prose.trim(), sources: [...new Set(row.sources)], beats, routineSources };
     });
-    if (!accounts.some(Boolean)) throw new Error('Invalid account');
+    if (!accounts.some(Boolean)) throw new Error('The Chronicle must return valid prose and non-empty current numeric refs in places[].sources (including routineSources refs).');
     return accounts;
 }
 

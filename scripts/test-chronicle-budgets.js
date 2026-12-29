@@ -1635,13 +1635,27 @@ async function runExitCheck(endpoint, dryRun) {
             checks.zeroEventTickRejected = err?.code === 'CHRONICLE_NO_EVENTS';
         }
 
-        const runCoord = async (opts) => {
+        const exitTelemetry = [];
+        const runCoord = async (opts, label = opts.mutationId) => {
             const coord = new GenerationCoordinator(env.state, { chats: env.chats, directories: env.directories, provider, readSecret: () => '', pollIntervalMs: 1_000_000 });
             const q = env.state.queueUtilityRun(opts);
             if (q.reused) return q;
-            coord.runOnce();
-            await coord.waitForIdle();
-            return env.state.getUtilityRun(q.runId);
+            let runState = null;
+            let attempt1Error = null;
+            let attempts = 0;
+            for (let attempt = 1; attempt <= 1 + RETRIES; attempt++) {
+                attempts = attempt;
+                if (attempt > 1) {
+                    env.state.database.prepare('UPDATE multihog_utility_runs SET next_attempt_at = ? WHERE id = ?').run(Date.now() - 1, q.runId);
+                }
+                coord.runOnce();
+                await coord.waitForIdle();
+                runState = env.state.getUtilityRun(q.runId);
+                if (runState.status === 'succeeded' || runState.status === 'failed') break;
+                if (attempt === 1) attempt1Error = runState.error?.message || runState.error?.code || 'unknown';
+            }
+            exitTelemetry.push({ label, status: runState.status, attempts, firstShot: attempts === 1 && runState.status === 'succeeded', attempt1Error });
+            return runState;
         };
 
         // 1. Write tick 5 (>5 ticks exist)
@@ -1650,7 +1664,7 @@ async function runExitCheck(endpoint, dryRun) {
             profileId: profile.id, expectedProfileRevision: profile.revision, expectedGlobalRevision: 0,
             tools: [], policy: {}, mutationId: 'ec-w5',
             intent: { kind: 'map-studio', task: 'chronicle', instructions: '', target: { ownerKind: 'world', ownerId: sim.worldId, tickId: worldTicks[5].runId, inputTokenBudget: 10000 } },
-        });
+        }, 'writeTick5');
         checks.writeTick5Succeeded = r5.status === 'succeeded';
 
         // 2. Close & reopen DB -> reopen tick 5 with ZERO provider calls
@@ -1660,12 +1674,15 @@ async function runExitCheck(endpoint, dryRun) {
         const tlAfterRestart = env.runtime.timeline(sim.worldId, { includePayload: false });
         const restored5 = tlAfterRestart.find(t => t.id === worldTicks[5].runId)?.chronicles?.[0];
         const prof2 = env.state.listGenerationProfiles().find(p => p.id === profile.id);
-        const reuse5 = env.state.queueUtilityRun({
-            callerId: 'map-studio', purpose: 'Map Studio', scope: 'global',
-            profileId: prof2.id, expectedProfileRevision: prof2.revision, expectedGlobalRevision: 0,
-            tools: [], policy: {}, mutationId: 'ec-w5-reuse',
-            intent: { kind: 'map-studio', task: 'chronicle', instructions: '', target: { ownerKind: 'world', ownerId: sim.worldId, tickId: worldTicks[5].runId, inputTokenBudget: 10000 } },
-        });
+        let reuse5 = { reused: false };
+        if (restored5) {
+            reuse5 = env.state.queueUtilityRun({
+                callerId: 'map-studio', purpose: 'Map Studio', scope: 'global',
+                profileId: prof2.id, expectedProfileRevision: prof2.revision, expectedGlobalRevision: 0,
+                tools: [], policy: {}, mutationId: 'ec-w5-reuse',
+                intent: { kind: 'map-studio', task: 'chronicle', instructions: '', target: { ownerKind: 'world', ownerId: sim.worldId, tickId: worldTicks[5].runId, inputTokenBudget: 10000 } },
+            });
+        }
         checks.restartRestoreZeroCalls = Boolean(restored5 && reuse5.reused && callLog.length === callsAfter5);
 
         // 3. Next tick (tick 6) includes eligible older context within budget
@@ -1674,11 +1691,13 @@ async function runExitCheck(endpoint, dryRun) {
             profileId: prof2.id, expectedProfileRevision: prof2.revision, expectedGlobalRevision: 0,
             tools: [], policy: {}, mutationId: 'ec-w6',
             intent: { kind: 'map-studio', task: 'chronicle', instructions: '', target: { ownerKind: 'world', ownerId: sim.worldId, tickId: worldTicks[6].runId, inputTokenBudget: 10000 } },
-        });
-        const tick6User = JSON.parse(callLog[callLog.length - 1].messages[1].content);
+        }, 'writeTick6');
+        const tick6User = callLog.length > callsAfter5
+            ? JSON.parse(callLog[callLog.length - 1].messages[1].content)
+            : null;
         checks.nextTickIncludesPriorContext = r6.status === 'succeeded'
-            && Boolean(tick6User.records?.history?.priorAccounts?.length)
-            && Boolean(tick6User.records?.history?.committedFacts?.length);
+            && Boolean(tick6User?.records?.history?.priorAccounts?.length)
+            && Boolean(tick6User?.records?.history?.committedFacts?.length);
 
         // 4. Failed regeneration preserves revision 1
         const badProvider = {
@@ -1732,13 +1751,13 @@ async function runExitCheck(endpoint, dryRun) {
             expectedCampaignRevision: 0, profileId: prof2.id, expectedProfileRevision: prof2.revision, expectedGlobalRevision: 0,
             tools: [], policy: {}, mutationId: 'ec-c1',
             intent: { kind: 'map-studio', task: 'chronicle', instructions: '', target: { ownerKind: 'campaign', ownerId: chat.chatId, tickId: cj1, inputTokenBudget: 10000 } },
-        });
+        }, 'campaignTick1');
         const c2 = await runCoord({
             callerId: 'map-studio', purpose: 'Map Studio', scope: 'campaign', chatId: chat.chatId, expectedChatRevision: chat.revision,
             expectedCampaignRevision: 0, profileId: prof2.id, expectedProfileRevision: prof2.revision, expectedGlobalRevision: 0,
             tools: [], policy: {}, mutationId: 'ec-c2',
             intent: { kind: 'map-studio', task: 'chronicle', instructions: '', target: { ownerKind: 'campaign', ownerId: chat.chatId, tickId: cj2, inputTokenBudget: 10000 } },
-        });
+        }, 'campaignTick2');
         const callsAfterCamp = callLog.length;
         // Undo cj1 -> both hidden
         env.state.database.prepare('UPDATE multihog_generation_jobs SET output_json = json_set(output_json, \'$.activity.undone\', 1) WHERE id = ?').run(cj1);
@@ -1761,11 +1780,11 @@ async function runExitCheck(endpoint, dryRun) {
             evidence_revision, selection_key, is_complete, revision, payload_json, metadata_json, checksum, raw_bytes, created_at, updated_at
         ) VALUES (?, 'world', ?, ?, ?, '', 'author', ?, ?, 'rev', '', 1, 1, '{}', '{}', 'chk', 10, ?, ?)`);
         for (let i = 0; i < 205; i++) ins.run(`ec-prune-${i}`, sim.worldId, sim.worldId, sim.worldId, `pt-${i}`, `pj-${i}`, i, i);
-        pruneChronicleAccountsWithinTransaction(env.state.database, { ownerKind: 'world', ownerId: sim.worldId, preserveId: restored5.id });
+        pruneChronicleAccountsWithinTransaction(env.state.database, { ownerKind: 'world', ownerId: sim.worldId, ...(restored5?.id ? { preserveId: restored5.id } : {}) });
         const kept = env.state.database.prepare('SELECT count(*) AS count FROM multihog_chronicle_accounts WHERE owner_id = ?').get(sim.worldId).count;
         checks.pruningCap200 = kept === 200;
 
-        return { passed: Object.values(checks).every(Boolean), checks };
+        return { passed: Object.values(checks).every(Boolean), checks, telemetry: exitTelemetry };
     } finally {
         env.cleanup();
     }

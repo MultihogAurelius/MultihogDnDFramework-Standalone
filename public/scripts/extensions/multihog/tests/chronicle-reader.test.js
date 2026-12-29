@@ -267,6 +267,17 @@ describe('Chronicle reader', () => {
         expect(malformed[0].prose).toBe('Malformed routine ignored.');
         expect(malformed[0].beats).toHaveLength(1);
         expect(malformed[0].routineSources).toEqual([]);
+
+        // Empty sources with routineSources must fail with an explicit actionable error; citing the ref in sources passes.
+        expect(() => readChronicle(JSON.stringify({
+            places: [{ key: 'p0', prose: 'Quiet watch round.', sources: [], beats: [], routineSources: [1] }],
+        }), request)).toThrow(/places\[\]\.sources/i);
+        const routineWithSource = readChronicle(JSON.stringify({
+            places: [{ key: 'p0', prose: 'Quiet watch round.', sources: [1], beats: [], routineSources: [1] }],
+        }), request);
+        expect(routineWithSource[0].sources).toEqual([1]);
+        expect(routineWithSource[0].routineSources).toEqual([1]);
+        expect(routineWithSource[0].beats).toEqual([]);
     });
 
     it('hydrates routineEventIds with complete-account precedence, preserves on failed regen, and keeps entityHistory intact', async () => {

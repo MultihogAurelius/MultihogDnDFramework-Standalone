@@ -586,7 +586,7 @@ export function validateAndMergeChronicleBatches(batchOutputs, batchSpecs, omitt
     });
 
     if (!placesByKey.size) {
-        throw new MultihogStateError('The Chronicle did not cite the supplied records.', 'INVALID_CHRONICLE_OUTPUT', 422);
+        throw new MultihogStateError('The Chronicle did not cite the supplied current records in places[].sources (cite routineSources refs in sources too).', 'INVALID_CHRONICLE_OUTPUT', 422);
     }
 
     for (const id of usedCueEventIds) routineEventIdSet.delete(id);
