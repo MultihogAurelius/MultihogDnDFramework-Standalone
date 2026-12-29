@@ -18,7 +18,7 @@ const attackPattern = new RegExp(
 const extraAttackTermPattern = new RegExp(attackTermCapture, 'gu');
 const unescapeBrackets = text => (text.includes('\\') ? text.replace(/\\([[\]])/g, '$1') : text);
 const stripNameMarkers = text => text.replace(/\+\+/g, '').trim();
-const damagePattern = /^\(Damage:\s*([^→()\r\n]{1,100}?)\s*→\s*(?:(\d+(?:\s*[+−-]\s*\d+)+)\s*=\s*)?(\d{1,6})\s+([\p{L}][\p{L} -]{0,39}?)(?:\s*([—–;,]\s*[^()\r\n]{1,120}))?\)$/iu;
+const damagePattern = /^\(Damage:\s*([^→\r\n]{1,100}?)\s*→\s*(?:(\d+(?:\s*[+−-]\s*\d+)+)\s*=\s*)?(\d{1,6})\s+([\p{L}][\p{L} -]{0,39}?)(?:\s*([—–;,]\s*[^()\r\n]{1,120}))?\)$/iu;
 const diceTermLabel = String.raw`(?:\s*\[[\p{L}\p{N}][\p{L}\p{M}\p{N} '’.,:-]*\]|\s+${plainLabel})`;
 const diceFormula = new RegExp(
     String.raw`^(?:[1-9]\d{0,2})?d[1-9]\d{0,2}${diceTermLabel}?(?:\s*[+−-]\s*(?:(?:[1-9]\d{0,2})?d[1-9]\d{0,2}|\d{1,3})${diceTermLabel}?)*$`,
@@ -117,10 +117,32 @@ export function parseCombatRoll(text) {
 
     const damage = damagePattern.exec(normalized);
     if (!damage) return null;
-    const [, source, breakdown, total, type, rawNote] = damage;
+    const [, rawSource, breakdown, total, type, rawNote] = damage;
+
+    // Extract inline parenthetical die breakdown, e.g. "2d10 (2 + 2) + 3" → source "2d10 + 3", inlineTerms ["2", "+ 2"]
+    let source = rawSource;
+    let inlineTerms = null;
+    const inlineMatch = /^(.*?)\s*\(([\d\s+−-]+)\)\s*(.*)$/u.exec(rawSource);
+    if (inlineMatch) {
+        const [, before, inner, after] = inlineMatch;
+        source = `${before} ${after}`.replace(/\s+/g, ' ').trim();
+        inlineTerms = inner.match(/[+−-]?\s*\d+/g);
+        if (!inlineTerms) return null;
+    }
+
     const group = /^([1-9]\d{0,2})\s+[\p{L}-]+$/u.exec(source);
     const named = /^[\p{L}][\p{L}\p{M}\p{N} '’.:-]*$/u.exec(source);
-    if (!diceFormula.test(source) && !((group || named) && breakdown)) return null;
+    if (!diceFormula.test(source) && !((group || named) && (breakdown || inlineTerms))) return null;
+
+    // Validate inline breakdown: die results plus flat modifiers (dice expressions excluded) must sum to total
+    if (inlineTerms) {
+        const flatSource = source.replace(/\d*d\d+/gi, ' ');
+        const flatTerms = flatSource.match(/[+−-]?\s*\d+/g) || [];
+        const sum = [...inlineTerms, ...flatTerms]
+            .reduce((acc, term) => acc + Number(term.replace('−', '-').replace(/\s+/g, '')), 0);
+        if (sum !== Number(total)) return null;
+    }
+
     if (breakdown) {
         const terms = breakdown.match(/[+−-]?\s*\d+/g);
         if (!terms) return null;
@@ -128,7 +150,7 @@ export function parseCombatRoll(text) {
         const sum = terms.reduce((acc, term) => acc + Number(term.replace('−', '-').replace(/\s+/g, '')), 0);
         if (sum !== Number(total)) return null;
     }
-    const formula = source + ' →' + (breakdown ? ` ${breakdown} =` : '');
+    const formula = rawSource.trim() + ' →' + (breakdown ? ` ${breakdown} =` : '');
     const note = rawNote?.trim();
     return note ? { label: 'Damage', formula, total, type, note } : { label: 'Damage', formula, total, type };
 }
