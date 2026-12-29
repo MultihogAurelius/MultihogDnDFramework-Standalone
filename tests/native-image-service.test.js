@@ -94,6 +94,68 @@ describe('native Image Generation extension server support', () => {
         });
     }
 
+    test.each(['url', 'b64_json'])('custom images use saved settings and isolated credentials with %s', async mode => {
+        const calls = [];
+        const base = await startMockServer(async (req, res) => {
+            let body = '';
+            for await (const chunk of req) body += chunk;
+            calls.push({ path: req.url, headers: req.headers, body });
+            if (req.url === '/image') return res.end(SAMPLE_PNG);
+            res.end(JSON.stringify({ data: [{ [mode]: mode === 'url' ? base + '/image' : SAMPLE_PNG_B64 }] }));
+        });
+        const sd = { source: 'custom_image', custom_image_url: base + '/v1/', custom_image_model: 'vendor/free-text',
+            custom_image_auth: mode === 'url', custom_image_size: '1024x1024', prompt_prefix: 'Ink: {prompt}' };
+        saveNativeSettings({ extension_settings: { sd } });
+        const readSecret = (_dir, key) => key === SECRET_KEYS.CUSTOM_IMAGE ? 'special' : 'wrong';
+        const image = await generateNativeExtensionImage({ repository, directories, readSecret, prompt: 'forest', imageType: 'location', requestId: 'job-123' });
+        expect(image.content).toEqual(SAMPLE_PNG);
+        expect(image.model).toBe(sd.custom_image_model);
+        expect(calls[0].path).toBe('/v1/images/generations');
+        expect(calls[0].headers.authorization).toBe(sd.custom_image_auth ? 'Bearer special' : undefined);
+        expect(calls[0].headers['idempotency-key']).toBe('job-123');
+        expect(JSON.parse(calls[0].body)).toEqual({ model: sd.custom_image_model, prompt: 'Ink: forest', size: '1024x1024', n: 1 });
+        expect(calls).toHaveLength(mode === 'url' ? 2 : 1);
+        expect(calls[1]?.headers.authorization).toBeUndefined();
+    });
+
+    test('manual custom generation uses the saved destination and rejects substitutions', async () => {
+        const configPath = path.join(directories.root, 'config.yaml');
+        fs.writeFileSync(configPath, 'allowKeysExposure: false\n');
+        setConfigFilePath(configPath);
+        const { default: express } = await import('express');
+        const { router } = await import('../src/endpoints/openai.js');
+        const { closeAppStateRepository } = await import('../src/app-state/registry.js');
+        const url = await startMockServer((_req, res) => res.end(JSON.stringify({ data: [{ b64_json: SAMPLE_PNG_B64 }] })));
+        saveNativeSettings({ extension_settings: { sd: { source: 'custom_image', custom_image_url: url, custom_image_model: 'art' } } });
+        const server = express();
+        server.use(express.json(), (req, _res, next) => {
+            req.user = { directories };
+            next();
+        }, router);
+        const local = await startMockServer(server);
+        const send = destination => fetch(local + '/custom-image', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: destination, model: 'art', prompt: 'forest', width: 512, height: 512, size: '', auth: false }),
+        });
+        try {
+            expect((await send(url + '/other')).status).toBe(409);
+            const response = await send(url);
+            expect(response.status).toBe(200);
+            expect(await response.json()).toEqual({ format: 'png', data: SAMPLE_PNG_B64 });
+        } finally {
+            closeAppStateRepository(directories.root);
+        }
+    });
+
+    test('custom images reject embedded credentials and missing opted-in keys', () => {
+        const sd = { source: 'custom_image', custom_image_url: 'https://key@example.com', custom_image_model: 'test', custom_image_auth: true };
+        saveNativeSettings({ extension_settings: { sd } });
+        expect(() => requireNativeImageConfig(repository)).toThrow(/base URL/);
+        sd.custom_image_url = 'https://example.com/v1';
+        saveNativeSettings({ extension_settings: { sd } });
+        expect(() => requireNativeImageConfig(repository, directories, () => '')).toThrow(/API key/);
+    });
+
     test('requireNativeImageConfig validates backend configuration, video models, and required secrets', () => {
         expect(() => requireNativeImageConfig(repository)).toThrow(expect.objectContaining({ code: 'IMAGE_SOURCE_UNCONFIGURED' }));
 

@@ -97,6 +97,7 @@ export function prepareDungeonMapTransaction({
     frozenAreaIds = [],
     observationAllowed = true,
     transitContext = null,
+    evolutionDay = null,
     documentOverride = null,
     authorOnly = false,
 }) {
@@ -143,6 +144,7 @@ export function prepareDungeonMapTransaction({
         frozenAreaIds,
         observationAllowed,
         authorOnly,
+        evolutionDay,
         ...(transitContext ? { transitContext } : {}),
     });
     if (!applied.ok) return applied;

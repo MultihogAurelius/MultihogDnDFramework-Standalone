@@ -22,6 +22,7 @@ export const SECRET_KEYS = {
     VLLM: 'api_key_vllm',
     APHRODITE: 'api_key_aphrodite',
     TABBY: 'api_key_tabby',
+    CUSTOM_IMAGE: 'api_key_custom_image',
     OPENAI: 'api_key_openai',
     NOVEL: 'api_key_novel',
     CLAUDE: 'api_key_claude',
@@ -84,6 +85,7 @@ export const SECRET_KEYS = {
 const FRIENDLY_NAMES = {
     [SECRET_KEYS.HORDE]: 'AI Horde',
     [SECRET_KEYS.MANCER]: 'Mancer',
+    [SECRET_KEYS.CUSTOM_IMAGE]: 'Custom image provider',
     [SECRET_KEYS.OPENAI]: 'OpenAI',
     [SECRET_KEYS.NOVEL]: 'NovelAI',
     [SECRET_KEYS.CLAUDE]: 'Claude',

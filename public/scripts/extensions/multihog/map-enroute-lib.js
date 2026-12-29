@@ -489,7 +489,12 @@ export function validateAndApplyEnRouteEncounter({
             ? 0
             : (decided.count !== null ? decided.count : startingCount);
         const maxAllowed = ceiling !== null ? Math.min(startingCount, ceiling) : startingCount;
-        const finalCount = clamp(proposedCount, 0, maxAllowed);
+        const assignment = receipts.flatMap(r => [r.attacker, r.defender])
+            .flatMap(side => side?.assignments || []).find(row => row.asset_id === roadsidePartyId);
+        const finalCount = assignment?.surviving_count ?? clamp(proposedCount, 0, maxAllowed);
+        if (assignment && finalCount && action === 'destroyed') {
+            errors.push(enrouteError('CLASH_SURVIVOR', sideKey, 'This traveler survived. Choose continue or turn_back.'));
+        }
         if (ceiling === 0 || (finalCount === 0 && action !== 'destroyed')) {
             clashAdjustments.push({
                 party: sideKey,
@@ -508,11 +513,13 @@ export function validateAndApplyEnRouteEncounter({
                 toCount: finalCount,
             });
         }
-        return { ...decided, action, finalCount, startingCount };
+        return { ...decided, action, finalCount, startingCount, assignment };
     };
 
     const resolvedA = reconcileSide('party_a', crossing.journeyA, roadside?.partyAId, partyA);
     const resolvedB = reconcileSide('party_b', crossing.journeyB, roadside?.partyBId, partyB);
+
+    if (errors.length) return { ok: false, errors };
 
     // Apply cargo transfers with strict single-owner custody.
     const cargoA = [];
@@ -584,6 +591,7 @@ export function validateAndApplyEnRouteEncounter({
         }
 
         const nextCarrier = clone(journey.payload.carrier);
+        if (resolved.assignment?.critical_wound) nextCarrier.critical_wound = { ...resolved.assignment.critical_wound };
         if (resolved.detail) nextCarrier.detail = resolved.detail;
         if (nextCarrier.kind === 'GROUP') {
             nextCarrier.count = resolved.finalCount;

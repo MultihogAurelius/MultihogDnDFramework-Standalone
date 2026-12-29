@@ -766,6 +766,10 @@ Caps default around Â±150 (per-chat override possible in Campaign Records unde
 
 ### Portraits & Visualization
 
+- For a custom provider, open **Image Generation** from **Portraits** and select **Custom (OpenAI-compatible)**. Enter the API base URL and exact model ID. Multihog appends `/images/generations`. For example, [Inferway](https://inferway.ai/docs/image) documents `https://api.inferway.ai/v1` and `inferway/image-2.1-uncensored`.
+  - For authenticated providers, use **Manage key** and enable **Send key to this base URL**. Editing the URL turns this off. Use HTTPS for remote providers. Leave it off for a local server without authentication.
+  - Leave **Fixed size** blank to use normal dimensions, or enter a supported size such as `1024x1024` for every request. **Test generation** requests one image and may cost credits.
+  - The provider must return an image synchronously in `data[0].b64_json` or `data[0].url`. Use direct download links. Redirects and asynchronous polling are unsupported.
 - Portraits via built-in Image Generation (**Portraits** in Multihog Settings) **or** Pollinations.ai.
 - Auto-gen toggles for linked PC, party, combat enemies, lorebook NPCs, locations.
 - **Visuals/Map** (Lorebook Agent tab): location hero image when scene art is on, present NPC/PC tiles, and â€” while inside a mapped site â€” a knowledge-filtered site graph. Real-Time Visualization Mode is the *scene-art* generator; it is **not** required just to see the map tab. The Campaign Records / Visuals/Map switch appears when location images are on **or** the party is inside a mapped site. See **Persistent Maps** below.
@@ -798,6 +802,14 @@ Enable **Persistent Local Maps** under **Components**. The post-turn Map Agent h
 It gives dangerous DUNGEON sites and significant low-risk INTERIOR sites an objective room-scale layout, while towns and cities use a district-scale SETTLEMENT skeleton. Ordinary settlement structures are BUILDING assets without peer maps; they are lightweight containers populated on first entry rather than by Map Architect. Props are OBJECT assets. The map is current truth at its own scale. Child Location entries are player-observable history, not a second competing map.
 
 The Adventure Companion cannot flip the Components checkbox or open Visuals/Map itself. Tell the player where those controls are. If they enable **Inject current site map** in CHAT options, the Companion receives the same knowledge as Visuals/Map with **Reveal All** off: visited interiors, discovered names, and unexplored neighbors as unknown. It must not invent hidden rooms, traps, or occupants.
+
+### Champions and critical wounds
+
+Map Architect and Map Evolution can make an exceptional individual a **Champion** when creating them. A seasoned miller can qualify as easily as a dragon. You can also set **Champion** to **Yes** or **No** in the map asset editor for a single creature. Use **Reveal All** in Map Details to inspect the designation, injury and earliest recovery day. A group remains a group even with one member left.
+
+In a Map Evolution battle at a site or on the road, a Champion facing a lethal hit has a **70% chance** to survive critically wounded. The battle result stands. No ally dies in their place. An ordinary wound uses no save. A second lethal hit before recovery kills them.
+
+The injury travels with the survivor and lowers their own combat contribution by one quality tier, down to the lowest tier. Removing Champion status leaves the wound intact. A Day 1 injury can heal from Day 4 onward if Map Evolution finds adequate care and safety. Check the recovery reason in Map Details. Your character and companions keep their usual rules.
 
 ### World Maps and location tiers
 

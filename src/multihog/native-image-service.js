@@ -1,3 +1,4 @@
+import { customImageEndpoint, requestCustomImage } from './custom-image.js';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { getMultihogImageResolution } from '../../public/scripts/multihog/native-image-resolutions.js';
@@ -48,6 +49,7 @@ function unconfigured(message) {
 }
 
 function getRequiredNativeSecretKey(sd, oaiSettings) {
+    if (sd.source === 'custom_image' && sd.custom_image_auth) return SECRET_KEYS.CUSTOM_IMAGE;
     if (sd.source === 'comfy' && sd.comfy_type === 'runpod_serverless') {
         return SECRET_KEYS.COMFY_RUNPOD;
     }
@@ -333,6 +335,14 @@ export function requireNativeImageConfig(repository, directories = null, readSec
     if (!source || !Object.hasOwn(IMAGE_PROVIDERS, source)) {
         throw unconfigured('Select a supported backend in Multihog image provider settings.');
     }
+    if (source === 'custom_image') {
+        try {
+            customImageEndpoint(sd);
+        } catch {
+            throw unconfigured('Set a custom image base URL and model ID.');
+        }
+        sd.model = sd.custom_image_model;
+    }
     if (source === 'auto' && !String(sd.auto_url || '').trim()) throw unconfigured('Set the SD WebUI URL in Multihog image provider settings.');
     if (source === 'vlad' && !String(sd.vlad_url || '').trim()) throw unconfigured('Set the SD.Next URL in Multihog image provider settings.');
     if (source === 'drawthings' && !String(sd.drawthings_url || '').trim()) throw unconfigured('Set the Draw Things URL in Multihog image provider settings.');
@@ -454,6 +464,7 @@ export async function generateNativeExtensionImage({
     directories,
     prompt,
     imageType,
+    requestId,
     readSecret,
     fetchImpl = fetch,
     signal,
@@ -504,6 +515,9 @@ export async function generateNativeExtensionImage({
     });
 
     switch (sd.source) {
+        case 'custom_image':
+            rawResult = await requestCustomImage({ sd, prompt: prefixedPrompt, width, height, directories, readSecret, signal, requestId, timeoutMs });
+            break;
         case 'auto':
         case 'vlad': {
             const isValidVae = sd.vae && !['N/A', PLACEHOLDER_VAE].includes(sd.vae);

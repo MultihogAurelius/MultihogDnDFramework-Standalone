@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { editMapAsset } from '../src/lorebooks/map-asset-edit.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
@@ -152,6 +153,65 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
     afterEach(() => {
         close();
         fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    test('a Champion loses a site, escapes with the locked wound and recovers after reload', async () => {
+        const doc = lore.getMap(strongholdId).document;
+        doc.assets.push({ id: 'holm', kind: 'CREATURE', name: 'Holm', location: 'stronghold-gate',
+            state: 'ACTIVE', knowledge: 'UNREVEALED', detail: 'Holding the gate.', is_champion: true });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'champion-fixture',
+            operations: [{ op: 'setMap', id: strongholdId, document: doc, operationIds: [] }] });
+        const q = queueSites([strongholdId]);
+        let rolls = 0;
+        const coord = new GenerationCoordinator(state, {
+            chats, lore, directories, readSecret: () => 'fixture-secret',
+            testHooks: { rollClashDie: () => { rolls++; return rolls <= 2 ? 6 : 1; } },
+            provider: { async *dispatch(req) {
+                if (req.tools) {
+                    yield { type: 'tool_call', id: 'fight', name: 'ResolveClash', arguments: JSON.stringify({
+                        attacker_ids: ['goblin-raiders'], defender_ids: ['holm'], attacker_quality: 'trained',
+                        defender_quality: 'trained', fortification: 'none', engagement: 'assault', objective: 'take the gate',
+                    }) };
+                } else if (req.messages.some(m => m.role === 'tool')) {
+                    yield { type: 'delta', text: JSON.stringify({ operation_id: 'wrong', operations: [
+                        { op: 'SET_ASSET', asset_id: 'holm', state: 'DEAD', evidence: 'EVOLVED', actor: 'goblin-raiders', cause: 'Stabbed.' },
+                    ] }) };
+                } else {
+                    yield { type: 'delta', text: JSON.stringify({ operation_id: 'escape', operations: [
+                        { op: 'DEPART_ASSET', evidence: 'EVOLVED', asset_id: 'holm', route_id: routeId, to_site: villageId,
+                            travel_minutes: 120, cause: 'Lost the gate.', purpose: 'Seek treatment.' },
+                    ] }) };
+                }
+            } },
+        });
+        await coord.waitForIdle();
+        close(); open();
+        const job = state.getGenerationRun(q.runId).jobs.find(j => j.kind === 'map-evolution');
+        const clash = job.output.sites[0].clashes[0];
+        expect(Object.values(job.payload.evolutionResults)[0][0].defender).toEqual(clash.defender);
+        expect(clash.defender.assignments[0].save.survived).toBe(true);
+        expect(rolls).toBe(14);
+        const subject = () => lore.getMap(villageId).document.assets.find(a => a.id === 'holm');
+        setTime(600);
+        queueSites([villageId]);
+        await runCoordinator(async function* () { yield { type: 'delta', text: '{"noop":true}' }; }).waitForIdle();
+        expect(subject()).toMatchObject({ is_champion: true, critical_wound: { active: true, source_clash_id: clash.clash_id, until_day: 4 } });
+        const edit = (assetId, is_champion) => editMapAsset(lore.getMap(villageId).document, {
+            action: 'update', assetId, fields: { is_champion },
+        });
+        expect(() => edit('village-militia', true)).toThrow();
+        const retired = edit('holm', false).assets.find(a => a.id === 'holm');
+        expect(retired.is_champion).toBeUndefined();
+        expect(retired.critical_wound.active).toBe(true);
+        const cause = 'Militia surgeons kept him safe and changed his dressings for three days.';
+        setTime(600 + 3 * 1440);
+        queueSites([villageId]);
+        await runCoordinator(async function* () {
+            yield { type: 'delta', text: JSON.stringify({ operation_id: 'healing', operations: [
+                { op: 'SET_ASSET', evidence: 'EVOLVED', asset_id: 'holm', detail: 'Walking again.', recover_critical: true, cause },
+            ] }) };
+        }).waitForIdle();
+        expect(subject().critical_wound).toMatchObject({ active: false, recovered_day: 4, recovery_cause: cause });
     });
 
     test.each([false, true])('travel commits once, survives reopen and hides unknown roads (echoed tool markup: %s)', async echo => {

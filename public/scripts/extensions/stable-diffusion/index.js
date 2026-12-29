@@ -10,6 +10,7 @@ import {
     getCurrentChatId,
     getRequestHeaders,
     getUserAvatar,
+    saveSettings,
     saveSettingsDebounced,
     substituteParams,
     substituteParamsExtended,
@@ -72,6 +73,7 @@ const sources = {
     sdcpp: 'sdcpp',
     novel: 'novel',
     vlad: 'vlad',
+    custom_image: 'custom_image',
     openai: 'openai',
     aimlapi: 'aimlapi',
     comfy: 'comfy',
@@ -533,6 +535,10 @@ async function loadSettings() {
     $('#sd_drawthings_url').val(extension_settings.sd.drawthings_url);
     $('#sd_drawthings_auth').val(extension_settings.sd.drawthings_auth);
     $('#sd_interactive_mode').prop('checked', extension_settings.sd.interactive_mode);
+    for (const field of ['custom_image_url', 'custom_image_model', 'custom_image_size']) {
+        $('#sd_' + field).val(extension_settings.sd[field] || '');
+    }
+    $('#sd_custom_image_auth').prop('checked', Boolean(extension_settings.sd.custom_image_auth));
     $('#sd_openai_style').val(extension_settings.sd.openai_style);
     $('#sd_openai_quality').val(extension_settings.sd.openai_quality);
     $('#sd_openai_quality_gpt').val(extension_settings.sd.openai_quality_gpt);
@@ -1684,6 +1690,7 @@ async function loadSamplers() {
         case sources.vlad:
             samplers = await loadVladSamplers();
             break;
+        case sources.custom_image:
         case sources.openai:
             samplers = ['N/A'];
             break;
@@ -1942,6 +1949,7 @@ async function loadModels() {
         case sources.stability:
             models = await loadStabilityModels();
             break;
+        case sources.custom_image:
         case sources.huggingface:
             models = [{ value: '', text: t`<Enter Model ID above>` }];
             break;
@@ -2547,6 +2555,7 @@ async function loadSchedulers() {
         case sources.drawthings:
             schedulers = ['N/A'];
             break;
+        case sources.custom_image:
         case sources.openai:
             schedulers = ['N/A'];
             break;
@@ -2670,6 +2679,7 @@ async function loadVaes() {
         case sources.drawthings:
             vaes = ['N/A'];
             break;
+        case sources.custom_image:
         case sources.openai:
             vaes = ['N/A'];
             break;
@@ -3312,6 +3322,9 @@ async function sendGenerationRequest(generationType, prompt, additionalNegativeP
                 break;
             case sources.novel:
                 result = await generateNovelImage(prefixedPrompt, negativePrompt, signal);
+                break;
+            case sources.custom_image:
+                result = await generateCustomImage(prefixedPrompt, signal);
                 break;
             case sources.openai:
                 result = await generateOpenAiImage(prefixedPrompt, signal);
@@ -5011,6 +5024,9 @@ function isValidState() {
             return !!extension_settings.sd.vlad_url;
         case sources.novel:
             return secret_state[SECRET_KEYS.NOVEL];
+        case sources.custom_image:
+            return Boolean(extension_settings.sd.custom_image_url && extension_settings.sd.custom_image_model
+                && (!extension_settings.sd.custom_image_auth || secret_state[SECRET_KEYS.CUSTOM_IMAGE]));
         case sources.openai:
             return secret_state[SECRET_KEYS.OPENAI];
         case sources.aimlapi:
@@ -5742,6 +5758,34 @@ export async function init() {
     $('#sd_delete_style').on('click', onDeleteStyleClick);
     $('#sd_character_prompt_block').hide();
     $('#sd_interactive_mode').on('input', onInteractiveModeInput);
+    $('#sd_custom_image_url, #sd_custom_image_model, #sd_custom_image_size').on('input', function () {
+        const field = this.id.slice(3);
+        extension_settings.sd[field] = this.value.trim();
+        if (field === 'custom_image_url') {
+            extension_settings.sd.custom_image_auth = false;
+            $('#sd_custom_image_auth').prop('checked', false);
+        }
+        saveSettingsDebounced();
+    });
+    $('#sd_custom_image_auth').on('change', function () {
+        extension_settings.sd.custom_image_auth = this.checked;
+        saveSettingsDebounced();
+    });
+    $('#sd_custom_image_test').on('click', async function () {
+        if (!await callGenericPopup('Generate one test image? Your provider may charge for it.', POPUP_TYPE.CONFIRM)) return;
+        this.disabled = true;
+        try {
+            const result = await generateCustomImage('A red panda on a bicycle in a pine forest.');
+            const preview = document.createElement('img');
+            preview.src = 'data:image/' + result.format + ';base64,' + result.data;
+            preview.style.maxWidth = '100%';
+            await callGenericPopup(preview, POPUP_TYPE.DISPLAY);
+        } catch (error) {
+            toastr.error(error.message);
+        } finally {
+            this.disabled = false;
+        }
+    });
     $('#sd_openai_style').on('change', onOpenAiStyleSelect);
     $('#sd_openai_quality').on('change', onOpenAiQualitySelect);
     $('#sd_openai_duration').on('input', onOpenAiDurationSelect);
@@ -5869,4 +5913,18 @@ export async function init() {
         description: t`Character's negative Image Generation prompt prefix`,
         handler: () => getMacroValue({ isNegative: true }),
     });
+}
+
+async function generateCustomImage(prompt, signal = undefined) {
+    await saveSettings();
+    const sd = extension_settings.sd;
+    const response = await fetch('/api/openai/custom-image', {
+        method: 'POST', headers: getRequestHeaders(), signal,
+        body: JSON.stringify({
+            prompt, width: sd.width, height: sd.height, url: sd.custom_image_url,
+            model: sd.custom_image_model, auth: Boolean(sd.custom_image_auth), size: sd.custom_image_size || '',
+        }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json();
 }

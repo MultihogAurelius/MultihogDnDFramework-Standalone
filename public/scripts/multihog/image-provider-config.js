@@ -3,6 +3,7 @@ export const IMAGE_PROVIDERS = Object.freeze({
     togetherai: 'Together AI', pollinations: 'Pollinations.ai', stability: 'Stability AI', huggingface: 'Hugging Face',
     chutes: 'Chutes', electronhub: 'Electron Hub', nanogpt: 'NanoGPT', bfl: 'Black Forest Labs', falai: 'fal.ai',
     xai: 'xAI', aimlapi: 'AI/ML API', zai: 'Z.AI', workersai: 'Workers AI', novel: 'NovelAI',
+    custom_image: 'Custom (OpenAI-compatible)',
     openai: 'OpenAI', google: 'Google', openrouter: 'OpenRouter', horde: 'AI Horde',
 });
 

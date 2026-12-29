@@ -90,6 +90,7 @@ COMPLETE POPULATION
 - INTERIOR preserves ordinary purpose and social life; do not manufacture traps, monsters, or violence. Never place BUILDING on INTERIOR.
 
 ENTITIES AND METADATA
+- Only an individual CREATURE may optionally have "is_champion":true. Champions are standout individuals whose experience, deeds, training or nature make them unusually likely to survive a lethal defeat. Accomplished mortals qualify just as readily as supernatural beings. Ground the distinction in concrete facts about the individual. A name, title or species alone does not qualify. Omit otherwise.
 - Named individuals and single beings are always CREATURE. This includes an unnamed single cook, clerk, guard, servant, porter, priest, animal, construct, or monster. A role label does not make one person a GROUP.
 - Patrols, garrisons, crews, packs, swarms, and unnamed bands containing multiple members are one GROUP with optional count 2-99. GROUP must never use count:1. Never split a real group into identical singleton entries.
 - count is living members of this entry; never use 0. CREATURE normally omits count (count:1 is tolerated but unnecessary). DEAD or DESTROYED represents none remaining.

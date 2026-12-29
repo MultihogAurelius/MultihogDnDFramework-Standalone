@@ -17,6 +17,7 @@ NOT EVERY MEETING IS A FIGHT
 
 RULES
 - Do NOT call ResolveClash for "pass", "parley", or "trade". Do NOT set action "destroyed" without calling ResolveClash.
+- Honor individual saves. A critically wounded survivor keeps the defeat and injury. The server handles injury penalties. Never mark a saved traveler destroyed.
 - When you DO call ResolveClash, set outcome to "clash", honor exact surviving counts (do not inflate or ignore losses), and set action "destroyed" if a party reaches 0 survivors.
 - NEVER mention dice, rolls, modifiers, or ResolveClash in summary, detail, or intent_update — write plain in-world facts only.
 - Use "turn_back" when a party retreats, routs, escorts someone home, or aborts its trip after hearing urgent news. Otherwise use "continue".
@@ -49,6 +50,8 @@ function formatPartyBlock(label, journey, roadsidePartyId, cargoEntries, siteLab
         `- Kind/Count: ${countLine} | State: ${carrier.state || 'ACTIVE'} | Travel posture: ${journey.travelPosture || 'normal'}`,
         `- Route leg: ${fromLabel} -> ${toLabel}`,
     ];
+    if (carrier.is_champion) lines.push('- Champion');
+    if (carrier.critical_wound?.active) lines.push(`- Critical wound: ${carrier.critical_wound.summary} (earliest recovery Day ${carrier.critical_wound.until_day})`);
     if (carrier.faction) lines.push(`- Faction: ${carrier.faction}`);
     if (carrier.behavior) lines.push(`- Behavior: ${carrier.behavior}`);
     if (carrier.detail) lines.push(`- Detail: ${carrier.detail}`);

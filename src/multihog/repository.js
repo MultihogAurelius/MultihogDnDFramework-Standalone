@@ -3790,6 +3790,27 @@ export class MultihogRepository {
             .run(reviewId, now, job.run_id, reviewId, job.id, reviewId);
     }
 
+    /** Keep encounter rolls and binding casualty receipts across worker retries. */
+    sealEvolutionResult({ jobId, leaseToken, key, result }) {
+        return commitGenerationMutation(this, {
+            mutationId: `evolution-roll:${crypto.randomUUID()}`,
+            request: { action: 'evolution.seal', jobId, key, result }, apply: () => {
+                const now = Date.now();
+                const row = this.database.prepare(`SELECT payload_json FROM multihog_generation_jobs
+                    WHERE id = ? AND kind = 'map-evolution' AND status = 'running'
+                    AND lease_token = ? AND lease_expires_at > ?`).get(jobId, leaseToken, now);
+                if (!row) throw new MultihogStateError('Generation job lease is no longer valid.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
+                const payload = parse(row.payload_json, {});
+                const sealed = payload.evolutionResults ??= {};
+                if (Object.hasOwn(sealed, key)) return sealed[key];
+                sealed[key] = result;
+                this.database.prepare('UPDATE multihog_generation_jobs SET payload_json = ?, updated_at = ? WHERE id = ?')
+                    .run(serialize(payload), now, jobId);
+                return result;
+            },
+        });
+    }
+
     /** Seal the first roll plan under the owning lease before dispatching to a model. */
     sealWorldDrift({ jobId, leaseToken, plan }) {
         return commitGenerationMutation(this, {

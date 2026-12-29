@@ -215,6 +215,28 @@ describe('map-enroute-lib geometry & probability', () => {
 describe('validateAndApplyEnRouteEncounter', () => {
     const siteLabels = { 'LOC:1': 'Goblin Stronghold', 'LOC:2': 'Oakhaven Town' };
 
+    it('carries a saved Champion home and rejects an attempt to destroy that survivor', () => {
+        const a = makeJourney({ id: 'a', carrierId: 'captain', count: 1 });
+        Object.assign(a.payload.carrier, { kind: 'CREATURE', is_champion: true });
+        const b = makeJourney({ id: 'b', carrierId: 'patrol', fromSiteId: 'LOC:2', toSiteId: 'LOC:1' });
+        const [crossing] = findEnRouteCrossings([a, b], [ROUTE], 100);
+        const roadside = buildRoadsideDocumentForEncounter(crossing, { siteLabels });
+        const batch = executeResolveClashBatch({
+            attacker_ids: [roadside.partyAId], defender_ids: [roadside.partyBId],
+            attacker_quality: 'rabble', defender_quality: 'elite',
+            fortification: 'fortified', engagement: 'assault', objective: 'break through',
+        }, roadside.document, { rollDie: () => 1 });
+        const apply = action => validateAndApplyEnRouteEncounter({
+            crossing, roadside, siteLabels, clashReceipts: batch.newReceipts,
+            rawDecision: { outcome: 'clash', summary: 'The captain fled wounded.',
+                party_a: { action }, party_b: { action: 'continue' } },
+        });
+        expect(apply('destroyed').ok).toBe(false);
+        const result = apply('turn_back');
+        expect(result.journeyA.payload.carrier.critical_wound).toMatchObject({ active: true, until_day: 4 });
+        expect(result.journeyA.toSiteId).toBe('LOC:1');
+    });
+
     it('handles pass, parley turn_back continuity (crossing a 3rd journey), and trade cargo custody', () => {
         const jA = makeJourney({
             id: 'j-a', carrierId: 'raiders', name: 'Goblin raiders', fromSiteId: 'LOC:1', toSiteId: 'LOC:2',

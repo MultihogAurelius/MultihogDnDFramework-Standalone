@@ -6,7 +6,7 @@ import {
 
 const textFields = { name: 240, detail: 12000, behavior: 2000, faction: 240, owner: 240, duration: 240 };
 const descriptiveFields = ['detail', 'knowledge'];
-const editableFields = [...Object.keys(textFields), 'kind', 'state', 'knowledge', 'count', 'location'];
+const editableFields = ['is_champion', ...Object.keys(textFields), 'kind', 'state', 'knowledge', 'count', 'location'];
 
 /** Apply one manual asset edit to a copy of the authoritative map. */
 export function editMapAsset(document, edit) {
@@ -71,6 +71,14 @@ export function editMapAsset(document, edit) {
         if (fields.count === null) delete next.count;
         else if (Number.isInteger(fields.count) && fields.count >= 1 && fields.count <= 99) next.count = fields.count;
         else fail('Count must be a whole number from 1 to 99.');
+    }
+    if (Object.hasOwn(fields, 'is_champion')) {
+        if (typeof fields.is_champion !== 'boolean') fail('Champion must be a boolean.');
+        if (fields.is_champion) next.is_champion = true;
+        else delete next.is_champion;
+    }
+    if ((next.is_champion || next.critical_wound) && (kind !== 'CREATURE' || next.count > 1)) {
+        fail('Champions and critical wounds belong to individual creatures only.');
     }
     if (Object.hasOwn(fields, 'location')) next.location = fields.location;
     if (adding || Object.hasOwn(fields, 'location') || Object.hasOwn(fields, 'kind') || next.location == null) {

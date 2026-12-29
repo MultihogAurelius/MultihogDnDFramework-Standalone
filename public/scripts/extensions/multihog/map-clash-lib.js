@@ -4,6 +4,7 @@
  * No browser or Node-only imports.
  */
 
+import { assignmentText, attributeCasualties } from './map-champions.js';
 import { secureRollDie } from '../../multihog/dice-engine.js';
 import {
     assetOccupiesMap,
@@ -296,6 +297,7 @@ function describeObligation(outcome, engagement) {
 export function executeResolveClash(rawArgs, document, {
     frozenAreaIds = [],
     rollDie = secureRollDie,
+    day = 1,
     clashId = 'clash-1',
 } = {}) {
     if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) {
@@ -367,8 +369,14 @@ export function executeResolveClash(rawArgs, document, {
 
     const attCount = attLookup.assets.reduce((sum, asset) => sum + headcountOf(asset), 0);
     const defCount = defLookup.assets.reduce((sum, asset) => sum + headcountOf(asset), 0);
-    const attPower = attCount * QUALITY_MULT[attackerQuality];
-    const defPower = defCount * QUALITY_MULT[defenderQuality];
+    const power = (assets, quality) => {
+        const lower = CLASH_QUALITY_TIERS[Math.max(0, CLASH_QUALITY_TIERS.indexOf(quality) - 1)];
+        const injured = assets.filter(a => a.critical_wound?.active).length;
+        const count = assets.reduce((sum, a) => sum + headcountOf(a), 0);
+        return (count - injured) * QUALITY_MULT[quality] + injured * QUALITY_MULT[lower];
+    };
+    const attPower = power(attLookup.assets, attackerQuality);
+    const defPower = power(defLookup.assets, defenderQuality);
     const ratioMod = clamp(Math.round(3 * Math.log2(attPower / defPower)), -4, 4);
     const edgeMod = TACTICAL_ATTACKER_BONUS[tacticalEdge];
     const fortMod = FORT_DEFENSE_BONUS[fortification];
@@ -386,9 +394,12 @@ export function executeResolveClash(rawArgs, document, {
                     : 'decisive_defender';
 
     const [attRole, defRole] = outcomeRoles(outcome);
-    const attCas = resolveSideCasualties({ startingCount: attCount, role: attRole, engagement, fortMult: 1.0, rollDie });
-    const defCas = resolveSideCasualties({ startingCount: defCount, role: defRole, engagement, fortMult: FORT_LETHALITY_MULT[fortification], rollDie });
+    const attRaw = resolveSideCasualties({ startingCount: attCount, role: attRole, engagement, fortMult: 1.0, rollDie });
+    const defRaw = resolveSideCasualties({ startingCount: defCount, role: defRole, engagement, fortMult: FORT_LETHALITY_MULT[fortification], rollDie });
 
+    const fate = { rollDie, clashId, day, objective };
+    const attCas = attributeCasualties(attLookup.assets, attRaw, fate);
+    const defCas = attributeCasualties(defLookup.assets, defRaw, fate);
     const summary = describeOutcome(
         outcome,
         attLookup.assets.map(a => a.name),
@@ -404,6 +415,8 @@ export function executeResolveClash(rawArgs, document, {
         tactical_edge: tacticalEdge,
         rolls: {
             attacker_dice: attDice,
+            attacker_power: attPower,
+            defender_power: defPower,
             attacker_total: attTotal,
             defender_dice: defDice,
             defender_total: defTotal,
@@ -428,7 +441,7 @@ export function executeResolveClash(rawArgs, document, {
             starting_count: defCount,
             ...defCas,
         },
-        binding_instruction: `${obligation} Apply exact counts using evidence "EVOLVED": attacker killed=${attCas.killed} (set count=${attCas.surviving_count}, wounded=${attCas.wounded}, morale=${attCas.morale}); defender killed=${defCas.killed} (set count=${defCas.surviving_count}, wounded=${defCas.wounded}, morale=${defCas.morale}). Set state DEAD (with actor) if surviving reaches 0. Keep dice, rolls, and modifiers OUT of map detail and cause.`,
+        binding_instruction: `${obligation} Apply exact counts using evidence "EVOLVED": attacker killed=${attCas.killed} (set count=${attCas.surviving_count}, wounded=${attCas.wounded}, morale=${attCas.morale}); defender killed=${defCas.killed} (set count=${defCas.surviving_count}, wounded=${defCas.wounded}, morale=${defCas.morale}). Set state DEAD (with actor) if surviving reaches 0. Keep dice, rolls, and modifiers OUT of map detail and cause.` + assignmentText(attCas, defCas),
     };
     return { ok: true, receipt };
 }
@@ -442,6 +455,8 @@ export function executeResolveClashBatch(rawArgs, document, {
     frozenAreaIds = [],
     rollDie = secureRollDie,
     cache = null,
+    day = 1,
+    clashPrefix = 'clash',
     nextClashIndex = 1,
 } = {}) {
     if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) {
@@ -467,10 +482,17 @@ export function executeResolveClashBatch(rawArgs, document, {
             results.push({ ok: true, cached: true, ...cache.get(pairKey) });
             continue;
         }
+        const involved = [...(cleanIdList(item.attacker_ids) || []), ...(cleanIdList(item.defender_ids) || [])];
+        const prior = cache ? [...cache.values()] : newReceipts;
+        if (prior.some(r => [...r.attacker.asset_ids, ...r.defender.asset_ids].some(id => involved.includes(id)))) {
+            results.push({ ok: false, index: i, error: 'An asset can participate in only one simultaneous clash.' });
+            continue;
+        }
         const resolved = executeResolveClash(item, document, {
             frozenAreaIds,
             rollDie,
-            clashId: `clash-${index}`,
+            day,
+            clashId: `${clashPrefix}-${index}`,
         });
         if (!resolved.ok) {
             results.push({ ok: false, index: i, error: resolved.error });
@@ -494,7 +516,7 @@ export function formatClashReceiptsForCorrection(receipts) {
     const lines = receipts.map(r =>
         `- ${r.clash_id} (${r.objective}): ${r.outcome} — ${r.obligation || r.summary} `
         + `Attacker [${r.attacker.asset_ids.join(', ')}]: killed ${r.attacker.killed}, wounded ${r.attacker.wounded}, set count=${r.attacker.surviving_count}, morale ${r.attacker.morale}; `
-        + `Defender [${r.defender.asset_ids.join(', ')}]: killed ${r.defender.killed}, wounded ${r.defender.wounded}, set count=${r.defender.surviving_count}, morale ${r.defender.morale}.`,
+        + `Defender [${r.defender.asset_ids.join(', ')}]: killed ${r.defender.killed}, wounded ${r.defender.wounded}, set count=${r.defender.surviving_count}, morale ${r.defender.morale}.` + assignmentText(r.attacker, r.defender),
     );
     return `\n\nRESOLVED CLASHES (BINDING — DO NOT REROLL OR OVERRIDE; use evidence "EVOLVED" and keep dice/roll math out of detail and cause)\n${lines.join('\n')}`;
 }
@@ -566,6 +588,25 @@ export function reconcileClashCasualties(document, departures = [], clashReceipt
 
     const applySideCeiling = (side, opposingSide) => {
         if (!side || !Array.isArray(side.asset_ids)) return;
+        if (side.assignments) {
+            for (const row of side.assignments) {
+                const entry = findEntry(row.asset_id);
+                if (!entry) continue;
+                if (!row.surviving_count) {
+                    if (entry.kind === 'departure' || livingHeadcount(entry.asset)) markDead(entry, opposingSide.asset_ids[0]);
+                    continue;
+                }
+                if (entry.asset.kind === 'GROUP' && entry.asset.count !== row.surviving_count) {
+                    adjustments.push({ assetId: row.asset_id, action: 'attributed_count', fromCount: entry.asset.count, toCount: row.surviving_count });
+                    entry.asset.count = row.surviving_count;
+                }
+                if (row.critical_wound && entry.asset.critical_wound?.source_clash_id !== row.critical_wound.source_clash_id) {
+                    entry.asset.critical_wound = { ...row.critical_wound };
+                    adjustments.push({ assetId: row.asset_id, action: 'critical_wound' });
+                }
+            }
+            return;
+        }
         const survivingCeiling = Math.max(0, Number.isFinite(side.surviving_count) ? Math.floor(side.surviving_count) : 0);
         const opposingActor = opposingSide?.asset_ids?.[0] || 'combat';
         const liveEntries = [];

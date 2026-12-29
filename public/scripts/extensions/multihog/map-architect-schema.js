@@ -44,6 +44,7 @@ const ASSET_SCHEMA = Object.freeze({
         knowledge: { type: 'string', enum: ['UNREVEALED', 'SUSPECTED', 'KNOWN'] },
         detail: { type: 'string' },
         origin: { type: 'string', enum: ['INITIAL_MAP'] },
+        is_champion: { type: 'boolean' },
         behavior: { type: 'string', minLength: 1 },
         route: { type: 'array', items: { type: 'string', minLength: 1 } },
         faction: { type: 'string', minLength: 1 },

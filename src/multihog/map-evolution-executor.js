@@ -47,6 +47,7 @@ import {
     RESOLVE_CLASH_TOOL,
     RESOLVE_CLASH_TOOL_NAME,
     executeResolveClashBatch,
+    formatClashReceiptsForCorrection,
     reconcileClashCasualties,
 } from '../../public/scripts/extensions/multihog/map-clash-lib.js';
 import {
@@ -249,6 +250,8 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const rollClashDie = typeof testHooks?.rollClashDie === 'function' ? testHooks.rollClashDie : secureRollDie;
     const run = getJobGenerationRun(repository, job);
     assertIndependentInputRevisions(repository, run, job);
+    const sealed = run.jobs.find(row => row.id === job.id)?.payload?.evolutionResults || {};
+    const seal = (key, result) => repository.sealEvolutionResult({ jobId: job.id, leaseToken: job.leaseToken, key, result });
     const plan = run.mode === 'manual' && run.promptSnapshot?.agentKind === MAP_EVOLUTION_JOB_KIND
         ? run.promptSnapshot.manualEvolution : null;
     // An event is context for ordinary elapsed time, not a direct command. Keep
@@ -482,10 +485,16 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         userPrompt,
         tools,
         clashDocument,
+        passKey,
+        atMinutes,
         frozenAreaIds = [],
         clashReceipts,
         clashCache,
     }) => {
+        if (!clashReceipts.length && sealed[passKey]) {
+            clashReceipts.push(...sealed[passKey]);
+            userPrompt += formatClashReceiptsForCorrection(clashReceipts);
+        }
         let loopMessages = [
             { role: 'system', content: systemContent },
             { role: 'user', content: userPrompt },
@@ -513,6 +522,10 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     });
                     continue;
                 }
+                if (clashReceipts.length) {
+                    toolResults.push({ call, content: JSON.stringify({ error: 'Use only the first resolved batch for this pass.' }) });
+                    continue;
+                }
                 let parsedArgs;
                 try {
                     parsedArgs = typeof call.arguments === 'string' ? JSON.parse(call.arguments || '{}') : call.arguments;
@@ -526,6 +539,9 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 const resolved = executeResolveClashBatch(parsedArgs, clashDocument, {
                     frozenAreaIds,
                     rollDie: rollClashDie,
+                    day: Math.floor(atMinutes / 1440) + 1,
+                    clashPrefix: clashDocument.assets.some(a => a.is_champion)
+                        ? `clash-${createHash('sha256').update(job.id + passKey).digest('hex').slice(0, 16)}` : 'clash',
                     cache: clashCache,
                     nextClashIndex: clashReceipts.length + 1,
                 });
@@ -533,7 +549,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     toolResults.push({ call, content: JSON.stringify({ error: resolved.error }) });
                     continue;
                 }
-                clashReceipts.push(...resolved.newReceipts);
+                clashReceipts.push(...seal(passKey, resolved.newReceipts));
                 toolResults.push({ call, content: JSON.stringify({ clashes: resolved.results }) });
             }
             loopMessages = appendToolExchange(loopMessages, turn.text, turn.toolCalls, toolResults);
@@ -569,7 +585,9 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             if (!crossings.length) break;
             const crossing = crossings[0];
             markCheckedPair(crossing.journeyA.id, crossing.journeyB.id);
-            const roll = rollEnRouteDie(100);
+            const passKey = `road:${crossing.pairKey}`;
+            const rollKey = `encounter:${crossing.pairKey}`;
+            const roll = sealed[rollKey] ?? seal(rollKey, rollEnRouteDie(100));
             const atLabel = formatCampaignTime(repository.database, run.worldId || run.chatId, crossing.atMinutes);
             const baseRecord = {
                 pairKey: crossing.pairKey,
@@ -606,6 +624,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                         userPrompt: withWorldInstructions(userPrompt, settings),
                         tools: [RESOLVE_CLASH_TOOL],
                         clashDocument: roadside.document,
+                        passKey, atMinutes: crossing.atMinutes,
                         frozenAreaIds: [],
                         clashReceipts,
                         clashCache,
@@ -671,6 +690,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                         margin: rolls.margin,
                         attackerKilled: attacker.killed,
                         defenderKilled: defender.killed,
+                        attacker, defender,
                     })),
                 } : {}),
                 ...(applied.clashAdjustments.length ? { clashAdjustments: applied.clashAdjustments } : {}),
@@ -834,6 +854,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 userPrompt: withWorldInstructions(userPrompt + event, settings, site.entryId, 'evolution'),
                 tools,
                 clashDocument: activeDocument,
+                passKey: `site:${key}:${windowEndMinutes}`, atMinutes: windowEndMinutes,
                 frozenAreaIds: prompt.bubble.frozenAreaIds,
                 clashReceipts,
                 clashCache,
@@ -849,6 +870,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                         context: contextFor(site, currentLocation),
                         transaction,
                         currentTime: windowEndTime,
+                        evolutionDay: Math.floor(windowEndMinutes / 1440) + 1,
                         frozenAreaIds: prompt.bubble.frozenAreaIds,
                         observationAllowed: false,
                         authorOnly: worldMode,
@@ -870,12 +892,27 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                             context: contextFor(site, currentLocation),
                             transaction,
                             currentTime: windowEndTime,
+                            evolutionDay: Math.floor(windowEndMinutes / 1440) + 1,
                             frozenAreaIds: prompt.bubble.frozenAreaIds,
                             observationAllowed: false,
                             authorOnly: worldMode,
                             transitContext,
                             documentOverride: docOverride,
                         });
+                }
+            }
+            if (committed.ok && clashReceipts.length) {
+                const assets = [...(committed.document || activeDocument).assets, ...(committed.departures || []).map(dep => dep.carrier)];
+                const assignments = clashReceipts.flatMap(r => [r.attacker, r.defender]).flatMap(side => side.assignments || []);
+                const mismatch = assignments.find(row => {
+                    const asset = assets.find(a => a.id === row.asset_id);
+                    return !asset || (row.entity_id && asset.entity_id !== row.entity_id)
+                        || (row.surviving_count && ['DEAD', 'DESTROYED', 'LEFT', 'REMOVED'].includes(asset.state));
+                });
+                if (mismatch || committed.alreadyApplied) {
+                    committed = { ok: false, errors: [{ code: 'CLASH_ASSIGNMENT_CONFLICT', path: 'map.operations',
+                        hint: mismatch ? `Keep ${mismatch.asset_id} on the map or in a real departure with ${mismatch.surviving_count} survivors. Record deaths with DEAD, never remove participants.`
+                            : 'Use a fresh operation ID for this clash.' }] };
                 }
             }
             if (committed.ok) break;
@@ -992,6 +1029,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 margin: rolls.margin,
                 attackerKilled: attacker.killed,
                 defenderKilled: defender.killed,
+                attacker, defender,
             })) } : {}),
             ...(clashAdjustments.length ? { clashAdjustments } : {}),
             ...(skippedFrozen.length ? { skippedFrozen } : {}) });

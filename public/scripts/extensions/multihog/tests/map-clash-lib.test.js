@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeDungeonMapDocument } from '../dungeon-reality.js';
+import { applyDungeonMapTransaction, formatDungeonMapForEvolution, normalizeDungeonMapDocument } from '../dungeon-reality.js';
 import {
     RESOLVE_CLASH_TOOL,
     RESOLVE_CLASH_TOOL_NAME,
@@ -234,5 +234,69 @@ describe('map-clash-lib (ResolveClash autoresolve)', () => {
         expect(wiped.document.assets.find(a => a.id === 'raiders').count).toBeUndefined();
         expect(wiped.document.assets.find(a => a.id === 'satchel')).toMatchObject({ location: 'approach' });
         expect(wiped.adjustments).toEqual([{ assetId: 'raiders', action: 'blocked_ghost_departure', fromCount: 8, toCount: 0 }]);
+    });
+});
+
+describe('Champion casualties', () => {
+    const clash = baseArgs({ defender_ids: ['captain'], engagement: 'desperate' });
+    function fixture() {
+        const doc = sampleDoc();
+        doc.assets[2].is_champion = true;
+        doc.assets[2].entity_id = 'persistent-id';
+        return doc;
+    }
+    const defeat = (doc, hit, save) => executeResolveClash(clash, doc, {
+        day: 5, rollDie: makeDie([6, 6, 1, 1, ...Array(8).fill(100), hit, save]),
+    }).receipt;
+
+    it('leaves the objective lost, binds the roll, blocks a second save and records recovery', () => {
+        const doc = fixture();
+        const receipt = defeat(doc, 1, 70);
+        expect(receipt.outcome).toBe('decisive_attacker');
+        expect(receipt.defender).toMatchObject({ killed: 0, wounded: 1, surviving_count: 1 });
+        expect(formatClashReceiptsForCorrection([receipt])).toContain('captain alive=1');
+        const hurt = reconcileClashCasualties(doc, [], [receipt]).document;
+        expect(hurt.assets[2].critical_wound).toMatchObject({ active: true, until_day: 8 });
+        expect(formatDungeonMapForEvolution(hurt)).toContain('is_champion=true');
+        expect(reconcileClashCasualties(hurt, [], [receipt]).changed).toBe(false);
+        const lethal = defeat(hurt, 1, 1);
+        expect(lethal.defender.killed).toBe(1);
+        expect(lethal.defender.assignments[0].save).toEqual({ blocked: 'critical_wound' });
+        expect(lethal.rolls.defender_power).toBe(0.85);
+        const cause = 'Safe behind the gate with four days of surgical care.';
+        const heal = day => applyDungeonMapTransaction(hurt, { operation_id: 'recover-1', operations: [{
+            op: 'SET_ASSET', evidence: 'EVOLVED', asset_id: 'captain', recover_critical: true, cause,
+            detail: 'Walking unaided again.',
+        }] }, { evolutionDay: day, currentTime: `Day ${day}, 12:00` });
+        expect(heal(7).ok).toBe(false);
+        const recovered = heal(8);
+        expect(recovered.errors || []).toEqual([]);
+        expect(recovered.document.assets[2].critical_wound).toMatchObject({ active: false, recovery_cause: cause });
+        expect(defeat(recovered.document, 1, 70).defender.killed).toBe(0);
+    });
+
+    it('can die on the first hit and never rolls for an ordinary wound', () => {
+        expect(defeat(fixture(), 1, 71).defender.killed).toBe(1);
+        expect(defeat(fixture(), 100, 1).defender.assignments[0].save).toBeUndefined();
+        const group = fixture();
+        Object.assign(group.assets[2], { kind: 'GROUP', count: 1 });
+        expect(defeat(group, 1, 1).defender.killed).toBe(1);
+    });
+
+    it('allocates mixed losses without replacing a saved casualty and carries the injury on departure', () => {
+        const doc = fixture();
+        const mixed = { ...clash, defender_ids: ['captain', 'militia'] };
+        const rollDie = makeDie([6, 6, 1, 1, ...Array(8).fill(100), 1, ...Array(6).fill(100), 1, 1]);
+        const cache = new Map();
+        const receipt = executeResolveClashBatch(mixed, doc, { rollDie, cache }).newReceipts[0];
+        expect(receipt.defender).toMatchObject({ killed: 0, wounded: 1, surviving_count: 7 });
+        expect(receipt.defender.assignments[0].save.survived).toBe(true);
+        const replay = executeResolveClashBatch(mixed, doc, { cache, rollDie: () => { throw Error('rerolled'); } });
+        expect(replay.results[0].defender).toEqual(receipt.defender);
+        const [carrier] = doc.assets.splice(2, 1);
+        doc.assets[1].count = 5;
+        const result = reconcileClashCasualties(doc, [{ carrier }], [receipt]);
+        expect(result.document.assets[1].count).toBe(6);
+        expect(result.departures[0].carrier.critical_wound.active).toBe(true);
     });
 });

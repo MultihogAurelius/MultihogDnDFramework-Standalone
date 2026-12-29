@@ -12,6 +12,7 @@ export const SECRET_KEYS = Object.freeze({
     VLLM: 'api_key_vllm',
     APHRODITE: 'api_key_aphrodite',
     TABBY: 'api_key_tabby',
+    CUSTOM_IMAGE: 'api_key_custom_image',
     OPENAI: 'api_key_openai',
     NOVEL: 'api_key_novel',
     CLAUDE: 'api_key_claude',

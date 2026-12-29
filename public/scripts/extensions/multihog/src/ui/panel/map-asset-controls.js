@@ -79,6 +79,13 @@ function buildAssetFields(host, map, asset, location, readable) {
     description.maxLength = 12000;
     addField('detail', 'Description', description, asset?.detail, true);
     if (!gateway) {
+        const champion = select('is_champion', 'Champion', ['No', 'Yes'], asset?.is_champion ? 'Yes' : 'No');
+        const updateChampion = () => {
+            champion.disabled = fields.kind.value !== 'CREATURE';
+            if (champion.disabled) champion.value = 'No';
+        };
+        fields.kind.addEventListener('change', updateChampion);
+        updateChampion();
         text('behavior', 'Behavior', 2000);
         text('faction', 'Faction', 240);
         text('owner', 'Owner', 240);
@@ -242,8 +249,10 @@ export function bindMapAssetControls(root, { readable, hideAssetTip, getDocument
             const changes = {};
             for (const [key, input] of Object.entries(fields)) {
                 if (asset && input.value === original[key]) continue;
-                changes[key] = key === 'count' ? (input.value ? input.valueAsNumber : null)
-                    : key === 'location' ? (input.value || null) : input.value.trim();
+                if (key === 'is_champion' && input.disabled && !asset?.is_champion) continue;
+                changes[key] = key === 'is_champion' ? input.value === 'Yes'
+                    : key === 'count' ? (input.value ? input.valueAsNumber : null)
+                        : key === 'location' ? (input.value || null) : input.value.trim();
             }
             if (asset && !Object.keys(changes).length) {
                 closeDraft();

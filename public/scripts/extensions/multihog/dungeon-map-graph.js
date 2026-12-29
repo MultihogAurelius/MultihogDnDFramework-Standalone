@@ -438,6 +438,13 @@ export function renderDungeonMapReadableHtml(mapDocument, { revealAll = true, ma
         const nested = new Set(ancestors);
         if (id) nested.add(id);
         const metadata = [];
+        if (revealAll && asset.is_champion) metadata.push('<b>Champion</b>');
+        const wound = asset.critical_wound;
+        if (revealAll && wound) {
+            metadata.push(wound.active
+                ? `<b>Critical wound:</b> ${escapeHtml(wound.summary)} &middot; Earliest recovery Day ${escapeHtml(String(wound.until_day))}`
+                : `<b>Recovered Day ${escapeHtml(String(wound.recovered_day))}:</b> ${escapeHtml(wound.recovery_cause || '')}`);
+        }
         if (asset.behavior) metadata.push(`<b>Behavior:</b> ${escapeHtml(asset.behavior)}`);
         if (asset.route?.length) {
             metadata.push(`<b>Route:</b> ${asset.route.map(routeId => escapeHtml(areaDisplayName(routeId, revealAll, visibleIds, areasById))).join(' &rarr; ')}`);

@@ -5,10 +5,33 @@ import fetch from 'node-fetch';
 import FormData from 'form-data';
 import express from 'express';
 
+import { getAppStateRepository } from '../app-state/registry.js';
+import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
+import { requestCustomImage } from '../multihog/custom-image.js';
 import { delay } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 
 export const router = express.Router();
+
+router.post('/custom-image', async (request, response) => {
+    const controller = new AbortController();
+    response.once('close', () => controller.abort());
+    try {
+        const directories = request.user.directories;
+        const settings = getAppStateRepository(directories.root).getDocument(DOCUMENT_TYPES.NATIVE_SETTINGS, SINGLETON_DOCUMENT_KEY);
+        const sd = settings?.value?.extension_settings?.sd;
+        const { url, model, auth, size, prompt, width, height } = request.body;
+        if (sd?.source !== 'custom_image' || url !== sd.custom_image_url || model !== sd.custom_image_model
+            || auth !== Boolean(sd.custom_image_auth) || size !== (sd.custom_image_size || '')) {
+            return response.status(409).send('Wait for custom image settings to save and try again.');
+        }
+        response.json(await requestCustomImage({ sd, prompt, width, height, directories, readSecret, signal: controller.signal }));
+    } catch (error) {
+        const message = /^Image provider returned HTTP \d{3}\.$/.test(error.message) ? error.message
+            : 'Custom image generation failed. Check the URL, model, key and size.';
+        response.status(502).send(message);
+    }
+});
 
 router.post('/generate-voice', async (request, response) => {
     try {

@@ -54,6 +54,7 @@
                 <option value="huggingface">HuggingFace Inference API (serverless)</option>
                 <option value="nanogpt">NanoGPT</option>
                 <option value="novel">NovelAI Diffusion</option>
+                <option value="custom_image">Custom (OpenAI-compatible)</option>
                 <option value="openai">OpenAI</option>
                 <option value="openrouter">OpenRouter</option>
                 <option value="pollinations">Pollinations</option>
@@ -187,6 +188,22 @@
             </div>
             <div data-sd-source="zai">
                 <b>Will use Common API. Coding API is not supported!</b>
+            </div>
+            <div data-sd-source="custom_image">
+                <label for="sd_custom_image_url">API base URL (include /v1 if required)</label>
+                <input id="sd_custom_image_url" class="text_pole" type="url" placeholder="https://api.inferway.ai/v1" />
+                <label for="sd_custom_image_model">Model ID</label>
+                <input id="sd_custom_image_model" class="text_pole" type="text" placeholder="inferway/image-2.1-uncensored" />
+                <label for="sd_custom_image_size">Fixed size for all images (optional)</label>
+                <input id="sd_custom_image_size" class="text_pole" type="text" placeholder="1024x1024" />
+                <div class="flex-container alignItemsCenter">
+                    <div class="menu_button menu_button_icon manage-api-keys" data-key="api_key_custom_image">
+                        <i class="fa-fw fa-solid fa-key"></i><span>Manage key</span>
+                    </div>
+                    <label class="checkbox_label"><input type="checkbox" id="sd_custom_image_auth" /> Send key to this base URL</label>
+                </div>
+                <button type="button" class="menu_button menu_button_icon" id="sd_custom_image_test">Test generation</button>
+                <small>Generates one image and may use credits.</small>
             </div>
             <div data-sd-source="openai,aimlapi,zai">
                 <div class="flex-container">

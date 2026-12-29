@@ -576,6 +576,14 @@ export function normalizeDungeonMapDocument(raw, siteFallback = '') {
         if (lastLocation) normalized.last_location = lastLocation;
         const behavior = String(asset?.behavior || '').trim();
         if (behavior) normalized.behavior = behavior;
+        if (normalized.kind === 'CREATURE' && !(Number(asset.count) > 1)) {
+            if (asset.is_champion === true) normalized.is_champion = true;
+            const wound = asset.critical_wound;
+            if (wound && typeof wound.active === 'boolean' && Number.isSafeInteger(wound.until_day)
+                && typeof wound.source_clash_id === 'string' && typeof wound.summary === 'string') {
+                normalized.critical_wound = clone(wound);
+            }
+        }
         for (const field of ['faction', 'owner', 'duration', 'cause', 'actor', 'changed_at', 'entity_id']) {
             const value = String(asset?.[field] || '').trim();
             if (value) normalized[field] = value;
@@ -879,7 +887,7 @@ export function validateDungeonMapArchitecture(raw, { site = '', entrance = '', 
     }
 
     const assetIds = new Set();
-    const allowedAsset = new Set(['id', 'kind', 'name', 'location', 'state', 'knowledge', 'detail', 'origin', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'cause', 'actor', 'changed_at']);
+    const allowedAsset = new Set(['is_champion', 'id', 'kind', 'name', 'location', 'state', 'knowledge', 'detail', 'origin', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'cause', 'actor', 'changed_at']);
     for (let index = 0; index < (Array.isArray(raw.assets) ? raw.assets.length : 0); index++) {
         const asset = raw.assets[index];
         const path = `$.assets[${index}]`;
@@ -895,6 +903,9 @@ export function validateDungeonMapArchitecture(raw, { site = '', entrance = '', 
         else if (assetIds.has(id)) errors.push(architectureError('DUPLICATE_ASSET_ID', `${path}.id`, id, 'Every asset ID must be unique.'));
         else assetIds.add(id);
         if (typeof asset.name !== 'string' || !asset.name.trim()) errors.push(architectureError('MISSING_ASSET_NAME', `${path}.name`, asset.name, 'Supply a concise entity name.'));
+        if (asset.is_champion !== undefined && (typeof asset.is_champion !== 'boolean' || asset.kind !== 'CREATURE' || Number(asset.count) > 1)) {
+            errors.push(architectureError('INVALID_CHAMPION', `${path}.is_champion`, asset.is_champion, 'Only individual CREATUREs can be Champions.'));
+        }
         if (!ASSET_KINDS.includes(asset.kind)) errors.push(architectureError('INVALID_ASSET_KIND', `${path}.kind`, asset.kind, `Use one of: ${ASSET_KINDS.join(', ')}.`));
         if (SETTLEMENT_ONLY_ASSET_KINDS.includes(asset.kind) && resolvedKind !== 'SETTLEMENT') {
             errors.push(architectureError('ASSET_KIND_NOT_ALLOWED', `${path}.kind`, asset.kind, `${asset.kind} is allowed only on SETTLEMENT maps.`));
@@ -2313,10 +2324,10 @@ function validateOperationShape(operation, index, errors) {
     const byOperation = {
         ADD_AREA: ['name', 'knowledge', 'geometry', 'connections'],
         SET_AREA: ['area_id', 'knowledge', 'geometry_append', 'geometry_replace'],
-        ADD_ASSET: ['name', 'kind', 'location', 'state', 'knowledge', 'detail', 'origin', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'distinct_from'],
+        ADD_ASSET: ['is_champion', 'name', 'kind', 'location', 'state', 'knowledge', 'detail', 'origin', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'distinct_from'],
         MOVE_ASSET: ['asset_id', 'to', 'from', 'state', 'knowledge', 'detail'],
         TRANSFER_STOCK: ['asset_id', 'to', 'quantity', 'expected_count'],
-        SET_ASSET: ['asset_id', 'name', 'state', 'knowledge', 'detail', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'notEntered', 'local_producer'],
+        SET_ASSET: ['recover_critical', 'asset_id', 'name', 'state', 'knowledge', 'detail', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'notEntered', 'local_producer'],
         REMOVE_ASSET: ['asset_id', 'knowledge', 'detail'],
         SET_CONNECTION: ['from', 'to', 'state', 'detail', 'bidirectional'],
         DEPART_ASSET: ['asset_id', 'route_id', 'to_site', 'travel_minutes', 'purpose', 'travel_posture'],
@@ -2614,6 +2625,11 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                 if (value) asset[field] = value;
             }
             applyAssetCount(asset, operation.count, `${path}.count`, errors);
+            if (operation.is_champion !== undefined) {
+                if (typeof operation.is_champion !== 'boolean' || kind !== 'CREATURE' || asset.count > 1) {
+                    errors.push(mapError('INVALID_CHAMPION', `${path}.is_champion`, operation.is_champion, 'Only individual CREATUREs can be Champions.'));
+                } else if (operation.is_champion) asset.is_champion = true;
+            }
             if (operation.route != null) {
                 if (!Array.isArray(operation.route)) errors.push(mapError('INVALID_FIELD', `${path}.route`, operation.route, 'Use an array of exact area IDs or labels.'));
                 else {
@@ -2763,7 +2779,7 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                 continue;
             }
 
-            const mutableFields = ['name', 'state', 'knowledge', 'detail', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'notEntered', 'cause', 'actor'];
+            const mutableFields = ['recover_critical', 'name', 'state', 'knowledge', 'detail', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'notEntered', 'cause', 'actor'];
             if (!mutableFields.some(field => operation[field] != null)) {
                 errors.push(mapError('EMPTY_OPERATION', path, operation, 'SET_ASSET must change at least one mutable field.'));
                 continue;
@@ -2812,6 +2828,21 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                 if (operation[field] != null) asset[field] = String(operation[field] || '').trim();
             }
             if (operation.count != null) applyAssetCount(asset, operation.count, `${path}.count`, errors);
+            if ((asset.is_champion || asset.critical_wound) && asset.count > 1) {
+                errors.push(mapError('INVALID_COUNT', `${path}.count`, asset.count, 'Keep this individual separate from groups.'));
+            }
+            if (operation.recover_critical !== undefined) {
+                const wound = asset.critical_wound;
+                const reason = typeof operation.cause === 'string' ? operation.cause.trim() : '';
+                if (operation.recover_critical !== true || evidence !== 'EVOLVED' || !wound?.active || !reason
+                    || !Number.isInteger(options.evolutionDay) || options.evolutionDay < wound.until_day
+                    || isPlayCanonLockedState(asset.state)) {
+                    errors.push(mapError('INVALID_RECOVERY', `${path}.recover_critical`, operation.recover_critical,
+                        'Only recover an active wound from its earliest day with a cause explaining established care and safety.'));
+                } else {
+                    asset.critical_wound = { ...wound, active: false, recovered_day: options.evolutionDay, recovery_cause: reason };
+                }
+            }
             if (operation.notEntered != null) {
                 if (asset.kind !== 'BUILDING') errors.push(mapError('FIELD_NOT_ALLOWED', `${path}.notEntered`, operation.notEntered, 'notEntered is valid only on BUILDING assets.'));
                 else if (typeof operation.notEntered !== 'boolean') errors.push(mapError('INVALID_FIELD', `${path}.notEntered`, operation.notEntered, 'Use true or false.'));
@@ -3084,7 +3115,7 @@ export function buildDungeonMapCommitSchema() {
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['ADD_ASSET'] }, evidence, observed, cause, actor, thread_status, name: { type: 'string' }, kind: { type: 'string', enum: ASSET_KINDS }, location: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, origin: { type: 'string' }, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'Living members of this one asset. Packs, patrols, garrisons, and swarms are one GROUP with count >= 2. Named individuals are CREATURE and omit count or use 1. Never 0 — use DESTROYED/DEAD.' }, distinct_from: { type: 'array', items: { type: 'string' } } },
+            properties: { op: { type: 'string', enum: ['ADD_ASSET'] }, is_champion: { type: 'boolean' }, evidence, observed, cause, actor, thread_status, name: { type: 'string' }, kind: { type: 'string', enum: ASSET_KINDS }, location: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, origin: { type: 'string' }, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'Living members of this one asset. Packs, patrols, garrisons, and swarms are one GROUP with count >= 2. Named individuals are CREATURE and omit count or use 1. Never 0 — use DESTROYED/DEAD.' }, distinct_from: { type: 'array', items: { type: 'string' } } },
             required: ['op', 'evidence', 'name', 'kind', 'location', 'state', 'knowledge', 'cause'],
         },
         {
@@ -3094,7 +3125,7 @@ export function buildDungeonMapCommitSchema() {
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['SET_ASSET'] }, evidence, observed, cause, actor, thread_status, asset_id: { type: 'string' }, name: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'New quantity or living headcount. Use TRANSFER_STOCK for tracked deliveries. Use DESTROYED/DEAD when none of a group remain.' }, local_producer: { type: 'string', description: 'Map Evolution only. Exact co-located living asset ID producing this increase from local resources. Give the production cause.' }, notEntered: { type: 'boolean', description: 'BUILDING-only first-entry population gate. Set false explicitly after successful population or an intentionally empty resolution.' } },
+            properties: { op: { type: 'string', enum: ['SET_ASSET'] }, recover_critical: { type: 'boolean' }, evidence, observed, cause, actor, thread_status, asset_id: { type: 'string' }, name: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'New quantity or living headcount. Use TRANSFER_STOCK for tracked deliveries. Reduce count for attrition; DESTROYED/DEAD only when none remain. Do not split a pack into singleton CREATUREs.' }, local_producer: { type: 'string', description: 'Map Evolution only. Exact co-located living asset ID producing this increase from local resources. Give the production cause.' }, notEntered: { type: 'boolean', description: 'BUILDING-only first-entry population gate. Set false explicitly after successful population or an intentionally empty resolution.' } },
             required: ['op', 'evidence', 'asset_id', 'cause'],
         },
         {
@@ -3218,6 +3249,8 @@ export function formatDungeonMapForUpdater(document, currentLocation = '', optio
         if (asset.kind === 'BUILDING') bits.push(`notEntered=${asset.notEntered !== false}`);
         if (Number.isInteger(asset.count)) bits.push(`count=${asset.count}`);
         if (asset.partyReserve) bits.push('partyReserve=true');
+        if (asset.is_champion) bits.push('is_champion=true');
+        if (asset.critical_wound) bits.push(`critical_wound=${JSON.stringify(asset.critical_wound)}`);
         if (asset.faction) bits.push(`faction=${asset.faction}`);
         if (asset.behavior) bits.push(`behavior=${asset.behavior}`);
         if (Array.isArray(asset.route) && asset.route.length) bits.push(`route=${asset.route.join('>')}`);
