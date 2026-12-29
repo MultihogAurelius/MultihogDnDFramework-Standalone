@@ -7227,7 +7227,7 @@ textarea.rt-cr-input {
 .rt-map-studio.rt-world-bar label.rt-world-bar-select {
     display: flex;
     align-items: center;
-    flex: 1 1 220px;
+    flex: 1 1 calc(100% - 48px);
     min-width: 0;
     margin: 0;
     gap: 8px;
@@ -7247,9 +7247,14 @@ textarea.rt-cr-input {
 }
 .rt-world-bar-actions {
     display: flex;
+    flex: 1 1 100%;
     flex-wrap: wrap;
     align-items: center;
-    gap: 7px;
+    justify-content: center;
+    gap: 8px;
+}
+.rt-world-bar .rt-aw-world-preview {
+    text-align: center;
 }
 .rt-world-bar button[data-world="create"] {
     color: #fcd98a;
