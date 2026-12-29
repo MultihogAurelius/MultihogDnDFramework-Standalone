@@ -253,7 +253,8 @@ describe('server-owned Game Systems Wizard', () => {
         const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'other' });
         const setup = { version: 4, gameSystemStates: { [systemId]: true, unrelated: true },
             customFieldStates: { REPUTATION: true, OTHER: false }, syspromptSnippetStates: { [system.syspromptLibraryId]: true, another: false } };
-        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+        const otherConfigRevision = repository.getComponent('campaign', other.chatId, 'campaign-config').revision;
+        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: otherConfigRevision,
             mutationId: 'other-config', operations: [{ type: 'set', path: 'setup', value: setup },
                 { type: 'set', path: 'blockOrder', value: ['CHARACTER', 'REPUTATION', 'OTHER'] },
                 { type: 'set', path: 'syspromptSectionOrder', value: [`lib:${system.syspromptLibraryId}`, 'base:world'] }] });
@@ -262,7 +263,7 @@ describe('server-owned Game Systems Wizard', () => {
         expect(() => repository.manageGameSystem(input)).toThrow('Deletion crash'); repository.testHooks = {};
         expect(repository.getComponent('campaign', other.chatId, 'campaign-config').value.setup).toEqual(setup);
         const deleted = repository.manageGameSystem(input);
-        expect(deleted.affectedCampaigns).toEqual([{ chatId: other.chatId, revision: 2 }]);
+        expect(deleted.affectedCampaigns).toEqual([{ chatId: other.chatId, revision: otherConfigRevision + 2 }]);
         expect(repository.getComponent('global', 'current', 'global-config').value.gameSystemDatabase).toEqual([]);
         const value = repository.getComponent('campaign', other.chatId, 'campaign-config').value;
         expect(value.setup).toEqual({ version: 4, gameSystemStates: { unrelated: true }, customFieldStates: { OTHER: false }, syspromptSnippetStates: { another: false } });
@@ -289,7 +290,8 @@ describe('server-owned Game Systems Wizard', () => {
     test('another affected campaign with queued jobs blocks the entire deletion', () => {
         const { systemId } = repository.approveGameSystem(approval());
         const other = chats.createChat({ kind: 'character', ownerKey: 'busy', name: 'Busy', mutationId: 'busy' });
-        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config',
+            expectedRevision: repository.getComponent('campaign', other.chatId, 'campaign-config').revision,
             mutationId: 'busy-setup', operations: [{ type: 'set', path: 'setup', value: { version: 4, gameSystemStates: { [systemId]: true } } }] });
         chats.queueGeneration({ chatId: other.chatId, expectedRevision: other.revision, loadToken: other.loadToken,
             mutationId: 'busy-turn', profileId: profile.id, userMessage: { is_user: true, mes: 'Waiting turn.' } });
@@ -302,7 +304,8 @@ describe('server-owned Game Systems Wizard', () => {
     test('old failed jobs in a finalized run do not block deleting a game system', () => {
         const { systemId } = repository.approveGameSystem(approval());
         const other = chats.createChat({ kind: 'character', ownerKey: 'failed', name: 'Failed Job', mutationId: 'failed-chat' });
-        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config',
+            expectedRevision: repository.getComponent('campaign', other.chatId, 'campaign-config').revision,
             mutationId: 'failed-setup', operations: [{ type: 'set', path: 'setup', value: { version: 4, gameSystemStates: { [systemId]: true } } }] });
         const queued = chats.queueGeneration({ chatId: other.chatId, expectedRevision: other.revision, loadToken: other.loadToken,
             mutationId: 'failed-turn', profileId: profile.id, userMessage: { is_user: true, mes: 'Old turn.' } });
@@ -430,14 +433,15 @@ describe('server-owned Game Systems Wizard', () => {
     test.each([false, true])('Control Room deletion clears matching references in another campaign (recycled: %s)', recycled => {
         repository.commitControlRoom(control([createSection()]));
         const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'other' });
-        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+        repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config',
+            expectedRevision: repository.getComponent('campaign', other.chatId, 'campaign-config').revision,
             mutationId: 'other-control', operations: [{ type: 'set', path: 'setup', value: { version: 4, syspromptSnippetStates: { [sectionId]: true, other: true } } },
                 { type: 'set', path: 'syspromptSectionOrder', value: ['lib:' + sectionId, 'base:loot'] }] });
         const deleted = recycled ? chats.deleteChat({ chatId: other.chatId, expectedRevision: other.revision,
             loadToken: other.loadToken, mutationId: 'recycle-other' }) : null;
         repository.commitControlRoom(control([{ type: 'delete', id: sectionId }], { mutationId: 'delete-section' }));
         if (deleted) {
-            expect(() => repository.getComponent('campaign', other.chatId, 'campaign-config')).toThrow('Chat not found.');
+            expect(() => repository.getComponent('campaign', other.chatId, 'campaign-config')).toThrow(expect.objectContaining({ code: 'CHAT_NOT_FOUND' }));
             chats.restoreChat({ chatId: other.chatId, expectedRevision: deleted.revision, loadToken: deleted.loadToken, mutationId: 'restore-other' });
         }
         expect(repository.getComponent('campaign', other.chatId, 'campaign-config').value).toMatchObject({
@@ -461,7 +465,8 @@ describe('server-owned Game Systems Wizard', () => {
         const { systemId } = repository.approveGameSystem(approval());
         const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'other-half' });
         repository.commitComponent({
-            scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+            scope: 'campaign', scopeId: other.chatId, component: 'campaign-config',
+            expectedRevision: repository.getComponent('campaign', other.chatId, 'campaign-config').revision,
             mutationId: 'other-half-config',
             operations: [
                 { type: 'set', path: 'setup', value: { version: 4, gameSystemStates: { [systemId]: true }, customFieldStates: { REPUTATION: true, OTHER: true } } },

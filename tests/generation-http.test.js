@@ -1031,7 +1031,9 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         const snapshot = await (await fetch(`${url}/${queued.body.runId}`)).json();
         expect(snapshot.status).toBe('aborted');
         expect(snapshot.draft).toBeNull();
-        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
+        const messages = chats.getChat(chat.chatId).messages;
+        expect(messages).toHaveLength(2);
+        expect(messages[1]).toMatchObject({ mes: partial, extra: { streaming: false } });
     });
 
     test('the public abort route cancels a running post-turn agent when cancelPostTurn is explicitly requested', async () => {

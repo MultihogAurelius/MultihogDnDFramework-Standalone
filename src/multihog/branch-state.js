@@ -237,7 +237,12 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
         variantMap.set(row.variantId, row.selected ? selected?.variant_id : crypto.randomUUID());
     }
     const components = baseline.components.map(component => ({ ...component, value: remap(component.value) }));
-    if (!components.some(component => component.name === 'campaign-config')) components.push({ name: 'campaign-config', value: {} });
+    if (!components.some(component => component.name === 'campaign-config')) {
+        components.push({
+            name: 'campaign-config',
+            value: baseline.scopeState?.spatial ? { syspromptModules: { world_maps: true } } : {},
+        });
+    }
     for (const component of components) {
         if (component.name === 'campaign-config') component.value.lorebookScopeId = targetChatId;
         const payload = JSON.stringify(component.value);
