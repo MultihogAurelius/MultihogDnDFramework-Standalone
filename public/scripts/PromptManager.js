@@ -803,7 +803,7 @@ class PromptManager {
         // Trigger re-render when token settings are changed
         document.getElementById('openai_max_context').addEventListener('change', (event) => {
             if (!(event.target instanceof HTMLInputElement)) return;
-            this.serviceSettings.openai_max_context = event.target.value;
+            this.serviceSettings.openai_max_context = Number(event.target.value);
             if (this.activeCharacter) this.renderDebounced();
         });
 
