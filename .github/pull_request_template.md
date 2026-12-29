@@ -4,6 +4,8 @@
 >
 > [Multihog review macros](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/blob/main/CONTRIBUTING.md#review-macros) · `PROCESSING` means a reply is coming. `PREMISE_REJECTED` means discuss why the change belongs before writing more code.
 
+**Know what Multihog already does.** After your summary, show where the current approach falls short and how your change improves that same case. Ignoring an existing solution means immediate rejection.
+
 **Negative engineering. Do the most with the least.** What would you lose by removing each new dependency or extra layer? Cut anything that isn’t load-bearing before submitting.
 
 **Replace this notice with your own summary before submitting.** Use plain English and zero jargon. The benefit should be clear in 10 seconds.
