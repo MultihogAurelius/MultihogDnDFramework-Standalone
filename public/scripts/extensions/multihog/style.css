@@ -16146,6 +16146,16 @@ html.rt-cyoa-active #send_textarea::placeholder {
 }
 .rt-sim-chronicle-item h5 { margin: 0 0 8px; font-size: 13px; }
 .rt-sim-chronicle-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; line-height: 1.4; }
+.rt-entity-history-list {
+    height: clamp(12rem, 30vh, 22rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    padding: .5rem .65rem .5rem 1.75rem;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .025);
+}
 .rt-sim-chronicle-group { margin-block: 8px; overflow-wrap: anywhere; }
 .rt-sim-chronicle-group h6 { margin: .75em 0 .3em; font-size: 15px; }
 .rt-sim-chronicle-group .rt-chronicle-prose {

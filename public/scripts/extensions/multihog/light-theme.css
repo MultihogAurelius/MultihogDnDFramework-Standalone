@@ -1423,6 +1423,10 @@ body.rt-theme-light-active .rt-sim-chronicle-item {
     border-color: rgba(70, 45, 15, .16);
     background: rgba(255, 255, 255, .52);
 }
+body.rt-theme-light-active .rt-entity-history-list {
+    border-color: rgba(70, 45, 15, .16);
+    background: rgba(255, 255, 255, .52);
+}
 body.rt-theme-light-active .rt-sim-chronicle-group .is-cited { border-color: #0f766e; }
 body.rt-theme-light-active .rt-chronicle-auto input[type="checkbox"],
 body.rt-theme-light-active .rt-entity-choices input[type="checkbox"] { accent-color: #0f766e; }

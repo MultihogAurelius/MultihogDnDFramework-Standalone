@@ -64,9 +64,86 @@ describe('Chronicle reader', () => {
             }
             const result = draw();
             expect(result.history).toBe(true);
+            expect(result.root.children.at(-1).className).toContain('rt-entity-history-list');
             expect(result.root.children.at(-1).children.map(item => item.textContent)).toEqual(['A', 'B']);
             result.root.children[1].onclick();
-            expect(draw().history).toBe(false);
+            const afterBack = draw();
+            expect(afterBack.history).toBe(false);
+            expect(afterBack.root.children[1].open).toBe(false);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('keeps the entity history drawer open, preserves search and scroll when unchecking the last entity', () => {
+        const reader = createChronicleReader();
+        const ticks = [{ id: 'step', activity: { events: ['Alpha', 'Beta'].map(name => ({ name, entityId: name })) } }];
+        function element() {
+            const el = {
+                children: [],
+                _text: '',
+                setAttribute() {},
+                append(...nodes) { this.children.push(...nodes); },
+                get textContent() { return this._text || this.children.map(child => child.textContent).join(''); },
+                set textContent(value) { this._text = value; },
+            };
+            return el;
+        }
+        vi.stubGlobal('document', { createElement: element });
+        try {
+            const draw = () => {
+                const root = element();
+                const history = reader.history(root, ticks, () => {}, event => event.name);
+                return { root, history };
+            };
+            const first = draw();
+            const picker = first.root.children[1];
+            expect(picker.open).toBe(false);
+            const search = picker.children[1];
+            const choices = picker.children[2];
+            search.value = 'a';
+            search.oninput();
+            choices.scrollTop = 42;
+            choices.onscroll();
+            const alphaCheck = choices.children[0].children[0];
+            alphaCheck.checked = true;
+            alphaCheck.onchange();
+
+            const selectedView = draw();
+            expect(selectedView.history).toBe(true);
+            const selectedPicker = selectedView.root.children[0];
+            expect(selectedPicker.open).toBe(true);
+            expect(selectedPicker.children[1].value).toBe('a');
+            expect(selectedPicker.children[2].scrollTop).toBe(42);
+
+            // Unchecking the last selected entity keeps the drawer open with nothing checked.
+            const alphaCheckSelected = selectedPicker.children[2].children[0].children[0];
+            alphaCheckSelected.checked = false;
+            alphaCheckSelected.onchange();
+
+            const afterUncheck = draw();
+            expect(afterUncheck.history).toBe(false);
+            const afterPicker = afterUncheck.root.children[1];
+            expect(afterPicker.open).toBe(true);
+            expect(afterPicker.children[1].value).toBe('a');
+            expect(afterPicker.children[2].scrollTop).toBe(42);
+
+            // Back to Chronicle explicitly closes the drawer.
+            const recheck = afterPicker.children[2].children[0].children[0];
+            recheck.checked = true;
+            recheck.onchange();
+            draw().root.children[1].onclick();
+            expect(draw().root.children[1].open).toBe(false);
+
+            // reset() clears drawer open state, search query, and scroll position.
+            const reopen = draw().root.children[1];
+            reopen.open = true;
+            reopen.ontoggle();
+            reader.reset();
+            const afterReset = draw().root.children[1];
+            expect(afterReset.open).toBe(false);
+            expect(afterReset.children[1].value).toBe('');
+            expect(afterReset.children[2].scrollTop).toBeUndefined();
         } finally {
             vi.unstubAllGlobals();
         }

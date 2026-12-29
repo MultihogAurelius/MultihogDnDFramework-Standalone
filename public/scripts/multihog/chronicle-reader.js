@@ -191,7 +191,7 @@ function parseSavedAccount(saved, tickId, signature) {
 export function createChronicleReader() {
     const accounts = new Map();
     const selected = new Set();
-    let automatic = false, newest = '', writeNext = '';
+    let automatic = false, newest = '', writeNext = '', pickerOpen = false, searchQuery = '', choicesScrollTop = 0;
     function toggleAutomatic(root, redraw) {
         const label = node('label', '');
         label.className = 'rt-chronicle-auto';
@@ -257,6 +257,9 @@ export function createChronicleReader() {
             selected.clear();
             automatic = false;
             newest = writeNext = '';
+            pickerOpen = false;
+            searchQuery = '';
+            choicesScrollTop = 0;
         },
         interpretation(tickId, activity) {
             return resolveInterpretation(tickId, activity);
@@ -432,17 +435,26 @@ export function createChronicleReader() {
             if (!selected.size && latest) toggleAutomatic(root, redraw);
             if (!subjects.size) return false;
             const picker = node('details', '');
-            picker.open = selected.size > 0;
+            picker.open = pickerOpen;
+            picker.ontoggle = () => {
+                if (picker.isConnected !== false) pickerOpen = Boolean(picker.open);
+            };
             picker.append(node('summary', 'Entity history' + (selected.size ? ' (' + selected.size + ')' : '')));
             const choices = node('div', '');
             choices.className = 'rt-entity-choices';
+            choices.onscroll = () => { choicesScrollTop = choices.scrollTop; };
             const search = node('input', '');
             search.type = 'search';
             search.placeholder = 'Find a person, group or object';
             search.setAttribute('aria-label', search.placeholder);
-            search.oninput = () => {
+            search.value = searchQuery;
+            const applySearch = () => {
                 const query = search.value.trim().toLocaleLowerCase();
                 for (const label of choices.children) label.hidden = !label.textContent.toLocaleLowerCase().includes(query);
+            };
+            search.oninput = () => {
+                searchQuery = search.value;
+                applySearch();
             };
             const labels = new Map();
             for (const [key, subject] of [...subjects].sort((a, b) => a[1].name.localeCompare(b[1].name))) {
@@ -454,22 +466,28 @@ export function createChronicleReader() {
                 check.type = 'checkbox';
                 check.checked = selected.has(key);
                 check.onchange = () => {
-                    if (check.checked) selected.add(key);
-                    else selected.delete(key);
+                    if (check.checked) {
+                        selected.add(key);
+                        pickerOpen = true;
+                    } else {
+                        selected.delete(key);
+                    }
                     redraw();
                 };
                 label.append(check, node('span', name + (index > 1 ? ' (' + index + ')' : '')));
                 choices.append(label);
             }
+            if (searchQuery) applySearch();
             picker.append(search, choices);
             root.append(picker);
+            if (choicesScrollTop) choices.scrollTop = choicesScrollTop;
             if (!selected.size) return false;
             const clear = node('button', 'Back to Chronicle');
             clear.type = 'button';
             clear.className = 'rt-sim-preset-btn';
-            clear.onclick = () => { selected.clear(); redraw(); };
+            clear.onclick = () => { selected.clear(); pickerOpen = false; redraw(); };
             const list = node('ol', '');
-            list.className = 'rt-sim-chronicle-list';
+            list.className = 'rt-sim-chronicle-list rt-entity-history-list';
             for (const { keys, event, movement, time } of rows) {
                 if (!keys.some(key => selected.has(key))) continue;
                 list.append(node('li', [time, movement || (event.kind === 'travel' ? event.name + ' traveled.' : describe(event, true))].filter(Boolean).join(' · ')));
