@@ -2,7 +2,7 @@
 
 ## Current status and next step
 
-Both author panels now offer location prose and a separate multi-entity log across the retained timeline. Commit `a02fb00ec` added committed activity and author playback. Commit `2c0cd6662` moved playback onto the full World Map. The first [Stage 5](#5-add-the-optional-visualization-agent) prose pass is available. Persistent accounts and synchronized visual cues remain open.
+Both author panels now offer location prose and a separate multi-entity log across the retained timeline. Commit `a02fb00ec` added committed activity and author playback. Commit `2c0cd6662` moved playback onto the full World Map. The first [Stage 5](#5-add-the-optional-visualization-agent) prose pass is available. **Implement [map events and synchronized captions](#map-events-and-synchronized-captions) next.** Start with a tick that has no journeys. Persistent accounts remain a separate follow-up.
 
 | Stage | Implemented on this branch | Still open |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ Both author panels now offer location prose and a separate multi-entity log acro
 | 2. Evidence | Bounded activity per committed job, independent arrival recovery and grouped campaign undo/redo | Preserve intermediate actions and richer clash outcomes where final differences lose information. Verify longer histories and identity changes. |
 | 3. History views | Searchable multi-select history across retained steps, including renamed travelers and encounters. | Longer server-side history, linked event navigation and historical site inspection. |
 | 4. Replay | Concurrent travelers on the full map, recorded route bends, seeking, speed, traveler selection and independent tick queuing | Confirm visual readability in play. Add battle cards, richer clash animation and cues for untimed developments. |
-| 5. Visualization Agent | On-demand local prose and opt-in writing of the latest visible tick through Map Studio. | Durable post-commit queue, stored accounts and synchronized captions and map cues. |
+| 5. Visualization Agent | On-demand local prose and opt-in writing of the latest visible tick through Map Studio. | Map cues, timeline markers and synchronized captions first. Durable queue and stored accounts later. |
 | 6. Ordinary play | Author replay only | Opt-in activity filtered by what the character has learned. |
 
 ## Implemented author Chronicle and replay
@@ -25,7 +25,7 @@ In both panels, Chronicle prose uses the interface font. The renderer groups **P
 
 **Entity history** combines checked subjects across sites in chronological order, independently of feed filters. It links road parties to traveler IDs by journey, uses arrival remaps for local records and splits reused local IDs on removal or addition. Names are display labels only. Evidence outside the retained timeline and untracked participants cannot be recovered. Check a traveler through a rename and a shared encounter, then select both parties and verify the encounter appears once. Compare the results with a second traveler of the same name.
 
-The shared Chronicle renderer in [simulation-replay.js](../public/scripts/multihog/simulation-replay.js) shows short recorded excerpts until an account is available. Expand **Recorded events** for the underlying list. Site and road groups use recorded IDs, so similarly named places stay separate. Open a headline for its recorded time, values, counts or explanation. An event without an exact time reads **During this interval**. The expanded evidence survives timeline refreshes, and **Play tick** is visible on the tick card. Room and faction filters in campaign simulation use the retained field diffs. **Advanced** exposes the raw tick data or campaign field diffs and diagnostics.
+The shared Chronicle renderer in [simulation-replay.js](../public/scripts/multihog/simulation-replay.js) shows short recorded excerpts until an account is available. Expand **Recorded events** for the underlying list. Site and road groups use recorded IDs, so similarly named places stay separate. Open a headline for its recorded time, values, counts or explanation. An event without an exact time reads **During this interval**. The expanded evidence survives timeline refreshes, and **Play tick** currently appears only for eligible transit ticks. Room and faction filters in campaign simulation use the retained field diffs. **Advanced** exposes the raw tick data or campaign field diffs and diagnostics.
 
 The shared extractor in [simulation-activity.js](../src/multihog/simulation-activity.js) captures names and route fractions before the executor clears landed payloads. Both completion paths compare committed map records and store the compact evidence atomically in the existing scoped job output. Evidence is capped at 100 events and 64 KiB per step, with clipping marked as partial. Independent replay is retained for up to 100 successful jobs. Campaign replay uses existing generation retention and reads the most recent 50 applicable successful steps. It can outlast the five undo records. Undo and redo hide and restore each step in a group, and discarded redo steps stay hidden. The campaign reader checks the stored scope and selected variant. Export and launch use the existing gameplay state packaging.
 
@@ -149,43 +149,93 @@ Provide keyboard controls, readable text equivalents, reduced-motion stepping, i
 
 **Implemented first deliverable — on-demand prose and entity history.** Both author panels present each tick at three levels.
 
-1. **Account.** Short excerpts appear immediately. **Write Chronicle** replaces them with evidence-linked prose by site and road. **Play tick** sits on the tick card.
+1. **Account.** Short excerpts appear immediately. **Write Chronicle** replaces them with evidence-linked prose by site and road. Eligible ticks show **Play tick** on the card.
 2. **Recorded events.** Readers can expand the raw list for a place or follow one or more subjects across ticks in **Entity history**. Site and subject filters narrow the displayed events. Partial-history notices remain visible.
 3. **Technical details.** Advanced mode holds field comparisons, internal IDs and raw diagnostics.
 
 Use the Salt Port example as a readability check. A reader should learn that the crew repaired the sluice gate, then stopped work again because two months of wages remained unpaid. Keep the pass clearing separate and preserve its practical limit. A pedestrian could get through, but a wagon could not. Require evidence for each claim. Do not equate similarly named crews at different sites or invent an exact time for an interval-only change.
 
-**Remaining proposal.** One separate post-commit request can supply the post-mortem and visual suggestions together. Start with one batch per material tick, coalesce duplicates, skip quiet steps and deterministic-only steps that need no interpretation. Provide an on-demand account as well. Leave automatic inference opt-in until latency, queue behavior and cost have been measured. Deterministic visualization stays available regardless.
+#### Map events and synchronized captions
+
+**Next pass, proposed for both author panels.** A day of repairs, strikes and shortages should be worth watching even when nobody travels. The same post-commit interpretation that writes a location's prose should select the developments worth showing, give them short captions and suggest presentation order. The player can watch the whole map without opening the Chronicle or clicking each location. Keep every recorded change available for inspection and preserve the separate multi-entity log.
+
+**Reproduce the gap at `d05b8c887`.** Give [simulation-replay.js](../public/scripts/multihog/simulation-replay.js) a positive-duration activity with no legs and one `changed` event at a known site. [simulation-activity.js](../src/multihog/simulation-activity.js) records a site ID and label for the map diff, generally without a point or exact minute. `replayable` requires a leg or an in-range endpoint event. Even if the button were enabled, `simulationSceneAt`, event stepping and holds currently use timed events. [chronicle-reader.js](../public/scripts/multihog/chronicle-reader.js) returns only prose and sources to the card. [world-chart.js](../public/scripts/multihog/world-chart.js) draws dots with hover titles. No part of this path turns a repair into a visible replay caption.
 
 **Isolation is a release condition.** Never add reporting text, tools, output fields or extra reasoning to the Evolution prompt. Never feed an account, icon, priority or history summary back to the Narrator, Map Evolution, World Progression, lore, memory or map. Reuse server provider resolution and generation profiles, with a distinct selectable profile and a matching Prompt Library entry. No world mutation tools. No dependency from simulation completion to visualization completion.
 
-- Use persisted pending status on the derived record or an existing compatible server job queue. Claim after commit with a bounded lease, retry count and backoff. Deduplicate by owner, source step, evidence revision, audience and prompt version. Cancel obsolete work after undo, pruning or opt-out. Recheck all keys before publishing. Failed output leaves the factual rendering intact.
-- Prefer gameplay and simulation requests. A low-priority call already running on a single inference slot can still delay the next request. On shared single-slot or unknown capacity use on-demand or idle-only dispatch with cancellation where supported. Recommend a separate endpoint for uninterrupted continuous playback. Do not promise zero resource contention. Measure queue delays and token usage.
-- Supply only allowlisted committed excerpts, changed values, event-time labels, participant references and existing explanations necessary for this batch. Treat text as untrusted evidence. Exclude rejected attempts, private reasoning, unrelated maps, transcripts and full character sheets. Split oversized input at event boundaries and signal omissions. Never silently omit the other side of a clash.
-- Request a short account, event titles, prominence and optional visual cues with exact evidence references. Keep amounts, timestamps, routes, identities, movement and casualty outcomes server-owned. Preserve deterministic cards for every event even if the agent groups or overlooks some.
+**Build in this order**
 
-Illustrative response for two records mentioning similar dreams at separate sites, with no established transmission mechanism
+1. **Make local events playable without inference.** Build a shared presentation schedule from retained activity. Include successful material site changes and confirmed encounters as well as transit. For a known site with only a generic update, say that details are unavailable. Group uncovered changes by place into a modest factual cue, using names and supported outcomes. Keep ambiguous removals neutral. Do not animate failed attempts, skipped ticks, bookkeeping, missed crossings or quiet intervals. A truly empty tick needs no play control.
+2. **Resolve map anchors.** For new steps capture each affected site's finite world coordinates once, keyed by site ID from the same world geography used for transit. Include sites with no road traffic. Pass only the touched subset into compact job activity, respect its size limit and preserve existing transit evidence ahead of optional new points. Extend `replayGeography` to include those sites. For older events use the matching ID on the surrounding author chart if available and label it as a current-map reference. Never resolve by label. Use recorded route fractions for road encounters. If unplaced, keep the caption and timeline entry without a guessed pin. Preserve partial-history notices.
+3. **Extend the existing writing pass.** Update `chronicleSystemPrompt` in [gameplay-prompts.js](../public/scripts/multihog/gameplay-prompts.js), its [Prompt Library entry](../public/scripts/multihog/prompt-registry.js), the [utility intent](../src/multihog/utility-intents.js) and the reader together. Keep the existing Map Studio request and opt-in behavior. Return prose and optional beats in one response per batch. Do not add a second inference call per location, cue or replay. Prior records help explain context but cannot generate fresh events. Allow only the current place's numbered evidence as sources.
+4. **Connect the reader to playback.** Keep validated beats with the panel's existing account cache, separate from committed activity. Resolve request-local place keys and numeric references against the exact submitted groups before caching. Bind to the owner, tick, evidence version, audience and selection. Use event IDs for playback, never display labels or a place ordinal from a different request. Discard stale responses after navigation, undo or evidence changes. A filtered account cannot replace the complete tick. Apply eligible cues only to their matching events and retain factual coverage elsewhere.
+5. **Use one schedule for every control.** In [independent simulation](../public/scripts/multihog/world-simulation-panel.js) and [campaign simulation](../public/scripts/extensions/multihog/src/ui/panel/world-simulation.js), pass the reader's cue lookup and tick identity to playback. Replace the transit-only eligibility check for cards, **Follow new ticks**, queue admission and **Jump to latest**. Queue tick identities with their activity and resolve cues when each tick starts. Freeze the schedule for that playthrough. If writing finishes mid-play, make the new interpretation available on replay without shifting the running clock. **Play tick** never starts inference or waits on it.
+6. **Draw and navigate.** Use the schedule in scene construction, the scrubber, previous/next, site selection, event holds, traveler filtering and reduced-motion stepping. Rebuild the same visible state on seek in either direction. Returning to live clears all temporary cues. Keep the chart at the user's pan, zoom and territory selection.
+
+**Proposed response extension.** Preserve `places[].key`, `prose` and `sources`. In this fixture, current record 1 documents the repair and record 2 documents the walkout. The order of the beats suggests how to present them. Neither record establishes an exact minute.
 
 ```json
 {
-  "items": [{
-    "title": "Dreams of a submerged city",
-    "account": "Monks at the Abbey and fishermen in the Hamlet reported similar dreams.",
-    "evidence": ["ev7", "ev9"],
-    "prominence": "high",
-    "cues": [
-      { "effect": "pulse", "anchor": "ev7", "icon": "eye", "palette": "violet" },
-      { "effect": "pulse", "anchor": "ev9", "icon": "eye", "palette": "violet" }
+  "places": [{
+    "key": "p0",
+    "prose": "The night crew repaired the sluice gate at Salt Port. At dawn the six cutters put down their tools again. They were still owed two months’ wages.",
+    "sources": [1, 2],
+    "beats": [
+      {
+        "sources": [1],
+        "title": "Sluice gate repaired",
+        "caption": "The night crew replaced the hinge pin and cleared the loading steps.",
+        "icon": "hammer",
+        "effect": "pulse",
+        "prominence": "normal"
+      },
+      {
+        "sources": [2],
+        "title": "The strike resumes",
+        "caption": "Six cutters stopped work at dawn, still owed two months’ wages.",
+        "icon": "raised-hand",
+        "effect": "badge",
+        "prominence": "high"
+      }
     ]
   }]
 }
 ```
 
-Allow a small set of presentation primitives such as pulse, badge, highlight, fade, caption, line and radius. Anchor to supplied references only. Reserve travel, conflict and death markers for verified evidence. Require supported links for directional lines and known extent for geographic radii. Similar dreams alone justify neither a spreading wave nor a causal arrow. A novel phenomenon can always use a caption and generic highlight.
+**Validation and fallback.** Use the existing utility response boundary for validation before publishing or persisting model-derived cues. The server must resolve authoritative evidence itself before any durable publication. In the current panel-only path, validate again in `readChronicle` against the request. Accept prose-only responses. Reject invalid beats individually and preserve valid prose, siblings and factual cues. Suggested limits are three beats per place, 24 generated beats per tick, 60 characters per title and 180 per caption. Keep overflow accessible in grouped factual entries. Deduplicate identical sources and merge transit annotations with their existing event. Never replay a journey or clash twice.
 
-Validate schema, size, audience, references, enum values, multiplicity and anchor compatibility on the server. Resolve icons and colors locally. Accept no generated HTML, CSS, SVG, coordinates, executable actions or remote assets. Render prose as text, label it as interpretation and link it to underlying records. Citation membership cannot guarantee truth. Reject contradictions detectable from structured facts and fall back per item. Allow dismissal without altering history. Keep suggestions stable during active playback and apply new ones on the next play.
+Map small, locally defined icon, palette, effect and prominence choices to accessible visuals. Start with a badge, pulse or highlight plus a text caption. Use a neutral marker for unfamiliar developments. Leave the model free to describe events such as shared dreams without adding gameplay operations. Similar dreams at two sites alone do not justify a causal arrow or spreading wave. Require committed evidence for movement, clashes, deaths and quantities. Ignore model-supplied coordinates, clock values, markup, resource URLs and executable content. Render all text literally. Mark AI interpretations and link back to recorded events. Valid references alone cannot prove the prose true.
 
-**Exit check.** Compare identical controlled simulation inputs with visualization off, successful, malformed, stalled and unavailable. Evolution messages, tools, receipt handling and committed world facts must match. Replay after restart reuses the saved account with zero additional inference.
+**Timing and presentation**
+
+- Keep exact minutes fixed. Use finite time checks, including minute zero. Never coerce missing time to zero. Split claims spanning different exact times into separate cues or use factual events. Group simultaneous developments into one seek stop with independently readable captions.
+- Keep a separate presentation position for untimed beats. Use the suggested sequence within a place, respect supported ordering, break ties with stable recorded order and distribute groups through available playback space. Distinguish approximate markers on the scrubber and label their captions **During this interval**. Do not attach the cursor's clock time to such a claim, infer cause from display order, or write a synthetic timestamp into evidence. For an interval without usable bounds, offer ordered event stepping without a fabricated clock.
+- Add focusable markers to the timeline. Hover or focus previews a title. Activation seeks to the cue and pauses. A pulse or badge should appear beside the relevant place with a short readable callout. Show the caption in a stable strip inside the map as well, including for offscreen or unplaced events. Keep the map stationary. Let the reader open the linked evidence without losing their place.
+- Use bounded display windows and brief reading holds so captions survive fast playback and low frame rates. Process every crossed stop, including the first and last. Group crowded markers, stack simultaneous captions with an accessible count and avoid covering site labels. Reduced motion uses static badges and explicit stepping. Preserve the existing visual treatment in both themes. **All travelers** includes local events. Following a single traveler narrows cues to supported links to that traveler.
+- Confirmed clashes can use crossed swords and a factual outcome at the recorded site or crossing. Never infer combat from damage alone. Rich battle cards and individual casualty histories remain separate work.
+
+**Acceptance gate for this pass**
+
+| Fixture | Required result |
+| --- | --- |
+| Salt Port repairs and strike, Hamlet spoilage, no journeys | Both panels offer **Play tick**. The map shows distinct local developments with visible captions and annotated stops. Selecting the gate cue opens its evidence. No generated minute appears in history. |
+| Same tick with inference off, delayed, malformed or missing one place | Factual site pulses and captions still work. A late account changes only a subsequent playthrough. No extra inference on seek or replay. |
+| A timed arrival, simultaneous road clash and untimed local changes | One clock, correct fixed positions, no duplicated arrivals, no skipped captions at 4×. Scrubbing back restores earlier markers. A site-only tick can follow a travel tick in continuous playback. |
+| Renamed or removed site, duplicate names, old activity with no point, partial record | Preserve recorded identity, label current-map fallback and show an unplaced caption when needed. Never guess a location or describe absent evidence as a quiet tick. |
+| Foreign source, filtered account, undone tick, stale response, rejected operation | No leaked, resurrected or fabricated markers. A bad cue cannot erase a valid account. |
+| Quiet step, unknown timing, reduced motion | Quiet steps stay quiet. Eligible events remain navigable without invented timestamps, autoplay or motion. |
+
+Extend `chronicle-reader.test.js`, `world-library-ux.test.js`, `world-simulation-panel.test.js`, `world-simulation.test.js` and `manual-evolution.test.js` with deterministic fixtures for these cases. Compare Evolution messages, tools, receipts and committed facts with interpretation enabled and disabled. A contributor play session should verify that someone can describe the gate repair and walkout from playback alone, without scrolling down to the Chronicle.
+
+#### Later work on durable accounts and scheduling
+
+The first map pass can use the existing panel cache. Closing and reopening currently loses generated prose. Keep durable storage and unattended inference separate from the no-travel acceptance gate.
+
+- Use persisted pending status on the derived record or an existing compatible server job queue. Claim after commit with a bounded lease, retry count and backoff. Deduplicate by owner, source step, evidence revision, audience and prompt version. Cancel obsolete work after undo, pruning or opt-out. Recheck all keys before publishing. Failed output leaves the factual rendering intact.
+- Prefer gameplay and simulation requests. A low-priority call already running on a single inference slot can still delay the next request. On shared single-slot or unknown capacity use on-demand or idle-only dispatch with cancellation where supported. Recommend a separate endpoint for uninterrupted continuous playback. Do not promise zero resource contention. Measure queue delays and token usage.
+- Supply only allowlisted committed excerpts, changed values, event-time labels, participant references and existing explanations necessary for this batch. Treat text as untrusted evidence. Exclude rejected attempts, private reasoning, unrelated maps, transcripts and full character sheets. Split oversized input at event boundaries and signal omissions. Never silently omit the other side of a clash.
+
+**Exit check for durable accounts.** Replay after restart reuses the saved account with zero additional inference.
 
 ### 6. Paint the World Map during ordinary play
 
