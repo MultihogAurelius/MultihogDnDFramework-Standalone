@@ -323,6 +323,28 @@
                             <span>Persistent Local Maps</span>
                         </h3>
                         <div id="rpg_connection_slot_map_architect" class="rt-connection-drawer-slot"></div>
+                        <div id="rpg_connection_slot_chronicle" class="rt-connection-drawer-slot">
+                            <div class="inline-drawer rt-central-connection-drawer" data-connection-key="chronicle">
+                                <div class="inline-drawer-toggle inline-drawer-header rt-centered-drawer-header rt-central-connection-header">
+                                    <b>Visualization Agent: Chronicle</b>
+                                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
+                                </div>
+                                <div class="inline-drawer-content">
+                                    <div class="flex-container flexFlowColumn gap-1">
+                                        <label for="rpg_chronicle_connection_source">Connection Source</label>
+                                        <select id="rpg_chronicle_connection_source" class="text_pole">
+                                            <option value="default">Main API</option>
+                                            <option value="profile">Saved SQLite profile</option>
+                                        </select>
+                                        <div id="rpg_chronicle_profile_group" style="display:none;">
+                                            <select id="rpg_chronicle_connection_profile" class="text_pole" aria-label="Saved SQLite profile"></select>
+                                        </div>
+                                        <label for="rpg_chronicle_completion_preset">Preset</label>
+                                        <select id="rpg_chronicle_completion_preset" class="text_pole"></select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                         <div id="rpg_connection_slot_map_runtime" class="rt-connection-drawer-slot"></div>
                         <div id="rpg_connection_slot_map_evolution" class="rt-connection-drawer-slot"></div>
                     </section>

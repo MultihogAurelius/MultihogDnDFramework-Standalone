@@ -35,6 +35,11 @@ const definitions = {
                 || JSON.stringify(intent.records).length > 100000) {
                 throw new MultihogStateError('Choose a smaller selection or report.', 'INVALID_STUDIO_INTENT', 400);
             }
+            if (intent.task === 'chronicle' && (!Array.isArray(intent.records.places) || !intent.records.places.length ||
+                intent.records.places.some(place => typeof place?.key !== 'string' || !Array.isArray(place.current) ||
+                    !place.current.length || place.current.some(event => !Number.isSafeInteger(event?.ref))))) {
+                throw new MultihogStateError('Supply the current numbered Chronicle records by place.', 'INVALID_STUDIO_INTENT', 400);
+            }
         },
         build({ task, instructions, records }, settings) {
             const contract = task === 'geography' ? {
@@ -48,7 +53,8 @@ const definitions = {
             return { messages: [
                 { role: 'system', content: settings[key]?.trim() || GAMEPLAY_GLOBAL_PROMPT_DEFAULTS[key] },
                 { role: 'user', content: ['history', 'world', 'chronicle'].includes(task) ? request : withWorldInstructions(request, settings, records.siteId, 'architect') },
-            ], tools: [], policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true } };
+            ], tools: [], policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true,
+                ...(task === 'chronicle' ? { resultContract: 'chronicle-v1' } : {}) } };
         },
     },
     'dice-builder': { purpose: 'Dice Builder', scopes: ['global'], kind: 'dice-builder', error: 'INVALID_DICE_INTENT', validate: validateDiceIntent, build: buildDicePayload },

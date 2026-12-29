@@ -122,6 +122,21 @@ export const AGENT_CONNECTION_SETUPS = [
         },
     },
     {
+        key: 'chronicle',
+        label: 'Visualization Agent: Chronicle',
+        settingsKeys: {
+            connectionSource: 'chronicleConnectionSource',
+            connectionProfileId: 'chronicleConnectionProfileId',
+            completionPresetId: 'chronicleCompletionPresetId',
+        },
+        ui: {
+            source: '#rpg_chronicle_connection_source',
+            profile: '#rpg_chronicle_connection_profile',
+            preset: '#rpg_chronicle_completion_preset',
+            profileGroup: '#rpg_chronicle_profile_group',
+        },
+    },
+    {
         key: 'map_runtime',
         label: 'Map Updater',
         settingsKeys: {

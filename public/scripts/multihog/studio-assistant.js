@@ -5,16 +5,19 @@ import { runUtilityGeneration } from './utility-generation-client.js';
 
 export async function askStudio(task, records, instructions = '') {
     const globalOnly = task === 'chronicle';
-    const context = captureUtilityEditorContext({ globalOnly, globalFields: ['mapArchitectConnectionSource', 'mapArchitectConnectionProfileId',
-        'mapArchitectCompletionPresetId', 'debugMode'] });
+    const connectionFields = globalOnly
+        ? ['chronicleConnectionSource', 'chronicleConnectionProfileId', 'chronicleCompletionPresetId']
+        : ['mapArchitectConnectionSource', 'mapArchitectConnectionProfileId', 'mapArchitectCompletionPresetId'];
+    const [source, selected, preset] = connectionFields;
+    const context = captureUtilityEditorContext({ globalOnly, globalFields: [...connectionFields, 'debugMode'] });
     const settings = context.globalView.value;
     const headers = getRequestHeaders();
     const profile = await resolveNativeUtilityProfile({ settings: {
-        connectionSource: settings.mapArchitectConnectionSource ?? 'default',
-        connectionProfileId: settings.mapArchitectConnectionProfileId || '',
-        completionPresetId: settings.mapArchitectCompletionPresetId || '',
+        connectionSource: settings[source] ?? 'default',
+        connectionProfileId: settings[selected] || '',
+        completionPresetId: settings[preset] || '',
         debugMode: settings.debugMode,
-    }, headers, profileKey: 'map-studio' });
+    }, headers, profileKey: globalOnly ? 'chronicle' : 'map-studio' });
     assertUtilityEditorContext(context, { globalOnly });
     const run = await runUtilityGeneration({ callerId: 'map-studio', purpose: 'Map Studio',
         scope: context.chat ? 'campaign' : 'global', chatId: context.chat?.chatId, expectedChatRevision: context.chat?.revision,

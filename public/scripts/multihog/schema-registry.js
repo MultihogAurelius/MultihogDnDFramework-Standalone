@@ -117,6 +117,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'levelUpCompletionPresetId', 'levelUpConnectionProfileId', 'levelUpConnectionSource', 'levelUpMaxTokens', 'levelUpReferenceDocs', 'progressionLibrary',
     'locationImages', 'lookbackMessages', 'lookbackSinceLastUser', 'managedImageQuotaMb',
     'mapArchitectCompletionPresetId', 'mapArchitectConnectionProfileId', 'mapArchitectConnectionSource', 'mapArchitectLookback',
+    'chronicleCompletionPresetId', 'chronicleConnectionProfileId', 'chronicleConnectionSource',
     'mapArchitectMaxTokens', 'mapArchitectSystemPrompt', 'mapEvolutionCompletionPresetId',
     'mapEvolutionCompressEnabled', 'mapEvolutionCompressSystemPrompt', 'mapEvolutionCompressThreshold', 'mapEvolutionConnectionProfileId',
     'mapEvolutionConnectionSource', 'mapEvolutionEnabled', 'mapEvolutionIntervalHours', 'mapEvolutionLookback',

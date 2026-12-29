@@ -16182,6 +16182,26 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .rt-sim-replay-controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .rt-sim-replay-controls select { max-width: 100%; }
 .rt-sim-replay input[type="range"] { width: 100%; }
+.rt-sim-replay-stops { display: flex; flex-wrap: wrap; gap: 4px; }
+.rt-sim-replay-stops .rt-sim-preset-btn { padding: 3px 8px; }
+.rt-sim-replay-stops [data-approximate="true"] { border-style: dashed; }
+.rt-sim-replay-stops [aria-current="true"] { background: rgba(13, 148, 136, .34); }
+.rt-sim-replay-preview { display: block; min-height: 1.4em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rt-sim-replay-caption {
+    block-size: 8em;
+    overflow: auto;
+    padding: 6px 10px;
+    border-block: 1px solid rgba(125, 211, 252, .24);
+    background: rgba(14, 116, 144, .12);
+}
+.rt-sim-replay-caption article + article { margin-block-start: 8px; }
+.rt-sim-replay-caption small { display: block; }
+.rt-sim-replay-caption p { margin: 3px 0; }
+.mh-replay-cue { pointer-events: none; }
+.mh-replay-cue-dot { fill: #154052; stroke: #b7f4ff; stroke-width: 1.5; }
+.mh-replay-cue[data-prominence="high"] .mh-replay-cue-dot { stroke: #ffe294; stroke-width: 2; }
+.mh-replay-cue text { fill: #fff3cc; }
+.mh-replay-cue-ring { fill: none; stroke: #b7f4ff; stroke-width: 1.5; }
 .rt-sim-journey-strip { list-style: none; padding-inline-start: 0; }
 .rt-sim-regional-report {
     margin-top: 6px;

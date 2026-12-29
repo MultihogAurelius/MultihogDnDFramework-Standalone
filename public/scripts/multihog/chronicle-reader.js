@@ -1,10 +1,11 @@
 // Both author timelines pass their retained steps newest first.
-const placeOf = event => event.site || (event.kind === 'departure' ? event.from : event.kind === 'arrival' ? event.to : null);
+export const placeOf = event => event.site || (event.kind === 'departure' ? event.from : event.kind === 'arrival' ? event.to : null);
 export const placeKey = event => placeOf(event)?.id ? 'site/' + placeOf(event).id : event.routeId ? 'route/' + event.routeId : event;
 
 function evidence(event) {
     return {
-        kind: event.kind, name: event.name, time: event.atLabel, from: event.from?.label, to: event.to?.label,
+        kind: event.kind, name: event.name, time: event.atLabel, minute: Number.isFinite(event.at) ? event.at : undefined,
+        from: event.from?.label, to: event.to?.label,
         outcome: event.outcome, detail: event.detail, reason: event.explanation?.cause, actor: event.explanation?.actor,
         parties: event.parties?.map(({ name, action, fromCount, toCount }) => ({ name, action, fromCount, toCount })),
         fields: event.fields,
@@ -23,14 +24,45 @@ export function chronicleRequest(groups, previous) {
 
 export function readChronicle(text, request) {
     const { places } = JSON.parse(text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
-    if (!Array.isArray(places) || places.length !== request.places.length) throw new Error('Missing location');
-    return request.places.map(place => {
-        const row = places.find(item => item.key === place.key);
+    if (!Array.isArray(places)) throw new Error('Missing location');
+    let remaining = 24;
+    const accounts = request.places.map(place => {
+        const matches = places.filter(item => item?.key === place.key);
+        const row = matches.length === 1 ? matches[0] : null;
         if (typeof row?.prose !== 'string' || !row.prose.trim() || row.prose.length > 4000 ||
             /^(?:[-*#]|\d+\.)\s/m.test(row.prose.trim()) || !Array.isArray(row.sources) || !row.sources.length ||
-            !row.sources.every(ref => place.current.some(event => event.ref === ref))) throw new Error('Invalid account');
-        return { prose: row.prose.trim(), sources: row.sources };
+            !row.sources.every(ref => place.current.some(event => event.ref === ref))) return null;
+        const beats = [], used = new Set();
+        for (const beat of Array.isArray(row.beats) ? row.beats : []) {
+            if (beats.length === 3 || remaining === 0) break;
+            if (!Array.isArray(beat?.sources) || !beat.sources.length ||
+                !beat.sources.every(ref => !used.has(ref) && place.current.some(event => event.ref === ref))) continue;
+            const sources = [...new Set(beat.sources)];
+            const records = sources.map(ref => place.current.find(event => event.ref === ref));
+            if (new Set(records.map(event => event.minute)).size !== 1 ||
+                (records.length > 1 && records.some(event => ['arrival', 'departure', 'encounter'].includes(event.kind)))) continue;
+            const title = cueText(beat.title, 60), caption = cueText(beat.caption, 180);
+            if (!title || !caption) continue;
+            const clash = records.some(event => event.kind === 'encounter' && event.outcome === 'clash');
+            const icons = clash ? ['hammer', 'raised-hand', 'crossed-swords'] : ['hammer', 'raised-hand'];
+            beats.push({
+                sources, title, caption,
+                icon: icons.includes(beat.icon) ? beat.icon : 'neutral',
+                effect: beat.effect === 'pulse' ? 'pulse' : 'badge',
+                prominence: beat.prominence === 'high' ? 'high' : 'normal',
+            });
+            sources.forEach(ref => used.add(ref));
+            remaining--;
+        }
+        return { key: place.key, prose: row.prose.trim(), sources: [...new Set(row.sources)], beats };
     });
+    if (!accounts.some(Boolean)) throw new Error('Invalid account');
+    return accounts;
+}
+
+function cueText(value, limit) {
+    if (typeof value !== 'string' || value.length > limit || /[<>\r\n]/.test(value)) return '';
+    return value.trim();
 }
 
 function node(tag, text) {
@@ -108,9 +140,26 @@ export function createChronicleReader() {
             automatic = false;
             newest = writeNext = '';
         },
-        story(root, groups, tickId, previous, paragraphs, disclosures) {
+        cues(tickId, activity) {
+            const signature = JSON.stringify(activity);
+            const beats = [], used = new Set();
+            const entries = [...accounts.values()].filter(entry => entry.tickId === tickId && entry.signature === signature);
+            // A complete account wins where filtered accounts cite the same records.
+            entries.sort((a, b) => b.coverage - a.coverage);
+            for (const { cues = [] } of entries) {
+                for (const cue of cues) {
+                    if (beats.length === 24) return beats;
+                    if (cue.eventIds.some(id => used.has(id))) continue;
+                    beats.push(cue);
+                    cue.eventIds.forEach(id => used.add(id));
+                }
+            }
+            return beats;
+        },
+        story(root, groups, tickId, previous, paragraphs, disclosures, activity) {
             const request = chronicleRequest(groups, previous);
-            const cacheKey = JSON.stringify([tickId, request]);
+            const signature = JSON.stringify(activity);
+            const cacheKey = JSON.stringify([tickId, request, signature]);
             const action = node('button', 'Write Chronicle');
             action.type = 'button';
             action.className = 'rt-sim-preset-btn';
@@ -122,25 +171,31 @@ export function createChronicleReader() {
                 action.disabled = true;
                 status.setAttribute('data-working', 'true');
                 status.textContent = 'Writing local history…';
-                let pending = accounts.get(cacheKey);
-                if (!pending) {
-                    pending = import('./studio-assistant.js').then(({ askStudio }) => askStudio('chronicle', request))
+                let entry = accounts.get(cacheKey);
+                if (!entry) {
+                    const pending = import('./studio-assistant.js').then(({ askStudio }) => askStudio('chronicle', request))
                         .then(text => readChronicle(text, request));
-                    accounts.set(cacheKey, pending);
+                    entry = { pending, tickId, signature, coverage: request.places.reduce((sum, place) => sum + place.current.length, 0) };
+                    accounts.set(cacheKey, entry);
                     if (accounts.size > 100) accounts.delete(accounts.keys().next().value);
                 }
                 try {
-                    const result = await pending;
-                    result.forEach(({ prose, sources }, i) => {
-                        paragraphs[i].textContent = prose;
+                    const result = await entry.pending;
+                    if (accounts.get(cacheKey) !== entry) return;
+                    entry.cues = result.flatMap(row => (row?.beats || []).map(beat => ({
+                        ...beat, eventIds: beat.sources.map(ref => activity?.events[ref - 1]?.id),
+                    })).filter(beat => beat.eventIds.every(Boolean)));
+                    result.forEach((row, i) => {
+                        if (!row) return;
+                        paragraphs[i].textContent = row.prose;
                         for (const record of disclosures[i]) {
-                            record.el.classList.toggle('is-cited', sources.includes(record.ref));
+                            record.el.classList.toggle('is-cited', row.sources.includes(record.ref));
                         }
                     });
                     action.hidden = true;
                     status.textContent = 'AI account · Supporting records are marked below.';
                 } catch {
-                    if (accounts.get(cacheKey) === pending) accounts.delete(cacheKey);
+                    if (accounts.get(cacheKey) === entry) accounts.delete(cacheKey);
                     status.textContent = 'Account unavailable. Recorded events remain available.';
                     action.disabled = false;
                 } finally {
@@ -152,6 +207,10 @@ export function createChronicleReader() {
             if (tickId === writeNext) writeNext = '';
         },
         history(root, ticks, redraw, describe) {
+            const retained = new Map(ticks.map(tick => [tick.id, tick.activity]));
+            for (const [key, entry] of accounts) {
+                if (!retained.has(entry.tickId) || (entry.signature && entry.signature !== JSON.stringify(retained.get(entry.tickId)))) accounts.delete(key);
+            }
             const latest = ticks.find(tick => tick.activity?.events?.length)?.id;
             if (latest !== newest) {
                 newest = latest;

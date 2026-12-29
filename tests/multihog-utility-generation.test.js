@@ -66,7 +66,7 @@ describe('server-owned utility generation', () => {
         };
     }
 
-    test('Chronicle prose uses its own global prompt and the supplied evidence only', () => {
+    test('Chronicle prose uses its own global prompt and validates captions against only the supplied evidence', async () => {
         const records = { places: [{ key: 'p0', location: 'Salt Port', current: [{ ref: 1, name: 'Gate' }] }] };
         const queued = multihog.queueUtilityRun(request({
             callerId: 'map-studio', purpose: 'Map Studio', scope: 'global', chatId: undefined,
@@ -76,6 +76,22 @@ describe('server-owned utility generation', () => {
         const run = multihog.getUtilityRun(queued.runId);
         expect(run.messages[0].content).toContain('connected past-tense prose');
         expect(JSON.parse(run.messages[1].content)).toEqual({ task: 'chronicle', records, instructions: '' });
+        expect(run.tools).toEqual([]);
+        const tracker = multihog.getComponent('campaign', chat.chatId, 'tracker');
+        const provider = { async *dispatch() {
+            const beat = { sources: [1], title: 'Gate repaired', caption: 'The hinge was replaced.' };
+            const response = { places: [{ key: 'p0', prose: 'The crews repaired the gate.', sources: [1],
+                beats: [{ ...beat, sources: [2] }, { ...beat, minute: 100, point: { x: 10, y: 10 } }] }] };
+            yield { type: 'delta', text: JSON.stringify(response) };
+            yield { type: 'done' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        const result = multihog.getUtilityRun(queued.runId);
+        expect(JSON.parse(result.output.content).places[0].beats).toEqual([{ sources: [1], title: 'Gate repaired',
+            caption: 'The hinge was replaced.', icon: 'neutral', effect: 'badge', prominence: 'normal' }]);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
     });
 
     test('world creation queues a dedicated prompt before a chat exists', () => {

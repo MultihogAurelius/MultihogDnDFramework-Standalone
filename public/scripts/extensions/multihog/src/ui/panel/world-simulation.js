@@ -56,7 +56,7 @@ function renderTickCard(tick, play, filters, expanded, reader, previous) {
     card.append(heading);
     const showRegional = tick.regional && !Object.values(filters).some(Boolean);
     if (tick.activity && !filters.room && !filters.faction) {
-        appendSimulationActivity(card, tick.activity, () => play(tick.activity), { ...filters, tickId: tick.id, expanded, reader, previous });
+        appendSimulationActivity(card, tick.activity, () => play(tick), { ...filters, tickId: tick.id, expanded, reader, previous });
     } else if (tick.changes.length) {
         const list = document.createElement('ul');
         list.className = 'rt-sim-chronicle-list';
@@ -221,11 +221,11 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     let busy = false, running = false, stop = null;
     const reader = createChronicleReader();
     let replay, liveChart;
-    const play = activity => {
+    const play = tick => {
         if (!loaded()) return;
-        replay ??= createSimulationReplay(field('replay'), () => liveChart);
+        replay ??= createSimulationReplay(field('replay'), () => liveChart, undefined, reader.cues);
         signal.addEventListener('abort', replay.clear, { once: true });
-        replay.play(activity);
+        replay.play(tick);
     };
     const dialog = new Popup(host, POPUP_TYPE.TEXT, '', { wide: true, large: true, leftAlign: true,
         allowVerticalScrolling: true, okButton: 'Close', onClosing: () => !busy });

@@ -500,11 +500,14 @@ describe('world simulation panel UX', () => {
         state.getTimeline.mockResolvedValueOnce([tick1]);
         const panel = await openPanel();
         const timeline = panel.host.querySelector('[data-timeline]');
+        expect(timeline.children.some(child => child.textContent === 'Follow new ticks')).toBe(true);
         const evidence = () => {
             const card = timeline.children.find(child => child.tagName === 'article');
             return findByAttr(card.children.find(child => child.tagName === 'section'), 'chronicleKey');
         };
         const firstDetail = evidence();
+        const card = timeline.children.find(child => child.tagName === 'article');
+        expect(card.children.some(child => child.children.some(action => action.textContent === 'Play tick'))).toBe(true);
         expect(firstDetail).toBeTruthy();
         firstDetail.open = true;
 
@@ -525,5 +528,57 @@ describe('world simulation panel UX', () => {
         expect(timeline.children.filter(child => child.tagName === 'article')).toHaveLength(2);
         panel.popup.close();
         await panel.promise;
+    });
+
+    it('holds every crossed replay stop at 4× and then plays the queued site-only tick', async () => {
+        const { createSimulationReplay } = await import('../../../multihog/simulation-replay.js');
+        let callback, now = 0, caption;
+        vi.stubGlobal('requestAnimationFrame', fn => { callback = fn; return 1; });
+        vi.stubGlobal('cancelAnimationFrame', () => { callback = null; });
+        const time = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const frame = value => { now = value; callback(now); };
+        try {
+            const chart = { data: { sites: [], routes: [] }, setActivity: vi.fn(),
+                setReplay: (_geography, _focus, strip) => { caption = strip; } };
+            const root = new FakeElement('section');
+            let beats = [];
+            const readCues = vi.fn(id => id === 'travel' ? beats : []);
+            const replay = createSimulationReplay(root, () => chart, undefined, readCues);
+            const first = { id: 'travel', activity: { start: 0, end: 100, geometry: [], legs: [],
+                events: [{ kind: 'departure', at: 0, journeyId: 'trip', name: 'Crew',
+                    from: { id: 'port', label: 'Port' }, to: { id: 'hill', label: 'Hill' } },
+                { kind: 'arrival', at: 100, journeyId: 'trip', name: 'Crew',
+                    from: { id: 'port', label: 'Port' }, to: { id: 'hill', label: 'Hill' } },
+                { id: 'gate', kind: 'changed', site: { id: 'port', label: 'Port' }, name: 'Gate' }] } };
+            const second = { id: 'local', activity: { start: 100, end: 200, geometry: [], legs: [],
+                events: [{ kind: 'changed', site: { id: 'port', label: 'Port' }, name: 'Storehouse' }] } };
+            const speed = root.children[0].children[3];
+            speed.value = '4';
+            replay.follow([first]);
+            replay.update([{ id: second.id, status: 'streaming' }, first]);
+            replay.update([second, first]);
+            const title = () => caption.children[0]?.children[0]?.textContent;
+            expect(title()).toContain('left Port');
+            beats = [{ eventIds: ['gate'], title: 'Gate repaired', caption: 'The gate held through the storm.' }];
+            frame(1400);
+            frame(10000);
+            expect(title()).toBe('Gate changed');
+            frame(20000);
+            expect(title()).toContain('arrived at Hill');
+            frame(30000);
+            frame(32000);
+            frame(35000);
+            expect(title()).toBe('Storehouse changed');
+            expect(readCues).toHaveBeenCalledTimes(2);
+            replay.play(first);
+            root.children[2].children[1].onclick();
+            expect(title()).toBe('Gate repaired');
+            expect(readCues).toHaveBeenCalledTimes(3);
+            replay.clear();
+            expect(root.hidden).toBe(true);
+        } finally {
+            time.mockRestore();
+            vi.unstubAllGlobals();
+        }
     });
 });

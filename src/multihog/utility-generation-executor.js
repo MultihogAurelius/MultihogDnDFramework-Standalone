@@ -3,6 +3,7 @@ import { modelCorrection } from './model-correction.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { normalizeTemplateOutput } from '../../public/scripts/multihog/template-persona.js';
+import { readChronicle } from '../../public/scripts/multihog/chronicle-reader.js';
 import { parseGeneratedTheme } from './theme-generation.js';
 import { collectUtilityOutput } from './utility-model-output.js';
 import { parseGeneratedCustomField } from './custom-field-generation.js';
@@ -98,6 +99,14 @@ export async function executeUtilityGeneration({
         if (policy.resultContract === 'dice-builder-v1') {
             output.customRng = parseDiceDraft(output.content);
             output.content = JSON.stringify(output.customRng);
+        }
+        if (policy.resultContract === 'chronicle-v1') {
+            try {
+                const { records } = JSON.parse(run.messages.find(message => message.role === 'user')?.content);
+                output.content = JSON.stringify({ places: readChronicle(output.content, records).filter(Boolean) });
+            } catch {
+                throw new MultihogStateError('The Chronicle did not cite the supplied records.', 'INVALID_CHRONICLE_OUTPUT', 422);
+            }
         }
         if (policy.resultContract === 'tracker-theme-v1') {
             output.theme = parseGeneratedTheme(output.content);

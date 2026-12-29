@@ -416,6 +416,11 @@ describe('durable manual Map Evolution', () => {
         expect(view.history[0].id).toBe(historyGroupId);
         const tickIds = simulationTimeline(state, chat.chatId).map(tick => tick.id);
         expect(new Set(tickIds).size).toBe(2);
+        const [first, latest] = simulationTimeline(state, chat.chatId);
+        expect(first.activity.legs).toEqual([]);
+        expect(first.activity.events).toEqual(expect.arrayContaining([expect.objectContaining({
+            kind: 'changed', name: 'Square', site: expect.objectContaining({ id: siteId }),
+        })]));
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('10:00 PM');
         state.changeEvolutionHistory({ chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions,
             action: 'undo', mutationId: 'undo-group' }, lore);
@@ -427,6 +432,9 @@ describe('durable manual Map Evolution', () => {
             action: 'redo', mutationId: 'redo-group' }, lore);
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('10:00 PM');
         expect(simulationTimeline(state, chat.chatId).map(tick => tick.id)).toEqual(tickIds);
+        const restored = simulationTimeline(state, chat.chatId);
+        expect(restored[0].activity).toMatchObject(first.activity);
+        expect(restored[1].activity).toMatchObject(latest.activity);
         view = state.listEvolutionHistory(chat.chatId);
         state.changeEvolutionHistory({ chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions,
             action: 'undo', mutationId: 'undo-group-again' }, lore);

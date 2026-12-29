@@ -210,8 +210,9 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             host.querySelector('[data-timeline]').replaceChildren();
             return;
         }
-        const timeline = await getWorldSimulationTimeline(simulation.worldId, { signal: lifetime.signal });
+        const steps = await getWorldSimulationTimeline(simulation.worldId, { signal: lifetime.signal });
         if (closed || serial !== refreshSerial) return;
+        const timeline = steps.map((tick, index) => ({ ...tick, id: tickIdentity(tick, index) }));
         const sig = timelineSignature(timeline);
         if (sig === lastTimelineSig) return;
         lastTimelineSig = sig;
@@ -221,7 +222,8 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     }
 
     function playback() {
-        return replay ??= createSimulationReplay(host.querySelector('[data-replay]'), () => liveChart, () => paintChart(current?.chart));
+        return replay ??= createSimulationReplay(host.querySelector('[data-replay]'), () => liveChart,
+            () => paintChart(current?.chart), reader.cues);
     }
 
     function paintTimeline(timeline) {
@@ -250,7 +252,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             const card = node('article', 'rt-sim-chronicle-item');
             card.append(node('h5', '', formatIndependentTickSummary(tick)));
             if (tick.activity) {
-                appendSimulationActivity(card, tick.activity, () => playback().play(tick.activity), { siteId: selectedSite, tickId: id, expanded, reader, previous: timeline[index + 1]?.activity });
+                appendSimulationActivity(card, tick.activity, () => playback().play(tick), { siteId: selectedSite, tickId: id, expanded, reader, previous: timeline[index + 1]?.activity });
             }
             const rawDetails = node('details', 'rt-sim-advanced-only rt-sim-raw-diffs');
             rawDetails.dataset.chronicleKey = `${id}/raw`;

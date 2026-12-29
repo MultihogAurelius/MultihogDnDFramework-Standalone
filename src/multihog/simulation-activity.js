@@ -98,9 +98,10 @@ export function collectSimulationTransit({ start, end, startLabel, endLabel, wor
                     actor: label(actor), cause: label(thread.cause) });
             }
         },
-        finish() {
+        finish(touchedSites) {
             for (const journey of active.values()) leg(journey, end);
-            return { start, end, startLabel, endLabel, events, legs, geometry: [...geometry.values()], incomplete, reasons };
+            const sitePoints = [...touchedSites].map(site).filter(row => row.point);
+            return { start, end, startLabel, endLabel, events, legs, geometry: [...geometry.values()], incomplete, reasons, sitePoints };
         },
     };
 }
@@ -108,7 +109,7 @@ export function collectSimulationTransit({ start, end, startLabel, endLabel, wor
 /** Keep committed state differences small and independent of the undo payload. */
 export function committedSimulationActivity(transit, maps, jobId = null) {
     if (!transit) return null;
-    const { events, reasons = [], ...rest } = transit;
+    const { events, reasons = [], sitePoints = [], ...rest } = transit;
     const activity = { version: 1, ...rest, events: events.slice() };
     for (const { id, before, after } of maps) {
         const site = { id, label: label(after?.site || before?.site, 'Location unavailable') };
@@ -153,6 +154,15 @@ export function committedSimulationActivity(transit, maps, jobId = null) {
         activity.legs = [];
         activity.geometry = [];
         while (activity.events.length && Buffer.byteLength(JSON.stringify(activity)) > MAX_BYTES) activity.events.pop();
+    }
+    const affectedSites = new Set(activity.events.map(event => event.site?.id));
+    const anchors = sitePoints.filter(site => affectedSites.has(site.id));
+    if (anchors.length) {
+        activity.sites = anchors;
+        if (Buffer.byteLength(JSON.stringify(activity)) > MAX_BYTES) {
+            delete activity.sites;
+            activity.incomplete = true;
+        }
     }
     return activity;
 }

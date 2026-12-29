@@ -781,7 +781,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 sites: [],
                 ...(manual?.timeAdvance ? { timeLabel: manual.timeAdvance.timeLabel } : {}),
                 baselinedSites: selection.baseline.map(site => site.siteRoot),
-            }, writes, buildLoreWrite(), lore, transit?.finish());
+            }, writes, buildLoreWrite(), lore, transit?.finish(pendingDocsBySite.keys()));
         }
         return complete(repository, job, { changed: false, skipped: selection.baseline.length ? 'baseline' : 'not_due',
             baselinedSites: selection.baseline.map(site => site.siteRoot) }, mapStateWrites(documents, stateOperations));
@@ -1109,5 +1109,5 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         sites: results,
         ...(manual?.timeAdvance ? { timeLabel: manual.timeAdvance.timeLabel } : {}),
         baselinedSites: selection.baseline.map(site => site.siteRoot),
-    }, writes, buildLoreWrite(), lore, transit?.finish());
+    }, writes, buildLoreWrite(), lore, transit?.finish(pendingDocsBySite.keys()));
 }

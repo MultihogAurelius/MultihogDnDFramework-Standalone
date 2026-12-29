@@ -1252,6 +1252,9 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
         mapArchitectSystemPrompt: DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT,
 
         mapArchitectConnectionSource: "default",
+        chronicleConnectionSource: 'default',
+        chronicleConnectionProfileId: '',
+        chronicleCompletionPresetId: '',
 
         mapArchitectConnectionProfileId: "",
 

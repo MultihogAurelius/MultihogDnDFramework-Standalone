@@ -151,7 +151,7 @@ function drawTraffic(layer, placed, roads, traffic, curves) {
 
 export function mountWorldChart(root, data, open, { activity = false } = {}) {
     const liveData = data;
-    let replaySite;
+    let replaySite, replayCaption;
     root.innerHTML = `<div class="mh-tools"><select aria-label="Territory"><option value="">All territories</option></select>
         <button aria-label="Zoom out">−</button><button aria-label="Zoom in">+</button><button>Recenter</button>
         <span class="mh-tools-toggles">
@@ -183,9 +183,26 @@ export function mountWorldChart(root, data, open, { activity = false } = {}) {
     function renderActivity() {
         if (!activityLayer) return;
         activityLayer.replaceChildren();
+        const offsets = new Map();
         for (const marker of activityMarkers) {
             const point = marker.point ? activityProject(marker.point) : activityCurves.get(marker.routeId)?.pointAt(marker.fraction);
             if (!point) continue;
+            if (marker.cue) {
+                const key = `${point.x}/${point.y}`;
+                const index = offsets.get(key) || 0;
+                offsets.set(key, index + 1);
+                if (index >= 3) continue;
+                const x = point.x + (14 + index * 19) / zoom;
+                const y = point.y + 14 / zoom;
+                const badge = draw(activityLayer, 'g', { class: 'mh-replay-cue', 'data-prominence': marker.prominence || 'normal' });
+                if (marker.effect === 'pulse') draw(badge, 'circle', { class: 'mh-replay-cue-ring',
+                    cx: point.x, cy: point.y, r: 12 / zoom, 'vector-effect': 'non-scaling-stroke' });
+                draw(badge, 'circle', { class: 'mh-replay-cue-dot', cx: x, cy: y, r: 9 / zoom, 'vector-effect': 'non-scaling-stroke' });
+                const glyph = { hammer: '⚒', 'raised-hand': '✋', 'crossed-swords': '⚔' }[marker.icon] || '◆';
+                draw(badge, 'text', { x, y, 'font-size': 11 / zoom, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, glyph);
+                draw(badge, 'title', {}, marker.label);
+                continue;
+            }
             const dot = draw(activityLayer, 'circle', { cx: point.x, cy: point.y, r: 6 / zoom, fill: '#fff3b0',
                 stroke: '#784a20', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' });
             draw(dot, 'title', {}, marker.label);
@@ -464,9 +481,15 @@ export function mountWorldChart(root, data, open, { activity = false } = {}) {
         transform();
     }, { passive: false });
     reset();
+    function setReplayCaption(caption) {
+        replayCaption?.remove();
+        replayCaption = caption;
+        if (caption) root.insertBefore(caption, root.querySelector('.mh-atlas'));
+    }
     return {
         data: liveData,
-        setReplay(geography, onSite) {
+        setReplay(geography, onSite, caption) {
+            setReplayCaption(caption);
             data = geography || liveData;
             replaySite = onSite;
             activity = Boolean(geography);
@@ -475,6 +498,7 @@ export function mountWorldChart(root, data, open, { activity = false } = {}) {
             if (trafficToggle) trafficToggle.disabled = activity;
             render();
         },
+        setReplayCaption,
         setActivity(markers) { activityMarkers = markers; renderActivity(); },
         dispose() { cancelPanFrame(); root.replaceChildren(); },
     };

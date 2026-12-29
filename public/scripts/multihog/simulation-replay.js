@@ -1,4 +1,4 @@
-import { placeKey } from './chronicle-reader.js';
+import { placeKey, placeOf } from './chronicle-reader.js';
 import { mountWorldChart } from './world-chart.js';
 
 const button = (text, action) => {
@@ -36,7 +36,7 @@ export function simulationEventText(event, full = false) {
         return [`${parties.join(' and ')} met on ${event.name}`, event.outcome, event.detail].filter(Boolean).join(' · ');
     }
     if (event.kind === 'site') return `An update was recorded at ${event.site.label}`;
-    const headline = `${event.name} ${event.kind} at ${event.site.label}`;
+    const headline = `${event.name} ${event.kind === 'removed' ? 'no longer listed' : event.kind} at ${event.site.label}`;
     const changes = (event.fields || []).filter(field => field.before !== null || field.after !== null);
     const details = (full ? changes : changes.slice(0, 3)).map(({ field, before, after }) =>
         `${field.replaceAll('_', ' ')} ${before ?? '—'} → ${after ?? '—'}`).join(' · ');
@@ -46,10 +46,12 @@ export function simulationEventText(event, full = false) {
 }
 
 export function replayable(activity) {
-    return Number.isFinite(activity?.start) && activity.end > activity.start
-        && (activity.legs.length > 0 || activity.events.some(event =>
-            event.at >= activity.start && event.at <= activity.end && (event.from?.point || event.to?.point)));
+    return Boolean(activity && ((hasReplayClock(activity) && activity.legs.length) || activity.events.some(isReplayEvent)));
 }
+
+const hasReplayClock = activity => Number.isFinite(activity.start) && Number.isFinite(activity.end) && activity.end > activity.start;
+const isReplayEvent = event => ['arrival', 'departure', 'encounter', 'site', 'added', 'removed', 'changed'].includes(event.kind);
+const matchesJourney = (event, id) => !id || event.journeyId === id || event.parties?.some(party => party.journeyId === id);
 
 function excerpt(value) {
     const text = String(value).replace(/\s+/g, ' ').trim();
@@ -67,7 +69,7 @@ function chronicleHeadline(event) {
         .map(key => fields.find(field => field.field === key && field.after != null))
         .find(Boolean);
     const count = fields.find(field => field.field === 'count')?.after;
-    const headline = [`${event.name} ${event.kind}`];
+    const headline = [`${event.name} ${event.kind === 'removed' ? 'no longer listed' : event.kind}`];
     if (development) headline.push(excerpt(development.after));
     if (Number.isFinite(count)) headline.push(`Count now ${count}`);
     if (event.explanation?.cause) headline.push(`Recorded reason · ${excerpt(event.explanation.cause)}`);
@@ -175,7 +177,7 @@ export function appendSimulationActivity(root, activity, onReplay, {
         }
         root.append(section);
     }
-    if (canWrite) reader.story(tools, groups, tickId, previous, paragraphs, disclosures);
+    if (canWrite) reader.story(tools, groups, tickId, previous, paragraphs, disclosures, activity);
     if (!groups.size) {
         const message = document.createElement('p');
         message.textContent = siteId || query ? 'No matching developments in the retained record.'
@@ -198,8 +200,7 @@ export function simulationSceneAt(activity, minute, journeyId = '') {
         const progress = (minute - leg.from) / (leg.to - leg.from);
         markers.set(leg.journeyId, { routeId: leg.routeId, fraction: leg.beginning + progress * (leg.ending - leg.beginning), label: leg.name });
     }
-    const nearby = activity.events.filter(event => Number.isFinite(event.at) && event.at <= minute
-        && (!journeyId || event.journeyId === journeyId || event.parties?.some(party => party.journeyId === journeyId)));
+    const nearby = activity.events.filter(event => Number.isFinite(event.at) && event.at <= minute && matchesJourney(event, journeyId));
     for (const event of nearby) {
         if (event.kind === 'arrival') {
             markers.set(event.journeyId, { point: event.to.point, label: event.name });
@@ -209,10 +210,105 @@ export function simulationSceneAt(activity, minute, journeyId = '') {
             for (const party of event.parties) {
                 if (party.action === 'destroyed') markers.delete(party.journeyId);
             }
-            if (minute === event.at) markers.set(event, { routeId: event.routeId, fraction: event.fraction, label: simulationEventText(event) });
         }
     }
     return { markers: [...markers.values()], caption: nearby.length ? simulationEventText(nearby.at(-1)) : '' };
+}
+
+/** Position untimed developments for presentation without assigning them world minutes. */
+export function simulationSchedule(activity, beats = [], world) {
+    const clock = hasReplayClock(activity);
+    const exactTimes = activity.events.filter(event => isReplayEvent(event) && Number.isFinite(event.at)).map(event => event.at);
+    const start = clock ? Math.min(activity.start, ...exactTimes) : 0;
+    const end = clock ? Math.max(activity.end, ...exactTimes) : 0;
+    const anchors = new Map((activity.sites || []).map(site => [site.id, site.point]));
+    const currentSites = new Map((world?.sites || []).map(site => [site.id, site]));
+    const routes = new Set(activity.geometry.map(route => route.id));
+    const byId = new Map(activity.events.filter(event => event.id && isReplayEvent(event)).map(event => [event.id, event]));
+    const used = new Set(), cues = [];
+    for (const [order, beat] of beats.entries()) {
+        const events = beat.eventIds.map(id => byId.get(id));
+        if (!events.length || events.some(event => !event || used.has(event))) continue;
+        events.forEach(event => used.add(event));
+        cues.push({ ...beat, events, order, interpreted: true });
+    }
+    const uncovered = new Map();
+    for (const event of activity.events) {
+        if (!isReplayEvent(event) || used.has(event)) continue;
+        const key = !Number.isFinite(event.at) && event.site?.id ? placeKey(event) : event;
+        if (!uncovered.has(key)) uncovered.set(key, []);
+        uncovered.get(key).push(event);
+    }
+    const factualGroups = [...uncovered.values()].flatMap(events =>
+        events.length <= 3 ? events.map(event => [event]) : [[events[0]], [events[1]], events.slice(2)]);
+    for (const events of factualGroups) {
+        const [event] = events;
+        const title = events.length === 1 ? chronicleHeadline(event) : `${events.length} developments at ${event.site.label}`;
+        const caption = events.length > 1 ? events.slice(0, 3).map(chronicleHeadline).join(' · ')
+            : event.kind === 'site' ? 'Details are unavailable.' : simulationEventText(event);
+        const icon = event.kind === 'encounter' && event.outcome === 'clash' ? 'crossed-swords' : 'neutral';
+        cues.push({ events, title, caption, icon });
+    }
+    const indexes = new Map(activity.events.map((event, index) => [event, index]));
+    cues.sort((a, b) => indexes.get(a.events[0]) - indexes.get(b.events[0]));
+    const untimed = cues.filter(cue => !Number.isFinite(cue.events[0].at));
+    const placeSlots = new Map();
+    for (const [index, cue] of untimed.entries()) {
+        if (!cue.interpreted) continue;
+        const key = placeKey(cue.events[0]);
+        if (!placeSlots.has(key)) placeSlots.set(key, []);
+        placeSlots.get(key).push(index);
+    }
+    for (const slots of placeSlots.values()) {
+        const ordered = slots.map(index => untimed[index]).sort((a, b) => a.order - b.order);
+        slots.forEach((index, i) => { untimed[index] = ordered[i]; });
+    }
+    const stops = new Map();
+    const timed = new Map();
+    function place(cue, position) {
+        const [event] = cue.events;
+        const site = placeOf(event);
+        const current = currentSites.get(site?.id);
+        const recorded = site?.point || anchors.get(site?.id);
+        const point = recorded || (Number.isFinite(current?.x) && Number.isFinite(current?.y) ? { x: current.x, y: current.y } : null);
+        const onRoad = event.kind === 'encounter' && routes.has(event.routeId) && Number.isFinite(event.fraction);
+        cue.position = position;
+        cue.location = site?.label || (event.kind === 'encounter' ? event.name : '');
+        cue.reference = onRoad || recorded ? '' : point ? 'Current-map reference' : 'Map position unavailable';
+        cue.marker = { point, routeId: onRoad ? event.routeId : null, fraction: event.fraction,
+            label: cue.title, cue: true, icon: cue.icon, effect: cue.effect, prominence: cue.prominence };
+        if (!stops.has(position)) stops.set(position, []);
+        stops.get(position).push(cue);
+    }
+    for (const cue of cues) {
+        const at = cue.events[0].at;
+        if (!Number.isFinite(at)) continue;
+        if (clock) place(cue, at);
+        else {
+            if (!timed.has(at)) timed.set(at, []);
+            timed.get(at).push(cue);
+        }
+    }
+    if (clock) {
+        for (const [index, cue] of untimed.entries()) {
+            let position = start + (end - start) * (index + 1) / (untimed.length + 1);
+            const upper = start + (end - start) * (index + 2) / (untimed.length + 1);
+            while (stops.has(position)) {
+                const next = position + (upper - position) / 2;
+                if (next === position || next === upper) break;
+                position = next;
+            }
+            place(cue, position);
+        }
+    } else {
+        let position = 0;
+        for (const [, group] of [...timed].sort(([a], [b]) => a - b)) {
+            for (const cue of group) place(cue, position);
+            position++;
+        }
+        for (const cue of untimed) place(cue, position++);
+    }
+    return { start, end: clock ? end : Math.max(0, stops.size - 1), clock, stops: [...stops].sort(([a], [b]) => a - b) };
 }
 
 // Keep the full atlas for context. Recorded positions and bends win for the tick.
@@ -233,18 +329,26 @@ export function replayGeography(next, world = { sites: [], routes: [] }) {
         addSite(event.from);
         addSite(event.to);
     }
+    for (const site of next.sites || []) addSite(site);
     return { sites: [...sites.values()], routes: [...routes.values()], territories: world.territories };
 }
 
-export function createSimulationReplay(root, getChart, onReturn) {
+export function createSimulationReplay(root, getChart, onReturn, getCues) {
     let frame = null, activity, chart, cursor, selection, startFrame, startCursor;
-    let eventTimes = [], holdUntil = null;
-    let following = false, queue = [], seen = new Set(), latest;
+    let activeTick, schedule, visibleStops = [], shownStop, holdUntil = null;
+    let following = false, waitingForTick = false, queue = [], seen = new Set(), latest;
     const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const controls = document.createElement('div');
     controls.className = 'rt-sim-replay-controls';
     const clock = document.createElement('p');
-    const caption = document.createElement('p');
+    const caption = document.createElement('section');
+    caption.className = 'rt-sim-replay-caption';
+    caption.setAttribute('aria-label', 'Replay captions');
+    const timeline = document.createElement('div');
+    timeline.className = 'rt-sim-replay-stops';
+    timeline.setAttribute('aria-label', 'Replay events');
+    const preview = document.createElement('output');
+    preview.className = 'rt-sim-replay-preview';
     const backlog = document.createElement('output');
     const stage = document.createElement('div');
     stage.className = 'mh-world';
@@ -258,7 +362,11 @@ export function createSimulationReplay(root, getChart, onReturn) {
     speed.setAttribute('aria-label', 'Replay speed');
     speed.append(...[0.5, 1, 2, 4].map(rate => new Option(`${rate}×`, rate)));
     speed.value = '1';
-    const toggle = button('Play', () => frame === null ? start() : pause());
+    const toggle = button('Play', () => {
+        if (frame !== null) pause();
+        else if (schedule.clock && !reduced() && cursor === schedule.end) play(activeTick);
+        else start();
+    });
     const jump = button('Jump to latest', () => {
         queue = [];
         if (latest) play(latest);
@@ -266,41 +374,111 @@ export function createSimulationReplay(root, getChart, onReturn) {
     });
     const skip = direction => {
         pause();
-        const times = activity.events.map(event => event.at).filter(Number.isFinite);
-        const next = direction > 0 ? times.find(time => time > cursor && time <= activity.end)
-            : times.findLast(time => time < cursor && time >= activity.start);
-        if (direction > 0 && cursor === activity.end && queue.length) play(queue.shift());
-        else seek(next ?? (direction > 0 ? activity.end : activity.start));
+        const next = direction > 0 ? visibleStops.find(([position]) => position > cursor)
+            : visibleStops.findLast(([position]) => position < cursor);
+        if (direction > 0 && cursor === schedule.end && queue.length) play(queue.shift());
+        else seek(next?.[0] ?? (direction > 0 ? schedule.end : schedule.start));
         updateBacklog();
     };
     controls.append(toggle, button('Previous event', () => skip(-1)), button('Next event', () => skip(1)),
         speed, traveler, jump, backlog, button('Return to live', () => { clear(); onReturn?.(); }));
-    root.append(controls, range, clock, caption, stage);
+    root.append(controls, range, timeline, preview, clock, stage);
     root.hidden = true;
 
-    function seek(minute) {
-        cursor = minute;
-        range.value = String(Math.floor(minute));
-        const elapsed = Math.floor(minute - activity.start);
-        clock.textContent = `Replay · ${activity.startLabel} → ${activity.endLabel} · +${elapsed} min`;
-        const scene = simulationSceneAt(activity, minute, selection);
-        caption.textContent = scene.caption;
-        chart.setActivity(scene.markers);
+    function renderCaption(stop) {
+        caption.replaceChildren();
+        if (!stop) return;
+        const [, cues] = stop;
+        if (cues.length > 1) {
+            const count = document.createElement('p');
+            count.textContent = `${cues.length} developments`;
+            caption.append(count);
+        }
+        for (const cue of cues) {
+            const event = cue.events[0];
+            const article = document.createElement('article');
+            const title = document.createElement('strong');
+            title.textContent = cue.title;
+            const body = document.createElement('p');
+            body.textContent = cue.caption;
+            const context = document.createElement('small');
+            context.textContent = [cue.location, event.atLabel || (Number.isFinite(event.at)
+                ? `World minute ${event.at}` : 'During this interval'), cue.reference, cue.interpreted && 'AI interpretation'].filter(Boolean).join(' · ');
+            const details = document.createElement('details');
+            const summary = document.createElement('summary');
+            summary.textContent = 'Recorded events';
+            summary.onclick = pause;
+            details.append(summary);
+            for (const item of cue.events) {
+                const evidence = document.createElement('p');
+                evidence.textContent = simulationEventText(item, true);
+                details.append(evidence);
+            }
+            article.append(title, context);
+            if (cue.caption !== cue.title) article.append(body);
+            article.append(details);
+            caption.append(article);
+        }
+    }
+
+    function seek(position, showEvidence = false) {
+        cursor = position;
+        range.value = String(position);
+        const elapsed = Math.floor(position - schedule.start);
+        const from = (schedule.start === activity.start && activity.startLabel) || `Minute ${schedule.start}`;
+        const to = (schedule.end === activity.end && activity.endLabel) || `Minute ${schedule.end}`;
+        clock.textContent = schedule.clock
+            ? `Replay · ${from} → ${to} · +${elapsed} min`
+            : `Replay · Event ${position + 1} of ${schedule.end + 1}`;
+        if (activity.incomplete) clock.textContent += ' · Partial history';
+        range.setAttribute('aria-valuetext', clock.textContent);
+        const stop = visibleStops.findLast(([at]) => at <= position
+            && position - at <= (schedule.clock ? (schedule.end - schedule.start) / 8 : 0));
+        if (stop !== shownStop) {
+            shownStop = stop;
+            renderCaption(stop);
+            for (const marker of timeline.children) {
+                marker.setAttribute('aria-current', String(marker.value === String(stop?.[0])));
+            }
+        }
+        if (showEvidence) {
+            for (const details of caption.querySelectorAll('details')) details.open = true;
+        }
+        const scene = schedule.clock ? simulationSceneAt(activity, position, selection).markers : [];
+        chart.setActivity([...scene, ...(stop?.[1] || []).map(cue => reduced() ? { ...cue.marker, effect: 'badge' } : cue.marker)]);
+    }
+
+    function updateStops() {
+        preview.textContent = '';
+        visibleStops = schedule.stops.map(([position, cues]) =>
+            [position, cues.filter(cue => cue.events.some(event => matchesJourney(event, selection)))]).filter(([, cues]) => cues.length);
+        timeline.replaceChildren(...visibleStops.map(([position, cues], index) => {
+            const approximate = cues.every(cue => !Number.isFinite(cue.events[0].at));
+            const marker = button(`${approximate ? '◇' : '◆'} ${index + 1}`, () => { pause(); seek(position, true); });
+            marker.value = String(position);
+            marker.title = cues.map(cue => cue.title).join(' · ');
+            marker.setAttribute('aria-label', [approximate && 'During this interval', marker.title].filter(Boolean).join(' · '));
+            marker.setAttribute('data-approximate', String(approximate));
+            marker.onfocus = marker.onmouseenter = () => { preview.textContent = marker.title; };
+            marker.onblur = marker.onmouseleave = () => { preview.textContent = ''; };
+            return marker;
+        }));
     }
     function pause() {
         if (frame !== null) globalThis.cancelAnimationFrame(frame);
         frame = null;
+        waitingForTick = false;
         toggle.textContent = 'Play';
     }
     function start() {
-        if (reduced() || !globalThis.requestAnimationFrame) {
+        if (!schedule.clock || reduced() || !globalThis.requestAnimationFrame) {
             skip(1);
             return;
         }
-        startCursor = cursor >= activity.end ? activity.start : cursor;
+        startCursor = cursor >= schedule.end ? schedule.start : cursor;
         startFrame = null;
-        holdUntil = null;
         seek(startCursor);
+        holdUntil = shownStop?.[0] === startCursor ? performance.now() + 1400 : null;
         toggle.textContent = 'Pause';
         frame = globalThis.requestAnimationFrame(animate);
     }
@@ -311,27 +489,32 @@ export function createSimulationReplay(root, getChart, onReturn) {
         }
         holdUntil = null;
         startFrame ??= now;
-        const minute = startCursor + (now - startFrame) / 12000 * (activity.end - activity.start) * Number(speed.value);
-        const eventTime = eventTimes.find(time => time > cursor && time <= minute);
+        const minute = startCursor + (now - startFrame) / 12000 * (schedule.end - schedule.start) * Number(speed.value);
+        const eventTime = visibleStops.find(([time]) => time > cursor && time <= minute)?.[0];
         if (eventTime !== undefined) {
             seek(eventTime);
-            holdUntil = now + 380;
+            holdUntil = now + 1400;
             startFrame = holdUntil;
             startCursor = eventTime;
             frame = globalThis.requestAnimationFrame(animate);
             return;
         }
-        seek(Math.min(activity.end, minute));
-        if (minute < activity.end) frame = globalThis.requestAnimationFrame(animate);
+        seek(Math.min(schedule.end, minute));
+        if (minute < schedule.end) frame = globalThis.requestAnimationFrame(animate);
         else {
             pause();
             if (queue.length) play(queue.shift());
+            else waitingForTick = following;
             updateBacklog();
         }
     }
     function reset(continuing = false) {
         pause();
         activity = null;
+        activeTick = null;
+        schedule = shownStop = null;
+        visibleStops = [];
+        renderCaption(null);
         if (chart) {
             if (!stage.hidden) chart.dispose();
             else if (!continuing) chart.setReplay(null);
@@ -354,38 +537,47 @@ export function createSimulationReplay(root, getChart, onReturn) {
     }
     range.oninput = () => { pause(); seek(Number(range.value)); };
     speed.onchange = () => { if (frame !== null) { pause(); start(); } };
-    traveler.onchange = () => { selection = traveler.value; seek(cursor); };
-    function play(next) {
+    traveler.onchange = () => { selection = traveler.value; updateStops(); seek(cursor); };
+    function play(tick) {
+        const next = tick.activity;
         if (!replayable(next)) return;
         reset(true);
         activity = next;
-        eventTimes = next.events.map(event => event.at).filter(at => Number.isFinite(at) && at >= next.start && at <= next.end);
+        activeTick = tick;
         const people = new Map(next.legs.map(leg => [leg.journeyId, leg.name]));
         for (const event of next.events) {
             if (event.journeyId) people.set(event.journeyId, event.name);
+            for (const party of event.parties || []) if (party.journeyId) people.set(party.journeyId, party.name);
         }
         traveler.replaceChildren(new Option('All travelers', ''), ...[...people].map(([id, name]) => new Option(name, id)));
         if (!people.has(selection)) selection = '';
         traveler.value = selection;
+        traveler.hidden = !people.size;
         const atlas = getChart();
+        schedule = simulationSchedule(next, getCues?.(tick.id, next), atlas?.data);
+        caption.hidden = !schedule.stops.length;
+        updateStops();
         const focusSite = site => {
-            const event = next.events.find(item => (item.from?.id === site.id || item.to?.id === site.id)
-                    && item.at >= next.start && item.at <= next.end);
-            if (event) { pause(); seek(event.at); }
+            const matches = visibleStops.filter(([, cues]) => cues.some(cue => cue.events.some(event => placeOf(event)?.id === site.id)));
+            const stop = matches.find(([position]) => position > cursor) || matches[0];
+            if (stop) { pause(); seek(stop[0]); }
         };
         if (atlas) {
             chart = atlas;
-            chart.setReplay(replayGeography(next, atlas.data), focusSite);
+            chart.setReplay(replayGeography(next, atlas.data), focusSite, caption);
         } else {
             // Historical evidence can outlive the world chart.
             stage.hidden = false;
             chart = mountWorldChart(stage, replayGeography(next), focusSite, { activity: true });
+            chart.setReplayCaption(caption);
         }
-        range.min = String(next.start);
-        range.max = String(next.end);
+        range.min = String(schedule.start);
+        range.max = String(schedule.end);
+        range.step = schedule.clock ? 'any' : '1';
+        range.disabled = schedule.start === schedule.end;
         root.hidden = false;
-        seek(next.start);
-        if (!reduced() && globalThis.requestAnimationFrame) start();
+        seek(schedule.start);
+        if (schedule.clock && !reduced() && globalThis.requestAnimationFrame) start();
     }
     return {
         clear,
@@ -398,21 +590,23 @@ export function createSimulationReplay(root, getChart, onReturn) {
         follow(timeline) {
             clear();
             following = true;
-            seen = new Set(timeline.map(tick => tick.id));
-            latest = timeline.find(tick => replayable(tick.activity))?.activity;
+            const eligible = timeline.filter(tick => replayable(tick.activity));
+            seen = new Set(eligible.map(tick => tick.id));
+            latest = eligible[0];
             if (latest) play(latest);
             updateBacklog();
             root.scrollIntoView?.({ block: 'start' });
         },
         update(timeline) {
             if (!following) return;
-            latest = timeline.find(tick => replayable(tick.activity))?.activity || latest;
-            for (const tick of timeline.slice().reverse()) {
-                if (!seen.has(tick.id) && replayable(tick.activity)) queue.push(tick.activity);
+            const eligible = timeline.filter(tick => replayable(tick.activity));
+            latest = eligible[0];
+            for (const tick of eligible.reverse()) {
+                if (!seen.has(tick.id)) queue.push(tick);
             }
             if (queue.length > 50) queue = queue.slice(-50);
-            seen = new Set(timeline.map(tick => tick.id));
-            if (frame === null && cursor === activity?.end && queue.length && !reduced()) play(queue.shift());
+            seen = new Set(eligible.map(tick => tick.id));
+            if (waitingForTick && queue.length && !reduced()) play(queue.shift());
             updateBacklog();
         },
     };

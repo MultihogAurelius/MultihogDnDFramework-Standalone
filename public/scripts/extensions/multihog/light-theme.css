@@ -1465,6 +1465,15 @@ body.rt-theme-light-active .rt-sim-start-card {
 body.rt-theme-light-active .rt-sim-replay {
     border-color: rgba(15, 85, 110, .35);
 }
+body.rt-theme-light-active .rt-sim-replay-stops [aria-current="true"] { background: rgba(13, 148, 136, .24); }
+body.rt-theme-light-active .rt-sim-replay-caption {
+    border-color: rgba(15, 85, 110, .30);
+    background: rgba(14, 116, 144, .07);
+}
+body.rt-theme-light-active .mh-replay-cue-dot { fill: #e0f6ff; stroke: #165367; }
+body.rt-theme-light-active .mh-replay-cue[data-prominence="high"] .mh-replay-cue-dot { stroke: #854d0e; }
+body.rt-theme-light-active .mh-replay-cue text { fill: #143b48; }
+body.rt-theme-light-active .mh-replay-cue-ring { stroke: #165367; }
 body.rt-theme-light-active .rt-sim-journey-item {
     border-color: rgba(120, 75, 10, .35);
     background: rgba(180, 110, 30, .10);

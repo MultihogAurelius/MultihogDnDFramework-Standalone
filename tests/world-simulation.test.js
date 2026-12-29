@@ -17,9 +17,44 @@ import { WorldSimulationRuntime, NATIVE_WORLD_PROFILE_ID } from '../src/multihog
 import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.js';
 import { runWorldSimulationTick } from '../src/multihog/world-simulation-worker.js';
 import { WorldSimulationScheduler } from '../src/multihog/world-simulation-scheduler.js';
-import { replayGeography, simulationSceneAt } from '../public/scripts/multihog/simulation-replay.js';
+import { replayable, replayGeography, simulationSceneAt, simulationSchedule } from '../public/scripts/multihog/simulation-replay.js';
 import { chartRoad } from '../public/scripts/multihog/world-chart.js';
 
+test('replay keeps minute zero and simultaneous road events fixed while placing untimed site cues by ID', () => {
+    const port = { id: 'one', label: 'Salt Port' };
+    const hamlet = { id: 'two', label: 'Salt Port' };
+    const activity = {
+        start: 0, end: 100, incomplete: true, legs: [], geometry: [{ id: 'road' }],
+        sites: [{ ...port, point: { x: 4, y: 7 } }],
+        events: [
+            { kind: 'arrival', id: 'arrival', at: 0, name: 'Crew', from: hamlet, to: port },
+            { kind: 'encounter', id: 'clash', at: 0, routeId: 'road', fraction: 0.3, name: 'Road',
+                outcome: 'clash', parties: [{ name: 'Crew' }, { name: 'Bandits' }] },
+            { kind: 'changed', id: 'gate', at: null, name: 'Gate', site: port },
+            { kind: 'changed', id: 'walkout', name: 'Crew', site: port },
+            { kind: 'removed', id: 'spoilage', name: 'Grain', site: hamlet },
+            { kind: 'site', id: 'lost', site: { id: 'three', label: 'Salt Port' } },
+        ],
+    };
+    const world = { sites: [{ id: 'one', x: 9, y: 10 }, { id: 'two', x: 11, y: 12 }] };
+    const beats = [{ eventIds: ['walkout'], title: 'The walkout', caption: 'The crew stopped work.' },
+        { eventIds: ['gate'], title: 'The repair', caption: 'The gate was repaired.' }];
+    const schedule = simulationSchedule(activity, beats, world);
+    expect(schedule.stops[0]).toMatchObject([0, [
+        { marker: { point: { x: 4, y: 7 } } },
+        { marker: { routeId: 'road', fraction: 0.3 } },
+    ]]);
+    expect(schedule.stops.slice(1).map(([, [cue]]) => cue)).toMatchObject([
+        { title: 'The walkout', interpreted: true },
+        { title: 'The repair', interpreted: true },
+        { reference: 'Current-map reference', marker: { point: { x: 11, y: 12 } } },
+        { reference: 'Map position unavailable', caption: 'Details are unavailable.' },
+    ]);
+    expect(schedule.stops.slice(1).every(([position]) => position > 0 && position < 100)).toBe(true);
+    expect(activity.events[2].at).toBeNull();
+    expect(simulationSchedule({ ...activity, start: null }).clock).toBe(false);
+    expect(replayable({ ...activity, events: [] })).toBe(false);
+});
 setConfigFilePath(path.resolve('../default/config.yaml'));
 
 let root, directories, app, chats, lore, state, runtime, saved;
@@ -112,10 +147,17 @@ test('a mapped world tick uses the production executor without player or chat co
     expect(state.database.prepare('SELECT count(*) AS count FROM multihog_lifecycle_events WHERE chat_id = ?').get(simulation.worldId).count).toBe(0);
     expect(lore.getMap(map.entryId).document.areas[0].geometry).toContain('A world-only change.');
     expect(runtime.timeline(simulation.worldId)[0].payload.after.maps.length).toBeGreaterThan(0);
-    expect(runtime.timeline(simulation.worldId, { includePayload: false })[0]).toMatchObject({
+    const tick = runtime.timeline(simulation.worldId, { includePayload: false })[0];
+    expect(tick).toMatchObject({
         payload: null, activity: { version: 1, events: [expect.objectContaining({ kind: 'changed', name: area.name,
             fields: [expect.objectContaining({ field: 'geometry', after: expect.stringContaining('A world-only change.') })] })] },
     });
+    expect(tick.activity.legs).toEqual([]);
+    expect(tick.activity.events[0]).not.toHaveProperty('at');
+    expect(tick.activity.sites).toEqual([{ id: map.entryId, label: map.document.site,
+        point: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }) }]);
+    expect(replayable(tick.activity)).toBe(true);
+    expect(simulationSchedule(tick.activity).stops[0][1][0].marker.point).toEqual(tick.activity.sites[0].point);
     const evolved = exportIndependentWorld({ app, repository: state, worldId: simulation.worldId,
         title: 'Evolved mapped', mutationId: 'mapped-export-evolved', expected: { worldRevision: simulation.revision + 1 } });
     const restored = evolved.world.locations.find(location => location.map?.document.site === map.document.site);
