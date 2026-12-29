@@ -16,6 +16,7 @@ import {
     worldLibraryChart,
 } from '../../../multihog/world-library-package.js';
 import { buildGeneratedWorld, packageChart, SALT_BELOW } from '../../../multihog/world-package.js';
+import { mountWorldChart } from '../../../multihog/world-chart.js';
 import { readFileSync } from 'node:fs';
 import {
     formatFriendlyWorldLabel,
@@ -145,5 +146,95 @@ describe('shared welcome World bar', () => {
         expect(popupJs).toContain('if (evt.target !== this.dlg) return;');
         const managerJs = readFileSync(new URL('../../../multihog/world-library-manager.js', import.meta.url), 'utf8');
         expect(managerJs).toContain('file.addEventListener(\'cancel\', event => event.stopPropagation());');
+    });
+
+    it('renders a label for every route on SALT_BELOW instead of dropping overlapping ones', () => {
+        class MockNode {
+            constructor(tag) {
+                this.tag = tag;
+                this.attrs = new Map();
+                this.children = [];
+                this.textContent = '';
+                this.style = {};
+                this.checked = false;
+                this.value = '';
+                this.className = '';
+            }
+            setAttribute(k, v) {
+                this.attrs.set(k, String(v));
+                if (k === 'class') this.className = String(v);
+            }
+            getAttribute(k) { return this.attrs.get(k) ?? null; }
+            append(...nodes) { this.children.push(...nodes); }
+            replaceChildren(...nodes) { this.children = [...nodes]; }
+            remove() {}
+            add() {}
+            addEventListener() {}
+            getComputedTextLength() { return this.textContent.length * 6; }
+            querySelectorAll(sel) {
+                const results = [];
+                const walk = node => {
+                    for (const child of node.children) {
+                        if (sel === 'text.road' && child.tag === 'text' && child.className === 'road') results.push(child);
+                        else if (sel === 'button' && child.tag === 'button') results.push(child);
+                        else if (sel === '[data-ax]' && child.attrs.has('data-ax')) results.push(child);
+                        walk(child);
+                    }
+                };
+                walk(this);
+                return results;
+            }
+            querySelector(sel) {
+                if (sel === 'svg') return this._svg;
+                if (sel === 'g') return this._layer;
+                if (sel === 'select') return this._select;
+                if (sel === '.mh-measure' || sel === 'input') return this._measure;
+                if (sel === '.mh-road-labels') return this._roadLabels;
+                if (sel === '.mh-color-routes') return this._colorRoutes;
+                if (sel === '.mh-traffic') return null;
+                if (sel === 'output') return this._output;
+                if (sel === '.places') return this._places;
+                if (sel === '.roads') return this._roads;
+                if (sel === '.scale') return this._scale;
+                return null;
+            }
+        }
+        const layer = new MockNode('g');
+        const svg = new MockNode('svg');
+        svg._layer = layer;
+        svg._scale = new MockNode('text');
+        const root = new MockNode('div');
+        root._svg = svg;
+        root._select = new MockNode('select');
+        root._measure = new MockNode('input');
+        root._roadLabels = new MockNode('input');
+        root._colorRoutes = new MockNode('input');
+        root._output = new MockNode('output');
+        root._places = new MockNode('div');
+        root._roads = new MockNode('div');
+        root.querySelectorAll = sel => sel === 'button' ? [new MockNode('button'), new MockNode('button'), new MockNode('button')] : [];
+
+        const prevDocument = globalThis.document;
+        const prevGetComputedStyle = globalThis.getComputedStyle;
+        const prevOption = globalThis.Option;
+        globalThis.document = {
+            createElement: tag => new MockNode(tag),
+            createElementNS: (_ns, tag) => new MockNode(tag),
+        };
+        globalThis.getComputedStyle = () => ({ fontSize: '11px' });
+        globalThis.Option = class { constructor(text, value) { this.text = text; this.value = value; } };
+        try {
+            mountWorldChart(root, packageChart(SALT_BELOW), () => {});
+            const roadTexts = layer.querySelectorAll('text.road');
+            expect(roadTexts).toHaveLength(SALT_BELOW.routes.length);
+            expect(roadTexts.every(node => node.style.display === 'none')).toBe(true);
+            root._roadLabels.checked = true;
+            root._roadLabels.onchange();
+            expect(roadTexts.every(node => node.style.display === '')).toBe(true);
+        } finally {
+            globalThis.document = prevDocument;
+            globalThis.getComputedStyle = prevGetComputedStyle;
+            globalThis.Option = prevOption;
+        }
     });
 });

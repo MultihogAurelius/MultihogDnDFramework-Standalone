@@ -313,23 +313,27 @@ export function mountWorldChart(root, data, open) {
             const tGroup = makeZoomFixed(layer, pos.x, pos.y);
             draw(tGroup, 'text', { x: 0, y: 0, class: 'territory', 'text-anchor': 'middle' }, label);
         }
+        roadLabels.sort((a, b) => a.length - b.length);
         for (const { text, mx, my, nx, ny, length } of roadLabels) {
             const tx = ny, ty = -nx;
-            // Nudge away from the midpoint along the normal vector instead of stamping dead-center.
-            const candidates = [[mx + nx * 12, my + ny * 12], [mx - nx * 12, my - ny * 12]];
-            for (const d of [22, -22, 34, -34, 48, -48]) candidates.push([mx + nx * d, my + ny * d + 3]);
-            for (const frac of [-0.22, 0.22]) {
-                const shift = frac * length;
-                candidates.push([mx + tx * shift + nx * 12, my + ty * shift + ny * 12]);
-            }
             const rGroup = makeZoomFixed(layer, mx, my);
             const label = draw(rGroup, 'text', { 'text-anchor': 'middle', class: 'road' }, text);
             const size = Number.parseFloat(getComputedStyle(label).fontSize) || 11;
-            const pos = placeLabel(placed, candidates, label.getComputedTextLength() || text.length * size * 0.56, size, false);
-            if (!pos) {
-                rGroup.remove();
-                continue;
+            const width = label.getComputedTextLength() || text.length * size * 0.56;
+            const half = Math.max(16, width / 2) + 4;
+            const clampX = cx => Math.min(834 - half, Math.max(6 + half, cx));
+            const clampY = cy => Math.min(454, Math.max(size + 4, cy));
+            // Search symmetrically on both sides and along the road so every route keeps a visible label.
+            const candidates = [];
+            for (const frac of [0, -0.2, 0.2, -0.34, 0.34]) {
+                const bx = mx + tx * (frac * length);
+                const by = my + ty * (frac * length);
+                for (const d of [12, 22, 34, 48, 64]) {
+                    candidates.push([clampX(bx + nx * d), clampY(by + ny * d + 3)]);
+                    candidates.push([clampX(bx - nx * d), clampY(by - ny * d + 3)]);
+                }
             }
+            const pos = placeLabel(placed, candidates, width, size, true);
             rGroup.setAttribute('data-ax', pos.x);
             rGroup.setAttribute('data-ay', pos.y);
             rGroup.setAttribute('transform', `translate(${pos.x} ${pos.y})`);
