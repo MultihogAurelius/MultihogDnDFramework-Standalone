@@ -283,6 +283,7 @@ export function bindAdventureWizardEvents(rootEl) {
     const createWorldBtn = rootEl.querySelector('#rt-aw-create-world') || section.querySelector('#rt-aw-create-world');
     const clearWorldBtn = rootEl.querySelector('[data-world="clear"]') || section.querySelector('[data-world="clear"]');
     const simulateWorldBtn = rootEl.querySelector('[data-world="simulate"]') || section.querySelector('[data-world="simulate"]');
+    const openWorldBtn = rootEl.querySelector('[data-world="open"]') || section.querySelector('[data-world="open"]');
     const campaigns = new Map();
     let worldSelection = null, worldListSerial = 0, worldListController = null, worldPreviewSerial = 0, worldPreviewController = null;
     let worldPreviewHost = rootEl.querySelector('#rt-aw-world-preview') || section.querySelector('#rt-aw-world-preview');
@@ -296,6 +297,7 @@ export function bindAdventureWizardEvents(rootEl) {
     function syncSharedWorldTarget() {
         setSelectedSavedWorld(worldSelection);
         if (clearWorldBtn) clearWorldBtn.hidden = !worldSelection;
+        if (openWorldBtn) openWorldBtn.hidden = !worldSelection;
         const label = worldSelection?.title || 'Saved world';
         for (const el of rootEl.querySelectorAll?.('[data-world-target-echo]') || []) {
             if (worldSelection) {
@@ -424,6 +426,33 @@ export function bindAdventureWizardEvents(rootEl) {
             globalThis.toastr?.error(error.message, 'World Simulation');
         } finally {
             simulateWorldBtn.disabled = false;
+        }
+    });
+    let directWorldLauncher = null;
+    openWorldBtn?.addEventListener('click', async () => {
+        if (openWorldBtn.disabled || !worldSelection?.worldId || !Number.isInteger(worldSelection.revision) || worldSelection.revision < 1) return;
+        openWorldBtn.disabled = true;
+        try {
+            const { characters, this_chid } = await import('../../script.js');
+            let avatar = characters[this_chid]?.avatar || '';
+            if (!avatar) {
+                const { ensureDefaultNarratorCard } = await import('./src/ui/game-master-card.js');
+                avatar = await ensureDefaultNarratorCard();
+            }
+            if (!avatar) throw new Error('Choose a Narrator before opening the world in chat.');
+            const { createAdventureWorldLauncher } = await import('../../multihog/adventure-world-launch.js');
+            directWorldLauncher ??= createAdventureWorldLauncher();
+            await directWorldLauncher.launch({
+                worldId: worldSelection.worldId,
+                revision: worldSelection.revision,
+                name: `${worldSelection.title} Adventure`,
+                ownerKey: avatar.replace(/\.png$/i, ''),
+                avatar,
+            });
+        } catch (error) {
+            if (error?.name !== 'AbortError') globalThis.toastr?.error(error.message, 'Open in Chat');
+        } finally {
+            openWorldBtn.disabled = false;
         }
     });
 
