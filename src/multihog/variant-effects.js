@@ -85,6 +85,34 @@ function readEffectRow(database, variantId) {
         ON b.checksum = e.checksum WHERE e.variant_id = ?`).get(variantId) || null;
 }
 
+export function effectHasContent(effect) {
+    if (!effect || typeof effect !== 'object') return false;
+    if (effect.progression) return true;
+    if (Object.values(effect.components || {}).some(component => Object.keys(component?.fields || {}).length > 0)) return true;
+    if (Object.keys(effect.lore?.scopeFields || {}).length > 0) return true;
+    if (Object.keys(effect.lore?.entries || {}).length > 0) return true;
+    return false;
+}
+
+export function isEffectEligiblePayload(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    if (payload.is_user) return false;
+    if (payload.extra?.is_tool_intermediary) return false;
+    if (payload.is_system && !payload.extra?.multihogLevelUp) return false;
+    return true;
+}
+
+export function isEffectEligibleSelectedVariant(database, variantId, chatId) {
+    const row = database.prepare(`SELECT m.payload_json FROM multihog_message_variants v
+        JOIN multihog_variant_selection s ON s.message_id = v.message_id AND s.variant_id = v.id
+        JOIN chat_messages m ON m.message_id = v.message_id
+        WHERE v.id = ? AND v.chat_id = ?`).get(variantId, chatId);
+    if (!row) return false;
+    let payload = null;
+    try { payload = JSON.parse(row.payload_json); } catch { return false; }
+    return isEffectEligiblePayload(payload);
+}
+
 export function isSelectedVariantForChat(database, variantId, chatId) {
     return Boolean(database.prepare(`SELECT 1 FROM multihog_message_variants v
         JOIN multihog_variant_selection s ON s.message_id = v.message_id AND s.variant_id = v.id
@@ -94,6 +122,10 @@ export function isSelectedVariantForChat(database, variantId, chatId) {
 function assertSelectedVariant(database, variantId, chatId) {
     if (!isSelectedVariantForChat(database, variantId, chatId)) {
         throw new ChatStateError('The owning swipe is no longer selected for this chat.',
+            'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId });
+    }
+    if (!isEffectEligibleSelectedVariant(database, variantId, chatId)) {
+        throw new ChatStateError('This message type cannot own derived campaign state.',
             'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId });
     }
 }
@@ -170,6 +202,9 @@ function writeEffect(database, { variantId, chatId, effect, now }) {
         .run(variantId, chatId, Buffer.alloc(0), hash, Buffer.byteLength(text), selected, now, now);
     if (prior && prior !== hash) database.prepare(`DELETE FROM multihog_variant_effect_blobs WHERE checksum = ?
         AND NOT EXISTS (SELECT 1 FROM multihog_variant_effect_sets WHERE checksum = ?)`).run(prior, prior);
+    if (effectHasContent(effect)) {
+        database.prepare('UPDATE multihog_message_variants SET has_effects = 1 WHERE id = ?').run(variantId);
+    }
 }
 
 export function recordProgression(database, { variantId, chatId, progression, now }) {
@@ -266,6 +301,7 @@ function stampSiblings(database, { variantId, chatId, now, applyStamp }) {
 /** The caller has already restored the outgoing timeline inside its transaction. */
 export function resetVariantEffectForRebuild(database, { variantId, chatId, now }) {
     writeEffect(database, { variantId, chatId, now, effect: emptyEffect() });
+    database.prepare('UPDATE multihog_message_variants SET has_effects = 0 WHERE id = ?').run(variantId);
 }
 
 export function variantEffectNeedsRebuild(database, variantId) {
@@ -898,7 +934,15 @@ export function applyDerivedEffectState(database, { chatId, outgoing, incoming, 
  * rows. Caller supplies the open transaction.
  */
 export function applyVariantDerivedState(database, { chatId, outgoingVariantId, incomingVariantId, allowAlreadyReverted = false, preservePortraits = false, review, now = Date.now() }) {
-    const outgoing = parseEffect(readEffectRow(database, outgoingVariantId));
+    const outgoingRow = outgoingVariantId ? readEffectRow(database, outgoingVariantId) : null;
+    if (outgoingVariantId && (!outgoingRow || outgoingRow.invalidated_at != null || Number(outgoingRow.raw_bytes) === 0)) {
+        const variant = database.prepare('SELECT has_effects FROM multihog_message_variants WHERE id = ?').get(outgoingVariantId);
+        if (Number(variant?.has_effects) === 1) {
+            throw new ChatStateError('This turn is missing its derived-state record and cannot be rewound safely.',
+                'VARIANT_EFFECTS_MISSING', 409, { variantId: outgoingVariantId });
+        }
+    }
+    const outgoing = parseEffect(outgoingRow);
     const incoming = incomingVariantId ? parseEffect(readEffectRow(database, incomingVariantId)) : null;
     if (!outgoing && !incomingVariantId) return { componentRevisions: {}, loreChanged: false };
     if (!incoming && incomingVariantId) {

@@ -16,6 +16,7 @@ const TABLES = Object.freeze([
     'multihog_bench_timers', 'multihog_bench_returns', 'multihog_bench_departures',
     'multihog_visual_subjects', 'multihog_variant_selection', 'multihog_variant_slots',
     'multihog_stale_waivers', 'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_lifecycle_events',
+    'multihog_chat_rewind_redo',
     'chat_stream_drafts',
     'campaign_history', 'campaign_redo', 'history_blobs',
     'entries', 'entry_keywords', 'lorebooks', 'scope_state', 'scope_books', 'lore_change_sets', ...MAP_TABLES, ...ENTITY_FIELDS_TABLES,

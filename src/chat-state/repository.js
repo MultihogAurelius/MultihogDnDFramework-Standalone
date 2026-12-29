@@ -33,7 +33,7 @@ import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recove
 import { backfillBenchReturnTimes, ensureMultihogSchema } from '../multihog/schema.js';
 import { commitBenchReturns, committedBenchRequests, commitPartyDepartures, parsePermanentDepartures } from '../multihog/bench-timers.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
-import { applyDerivedEffectState, applyVariantDerivedState, readVariantEffect, variantEffectNeedsRebuild, writeBranchVariantEffect } from '../multihog/variant-effects.js';
+import { applyDerivedEffectState, applyVariantDerivedState, effectHasContent, readVariantEffect, variantEffectNeedsRebuild, writeBranchVariantEffect } from '../multihog/variant-effects.js';
 import { queueDerivedRebuild, rebuildProfile, rewindDerivedTimeline } from '../multihog/derived-rebuild.js';
 import { findCombatRetryTarget, rewindPendingNarratorToolEffects } from '../multihog/combat-retry.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
@@ -58,6 +58,7 @@ import { prepareNewCampaignCartridgePreferences } from '../multihog/cartridge-lo
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
+const REWIND_REDO_RETENTION_BYTES = 16 * 1024 * 1024;
 const CHAT_COMMIT_ACTIONS = new Set([
     'chat.create', 'chat.commit', 'chat.rename', 'chat.delete', 'chat.restore', 'chat.branch', 'chat.redo',
     'combat.retry', 'generation.queue', 'generation.finalize', 'message.variant.select', 'message.variant.delete',
@@ -490,6 +491,10 @@ export class ChatStateRepository {
         }
     }
 
+    #redoCount(chatId) {
+        return Number(this.database.prepare('SELECT count(*) AS count FROM multihog_chat_rewind_redo WHERE chat_id = ?').get(chatId).count);
+    }
+
     #resultForRow(row, includeMessages = true) {
         const messages = includeMessages ? this.database.prepare(`SELECT message_id, ordinal, payload_json
             FROM chat_messages WHERE chat_id = ? ORDER BY ordinal`).all(row.id).map(publicMessage) : undefined;
@@ -504,6 +509,7 @@ export class ChatStateRepository {
             owner: { id: row.owner_id, kind: row.owner_kind, key: row.owner_key },
             metadata: parse(row.metadata_json, {}),
             revision: Number(row.revision),
+            redoCount: this.#redoCount(row.id),
             parentChatId: row.parent_chat_id,
             branchMessageId: row.branch_message_id,
             deletedAt: row.deleted_at === null ? null : Number(row.deleted_at),
@@ -1072,11 +1078,6 @@ export class ChatStateRepository {
         orderedIds.forEach((id, ordinal) => update.run(ordinal, chatId, id));
     }
 
-    #hasVariantEffects(chatId) {
-        return Boolean(this.database.prepare('SELECT 1 FROM multihog_variant_effect_sets WHERE chat_id = ? LIMIT 1')
-            .get(chatId));
-    }
-
     #tailRewindOrdinal(chatId, operations) {
         const rows = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal').all(chatId);
         if (!rows.length) return null;
@@ -1141,14 +1142,27 @@ export class ChatStateRepository {
             const rememberMessage = messageId => {
                 if (messageId && affectedMessageIds.size < 33) affectedMessageIds.add(messageId);
             };
-            const hasEffects = this.#hasVariantEffects(id);
-            const rewindOrdinal = hasEffects ? this.#tailRewindOrdinal(id, operations) : null;
-            if (rewindOrdinal === 0 && Object.hasOwn(parse(row.metadata_json, {}), 'multihogScenario')) {
-                throw new ChatStateError(
-                    'The initial adventure or character creation cannot be undone.',
-                    'BASELINE_PROTECTED',
-                    409,
-                );
+            const beforeMessageIds = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
+                .all(id).map(item => item.message_id);
+            const rewindOrdinal = this.#tailRewindOrdinal(id, operations);
+            const hasScenario = Boolean(parse(row.metadata_json, {})?.multihogScenario);
+            if (hasScenario && beforeMessageIds.length > 0) {
+                const openingId = beforeMessageIds[0];
+                const removesOpening = rewindOrdinal === 0 || operations.some(operation => {
+                    if (operation?.type === 'messages.clear') return true;
+                    if (operation?.type === 'message.delete' && String(operation.messageId || '') === openingId) return true;
+                    if (operation?.type === 'snapshot.replace' && Array.isArray(operation.messages)) {
+                        return !operation.messages.some(message => String(message?.message_id || '') === openingId);
+                    }
+                    return false;
+                });
+                if (removesOpening) {
+                    throw new ChatStateError(
+                        'The initial adventure or character creation cannot be undone.',
+                        'BASELINE_PROTECTED',
+                        409,
+                    );
+                }
             }
             const pendingRedoSnapshot = rewindOrdinal !== null
                 && operations.length === 1 && operations[0].type === 'snapshot.replace'
@@ -1158,11 +1172,6 @@ export class ChatStateRepository {
                 : rewindDerivedTimeline(this.database, { chatId: id, ordinal: rewindOrdinal, now,
                     deletion: operations.length === 1 && operations[0].type === 'snapshot.replace'
                         ? { revision: expectedRevision, confirmation: operations[0].keepRewindConflicts } : null });
-            if (pendingRedoSnapshot) {
-                this.#storeRewindRedoSnapshot(id, expectedRevision, pendingRedoSnapshot, now);
-            } else if (operations.some(op => ['message.append', 'level-up.append', 'level-up.replace', 'messages.clear'].includes(op?.type))) {
-                this.database.prepare('DELETE FROM multihog_chat_rewind_redo WHERE chat_id = ?').run(id);
-            }
             let reconcileLevelUp = false;
             for (const operation of operations) {
                 switch (operation?.type) {
@@ -1267,6 +1276,17 @@ export class ChatStateRepository {
                         throw new ChatStateError(`Unsupported chat operation: ${operation?.type}`, 'INVALID_OPERATION', 400);
                 }
             }
+            if (pendingRedoSnapshot) {
+                this.#storeRewindRedoSnapshot(id, expectedRevision, pendingRedoSnapshot, now);
+            } else {
+                const afterMessageIds = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
+                    .all(id).map(item => item.message_id);
+                const sequenceChanged = afterMessageIds.length !== beforeMessageIds.length
+                    || afterMessageIds.some((messageId, index) => messageId !== beforeMessageIds[index]);
+                if (sequenceChanged || operations.some(op => ['message.append', 'level-up.append', 'level-up.replace', 'message.delete', 'messages.reorder', 'messages.clear'].includes(op?.type))) {
+                    this.database.prepare('DELETE FROM multihog_chat_rewind_redo WHERE chat_id = ?').run(id);
+                }
+            }
             const nextRevision = expectedRevision + 1;
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
@@ -1275,7 +1295,7 @@ export class ChatStateRepository {
                 if (trackerRevision !== null) derived.componentRevisions.tracker = trackerRevision;
             }
             const rebuild = null;
-            return { chatId: id, revision: nextRevision, createdMessageIds,
+            return { chatId: id, revision: nextRevision, redoCount: this.#redoCount(id), createdMessageIds,
                 affectedMessageIds: [...affectedMessageIds],
                 componentRevisions: derived.componentRevisions, loreChanged: derived.loreChanged,
                 projection: { pending: true }, rebuild };
@@ -1419,7 +1439,7 @@ export class ChatStateRepository {
         if (!messages.length) return null;
         const messageIds = messages.map(row => row.message_id);
         const placeholders = messageIds.map(() => '?').join(', ');
-        const variants = this.database.prepare(`SELECT id, message_id, source_run_id, payload_json, checksum, created_at
+        const variants = this.database.prepare(`SELECT id, message_id, source_run_id, payload_json, checksum, has_effects, created_at
             FROM multihog_message_variants WHERE chat_id = ? AND message_id IN (${placeholders}) ORDER BY created_at ASC`).all(chatId, ...messageIds);
         const selections = this.database.prepare(`SELECT message_id, variant_id, revision, selected_at
             FROM multihog_variant_selection WHERE message_id IN (${placeholders})`).all(...messageIds);
@@ -1431,22 +1451,31 @@ export class ChatStateRepository {
         const effects = [];
         for (const row of selectedOrder) {
             const effect = readVariantEffect(this.database, row.variant_id);
-            if (!effect) continue;
-            const hasContent = Object.values(effect.components || {})
-                .some(component => Object.keys(component?.fields || {}).length > 0)
-                || Object.keys(effect.lore?.scopeFields || {}).length > 0
-                || Object.keys(effect.lore?.entries || {}).length > 0;
-            if (hasContent) {
-                effects.push({ messageId: row.message_id, variantId: row.variant_id, effect });
-            }
+            if (!effectHasContent(effect)) continue;
+            effects.push({ messageId: row.message_id, variantId: row.variant_id, effect });
         }
         const chatRow = this.database.prepare('SELECT metadata_json FROM chats WHERE id = ?').get(chatId);
         return { messages, variants, selections, slots, effects, metadata: parse(chatRow?.metadata_json, {}) };
     }
 
+    #pruneRewindRedoSnapshots(chatId, newestId) {
+        const rows = this.database.prepare(`SELECT id,
+            length(CAST(messages_json AS BLOB)) + length(CAST(effects_json AS BLOB)) + length(CAST(metadata_json AS BLOB)) AS bytes
+            FROM multihog_chat_rewind_redo WHERE chat_id = ? ORDER BY id ASC`).all(chatId);
+        let totalBytes = rows.reduce((sum, row) => sum + Number(row.bytes || 0), 0);
+        if (totalBytes <= REWIND_REDO_RETENTION_BYTES) return;
+        const remove = this.database.prepare('DELETE FROM multihog_chat_rewind_redo WHERE id = ?');
+        for (const row of rows) {
+            if (totalBytes <= REWIND_REDO_RETENTION_BYTES) break;
+            if (Number(row.id) === Number(newestId)) continue;
+            remove.run(row.id);
+            totalBytes -= Number(row.bytes || 0);
+        }
+    }
+
     #storeRewindRedoSnapshot(chatId, baseRevision, snapshot, now) {
         if (!snapshot?.messages?.length) return;
-        this.database.prepare(`INSERT INTO multihog_chat_rewind_redo(
+        const info = this.database.prepare(`INSERT INTO multihog_chat_rewind_redo(
             chat_id, base_revision, messages_json, effects_json, metadata_json, created_at
         ) VALUES (?, ?, ?, ?, ?, ?)`).run(
             chatId,
@@ -1456,10 +1485,7 @@ export class ChatStateRepository {
             json(snapshot.metadata),
             now,
         );
-        // Keep at most 10 rewind redo snapshots per chat.
-        this.database.prepare(`DELETE FROM multihog_chat_rewind_redo WHERE chat_id = ? AND id NOT IN (
-            SELECT id FROM multihog_chat_rewind_redo WHERE chat_id = ? ORDER BY id DESC LIMIT 10
-        )`).run(chatId, chatId);
+        this.#pruneRewindRedoSnapshots(chatId, Number(info.lastInsertRowid));
     }
 
     redoLastRewind({ chatId, expectedRevision, mutationId, loadToken }) {
@@ -1483,9 +1509,44 @@ export class ChatStateRepository {
                 }
                 const saved = parse(redoRow.messages_json, {});
                 const savedEffects = parse(redoRow.effects_json, []);
+                const savedMetadata = parse(redoRow.metadata_json, null);
                 const messages = Array.isArray(saved.messages) ? saved.messages : [];
                 if (!messages.length) {
                     throw new ChatStateError('The stored redo snapshot has no messages.', 'CHAT_REDO_CORRUPT', 500);
+                }
+                const currentBounds = this.database.prepare(`SELECT count(*) AS count, coalesce(max(ordinal), -1) AS max_ordinal
+                    FROM chat_messages WHERE chat_id = ?`).get(id);
+                const currentCount = Number(currentBounds.count);
+                const expectedStartOrdinal = Number(currentBounds.max_ordinal) + 1;
+                const ordinalsValid = messages.every((msg, index) => Number(msg.ordinal) === expectedStartOrdinal + index
+                    && Number(msg.ordinal) === currentCount + index);
+                if (!ordinalsValid) {
+                    throw new ChatStateError('Cannot redo this turn because the chat messages changed after rewinding.',
+                        'CHAT_REDO_CONFLICT', 409);
+                }
+                const messageIds = messages.map(msg => msg.message_id);
+                const messagePlaceholders = messageIds.map(() => '?').join(', ');
+                if (this.database.prepare(`SELECT 1 FROM chat_messages WHERE message_id IN (${messagePlaceholders}) LIMIT 1`).get(...messageIds)) {
+                    throw new ChatStateError('Cannot redo this turn because the chat messages changed after rewinding.',
+                        'CHAT_REDO_CONFLICT', 409);
+                }
+                const savedVariants = Array.isArray(saved.variants) ? saved.variants : [];
+                if (savedVariants.length) {
+                    const variantIds = savedVariants.map(variant => variant.id);
+                    const variantPlaceholders = variantIds.map(() => '?').join(', ');
+                    if (this.database.prepare(`SELECT 1 FROM multihog_message_variants WHERE id IN (${variantPlaceholders}) LIMIT 1`).get(...variantIds)) {
+                        throw new ChatStateError('Cannot redo this turn because the chat messages changed after rewinding.',
+                            'CHAT_REDO_CONFLICT', 409);
+                    }
+                }
+                const savedSelections = Array.isArray(saved.selections) ? saved.selections : [];
+                const variantById = new Map(savedVariants.map(variant => [variant.id, variant]));
+                const effectVariantIds = new Set(Array.isArray(savedEffects) ? savedEffects.map(entry => entry.variantId) : []);
+                for (const sel of savedSelections) {
+                    const savedVariant = variantById.get(sel.variant_id);
+                    if (Number(savedVariant?.has_effects) === 1 && !effectVariantIds.has(sel.variant_id)) {
+                        throw new ChatStateError('The stored redo snapshot is missing derived-state records.', 'CHAT_REDO_CORRUPT', 500);
+                    }
                 }
                 const now = Date.now();
                 const insertMessage = this.database.prepare(`INSERT INTO chat_messages(
@@ -1499,9 +1560,9 @@ export class ChatStateRepository {
                     );
                 }
                 const insertVariant = this.database.prepare(`INSERT INTO multihog_message_variants(
-                    id, chat_id, message_id, source_run_id, payload_json, checksum, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-                for (const variant of saved.variants || []) {
+                    id, chat_id, message_id, source_run_id, payload_json, checksum, has_effects, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 0, ?)`);
+                for (const variant of savedVariants) {
                     const runExists = variant.source_run_id
                         ? Boolean(this.database.prepare('SELECT 1 FROM multihog_generation_runs WHERE id = ?').get(variant.source_run_id))
                         : false;
@@ -1513,7 +1574,7 @@ export class ChatStateRepository {
                 const insertSelection = this.database.prepare(`INSERT INTO multihog_variant_selection(
                     message_id, variant_id, revision, selected_at
                 ) VALUES (?, ?, ?, ?)`);
-                for (const sel of saved.selections || []) {
+                for (const sel of savedSelections) {
                     insertSelection.run(sel.message_id, sel.variant_id, sel.revision || 1, now);
                 }
                 const insertSlot = this.database.prepare(`INSERT INTO multihog_variant_slots(
@@ -1552,6 +1613,10 @@ export class ChatStateRepository {
                         now,
                     });
                 }
+                if (savedMetadata && typeof savedMetadata === 'object' && !Array.isArray(savedMetadata)) {
+                    this.#replaceChatMetadata(id, savedMetadata);
+                }
+                const restoredMetadata = parse(this.database.prepare('SELECT metadata_json FROM chats WHERE id = ?').get(id).metadata_json, {});
                 this.database.prepare('DELETE FROM multihog_chat_rewind_redo WHERE id = ?').run(redoRow.id);
                 const nextRevision = expectedRevision + 1;
                 this.database.prepare('UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?')
@@ -1559,7 +1624,10 @@ export class ChatStateRepository {
                 return {
                     chatId: id,
                     revision: nextRevision,
-                    messages: messages.map(msg => parse(msg.payload_json, {})),
+                    redoCount: this.#redoCount(id),
+                    messages: messages.map(publicMessage),
+                    metadata: restoredMetadata,
+                    affectedMessageIds: messageIds,
                     componentRevisions,
                     loreChanged,
                     projection: { pending: true },
@@ -2214,6 +2282,7 @@ export class ChatStateRepository {
             };
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
+            this.database.prepare('DELETE FROM multihog_chat_rewind_redo WHERE chat_id = ?').run(id);
             this.database.prepare(`INSERT INTO chat_stream_drafts(
                 draft_id, chat_id, message_id, mode, payload_json, draft_revision, base_chat_revision, updated_at
             ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`)
@@ -2253,7 +2322,7 @@ export class ChatStateRepository {
             ) VALUES ('generation:queued', ?, ?, ?, ?, ?, ?, ?, ?)`)
                 .run(id, userMessageId, runId, nextRevision, json(inputRevisions), mutationId,
                     json({ prePromptJobId, promptSnapshotJobId, narratorJobId, draftId }), now);
-            return { chatId: id, revision: nextRevision, runId, prePromptJobId, promptSnapshotJobId, narratorJobId, draftId,
+            return { chatId: id, revision: nextRevision, redoCount: 0, runId, prePromptJobId, promptSnapshotJobId, narratorJobId, draftId,
                 userMessageId, assistantMessageId, mode, inputRevisions, status: 'queued',
                 ...(storedUserMessage ? { userMessage: { message_id: userMessageId, ...storedUserMessage } } : {}) };
         } });
@@ -2346,6 +2415,7 @@ export class ChatStateRepository {
                 updated_at = ? WHERE variant_id IN (SELECT id FROM multihog_message_variants WHERE message_id = ?)`)
                 .run(variantId, now, messageId);
             const nextRevision = expectedRevision + 1;
+            this.database.prepare('DELETE FROM multihog_chat_rewind_redo WHERE chat_id = ?').run(id);
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
             const rebuild = derived.profile ? queueDerivedRebuild(this.database, {
@@ -2442,6 +2512,7 @@ export class ChatStateRepository {
                     .run(nextVariantId, now, messageId);
             }
             const revision = expectedRevision + 1;
+            this.database.prepare('DELETE FROM multihog_chat_rewind_redo WHERE chat_id = ?').run(id);
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(revision, now, id);
             const rebuild = derived.profile ? queueDerivedRebuild(this.database, {
@@ -2510,6 +2581,7 @@ export class ChatStateRepository {
                     requests: benchRequests, departures: permanentDepartures, mutationId, runId,
                     messageId: run.assistant_message_id, chatRevision: nextRevision, now }) ?? awardRevision;
                 this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
+                this.database.prepare('DELETE FROM multihog_chat_rewind_redo WHERE chat_id = ?').run(chat.id);
                 this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                     .run(nextRevision, now, chat.id);
                 this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
@@ -2740,6 +2812,7 @@ export class ChatStateRepository {
             const trackerRevision = MultihogRepository.clearOrphanedLevelUp(this.database, { chatId: id, mutationId, now });
             if (trackerRevision !== null) componentRevisions.tracker = trackerRevision;
             const nextRevision = expectedRevision + 1;
+            this.database.prepare('DELETE FROM multihog_chat_rewind_redo WHERE chat_id = ?').run(id);
             this.database.prepare('UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?')
                 .run(nextRevision, now, id);
             for (const generation of generations) {
@@ -2768,6 +2841,7 @@ export class ChatStateRepository {
             return {
                 chatId: id,
                 revision: nextRevision,
+                redoCount: 0,
                 source: target.source,
                 startMessageId: target.startMessageId,
                 targetMessageId: target.messageId,

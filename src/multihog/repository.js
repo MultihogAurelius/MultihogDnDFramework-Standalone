@@ -39,7 +39,7 @@ import { commitNarratorMessage } from '../chat-state/message-store.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { joinPartyTool } from './party-recruitment.js';
 import { longRestTool } from '../../public/scripts/multihog/spell-preparation.js';
-import { isSelectedVariantForChat, readVariantEffect, recordComponentEffect, recordLoreEffect } from './variant-effects.js';
+import { isEffectEligibleSelectedVariant, isSelectedVariantForChat, readVariantEffect, recordComponentEffect, recordLoreEffect } from './variant-effects.js';
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from '../lorebooks/scope-state.js';
 import { composePromptContributions, mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { buildDiceToolDefinitions } from '../../public/scripts/multihog/dice-tool-contract.js';
@@ -152,7 +152,7 @@ const RECOVERY_TABLES = Object.freeze([
     'multihog_evolution_history',
     'multihog_components', 'multihog_mutation_receipts', 'multihog_lifecycle_events',
     'multihog_bench_timers', 'multihog_bench_returns', 'multihog_bench_departures',
-    'multihog_variant_effect_blobs', 'multihog_variant_effect_sets',
+    'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_message_variants',
     'campaign_history', 'campaign_redo', 'history_blobs', 'user_commit_ledger',
 ]);
 
@@ -1619,6 +1619,10 @@ export class MultihogRepository {
         if (actualRevision !== expectedRevision) throw new MultihogRevisionConflictError(expectedRevision, actualRevision);
         if (variantId && scope === CAMPAIGN_SCOPE && !isSelectedVariantForChat(database, variantId, scopeId)) {
             throw new MultihogStateError('The owning swipe is no longer selected for this chat.',
+                'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId: scopeId });
+        }
+        if (variantId && scope === CAMPAIGN_SCOPE && !isEffectEligibleSelectedVariant(database, variantId, scopeId)) {
+            throw new MultihogStateError('This message type cannot own derived campaign state.',
                 'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId: scopeId });
         }
         let selectedLevel;
@@ -4345,6 +4349,7 @@ export class MultihogRepository {
             interrupts: Array.isArray(interruptMessages) ? interruptMessages : [], now,
         });
         this.database.prepare('UPDATE multihog_generation_runs SET selected_variant_id = ? WHERE id = ?').run(variantId, run.id);
+        this.database.prepare('DELETE FROM multihog_chat_rewind_redo WHERE chat_id = ?').run(chat.id);
         this.database.prepare('UPDATE chats SET revision = revision + 1, projection_dirty = 1, updated_at = ? WHERE id = ?')
             .run(now, chat.id);
     }

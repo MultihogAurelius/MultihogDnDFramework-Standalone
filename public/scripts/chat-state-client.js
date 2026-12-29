@@ -7,6 +7,20 @@ const OUTBOX_STORE = 'pending-mutations';
 let current = { chatId: '', name: '', revision: 0, loadToken: '', state: 'unloaded', conflict: null };
 let chatView = new AbortController();
 const queues = new Map();
+const redoCounts = new Map();
+
+export function getChatRedoCount(chatId) {
+    if (!chatId) return 0;
+    return Math.max(0, Number(redoCounts.get(String(chatId)) || 0));
+}
+
+export function setChatRedoCount(chatId, count) {
+    if (!chatId) return 0;
+    const normalized = Number.isSafeInteger(Number(count)) && Number(count) > 0 ? Number(count) : 0;
+    if (normalized > 0) redoCounts.set(String(chatId), normalized);
+    else redoCounts.delete(String(chatId));
+    return normalized;
+}
 
 /** Cancels UI observers, never the durable jobs belonging to this chat. Not a stored identity. */
 function replaceChatView() {
@@ -109,6 +123,7 @@ export function beginChatLoad(name = '', chatId = '') {
 
 export function failChatLoad(error) {
     replaceChatView();
+    if (current.chatId) redoCounts.delete(current.chatId);
     current = { ...current, state: 'failed', conflict: error || null, revision: 0, loadToken: '' };
 }
 
@@ -122,11 +137,15 @@ export function setLoadedChatIdentity(identity) {
         state: 'loaded',
         conflict: null,
     };
+    if (current.chatId && Number.isSafeInteger(identity?.redoCount)) {
+        setChatRedoCount(current.chatId, identity.redoCount);
+    }
     return getChatIdentity();
 }
 
 export function clearChatIdentity() {
     replaceChatView();
+    if (current.chatId) redoCounts.delete(current.chatId);
     current = { chatId: '', name: '', revision: 0, loadToken: '', state: 'unloaded', conflict: null };
 }
 
@@ -363,7 +382,17 @@ export async function redoSqliteChatRewind({ headers, signal = getChatViewSignal
             loadToken: live.loadToken,
             mutationId,
         };
-        const result = await post('/api/chats/redo-rewind', body, headers);
+        let result;
+        try {
+            result = await post('/api/chats/redo-rewind', body, headers);
+        } catch (error) {
+            if (error?.code === 'CHAT_REDO_EMPTY') setChatRedoCount(live.chatId, 0);
+            throw error;
+        }
+        if (result.chatId !== live.chatId || result.revision !== live.revision + 1
+            || typeof result.loadToken !== 'string' || !result.loadToken) {
+            throw new Error('Invalid chat redo acknowledgement. Reload before editing.');
+        }
         if (current.chatId === live.chatId && current.state === 'loaded') {
             setLoadedChatIdentity({ ...live, ...result });
         }

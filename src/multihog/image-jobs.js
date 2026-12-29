@@ -3,7 +3,7 @@ import { commitGenerationMutation } from './generation-transaction.js';
 import { MultihogRevisionConflictError, MultihogStateError } from './errors.js';
 import { recordLifecycleEvent } from './lifecycle-events.js';
 import { POLLINATIONS_IMAGE_MAX_BYTES } from './image-service.js';
-import { isSelectedVariantForChat, recordComponentEffect } from './variant-effects.js';
+import { isEffectEligibleSelectedVariant, isSelectedVariantForChat, recordComponentEffect } from './variant-effects.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { readVisualSubject } from './visual-subjects.js';
 import {
@@ -238,7 +238,8 @@ export class ImageJobRepository {
             const subject = readVisualSubject(this.database, row.chat_id, request.target.subjectId);
             const visual = this.repository.getStoredComponent('campaign', row.chat_id, 'visual');
             if (subject.checksum !== request.target.subjectChecksum
-                || (request.variantId && !isSelectedVariantForChat(this.database, request.variantId, row.chat_id))
+                || (request.variantId && (!isSelectedVariantForChat(this.database, request.variantId, row.chat_id)
+                    || !isEffectEligibleSelectedVariant(this.database, request.variantId, row.chat_id)))
                 || json(visualReferenceBase(visual.value.visualReferences || {}, subject.id)) !== json(request.targetBase)) invalid('The original image target changed.', 'IMAGE_TARGET_CONFLICT', 409);
             request.prompt = prompt;
             this.database.prepare('UPDATE multihog_image_jobs SET request_json = ?, revision = revision + 1, updated_at = ? WHERE id = ?').run(json(request), now, jobId);
@@ -347,7 +348,8 @@ export class ImageJobRepository {
                     validateVisualReferences(this.database, row.chat_id, map);
                     const base = visualReferenceBase(map, target.subjectId);
                     if (json(base) !== json(request.targetBase)
-                        || (request.variantId && !isSelectedVariantForChat(this.database, request.variantId, row.chat_id))) {
+                        || (request.variantId && (!isSelectedVariantForChat(this.database, request.variantId, row.chat_id)
+                            || !isEffectEligibleSelectedVariant(this.database, request.variantId, row.chat_id)))) {
                         this.database.prepare('UPDATE multihog_image_jobs SET output_json = ? WHERE id = ?').run(json(output), jobId);
                         this.#failure(row, { code: 'IMAGE_TARGET_CONFLICT', message: 'The original image target changed; the generated image remains available for review.' }, now, false);
                         return { jobId };

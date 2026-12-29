@@ -232,6 +232,7 @@ export function ensureMultihogSchema(database) {
             source_run_id TEXT REFERENCES multihog_generation_runs(id) ON DELETE SET NULL,
             payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
             checksum TEXT NOT NULL,
+            has_effects INTEGER NOT NULL DEFAULT 0 CHECK (has_effects IN (0, 1)),
             created_at INTEGER NOT NULL,
             UNIQUE (message_id, checksum)
         ) STRICT;
@@ -447,6 +448,23 @@ export function ensureMultihogSchema(database) {
         CREATE INDEX IF NOT EXISTS multihog_chronicle_job_lookup
             ON multihog_chronicle_accounts(owner_kind, owner_id, job_id);
     `);
+    const variantColumns = new Set(database.prepare('PRAGMA table_info(multihog_message_variants)').all().map(row => row.name));
+    if (!variantColumns.has('has_effects')) {
+        const ownTx = !database.isTransaction;
+        if (ownTx) database.exec('BEGIN IMMEDIATE');
+        try {
+            database.exec(`
+                ALTER TABLE multihog_message_variants ADD COLUMN has_effects INTEGER NOT NULL DEFAULT 0 CHECK (has_effects IN (0, 1));
+                UPDATE multihog_message_variants SET has_effects = 1 WHERE id IN (
+                    SELECT variant_id FROM multihog_variant_effect_sets WHERE raw_bytes > 0
+                );
+            `);
+            if (ownTx) database.exec('COMMIT');
+        } catch (error) {
+            if (ownTx) database.exec('ROLLBACK');
+            throw error;
+        }
+    }
     const timerColumns = new Set(database.prepare('PRAGMA table_info(multihog_bench_timers)').all().map(row => row.name));
     if (!timerColumns.has('original_return_at')) {
         const ownTx = !database.isTransaction;

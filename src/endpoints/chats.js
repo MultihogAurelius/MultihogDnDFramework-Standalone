@@ -746,9 +746,10 @@ router.post('/get', validateAvatarUrlMiddleware, function (request, response) {
         response.setHeader('X-Chat-ID', chat.chatId);
         response.setHeader('X-Chat-Revision', String(chat.revision));
         response.setHeader('X-Chat-Load-Token', chat.loadToken);
+        response.setHeader('X-Chat-Redo-Count', String(chat.redoCount ?? 0));
         return response.json([{
             chat_metadata: { ...chat.metadata, storage: { chatId: chat.chatId, revision: chat.revision,
-                name: chat.name } },
+                name: chat.name, redoCount: chat.redoCount ?? 0 } },
             user_name: 'unused',
             character_name: 'unused',
         }, ...chat.messages]);

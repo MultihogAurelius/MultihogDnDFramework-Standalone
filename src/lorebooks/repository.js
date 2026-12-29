@@ -9,7 +9,7 @@ import { userStateDatabasePath } from '../user-state/paths.js';
 import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
 import { migrateMapMemory } from './map-memory-migration.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
-import { isSelectedVariantForChat, recordLoreEffect, renameVariantBookReferences } from '../multihog/variant-effects.js';
+import { isEffectEligibleSelectedVariant, isSelectedVariantForChat, recordLoreEffect, renameVariantBookReferences } from '../multihog/variant-effects.js';
 import { renameBookList, renameBookMetadata, renameEntryBookReferences } from './book-references.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
 import { assertNoCompanionRun } from '../multihog/companion-run.js';
@@ -78,6 +78,9 @@ const LORE_RECOVERY_TABLES = Object.freeze([
 
 function loreRecoveryTables(database) {
     const tables = [...LORE_RECOVERY_TABLES];
+    const variants = database.prepare(`SELECT 1 AS ok FROM sqlite_master
+        WHERE type = 'table' AND name = 'multihog_message_variants'`).get();
+    if (variants) tables.push('multihog_message_variants');
     const effects = database.prepare(`SELECT 1 AS ok FROM sqlite_master
         WHERE type = 'table' AND name = 'multihog_variant_effect_sets'`).get();
     if (effects) tables.push('multihog_variant_effect_sets');
@@ -494,8 +497,13 @@ export class LorebookRepository {
     }
 
     #assertVariantTarget(variantId, chatId) {
-        if (variantId && !isSelectedVariantForChat(this.database, variantId, chatId)) {
+        if (!variantId) return;
+        if (!isSelectedVariantForChat(this.database, variantId, chatId)) {
             throw new LorebookError('The owning swipe is no longer selected for this chat.',
+                'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId });
+        }
+        if (!isEffectEligibleSelectedVariant(this.database, variantId, chatId)) {
+            throw new LorebookError('This message type cannot own derived campaign state.',
                 'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId });
         }
     }

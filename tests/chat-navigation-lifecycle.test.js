@@ -41,7 +41,7 @@ function loaderFixture() {
         getChatIdentity, getChatViewSignal, beginChatLoad, setLoadedChatIdentity, failChatLoad,
         unshallowCharacter: jest.fn(async () => {}), appStateClient: { guardChatChange: jest.fn(async () => {}) },
         getRequestHeaders: () => ({}), selectSqliteChat: jest.fn(async () => {}), getChatResult: jest.fn(async () => {}),
-        ensureMessageMediaIsArray: jest.fn(), ensureStableMessageIds: jest.fn(),
+        ensureMessageMediaIsArray: jest.fn(), ensureStableMessageIds: jest.fn(), syncRedoLastMessageButton: jest.fn(),
         eventSource: { emit: jest.fn() }, event_types: { CHAT_LOADED: 'chat-loaded' },
         getCurrentChatId: () => getChatIdentity().chatId, getCurrentChatName: () => getChatIdentity().name,
         delay: jest.fn(() => new Promise(() => {})), debounce_timeout: { short: 0 },
