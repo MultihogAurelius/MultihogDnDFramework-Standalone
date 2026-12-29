@@ -100,6 +100,11 @@ textarea.text_pole {
     flex: 0 0 auto;
 }
 
+#openai_max_context_counter {
+    width: 90px;
+    min-width: 90px;
+}
+
 input[type="range"],
 .neo-range-slider {
     height: 4px;

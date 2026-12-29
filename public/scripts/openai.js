@@ -10,6 +10,14 @@ import { getCompletionMediaSupport } from './multihog/completion-media.js';
 import { CHAT_COMPLETION_ORDER_ID, LEGACY_PROMPT_PRESET_DEFAULTS, formatLegacyField, legacyPromptText } from './multihog/sillytavern-legacy-prompts.js';
 import { bindExtraRequestParamsControl, validateExtraRequestParamsControl } from './multihog/extra-request-params-ui.js';
 import { normalizeTopP, sanitizeOutboundTopP } from './multihog/top-p.js';
+import {
+    MAX_CONTEXT_CEILING,
+    MIN_RESPONSE_TOKENS,
+    getMaxResponseTokensUpperBound,
+    normalizeContextSize,
+    normalizeResponseTokens,
+    normalizeTokenLimits,
+} from './multihog/chat-completion-token-limits.js';
 
 import {
     abortStatusCheck,
@@ -104,7 +112,6 @@ const default_main_prompt = 'Write {{char}}\'s next reply in a fictional chat be
 const default_nsfw_prompt = '';
 const default_jailbreak_prompt = '';
 
-const MAX_CONTEXT_CEILING = 2000 * 1000;
 const oai_max_temp = 2.0;
 const claude_max_temp = 1.0;
 const mistral_max_temp = 1.5;
@@ -1323,9 +1330,17 @@ export async function prepareOpenAIMessages({
         await populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages, messageExamples });
     } catch (error) {
         if (error instanceof TokenBudgetExceededError) {
-            toastr.error(t`Mandatory prompts exceed the context size.`);
-            chatCompletion.log('Mandatory prompts exceed the context size.');
-            promptManager.error = t`Not enough free tokens for mandatory prompts. Raise your token limit or disable custom prompts.`;
+            const maxContext = Number(userSettings.openai_max_context);
+            const maxTokens = Number(userSettings.openai_max_tokens);
+            if (Number.isFinite(maxContext) && Number.isFinite(maxTokens) && maxTokens >= maxContext) {
+                toastr.error(t`Max Response Length must be lower than Context Size.`);
+                chatCompletion.log('Max Response Length equals or exceeds Context Size.');
+                promptManager.error = t`Max Response Length (${maxTokens}) equals or exceeds Context Size (${maxContext}), leaving no tokens for prompts. Lower Max Response Length or raise Context Size.`;
+            } else {
+                toastr.error(t`Mandatory prompts exceed the context size.`);
+                chatCompletion.log('Mandatory prompts exceed the context size.');
+                promptManager.error = t`Not enough free tokens for mandatory prompts. Raise your token limit or disable custom prompts.`;
+            }
         } else {
             toastr.error(t`An unknown error occurred while counting tokens. Further information may be available in console.`);
             chatCompletion.log('----- Unexpected error while preparing prompts -----');
@@ -1485,8 +1500,8 @@ function calculateOpenRouterCost() {
     if (model?.pricing) {
         const completionCost = Number(model.pricing.completion);
         const promptCost = Number(model.pricing.prompt);
-        const completionTokens = oai_settings.openai_max_tokens;
-        const promptTokens = (oai_settings.openai_max_context - completionTokens);
+        const completionTokens = Math.max(0, Number(oai_settings.openai_max_tokens) || 0);
+        const promptTokens = Math.max(0, (Number(oai_settings.openai_max_context) || 0) - completionTokens);
         const totalCost = (completionCost * completionTokens) + (promptCost * promptTokens);
         if (!isNaN(totalCost)) {
             cost = '$' + totalCost.toFixed(3);
@@ -1543,8 +1558,8 @@ function calculateElectronHubCost() {
     if (model?.pricing) {
         const outputCost = Number(model.pricing.output / 1000000);
         const inputCost = Number(model.pricing.input / 1000000);
-        const outputTokens = oai_settings.openai_max_tokens;
-        const inputTokens = (oai_settings.openai_max_context - outputTokens);
+        const outputTokens = Math.max(0, Number(oai_settings.openai_max_tokens) || 0);
+        const inputTokens = Math.max(0, (Number(oai_settings.openai_max_context) || 0) - outputTokens);
         const totalCost = (outputCost * outputTokens) + (inputCost * inputTokens);
         if (!isNaN(totalCost)) {
             cost = '$' + totalCost.toFixed(4);
@@ -1608,8 +1623,8 @@ function calculateChutesCost() {
         if (outputPrice !== undefined && inputPrice !== undefined) {
             const outputCost = Number(outputPrice / 1000000);
             const inputCost = Number(inputPrice / 1000000);
-            const outputTokens = oai_settings.openai_max_tokens;
-            const inputTokens = (oai_settings.openai_max_context - outputTokens);
+            const outputTokens = Math.max(0, Number(oai_settings.openai_max_tokens) || 0);
+            const inputTokens = Math.max(0, (Number(oai_settings.openai_max_context) || 0) - outputTokens);
             const totalCost = (outputCost * outputTokens) + (inputCost * inputTokens);
             if (!isNaN(totalCost)) {
                 cost = '$' + totalCost.toFixed(4);
@@ -3650,6 +3665,20 @@ export class ChatCompletion {
     }
 }
 
+function syncTokenLimitControls() {
+    const { openai_max_context, openai_max_tokens, maxResponseLimit } = normalizeTokenLimits({
+        contextSize: oai_settings.openai_max_context,
+        responseTokens: oai_settings.openai_max_tokens,
+        defaultContext: default_settings.openai_max_context,
+        defaultResponse: default_settings.openai_max_tokens,
+    });
+    oai_settings.openai_max_context = openai_max_context;
+    oai_settings.openai_max_tokens = openai_max_tokens;
+    $('#openai_max_context').attr('max', MAX_CONTEXT_CEILING).val(openai_max_context);
+    $('#openai_max_context_counter').attr('max', MAX_CONTEXT_CEILING).val(openai_max_context);
+    $('#openai_max_tokens').attr('min', MIN_RESPONSE_TOKENS).attr('max', maxResponseLimit).val(openai_max_tokens);
+}
+
 /**
  * Migrate old Chat Completion settings to new format.
  * @param {ChatCompletionSettings} settings Settings to migrate
@@ -3764,6 +3793,8 @@ function loadOpenAISettings(data, settings) {
             }
         }
     }
+
+    syncTokenLimitControls();
 
     $('#openai_use_reasoning_budget').prop('checked', Number(oai_settings.reasoning_budget) > 0);
     updateReasoningBudgetVisibility();
@@ -4254,6 +4285,8 @@ function onSettingsPresetChange() {
             }
         }
 
+        syncTokenLimitControls();
+
         // These cannot be changed via preset if unbound to connection
         if (oai_settings.bind_preset_to_connection) {
             $('#chat_completion_source').trigger('change');
@@ -4655,10 +4688,10 @@ async function onModelChange() {
         $('#temp_openai').attr('max', claude_max_temp).val(oai_settings.temp_openai).trigger('input');
     }
 
-    $('#openai_max_context').attr('max', MAX_CONTEXT_CEILING);
-    $('#openai_max_context_counter').attr('max', MAX_CONTEXT_CEILING);
-    oai_settings.openai_max_context = Math.min(MAX_CONTEXT_CEILING, Number(oai_settings.openai_max_context) || default_settings.openai_max_context);
-    $('#openai_max_context').val(oai_settings.openai_max_context).trigger('input');
+    syncTokenLimitControls();
+    calculateOpenRouterCost();
+    calculateElectronHubCost();
+    calculateChutesCost();
 
     saveSettingsDebounced();
     eventSource.emit(event_types.CHATCOMPLETION_MODEL_CHANGED, value);
@@ -5249,20 +5282,62 @@ export function initOpenAI() {
     });
 
     $('#openai_max_context').on('input', function () {
-        oai_settings.openai_max_context = Number($(this).val());
-        $('#openai_max_context_counter').val(`${$(this).val()}`);
+        oai_settings.openai_max_context = normalizeContextSize($(this).val(), default_settings.openai_max_context);
+        $('#openai_max_context_counter').val(`${oai_settings.openai_max_context}`);
+        const maxResponseLimit = getMaxResponseTokensUpperBound(oai_settings.openai_max_context);
+        $('#openai_max_tokens').attr('max', maxResponseLimit);
+        const currentResponse = Number(oai_settings.openai_max_tokens);
+        if (!Number.isFinite(currentResponse) || currentResponse < MIN_RESPONSE_TOKENS || currentResponse > maxResponseLimit) {
+            oai_settings.openai_max_tokens = normalizeResponseTokens(
+                oai_settings.openai_max_tokens,
+                oai_settings.openai_max_context,
+                default_settings.openai_max_tokens,
+            );
+            $('#openai_max_tokens').val(oai_settings.openai_max_tokens);
+        }
         calculateOpenRouterCost();
         calculateElectronHubCost();
         calculateChutesCost();
         saveSettingsDebounced();
+        if (promptManager?.activeCharacter) promptManager.renderDebounced();
     });
 
     $('#openai_max_tokens').on('input', function () {
-        oai_settings.openai_max_tokens = Number($(this).val());
+        const maxResponseLimit = getMaxResponseTokensUpperBound(oai_settings.openai_max_context);
+        $(this).attr('max', maxResponseLimit);
+        const raw = String($(this).val() ?? '').trim();
+        if (raw === '') {
+            return;
+        }
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed) || parsed > maxResponseLimit) {
+            oai_settings.openai_max_tokens = maxResponseLimit;
+            $(this).val(maxResponseLimit);
+        } else if (parsed < MIN_RESPONSE_TOKENS) {
+            oai_settings.openai_max_tokens = MIN_RESPONSE_TOKENS;
+        } else {
+            oai_settings.openai_max_tokens = Math.trunc(parsed);
+        }
         calculateOpenRouterCost();
         calculateElectronHubCost();
         calculateChutesCost();
         saveSettingsDebounced();
+        if (promptManager?.activeCharacter) promptManager.renderDebounced();
+    });
+
+    $('#openai_max_tokens').on('change blur', function () {
+        const clamped = normalizeResponseTokens(
+            $(this).val(),
+            oai_settings.openai_max_context,
+            default_settings.openai_max_tokens,
+        );
+        oai_settings.openai_max_tokens = clamped;
+        $(this).val(clamped);
+        calculateOpenRouterCost();
+        calculateElectronHubCost();
+        calculateChutesCost();
+        saveSettingsDebounced();
+        if (promptManager?.activeCharacter) promptManager.renderDebounced();
     });
 
     $('#update_oai_preset').on('click', async function () {

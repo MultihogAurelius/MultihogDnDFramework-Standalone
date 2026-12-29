@@ -4413,6 +4413,11 @@ input[type='checkbox'].del_checkbox {
     width: 75px;
 }
 
+#openai_max_context_counter {
+    width: 96px;
+    min-width: 96px;
+}
+
 .neo-range-input {
     display: block;
     cursor: text;
