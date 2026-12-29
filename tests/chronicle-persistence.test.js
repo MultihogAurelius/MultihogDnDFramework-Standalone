@@ -13,6 +13,8 @@ import { exportIndependentWorld, importWorldLibrary } from '../src/multihog/worl
 import { simulationTimeline } from '../src/multihog/simulation-timeline.js';
 import { buildChronicleRequestBatches, countChronicleMessagesTokens, resolveTokenizerSpec } from '../src/multihog/chronicle-context.js';
 import { pruneChronicleAccountsWithinTransaction } from '../src/multihog/chronicle-store.js';
+import { createHash } from 'node:crypto';
+import { replayable, simulationSchedule } from '../public/scripts/multihog/simulation-replay.js';
 
 describe('Persistent Chronicles and budgeted historical context', () => {
     let root, directories, app, chats, lore, state, runtime, saved, profile, chat;
@@ -472,5 +474,173 @@ describe('Persistent Chronicles and budgeted historical context', () => {
         for (let i = 0; i < 205; i++) insert.run(`prune-${i}`, sim.worldId, sim.worldId, sim.worldId, `pt-${i}`, `pj-${i}`, i, i);
         pruneChronicleAccountsWithinTransaction(state.database, { ownerKind: 'world', ownerId: sim.worldId, preserveId: merged.id });
         expect(state.database.prepare('SELECT count(*) AS count FROM multihog_chronicle_accounts WHERE owner_id = ?').get(sim.worldId).count).toBe(200);
+    });
+
+    test('persists routineEventIds across restart, merges split batches, honors filters and undo/redo, and keeps legacy v1 fallback', async () => {
+        const sim = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'start-routine' });
+        const tick = seedWorldTick(sim.worldId, 0, {
+            events: [
+                { kind: 'changed', name: 'Harbor Watch', site: { id: 'salt-port', label: 'Salt Port' },
+                    detail: 'Routine quay rounds completed. All gates secure. No incidents or changes.' },
+                { kind: 'changed', name: 'Mill', site: { id: 'hamlet', label: 'Hamlet' },
+                    detail: 'Grain sacks spoiled after roof leak.' },
+            ],
+        });
+
+        // 1. Filtered account marks only Salt Port watch routine; Hamlet stays untouched.
+        const { coordinator, calls } = makeCoordinator((req, idx) => {
+            if (idx === 0) {
+                return JSON.stringify({
+                    places: [{ key: 'p0', prose: 'Quiet watch at Salt Port.', sources: [1], beats: [], routineSources: [1] }],
+                });
+            }
+            if (idx === 1) return 'invalid-json';
+            return JSON.stringify({
+                places: [{ key: 'p0', prose: 'Updated watch and gate check.', sources: [1],
+                    beats: [{ sources: [1], title: 'Watch alert', caption: 'Crew spotted a loose chain.' }], routineSources: [] }],
+            });
+        });
+        state.queueUtilityRun({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'global',
+            profileId: profile.id, expectedProfileRevision: profile.revision,
+            expectedGlobalRevision: 0, tools: [], policy: {}, mutationId: 'routine-filtered',
+            intent: { kind: 'map-studio', task: 'chronicle', instructions: '',
+                target: { ownerKind: 'world', ownerId: sim.worldId, tickId: tick.runId, siteId: 'salt-port' } },
+        });
+        coordinator.runOnce();
+        await coordinator.waitForIdle();
+        expect(calls).toHaveLength(1);
+
+        // Full server restart restores routineEventIds without inference and preserves raw activity.events.
+        closeRepositories();
+        openRepositories();
+        const reloaded = runtime.timeline(sim.worldId, { includePayload: false })[0];
+        expect(reloaded.activity.events).toHaveLength(2);
+        expect(reloaded.chronicles[0].metadata).toMatchObject({ formatVersion: 2, promptVersion: 'chronicle-v3' });
+        expect(reloaded.chronicles[0].payload.routineEventIds).toEqual([`${tick.jobId}/1`]);
+        expect(reloaded.chronicles[0].payload.places[0].routineEventIds).toEqual([`${tick.jobId}/1`]);
+
+        // Failed regeneration preserves routine decision; successful regeneration replaces it.
+        const postRestartProfile = state.listGenerationProfiles().find(p => p.id === profile.id);
+        const failRegen = state.queueUtilityRun({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'global',
+            profileId: postRestartProfile.id, expectedProfileRevision: postRestartProfile.revision,
+            expectedGlobalRevision: 0, tools: [], policy: {}, mutationId: 'routine-regen-fail',
+            intent: { kind: 'map-studio', task: 'chronicle', instructions: '',
+                target: { ownerKind: 'world', ownerId: sim.worldId, tickId: tick.runId, siteId: 'salt-port', regenerate: true, expectedAccountRevision: 1 } },
+        });
+        const regenCtx = makeCoordinator((req, idx) => idx === 0
+            ? 'bad-json'
+            : JSON.stringify({
+                places: [{ key: 'p0', prose: 'Updated watch.', sources: [1],
+                    beats: [{ sources: [1], title: 'Watch alert', caption: 'Crew spotted a loose chain.' }] }],
+            }));
+        regenCtx.coordinator.runOnce();
+        await regenCtx.coordinator.waitForIdle();
+        state.database.prepare('UPDATE multihog_utility_runs SET status = \'cancelled\', completed_at = ? WHERE id = ?').run(Date.now(), failRegen.runId);
+        expect(runtime.timeline(sim.worldId)[0].chronicles[0].payload.routineEventIds).toEqual([`${tick.jobId}/1`]);
+
+        state.queueUtilityRun({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'global',
+            profileId: postRestartProfile.id, expectedProfileRevision: postRestartProfile.revision,
+            expectedGlobalRevision: 0, tools: [], policy: {}, mutationId: 'routine-regen-ok',
+            intent: { kind: 'map-studio', task: 'chronicle', instructions: '',
+                target: { ownerKind: 'world', ownerId: sim.worldId, tickId: tick.runId, siteId: 'salt-port', regenerate: true, expectedAccountRevision: 1 } },
+        });
+        regenCtx.coordinator.runOnce();
+        await regenCtx.coordinator.waitForIdle();
+        const afterRegen = runtime.timeline(sim.worldId)[0].chronicles[0];
+        expect(afterRegen.revision).toBe(2);
+        expect(afterRegen.payload.routineEventIds).toEqual([]);
+        expect(afterRegen.payload.cues[0]).toMatchObject({ title: 'Watch alert', eventIds: [`${tick.jobId}/1`] });
+
+        // 2. Split batch merges a routine decision from batch 1 with a beat from batch 2.
+        const splitSim = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'start-split-routine' });
+        const splitTick = seedWorldTick(splitSim.worldId, 10, {
+            events: [
+                { kind: 'changed', name: 'North Watch', site: { id: 'north', label: 'North Gate' }, detail: 'Watch ok. '.repeat(160) },
+                { kind: 'changed', name: 'South Pier', site: { id: 'south', label: 'South Pier' }, detail: 'Pier work. '.repeat(160) },
+            ],
+        });
+        state.saveGenerationProfile({
+            id: postRestartProfile.id, name: 'Small Ctx', provider: 'openrouter', config: { model: 'gpt-4', contextLength: 2048 },
+            secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: postRestartProfile.revision, mutationId: 'small-routine-profile',
+        });
+        const smallProfile = state.listGenerationProfiles().find(p => p.id === postRestartProfile.id);
+        const splitCoord = makeCoordinator((req) => {
+            const place = JSON.parse(req.messages[1].content).records.places[0];
+            if (place.location === 'North Gate') {
+                return JSON.stringify({ places: [{ key: place.key, prose: 'Quiet watch.', sources: [place.current[0].ref], beats: [], routineSources: [place.current[0].ref] }] });
+            }
+            return JSON.stringify({ places: [{ key: place.key, prose: 'Pier repaired.', sources: [place.current[0].ref],
+                beats: [{ sources: [place.current[0].ref], title: 'Pier repaired', caption: 'Crew fixed the pier.' }] }] });
+        });
+        state.queueUtilityRun({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'global',
+            profileId: smallProfile.id, expectedProfileRevision: smallProfile.revision,
+            expectedGlobalRevision: 0, tools: [], policy: {}, mutationId: 'split-routine-run',
+            intent: { kind: 'map-studio', task: 'chronicle', instructions: '',
+                target: { ownerKind: 'world', ownerId: splitSim.worldId, tickId: splitTick.runId } },
+        });
+        splitCoord.coordinator.runOnce();
+        await splitCoord.coordinator.waitForIdle();
+        const splitMerged = runtime.timeline(splitSim.worldId)[0].chronicles[0];
+        expect(splitMerged.metadata.splitRequestCount).toBe(2);
+        expect(splitMerged.payload.routineEventIds).toEqual([`${splitTick.jobId}/1`]);
+        expect(splitMerged.payload.cues).toHaveLength(1);
+        expect(splitMerged.payload.cues[0].eventIds).toEqual([`${splitTick.jobId}/2`]);
+
+        // 3. Campaign undo hides routine account and redo restores it with zero provider calls.
+        const campTick = seedCampaignTick(chat.chatId, 0, {
+            events: [{ kind: 'changed', name: 'Harbor Watch', site: { id: 'port', label: 'Salt Port' } }],
+        });
+        const campCoord = makeCoordinator(() => JSON.stringify({
+            places: [{ key: 'p0', prose: 'Quiet watch.', sources: [1], beats: [], routineSources: [1] }],
+        }));
+        state.queueUtilityRun({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'campaign',
+            chatId: chat.chatId, expectedChatRevision: chat.revision,
+            profileId: smallProfile.id, expectedProfileRevision: smallProfile.revision,
+            expectedGlobalRevision: 0, expectedCampaignRevision: 0, tools: [], policy: {}, mutationId: 'camp-routine-run',
+            intent: { kind: 'map-studio', task: 'chronicle', instructions: '',
+                target: { ownerKind: 'campaign', ownerId: chat.chatId, tickId: campTick.jobId } },
+        });
+        campCoord.coordinator.runOnce();
+        await campCoord.coordinator.waitForIdle();
+        expect(simulationTimeline(state, chat.chatId)[0].chronicles[0].payload.routineEventIds).toEqual([`${campTick.jobId}/1`]);
+        state.database.prepare('UPDATE multihog_generation_jobs SET output_json = json_set(output_json, \'$.activity.undone\', 1) WHERE id = ?').run(campTick.jobId);
+        expect(simulationTimeline(state, chat.chatId)).toEqual([]);
+        state.database.prepare('UPDATE multihog_generation_jobs SET output_json = json_set(output_json, \'$.activity.undone\', 0) WHERE id = ?').run(campTick.jobId);
+        expect(simulationTimeline(state, chat.chatId)[0].chronicles[0].payload.routineEventIds).toEqual([`${campTick.jobId}/1`]);
+        expect(campCoord.calls).toHaveLength(1);
+
+        // 4. Legacy v1 SQLite account without routineEventIds hydrates cleanly and retains factual fallback.
+        const legacySim = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'start-legacy-v1' });
+        const legacyTick = seedWorldTick(legacySim.worldId, 20, {
+            events: [{ kind: 'changed', name: 'Harbor Watch', site: { id: 'salt-port', label: 'Salt Port' },
+                detail: 'Routine quay rounds completed. All gates secure.' }],
+        });
+        const legacyPayload = {
+            formatVersion: 1,
+            places: [{ key: 'p0', placeKey: 'site/salt-port', location: 'Salt Port', prose: 'Old v1 prose.', sources: [1], sourceEventIds: [`${legacyTick.jobId}/1`], beats: [] }],
+            cues: [], refMap: { 1: `${legacyTick.jobId}/1` }, omittedGroups: [],
+        };
+        const legacyRev = runtime.timeline(legacySim.worldId)[0].evidenceRevision;
+        const legacyMeta = { formatVersion: 1, promptVersion: 'chronicle-v2', sourceRevision: legacyRev, historicalInputs: { priorTicks: [], priorAccounts: [], gaps: [] }, coverage: { isComplete: true, omittedGroups: [], gaps: [] } };
+        const lpj = JSON.stringify(legacyPayload);
+        const lmj = JSON.stringify(legacyMeta);
+        const lchk = createHash('sha256').update(`${lpj}\n${lmj}`).digest('hex');
+        state.database.prepare(`INSERT INTO multihog_chronicle_accounts(
+            id, owner_kind, owner_id, world_id, scope_id, variant_id, audience, tick_id, job_id,
+            evidence_revision, selection_key, is_complete, revision, payload_json, metadata_json, checksum, raw_bytes, created_at, updated_at
+        ) VALUES ('acc-v1', 'world', ?, ?, ?, '', 'author', ?, ?, ?, '', 1, 1, ?, ?, ?, ?, 1, 1)`).run(
+            legacySim.worldId, legacySim.worldId, legacySim.worldId, legacyTick.runId, legacyTick.jobId,
+            legacyRev, lpj, lmj, lchk, Buffer.byteLength(lpj) + Buffer.byteLength(lmj),
+        );
+        const legacyHydrated = runtime.timeline(legacySim.worldId)[0];
+        expect(legacyHydrated.chronicles).toHaveLength(1);
+        expect(legacyHydrated.chronicles[0].payload.routineEventIds).toBeUndefined();
+        expect(replayable(legacyHydrated.activity, { beats: legacyHydrated.chronicles[0].payload.cues, routineEventIds: [] })).toBe(true);
+        expect(simulationSchedule(legacyHydrated.activity, { beats: [], routineEventIds: [] }).stops).toHaveLength(1);
     });
 });

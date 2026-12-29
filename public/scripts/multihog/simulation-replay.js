@@ -1,4 +1,4 @@
-import { placeKey, placeOf } from './chronicle-reader.js';
+import { isRoutineSuppressible, placeKey, placeOf } from './chronicle-reader.js';
 import { mountWorldChart } from './world-chart.js';
 
 const button = (text, action) => {
@@ -45,8 +45,42 @@ export function simulationEventText(event, full = false) {
         .filter(Boolean).join(' · ');
 }
 
-export function replayable(activity) {
-    return Boolean(activity && ((hasReplayClock(activity) && activity.legs.length) || activity.events.some(isReplayEvent)));
+function normalizeInterpretation(interpretation) {
+    if (Array.isArray(interpretation)) return { beats: interpretation, routineEventIds: [] };
+    if (interpretation && typeof interpretation === 'object') {
+        return {
+            beats: Array.isArray(interpretation.beats) ? interpretation.beats : [],
+            routineEventIds: Array.isArray(interpretation.routineEventIds) ? interpretation.routineEventIds : [],
+        };
+    }
+    return { beats: [], routineEventIds: [] };
+}
+
+function suppressedRoutineEvents(activity, interpretation) {
+    const { beats, routineEventIds } = normalizeInterpretation(interpretation);
+    const suppressed = new Set();
+    if (!routineEventIds.length || !Array.isArray(activity?.events)) return suppressed;
+    const byId = new Map(activity.events.filter(event => event?.id && isReplayEvent(event)).map(event => [event.id, event]));
+    const used = new Set();
+    for (const beat of beats) {
+        const events = Array.isArray(beat?.eventIds) ? beat.eventIds.map(id => byId.get(id)) : [];
+        if (!events.length || events.some(event => !event || used.has(event))) continue;
+        events.forEach(event => used.add(event));
+    }
+    for (const id of routineEventIds) {
+        if (typeof id !== 'string' || !id) continue;
+        const event = byId.get(id);
+        if (!event || used.has(event) || !isRoutineSuppressible(event)) continue;
+        suppressed.add(event);
+    }
+    return suppressed;
+}
+
+export function replayable(activity, interpretation = null) {
+    if (!activity) return false;
+    if (hasReplayClock(activity) && Array.isArray(activity.legs) && activity.legs.length) return true;
+    const suppressed = suppressedRoutineEvents(activity, interpretation);
+    return Array.isArray(activity.events) && activity.events.some(event => isReplayEvent(event) && !suppressed.has(event));
 }
 
 const hasReplayClock = activity => Number.isFinite(activity.start) && Number.isFinite(activity.end) && activity.end > activity.start;
@@ -106,7 +140,7 @@ export function openChronicleDetails(root) {
 }
 
 export function appendSimulationActivity(root, activity, onReplay, {
-    siteId = '', subject = '', tickId = '', expanded = new Set(), reader, previous, chronicleTarget = null,
+    siteId = '', subject = '', tickId = '', expanded = new Set(), reader, previous, chronicleTarget = null, onAccountChange,
 } = {}) {
     const query = subject.trim().toLocaleLowerCase();
     const groups = new Map();
@@ -119,12 +153,14 @@ export function appendSimulationActivity(root, activity, onReplay, {
         if (!groups.has(key)) groups.set(key, { label: site?.label || event.name, events: [] });
         groups.get(key).events.push({ event, index });
     }
-    const canReplay = replayable(activity);
+    const getInterpretation = () => reader?.interpretation?.(tickId, activity) ?? reader?.cues?.(tickId, activity) ?? null;
+    const canReplay = replayable(activity, getInterpretation());
     const canWrite = reader && !query && groups.size > 0;
     const paragraphs = [], disclosures = [];
     const tools = document.createElement('div');
     tools.className = 'rt-world-library-toolbar';
-    if (canReplay) tools.append(button('Play tick', onReplay));
+    let playBtn = canReplay ? button('Play tick', onReplay) : null;
+    if (playBtn) tools.append(playBtn);
     if (canReplay || canWrite) root.append(tools);
     for (const [key, group] of groups) {
         const section = document.createElement('section');
@@ -177,7 +213,32 @@ export function appendSimulationActivity(root, activity, onReplay, {
         }
         root.append(section);
     }
-    if (canWrite) reader.story(tools, groups, tickId, previous, paragraphs, disclosures, activity, { siteId, chronicleTarget });
+    if (canWrite) {
+        reader.story(tools, groups, tickId, previous, paragraphs, disclosures, activity, {
+            siteId,
+            chronicleTarget,
+            onUpdated() {
+                const nextCanReplay = replayable(activity, getInterpretation());
+                if (!nextCanReplay && playBtn) {
+                    if (typeof playBtn.remove === 'function') {
+                        playBtn.remove();
+                        playBtn = null;
+                    } else {
+                        playBtn.hidden = true;
+                        playBtn.disabled = true;
+                    }
+                } else if (nextCanReplay && !playBtn) {
+                    playBtn = button('Play tick', onReplay);
+                    if (typeof tools.prepend === 'function') tools.prepend(playBtn);
+                    else tools.append(playBtn);
+                } else if (nextCanReplay && playBtn) {
+                    playBtn.hidden = false;
+                    playBtn.disabled = false;
+                }
+                onAccountChange?.();
+            },
+        });
+    }
     if (!groups.size) {
         const message = document.createElement('p');
         message.textContent = siteId || query ? 'No matching developments in the retained record.'
@@ -216,25 +277,28 @@ export function simulationSceneAt(activity, minute, journeyId = '') {
 }
 
 /** Position untimed developments for presentation without assigning them world minutes. */
-export function simulationSchedule(activity, beats = [], world) {
+export function simulationSchedule(activity, interpretation = [], world) {
+    const { beats, routineEventIds } = normalizeInterpretation(interpretation);
     const clock = hasReplayClock(activity);
-    const exactTimes = activity.events.filter(event => isReplayEvent(event) && Number.isFinite(event.at)).map(event => event.at);
-    const start = clock ? Math.min(activity.start, ...exactTimes) : 0;
-    const end = clock ? Math.max(activity.end, ...exactTimes) : 0;
     const anchors = new Map((activity.sites || []).map(site => [site.id, site.point]));
     const currentSites = new Map((world?.sites || []).map(site => [site.id, site]));
     const routes = new Set(activity.geometry.map(route => route.id));
     const byId = new Map(activity.events.filter(event => event.id && isReplayEvent(event)).map(event => [event.id, event]));
     const used = new Set(), cues = [];
     for (const [order, beat] of beats.entries()) {
-        const events = beat.eventIds.map(id => byId.get(id));
+        const events = Array.isArray(beat?.eventIds) ? beat.eventIds.map(id => byId.get(id)) : [];
         if (!events.length || events.some(event => !event || used.has(event))) continue;
         events.forEach(event => used.add(event));
         cues.push({ ...beat, events, order, interpreted: true });
     }
+    const suppressed = suppressedRoutineEvents(activity, { beats, routineEventIds });
+    const activeReplayEvents = activity.events.filter(event => isReplayEvent(event) && !suppressed.has(event));
+    const exactTimes = activeReplayEvents.filter(event => Number.isFinite(event.at)).map(event => event.at);
+    const start = clock ? Math.min(activity.start, ...exactTimes) : 0;
+    const end = clock ? Math.max(activity.end, ...exactTimes) : 0;
     const uncovered = new Map();
-    for (const event of activity.events) {
-        if (!isReplayEvent(event) || used.has(event)) continue;
+    for (const event of activeReplayEvents) {
+        if (used.has(event)) continue;
         const key = !Number.isFinite(event.at) && event.site?.id ? placeKey(event) : event;
         if (!uncovered.has(key)) uncovered.set(key, []);
         uncovered.get(key).push(event);
@@ -333,10 +397,13 @@ export function replayGeography(next, world = { sites: [], routes: [] }) {
     return { sites: [...sites.values()], routes: [...routes.values()], territories: world.territories };
 }
 
-export function createSimulationReplay(root, getChart, onReturn, getCues) {
+export function createSimulationReplay(root, getChart, onReturn, getInterpretation) {
     let frame = null, activity, chart, cursor, selection, startFrame, startCursor;
     let activeTick, schedule, visibleStops = [], shownStop, holdUntil = null;
-    let following = false, waitingForTick = false, queue = [], seen = new Set(), latest;
+    let following = false, waitingForTick = false, queue = [], seen = new Set(), latest, latestTimeline = [];
+    const interpretationOf = tick => (tick?.activity ? getInterpretation?.(tick.id, tick.activity) : null);
+    const isTickEligible = tick => Boolean(tick?.activity && replayable(tick.activity, interpretationOf(tick)));
+    const latestEligible = () => latestTimeline.find(isTickEligible) || null;
     const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const controls = document.createElement('div');
     controls.className = 'rt-sim-replay-controls';
@@ -364,19 +431,25 @@ export function createSimulationReplay(root, getChart, onReturn, getCues) {
     speed.value = '1';
     const toggle = button('Play', () => {
         if (frame !== null) pause();
-        else if (schedule.clock && !reduced() && cursor === schedule.end) play(activeTick);
-        else start();
+        else if (schedule.clock && !reduced() && cursor === schedule.end) {
+            if (!play(activeTick)) {
+                if (following) playNextFromQueue();
+                else { clear(); onReturn?.(); }
+            }
+        } else start();
     });
     const jump = button('Jump to latest', () => {
         queue = [];
+        latest = latestEligible();
         if (latest) play(latest);
+        else waitingForTick = following;
         updateBacklog();
     });
     const skip = direction => {
         pause();
         const next = direction > 0 ? visibleStops.find(([position]) => position > cursor)
             : visibleStops.findLast(([position]) => position < cursor);
-        if (direction > 0 && cursor === schedule.end && queue.length) play(queue.shift());
+        if (direction > 0 && cursor === schedule.end && queue.length) playNextFromQueue();
         else seek(next?.[0] ?? (direction > 0 ? schedule.end : schedule.start));
         updateBacklog();
     };
@@ -503,10 +576,22 @@ export function createSimulationReplay(root, getChart, onReturn, getCues) {
         if (minute < schedule.end) frame = globalThis.requestAnimationFrame(animate);
         else {
             pause();
-            if (queue.length) play(queue.shift());
-            else waitingForTick = following;
+            if (!playNextFromQueue()) waitingForTick = following;
             updateBacklog();
         }
+    }
+    function playNextFromQueue() {
+        while (queue.length) {
+            const candidate = queue.shift();
+            if (play(candidate)) {
+                waitingForTick = false;
+                updateBacklog();
+                return true;
+            }
+        }
+        waitingForTick = following;
+        updateBacklog();
+        return false;
     }
     function reset(continuing = false) {
         pause();
@@ -530,6 +615,7 @@ export function createSimulationReplay(root, getChart, onReturn, getCues) {
         queue = [];
         seen.clear();
         latest = null;
+        latestTimeline = [];
     }
     function updateBacklog() {
         jump.hidden = !following;
@@ -539,8 +625,9 @@ export function createSimulationReplay(root, getChart, onReturn, getCues) {
     speed.onchange = () => { if (frame !== null) { pause(); start(); } };
     traveler.onchange = () => { selection = traveler.value; updateStops(); seek(cursor); };
     function play(tick) {
-        const next = tick.activity;
-        if (!replayable(next)) return;
+        const next = tick?.activity;
+        const interpretation = interpretationOf(tick);
+        if (!replayable(next, interpretation)) return false;
         reset(true);
         activity = next;
         activeTick = tick;
@@ -554,7 +641,7 @@ export function createSimulationReplay(root, getChart, onReturn, getCues) {
         traveler.value = selection;
         traveler.hidden = !people.size;
         const atlas = getChart();
-        schedule = simulationSchedule(next, getCues?.(tick.id, next), atlas?.data);
+        schedule = simulationSchedule(next, interpretation, atlas?.data);
         caption.hidden = !schedule.stops.length;
         updateStops();
         const focusSite = site => {
@@ -578,9 +665,16 @@ export function createSimulationReplay(root, getChart, onReturn, getCues) {
         root.hidden = false;
         seek(schedule.start);
         if (schedule.clock && !reduced() && globalThis.requestAnimationFrame) start();
+        return true;
     }
     return {
         clear,
+        recheckQueue() {
+            if (!following) return;
+            queue = queue.filter(isTickEligible);
+            latest = latestEligible();
+            updateBacklog();
+        },
         play(next) {
             clear();
             play(next);
@@ -590,23 +684,28 @@ export function createSimulationReplay(root, getChart, onReturn, getCues) {
         follow(timeline) {
             clear();
             following = true;
-            const eligible = timeline.filter(tick => replayable(tick.activity));
-            seen = new Set(eligible.map(tick => tick.id));
-            latest = eligible[0];
+            latestTimeline = timeline;
+            const eligible = timeline.filter(isTickEligible);
+            seen = new Set(timeline.filter(tick => tick?.activity).map(tick => tick.id));
+            latest = eligible[0] || null;
             if (latest) play(latest);
+            else waitingForTick = true;
             updateBacklog();
             root.scrollIntoView?.({ block: 'start' });
         },
         update(timeline) {
             if (!following) return;
-            const eligible = timeline.filter(tick => replayable(tick.activity));
-            latest = eligible[0];
-            for (const tick of eligible.reverse()) {
+            latestTimeline = timeline;
+            const byId = new Map(timeline.map(tick => [tick.id, tick]));
+            queue = queue.map(tick => byId.get(tick.id) || tick).filter(isTickEligible);
+            const eligible = timeline.filter(isTickEligible);
+            latest = eligible[0] || null;
+            for (const tick of eligible.slice().reverse()) {
                 if (!seen.has(tick.id)) queue.push(tick);
             }
             if (queue.length > 50) queue = queue.slice(-50);
-            seen = new Set(eligible.map(tick => tick.id));
-            if (waitingForTick && queue.length && !reduced()) play(queue.shift());
+            seen = new Set(timeline.filter(tick => tick?.activity).map(tick => tick.id));
+            if (waitingForTick && queue.length && !reduced()) playNextFromQueue();
             updateBacklog();
         },
     };

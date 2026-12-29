@@ -1,6 +1,10 @@
 // Both author timelines pass their retained steps newest first.
 export const placeOf = event => event.site || (event.kind === 'departure' ? event.from : event.kind === 'arrival' ? event.to : null);
 export const placeKey = event => placeOf(event)?.id ? 'site/' + placeOf(event).id : event.routeId ? 'route/' + event.routeId : event;
+export const isRoutineSuppressible = event => Boolean(
+    event && typeof event === 'object' && !event.journeyId
+    && (event.kind === undefined || ['site', 'added', 'removed', 'changed'].includes(event.kind)),
+);
 
 function evidence(event) {
     return {
@@ -31,12 +35,19 @@ export function readChronicle(text, request) {
         const row = matches.length === 1 ? matches[0] : null;
         if (typeof row?.prose !== 'string' || !row.prose.trim() || row.prose.length > 4000 ||
             /^(?:[-*#]|\d+\.)\s/m.test(row.prose.trim()) || !Array.isArray(row.sources) || !row.sources.length ||
-            !row.sources.every(ref => place.current.some(event => event.ref === ref))) return null;
+            !row.sources.every(ref => Number.isSafeInteger(ref) && place.current.some(event => event.ref === ref))) return null;
+        const rawBeatRefs = new Set();
+        for (const beat of Array.isArray(row.beats) ? row.beats : []) {
+            if (!Array.isArray(beat?.sources)) continue;
+            for (const ref of beat.sources) {
+                if (Number.isSafeInteger(ref)) rawBeatRefs.add(ref);
+            }
+        }
         const beats = [], used = new Set();
         for (const beat of Array.isArray(row.beats) ? row.beats : []) {
             if (beats.length === 3 || remaining === 0) break;
             if (!Array.isArray(beat?.sources) || !beat.sources.length ||
-                !beat.sources.every(ref => !used.has(ref) && place.current.some(event => event.ref === ref))) continue;
+                !beat.sources.every(ref => Number.isSafeInteger(ref) && !used.has(ref) && place.current.some(event => event.ref === ref))) continue;
             const sources = [...new Set(beat.sources)];
             const records = sources.map(ref => place.current.find(event => event.ref === ref));
             if (new Set(records.map(event => event.minute)).size !== 1 ||
@@ -54,7 +65,17 @@ export function readChronicle(text, request) {
             sources.forEach(ref => used.add(ref));
             remaining--;
         }
-        return { key: place.key, prose: row.prose.trim(), sources: [...new Set(row.sources)], beats };
+        const routineSources = [], routineSeen = new Set();
+        if (Array.isArray(row.routineSources)) {
+            for (const ref of row.routineSources) {
+                if (!Number.isSafeInteger(ref) || routineSeen.has(ref) || used.has(ref) || rawBeatRefs.has(ref)) continue;
+                const matched = place.current.filter(event => event.ref === ref);
+                if (matched.length !== 1 || !isRoutineSuppressible(matched[0])) continue;
+                routineSeen.add(ref);
+                routineSources.push(ref);
+            }
+        }
+        return { key: place.key, prose: row.prose.trim(), sources: [...new Set(row.sources)], beats, routineSources };
     });
     if (!accounts.some(Boolean)) throw new Error('Invalid account');
     return accounts;
@@ -146,6 +167,10 @@ function parseSavedAccount(saved, tickId, signature) {
     const cues = Array.isArray(payload.cues)
         ? payload.cues
         : places.flatMap(row => (row?.beats || []).filter(beat => Array.isArray(beat?.eventIds) && beat.eventIds.length));
+    const rawRoutineIds = Array.isArray(payload.routineEventIds)
+        ? payload.routineEventIds
+        : places.flatMap(row => (Array.isArray(row?.routineEventIds) ? row.routineEventIds : []));
+    const routineEventIds = [...new Set(rawRoutineIds.filter(id => typeof id === 'string' && id.trim()))];
     return {
         tickId,
         signature,
@@ -156,6 +181,7 @@ function parseSavedAccount(saved, tickId, signature) {
         coverage: places.reduce((sum, place) => sum + (place.sourceEventIds?.length || place.sources?.length || 0), 0),
         result: places,
         cues,
+        routineEventIds,
         omittedGroups: Array.isArray(payload.omittedGroups) ? payload.omittedGroups : [],
         hydrated: true,
         pending: Promise.resolve(payload),
@@ -200,6 +226,31 @@ export function createChronicleReader() {
         const suffix = omittedGroups?.length ? ' · Some oversized event groups remain in Recorded events.' : '';
         return `AI account · Supporting records are marked below.${suffix}`;
     }
+    function resolveInterpretation(tickId, activity) {
+        const signature = JSON.stringify(activity);
+        const beats = [], routineEventIds = [], decided = new Set();
+        const entries = matchingEntries(tickId, signature);
+        for (const entry of entries) {
+            if (!entry.result) continue;
+            for (const cue of entry.cues || []) {
+                if (beats.length === 24) break;
+                if (!Array.isArray(cue?.eventIds) || !cue.eventIds.length || cue.eventIds.some(id => decided.has(id))) continue;
+                beats.push(cue);
+                cue.eventIds.forEach(id => decided.add(id));
+            }
+            for (const id of entry.routineEventIds || []) {
+                if (typeof id !== 'string' || !id || decided.has(id)) continue;
+                routineEventIds.push(id);
+                decided.add(id);
+            }
+            for (const place of entry.result) {
+                for (const id of place?.sourceEventIds || []) {
+                    if (typeof id === 'string' && id) decided.add(id);
+                }
+            }
+        }
+        return { beats, routineEventIds };
+    }
     return {
         reset() {
             accounts.clear();
@@ -207,19 +258,11 @@ export function createChronicleReader() {
             automatic = false;
             newest = writeNext = '';
         },
+        interpretation(tickId, activity) {
+            return resolveInterpretation(tickId, activity);
+        },
         cues(tickId, activity) {
-            const signature = JSON.stringify(activity);
-            const beats = [], used = new Set();
-            const entries = matchingEntries(tickId, signature);
-            for (const { cues = [] } of entries) {
-                for (const cue of cues) {
-                    if (beats.length === 24) return beats;
-                    if (!Array.isArray(cue?.eventIds) || cue.eventIds.some(id => used.has(id))) continue;
-                    beats.push(cue);
-                    cue.eventIds.forEach(id => used.add(id));
-                }
-            }
-            return beats;
+            return resolveInterpretation(tickId, activity).beats;
         },
         story(root, groups, tickId, previous, paragraphs, disclosures, activity, options = {}) {
             const siteId = typeof options?.siteId === 'string' ? options.siteId.trim() : '';
@@ -299,6 +342,16 @@ export function createChronicleReader() {
                                 ? beat.eventIds
                                 : (beat.sources || []).map(ref => activity?.events[ref - 1]?.id),
                         })).filter(beat => beat.eventIds.length && beat.eventIds.every(Boolean)));
+                    const cueEventIds = new Set(cues.flatMap(cue => cue.eventIds || []));
+                    const rawRoutineIds = Array.isArray(parsed?.routineEventIds)
+                        ? parsed.routineEventIds
+                        : places.flatMap(row => Array.isArray(row?.routineEventIds)
+                            ? row.routineEventIds
+                            : (row?.routineSources || []).map(ref => {
+                                const event = activity?.events?.[ref - 1];
+                                return event?.id && isRoutineSuppressible(event) ? event.id : null;
+                            }));
+                    const routineEventIds = [...new Set(rawRoutineIds.filter(id => typeof id === 'string' && id.trim() && !cueEventIds.has(id)))];
                     const resolved = {
                         tickId,
                         signature,
@@ -309,6 +362,7 @@ export function createChronicleReader() {
                         coverage: entry.coverage,
                         result: places,
                         cues,
+                        routineEventIds,
                         omittedGroups: Array.isArray(parsed?.omittedGroups) ? parsed.omittedGroups : [],
                     };
                     // Mutate entry in place so concurrent subscribers sharing entry.pending all see the result.
@@ -326,6 +380,7 @@ export function createChronicleReader() {
                     } else {
                         action.hidden = true;
                     }
+                    options?.onUpdated?.(resolved);
                 } catch {
                     if (!regenerate && accounts.get(cacheKey) === entry) accounts.delete(cacheKey);
                     status.textContent = regenerate && prior?.result

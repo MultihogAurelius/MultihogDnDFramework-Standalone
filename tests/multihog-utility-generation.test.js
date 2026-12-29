@@ -123,6 +123,55 @@ describe('server-owned utility generation', () => {
         expect(multihog.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
     });
 
+    test('Chronicle utility maps valid routineSources to durable routineEventIds and rejects foreign or protected refs', async () => {
+        const runId = 'run-chronicle-routine';
+        const jobId = 'job-chronicle-routine';
+        const now = Date.now();
+        const activity = {
+            version: 1, start: 0, end: 60, startLabel: 'Day 1, 08:00', endLabel: 'Day 1, 09:00',
+            events: [
+                { id: `${jobId}/1`, kind: 'changed', name: 'Harbor Watch', site: { id: 'port', label: 'Salt Port' },
+                    detail: 'Routine quay rounds completed.' },
+                { id: `${jobId}/2`, kind: 'arrival', name: 'Scout', journeyId: 'j-scout', at: 30,
+                    from: { id: 'hill', label: 'Hill' }, to: { id: 'port', label: 'Salt Port' } },
+            ],
+            legs: [], geometry: [], incomplete: false, scopeId: chat.chatId, jobId,
+        };
+        multihog.database.prepare(`INSERT INTO multihog_generation_runs(
+            id, chat_id, status, profile_snapshot_json, prompt_snapshot_json, input_revisions_json, mutation_id, created_at, updated_at, finalized_at
+        ) VALUES (?, ?, 'finalized', '{}', '{}', '{}', ?, ?, ?, ?)`).run(runId, chat.chatId, `mut-${runId}`, now, now, now);
+        multihog.database.prepare(`INSERT INTO multihog_generation_jobs(
+            id, run_id, chat_id, kind, required, status, output_json, created_at, updated_at, completed_at
+        ) VALUES (?, ?, ?, 'map-evolution', 1, 'succeeded', ?, ?, ?, ?)`).run(
+            jobId, runId, chat.chatId, JSON.stringify({ activity, timeLabel: 'Day 1, 09:00' }), now, now, now,
+        );
+
+        const queued = multihog.queueUtilityRun(request({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'campaign',
+            messages: undefined, policy: {}, expectedGlobalRevision: 0, expectedCampaignRevision: 0,
+            intent: { kind: 'map-studio', task: 'chronicle',
+                target: { ownerKind: 'campaign', ownerId: chat.chatId, tickId: jobId, jobId, audience: 'author' },
+                instructions: '' },
+        }));
+        const tracker = multihog.getComponent('campaign', chat.chatId, 'tracker');
+        const provider = { async *dispatch() {
+            const response = { places: [{ key: 'p0', prose: 'The watch made quiet rounds as a scout arrived.',
+                sources: [1, 2], beats: [], routineSources: [1, 2, 99] }] };
+            yield { type: 'delta', text: JSON.stringify(response) };
+            yield { type: 'done' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        const result = multihog.getUtilityRun(queued.runId);
+        const payload = JSON.parse(result.output.content);
+        expect(payload.formatVersion).toBe(2);
+        expect(payload.routineEventIds).toEqual([`${jobId}/1`]);
+        expect(payload.places[0].routineSources).toEqual([1]);
+        expect(payload.places[0].routineEventIds).toEqual([`${jobId}/1`]);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
+    });
+
     test('world creation queues a dedicated prompt before a chat exists', () => {
         const records = { title: 'Marsh', premise: 'Two clans fight for fresh water.', time: 'Day 1, 08:00' };
         const queued = multihog.queueUtilityRun(request({

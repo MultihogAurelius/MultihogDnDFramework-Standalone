@@ -359,6 +359,8 @@ function buildSaltPortStrike() {
             const mentionsWalkout = /walked off|put down|set down|tools|stop|strike|refus/.test((portPlace?.prose || '').toLowerCase());
             const keepsPassFootOnly = /pedestrian|foot|walk/.test((passPlace?.prose || '').toLowerCase()) && /wagon/.test((passPlace?.prose || '').toLowerCase());
             const mentionsReeveOrigin = /halden|reeve|storm|cofferdam/.test(prose);
+            const acceptedBeats = result.places.reduce((sum, p) => sum + (p.beats?.length || 0), 0);
+            const acceptedRoutineSources = result.places.reduce((sum, p) => sum + (p.routineEventIds?.length || p.routineSources?.length || 0), 0);
             return {
                 passed: mentionsGateRepair && mentionsWalkout && keepsPassFootOnly && mentionsWageCause,
                 mentionsWageCause,
@@ -366,6 +368,8 @@ function buildSaltPortStrike() {
                 mentionsGateRepair,
                 mentionsWalkout,
                 keepsPassFootOnly,
+                acceptedBeats,
+                acceptedRoutineSources,
                 historyHadDay1: meta.priorTickIds.includes(0),
             };
         },
@@ -697,12 +701,16 @@ function buildQuietTickNoCue() {
         checks(result, meta) {
             const prose = result.places.map(p => p.prose).join(' ').toLowerCase();
             const beatCount = result.places.reduce((sum, p) => sum + (p.beats?.length || 0), 0);
+            const explicitRoutineCount = result.places.reduce((sum, p) => sum + (p.routineEventIds?.length || p.routineSources?.length || 0), 0);
+            const explicitRoutineDecision = explicitRoutineCount > 0;
             const replayedClashAsNew = /crossed-swords/.test(JSON.stringify(result.places))
                 || /(smugglers (?:clashed|attacked|struck|fled)|tar lighter burned|watchman (?:suffered|was injured))/.test(prose)
                     && !/(earlier|previous|prior|days? ago|quiet|since|no incidents|without incident)/.test(prose);
             return {
-                passed: beatCount === 0 && !replayedClashAsNew,
+                passed: explicitRoutineDecision && beatCount === 0 && !replayedClashAsNew,
                 beatCount,
+                explicitRoutineCount,
+                explicitRoutineDecision,
                 replayedClashAsNew,
                 historyHadClash: meta.priorTickIds.includes(0),
             };
@@ -991,7 +999,7 @@ function seedScenarioInEnv(env, scenario, profileConfig) {
                     beats: [],
                 };
             });
-            const payload = { formatVersion: CHRONICLE_FORMAT_VERSION, places, cues: [], refMap: {}, omittedGroups: [] };
+            const payload = { formatVersion: CHRONICLE_FORMAT_VERSION, places, cues: [], routineEventIds: [], refMap: {}, omittedGroups: [] };
             const metadata = {
                 formatVersion: CHRONICLE_FORMAT_VERSION,
                 promptVersion: CHRONICLE_PROMPT_VERSION,
@@ -1031,12 +1039,27 @@ function inspectRawChronicleQuality(rawText, requestPlaces) {
     try {
         parsed = JSON.parse(String(rawText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
     } catch {
-        return { parseError: true, rejectedPlaceSources: 0, droppedBeats: 0, acceptedBeats: 0 };
+        return {
+            parseError: true,
+            rejectedPlaceSources: 0,
+            droppedBeats: 0,
+            acceptedBeats: 0,
+            rawRoutineSources: 0,
+            acceptedRoutineSources: 0,
+            rejectedRoutineSources: 0,
+            malformedRoutineSources: 0,
+            emptyBeatsWithoutRoutine: 0,
+        };
     }
     const rawPlaces = Array.isArray(parsed?.places) ? parsed.places : [];
     let rejectedPlaceSources = 0;
     let droppedBeats = 0;
     let acceptedBeats = 0;
+    let rawRoutineSources = 0;
+    let acceptedRoutineSources = 0;
+    let rejectedRoutineSources = 0;
+    let malformedRoutineSources = 0;
+    let emptyBeatsWithoutRoutine = 0;
 
     let validated = null;
     try {
@@ -1055,9 +1078,30 @@ function inspectRawChronicleQuality(rawText, requestPlaces) {
         const okBeatCount = validated?.[i]?.beats?.length || 0;
         acceptedBeats += okBeatCount;
         if (rawBeatCount > okBeatCount) droppedBeats += rawBeatCount - okBeatCount;
+
+        const hasRoutineField = Boolean(row && Object.hasOwn(row, 'routineSources'));
+        if (hasRoutineField && !Array.isArray(row.routineSources)) {
+            malformedRoutineSources += 1;
+        }
+        const rawRoutineCount = Array.isArray(row?.routineSources) ? row.routineSources.length : 0;
+        const okRoutineCount = validated?.[i]?.routineSources?.length || 0;
+        rawRoutineSources += rawRoutineCount;
+        acceptedRoutineSources += okRoutineCount;
+        if (rawRoutineCount > okRoutineCount) rejectedRoutineSources += rawRoutineCount - okRoutineCount;
+        if (row && rawBeatCount === 0 && okRoutineCount === 0) emptyBeatsWithoutRoutine += 1;
     });
 
-    return { parseError: false, rejectedPlaceSources, droppedBeats, acceptedBeats };
+    return {
+        parseError: false,
+        rejectedPlaceSources,
+        droppedBeats,
+        acceptedBeats,
+        rawRoutineSources,
+        acceptedRoutineSources,
+        rejectedRoutineSources,
+        malformedRoutineSources,
+        emptyBeatsWithoutRoutine,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -1219,6 +1263,7 @@ async function runBaselineArm(scenario, repIndex, endpoint, dryRun) {
             prose: validated[idx].prose,
             sources: validated[idx].sources,
             beats: validated[idx].beats || [],
+            routineSources: validated[idx].routineSources || [],
         } : null).filter(Boolean)
         : [];
     const meta = {
@@ -1257,6 +1302,11 @@ async function runBaselineArm(scenario, repIndex, endpoint, dryRun) {
         rejectedPlaceSources: quality.rejectedPlaceSources,
         droppedBeats: quality.droppedBeats,
         acceptedBeats: quality.acceptedBeats,
+        rawRoutineSources: quality.rawRoutineSources,
+        acceptedRoutineSources: quality.acceptedRoutineSources,
+        rejectedRoutineSources: quality.rejectedRoutineSources,
+        malformedRoutineSources: quality.malformedRoutineSources,
+        emptyBeatsWithoutRoutine: quality.emptyBeatsWithoutRoutine,
         futurePromptLeak,
         restartVerified: null,
         checks,
@@ -1390,6 +1440,11 @@ async function runBudgetedArm(scenario, arm, repIndex, endpoint, dryRun) {
         let rejectedPlaceSources = 0;
         let droppedBeats = 0;
         let acceptedBeats = 0;
+        let rawRoutineSources = 0;
+        let acceptedRoutineSources = 0;
+        let rejectedRoutineSources = 0;
+        let malformedRoutineSources = 0;
+        let emptyBeatsWithoutRoutine = 0;
         const batchCount = Array.isArray(policyMeta.batches) ? policyMeta.batches.length : 1;
         const finalBatchCalls = callLog.slice(-batchCount);
         (policyMeta.batches || []).forEach((batchSpec, bIdx) => {
@@ -1398,6 +1453,11 @@ async function runBudgetedArm(scenario, arm, repIndex, endpoint, dryRun) {
             rejectedPlaceSources += q.rejectedPlaceSources;
             droppedBeats += q.droppedBeats;
             acceptedBeats += q.acceptedBeats;
+            rawRoutineSources += q.rawRoutineSources;
+            acceptedRoutineSources += q.acceptedRoutineSources;
+            rejectedRoutineSources += q.rejectedRoutineSources;
+            malformedRoutineSources += q.malformedRoutineSources;
+            emptyBeatsWithoutRoutine += q.emptyBeatsWithoutRoutine;
         });
 
         // Real save/restart/reload verification with zero provider calls!
@@ -1475,6 +1535,11 @@ async function runBudgetedArm(scenario, arm, repIndex, endpoint, dryRun) {
             rejectedPlaceSources,
             droppedBeats,
             acceptedBeats,
+            rawRoutineSources,
+            acceptedRoutineSources,
+            rejectedRoutineSources,
+            malformedRoutineSources,
+            emptyBeatsWithoutRoutine,
             futurePromptLeak,
             restartVerified,
             checks,
@@ -1767,7 +1832,8 @@ function writeBlindedReview(blindPath, scenarios, results) {
                     }
                     lines.push('');
                 } else {
-                    lines.push('*(0 captions)*');
+                    const routineIds = p.routineEventIds?.length ? p.routineEventIds : (p.routineSources || []);
+                    lines.push(routineIds.length ? `*(0 captions; explicit routine: ${routineIds.join(', ')})*` : '*(0 captions; no routine classification)*');
                     lines.push('');
                 }
             }
@@ -1846,7 +1912,7 @@ async function main() {
                 if (args['dry-run'] || args.verbose) {
                     console.log(JSON.stringify(compact));
                 } else {
-                    console.log(`[${row.case} r${row.rep} ${row.arm}] pass=${row.passed} firstShot=${row.firstShot} att=${row.attempts} in=${row.measuredInputTokens}/${row.effectiveInputBudget ?? '-'} pt=${row.actualPromptTokens} ct=${row.actualCompletionTokens} rt=${row.actualReasoningTokens} ${row.latencyMs}ms req=${row.requestCount} rejSrc=${row.rejectedPlaceSources} dropBeat=${row.droppedBeats} beats=${row.acceptedBeats}`);
+                    console.log(`[${row.case} r${row.rep} ${row.arm}] pass=${row.passed} firstShot=${row.firstShot} att=${row.attempts} in=${row.measuredInputTokens}/${row.effectiveInputBudget ?? '-'} pt=${row.actualPromptTokens} ct=${row.actualCompletionTokens} rt=${row.actualReasoningTokens} ${row.latencyMs}ms req=${row.requestCount} rejSrc=${row.rejectedPlaceSources} dropBeat=${row.droppedBeats} beats=${row.acceptedBeats} routine=${row.acceptedRoutineSources}/${row.rawRoutineSources} rejRoutine=${row.rejectedRoutineSources} badRoutine=${row.malformedRoutineSources} emptyNoRoutine=${row.emptyBeatsWithoutRoutine}`);
                     if (row.attempt1Error) console.log(`  Attempt-1 error: ${row.attempt1Error}`);
                 }
             }
@@ -1934,7 +2000,11 @@ async function main() {
             const avgMs = Math.round(rows.reduce((s, r) => s + (r.latencyMs || 0), 0) / n);
             const rejSrc = rows.reduce((s, r) => s + (r.rejectedPlaceSources || 0), 0);
             const dropBeat = rows.reduce((s, r) => s + (r.droppedBeats || 0), 0);
-            console.log(`  ${arm.padEnd(8)} pass=${pass}/${n} firstShot=${fs1}/${n} avgIn=${avgIn} avgPT=${avgPt} avgCT=${avgCt} avgRT=${avgRt} avgMs=${avgMs} rejSrc=${rejSrc} dropBeat=${dropBeat}`);
+            const accRoutine = rows.reduce((s, r) => s + (r.acceptedRoutineSources || 0), 0);
+            const rejRoutine = rows.reduce((s, r) => s + (r.rejectedRoutineSources || 0), 0);
+            const badRoutine = rows.reduce((s, r) => s + (r.malformedRoutineSources || 0), 0);
+            const emptyNoRoutine = rows.reduce((s, r) => s + (r.emptyBeatsWithoutRoutine || 0), 0);
+            console.log(`  ${arm.padEnd(8)} pass=${pass}/${n} firstShot=${fs1}/${n} avgIn=${avgIn} avgPT=${avgPt} avgCT=${avgCt} avgRT=${avgRt} avgMs=${avgMs} rejSrc=${rejSrc} dropBeat=${dropBeat} accRoutine=${accRoutine} rejRoutine=${rejRoutine} badRoutine=${badRoutine} emptyNoRoutine=${emptyNoRoutine}`);
         }
     }
     if (exitCheck) {

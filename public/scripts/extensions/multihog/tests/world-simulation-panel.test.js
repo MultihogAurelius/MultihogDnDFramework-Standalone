@@ -500,7 +500,7 @@ describe('world simulation panel UX', () => {
         state.getTimeline.mockResolvedValueOnce([tick1]);
         const panel = await openPanel();
         const timeline = panel.host.querySelector('[data-timeline]');
-        expect(timeline.children.some(child => child.textContent === 'Follow new ticks')).toBe(true);
+        expect(timeline.children.some(child => child.textContent === 'Follow new ticks' && !child.hidden)).toBe(true);
         const evidence = () => {
             const card = timeline.children.find(child => child.tagName === 'article');
             return findByAttr(card.children.find(child => child.tagName === 'section'), 'chronicleKey');
@@ -569,11 +569,105 @@ describe('world simulation panel UX', () => {
             frame(32000);
             frame(35000);
             expect(title()).toBe('Storehouse changed');
-            expect(readCues).toHaveBeenCalledTimes(2);
+            // Cues are not re-queried mid-play during first's active frames; queue admission checks eligibility.
+            const callsAfterPlay = readCues.mock.calls.length;
+            frame(36000);
+            expect(readCues.mock.calls.length).toBe(callsAfterPlay);
             replay.play(first);
             root.children[2].children[1].onclick();
             expect(title()).toBe('Gate repaired');
-            expect(readCues).toHaveBeenCalledTimes(3);
+            replay.clear();
+            expect(root.hidden).toBe(true);
+        } finally {
+            time.mockRestore();
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('hides Follow new ticks and Play tick when all ticks are interpreted routine, and skips newly quiet queued ticks without stalling', async () => {
+        const watchTick = {
+            id: 'watch-1',
+            status: 'finalized',
+            timeLabel: 'Day 2, 08:00',
+            activity: {
+                start: 0, end: 480, legs: [], geometry: [],
+                events: [{
+                    id: 'watch-1/1', kind: 'changed', name: 'Harbor Watch',
+                    site: { id: 'salt-port', label: 'Salt Port' },
+                    detail: 'Routine quay rounds completed. All gates secure. No incidents or changes.',
+                }],
+            },
+            chronicles: [{
+                id: 'acc-watch-1', tickId: 'watch-1', selectionKey: '', isComplete: true, revision: 1,
+                payload: {
+                    places: [{
+                        key: 'p0', placeKey: 'site/salt-port', location: 'Salt Port',
+                        prose: 'Routine watch rounds passed quietly.',
+                        sources: [1], sourceEventIds: ['watch-1/1'], routineEventIds: ['watch-1/1'],
+                    }],
+                    cues: [],
+                    routineEventIds: ['watch-1/1'],
+                },
+            }],
+        };
+        state.getTimeline.mockResolvedValueOnce([watchTick]);
+        const panel = await openPanel();
+        const timeline = panel.host.querySelector('[data-timeline]');
+        const followBtn = timeline.children.find(child => child.textContent === 'Follow new ticks');
+        expect(followBtn?.hidden).toBe(true);
+        const card = timeline.children.find(child => child.tagName === 'article');
+        const toolbar = card.children.find(child => child.className === 'rt-world-library-toolbar');
+        expect(toolbar.children.some(child => child.textContent === 'Play tick' && !child.hidden)).toBe(false);
+        panel.popup.close();
+        await panel.promise;
+
+        // Direct replay queue test: active playing schedule freezes; queued tick that turns routine is skipped cleanly.
+        const { createSimulationReplay } = await import('../../../multihog/simulation-replay.js');
+        let callback, now = 0, caption;
+        vi.stubGlobal('requestAnimationFrame', fn => { callback = fn; return 1; });
+        vi.stubGlobal('cancelAnimationFrame', () => { callback = null; });
+        const time = vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const frame = value => { now = value; callback(now); };
+        try {
+            const chart = { data: { sites: [], routes: [] }, setActivity: vi.fn(),
+                setReplay: (_geo, _focus, strip) => { caption = strip; } };
+            const root = new FakeElement('section');
+            const routineByTick = new Map();
+            const getInterpretation = id => ({ beats: [], routineEventIds: routineByTick.get(id) || [] });
+            const replay = createSimulationReplay(root, () => chart, undefined, getInterpretation);
+            const first = { id: 't1', activity: { start: 0, end: 100, geometry: [], legs: [],
+                events: [{ id: 't1/1', kind: 'changed', at: 0, site: { id: 'port', label: 'Port' }, name: 'First repair' }] } };
+            const second = { id: 't2', activity: { start: 100, end: 200, geometry: [], legs: [],
+                events: [{ id: 't2/1', kind: 'changed', site: { id: 'port', label: 'Port' }, name: 'Harbor Watch' }] } };
+            const third = { id: 't3', activity: { start: 200, end: 300, geometry: [], legs: [],
+                events: [{ id: 't3/1', kind: 'changed', at: 200, site: { id: 'port', label: 'Port' }, name: 'Gate hinge replaced' }] } };
+            const alreadyQuiet = { id: 't0', activity: { start: 0, end: 50, geometry: [], legs: [],
+                events: [{ id: 't0/1', kind: 'changed', site: { id: 'port', label: 'Port' }, name: 'Old routine' }] } };
+            routineByTick.set('t0', ['t0/1']);
+            replay.follow([first]);
+            replay.update([third, second, alreadyQuiet, first]);
+            // Mark first and second routine mid-play: first stays frozen on screen, second is skipped at playback start.
+            routineByTick.set('t1', ['t1/1']);
+            routineByTick.set('t2', ['t2/1']);
+            replay.recheckQueue();
+            const title = () => caption.children[0]?.children[0]?.textContent;
+            expect(title()).toBe('First repair changed');
+            frame(1400);
+            frame(20000);
+            expect(title()).toBe('Gate hinge replaced changed');
+
+            // Jump to latest skips a newly quiet newest tick and lands on the latest eligible tick.
+            const newestQuiet = { id: 't4', activity: { start: 300, end: 400, geometry: [], legs: [],
+                events: [{ id: 't4/1', kind: 'changed', site: { id: 'port', label: 'Port' }, name: 'Quiet watch' }] } };
+            routineByTick.set('t4', ['t4/1']);
+            replay.update([newestQuiet, third, second, first]);
+            const jumpBtn = root.children[0].children.find(child => child.textContent === 'Jump to latest');
+            jumpBtn.onclick();
+            expect(title()).toBe('Gate hinge replaced changed');
+
+            // Next event at end of schedule skips newly quiet queued tick without stalling.
+            const nextBtn = root.children[0].children.find(child => child.textContent === 'Next event');
+            nextBtn.onclick();
             replay.clear();
             expect(root.hidden).toBe(true);
         } finally {

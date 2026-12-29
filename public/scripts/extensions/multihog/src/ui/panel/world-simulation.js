@@ -236,7 +236,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     let replay, liveChart;
     const play = tick => {
         if (!loaded()) return;
-        replay ??= createSimulationReplay(field('replay'), () => liveChart, undefined, reader.cues);
+        replay ??= createSimulationReplay(field('replay'), () => liveChart, undefined, reader.interpretation);
         signal.addEventListener('abort', replay.clear, { once: true });
         replay.play(tick);
     };

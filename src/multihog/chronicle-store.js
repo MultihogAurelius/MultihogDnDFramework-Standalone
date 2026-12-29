@@ -25,7 +25,7 @@ function computeRowChecksum(payloadJson, metadataJson) {
 }
 
 function formatAccountRow(row) {
-    const payload = parse(row.payload_json, { places: [], cues: [], refMap: {}, omittedGroups: [] });
+    const payload = parse(row.payload_json, { places: [], cues: [], routineEventIds: [], refMap: {}, omittedGroups: [] });
     const metadata = parse(row.metadata_json, {});
     return {
         id: row.id,

@@ -224,7 +224,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
 
     function playback() {
         return replay ??= createSimulationReplay(host.querySelector('[data-replay]'), () => liveChart,
-            () => paintChart(current?.chart), reader.cues);
+            () => paintChart(current?.chart), reader.interpretation);
     }
 
     function paintTimeline(timeline) {
@@ -242,12 +242,16 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             hostTimeline.append(node('p', 'rt-world-library-help', 'No ticks recorded yet. Advance the world to start its chronicle.'));
             return;
         }
-        if (timeline.some(tick => replayable(tick.activity))) {
-            const follow = node('button', 'rt-sim-preset-btn', 'Follow new ticks');
-            follow.type = 'button';
-            follow.onclick = () => playback().follow(latestTimeline);
-            hostTimeline.append(follow);
-        }
+        const isTickReplayable = tick => replayable(tick.activity, reader.interpretation(tick.id, tick.activity));
+        const follow = node('button', 'rt-sim-preset-btn', 'Follow new ticks');
+        follow.type = 'button';
+        follow.onclick = () => playback().follow(latestTimeline);
+        follow.hidden = !timeline.some(isTickReplayable);
+        hostTimeline.append(follow);
+        const syncFollow = () => {
+            follow.hidden = !latestTimeline.some(isTickReplayable);
+            replay?.recheckQueue?.();
+        };
         timeline.forEach((tick, index) => {
             const id = tickIdentity(tick, index);
             const card = node('article', 'rt-sim-chronicle-item');
@@ -259,6 +263,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                     expanded,
                     reader,
                     previous: timeline[index + 1]?.activity,
+                    onAccountChange: syncFollow,
                     chronicleTarget: {
                         ownerKind: 'world',
                         ownerId: simulation.worldId,

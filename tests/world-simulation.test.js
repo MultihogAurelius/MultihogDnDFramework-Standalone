@@ -55,6 +55,52 @@ test('replay keeps minute zero and simultaneous road events fixed while placing 
     expect(simulationSchedule({ ...activity, start: null }).clock).toBe(false);
     expect(replayable({ ...activity, events: [] })).toBe(false);
 });
+
+test('quiet-tick restraint omits only validated routine local events while preserving factual fallback and transit', () => {
+    const port = { id: 'salt-port', label: 'Salt Port', point: { x: 2, y: 3 } };
+    const watch = {
+        id: 'watch', kind: 'changed', name: 'Harbor Watch', site: port,
+        detail: 'Routine quay rounds completed. All gates secure. No incidents or changes.',
+    };
+    const watchActivity = { start: 0, end: 480, legs: [], geometry: [], events: [watch] };
+
+    // No account, legacy account ({ beats: [] }), and bad reference keep the factual fallback at minute 240.
+    for (const interp of [[], { beats: [] }, { beats: [], routineEventIds: ['foreign'] }]) {
+        const schedule = simulationSchedule(watchActivity, interp);
+        expect(replayable(watchActivity, interp)).toBe(true);
+        expect(schedule.stops).toHaveLength(1);
+        expect(schedule.stops[0][0]).toBe(240);
+        expect(schedule.stops[0][1][0].title).toContain('Harbor Watch changed');
+    }
+
+    // Explicit routine decision suppresses cue, stop, and replayability without mutating activity.
+    const quietInterp = { beats: [], routineEventIds: ['watch'] };
+    expect(replayable(watchActivity, quietInterp)).toBe(false);
+    expect(simulationSchedule(watchActivity, quietInterp).stops).toEqual([]);
+    expect(watchActivity.events).toEqual([watch]);
+
+    // Mixed tick: routine watch disappears, gate repair and protected travel/encounters remain.
+    const mixedActivity = {
+        start: 0, end: 480,
+        legs: [{ journeyId: 'j1', routeId: 'r1', name: 'Courier', from: 0, to: 480, beginning: 0, ending: 1 }],
+        geometry: [{ id: 'r1', from: port, to: { id: 'hill', label: 'Hill', point: { x: 8, y: 9 } }, bends: [] }],
+        events: [
+            watch,
+            { id: 'repair', kind: 'changed', name: 'Sluice Gate', site: port, detail: 'Hinge pin replaced.' },
+            { id: 'dep', kind: 'departure', at: 0, journeyId: 'j1', name: 'Courier', from: port, to: { id: 'hill', label: 'Hill' } },
+            { id: 'arr', kind: 'arrival', at: 480, journeyId: 'j1', name: 'Courier', from: port, to: { id: 'hill', label: 'Hill' } },
+            { id: 'enc', kind: 'encounter', at: 240, routeId: 'r1', fraction: 0.5, name: 'Salt Road', outcome: 'parley',
+                parties: [{ journeyId: 'j1', name: 'Courier' }, { journeyId: 'j2', name: 'Patrol' }] },
+        ],
+    };
+    const mixedInterp = { beats: [], routineEventIds: ['watch', 'dep', 'arr', 'enc'] };
+    const mixedSchedule = simulationSchedule(mixedActivity, mixedInterp);
+    const stopEventIds = mixedSchedule.stops.flatMap(([, cues]) => cues.flatMap(cue => cue.events.map(ev => ev.id)));
+    expect(replayable(mixedActivity, mixedInterp)).toBe(true);
+    expect(stopEventIds).not.toContain('watch');
+    expect(stopEventIds).toEqual(expect.arrayContaining(['repair', 'dep', 'arr', 'enc']));
+    expect(mixedActivity.events).toHaveLength(5);
+});
 setConfigFilePath(path.resolve('../default/config.yaml'));
 
 let root, directories, app, chats, lore, state, runtime, saved;

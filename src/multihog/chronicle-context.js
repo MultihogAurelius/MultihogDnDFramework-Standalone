@@ -1,11 +1,11 @@
 import crypto from 'node:crypto';
-import { placeKey, placeOf, readChronicle, resolveTimelineIdentities } from '../../public/scripts/multihog/chronicle-reader.js';
+import { isRoutineSuppressible, placeKey, placeOf, readChronicle, resolveTimelineIdentities } from '../../public/scripts/multihog/chronicle-reader.js';
 import { MultihogStateError } from './errors.js';
 import { measurePromptText } from './prompt-accounting.js';
 
 export const CHRONICLE_MAX_INPUT_TOKENS = 20_000;
-export const CHRONICLE_PROMPT_VERSION = 'chronicle-v2';
-export const CHRONICLE_FORMAT_VERSION = 1;
+export const CHRONICLE_PROMPT_VERSION = 'chronicle-v3';
+export const CHRONICLE_FORMAT_VERSION = 2;
 const MAX_TRANSPORT_BYTES = 512 * 1024;
 const CONTEXT_WINDOW_KEYS = ['contextLength', 'context_length', 'maxContext', 'max_context', 'n_ctx', 'contextWindow'];
 
@@ -528,6 +528,7 @@ export function validateAndMergeChronicleBatches(batchOutputs, batchSpecs, omitt
     const refMap = {};
     const cues = [];
     const usedCueEventIds = new Set();
+    const routineEventIdSet = new Set();
 
     batchSpecs.forEach((spec, batchIndex) => {
         const raw = batchOutputs[batchIndex];
@@ -540,7 +541,8 @@ export function validateAndMergeChronicleBatches(batchOutputs, batchSpecs, omitt
         parsed.forEach((row, placeIndex) => {
             if (!row) return;
             const map = spec.placeMap[placeIndex];
-            if (!map) return;
+            const requestPlace = spec.requestPlaces[placeIndex];
+            if (!map || !requestPlace) return;
             Object.assign(refMap, map.refMap);
             const sourceEventIds = [...new Set(row.sources.map(ref => map.refMap[ref]).filter(Boolean))];
             if (!placesByKey.has(map.placeKey)) {
@@ -552,6 +554,8 @@ export function validateAndMergeChronicleBatches(batchOutputs, batchSpecs, omitt
                     sources: [...row.sources],
                     sourceEventIds,
                     beats: [],
+                    routineSources: [],
+                    routineEventIds: [],
                 });
             } else {
                 const target = placesByKey.get(map.placeKey);
@@ -569,6 +573,15 @@ export function validateAndMergeChronicleBatches(batchOutputs, batchSpecs, omitt
                 cues.push(durableBeat);
                 eventIds.forEach(id => usedCueEventIds.add(id));
             }
+            for (const ref of row.routineSources || []) {
+                const matched = requestPlace.current.filter(event => event.ref === ref);
+                if (matched.length !== 1 || !isRoutineSuppressible(matched[0])) continue;
+                const eventId = map.refMap[ref];
+                if (!eventId || usedCueEventIds.has(eventId)) continue;
+                if (!target.routineSources.includes(ref)) target.routineSources.push(ref);
+                if (!target.routineEventIds.includes(eventId)) target.routineEventIds.push(eventId);
+                routineEventIdSet.add(eventId);
+            }
         });
     });
 
@@ -576,11 +589,17 @@ export function validateAndMergeChronicleBatches(batchOutputs, batchSpecs, omitt
         throw new MultihogStateError('The Chronicle did not cite the supplied records.', 'INVALID_CHRONICLE_OUTPUT', 422);
     }
 
-    const places = [...placesByKey.values()].map((place, index) => ({ ...place, key: `p${index}` }));
+    for (const id of usedCueEventIds) routineEventIdSet.delete(id);
+    const places = [...placesByKey.values()].map((place, index) => ({
+        ...place,
+        key: `p${index}`,
+        routineEventIds: place.routineEventIds.filter(id => !usedCueEventIds.has(id)),
+    }));
     return {
         formatVersion: CHRONICLE_FORMAT_VERSION,
         places,
         cues,
+        routineEventIds: [...routineEventIdSet],
         refMap,
         omittedGroups: Array.isArray(omittedGroups) ? omittedGroups : [],
     };

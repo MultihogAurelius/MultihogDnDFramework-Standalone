@@ -9,6 +9,7 @@ vi.mock('../../../popup.js', () => ({
 }));
 
 vi.mock('../src/ui/settings-popup.js', () => ({ applySettingsThemeToPopup: () => {} }));
+vi.mock('../../../multihog/studio-assistant.js', () => ({ askStudio: vi.fn() }));
 
 import {
     scenarioPackageToLibraryWorld,
@@ -145,6 +146,116 @@ describe('world simulation UI formatting helpers', () => {
             const records = refreshed.children[1].children[1].children.map(item => item.children[0]);
             expect(records.map(record => record.open)).toEqual([false, true]);
             expect(records.map(record => record.dataset.chronicleKey)).toEqual(['tick/1', 'tick/3']);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('hides Play tick only for explicitly routine Harbor Watch events while keeping Recorded events readable', async () => {
+        const { createChronicleReader } = await import('../../../multihog/chronicle-reader.js');
+        const { replayable } = await import('../../../multihog/simulation-replay.js');
+        function element(tag) {
+            return {
+                tagName: tag, children: [], dataset: {}, hidden: false, disabled: false,
+                classList: { toggle(cls, on) { this[cls] = on; } },
+                setAttribute() {},
+                append(...nodes) { this.children.push(...nodes); },
+                prepend(...nodes) { this.children.unshift(...nodes); },
+                remove() { this.removed = true; },
+            };
+        }
+        const port = { id: 'salt-port', label: 'Salt Port', point: { x: 1, y: 1 } };
+        const watch = {
+            id: 'watch', kind: 'changed', name: 'Harbor Watch', site: port,
+            detail: 'Routine quay rounds completed. All gates secure. No incidents or changes.',
+        };
+        const watchActivity = { start: 0, end: 480, legs: [], geometry: [], events: [watch] };
+        const hasVisiblePlay = root => {
+            const toolbar = root.children.find(child => child.className === 'rt-world-library-toolbar');
+            return Boolean(toolbar?.children.some(child => child.textContent === 'Play tick' && !child.hidden && !child.removed));
+        };
+        vi.stubGlobal('document', { createElement: element });
+        try {
+            // No account -> Play tick visible.
+            const bareRoot = element('article');
+            appendSimulationActivity(bareRoot, watchActivity, () => {}, { tickId: 't1' });
+            expect(hasVisiblePlay(bareRoot)).toBe(true);
+
+            // Legacy v1 account without routineEventIds -> Play tick visible.
+            const legacyReader = createChronicleReader();
+            legacyReader.history(element('div'), [{
+                id: 't1', activity: watchActivity,
+                chronicles: [{ id: 'a1', tickId: 't1', selectionKey: '', isComplete: true, revision: 1,
+                    payload: { places: [{ key: 'p0', placeKey: 'site/salt-port', prose: 'Quiet.', sources: [1], sourceEventIds: ['t1/1'] }], cues: [] } }],
+            }], () => {}, () => '');
+            const legacyRoot = element('article');
+            appendSimulationActivity(legacyRoot, watchActivity, () => {}, { tickId: 't1', reader: legacyReader });
+            expect(hasVisiblePlay(legacyRoot)).toBe(true);
+
+            // Bad reference -> Play tick visible.
+            const badReader = createChronicleReader();
+            badReader.history(element('div'), [{
+                id: 't1', activity: watchActivity,
+                chronicles: [{ id: 'a2', tickId: 't1', selectionKey: '', isComplete: true, revision: 1,
+                    payload: { places: [{ key: 'p0', placeKey: 'site/salt-port', prose: 'Quiet.', sources: [1], sourceEventIds: ['watch'], routineEventIds: ['foreign'] }],
+                        cues: [], routineEventIds: ['foreign'] } }],
+            }], () => {}, () => '');
+            const badRoot = element('article');
+            appendSimulationActivity(badRoot, watchActivity, () => {}, { tickId: 't1', reader: badReader });
+            expect(hasVisiblePlay(badRoot)).toBe(true);
+
+            // Explicit routine decision -> Play tick hidden/absent while Recorded events remain readable.
+            const quietReader = createChronicleReader();
+            quietReader.history(element('div'), [{
+                id: 't1', activity: watchActivity,
+                chronicles: [{ id: 'a3', tickId: 't1', selectionKey: '', isComplete: true, revision: 1,
+                    payload: { places: [{ key: 'p0', placeKey: 'site/salt-port', prose: 'All gates remained secure.', sources: [1], sourceEventIds: ['watch'], routineEventIds: ['watch'] }],
+                        cues: [], routineEventIds: ['watch'] } }],
+            }], () => {}, () => '');
+            const quietRoot = element('article');
+            appendSimulationActivity(quietRoot, watchActivity, () => {}, {
+                tickId: 't1', reader: quietReader,
+                chronicleTarget: { ownerKind: 'world', ownerId: '00000000-0000-0000-0000-000000000001', tickId: 't1' },
+            });
+            expect(hasVisiblePlay(quietRoot)).toBe(false);
+            expect(replayable(watchActivity, quietReader.interpretation('t1', watchActivity))).toBe(false);
+            const section = quietRoot.children.find(child => child.tagName === 'section');
+            expect(section.children[1].textContent).toBe('All gates remained secure.');
+            expect(section.children[2].children[0].textContent).toBe('Recorded events (1)');
+
+            // Mixed tick (routine watch + gate repair) -> Play tick remains visible.
+            const mixedActivity = {
+                start: 0, end: 480, legs: [], geometry: [],
+                events: [watch, { id: 'repair', kind: 'changed', name: 'Sluice Gate', site: port, detail: 'Hinge replaced.' }],
+            };
+            const mixedReader = createChronicleReader();
+            mixedReader.history(element('div'), [{
+                id: 't2', activity: mixedActivity,
+                chronicles: [{ id: 'a4', tickId: 't2', selectionKey: '', isComplete: true, revision: 1,
+                    payload: { places: [{ key: 'p0', placeKey: 'site/salt-port', prose: 'Watch was quiet; hinge replaced.', sources: [1, 2], sourceEventIds: ['watch', 'repair'], routineEventIds: ['watch'] }],
+                        cues: [], routineEventIds: ['watch'] } }],
+            }], () => {}, () => '');
+            const mixedRoot = element('article');
+            appendSimulationActivity(mixedRoot, mixedActivity, () => {}, { tickId: 't2', reader: mixedReader });
+            expect(hasVisiblePlay(mixedRoot)).toBe(true);
+            expect(replayable(mixedActivity, mixedReader.interpretation('t2', mixedActivity))).toBe(true);
+
+            // Async write transitioning a tick from playable to quiet removes Play tick and notifies caller.
+            const { askStudio } = await import('../../../multihog/studio-assistant.js');
+            askStudio.mockReset();
+            askStudio.mockResolvedValueOnce(JSON.stringify({
+                places: [{ key: 'p0', prose: 'Watch round was quiet.', sources: [1], beats: [], routineSources: [1] }],
+            }));
+            const onAccountChange = vi.fn();
+            const liveReader = createChronicleReader();
+            const liveRoot = element('article');
+            appendSimulationActivity(liveRoot, watchActivity, () => {}, { tickId: 't3', reader: liveReader, onAccountChange });
+            expect(hasVisiblePlay(liveRoot)).toBe(true);
+            const liveToolbar = liveRoot.children.find(child => child.className === 'rt-world-library-toolbar');
+            liveToolbar.children.find(child => child.textContent === 'Write Chronicle').onclick();
+            await vi.waitFor(() => expect(onAccountChange).toHaveBeenCalledOnce());
+            expect(hasVisiblePlay(liveRoot)).toBe(false);
+            expect(askStudio).toHaveBeenCalledOnce();
         } finally {
             vi.unstubAllGlobals();
         }

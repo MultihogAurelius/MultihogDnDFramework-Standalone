@@ -213,4 +213,167 @@ describe('Chronicle reader', () => {
             vi.unstubAllGlobals();
         }
     });
+
+    it('validates routineSources strictly, rejects conflicts with valid/rejected/overflow beats, and protects transit/encounters', () => {
+        const request = { places: [
+            { key: 'p0', current: [
+                { ref: 1, kind: 'changed', name: 'Harbor Watch' },
+                { ref: 2, kind: 'changed', name: 'Gate Repair' },
+                { ref: 3, kind: 'changed', name: 'Rejected Beat Item' },
+                { ref: 4, kind: 'changed', name: 'Overflow A' },
+                { ref: 5, kind: 'changed', name: 'Overflow B' },
+                { ref: 6, kind: 'changed', name: 'Overflow C' },
+                { ref: 7, kind: 'changed', name: 'Overflow 4th' },
+                { ref: 8, kind: 'arrival', name: 'Scout' },
+                { ref: 9, kind: 'departure', name: 'Courier' },
+                { ref: 10, kind: 'encounter', name: 'Road' },
+                { ref: 11, kind: 'changed', name: 'Journey Linked', journeyId: 'j-1' },
+                { ref: 12, kind: 'changed', name: 'Ambiguous' },
+                { ref: 12, kind: 'changed', name: 'Ambiguous Duplicate' },
+            ] },
+            { key: 'p1', current: [{ ref: 99, kind: 'changed', name: 'Other Place' }] },
+        ] };
+        // Empty beats without routineSources authorizes zero suppression.
+        const emptyBeats = readChronicle(JSON.stringify({
+            places: [{ key: 'p0', prose: 'Quiet round.', sources: [1], beats: [] }],
+        }), request);
+        expect(emptyBeats[0].routineSources).toEqual([]);
+
+        const beat = (ref, title = 'Valid Beat') => ({ sources: [ref], title, caption: 'A consequential event.' });
+        const validated = readChronicle(JSON.stringify({
+            places: [{
+                key: 'p0',
+                prose: 'Routine rounds passed while three repairs demanded attention.',
+                sources: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+                beats: [
+                    beat(2, 'Gate Repair'),
+                    beat(3, '<b>Rejected</b>'), // rejected beat still blocks routineSources
+                    beat(4, 'Overflow A'),
+                    beat(5, 'Overflow B'),
+                    beat(6, 'Overflow C'),
+                    beat(7, 'Overflow 4th'), // overflow 4th beat still blocks routineSources
+                ],
+                routineSources: [1, 1, 2, 3, 7, 8, 9, 10, 11, 12, 99, 1.5, '1', null],
+            }],
+        }), request);
+        expect(validated[0].beats.map(item => item.sources)).toEqual([[2], [4], [5]]);
+        // Only ref 1 survives (ref 2 valid beat, ref 3 rejected beat, ref 7 overflow beat, 8-11 protected, 12 ambiguous, 99 foreign, 1.5/'1'/null non-int).
+        expect(validated[0].routineSources).toEqual([1]);
+
+        // Malformed non-array routineSources is ignored without discarding prose or valid beats.
+        const malformed = readChronicle(JSON.stringify({
+            places: [{ key: 'p0', prose: 'Malformed routine ignored.', sources: [1, 2], beats: [beat(2)], routineSources: 'all' }],
+        }), request);
+        expect(malformed[0].prose).toBe('Malformed routine ignored.');
+        expect(malformed[0].beats).toHaveLength(1);
+        expect(malformed[0].routineSources).toEqual([]);
+    });
+
+    it('hydrates routineEventIds with complete-account precedence, preserves on failed regen, and keeps entityHistory intact', async () => {
+        const { askStudio } = await import('../../../multihog/studio-assistant.js');
+        askStudio.mockReset();
+        const reader = createChronicleReader();
+        const watch = { id: 't1/1', kind: 'changed', name: 'Harbor Watch', entityId: 'watch', site: { id: 'port', label: 'Salt Port' } };
+        const gate = { id: 't1/2', kind: 'changed', name: 'Gate', entityId: 'gate', site: { id: 'port', label: 'Salt Port' } };
+        const mill = { id: 't1/3', kind: 'changed', name: 'Mill', entityId: 'mill', site: { id: 'hamlet', label: 'Hamlet' } };
+        const shed = { id: 't1/4', kind: 'changed', name: 'Shed', entityId: 'shed', site: { id: 'cove', label: 'Cove' } };
+        const activity = { events: [watch, gate, mill, shed] };
+
+        const complete = {
+            id: 'acc-complete', tickId: 't1', selectionKey: '', isComplete: true, revision: 1,
+            payload: {
+                places: [
+                    { key: 'p0', placeKey: 'site/port', location: 'Salt Port', prose: 'Routine watch; gate repaired.', sources: [1, 2], sourceEventIds: ['t1/1', 't1/2'], routineEventIds: ['t1/1'] },
+                    { key: 'p1', placeKey: 'site/hamlet', location: 'Hamlet', prose: 'Mill noted without cue or suppression.', sources: [3], sourceEventIds: ['t1/3'] },
+                ],
+                cues: [{ sources: [2], eventIds: ['t1/2'], title: 'Gate cue', caption: 'Complete gate cue.' }],
+                routineEventIds: ['t1/1'],
+            },
+        };
+        const filteredPort = {
+            id: 'acc-port', tickId: 't1', selectionKey: 'site:port', isComplete: false, revision: 1,
+            payload: {
+                places: [{ key: 'p0', placeKey: 'site/port', prose: 'Filtered port.', sources: [1, 2], sourceEventIds: ['t1/1', 't1/2'], routineEventIds: ['t1/2'] }],
+                cues: [{ sources: [1], eventIds: ['t1/1'], title: 'Filtered watch cue', caption: 'Should lose to complete routine.' }],
+                routineEventIds: ['t1/2'],
+            },
+        };
+        const filteredHamlet = {
+            id: 'acc-hamlet', tickId: 't1', selectionKey: 'site:hamlet', isComplete: false, revision: 1,
+            payload: {
+                places: [{ key: 'p0', placeKey: 'site/hamlet', prose: 'Filtered hamlet.', sources: [3], sourceEventIds: ['t1/3'], routineEventIds: ['t1/3'] }],
+                cues: [],
+                routineEventIds: ['t1/3'],
+            },
+        };
+        const filteredCove = {
+            id: 'acc-cove', tickId: 't1', selectionKey: 'site:cove', isComplete: false, revision: 1,
+            payload: {
+                places: [{ key: 'p0', placeKey: 'site/cove', prose: 'Omitted site routine.', sources: [4], sourceEventIds: ['t1/4'], routineEventIds: ['t1/4'] }],
+                cues: [],
+                routineEventIds: ['t1/4'],
+            },
+        };
+        const ticks = [{ id: 't1', activity, chronicles: [complete, filteredPort, filteredHamlet, filteredCove] }];
+        function element() {
+            return { children: [], classList: { toggle(cls, on) { this[cls] = on; } }, setAttribute() {}, append(...nodes) { this.children.push(...nodes); } };
+        }
+        vi.stubGlobal('document', { createElement: element });
+        try {
+            reader.history(element(), ticks, () => {}, () => '');
+            // Complete routine beats filtered watch cue; complete cue beats filtered gate routine;
+            // complete factual fallback on t1/3 blocks filtered routine; omitted site t1/4 accepts filtered routine.
+            const resolved = reader.interpretation('t1', activity);
+            expect(resolved.beats.map(item => item.title)).toEqual(['Gate cue']);
+            expect(resolved.routineEventIds).toEqual(['t1/1', 't1/4']);
+
+            // Entity history retains routine watch event intact.
+            const { rows } = entityHistory(ticks);
+            expect(rows.map(row => row.event.id)).toContain('t1/1');
+
+            // Failed regeneration preserves routine decision; successful regeneration updates it.
+            const bar = element();
+            const paragraph = element();
+            reader.story(
+                bar,
+                new Map([['site/port', { label: 'Salt Port', events: [{ event: watch, index: 0 }, { event: gate, index: 1 }] }]]),
+                't1',
+                null,
+                [paragraph],
+                [[]],
+                activity,
+                { chronicleTarget: { ownerKind: 'world', ownerId: '00000000-0000-0000-0000-000000000001', tickId: 't1' } },
+            );
+            askStudio.mockRejectedValueOnce(new Error('offline'));
+            bar.children[0].onclick();
+            await vi.waitFor(() => expect(bar.children[1].textContent).toBe('Regeneration unavailable. Previous account preserved.'));
+            expect(reader.interpretation('t1', activity).routineEventIds).toEqual(['t1/1', 't1/4']);
+
+            askStudio.mockResolvedValueOnce(JSON.stringify({
+                places: [
+                    { key: 'p0', placeKey: 'site/port', prose: 'Updated quiet.', sources: [1, 2], sourceEventIds: ['t1/1', 't1/2'], routineEventIds: ['t1/1', 't1/2'] },
+                    { key: 'p1', placeKey: 'site/hamlet', location: 'Hamlet', prose: 'Mill noted without cue or suppression.', sources: [3], sourceEventIds: ['t1/3'] },
+                ],
+                cues: [],
+                routineEventIds: ['t1/1', 't1/2'],
+                revision: 2,
+                selectionKey: '',
+                isComplete: true,
+            }));
+            bar.children[0].onclick();
+            await vi.waitFor(() => expect(paragraph.textContent).toBe('Updated quiet.'));
+            expect(reader.interpretation('t1', activity).routineEventIds).toEqual(['t1/1', 't1/2', 't1/4']);
+
+            // Legacy v1 account without routineEventIds keeps factual fallback (empty routineEventIds).
+            const legacyReader = createChronicleReader();
+            const legacyTicks = [{ id: 't1', activity: { events: [watch] }, chronicles: [{
+                id: 'acc-legacy', tickId: 't1', selectionKey: '', isComplete: true, revision: 1,
+                payload: { places: [{ key: 'p0', placeKey: 'site/port', prose: 'Old v1 prose.', sources: [1], sourceEventIds: ['t1/1'] }], cues: [] },
+            }] }];
+            legacyReader.history(element(), legacyTicks, () => {}, () => '');
+            expect(legacyReader.interpretation('t1', { events: [watch] })).toEqual({ beats: [], routineEventIds: [] });
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
 });
