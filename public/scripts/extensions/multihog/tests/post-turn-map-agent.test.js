@@ -754,6 +754,53 @@ describe('post-turn Map Agent architecture', () => {
         });
     });
 
+    it.each([false, true])('reviews similarly named hosted dungeons before creation (separate=%s)', async separate => {
+        const title = 'Depth 1 — Cathedral & Catacombs';
+        const root = 'Tristram :: Cathedral Approach :: ' + title;
+        const town = makeSettlementTopology('Tristram');
+        town.areas[0].name = 'Cathedral Approach';
+        town.areas[1].name = 'Cathedral Grounds';
+        town.assets = [{ id: 'gateway', name: title, kind: 'SUBDUNGEON', location: 'market-square', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'The nave.' }];
+        const cathedral = { ...makeDungeonTopology(root, 'Desecrated Nave'), hostSite: 'Tristram', hostBrief: 'Above the steps.', assets: [] };
+        const entries = [town, cathedral].map((map, uid) => ({
+            uid, comment: map.site, key: [map.site], extensions: { rpgCategory: 'LOC' },
+            content: `[CORE]Site.[/CORE]\n[MAP]\n${JSON.stringify(map)}\n[/MAP]`,
+        }));
+        lore.replaceBook('Locations', { entries: { ...entries } }, { scopeId: chat.chatId });
+        const site = separate ? 'Eastern Cathedral' : 'Blackened Cathedral';
+        const evidence = 'Both cathedrals stand on opposite banks of the river.';
+        const attempts = [];
+        const provider = {
+            async* dispatch(request) {
+                let text = 'NO_CHANGES_DETECTED';
+                if (request.purpose === 'narrator') {
+                    text = `${separate ? evidence : 'You enter the nave.'}\n\n*(Location: Tristram, Cathedral Grounds, ${site})*`;
+                } else if (request.purpose === 'map-updater:classify') {
+                    attempts.push(blob(request));
+                    text = JSON.stringify({
+                        action: 'CREATE_MAP', site, kind: 'DUNGEON', scale: 'SMALL', entrance: 'Gate Landing',
+                        prompt: 'Map the cathedral.', brief_description: 'A cathedral.',
+                        attachTo: { site: 'Tristram', cell: 'Cathedral Grounds' },
+                        ...(separate && attempts.length > 1 ? { distinctFrom: { site: root, evidence } } : {}),
+                    });
+                } else if (request.purpose === 'map-architect:topology') {
+                    text = JSON.stringify(makeDungeonTopology(site));
+                } else if (request.purpose === 'map-architect:placement') {
+                    text = JSON.stringify({ assets: [] });
+                }
+                yield { type: 'delta', text };
+                yield { type: 'done', finishReason: 'stop' };
+            },
+        };
+        const { queued, done } = runTurnWithProvider('Enter the cathedral.', provider);
+        await done;
+        expect(attempts).toHaveLength(2);
+        expect(attempts[1]).toContain('distinctFrom');
+        const output = multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'map-updater').output;
+        expect(output, JSON.stringify(output)).toMatchObject({ ok: true, changed: separate, action: separate ? 'CREATE_MAP' : 'NO_OP' });
+        expect(lore.listMaps({ scopeId: chat.chatId })).toHaveLength(separate ? 3 : 2);
+    });
+
     it('prevents duplicate map creation when the site already exists in MAPPED_SITES despite casing/article drift', async () => {
         const cistern = makeDungeonTopology('Ashen Cistern', 'Gate Landing');
         lore.replaceBook('Locations', {

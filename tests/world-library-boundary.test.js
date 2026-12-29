@@ -483,7 +483,12 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
     const sites = lore.listMaps({ scopeId: launched.chatId }).map(site => ({ ...site, siteRoot: site.document.site }));
     const gateway = 'Khanduras, Tristram, Cathedral Approach';
     const title = 'Depth 1 — Cathedral & Catacombs';
-    expect(buildMappedSitesInjection(sites, { currentLocation: gateway })).toContain('Desecrated Nave');
+    for (const currentLocation of ['Khanduras, Tristram', gateway, 'Khanduras, Tristram, Cathedral Grounds']) {
+        const manifest = buildMappedSitesInjection(sites, { currentLocation });
+        expect(manifest).toContain('Desecrated Nave');
+        expect(manifest).toContain('Reuse the existing gateway');
+        expect(manifest).not.toContain('Magma Throat');
+    }
     expect(lore.getMap(depth1.hostEntryId).document.assets).toContainEqual(expect.objectContaining({
         kind: 'SUBDUNGEON', name: title, location: 'cathedral-steps',
     }));

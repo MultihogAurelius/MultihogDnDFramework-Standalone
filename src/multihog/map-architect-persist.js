@@ -151,6 +151,7 @@ export function loadArchitectSites(lore, scopeId, preferredName = 'Locations') {
             siteRoot,
             kind: normalizeMapSiteKind(mapped.document.kind),
             document: mapped.document,
+            hostEntryId: mapped.hostEntryId,
             operationIds: mapped.operationIds || [],
             bookName: mapped.book,
             bookRevision: mapped.bookRevision,

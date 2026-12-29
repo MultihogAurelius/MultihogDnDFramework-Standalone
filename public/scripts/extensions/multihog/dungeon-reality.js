@@ -3555,13 +3555,15 @@ export function buildMappedSitesInjection(sites, { forMapAgent = false, currentL
     const lines = rows.length
         ? rows.map(row => {
             const path = splitLocationSegments(row.siteRoot);
-            const atGateway = path.length >= 3 && locationContainsSiteRoot(currentLocation, path.slice(0, -1).join(' :: '));
+            const parent = path.slice(0, -2).join(' :: ');
+            const atGateway = parent && locationContainsSiteRoot(currentLocation, parent)
+                && !locationContainsSiteRoot(currentLocation, row.siteRoot);
             const rooms = atGateway && row.cells?.length ? `\n  Mapped areas: ${row.cells.join(' | ')}` : '';
             return `- ${row.siteRoot} (${row.kind}${row.hostSite ? `; inside ${row.hostSite}` : ''})${rooms}`;
         })
         : ['- None.'];
     const guidance = rows.length
-        ? 'Existing mapped sites (read-only reference). On entry and every turn inside, copy the complete mapped path including the gateway area into Location, then append the exact occupied area. Never end at a dungeon or interior name. Keep unseen rooms private. DUNGEON_REALITY is attached when inside a mapped site.'
+        ? 'Existing mapped sites (read-only reference). Before describing a destination or its approach, match story descriptions and nicknames to mapped paths. Reuse the existing gateway and site even if the prose uses different names. A descriptive adjective or a new view of a landmark does not establish a second place. On entry and every turn inside, copy the complete mapped path including the gateway area into Location, then append the exact occupied area. Never end at a dungeon or interior name. Keep unseen rooms private. DUNGEON_REALITY is attached when inside a mapped site.'
         : 'No private maps exist yet. Narrate locations naturally; the external post-turn Map Agent manages map creation.';
     return `[MAPPED_SITES — INTERNAL]\n${guidance}\n\n${lines.join('\n')}\n[/MAPPED_SITES]\n`;
 }

@@ -28,6 +28,7 @@ import {
     locationTitleBaseName,
     parseMapAgentClassification,
     resolveClassifierBuildingTarget,
+    unreviewedSiblingMap,
 } from '../../public/scripts/extensions/multihog/map-agent-classifier.js';
 import { normalizeMapAttachment, resolveHostedCreationContext } from '../../public/scripts/extensions/multihog/map-hosting-context.js';
 import { loadArchitectSites } from './map-architect-persist.js';
@@ -665,6 +666,19 @@ export async function executeMapUpdaterJob({
                 ],
             });
             classification = parseMapAgentClassification(classifierRaw);
+            if (!manual && !combatActive && !openCountryFooter && classification.action === MAP_AGENT_ACTIONS.CREATE_MAP) {
+                const parent = classification.create.attachTo?.site;
+                const hostId = parent
+                    ? Object.values(loadedSites.sites).find(site => dungeonSiteRootsMatch(site.siteRoot, parent))?.entryId
+                    : currentContext.entryId;
+                const sibling = unreviewedSiblingMap(loadedSites.sites, hostId || currentContext.entryId, classification);
+                if (sibling) {
+                    const error = `Compare "${classification.create.site}" against "${sibling.siteRoot}". A changed title or approach does not establish a separate place. Return NO_OP if uncertain or the same place. Otherwise include top-level distinctFrom with site (exact existing path) and evidence (established physical distinction). Use an array for multiple matches.`;
+                    classification = attempt < MAX_CORRECTION_ATTEMPTS
+                        ? { ok: false, error }
+                        : { ok: true, action: MAP_AGENT_ACTIONS.NO_OP, reason: `Unresolved possible duplicate of ${sibling.siteRoot}.` };
+                }
+            }
             if (classification.ok) break;
             if (attempt < MAX_CORRECTION_ATTEMPTS) reportProgress('updater-correction');
         }

@@ -61,6 +61,8 @@ Choose FILL_BUILDING when the party entered (or clearly moved into) an unpopulat
 4. CREATE_MAP
 {"action":"CREATE_MAP","site":"Exact Canonical Site Name","targetEntryId":"LOC:N (optional existing Lorebook entry ID)","parentPromoted":false,"kind":"DUNGEON|INTERIOR|SETTLEMENT","attachTo":null,"include":[],"reason":"..."}
 (You may also optionally supply scale/threat/entrance/prompt/brief_description when already settled, or omit them for Stage B brief synthesis.)
+Before creating any site, compare the story, entrances, rooms and known geography against existing maps under the same parent. A renamed approach, descriptive nickname, new LOC or different footer is not evidence of a separate site. If the scene fits an existing map, do not create another map or add a replacement entrance as a new area or BUILDING. Return NO_OP with the canonical path in reason when the footer points to the wrong map. For genuinely separate similarly named sites, supply top-level "distinctFrom":{"site":"exact existing mapped path","evidence":"established fact distinguishing the two physical places"}.
+
 Choose CREATE_MAP (at most ONE map per turn) when the target site does NOT already exist in [MAPPED_SITES — INTERNAL] (check even if casing, whitespace, articles, or formatting vary slightly) AND the finished turn establishes ANY of:
 - Being located in, entering, or operating inside an unmapped qualifying DUNGEON, INTERIOR, or SETTLEMENT — even without movement between rooms, entry on this turn, combat, danger, or a roll. Map creation depends on whether the current site is a valid area for mapping, NOT on whether the party moved this turn (including turns where play began inside the site or stayed stationary for dialogue/checks).
 - PARENT PROMOTION: The party is inside or entered a single-room interior, loft, street, alley, shop, or minor sub-location that does not warrant its own standalone interior map, AND ## ENCLOSING PARENT LOCATION shows an UNMAPPED qualifying parent settlement/site (such as a town, city, village, or complex). Promote to CREATE_MAP targeting that exact parent entry's title and ID (site: Exact Parent Title, targetEntryId: "LOC:N", parentPromoted: true, kind: "SETTLEMENT" for towns or "DUNGEON" for outdoor exploration sites, attachTo: null). Never return NO_OP in this case.
@@ -144,6 +146,21 @@ export function locationTitleBaseName(label) {
     const commaIdx = raw.indexOf(',');
     if (commaIdx <= 0) return '';
     return raw.slice(0, commaIdx).trim();
+}
+
+// Shared words trigger review only. The classifier adjudicates physical identity.
+export function unreviewedSiblingMap(sites, hostId, classification) {
+    const { create, distinctFrom } = classification;
+    if (!hostId || !create || create.kind === 'SETTLEMENT') return null;
+    const words = canonicalDuplicateKey(getLocationLeaf(create.site)).split(' ').filter(word => word.length >= 4);
+    return Object.values(sites).find(record => {
+        if (record.hostEntryId !== hostId) return false;
+        const leaf = getLocationLeaf(record.siteRoot);
+        if (duplicateMatchesTarget(leaf, create.site)) return false; // Existing duplicate guard owns exact matches.
+        const existing = canonicalDuplicateKey(leaf).split(' ');
+        return words.some(word => existing.includes(word))
+            && !(distinctFrom?.some(item => item.site === record.siteRoot && item.evidence));
+    }) || null;
 }
 
 function splitLoreHierarchyPath(rowPath) {
@@ -826,7 +843,9 @@ export function parseMapAgentClassification(rawText) {
     }
 
     const needsBrief = !create.entrance || !create.prompt || !create.brief_description;
-    return { ok: true, action, create: { ...create, needsBrief }, reason };
+    const distinctFrom = [obj.distinctFrom].flat().filter(item => typeof item?.site === 'string' && typeof item.evidence === 'string')
+        .map(item => ({ site: item.site.trim(), evidence: item.evidence.trim() }));
+    return { ok: true, action, create: { ...create, needsBrief }, reason, ...(distinctFrom.length ? { distinctFrom } : {}) };
 }
 
 /**
