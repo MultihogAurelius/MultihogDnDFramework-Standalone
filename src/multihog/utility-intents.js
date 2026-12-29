@@ -30,7 +30,7 @@ const definitions = {
     'map-studio': {
         purpose: 'Map Studio', scopes: ['global', 'campaign'], kind: 'map-studio', error: 'INVALID_STUDIO_INTENT',
         validate(intent) {
-            if (!['expansion', 'audit', 'history', 'world', 'geography'].includes(intent.task) || typeof intent.instructions !== 'string'
+            if (!['expansion', 'audit', 'history', 'chronicle', 'world', 'geography'].includes(intent.task) || typeof intent.instructions !== 'string'
                 || intent.instructions.length > 8000 || !intent.records || typeof intent.records !== 'object'
                 || JSON.stringify(intent.records).length > 100000) {
                 throw new MultihogStateError('Choose a smaller selection or report.', 'INVALID_STUDIO_INTENT', 400);
@@ -44,10 +44,10 @@ const definitions = {
                 routes: 'Use from and to site IDs. Keep existing route IDs. Use remove:true on a route to remove it. Omit IDs for new routes.',
             } : undefined;
             const request = JSON.stringify({ task, instructions, records, contract });
-            const key = task === 'world' ? 'worldDraftSystemPrompt' : 'mapStudioSystemPrompt';
+            const key = task === 'chronicle' ? 'chronicleSystemPrompt' : task === 'world' ? 'worldDraftSystemPrompt' : 'mapStudioSystemPrompt';
             return { messages: [
                 { role: 'system', content: settings[key]?.trim() || GAMEPLAY_GLOBAL_PROMPT_DEFAULTS[key] },
-                { role: 'user', content: task === 'history' || task === 'world' ? request : withWorldInstructions(request, settings, records.siteId, 'architect') },
+                { role: 'user', content: ['history', 'world', 'chronicle'].includes(task) ? request : withWorldInstructions(request, settings, records.siteId, 'architect') },
             ], tools: [], policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true } };
         },
     },

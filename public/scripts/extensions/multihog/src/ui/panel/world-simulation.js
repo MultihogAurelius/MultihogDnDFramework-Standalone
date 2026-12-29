@@ -8,7 +8,8 @@ import { askStudio } from '../../../../../multihog/studio-assistant.js';
 import { generateUuid } from '../../../../../multihog/uuid.js';
 import { createGeographyDraft, mountReview, parseGeographyDraft } from '../../../../../multihog/world-review.js';
 import { mountWorldChart } from '../../../../../multihog/world-chart.js';
-import { activeJourneyLabel, appendSimulationActivity, createSimulationReplay, openChronicleDetails } from '../../../../../multihog/simulation-replay.js';
+import { createChronicleReader } from '../../../../../multihog/chronicle-reader.js';
+import { simulationEventText, activeJourneyLabel, appendSimulationActivity, createSimulationReplay, openChronicleDetails } from '../../../../../multihog/simulation-replay.js';
 import {
     formatHumanChange,
     readSimulationUiMode,
@@ -47,7 +48,7 @@ function changeDetails(change) {
     return detail;
 }
 
-function renderTickCard(tick, play, filters, expanded) {
+function renderTickCard(tick, play, filters, expanded, reader, previous) {
     const card = document.createElement('article');
     card.className = 'rt-sim-chronicle-item';
     const heading = document.createElement('h5');
@@ -55,7 +56,7 @@ function renderTickCard(tick, play, filters, expanded) {
     card.append(heading);
     const showRegional = tick.regional && !Object.values(filters).some(Boolean);
     if (tick.activity && !filters.room && !filters.faction) {
-        appendSimulationActivity(card, tick.activity, () => play(tick.activity), { ...filters, tickId: tick.id, expanded });
+        appendSimulationActivity(card, tick.activity, () => play(tick.activity), { ...filters, tickId: tick.id, expanded, reader, previous });
     } else if (tick.changes.length) {
         const list = document.createElement('ul');
         list.className = 'rt-sim-chronicle-list';
@@ -218,6 +219,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
     let mapCount = null;
     let chart = null, geography = null, sites = [], records = [], comparison = [], activeJourneys = [];
     let busy = false, running = false, stop = null;
+    const reader = createChronicleReader();
     let replay, liveChart;
     const play = activity => {
         if (!loaded()) return;
@@ -263,6 +265,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
             mapCount = null;
             chart = null;
             sites = [];
+            reader.reset();
             records = [];
             comparison = [];
             activeJourneys = [];
@@ -361,8 +364,12 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         const feed = field('feed');
         const expanded = openChronicleDetails(feed);
         feed.replaceChildren();
-        for (const tick of ticks) feed.append(renderTickCard(tick, play, filters, expanded));
-        if (!ticks.length) {
+        const history = reader.history(feed, records.slice().reverse(), paintTimeline, simulationEventText);
+        if (!history) for (const tick of ticks) {
+            const previous = records[records.findIndex(row => row.id === tick.id) - 1]?.activity;
+            feed.append(renderTickCard(tick, play, filters, expanded, reader, previous));
+        }
+        if (!history && !ticks.length) {
             const empty = document.createElement('p');
             empty.className = 'rt-world-library-help';
             empty.textContent = 'No recorded ticks yet. Choose a duration and advance the world to start its chronicle.';

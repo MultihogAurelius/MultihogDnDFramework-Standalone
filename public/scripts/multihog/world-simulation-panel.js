@@ -6,8 +6,9 @@ import {
     startWorldSimulation, requireWorldExportReceipt,
 } from './world-library-client.js';
 import { worldLibraryChart } from './world-library-package.js';
+import { createChronicleReader } from './chronicle-reader.js';
 import { mountWorldChart } from './world-chart.js';
-import { activeJourneyLabel, appendSimulationActivity, createSimulationReplay, openChronicleDetails, replayable } from './simulation-replay.js';
+import { simulationEventText, activeJourneyLabel, appendSimulationActivity, createSimulationReplay, openChronicleDetails, replayable } from './simulation-replay.js';
 import { createMutationEnvelopeStore, isDefinitiveMutationError } from './mutation-envelope.js';
 import {
     formatIndependentTickSummary,
@@ -103,6 +104,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     // One unresolved export/launch operation per action; see operationFence below.
     const operationFences = new Map();
     let lastTimelineSig = '';
+    const reader = createChronicleReader();
     let replay, liveChart, lastChartSig, chartLabels = new Map(), selectedSite = '', latestTimeline = [];
     let closed = false, refreshSerial = 0, profileSerial = 0;
     const lifetime = new AbortController();
@@ -219,6 +221,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         const hostTimeline = host.querySelector('[data-timeline]');
         const expanded = openChronicleDetails(hostTimeline);
         hostTimeline.replaceChildren(node('h4', '', 'Chronicle'));
+        if (reader.history(hostTimeline, timeline, () => paintTimeline(latestTimeline), simulationEventText)) return;
         if (selectedSite) {
             const clear = node('button', 'rt-sim-preset-btn', 'Show all sites');
             clear.type = 'button';
@@ -240,7 +243,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             const card = node('article', 'rt-sim-chronicle-item');
             card.append(node('h5', '', formatIndependentTickSummary(tick)));
             if (tick.activity) {
-                appendSimulationActivity(card, tick.activity, () => playback().play(tick.activity), { siteId: selectedSite, tickId: id, expanded });
+                appendSimulationActivity(card, tick.activity, () => playback().play(tick.activity), { siteId: selectedSite, tickId: id, expanded, reader, previous: timeline[index + 1]?.activity });
             }
             const rawDetails = node('details', 'rt-sim-advanced-only rt-sim-raw-diffs');
             rawDetails.dataset.chronicleKey = `${id}/raw`;

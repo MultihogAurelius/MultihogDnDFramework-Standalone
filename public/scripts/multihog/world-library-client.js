@@ -78,7 +78,7 @@ export function advanceWorldSimulation({ worldId, expectedRevision, profileId, e
 }
 
 export function getWorldSimulationTimeline(worldId, options = {}) {
-    return request('simulation/timeline', { worldId }, options).then(result => result.timeline || []);
+    return request('simulation/timeline', { worldId, limit: 100 }, options).then(result => result.timeline || []);
 }
 
 export function getWorldSimulationSchedule(worldId, options = {}) {

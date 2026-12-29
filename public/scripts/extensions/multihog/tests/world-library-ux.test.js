@@ -122,7 +122,10 @@ describe('world simulation UI formatting helpers', () => {
             expect(gap.textContent).toContain('Partial history');
             expect(portGroup.children[0].textContent).toBe('Salt Port');
             expect(passGroup.children[0].textContent).toBe('The Pass');
-            const portRecords = portGroup.children[1].children.map(item => item.children[0]);
+            expect(portGroup.children[1].textContent).toContain('The crew repaired the sluice gate.');
+            expect(portGroup.children[2].open).toBe(false);
+            expect(portGroup.children[2].children[0].textContent).toBe('Recorded events (3)');
+            const portRecords = portGroup.children[2].children[1].children.map(item => item.children[0]);
             expect(portRecords.map(record => record.children[0].textContent)).toEqual([
                 'Ferry crew left Salt Port for The Hamlet',
                 'Sluice gate changed · The crew repaired the sluice gate.',
@@ -130,7 +133,7 @@ describe('world simulation UI formatting helpers', () => {
             ]);
             expect(portRecords[0].children[1].children[0].textContent).toBe('World minute 0');
             expect(portRecords[2].children[1].children[0].textContent).toBe('During this interval');
-            expect(passGroup.children[1].children[0].children[0].children[0].textContent).toContain('Pedestrians can pass. Wagons cannot.');
+            expect(passGroup.children[1].textContent).toContain('Pedestrians can pass. Wagons cannot.');
 
             portRecords[2].open = true;
             const refreshed = element('article');

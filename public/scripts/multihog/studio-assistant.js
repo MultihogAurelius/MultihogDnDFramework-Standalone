@@ -4,7 +4,8 @@ import { captureUtilityEditorContext, assertUtilityEditorContext } from './utili
 import { runUtilityGeneration } from './utility-generation-client.js';
 
 export async function askStudio(task, records, instructions = '') {
-    const context = captureUtilityEditorContext({ globalFields: ['mapArchitectConnectionSource', 'mapArchitectConnectionProfileId',
+    const globalOnly = task === 'chronicle';
+    const context = captureUtilityEditorContext({ globalOnly, globalFields: ['mapArchitectConnectionSource', 'mapArchitectConnectionProfileId',
         'mapArchitectCompletionPresetId', 'debugMode'] });
     const settings = context.globalView.value;
     const headers = getRequestHeaders();
@@ -14,12 +15,12 @@ export async function askStudio(task, records, instructions = '') {
         completionPresetId: settings.mapArchitectCompletionPresetId || '',
         debugMode: settings.debugMode,
     }, headers, profileKey: 'map-studio' });
-    assertUtilityEditorContext(context);
+    assertUtilityEditorContext(context, { globalOnly });
     const run = await runUtilityGeneration({ callerId: 'map-studio', purpose: 'Map Studio',
         scope: context.chat ? 'campaign' : 'global', chatId: context.chat?.chatId, expectedChatRevision: context.chat?.revision,
         expectedGlobalRevision: context.globalView.revision, expectedCampaignRevision: context.campaignView?.revision,
         profileId: profile.id, expectedProfileRevision: profile.revision, intent: { kind: 'map-studio', task, records, instructions }, headers });
-    assertUtilityEditorContext(context);
+    assertUtilityEditorContext(context, { globalOnly });
     if (!run.output?.content?.trim()) throw new Error('Empty Map Studio response.');
     return run.output.content;
 }

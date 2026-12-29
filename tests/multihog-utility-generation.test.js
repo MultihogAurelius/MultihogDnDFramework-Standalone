@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
+import { GAMEPLAY_GLOBAL_PROMPT_DEFAULTS } from '../public/scripts/multihog/gameplay-prompts.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
@@ -65,6 +66,18 @@ describe('server-owned utility generation', () => {
         };
     }
 
+    test('Chronicle prose uses its own global prompt and the supplied evidence only', () => {
+        const records = { places: [{ key: 'p0', location: 'Salt Port', current: [{ ref: 1, name: 'Gate' }] }] };
+        const queued = multihog.queueUtilityRun(request({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'global', chatId: undefined,
+            expectedChatRevision: undefined, messages: undefined, policy: {}, expectedGlobalRevision: 0,
+            intent: { kind: 'map-studio', task: 'chronicle', records, instructions: '' },
+        }));
+        const run = multihog.getUtilityRun(queued.runId);
+        expect(run.messages[0].content).toContain('connected past-tense prose');
+        expect(JSON.parse(run.messages[1].content)).toEqual({ task: 'chronicle', records, instructions: '' });
+    });
+
     test('world creation queues a dedicated prompt before a chat exists', () => {
         const records = { title: 'Marsh', premise: 'Two clans fight for fresh water.', time: 'Day 1, 08:00' };
         const queued = multihog.queueUtilityRun(request({
@@ -73,7 +86,7 @@ describe('server-owned utility generation', () => {
             intent: { kind: 'map-studio', task: 'world', records, instructions: '' },
         }));
         const run = multihog.getUtilityRun(queued.runId);
-        expect(run.messages[0].content).toContain('Design a playable region');
+        expect(run.messages[0].content).toBe(GAMEPLAY_GLOBAL_PROMPT_DEFAULTS.worldDraftSystemPrompt);
         expect(JSON.parse(run.messages[1].content).records).toEqual(records);
     });
 
@@ -439,7 +452,7 @@ describe('server-owned utility generation', () => {
     });
 
     test('fullEntry commits update multiline structured fields, SillyTavern Lore, and chronicle text together', () => {
-        const { read, commit } = npcEditorFixture();
+        const { commit } = npcEditorFixture();
         const multilineEdit = chats.commitNpcEditorEntry({
             ...commit, fields: undefined, fullEntry: true,
             content: '[CORE]\nSpecies: Human woman.\nStrengths: - Spots damp flakes.\n- Settles disputes.\n[/CORE]\n\n[Day 1, 11:00 AM] Weighing dry flakes.',
@@ -831,8 +844,7 @@ describe('server-owned utility generation', () => {
     test.each(['not json', '[]', '{}', JSON.stringify({ '--rt-custom-bg': 'red' }),
         ...['red; color:green', 'url(https://example.test/pixel)', 'image-set("/pixel.png" 1x)',
             '-webkit-image-set("/pixel.png" 1x)', 'image("/pixel.png")', 'u\\72l(https://example.test)', 'red\nblue', '</style>', 'red/*comment*/']
-            .map(value => JSON.stringify(Object.fromEntries(THEME_KEYS.map(key => [key, value]))))])
-    ('rejects invalid theme output %s', content => {
+            .map(value => JSON.stringify(Object.fromEntries(THEME_KEYS.map(key => [key, value]))))])('rejects invalid theme output %s', content => {
         expect(() => parseGeneratedTheme(content)).toThrow(expect.objectContaining({ code: 'INVALID_THEME_OUTPUT' }));
     });
 
@@ -897,7 +909,7 @@ describe('server-owned utility generation', () => {
         let input;
         const provider = { async *dispatch(payload) {
             input = payload.messages;
-            yield { type: 'delta', text: JSON.stringify({ Alice: "Give Alice's notes to Åke.", enabled: true, values: ['Alice', 3] }) };
+            yield { type: 'delta', text: JSON.stringify({ Alice: 'Give Alice\'s notes to Åke.', enabled: true, values: ['Alice', 3] }) };
             yield { type: 'done' };
         } };
         const coordinator = new GenerationCoordinator(multihog, {
@@ -906,7 +918,7 @@ describe('server-owned utility generation', () => {
         coordinator.runOnce(); await coordinator.waitForIdle();
         expect(input).toEqual([{ role: 'user', content: '{{user}} remains literal' }]);
         const output = multihog.getUtilityRun(queued.runId).output.content;
-        expect(JSON.parse(output)).toEqual({ Alice: "Give {{user}}'s notes to {{user}}.", enabled: true, values: ['{{user}}', 3] });
+        expect(JSON.parse(output)).toEqual({ Alice: 'Give {{user}}\'s notes to {{user}}.', enabled: true, values: ['{{user}}', 3] });
         multihog.close(); multihog = new MultihogRepository(directories.root);
         expect(multihog.getUtilityRun(queued.runId).output.content).toBe(output);
     });
@@ -939,8 +951,8 @@ describe('server-owned utility generation', () => {
             expect(coordinator.runOnce()).toBe(1);
             await coordinator.waitForIdle();
             const run = multihog.getUtilityRun(queued.runId);
+            expect(run.status).toBe(attempt < 4 ? 'waiting_retry' : 'failed');
             if (attempt < 4) {
-                expect(run.status).toBe('waiting_retry');
                 multihog.database.prepare('UPDATE multihog_utility_runs SET next_attempt_at = 0 WHERE id = ?')
                     .run(run.id);
             }

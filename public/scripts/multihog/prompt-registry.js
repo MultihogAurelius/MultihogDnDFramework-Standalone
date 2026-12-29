@@ -1118,6 +1118,13 @@ function buildStaticEntries() {
             originalLocation: { tabId: 'maparchitect', label: 'Create or Manage Worlds', selector: '.rt-world-package' },
         }),
         makeFieldEntry({
+            id: 'maps.chronicle', name: 'Visualization Agent: Chronicle', category: 'maps', subcategory: 'Map Architect',
+            purpose: 'Writes connected local history from recorded simulation evidence.',
+            whenSent: 'When an author requests Chronicle prose after a simulation tick.',
+            key: 'chronicleSystemPrompt',
+            originalLocation: { tabId: 'maparchitect', label: 'Chronicle', selector: '.rt-sim-chronicle-item' },
+        }),
+        makeFieldEntry({
             id: 'maps.studio', name: 'Map Studio assistant', category: 'maps', subcategory: 'Map Architect',
             purpose: 'Reviews proposed expansions, site audits and recorded simulation changes.',
             whenSent: 'On request in Map Studio or a simulation report.',

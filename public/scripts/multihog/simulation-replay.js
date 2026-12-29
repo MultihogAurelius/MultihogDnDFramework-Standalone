@@ -1,3 +1,4 @@
+import { placeKey } from './chronicle-reader.js';
 import { mountWorldChart } from './world-chart.js';
 
 const button = (text, action) => {
@@ -21,7 +22,7 @@ export function activeJourneyLabel(journey, labels, minutes) {
     return [name, `${from} → ${to}`, progress, journey.arrivesAtLabel && `Expected ${journey.arrivesAtLabel}`].filter(Boolean).join(' · ');
 }
 
-export function simulationEventText(event) {
+export function simulationEventText(event, full = false) {
     if (event.kind === 'arrival' || event.kind === 'departure') {
         return event.kind === 'arrival' ? `${event.name} arrived at ${event.to.label} from ${event.from.label}`
             : `${event.name} left ${event.from.label} for ${event.to.label}`;
@@ -37,7 +38,7 @@ export function simulationEventText(event) {
     if (event.kind === 'site') return `An update was recorded at ${event.site.label}`;
     const headline = `${event.name} ${event.kind} at ${event.site.label}`;
     const changes = (event.fields || []).filter(field => field.before !== null || field.after !== null);
-    const details = changes.slice(0, 3).map(({ field, before, after }) =>
+    const details = (full ? changes : changes.slice(0, 3)).map(({ field, before, after }) =>
         `${field.replaceAll('_', ' ')} ${before ?? '—'} → ${after ?? '—'}`).join(' · ');
     const explanation = event.explanation && [event.explanation.actor, event.explanation.cause].filter(Boolean).join(' · ');
     return [headline, details, explanation && `Recorded explanation: ${explanation}`]
@@ -87,8 +88,8 @@ function chronicleEvidence(event) {
     for (const { field, before, after } of event.fields || []) {
         if (field === 'count' && (before != null || after != null)) {
             lines.push(`Count ${before ?? '—'} → ${after ?? '—'}`);
-        } else if (after != null) {
-            lines.push(`${field.replaceAll('_', ' ')} · ${after}`);
+        } else if (before != null || after != null) {
+            lines.push(`${field.replaceAll('_', ' ')} · ${before ?? '—'} → ${after ?? '—'}`);
         }
     }
     if (event.explanation) {
@@ -103,7 +104,7 @@ export function openChronicleDetails(root) {
 }
 
 export function appendSimulationActivity(root, activity, onReplay, {
-    siteId = '', subject = '', tickId = '', expanded = new Set(),
+    siteId = '', subject = '', tickId = '', expanded = new Set(), reader, previous,
 } = {}) {
     const query = subject.trim().toLocaleLowerCase();
     const groups = new Map();
@@ -112,16 +113,22 @@ export function appendSimulationActivity(root, activity, onReplay, {
         if (query && ![event.name, ...(event.parties || []).map(party => party.name)]
             .some(name => name?.toLocaleLowerCase().includes(query))) continue;
         const site = event.site || (event.kind === 'departure' ? event.from : event.kind === 'arrival' ? event.to : null);
-        const key = site?.id ? `site/${site.id}` : event.routeId ? `route/${event.routeId}` : event;
+        const key = placeKey(event);
         if (!groups.has(key)) groups.set(key, { label: site?.label || event.name, events: [] });
         groups.get(key).events.push({ event, index });
     }
     if (replayable(activity)) root.append(button('Play tick', onReplay));
-    for (const group of groups.values()) {
+    const paragraphs = [], disclosures = [];
+    const tools = document.createElement('div');
+    tools.className = 'rt-world-library-toolbar';
+    if (reader && !query && groups.size) root.append(tools);
+    for (const [key, group] of groups) {
         const section = document.createElement('section');
         section.className = 'rt-sim-chronicle-group';
         const heading = document.createElement('h6');
         heading.textContent = group.label;
+        const records = [];
+        disclosures.push(records);
         const list = document.createElement('ul');
         list.className = 'rt-sim-chronicle-list';
         for (const { event, index } of group.events) {
@@ -139,12 +146,34 @@ export function appendSimulationActivity(root, activity, onReplay, {
                 evidence.append(fact);
             }
             details.append(headline, evidence);
+            records.push({ el: details, ref: index + 1 });
             item.append(details);
             list.append(item);
         }
-        section.append(heading, list);
+        section.append(heading);
+        if (query) {
+            section.append(list);
+        } else {
+            const paragraph = document.createElement('p');
+            paragraph.className = 'rt-chronicle-prose';
+            const excerpts = group.events.map(({ event }) => event.explanation?.cause ||
+                (['arrival', 'departure'].includes(event.kind) ? simulationEventText(event) : event.detail ||
+                    event.fields?.find(field => field.field === 'detail')?.after ||
+                    event.fields?.find(field => field.field === 'description')?.after)).filter(Boolean);
+            paragraph.textContent = [...new Set(excerpts)].slice(0, 2)
+                .map(line => /[.!?…]$/.test(line) ? line : line + '.').join(' ') || 'Only a change record is available here.';
+            paragraphs.push(paragraph);
+            const raw = document.createElement('details');
+            raw.dataset.chronicleKey = JSON.stringify([tickId, key, 'records']);
+            raw.open = expanded.has(raw.dataset.chronicleKey);
+            const summary = document.createElement('summary');
+            summary.textContent = `Recorded events (${records.length})`;
+            raw.append(summary, list);
+            section.append(paragraph, raw);
+        }
         root.append(section);
     }
+    if (!query && groups.size) reader?.story(tools, groups, tickId, previous, paragraphs, disclosures);
     if (!groups.size) {
         const message = document.createElement('p');
         message.textContent = siteId || query ? 'No matching developments in the retained record.'

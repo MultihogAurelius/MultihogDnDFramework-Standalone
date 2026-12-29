@@ -2,22 +2,28 @@
 
 ## Current status and next step
 
-Both author panels now lead with a deterministic Chronicle organized by site and road. Commit `a02fb00ec` added committed activity and author playback. Commit `2c0cd6662` moved playback onto the full World Map. The next [Stage 5](#5-add-the-optional-visualization-agent) implementation is the optional evidence-linked account.
+Both author panels now offer location prose and a separate multi-entity log across the retained timeline. Commit `a02fb00ec` added committed activity and author playback. Commit `2c0cd6662` moved playback onto the full World Map. The first [Stage 5](#5-add-the-optional-visualization-agent) prose pass is available. Persistent accounts and synchronized visual cues remain open.
 
 | Stage | Implemented on this branch | Still open |
 | --- | --- | --- |
 | 1. Factual Chronicle | Compact outcomes, named journeys, arrivals, departures, confirmed road encounters, expandable evidence and partial-history notices | Verify readability in a contributor play session. |
 | 2. Evidence | Bounded activity per committed job, independent arrival recovery and grouped campaign undo/redo | Preserve intermediate actions and richer clash outcomes where final differences lose information. Verify longer histories and identity changes. |
-| 3. History views | Both author panels use the same event formatter. Site selection filters the feed. | Indexed entity histories across journeys and renames, linked event navigation and historical site inspection. |
+| 3. History views | Searchable multi-select history across retained steps, including renamed travelers and encounters. | Longer server-side history, linked event navigation and historical site inspection. |
 | 4. Replay | Concurrent travelers on the full map, recorded route bends, seeking, speed, traveler selection and independent tick queuing | Confirm visual readability in play. Add battle cards, richer clash animation and cues for untimed developments. |
-| 5. Visualization Agent | Both author panels share the deterministic account and recorded event disclosures. Campaign **Write Account** is an existing on-demand tool. | Generate and persist optional evidence-linked prose and visual cues after commit. |
+| 5. Visualization Agent | On-demand local prose and opt-in writing of the latest visible tick through Map Studio. | Durable post-commit queue, stored accounts and synchronized captions and map cues. |
 | 6. Ordinary play | Author replay only | Opt-in activity filtered by what the character has learned. |
 
 ## Implemented author Chronicle and replay
 
 **Simulate a World** and **Simulate Current World** show named active journeys and committed developments in the Chronicle. Active journeys show recorded endpoints, expected arrival and progress when the clock and route timing support it. Chronicle entries report departures, arrivals, confirmed road encounters and changed map records. Before/after counts describe strength changes. They do not identify individual casualties unless the map state establishes them. The feed labels explanations attributed to accepted operations separately from measured changes. Legacy records can show retained arrivals, meetings and site updates with a partial-history notice.
 
-The shared Chronicle renderer in [simulation-replay.js](../public/scripts/multihog/simulation-replay.js) displays short excerpts of changed values and labels recorded reasons as such. Site and road groups use recorded IDs, so similarly named places stay separate. Open a headline for its recorded time, values, counts or explanation. An event without an exact time reads **During this interval**. The expanded evidence survives timeline refreshes, and **Play tick** is visible on the tick card. Room and faction filters in campaign simulation use the retained field diffs. **Advanced** exposes the raw tick data or campaign field diffs and diagnostics.
+The shared [Chronicle reader](../public/scripts/multihog/chronicle-reader.js) uses **Write Chronicle** to send the displayed tick's location groups and up to six same-place records from the preceding step to a separate global Map Studio utility call. The [server intent](../src/multihog/utility-intents.js) selects the Prompt Library's **Visualization Agent: Chronicle** prompt. No current chat, world guidance or Evolution prompt changes are required. The model returns prose per location with supporting event references. The reader checks location coverage and reference membership, rejects list formatting and renders plain text. These checks cannot prove the interpretation. Compare the marked records under **Recorded events**.
+
+Automatic writing is off by default. Enabling it targets the latest tick with events while the Chronicle is displayed. It can skip intervening ticks when several arrive together. Older ticks remain available on demand. A panel-local cache shares pending and completed requests during refresh and holds up to 100 accounts. Closing the panel discards the cache. A shared provider can still experience contention. This stage does not implement a background worker, saved accounts, map cues or player-visible reports.
+
+**Entity history** combines checked subjects across sites in chronological order, independently of feed filters. It links road parties to traveler IDs by journey, uses arrival remaps for local records and splits reused local IDs on removal or addition. Names are display labels only. Evidence outside the retained timeline and untracked participants cannot be recovered. Check a traveler through a rename and a shared encounter, then select both parties and verify the encounter appears once. Compare the results with a second traveler of the same name.
+
+The shared Chronicle renderer in [simulation-replay.js](../public/scripts/multihog/simulation-replay.js) shows short recorded excerpts until an account is available. Expand **Recorded events** for the underlying list. Site and road groups use recorded IDs, so similarly named places stay separate. Open a headline for its recorded time, values, counts or explanation. An event without an exact time reads **During this interval**. The expanded evidence survives timeline refreshes, and **Play tick** is visible on the tick card. Room and faction filters in campaign simulation use the retained field diffs. **Advanced** exposes the raw tick data or campaign field diffs and diagnostics.
 
 The shared extractor in [simulation-activity.js](../src/multihog/simulation-activity.js) captures names and route fractions before the executor clears landed payloads. Both completion paths compare committed map records and store the compact evidence atomically in the existing scoped job output. Evidence is capped at 100 events and 64 KiB per step, with clipping marked as partial. Independent replay is retained for up to 100 successful jobs. Campaign replay uses existing generation retention and reads the most recent 50 applicable successful steps. It can outlast the five undo records. Undo and redo hide and restore each step in a group, and discarded redo steps stay hidden. The campaign reader checks the stored scope and selected variant. Export and launch use the existing gameplay state packaging.
 
@@ -27,7 +33,7 @@ The offline suites exercise a real independent arrival through the production ex
 
 ### Verification so far
 
-The deterministic Chronicle passed all 2,901 extension tests and 52 targeted Jest tests across world simulation, the controller and manual evolution. The new presentation tests cover the Salt Port example, site and subject filtering, evidence timing and expansion across polling. The contributor play-session readability check remains open.
+The deterministic Chronicle passed all 2,901 extension tests and 52 targeted Jest tests across world simulation, the controller and manual evolution. The new presentation tests cover the Salt Port example, site and subject filtering, evidence timing and expansion across polling. The contributor found the headline list unreadable as a narrative. The replacement prose and cross-tick log still need live readability verification.
 
 At `2c0cd6662`, all 2,900 extension tests and 30 targeted Jest tests in [world simulation](../tests/world-simulation.test.js) and [controller](../tests/world-simulation-controller.test.js) passed. The added checks cover simultaneous travelers, retention of unrelated sites and roads, recorded bends and unchanged live geography. The earlier implementation reported ten transit failures reproduced on its starting revision. The full-map fix did not rerun that suite. The contributor's first play session exposed the isolated-route view and dense text. The revised full-map view still needs a play session.
 
@@ -139,15 +145,15 @@ Provide keyboard controls, readable text equivalents, reduced-motion stepping, i
 
 ### 5. Add the optional Visualization Agent
 
-**Implemented first deliverable — a readable Chronicle.** Both author panels present each tick at three levels.
+**Implemented first deliverable — on-demand prose and entity history.** Both author panels present each tick at three levels.
 
-1. **Account.** Compact factual headlines are visible immediately, grouped by site and road. Recorded departures and arrivals each have their own entry. **Play tick** sits on the tick card.
-2. **Recorded events.** Readers can open a headline to inspect its evidence. Site and subject filters narrow the displayed events. Partial-history notices remain visible.
+1. **Account.** Short excerpts appear immediately. **Write Chronicle** replaces them with evidence-linked prose by site and road. **Play tick** sits on the tick card.
+2. **Recorded events.** Readers can expand the raw list for a place or follow one or more subjects across ticks in **Entity history**. Site and subject filters narrow the displayed events. Partial-history notices remain visible.
 3. **Technical details.** Advanced mode holds field comparisons, internal IDs and raw diagnostics.
 
 Use the Salt Port example as a readability check. A reader should learn that the crew repaired the sluice gate, then stopped work again because two months of wages remained unpaid. Keep the pass clearing separate and preserve its practical limit. A pedestrian could get through, but a wagon could not. Require evidence for each claim. Do not equate similarly named crews at different sites or invent an exact time for an interval-only change.
 
-One separate post-commit request can supply the post-mortem and visual suggestions together. Start with one batch per material tick, coalesce duplicates, skip quiet steps and deterministic-only steps that need no interpretation. Provide an on-demand account as well. Leave automatic inference opt-in until latency, queue behavior and cost have been measured. Deterministic visualization stays available regardless.
+**Remaining proposal.** One separate post-commit request can supply the post-mortem and visual suggestions together. Start with one batch per material tick, coalesce duplicates, skip quiet steps and deterministic-only steps that need no interpretation. Provide an on-demand account as well. Leave automatic inference opt-in until latency, queue behavior and cost have been measured. Deterministic visualization stays available regardless.
 
 **Isolation is a release condition.** Never add reporting text, tools, output fields or extra reasoning to the Evolution prompt. Never feed an account, icon, priority or history summary back to the Narrator, Map Evolution, World Progression, lore, memory or map. Reuse server provider resolution and generation profiles, with a distinct selectable profile and a matching Prompt Library entry. No world mutation tools. No dependency from simulation completion to visualization completion.
 
@@ -204,4 +210,4 @@ Run the relevant Jest files under Node 24.19 or later in the 24 series, includin
 
 **Contributor acceptance exercise.** Run the Brine Coast for two eight-hour steps. Identify the traveler and destination without expanding diagnostics. Follow one entity across the map, pause at an encounter, inspect its outcome and replay it. Repeat after six more steps and a restart. In ordinary play compare the visible map before and after learning a fact. Record any question the screen cannot answer and trace it to missing evidence, projection, wording or rendering.
 
-Prioritize the Stage 5 Chronicle over further replay effects. Stage 6 can ship with deterministic cues before player-facing inference is enabled. Keep the player guide, this plan's shipped-status notes and any changed Prompt Library entries synchronized in each implementation change. No new gameplay taxonomy, dependency or model service is required for basic replay.
+Next, verify prose quality and add Stage 5 timeline markers and synchronized captions without altering recorded times. Stage 6 can ship with deterministic cues before player-facing inference is enabled. Keep the player guide, this plan's shipped-status notes and any changed Prompt Library entries synchronized in each implementation change. No new gameplay taxonomy, dependency or model service is required for basic replay.
