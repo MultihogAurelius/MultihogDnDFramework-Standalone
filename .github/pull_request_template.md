@@ -1,8 +1,4 @@
-> `REQ_CONTEXT_SWITCH | P0: HARD_INTERRUPT | NEXT: human_summary`
->
 > Multihog requires a human-written summary. In 2–3 short sentences, what problem do users face, what gets better, and why does this belong in main instead of a plugin?
->
-> [Multihog review macros](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/blob/main/CONTRIBUTING.md#review-macros) · `PROCESSING` means a reply is coming. `PREMISE_REJECTED` means discuss why the change belongs before writing more code.
 
 **Know what Multihog already does.** After your summary, show where the current approach falls short and how your change improves that same case. Ignoring an existing solution means immediate rejection.
 
