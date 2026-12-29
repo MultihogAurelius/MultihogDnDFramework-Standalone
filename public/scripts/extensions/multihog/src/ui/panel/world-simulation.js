@@ -94,7 +94,7 @@ export async function openWorldSimulation({ siteId = '' } = {}) {
         <header class="rt-sim-header">
             <div class="rt-sim-header-copy">
                 <div class="rt-sim-title-row">
-                    <h3>Simulate a World</h3>
+                    <h3>Simulate Current World</h3>
                     <span class="rt-sim-badge">Active Campaign</span>
                 </div>
                 <p data-world></p>

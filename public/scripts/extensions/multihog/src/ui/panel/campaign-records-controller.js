@@ -572,7 +572,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                 const simulation = document.createElement('button');
                 simulation.type = 'button';
                 simulation.className = 'rt-npc-manager-btn rt-open-world-simulation';
-                simulation.innerHTML = '<i class="fa-solid fa-clock" aria-hidden="true"></i> Simulate a World';
+                simulation.innerHTML = '<i class="fa-solid fa-clock" aria-hidden="true"></i> Simulate Current World';
                 simulation.onclick = () => import('./world-simulation.js').then(module => module.openWorldSimulation())
                     .catch(error => globalThis.toastr?.error?.(error.message, 'World Simulation'));
                 topActions.appendChild(simulation);

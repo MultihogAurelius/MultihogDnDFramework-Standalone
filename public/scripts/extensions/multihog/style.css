@@ -7398,7 +7398,7 @@ textarea.rt-cr-input {
     overflow-wrap: anywhere;
 }
 
-.rt-map-studio :is(input, select, textarea) {
+.rt-map-studio :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
@@ -7409,6 +7409,38 @@ textarea.rt-cr-input {
     background: var(--studio-field);
     border: 1px solid var(--studio-line);
     border-radius: 6px;
+}
+
+.rt-map-studio input:is([type="checkbox"], [type="radio"]) {
+    width: 14px;
+    height: 14px;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    flex: none;
+    border-radius: 3px;
+}
+
+.rt-map-studio .mh-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+}
+
+.rt-map-studio .mh-tools select {
+    width: auto;
+    max-width: 100%;
+}
+
+.rt-map-studio .mh-tools label {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    white-space: nowrap;
+    cursor: pointer;
 }
 
 .rt-map-studio label + .rt-studio-bar { margin-top: 8px; }
