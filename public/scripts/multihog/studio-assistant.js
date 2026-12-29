@@ -5,14 +5,14 @@ import { runUtilityGeneration } from './utility-generation-client.js';
 
 export async function askStudio(task, records, instructions = '') {
     const context = captureUtilityEditorContext({ globalFields: ['mapArchitectConnectionSource', 'mapArchitectConnectionProfileId',
-        'mapArchitectCompletionPresetId', 'mapArchitectMaxTokens', 'debugMode'] });
+        'mapArchitectCompletionPresetId', 'debugMode'] });
     const settings = context.globalView.value;
     const headers = getRequestHeaders();
     const profile = await resolveNativeUtilityProfile({ settings: {
         connectionSource: settings.mapArchitectConnectionSource ?? 'default',
         connectionProfileId: settings.mapArchitectConnectionProfileId || '',
         completionPresetId: settings.mapArchitectCompletionPresetId || '',
-        maxTokens: settings.mapArchitectMaxTokens || 0, debugMode: settings.debugMode,
+        debugMode: settings.debugMode,
     }, headers, profileKey: 'map-studio' });
     assertUtilityEditorContext(context);
     const run = await runUtilityGeneration({ callerId: 'map-studio', purpose: 'Map Studio',

@@ -3,13 +3,14 @@ vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 import { readAgentConnection, readGenerationConfiguration } from '../../../multihog/generation-configuration.js';
 import { AGENT_CONNECTION_BINDINGS } from '../../../generation-client.js';
 
-it('reads only the chosen agents connection fields and normalizes its existing token limit', () => {
+it('reads only the chosen agents connection fields and omits maxTokens override for map agents', () => {
+    const mapAgents = new Set(['map-architect', 'map-updater', 'map-evolution']);
     for (const [kind, keys] of Object.entries(AGENT_CONNECTION_BINDINGS)) {
         const read = vi.fn((_component, { fields }) => ({ scopeId: 'current', value: { [keys[0]]: 'profile',
-            [keys[1]]: kind + '-profile', [keys[2]]: 'Preset', [fields.at(-1)]: 12345 } }));
+            [keys[1]]: kind + '-profile', [keys[2]]: 'Preset', ...(fields.length === 4 ? { [fields.at(-1)]: 12345 } : {}) } }));
         expect(readAgentConnection(kind, { read })).toEqual({ connectionSource: 'profile', connectionProfileId: kind + '-profile',
-            completionPresetId: 'Preset', maxTokens: 12345 });
-        expect(read.mock.calls[0][1].fields).toHaveLength(4);
+            completionPresetId: 'Preset', maxTokens: mapAgents.has(kind) ? 0 : 12345 });
+        expect(read.mock.calls[0][1].fields).toHaveLength(mapAgents.has(kind) ? 3 : 4);
         expect(read.mock.calls[0][1].fields.slice(0, 3)).toEqual(keys);
     }
 });
@@ -24,9 +25,11 @@ it('captures generation bindings and combat memo from owning component views', (
     expect(read.mock.calls[0][1].fields).not.toContain('systemPromptTemplate');
     expect(read.mock.calls[0][1].fields).not.toContain('customFields');
 });
-it('defaults map-architect output limit to 0 (uncapped) and passes explicit positive values through', () => {
-    for (const [input, output] of [[undefined, 0], [500, 500], [30000, 30000], [200000, 200000]]) {
-        expect(readAgentConnection('map-architect', { read: () => ({ scopeId: 'current', value: { mapArchitectMaxTokens: input } }) }).maxTokens).toBe(output);
+it('ignores legacy map-agent max token fields and never overrides the connection preset', () => {
+    for (const kind of ['map-architect', 'map-updater', 'map-evolution']) {
+        const read = vi.fn(() => ({ scopeId: 'current', value: { mapArchitectMaxTokens: 500, mapUpdaterMaxTokens: 500, mapEvolutionMaxTokens: 500 } }));
+        expect(readAgentConnection(kind, { read }).maxTokens).toBe(0);
+        expect(read.mock.calls[0][1].fields).not.toEqual(expect.arrayContaining(['mapArchitectMaxTokens', 'mapUpdaterMaxTokens', 'mapEvolutionMaxTokens']));
     }
 });
 it('rejects unloaded or mismatched authority instead of manufacturing a profile snapshot', () => {
