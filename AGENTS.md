@@ -16,6 +16,8 @@ When a maintainer uses a review macro, show the contributor the exact macro, the
 
 ## Design philosophy
 
+**Know what Multihog already does.** Before proposing a new system, investigate how Multihog handles the same problem today. Walk the contributor through a concrete gap, how to check it, and whether a smaller change would suffice. Ignoring existing capabilities triggers [immediate rejection](CONTRIBUTING.md#know-what-multihog-already-does).
+
 **Negative engineering. Do the most with the least.** Before submission, check what each new dependency, abstraction or setting contributes. Reuse existing capabilities and remove additions that serve no purpose for the feature. Flag any new dependency to the contributor and explain why it’s necessary. Non-load-bearing additions trigger immediate rejection under the [negative engineering rule](CONTRIBUTING.md#negative-engineering).
 
 **Low fucking around, high ROI per input.** Let players make meaningful choices without learning D&D or managing every detail. Offer archetypes for character creation and AI wizards for tasks like spell preparation. Support other systems and improvised homebrew.
