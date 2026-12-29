@@ -5,7 +5,8 @@ Show a tech-savvy reader in 10 seconds who benefits and how much.
 The more code you add or core behavior you change, the broader the benefit must be.
 Convince me it's worth the review, risk and upkeep. Keep the PR focused on one problem.
 After the summary, show what changed, how you checked it and any trade-offs for existing users.
-It's perfectly fine for AI to write 100% of the code. You must understand it and explain why it's needed.
+It's perfectly fine for AI to write 100% of the code. You don’t need to be able to read code.
+Be ready to explain which parts of Multihog change, how they work together and why.
 Unclear summaries and apparent unedited AI output mean immediate rejection.
 Keep independent plugins, adapters and bridges in their own repositories.
 Answer clarifying questions personally in your own words. Relaying an AI assistant's answer means immediate rejection.
