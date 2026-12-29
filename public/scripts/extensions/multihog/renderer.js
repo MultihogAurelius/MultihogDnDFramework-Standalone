@@ -2254,8 +2254,8 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 <button type="button" class="rt-aw-genre-btn" data-genre="horror" aria-pressed="false">👻 Horror</button>
                             </div>
 
-                            <div class="rt-aw-field-label">Time &amp; Date</div>
-                            <div class="rt-aw-time-controls">
+                            <div class="rt-aw-field-label" data-world-creation>Time &amp; Date</div>
+                            <div class="rt-aw-time-controls" data-world-creation>
                                 <div class="rt-seg-toggle" id="rt-aw-date-seg" role="group" title="Choose the calendar format used for [TIME] tracking.">
                                     <button type="button" data-value="day" class="${!useDdMmYy ? 'active' : ''}">Day 1</button>
                                     <button type="button" data-value="date" class="${useDdMmYy ? 'active' : ''}">DD MMM YYYY</button>
@@ -2268,22 +2268,22 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 <input type="text" id="rt-aw-start-time" class="text_pole rt-aw-time-input" value="${escapeHtml(startTimeInputVal)}" placeholder="${use24h ? '08:00' : '08:00 AM'}" title="Initial time of day for the very first [TIME] block." style="width: 84px; text-align: center;" />
                             </div>
 
-                            <label class="rt-aw-label" for="rt-aw-premise">
+                            <label class="rt-aw-label" for="rt-aw-premise" data-world-creation>
                                 <span>Premise (optional)</span>
                                 <small>Set the tone and central tensions for this adventure.</small>
                             </label>
-                            <textarea id="rt-aw-premise" class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="e.g. A low-fantasy frontier kingdom suffering from a succession crisis. Magic is rare, dangerous and religiously persecuted."></textarea>
+                            <textarea id="rt-aw-premise" data-world-creation class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="e.g. A low-fantasy frontier kingdom suffering from a succession crisis. Magic is rare, dangerous and religiously persecuted."></textarea>
 
-                            <details class="rt-aw-subdrawer">
+                            <details class="rt-aw-subdrawer" data-world-creation>
                                 <summary class="rt-aw-subdrawer-summary">Import Existing Material (optional)</summary>
                                 <div class="rt-aw-subdrawer-body" id="rt-aw-import-host"></div>
                             </details>
 
-                            <div class="rt-aw-counts-header">
+                            <div class="rt-aw-counts-header" data-world-creation>
                                 <span class="rt-aw-field-label">Additional Entities to Generate</span>
                                 <small class="rt-aw-muted">Defaults to 0 when importing. Set both to 0 to use existing characters and factions.</small>
                             </div>
-                            <div class="rt-aw-counts-grid">
+                            <div class="rt-aw-counts-grid" data-world-creation>
                                 <label class="rt-aw-count-field" for="rt-aw-count-fac">
                                     <span>Factions</span>
                                     <input type="number" id="rt-aw-count-fac" class="text_pole" min="0" max="20" step="1" value="2" />
@@ -2294,12 +2294,12 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                 </label>
                             </div>
 
-                            <label class="rt-aw-label" for="rt-aw-world-instructions">
+                            <label class="rt-aw-label" for="rt-aw-world-instructions" data-world-creation>
                                 <span>World Instructions (optional)</span>
                             </label>
-                            <textarea id="rt-aw-world-instructions" class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="Optional constraints or themes for additional factions and NPCs."></textarea>
+                            <textarea id="rt-aw-world-instructions" data-world-creation class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="Optional constraints or themes for additional factions and NPCs."></textarea>
 
-                            <label class="rt-aw-check-row" for="rt-aw-economy-anchor">
+                            <label class="rt-aw-check-row" for="rt-aw-economy-anchor" data-world-creation>
                                 <input type="checkbox" id="rt-aw-economy-anchor" checked />
                                 <span>Generate Economy Anchor</span>
                                 <i class="fa-solid fa-circle-question rt-aw-help-icon" tabindex="0" role="img" aria-label="Note about Economy Anchor" title="Generates a compact 3-line currency and price scale for the setting so starting gear, wealth, bounties, and merchant prices stay consistent."></i>
@@ -2434,7 +2434,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                             <summary class="rt-aw-subdrawer-summary">Generation Models (this run only)</summary>
                             <div class="rt-aw-subdrawer-body">
                                 <div class="rt-aw-models-grid">
-                                    <label class="rt-aw-select-field" for="rt-aw-model-world">
+                                    <label class="rt-aw-select-field" for="rt-aw-model-world" data-world-creation>
                                         <span>World Generation (Stages 3–4)</span>
                                         <select id="rt-aw-model-world" class="text_pole"></select>
                                     </label>
@@ -2632,6 +2632,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 <div class="rt-onboarding-buttons" style="width: 100%; display: flex; justify-content: center; margin: 4px 0; flex-shrink: 0;">
                     <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled title="Roll or enter a character name first">Create Character</button>
                 </div>
+                <div class="rt-quickstart-status" id="rt-onboarding-status" role="status" aria-live="polite"></div>
                 </div>
                 </div>
                 </div>

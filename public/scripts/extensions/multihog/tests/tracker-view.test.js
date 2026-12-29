@@ -123,6 +123,52 @@ it.each(['#rt-adventure-wizard.is-open', '.rt-quickstart button.is-busy'])('pres
     expect(fixture.bind).toHaveBeenCalledOnce();
 });
 
+it.each([
+    '#rt-adventure-wizard.is-open',
+    '.rt-quickstart button.is-busy',
+    '.rt-random-char-btn.is-busy',
+    '#rt-cr-generate-btn.is-busy',
+])('preserves mounted onboarding during chat creation from loaded chat for %s', selector => {
+    fixture.renderedActive = true;
+    fixture.activeChatId = 'chat-a';
+    fixture.view = { chatId: 'chat-a', tracker: { currentMemo: '' }, config: {}, history: { index: -1, memos: [], stale: false } };
+    let flowActive = true;
+    const mountedEmpty = { querySelector: sel => (flowActive && sel.includes(selector) ? {} : null) };
+    let innerHtmlWrites = 0;
+    let currentHtml = '<div class="rt-empty">user draft</div>';
+    const renderHost = {
+        dataset: { onboardingChatKey: 'chat-a' },
+        querySelector: sel => (sel === '.rt-empty' ? mountedEmpty : null),
+        querySelectorAll: () => [],
+        get innerHTML() { return currentHtml; },
+        set innerHTML(val) { innerHtmlWrites++; currentHtml = val; },
+    };
+    nodes['rpg-tracker-render'] = renderHost;
+
+    // Transient unloaded chat during saved-world launch keeps the active flow mounted.
+    fixture.activeChatId = '';
+    fixture.view.chatId = null;
+    refreshRenderedView();
+    expect(innerHtmlWrites).toBe(0);
+    expect(renderHost.innerHTML).toBe('<div class="rt-empty">user draft</div>');
+    expect(fixture.bind).not.toHaveBeenCalled();
+
+    // Adopt the mounted flow when the new world chat finishes loading.
+    fixture.activeChatId = 'chat-new';
+    fixture.view.chatId = 'chat-new';
+    refreshRenderedView();
+    expect(innerHtmlWrites).toBe(0);
+    expect(renderHost.dataset.onboardingChatKey).toBe('chat-new');
+
+    // Once idle, switching to another chat re-renders normally.
+    flowActive = false;
+    fixture.activeChatId = 'chat-other';
+    fixture.view.chatId = 'chat-other';
+    refreshRenderedView();
+    expect(innerHtmlWrites).toBe(1);
+    expect(fixture.bind).toHaveBeenCalledOnce();
+});
+
 it('offers only Start New Chat when the chat closes with campaign-specific onboarding mounted', () => {
     fixture.renderedActive = true;
     fixture.activeChatId = '';
@@ -131,7 +177,7 @@ it('offers only Start New Chat when the chat closes with campaign-specific onboa
     const renderHost = {
         dataset: { onboardingChatKey: 'chat-a' },
         innerHTML: '<div class="rt-empty">campaign draft</div>',
-        querySelector: () => ({ querySelector: () => ({}) }),
+        querySelector: sel => (sel === '.rt-empty' ? { querySelector: () => null } : null),
         appendChild: vi.fn(),
     };
     nodes['rpg-tracker-render'] = renderHost;

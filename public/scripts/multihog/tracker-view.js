@@ -127,10 +127,11 @@ export function refreshRenderedView() {
         const onboarding = isOnboardingMemo(memo);
         const existingOnboarding = onboarding ? el.querySelector('.rt-empty') : null;
         const previousOnboardingKey = el.dataset?.onboardingChatKey;
-        const preserveGlobalFlow = previousOnboardingKey === 'global'
-            && Boolean(existingOnboarding?.querySelector('#rt-adventure-wizard.is-open, .rt-quickstart button.is-busy'));
+        const preserveActiveFlow = Boolean(existingOnboarding?.querySelector(
+            '#rt-adventure-wizard.is-open, .rt-quickstart button.is-busy, .rt-random-char-btn.is-busy, #rt-cr-generate-btn.is-busy',
+        ));
         if (!view.chatId) {
-            if (preserveGlobalFlow) return;
+            if (preserveActiveFlow) return;
             delete el.dataset?.onboardingChatKey;
             el.innerHTML = '';
             el.appendChild(createNoChatBanner({
@@ -148,7 +149,7 @@ export function refreshRenderedView() {
         const questsEnabled = s.syspromptModules?.quests !== false && !onboarding;
         const onboardingChatKey = view.chatId;
         const preserveOnboardingDom = Boolean(existingOnboarding) && (
-            previousOnboardingKey === onboardingChatKey || preserveGlobalFlow
+            previousOnboardingKey === onboardingChatKey || preserveActiveFlow
         );
 
         if (!preserveOnboardingDom) {

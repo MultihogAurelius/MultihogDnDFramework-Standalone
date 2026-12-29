@@ -48,13 +48,26 @@ function pickRandomArchetype(list) {
     return list[idx] || list[0];
 }
 
+const QUICKSTART_BEGIN_LABEL = '⚡ Begin Instant Action';
+
 /**
  * @param {HTMLElement|null} rootEl
  * @param {string} text
  */
 function setQuickStartStatus(rootEl, text) {
-    const status = rootEl?.querySelector('#rt-quickstart-status');
+    const target = rootEl?.isConnected === false ? document.querySelector('.rt-empty') : rootEl;
+    const status = target?.querySelector('#rt-quickstart-status');
     if (status) status.textContent = text;
+}
+
+/**
+ * @param {HTMLElement|null} rootEl
+ * @param {string} text
+ */
+function setQuickStartButtonLabel(rootEl, text) {
+    const target = rootEl?.isConnected === false ? document.querySelector('.rt-empty') : rootEl;
+    const beginBtn = /** @type {HTMLButtonElement|null} */ (target?.querySelector('#rt-quickstart-begin'));
+    if (beginBtn) beginBtn.textContent = text;
 }
 
 /**
@@ -125,12 +138,15 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
 
     _quickStartRunning = true;
     setQuickStartBusy(root, true);
+    setQuickStartButtonLabel(root, '⚡ Opening campaign…');
+    setQuickStartStatus(root, 'Opening campaign…');
 
     let portraits, view;
     try {
         const session = await ensureCharacterSetupSession({ genre: validGenre, prepare });
         if (root?.isConnected === false) root = document.querySelector('.rt-empty');
         setQuickStartBusy(root, true);
+        setQuickStartButtonLabel(root, '⚡ Enabling systems…');
         [portraits, view] = await Promise.all([
             import('./portraits.js').catch(() => null),
             import('../../multihog/tracker-view.js').catch(() => null),
@@ -176,6 +192,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
 
         let economyAnchor = '';
         if (s.onboardingEconomyAnchor !== false) {
+            setQuickStartButtonLabel(root, '💰 Calibrating economy…');
             setQuickStartStatus(root, 'Calibrating world economy…');
             economyAnchor = await ensureCampaignEconomyAnchor({
                 chatId: session.chatId,
@@ -185,7 +202,8 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
             session.assertCurrent();
         }
 
-        setQuickStartStatus(root, `Creating character (${creationDetails})…`);
+        setQuickStartButtonLabel(root, '🎲 Rolling character…');
+        setQuickStartStatus(root, `Rolling character (${creationDetails})…`);
         const { charName } = await generateQuickStartCharacter({
             genre: validGenre,
             className,
@@ -197,6 +215,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
         });
         session.assertCurrent();
 
+        setQuickStartButtonLabel(root, '📜 Creating Player Card…');
         setQuickStartStatus(root, 'Creating Lorebook Agent Player Card…');
         const bio = await generatePersonaBio(
             charName,
@@ -214,6 +233,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
         }
         const readyDetail = instantActionInstructions || customCreation ? 'custom instructions' : className;
         if (s.onboardingSendStarterMessage !== false) {
+            setQuickStartButtonLabel(root, '⚡ Starting adventure…');
             setQuickStartStatus(root, 'Starting adventure…');
             await sendOutgoingChatMessage(buildInstantActionOpeningMessage(instantActionInstructions));
             session.assertCurrent();
@@ -232,6 +252,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
     } finally {
         portraits?.endAutoGenerationHold?.(view?.refreshAll || null);
         _quickStartRunning = false;
+        setQuickStartButtonLabel(root, QUICKSTART_BEGIN_LABEL);
         setQuickStartBusy(root, false);
     }
 }

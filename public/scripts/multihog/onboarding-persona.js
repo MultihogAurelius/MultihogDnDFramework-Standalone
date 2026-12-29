@@ -18,27 +18,29 @@ export function createOnboardingPersonaActions({ read = readCreatorPreferences, 
             }
             if (Object.keys(values).length) await save(root, values);
         },
-        async finish(hints = '', { session }, preferences) {
+        async finish(hints = '', { session, onStatus }, preferences) {
             session.assertCurrent();
             preferences ??= read(fields);
             if (!preferences.onboardingCreatePersona) return;
             const name = nameFromMemo(memo(session.chatId)) || 'My Character';
             const words = preferences.onboardingPersonaWords === 'other' ? preferences.onboardingPersonaWordsCustom : preferences.onboardingPersonaWords;
             const count = Math.max(50, Math.min(5000, parseInt(String(words || '150'), 10) || 150));
+            onStatus?.('Creating Player Card…');
             const bio = await biography(name, count, hints);
             session.assertCurrent();
             if (!bio) throw new Error('Character created, but Player Card generation failed.');
             show(bio, name, count, hints);
         },
     };
-    return { ...controller, async run(root, instruction, hints, { session, connectionSettings, ...character }) {
+    return { ...controller, async run(root, instruction, hints, { session, connectionSettings, onStatus, ...character }) {
         session.assertCurrent();
         await flush(); session.assertCurrent();
         await controller.savePreferences(root); session.assertCurrent();
         const preferences = structuredClone(read(fields));
+        onStatus?.('Rolling character…');
         await tracker(instruction, { ...character, session, connectionSettings, systemPromptMode: 'modules_only' });
         session.assertCurrent();
-        await controller.finish(hints, { session }, preferences);
+        await controller.finish(hints, { session, onStatus }, preferences);
     } };
 }
 export async function runOnboardingCharacter(root, instruction, hints, options) {

@@ -242,6 +242,12 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             btnEl.disabled = busy ? true : (btnEl.dataset.nameRequired === 'true' ? !selectedOnboardingName : false);
         });
     };
+    const setOnboardingStatus = (text, buttonLabel = '') => {
+        const statusEl = el.querySelector('#rt-onboarding-status');
+        if (statusEl) statusEl.textContent = text;
+        const createBtn = /** @type {HTMLButtonElement|null} */ (el.querySelector('.rt-random-char-btn[data-archetype="custom"]'));
+        if (createBtn) createBtn.textContent = buttonLabel || 'Create Character';
+    };
     const clearOnboardingName = () => {
         selectedOnboardingName = '';
         if (onboardingRolledName) onboardingRolledName.value = '';
@@ -354,29 +360,41 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             const economyAnchorCb = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-economy-anchor-cb'));
             const useEconomyAnchor = economyAnchorCb ? !!economyAnchorCb.checked : (preferences.onboardingEconomyAnchor !== false);
             setOnboardingButtonsBusy(true);
-            const setupSession = await ensureCharacterSetupSession({ genre, prepare: () => saveCharacterCreatorValues(el, {
-                onboardingLevel: noLevel ? 'none' : level, onboardingGearTier: gearTier, onboardingEconomyAnchor: useEconomyAnchor,
-            }) });
-            setupSession.assertCurrent();
-            const economyAnchor = useEconomyAnchor
-                ? await ensureCampaignEconomyAnchor({
-                    chatId: setupSession.chatId,
-                    genre,
-                    premise: customInstructions,
-                })
-                : '';
-            setupSession.assertCurrent();
-            const creation = readCharacterCreationConfiguration();
+            setOnboardingStatus('Opening campaign…', '🎲 Rolling character…');
             try {
+                const setupSession = await ensureCharacterSetupSession({ genre, prepare: () => saveCharacterCreatorValues(el, {
+                    onboardingLevel: noLevel ? 'none' : level, onboardingGearTier: gearTier, onboardingEconomyAnchor: useEconomyAnchor,
+                }) });
+                setupSession.assertCurrent();
+                let economyAnchor = '';
+                if (useEconomyAnchor) {
+                    setOnboardingStatus('Calibrating world economy…', '💰 Calibrating economy…');
+                    economyAnchor = await ensureCampaignEconomyAnchor({
+                        chatId: setupSession.chatId,
+                        genre,
+                        premise: customInstructions,
+                    });
+                    setupSession.assertCurrent();
+                }
+                setOnboardingStatus('Rolling character…', '🎲 Rolling character…');
+                const creation = readCharacterCreationConfiguration();
                 const instruction = creationRequest(creation, {
                     genre, level, gearTier, name: selectedName, additional: customInstructions,
                     archetype: archetype === 'custom' ? '' : archetype,
                     economy: economyAnchor,
                 });
                 await runOnboardingCharacter(source, instruction, customInstructions, {
-                    session: setupSession, genre, characterName: selectedName, connectionSettings: getCharacterCreationConnectionSettings(),
+                    session: setupSession,
+                    genre,
+                    characterName: selectedName,
+                    connectionSettings: getCharacterCreationConnectionSettings(),
+                    onStatus: (text) => setOnboardingStatus(
+                        text,
+                        text === 'Creating Player Card…' ? '📜 Creating Player Card…' : '🎲 Rolling character…',
+                    ),
                 });
             } finally {
+                setOnboardingStatus('');
                 setOnboardingButtonsBusy(false);
             }
         };
@@ -384,7 +402,10 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             void generate().catch(error => {
                 console.error('[Multihog] Onboarding failed:', error);
                 if (el.isConnected && error.code !== 'CHARACTER_SETUP_DETACHED' && error.name !== 'AbortError') toastr.error(error.message, 'Character setup failed');
-            }).finally(() => setOnboardingButtonsBusy(false));
+            }).finally(() => {
+                setOnboardingStatus('');
+                setOnboardingButtonsBusy(false);
+            });
         });
     });
 

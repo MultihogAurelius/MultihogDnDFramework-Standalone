@@ -3275,7 +3275,8 @@ a.rt-discord-btn:hover {
     cursor: not-allowed;
 }
 
-.rt-aw-btn.is-busy:disabled {
+.rt-aw-btn.is-busy:disabled,
+.rt-quickstart-begin-btn.is-busy:disabled {
     opacity: 0.85;
     cursor: wait;
     animation: rt-aw-pulse 1.4s ease-in-out infinite;
@@ -6062,7 +6063,9 @@ body:has(> #rpg-tracker-agent.rt-detached-panel) #top-settings-holder:has(#right
 }
 
 .rt-random-char-btn.is-busy:disabled {
+    opacity: 0.85;
     cursor: wait;
+    animation: rt-aw-pulse 1.4s ease-in-out infinite;
 }
 
 .rt-onboarding-hero .rt-onboarding-hero-btn.rt-random-char-btn {
@@ -7257,6 +7260,9 @@ textarea.rt-cr-input {
     text-align: center;
 }
 [data-genre-picker][hidden] {
+    display: none !important;
+}
+[data-world-creation][hidden] {
     display: none !important;
 }
 .rt-world-bar button[data-world="create"] {
