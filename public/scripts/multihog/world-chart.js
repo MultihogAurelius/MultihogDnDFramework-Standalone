@@ -171,24 +171,50 @@ export function mountWorldChart(root, data, open) {
     try { if (colorRoutesToggle) colorRoutesToggle.checked = globalThis.localStorage?.getItem(COLOR_ROUTES_KEY) === 'true'; } catch { /* ignore */ }
     const output = root.querySelector('output');
     const places = root.querySelector('.places'), roads = root.querySelector('.roads');
+    const scaleEl = svg.querySelector('.scale');
     const territories = new Map(data.sites.flatMap(row => (row.territories || []).map(item => [item.id, item.label])));
     for (const row of data.territories || []) territories.set(row.id, row.label);
     for (const [id, label] of territories) select.add(new Option(label, id));
-    let zoom, x, y, scale, points, circles, start, drag;
+    let zoom, x, y, scale, points, circles, start, drag, rafId = 0, lastZoom = null;
+    let zoomFixedNodes = [], roadLabelNodes = [];
+    function cancelPanFrame() {
+        if (rafId) {
+            globalThis.cancelAnimationFrame?.(rafId);
+            rafId = 0;
+        }
+    }
     function syncRoadLabelVisibility() {
         const show = Boolean(roadLabelsToggle?.checked);
-        for (const el of layer.querySelectorAll('text.road')) {
+        for (const el of roadLabelNodes) {
             el.style.display = show ? '' : 'none';
         }
     }
-    function transform() {
+    function applyPan() {
         layer.setAttribute('transform', 'translate(' + x + ' ' + y + ') scale(' + zoom + ')');
-        const inv = zoom >= 1 ? 1 / zoom : Math.min(1.25, 1 / zoom);
-        for (const el of layer.querySelectorAll?.('[data-ax]') || []) {
-            el.setAttribute('transform', `translate(${el.getAttribute('data-ax')} ${el.getAttribute('data-ay')}) scale(${inv})`);
+    }
+    function schedulePan() {
+        if (typeof globalThis.requestAnimationFrame !== 'function') {
+            applyPan();
+            return;
         }
-        svg.querySelector('.scale').textContent = points.size || circles.length ? formatDistance(80 / scale / zoom, { precision: 3 }) : '';
-        syncRoadLabelVisibility();
+        if (rafId) return;
+        rafId = globalThis.requestAnimationFrame(() => {
+            rafId = 0;
+            applyPan();
+        });
+    }
+    function transform({ forceZoom = false } = {}) {
+        applyPan();
+        if (forceZoom || zoom !== lastZoom) {
+            lastZoom = zoom;
+            const inv = zoom >= 1 ? 1 / zoom : Math.min(1.25, 1 / zoom);
+            for (const entry of zoomFixedNodes) {
+                entry.el.setAttribute('transform', `translate(${entry.ax} ${entry.ay}) scale(${inv})`);
+            }
+            if (scaleEl) {
+                scaleEl.textContent = points.size || circles.length ? formatDistance(80 / scale / zoom, { precision: 3 }) : '';
+            }
+        }
     }
     function magnify(step) {
         const next = Math.min(32, Math.max(0.35, zoom * step));
@@ -210,11 +236,13 @@ export function mountWorldChart(root, data, open) {
         }
     }
     function reset() {
+        cancelPanFrame();
         zoom = 1;
         x = y = 0;
         render();
     }
     function render() {
+        cancelPanFrame();
         start = null;
         let partyPoint, project;
         ({ points, scale, circles, partyPoint, project } = markerLayout(data.sites, select.value, data.territories, data.party, data.routes));
@@ -222,7 +250,9 @@ export function mountWorldChart(root, data, open) {
         roads.replaceChildren();
         places.replaceChildren();
         output.textContent = points.size ? '' : (circles.length ? 'Open country — no sites located yet' : 'No sites located yet');
-        transform();
+        zoomFixedNodes = [];
+        roadLabelNodes = [];
+        transform({ forceZoom: true });
         const placed = [];
         for (const point of points.values()) {
             placed.push({ left: point.x - 8, right: point.x + 8, top: point.y - 8, bottom: point.y + 8 });
@@ -340,6 +370,13 @@ export function mountWorldChart(root, data, open) {
             label.setAttribute('x', 0);
             label.setAttribute('y', 0);
         }
+        zoomFixedNodes = [...(layer.querySelectorAll?.('[data-ax]') || [])].map(el => ({
+            el,
+            ax: el.getAttribute('data-ax'),
+            ay: el.getAttribute('data-ay'),
+        }));
+        roadLabelNodes = [...(layer.querySelectorAll?.('text.road') || [])];
+        transform({ forceZoom: true });
         syncRoadLabelVisibility();
     }
     select.onchange = reset;
@@ -363,22 +400,29 @@ export function mountWorldChart(root, data, open) {
             event.preventDefault();
             x += ({ ArrowLeft: 35, ArrowRight: -35 })[event.key] || 0;
             y += ({ ArrowUp: 35, ArrowDown: -35 })[event.key] || 0;
-            transform();
+            applyPan();
         }
     };
     svg.onpointerdown = event => {
         if (event.target.closest('[role=button]')) return;
-        drag = [event.clientX, event.clientY, x, y];
+        const ctm = svg.getScreenCTM?.();
+        const ratio = ctm?.a ? 1 / ctm.a : 1;
+        drag = { startX: event.clientX, startY: event.clientY, x0: x, y0: y, ratio };
+        svg.classList?.toggle?.('is-dragging', true);
         svg.setPointerCapture(event.pointerId);
     };
     svg.onpointermove = event => {
         if (!drag) return;
-        const ratio = 1 / svg.getScreenCTM().a;
-        x = drag[2] + (event.clientX - drag[0]) * ratio;
-        y = drag[3] + (event.clientY - drag[1]) * ratio;
-        transform();
+        x = drag.x0 + (event.clientX - drag.startX) * drag.ratio;
+        y = drag.y0 + (event.clientY - drag.startY) * drag.ratio;
+        schedulePan();
     };
-    svg.onlostpointercapture = () => { drag = null; };
+    svg.onlostpointercapture = () => {
+        drag = null;
+        svg.classList?.toggle?.('is-dragging', false);
+        cancelPanFrame();
+        applyPan();
+    };
     svg.addEventListener?.('wheel', event => {
         event.preventDefault();
         const ctm = svg.getScreenCTM?.();

@@ -15421,6 +15421,8 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .mh-atlas section { max-height:50vh; overflow:auto; font-size:14px; }
 .mh-atlas section button { display:block; margin:6px 0; }
 .mh-atlas svg { width:100%; background-color:#17282e; background-image:radial-gradient(#91b7b02f 1px, transparent 1px); background-size:20px 20px; border-radius:9px; touch-action:none; cursor:grab; }
+.mh-atlas svg.is-dragging { cursor:grabbing; }
+.mh-atlas svg > g { will-change:transform; transition:none; }
 .mh-atlas > svg,
 .mh-atlas > svg text { -webkit-user-select:none; user-select:none; }
 .mh-atlas > svg:focus:not(:focus-visible),
