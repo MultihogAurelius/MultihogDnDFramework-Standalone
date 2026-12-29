@@ -135,8 +135,7 @@ export async function compressEvolutionThreads({
     let error = '';
     for (let attempt = 0; attempt < 2; attempt++) {
         const raw = await collectText({ ...request, purpose: 'map-evolution-compress',
-            profile: { ...request.profile, config: { ...request.profile.config,
-                max_tokens: Math.max(1000, Math.min(8000, Number(settings.mapEvolutionMaxTokens) || 4000)) } },
+            profile: request.profile,
             messages: [{ role: 'system', content: system + (attempt ? `\nPrevious digest JSON was invalid: ${error}` : '') },
                 { role: 'user', content: userMessage }] });
         const parsed = parseMapArchitectResponse(raw);

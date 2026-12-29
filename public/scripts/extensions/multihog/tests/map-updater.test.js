@@ -384,7 +384,7 @@ describe('Map Updater', () => {
         expect(core).toContain("registerUpdaterTaskController(createManualTaskController");
         expect(core).toContain("readFirstPartyAgentConnection('map-updater')");
         const routing = readFileSync(new URL('../../../multihog/generation-configuration.js', import.meta.url), 'utf8');
-        expect(routing).toContain("'map-updater': ['mapUpdaterMaxTokens', 1000, 25000]");
+        expect(routing).toContain("'map-updater': ['mapUpdaterMaxTokens', 0, 0]");
         const bindings = readFileSync(new URL('../../../generation-client.js', import.meta.url), 'utf8');
         expect(bindings).toContain("['mapRuntimeConnectionSource', 'mapRuntimeConnectionProfileId', 'mapRuntimeCompletionPresetId']");
         expect(service).toContain("return updaterController.stop()");

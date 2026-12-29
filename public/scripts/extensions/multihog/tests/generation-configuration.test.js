@@ -24,8 +24,8 @@ it('captures generation bindings and combat memo from owning component views', (
     expect(read.mock.calls[0][1].fields).not.toContain('systemPromptTemplate');
     expect(read.mock.calls[0][1].fields).not.toContain('customFields');
 });
-it('preserves architect fallback, floor and explicitly larger output limits', () => {
-    for (const [input, output] of [[undefined, 25000], [500, 1000], [30000, 30000]]) {
+it('defaults map-architect output limit to 0 (uncapped) and passes explicit positive values through', () => {
+    for (const [input, output] of [[undefined, 0], [500, 500], [30000, 30000], [200000, 200000]]) {
         expect(readAgentConnection('map-architect', { read: () => ({ scopeId: 'current', value: { mapArchitectMaxTokens: input } }) }).maxTokens).toBe(output);
     }
 });

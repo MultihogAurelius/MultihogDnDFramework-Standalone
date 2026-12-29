@@ -10,7 +10,6 @@ export const ASI_FEAT_LEVELS = Object.freeze([4, 8, 12, 16, 19]);
 export const LEVEL_UP_MAX_DOCS_PER_SCOPE = 20;
 export const LEVEL_UP_MAX_DOC_BYTES = 128 * 1024;
 export const LEVEL_UP_MAX_TOTAL_BYTES = 512 * 1024;
-export const LEVEL_UP_MAX_TOKENS_CAP = 200_000;
 export const LEVEL_UP_SECTION_TAGS = Object.freeze(['CHARACTER', 'PARTY', 'BENCHED PARTY', 'ABILITIES', 'SPELLS']);
 export const LEVEL_UP_CHOICE_STEPS = Object.freeze(['attribute', 'feature', 'bab', 'skills', 'spells', 'other']);
 
@@ -330,8 +329,8 @@ export function invalidLevelUpTrackerState(value, changed = []) {
 export function invalidLevelUpMaxTokens(value, changed = []) {
     if (!changed.includes('levelUpMaxTokens') || value.levelUpMaxTokens === undefined) return null;
     const raw = value.levelUpMaxTokens;
-    if (!Number.isSafeInteger(raw) || raw < 0 || raw > LEVEL_UP_MAX_TOKENS_CAP) {
-        return `levelUpMaxTokens must be an integer between 0 and ${LEVEL_UP_MAX_TOKENS_CAP}.`;
+    if (!Number.isSafeInteger(raw) || raw < 0) {
+        return 'levelUpMaxTokens must be a non-negative integer.';
     }
     return null;
 }

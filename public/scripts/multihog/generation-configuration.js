@@ -4,8 +4,8 @@ import { readStateComponent } from '../extensions/multihog/src/state/sqlite-stat
 
 const limits = Object.freeze({ 'party-recruitment': ['levelUpMaxTokens', 0, 0], 'combat-initializer': ['maxTokens', 0, 0],
     'state-tracker': ['maxTokens', 0, 0], 'lorebook-agent': ['routerMaxTokens', 0, 0],
-    'map-architect': ['mapArchitectMaxTokens', 1000, 25000], 'map-updater': ['mapUpdaterMaxTokens', 1000, 25000],
-    'map-evolution': ['mapEvolutionMaxTokens', 1000, 25000], 'world-progression': ['routerMaxTokens', 0, 0] });
+    'map-architect': ['mapArchitectMaxTokens', 0, 0], 'map-updater': ['mapUpdaterMaxTokens', 0, 0],
+    'map-evolution': ['mapEvolutionMaxTokens', 0, 0], 'world-progression': ['routerMaxTokens', 0, 0] });
 
 /** Explicit routing inputs only; no prompts, media, lore or writable state. */
 export function readAgentConnection(kind, { read = readStateComponent } = {}) {
