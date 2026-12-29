@@ -147,7 +147,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
 
         const archetypes = getArchetypesForGenre(validGenre);
         const customCreation = readCharacterCreationConfiguration().customCreationEnabled;
-        const className = customCreation ? '__random__' : pickRandomArchetype(archetypes);
+        const className = (customCreation || instantActionInstructions) ? '__random__' : pickRandomArchetype(archetypes);
         const noLevel = s.onboardingLevel === 'none';
         const randomLevel = s.onboardingInstantActionRandomLevel === true;
         const level = resolveInstantActionStartingLevel({
