@@ -29,11 +29,14 @@ jobs:
           owner: ${{ github.repository_owner }}
 
       - name: Label if Author is a Repo Maintainer
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
-          actions: 'add-labels'
-          token: ${{ steps.app.outputs.token }}
-          issue-number: ${{ github.event.issue.number || github.event.pull_request.number }}
-          labels: '👷 Maintainer'
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const issue_number = context.payload.issue?.number ?? context.payload.pull_request?.number;
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number,
+              labels: ['👷 Maintainer'],
+            });

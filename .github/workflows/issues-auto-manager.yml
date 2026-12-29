@@ -40,43 +40,76 @@ jobs:
     steps:
       - name: ✅ Add "👍 Approved" for relevant labels
         if: contains(fromJSON('["👩‍💻 Good First Issue", "🙏 Help Wanted", "🪲 Confirmed", "⚠️ High Priority", "❕ Medium Priority", "💤 Low Priority"]'), github.event.label.name)
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
-          actions: 'add-labels'
-          token: ${{ github.token }}
-          labels: '👍 Approved'
+          github-token: ${{ github.token }}
+          script: |
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.issue.number,
+              labels: ['👍 Approved'],
+            });
 
       - name: ❌ Remove progress labels when issue is marked done or stale
         if: contains(fromJSON('["✅ Done", "✅ Done (staging)", "⚰️ Stale", "❌ wontfix"]'), github.event.label.name)
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
-          actions: 'remove-labels'
-          token: ${{ github.token }}
-          labels: '🧑‍💻 In Progress,🤔 Unsure,🤔 Under Consideration'
+          github-token: ${{ github.token }}
+          script: |
+            const labels = ['🧑‍💻 In Progress', '🤔 Unsure', '🤔 Under Consideration'];
+            for (const name of labels) {
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: context.payload.issue.number,
+                  name,
+                });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
 
       - name: ❌ Remove temporary labels when confirmed labels are added
         if: contains(fromJSON('["❌ wontfix","👍 Approved","👩‍💻 Good First Issue"]'), github.event.label.name)
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
-          actions: 'remove-labels'
-          token: ${{ github.token }}
-          labels: '🤔 Unsure,🤔 Under Consideration'
+          github-token: ${{ github.token }}
+          script: |
+            const labels = ['🤔 Unsure', '🤔 Under Consideration'];
+            for (const name of labels) {
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: context.payload.issue.number,
+                  name,
+                });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
 
       - name: ❌ Remove no bug labels when "🪲 Confirmed" is added
         if: github.event.label.name == '🪲 Confirmed'
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
-          actions: 'remove-labels'
-          token: ${{ github.token }}
-          labels: '✖️ Not Reproducible,✖️ Not A Bug'
+          github-token: ${{ github.token }}
+          script: |
+            const labels = ['✖️ Not Reproducible', '✖️ Not A Bug'];
+            for (const name of labels) {
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: context.payload.issue.number,
+                  name,
+                });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
 
   remove-stale-label:
     name: 🗑️ Remove Stale Label on Comment
@@ -86,14 +119,23 @@ jobs:
 
     steps:
       - name: Remove Stale Label
-        # 🤖 Issues Helper
-        # https://github.com/marketplace/actions/issues-helper
-        uses: actions-cool/issues-helper@a610082f8ac0cf03e357eb8dd0d5e2ba075e017e # v3.6.0
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
         with:
-          actions: 'remove-labels'
-          token: ${{ github.token }}
-          issue-number: ${{ github.event.issue.number }}
-          labels: '⚰️ Stale,🕸️ Inactive,🚏 Awaiting User Response,🛑 No Response'
+          github-token: ${{ github.token }}
+          script: |
+            const labels = ['⚰️ Stale', '🕸️ Inactive', '🚏 Awaiting User Response', '🛑 No Response'];
+            for (const name of labels) {
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: context.payload.issue.number,
+                  name,
+                });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
 
   write-auto-comments:
     name: 💬 Post Issue Comments Based on Labels
