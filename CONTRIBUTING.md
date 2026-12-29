@@ -19,6 +19,14 @@ I welcome focused fixes and improvements that make Multihog better for players a
 
 Independent plugins, optional adapters and external bridges belong in their own repositories, even if packaged under `extras/`. If the framework blocks a plugin, explain the limitation and submit the smallest useful framework change separately.
 
+## Know what Multihog already does
+
+**If I can tell from your PR that you don’t know what Multihog already does in the area you’re changing, I’ll smite it on the spot (`P0: HARD_INTERRUPT | DROP`).**
+
+After your summary, explain how Multihog handles the problem today. Give a concrete example of where it falls short and show how your change improves that same case. If you’re adding another system, explain why a smaller improvement to the existing one won’t do.
+
+For example, “long campaigns can exceed the narrator’s context window” doesn’t justify adding a retrieval-augmented generation (RAG) memory system. Multihog already uses a ReAct-based Lorebook Agent and layered summaries. Show me a campaign detail the narrator missed despite those systems, why it mattered to the player, and whether your proposed retrieval system recovered it.
+
 ## Negative engineering
 
 **Multihog operates on the principle of negative engineering. Do the most with the least.**
@@ -92,4 +100,4 @@ Either side may use these signals. When you see one, follow the action in the la
 - **`P3: IDLE_DRIFT`** — Set aside minor tangents until the core design is settled.
 - **`P2: DIMINISHING_RETURNS`** — The discussion is repeating itself. Summarize what remains unresolved or close the thread.
 - **`P1: DEADLOCK_DETECTED`** — Pause over a fundamental design disagreement and reconsider whether a third-party plugin would fit better.
-- **`P0: HARD_INTERRUPT | DROP`** — Immediate closure for an interchangeable or AI-written summary, an AI-proxied review reply, a private dependency reviewers cannot verify, or a drive-by submission of 10,000 or more lines without meaningful engagement.
+- **`P0: HARD_INTERRUPT | DROP`** — Immediate closure for a PR that shows unfamiliarity with the relevant existing features, an interchangeable or AI-written summary, an AI-proxied review reply, a private dependency reviewers cannot verify, or a drive-by submission of 10,000 or more lines without meaningful engagement.
