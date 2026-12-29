@@ -9,12 +9,12 @@ export function parseDiceFormula(value) {
     for (const term of terms) {
         const sign = term.startsWith('-') ? -1 : 1;
         const token = term.replace(/^[+-]/, '');
-        const die = token.match(/^([1-9]\d*)?d([1-9]\d*)(?:([kd][hl]?)([1-9]\d*))?$/i);
+        const die = token.match(/^([1-9]\d*)?d([1-9]\d*|f)(?:([kd][hl]?)([1-9]\d*))?$/i);
         if (die) {
-            const count = Number(die[1] || 1), sides = Number(die[2]), keep = Number(die[4] || 0);
+            const count = Number(die[1] || 1), fudge = die[2].toLowerCase() === 'f', sides = fudge ? 3 : Number(die[2]), keep = Number(die[4] || 0);
             diceCount += count;
             if (count > 100 || diceCount > 1000 || sides > 1_000_000_000 || !Number.isSafeInteger(keep)) return null;
-            parsed.push({ sign, count, sides, op: (die[3] || '').toLowerCase(), keep });
+            parsed.push({ sign, count, sides, ...(fudge ? { fudge: true } : {}), op: (die[3] || '').toLowerCase(), keep });
         } else if (/^\d+$/.test(token) && Number.isSafeInteger(Number(token)) && Number(token) <= 1_000_000_000) {
             parsed.push({ sign, constant: Number(token) });
         } else return null;
@@ -45,8 +45,10 @@ export function rollDiceFormula(value, { defaultFormula = '1d20', rollDie = secu
         const group = Array.from({ length: term.count }, () => {
             const result = rollDie(term.sides);
             if (!Number.isInteger(result) || result < 1 || result > term.sides) throw new RangeError('Invalid random die result.');
-            rolls.push(String(term.sign * result));
-            return result;
+            const face = term.fudge ? result - 2 : result;
+            const signed = term.sign * face;
+            rolls.push(term.fudge && signed > 0 ? '+1' : String(signed));
+            return face;
         });
         let kept = group;
         if (term.op) {
