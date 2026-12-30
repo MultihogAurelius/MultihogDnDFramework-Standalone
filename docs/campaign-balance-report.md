@@ -25,13 +25,14 @@ Framework robustness issue with unrecruited companions in combat needs fixing.
 
 | Party | Target completion | Observed (preliminary) | Sample size |
 | --- | --- | --- | --- |
-| L5 solo | 45–60% | **Defeated turn 20.** Survived first combat at 34% HP (lost 29), killed by spontaneously-generated Elite enemy (Hook-Frame Bulk, 52 HP) in second combat | 1 run (complete) |
-| L5 duo | 65–80% | First combat won (11 HP lost, 6 turns); reached catacombs; framework error stopped run | 1 complete + 1 partial |
-| L5 trio | 80–90% | In progress | 1 run (in progress) |
+| L5 solo | 45–60% | **0% (defeated turn 20).** Survived first combat at 34% HP, killed by spontaneously-generated Elite enemy | 1 run (complete) |
+| L5 duo | 65–80% | First combat won (11 HP lost); reached catacombs; framework error stopped run | 1 complete + 1 partial |
+| L5 trio | 80–90% | **0% (defeated turn 20).** Blazed through Depth 1 (0 HP loss), TPK'd in Depth 2 (78 HP lost in 3 turns) due to LLM stat inflation | 1 run (complete) |
 
-**Statistical uncertainty:** Sample sizes are too small (n=1-2 per scenario) for
-confidence intervals. Wilson score interval for n=2 is ±35-50 percentage points.
-These are directional findings, not statistically rigorous estimates.
+**Statistical uncertainty:** Sample sizes are too small (n=1 per scenario) for
+confidence intervals. These are directional findings, not statistically rigorous
+estimates. All runs ended in defeat or framework error — no run has completed
+the full campaign.
 
 ## Before and After Comparison
 
@@ -41,12 +42,18 @@ These are directional findings, not statistically rigorous estimates.
 | L5 duo, short route | 4 | Yes (turn 4) | 54 | TPK in first combat |
 | Root cause | — | — | — | All creatures defaulted to Soldier tier (24 HP, +5 attack, 1d10+3) |
 
-### After tier keywords (pilot-validate-v3, pilot-solo-trio-v1)
+### After tier keywords v2 (pilot-validate-v3, pilot-solo-trio-v1)
 | Scenario | Turns | Outcome | HP lost | Deepest location |
 | --- | --- | --- | --- | --- |
 | L5 duo, pilot | 26 | Framework error | 11 (first combat) | Bone-Lined Catacombs |
-| L5 solo, pilot | 20 | **Defeated (turn 20)** | 29 (first combat) + 15 (second combat) | Desecrated Nave |
+| L5 solo, pilot | 20 | **Defeated** | 47 total | Desecrated Nave |
+| L5 trio, pilot | 20 | **Defeated** | 78 total | Bridge of Cinders (Depth 2) |
 | L5 duo, scripted | 5+ | In combat | 33 (2 turns) | Cathedral Approach |
+
+### After stat inflation fix v3 (pilot-trio-v2-statfix, in progress)
+| Scenario | Turns | Outcome | HP lost | Deepest location |
+| --- | --- | --- | --- | --- |
+| L5 trio, pilot | in progress | — | — | — |
 
 ## Encounter-Specific Findings
 
@@ -78,6 +85,20 @@ These are directional findings, not statistically rigorous estimates.
 
 ### Inner Sanctum — Lord of Terror (Boss champion, 1)
 - Not yet reached in any run. Difficulty unknown.
+
+### Depth 2 Stat Inflation (critical finding)
+- **Problem:** Combat Initializer generated 44 HP, +9 attack, 2d6+4+1d6 fire
+  for "Soldier-tier" Lava Maw (band: 18-30 HP, +3-6 attack) — **two tiers above
+  the label**. Also generated Magma Breath (3d6 AoE) and Molten Crust
+  (retaliatory damage) — Elite+ abilities on a Soldier-tier creature.
+- **Cause:** LLM overrides tier keywords based on narrative context. "Magma-crusted
+  predators" in a "hellscape" reads as more dangerous than the tier label suggests.
+  Depth 1 stats were within band; Depth 2 stats were inflated.
+- **Impact:** Trio blazed through Depth 1 (0 HP loss) then TPK'd in Depth 2
+  (78 HP lost in 3 turns). Massive difficulty spike between depths.
+- **Fix (v3):** Lowered Depth 2 tier keywords to compensate (Soldier→Minion for
+  trash, Elite→Soldier for Blood Knights, Boss→Elite for champions). Added
+  explicit stat scaling guidance to campaign instructions.
 
 ## Resource Consumption and Resting
 
