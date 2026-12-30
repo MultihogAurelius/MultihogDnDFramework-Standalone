@@ -2207,266 +2207,6 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     </div>
                     <div class="rt-aw-world-preview" id="rt-aw-world-preview">No saved world selected — options below start in a fresh world.</div>
                 </section>
-                <div class="rt-adventure-wizard" id="rt-adventure-wizard">
-                    <button type="button" class="rt-aw-header-toggle" id="rt-aw-toggle" aria-expanded="false" aria-controls="rt-aw-body">
-                        <span class="rt-aw-header-copy">
-                            <span class="rt-aw-title">🗺️ Create Adventure</span>
-                            <small class="rt-aw-subtitle">Choose a world, create your character and begin with a narrated opening.</small>
-                        </span>
-                        <span class="rt-aw-chevron" aria-hidden="true">&#9656;</span>
-                    </button>
-                    <div class="rt-aw-body" id="rt-aw-body" style="display:none;">
-                        <div class="rt-aw-autofill-bar">
-                            <div class="rt-aw-btn-group">
-                                <button type="button" class="rt-aw-btn" id="rt-aw-fill-me" title="Use the World Generation model with a random creative seed to draft an editable adventure setup across all tabs without launching.">✨ Fill for Me</button>
-                                <button type="button" class="rt-aw-btn" id="rt-aw-fill-me-instructions" aria-expanded="false" aria-controls="rt-aw-autofill-prompt" title="Give short instructions and let the World Generation model draft the adventure setup across all tabs.">📝 Fill for Me with Instructions</button>
-                                <button type="button" class="rt-aw-btn" id="rt-aw-fill-page" title="Use the World Generation model to fill only the active tab using what is already filled across the form.">📄 Fill This Page</button>
-                                <button type="button" class="rt-aw-btn" id="rt-aw-reset-all" title="Reset all Create Adventure fields and text box sizes to defaults.">↺ Reset All</button>
-                            </div>
-                            <div class="rt-aw-autofill-prompt" id="rt-aw-autofill-prompt" style="display:none;">
-                                <label class="rt-aw-label" for="rt-aw-autofill-instructions">
-                                    <span>Auto-Fill Instructions</span>
-                                    <small>Uses the World Generation model with your instructions to fill all tabs or just the active tab. You can edit all fields before launching.</small>
-                                </label>
-                                <textarea id="rt-aw-autofill-instructions" class="text_pole rt-aw-textarea" rows="2" maxlength="2000" placeholder="e.g. A fog-bound coastal mystery with maritime smuggling, low magic, and a skeptical harbor inspector."></textarea>
-                                <div class="rt-aw-btn-group">
-                                    <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-autofill-run" title="Fill all tabs using these instructions.">✨ Fill All for Me</button>
-                                    <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-autofill-run-page" title="Fill only the active tab using these instructions and what is already filled across the form.">📄 Fill This Page</button>
-                                    <button type="button" class="rt-aw-btn" id="rt-aw-autofill-cancel-prompt">Cancel</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="rt-aw-tabs" role="tablist" aria-label="Create Adventure sections">
-                            <button type="button" class="rt-aw-tab-btn is-active" data-aw-tab="world" role="tab" aria-selected="true">World</button>
-                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="character" role="tab" aria-selected="false">Character</button>
-                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="adventure" role="tab" aria-selected="false">Opener</button>
-                            <button type="button" class="rt-aw-tab-btn" data-aw-tab="review" role="tab" aria-selected="false">Review</button>
-                        </div>
-
-                        <div class="rt-aw-pane" data-aw-pane="world">
-                            <div class="rt-world-target-echo" data-world-target-echo="adventure">Using a fresh world (choose a saved world above to reuse one).</div>
-                            <div class="rt-aw-field-label" data-genre-picker>Genre</div>
-                            <div class="rt-aw-btn-group" data-genre-picker role="group" aria-label="Create Adventure genre">
-                                <button type="button" class="rt-aw-genre-btn is-selected" data-genre="fantasy" aria-pressed="true">⚔️ Fantasy</button>
-                                <button type="button" class="rt-aw-genre-btn" data-genre="realistic" aria-pressed="false">🏙️ Modern</button>
-                                <button type="button" class="rt-aw-genre-btn" data-genre="scifi" aria-pressed="false">🚀 Sci-Fi</button>
-                                <button type="button" class="rt-aw-genre-btn" data-genre="horror" aria-pressed="false">👻 Horror</button>
-                            </div>
-
-                            <div class="rt-aw-field-label" data-world-creation>Time &amp; Date</div>
-                            <div class="rt-aw-time-controls" data-world-creation>
-                                <div class="rt-seg-toggle" id="rt-aw-date-seg" role="group" title="Choose the calendar format used for [TIME] tracking.">
-                                    <button type="button" data-value="day" class="${!useDdMmYy ? 'active' : ''}">Day 1</button>
-                                    <button type="button" data-value="date" class="${useDdMmYy ? 'active' : ''}">DD MMM YYYY</button>
-                                </div>
-                                <input type="text" id="rt-aw-start-date" class="text_pole rt-aw-time-input" value="${escapeHtml(startDateInputVal)}" placeholder="01 Jan 2026" style="width: 108px; text-align: center; display: ${useDdMmYy ? 'inline-block' : 'none'};" />
-                                <div class="rt-seg-toggle" id="rt-aw-clock-seg" role="group" title="Choose the clock format used for [TIME] tracking.">
-                                    <button type="button" data-value="12" class="${!use24h ? 'active' : ''}">12h</button>
-                                    <button type="button" data-value="24" class="${use24h ? 'active' : ''}">24h</button>
-                                </div>
-                                <input type="text" id="rt-aw-start-time" class="text_pole rt-aw-time-input" value="${escapeHtml(startTimeInputVal)}" placeholder="${use24h ? '08:00' : '08:00 AM'}" title="Initial time of day for the very first [TIME] block." style="width: 84px; text-align: center;" />
-                            </div>
-
-                            <label class="rt-aw-label" for="rt-aw-premise" data-world-creation>
-                                <span>Premise (optional)</span>
-                                <small>Set the tone and central tensions for this adventure.</small>
-                            </label>
-                            <textarea id="rt-aw-premise" data-world-creation class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="e.g. A low-fantasy frontier kingdom suffering from a succession crisis. Magic is rare, dangerous and religiously persecuted."></textarea>
-
-                            <details class="rt-aw-subdrawer" data-world-creation>
-                                <summary class="rt-aw-subdrawer-summary">Import Existing Material (optional)</summary>
-                                <div class="rt-aw-subdrawer-body" id="rt-aw-import-host"></div>
-                            </details>
-
-                            <div class="rt-aw-counts-header" data-world-creation>
-                                <span class="rt-aw-field-label">Additional Entities to Generate</span>
-                                <small class="rt-aw-muted">Defaults to 0 when importing. Set both to 0 to use existing characters and factions.</small>
-                            </div>
-                            <div class="rt-aw-counts-grid" data-world-creation>
-                                <label class="rt-aw-count-field" for="rt-aw-count-fac">
-                                    <span>Factions</span>
-                                    <input type="number" id="rt-aw-count-fac" class="text_pole" min="0" max="20" step="1" value="2" />
-                                </label>
-                                <label class="rt-aw-count-field" for="rt-aw-count-npc">
-                                    <span>NPCs</span>
-                                    <input type="number" id="rt-aw-count-npc" class="text_pole" min="0" max="20" step="1" value="6" />
-                                </label>
-                            </div>
-
-                            <label class="rt-aw-label" for="rt-aw-world-instructions" data-world-creation>
-                                <span>World Instructions (optional)</span>
-                            </label>
-                            <textarea id="rt-aw-world-instructions" data-world-creation class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="Optional constraints or themes for additional factions and NPCs."></textarea>
-
-                            <label class="rt-aw-check-row" for="rt-aw-economy-anchor" data-world-creation>
-                                <input type="checkbox" id="rt-aw-economy-anchor" checked />
-                                <span>Generate Economy Anchor</span>
-                                <i class="fa-solid fa-circle-question rt-aw-help-icon" tabindex="0" role="img" aria-label="Note about Economy Anchor" title="Generates a compact 3-line currency and price scale for the setting so starting gear, wealth, bounties, and merchant prices stay consistent."></i>
-                                <small class="rt-aw-muted">Calibrates currency, gear values, and payouts to the world.</small>
-                            </label>
-                        </div>
-
-                        <div class="rt-aw-pane" data-aw-pane="character" style="display:none;">
-                            <label class="rt-aw-check-row" for="rt-aw-create-character">
-                                <input type="checkbox" id="rt-aw-create-character" checked />
-                                <span>Create character</span>
-                                <small class="rt-aw-muted">Uncheck to build only the world now and create your character afterward using the Character Creator.</small>
-                            </label>
-
-                            <div id="rt-aw-char-fields" class="rt-aw-char-fields">
-                            <label class="rt-aw-check-row" for="rt-aw-connect-world">
-                                <input type="checkbox" id="rt-aw-connect-world" checked />
-                                <span>Connect character to world</span>
-                                <i class="fa-solid fa-circle-question rt-aw-help-icon" tabindex="0" role="img" aria-label="Note about connecting character to world" title="Can make the start confusing because the model might assume you're already knowledgeable about the world."></i>
-                                <small class="rt-aw-muted">Weaves plausible ties to the starting scenario, factions, and NPCs without overriding level or preferences.</small>
-                            </label>
-
-                            <div class="rt-aw-name-row">
-                                <input type="text" id="rt-aw-char-name" class="text_pole rt-aw-name-input" placeholder="Character name (blank = AI chooses)" autocomplete="off" />
-                                <button type="button" class="rt-aw-btn" id="rt-aw-roll-name">🎲 Roll Name</button>
-                            </div>
-
-                            <div class="rt-aw-char-grid">
-                                <label class="rt-aw-select-field" for="rt-aw-char-class">
-                                    <span>Archetype</span>
-                                    <select id="rt-aw-char-class" class="text_pole"></select>
-                                </label>
-                                <label class="rt-aw-select-field" for="rt-aw-char-level">
-                                    <span>Level</span>
-                                    <select id="rt-aw-char-level" class="text_pole">
-                                        <option value="none"${onboardingLevelIsNone ? ' selected' : ''}>N/A — No Levels</option>
-                                        ${[...Array(20).keys()].map(i => {
-                                            const lvl = i + 1;
-                                            const isSel = !onboardingLevelIsNone && lvl === onboardingLevelNum ? ' selected' : '';
-                                            return `<option value="${lvl}"${isSel}>Level ${lvl}</option>`;
-                                        }).join('')}
-                                    </select>
-                                </label>
-                                <label class="rt-aw-select-field" for="rt-aw-gear-tier">
-                                    <span>Gear Tier</span>
-                                    <select id="rt-aw-gear-tier" class="text_pole">${gearTierOptions}</select>
-                                </label>
-                                <label class="rt-aw-select-field" for="rt-aw-persona-words">
-                                    <span>Player Card length</span>
-                                    <select id="rt-aw-persona-words" class="text_pole">
-                                        ${[100, 150, 200, 300, 400, 500, 750, 1000].map(n => {
-                                            const selected = String(obSettings.onboardingPersonaWords || '150') === String(n) ? ' selected' : '';
-                                            return `<option value="${n}"${selected}>${n} words</option>`;
-                                        }).join('')}
-                                        <option value="other"${obSettings.onboardingPersonaWords === 'other' ? ' selected' : ''}>Custom…</option>
-                                    </select>
-                                </label>
-                                <input id="rt-aw-persona-words-custom" type="number" class="text_pole" value="${escapeHtml(String(obSettings.onboardingPersonaWordsCustom || ''))}" style="display:${obSettings.onboardingPersonaWords === 'other' ? 'inline-block' : 'none'};" placeholder="50–5000" min="50" max="5000" aria-label="Custom Player Card word count" />
-                            </div>
-
-                            <label class="rt-aw-check-row" for="rt-aw-random-level">
-                                <input type="checkbox" id="rt-aw-random-level" ${obSettings.onboardingInstantActionRandomLevel === true ? 'checked' : ''} />
-                                <span>Random starting level (1–10)</span>
-                            </label>
-
-                            <label class="rt-aw-check-row" for="rt-aw-guide-world">
-                                <input type="checkbox" id="rt-aw-guide-world" />
-                                <span>Use character info to guide world creation</span>
-                                <small class="rt-aw-muted">Uses the archetype and Character Initial Setup to guide the world’s themes.</small>
-                            </label>
-
-                            <label class="rt-aw-label" for="rt-aw-char-instructions">
-                                <span>Character Initial Setup (optional)</span>
-                                <small>Explicit preferences (including level, species, or gear) take precedence during character creation.</small>
-                            </label>
-                            <textarea id="rt-aw-char-instructions" class="text_pole rt-aw-textarea" rows="2" maxlength="1000" placeholder="e.g. Level 3 scarred former scout with a silver compass"></textarea>
-                            </div>
-                        </div>
-
-                        <div class="rt-aw-pane" data-aw-pane="adventure" style="display:none;">
-                            <label class="rt-aw-label" for="rt-aw-starting-circumstances">
-                                <span>Starting Circumstances (optional)</span>
-                                <small>Guides the opening situation, mood, or immediate local events.</small>
-                            </label>
-                            <textarea id="rt-aw-starting-circumstances" class="text_pole rt-aw-textarea" rows="3" maxlength="8000" placeholder="e.g. Heavy winter rains have washed out the bridge at the edge of town just as an envoy arrives."></textarea>
-
-                            <label class="rt-aw-label" for="rt-aw-opening-instructions">
-                                <span>Additional Opening Narration Instructions (optional)</span>
-                                <small>One-time guidance for the opening scene only — never saved to later turns.</small>
-                            </label>
-                            <textarea id="rt-aw-opening-instructions" class="text_pole rt-aw-textarea" rows="2" maxlength="3000" placeholder="e.g. Open in media res at dusk in the tavern yard."></textarea>
-
-                            <label class="rt-aw-check-row" for="rt-aw-review-mode">
-                                <input type="checkbox" id="rt-aw-review-mode" />
-                                <span>Review before continuing</span>
-                                <small class="rt-aw-muted">Pauses after world &amp; scenario generation, and again after character creation.</small>
-                            </label>
-                        </div>
-
-                        <div class="rt-aw-pane" data-aw-pane="review" style="display:none;">
-                            <div class="rt-aw-review-block">
-                                <div class="rt-aw-review-heading">
-                                    <span>Committed World</span>
-                                    <button type="button" class="rt-aw-btn" id="rt-aw-attach-artwork" style="display:none;">🖼️ Attach Artwork</button>
-                                </div>
-                                <div id="rt-aw-review-world" class="rt-aw-review-content"></div>
-                            </div>
-
-                            <div class="rt-aw-review-block">
-                                <div class="rt-aw-review-heading">
-                                    <span>Initial Scenario (temporary draft)</span>
-                                    <button type="button" class="rt-aw-btn" id="rt-aw-regen-scenario" style="display:none;">🔄 Regenerate Scenario</button>
-                                </div>
-                                <div id="rt-aw-scenario-title" class="rt-aw-scenario-title"></div>
-                                <textarea id="rt-aw-scenario-editor" class="text_pole rt-aw-textarea" rows="5" placeholder="Generated scenario will appear here for inspection or editing." disabled></textarea>
-                                <div id="rt-aw-scenario-refs" class="rt-aw-ref-list"></div>
-                            </div>
-
-                            <div class="rt-aw-review-block">
-                                <div class="rt-aw-review-heading"><span>Player Character</span></div>
-                                <div id="rt-aw-review-char" class="rt-aw-review-content"></div>
-                            </div>
-
-                            <div class="rt-aw-btn-group rt-aw-review-actions">
-                                <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-continue-char" style="display:none;">Continue to Character Creation</button>
-                                <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-begin-opening" style="display:none;">Begin Adventure</button>
-                                <button type="button" class="rt-aw-btn" id="rt-aw-retry-stage" style="display:none;">🔄 Retry Failed Stage</button>
-                            </div>
-                        </div>
-
-                        <details class="rt-aw-subdrawer rt-aw-models-drawer" id="rt-aw-models-panel">
-                            <summary class="rt-aw-subdrawer-summary">Generation Models (this run only)</summary>
-                            <div class="rt-aw-subdrawer-body">
-                                <div class="rt-aw-models-grid">
-                                    <label class="rt-aw-select-field" for="rt-aw-model-world" data-world-creation>
-                                        <span>World Generation (Stages 3–4)</span>
-                                        <select id="rt-aw-model-world" class="text_pole"></select>
-                                    </label>
-                                    <label class="rt-aw-select-field" for="rt-aw-model-scenario">
-                                        <span>Scenario Generation (Stage 5)</span>
-                                        <select id="rt-aw-model-scenario" class="text_pole"></select>
-                                    </label>
-                                </div>
-                                <div class="rt-aw-btn-group">
-                                    <button type="button" class="rt-aw-btn" id="rt-aw-refresh-models">🔄 Refresh Profiles</button>
-                                </div>
-                                <div id="rt-aw-models-preview" class="rt-aw-models-preview"></div>
-                                <div id="rt-aw-narrator-warning" class="rt-aw-notice rt-aw-notice-warn" style="display:none;" role="status"></div>
-                                <div id="rt-aw-profile-error" class="rt-aw-notice rt-aw-notice-error" style="display:none;" role="alert"></div>
-                            </div>
-                        </details>
-
-                        <div class="rt-aw-footer">
-                            <div class="rt-aw-meta-row">
-                                <span id="rt-aw-call-estimate" class="rt-aw-meta-item">Estimated model calls: 8</span>
-                                <span class="rt-aw-meta-item">Elapsed: <strong id="rt-aw-elapsed">0:00</strong></span>
-                            </div>
-                            <div id="rt-aw-entity-progress" class="rt-aw-progress-detail"></div>
-                            <div id="rt-aw-status" class="rt-aw-status" role="status">Configure your adventure and click Generate &amp; Play.</div>
-                            <div class="rt-aw-btn-group rt-aw-primary-actions">
-                                <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-generate-play">🗺️ Generate &amp; Play</button>
-                                <button type="button" class="rt-aw-btn rt-aw-btn-danger" id="rt-aw-cancel" style="display:none;">Cancel</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
                 <div class="rt-onboarding-hero">
                     <button type="button" class="rt-onboarding-hero-btn rt-random-char-btn" data-archetype="char_roll">🎲 Character Creator</button>
                     <div class="rt-onboarding-hero-sub">Build your character step by step — presets, Lorebook Player Card, and full stat generation.</div>
@@ -2474,7 +2214,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
                 <div class="rt-onboarding-drawer rt-onboarding-instant-drawer" id="rt-quickstart">
                 <button type="button" class="rt-onboarding-drawer-toggle" id="rt-onboarding-instant-toggle" aria-expanded="false" aria-controls="rt-onboarding-instant-body">
-                    <span class="rt-onboarding-drawer-toggle-label"><span class="rt-onboarding-drawer-icon" aria-hidden="true">⚡</span><span>Instant Action<small>Pick a genre and jump straight in — no world creation</small></span></span>
+                    <span class="rt-onboarding-drawer-toggle-label"><span class="rt-onboarding-drawer-icon" aria-hidden="true">⚡</span><span>Instant Action<small>Jump into your selected world or start fresh</small></span></span>
                     <span class="rt-onboarding-drawer-chevron" aria-hidden="true">&#9656;</span>
                 </button>
                 <div class="rt-onboarding-drawer-body" id="rt-onboarding-instant-body">
@@ -2538,101 +2278,340 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 </div>
                 </div>
 
-                <div class="rt-onboarding-secondary rt-onboarding-drawer rt-onboarding-other-drawer">
+                <div class="rt-onboarding-secondary rt-onboarding-drawer rt-onboarding-other-drawer" id="rt-adventure-wizard">
                 <button type="button" class="rt-onboarding-drawer-toggle" id="rt-onboarding-drawer-toggle" aria-expanded="false" aria-controls="rt-onboarding-drawer-body">
                     <span class="rt-onboarding-drawer-toggle-label"><span class="rt-onboarding-drawer-icon" aria-hidden="true"><i class="fa-solid fa-compass"></i></span><span>Other Ways to Begin<small>Fine-tune your starting character and campaign settings</small></span></span>
                     <span class="rt-onboarding-drawer-chevron" aria-hidden="true">&#9656;</span>
                 </button>
                 <div class="rt-onboarding-drawer-body" id="rt-onboarding-drawer-body">
                 <div class="rt-onboarding-drawer-body-inner">
-                <!-- Configuration Grid -->
-                <div style="display: flex; flex-direction: column; gap: 8px; width: 100%; margin: 4px 0; flex-shrink: 0;">
-                    <div class="rt-onboarding-config-row">
-                        <div class="rt-onboarding-field">
-                            <span class="rt-onboarding-field-label">Level <span class="rt-cr-help-icon" title="Pick 'N/A' if your system doesn't use numeric character levels — Custom generation will not invent a level, XP, or D&D-style level indicator.">?</span></span>
-                            <select id="rt-starting-level" class="text_pole" style="width: auto; min-width: 60px; padding: 2px 4px; font-size: 11px; height: 22px; border-radius: 4px; background: var(--black70a);">
-                                <option value="none"${onboardingLevelIsNone ? ' selected' : ''}>N/A — No Levels</option>
-                                ${[...Array(20).keys()].map(i => {
-                                    const lvl = i + 1;
-                                    const isSel = !onboardingLevelIsNone && lvl === onboardingLevelNum ? 'selected' : '';
-                                    return `<option value="${lvl}" ${isSel}>Level ${lvl}</option>`;
-                                }).join('')}
-                            </select>
-                        </div>
-                        <div class="rt-onboarding-field" data-genre-picker>
-                            <span class="rt-onboarding-field-label">Genre</span>
-                            <select id="rt-onboarding-genre" class="text_pole" style="width: auto; min-width: 90px; padding: 2px 4px; font-size: 11px; height: 22px; border-radius: 4px; background: var(--black70a);">
-                                <option value="fantasy" ${onboardingGenre === 'fantasy' ? 'selected' : ''}>⚔️ Fantasy RPG</option>
-                                <option value="realistic" ${onboardingGenre === 'realistic' ? 'selected' : ''}>🏙️ Modern / Realistic</option>
-                                <option value="scifi" ${onboardingGenre === 'scifi' ? 'selected' : ''}>🚀 Sci-Fi</option>
-                                <option value="horror" ${onboardingGenre === 'horror' ? 'selected' : ''}>👻 Horror</option>
-                            </select>
-                        </div>
-                        <div class="rt-onboarding-field">
-                            <span class="rt-onboarding-field-label">Gear Tier</span>
-                            <select id="rt-onboarding-gear-tier" class="text_pole" title="How well-equipped the generated character should be." style="width: auto; min-width: 110px; padding: 2px 4px; font-size: 11px; height: 22px; border-radius: 4px; background: var(--black70a);">
-                                ${gearTierOptions}
-                            </select>
-                        </div>
-                        <div class="rt-onboarding-field">
-                            <span class="rt-onboarding-field-label">Time &amp; Date</span>
-                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                                <div class="rt-seg-toggle" id="rt-onboarding-date-seg" role="group" title="Choose the calendar format used for [TIME] tracking.">
-                                    <button type="button" data-value="day" class="${!useDdMmYy ? 'active' : ''}">Day 1</button>
-                                    <button type="button" data-value="date" class="${useDdMmYy ? 'active' : ''}">DD MMM YYYY</button>
+
+                    <div hidden>
+                        <details id="rt-campaign-world" class="rt-world-library-starters">
+                            <summary class="rt-world-library-button">Fresh campaign settings</summary>
+                            <p>These settings apply when you choose Generate &amp; Play in Other Ways to Begin. They do not create a library entry.</p>
+                            <div class="rt-aw-pane" data-aw-pane="world">
+                                <div class="rt-aw-field-label" data-genre-picker>Genre</div>
+                                <div class="rt-aw-btn-group" data-genre-picker role="group" aria-label="Fresh campaign genre">
+                                    <button type="button" class="rt-aw-genre-btn is-selected" data-genre="fantasy" aria-pressed="true">⚔️ Fantasy</button>
+                                    <button type="button" class="rt-aw-genre-btn" data-genre="realistic" aria-pressed="false">🏙️ Modern</button>
+                                    <button type="button" class="rt-aw-genre-btn" data-genre="scifi" aria-pressed="false">🚀 Sci-Fi</button>
+                                    <button type="button" class="rt-aw-genre-btn" data-genre="horror" aria-pressed="false">👻 Horror</button>
                                 </div>
-                                <input type="text" id="rt-onboarding-start-date" class="text_pole" value="${startDateInputVal}" placeholder="01 Jan 2026" style="width: 108px; text-align: center; height: 22px; font-size: 11px; border-radius: 4px; background: var(--black70a); display: ${useDdMmYy ? 'inline-block' : 'none'};" />
-                                <div class="rt-seg-toggle" id="rt-onboarding-clock-seg" role="group" title="Choose the clock format used for [TIME] tracking.">
-                                    <button type="button" data-value="12" class="${!use24h ? 'active' : ''}">12h</button>
-                                    <button type="button" data-value="24" class="${use24h ? 'active' : ''}">24h</button>
+
+                                <div class="rt-aw-field-label" data-world-creation>Time &amp; Date</div>
+                                <div class="rt-aw-time-controls" data-world-creation>
+                                    <div class="rt-seg-toggle" id="rt-aw-date-seg" role="group" title="Choose the calendar format used for [TIME] tracking.">
+                                        <button type="button" data-value="day" class="${!useDdMmYy ? 'active' : ''}">Day 1</button>
+                                        <button type="button" data-value="date" class="${useDdMmYy ? 'active' : ''}">DD MMM YYYY</button>
+                                    </div>
+                                    <input type="text" id="rt-aw-start-date" class="text_pole rt-aw-time-input" value="${escapeHtml(startDateInputVal)}" placeholder="01 Jan 2026" style="width: 108px; text-align: center; display: ${useDdMmYy ? 'inline-block' : 'none'};" />
+                                    <div class="rt-seg-toggle" id="rt-aw-clock-seg" role="group" title="Choose the clock format used for [TIME] tracking.">
+                                        <button type="button" data-value="12" class="${!use24h ? 'active' : ''}">12h</button>
+                                        <button type="button" data-value="24" class="${use24h ? 'active' : ''}">24h</button>
+                                    </div>
+                                    <input type="text" id="rt-aw-start-time" class="text_pole rt-aw-time-input" value="${escapeHtml(startTimeInputVal)}" placeholder="${use24h ? '08:00' : '08:00 AM'}" title="Initial time of day for the very first [TIME] block." style="width: 84px; text-align: center;" />
                                 </div>
-                                <input type="text" id="rt-onboarding-start-time" class="text_pole" value="${startTimeInputVal}" placeholder="${use24h ? '08:00' : '08:00 AM'}" title="Initial time of day for the very first [TIME] block." style="width: 74px; text-align: center; height: 22px; font-size: 11px; border-radius: 4px; background: var(--black70a);" />
+
+                                <label class="rt-aw-label" for="rt-aw-premise" data-world-creation>
+                                    <span>Premise (optional)</span>
+                                    <small>Set the tone and central tensions for this adventure.</small>
+                                </label>
+                                <textarea id="rt-aw-premise" data-world-creation class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="e.g. A low-fantasy frontier kingdom suffering from a succession crisis. Magic is rare, dangerous and religiously persecuted."></textarea>
+
+                                <details class="rt-aw-subdrawer" data-world-creation>
+                                    <summary class="rt-aw-subdrawer-summary">Import Existing Material (optional)</summary>
+                                    <div class="rt-aw-subdrawer-body" id="rt-aw-import-host"></div>
+                                </details>
+
+                                <div class="rt-aw-counts-header" data-world-creation>
+                                    <span class="rt-aw-field-label">Additional Entities to Generate</span>
+                                    <small class="rt-aw-muted">Defaults to 0 when importing. Set both to 0 to use existing characters and factions.</small>
+                                </div>
+                                <div class="rt-aw-counts-grid" data-world-creation>
+                                    <label class="rt-aw-count-field" for="rt-aw-count-fac">
+                                        <span>Factions</span>
+                                        <input type="number" id="rt-aw-count-fac" class="text_pole" min="0" max="20" step="1" value="2" />
+                                    </label>
+                                    <label class="rt-aw-count-field" for="rt-aw-count-npc">
+                                        <span>NPCs</span>
+                                        <input type="number" id="rt-aw-count-npc" class="text_pole" min="0" max="20" step="1" value="6" />
+                                    </label>
+                                </div>
+
+                                <label class="rt-aw-label" for="rt-aw-world-instructions" data-world-creation>
+                                    <span>World Instructions (optional)</span>
+                                </label>
+                                <textarea id="rt-aw-world-instructions" data-world-creation class="text_pole rt-aw-textarea" rows="2" maxlength="8000" placeholder="Optional constraints or themes for additional factions and NPCs."></textarea>
+
+                                <label class="rt-aw-check-row" for="rt-aw-economy-anchor" data-world-creation>
+                                    <input type="checkbox" id="rt-aw-economy-anchor" checked />
+                                    <span>Generate Economy Anchor</span>
+                                    <i class="fa-solid fa-circle-question rt-aw-help-icon" tabindex="0" role="img" aria-label="Note about Economy Anchor" title="Generates a compact 3-line currency and price scale for the setting so starting gear, wealth, bounties, and merchant prices stay consistent."></i>
+                                    <small class="rt-aw-muted">Calibrates currency, gear values, and payouts to the world.</small>
+                                </label>
+                                <label class="rt-aw-check-row" for="rt-aw-guide-world" data-world-creation>
+                                    <input type="checkbox" id="rt-aw-guide-world" />
+                                    <span>Use character info to guide world creation</span>
+                                    <small class="rt-aw-muted">Uses the archetype and Character Initial Setup to guide the world’s themes.</small>
+                                </label>
+                            </div>
+
+                        </details>
+                    </div>
+                    <div class="rt-aw-body">
+                        <div class="rt-world-target-echo" data-world-target-echo="adventure">Using a fresh world · Configure it in Manage / Create.</div>
+                        <div class="rt-aw-autofill-bar">
+                            <div class="rt-aw-btn-group">
+                                <button type="button" class="rt-aw-btn" id="rt-aw-fill-me" title="Use the World Generation model with a random creative seed to draft an editable adventure setup without launching.">✨ Fill for Me</button>
+                                <button type="button" class="rt-aw-btn" id="rt-aw-fill-me-instructions" aria-expanded="false" aria-controls="rt-aw-autofill-prompt" title="Give short instructions and let the World Generation model draft the adventure setup.">📝 Fill with Instructions</button>
+
+                                <select id="rt-fill-scope" aria-label="Section to fill">
+                                    <option value="character">Character</option>
+                                    <option value="adventure">Opening</option>
+                                    <option value="world" data-world-creation>Fresh world</option>
+                                </select>
+                                <button type="button" class="rt-aw-btn" id="rt-aw-fill-page" title="Use the World Generation model to fill only the selected section using what is already filled across the form.">📄 Fill Section</button>
+                                <button type="button" class="rt-aw-btn" id="rt-aw-reset-all" title="Reset all setup fields and text box sizes to defaults.">↺ Reset All</button>
+                            </div>
+                            <div class="rt-aw-autofill-prompt" id="rt-aw-autofill-prompt" style="display:none;">
+                                <label class="rt-aw-label" for="rt-aw-autofill-instructions">
+                                    <span>Auto-Fill Instructions</span>
+                                    <small>Uses the World Generation model with your instructions to fill the setup or a selected section. You can edit all fields before launching.</small>
+                                </label>
+                                <textarea id="rt-aw-autofill-instructions" class="text_pole rt-aw-textarea" rows="2" maxlength="2000" placeholder="e.g. A fog-bound coastal mystery with maritime smuggling, low magic, and a skeptical harbor inspector."></textarea>
+                                <div class="rt-aw-btn-group">
+                                    <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-autofill-run" title="Fill the setup using these instructions.">✨ Fill All for Me</button>
+                                    <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-autofill-run-page" title="Fill only the selected section using these instructions and what is already filled across the form.">📄 Fill Section</button>
+                                    <button type="button" class="rt-aw-btn" id="rt-aw-autofill-cancel-prompt">Cancel</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="rt-aw-pane" data-aw-pane="character">
+                            <label class="rt-aw-check-row" for="rt-aw-create-character">
+                                <input type="checkbox" id="rt-aw-create-character" checked />
+                                <span>Create character</span>
+                                <small class="rt-aw-muted">Uncheck to prepare the campaign and build your character later.</small>
+                            </label>
+
+                            <div id="rt-aw-char-fields" class="rt-aw-char-fields">
+                            <label class="rt-aw-check-row" for="rt-aw-connect-world">
+                                <input type="checkbox" id="rt-aw-connect-world" checked />
+                                <span>Connect character to world</span>
+                                <i class="fa-solid fa-circle-question rt-aw-help-icon" tabindex="0" role="img" aria-label="Note about connecting character to world" title="Can make the start confusing because the model might assume you're already knowledgeable about the world."></i>
+                                <small class="rt-aw-muted">Weaves plausible ties to the starting scenario, factions, and NPCs without overriding level or preferences.</small>
+                            </label>
+
+                            <div class="rt-aw-name-row">
+                                <input type="text" id="rt-aw-char-name" class="text_pole rt-aw-name-input" placeholder="Character name (blank = AI chooses)" autocomplete="off" />
+                                <button type="button" class="rt-aw-btn" id="rt-aw-roll-name">🎲 Roll Name</button>
+                            </div>
+
+                            <div class="rt-aw-char-grid">
+                                <label class="rt-aw-select-field" for="rt-aw-char-class">
+                                    <span>Archetype</span>
+                                    <select id="rt-aw-char-class" class="text_pole"></select>
+                                </label>
+                                <label class="rt-aw-select-field" for="rt-aw-char-level">
+                                    <span>Level</span>
+                                    <select id="rt-aw-char-level" class="text_pole">
+                                        <option value="none"${onboardingLevelIsNone ? ' selected' : ''}>N/A — No Levels</option>
+                                        ${[...Array(20).keys()].map(i => {
+                                            const lvl = i + 1;
+                                            const isSel = !onboardingLevelIsNone && lvl === onboardingLevelNum ? ' selected' : '';
+                                            return `<option value="${lvl}"${isSel}>Level ${lvl}</option>`;
+                                        }).join('')}
+                                    </select>
+                                </label>
+                                <label class="rt-aw-select-field" for="rt-aw-gear-tier">
+                                    <span>Gear Tier</span>
+                                    <select id="rt-aw-gear-tier" class="text_pole">${gearTierOptions}</select>
+                                </label>
+                                <label class="rt-aw-select-field" for="rt-aw-persona-words">
+                                    <span>Player Card length</span>
+                                    <select id="rt-aw-persona-words" class="text_pole">
+                                        ${[100, 150, 200, 300, 400, 500, 750, 1000].map(n => {
+                                            const selected = String(obSettings.onboardingPersonaWords || '150') === String(n) ? ' selected' : '';
+                                            return `<option value="${n}"${selected}>${n} words</option>`;
+                                        }).join('')}
+                                        <option value="other"${obSettings.onboardingPersonaWords === 'other' ? ' selected' : ''}>Custom…</option>
+                                    </select>
+                                </label>
+                                <input id="rt-aw-persona-words-custom" type="number" class="text_pole" value="${escapeHtml(String(obSettings.onboardingPersonaWordsCustom || ''))}" style="display:${obSettings.onboardingPersonaWords === 'other' ? 'inline-block' : 'none'};" placeholder="50–5000" min="50" max="5000" aria-label="Custom Player Card word count" />
+                            </div>
+
+                            <label class="rt-aw-check-row" for="rt-aw-random-level">
+                                <input type="checkbox" id="rt-aw-random-level" ${obSettings.onboardingInstantActionRandomLevel === true ? 'checked' : ''} />
+                                <span>Random starting level (1–10)</span>
+                            </label>
+
+
+                            <label class="rt-aw-label" for="rt-aw-char-instructions">
+                                <span>Character Initial Setup (optional)</span>
+                                <small>Explicit preferences (including level, species, or gear) take precedence during character creation.</small>
+                            </label>
+                            <textarea id="rt-aw-char-instructions" class="text_pole rt-aw-textarea" rows="2" maxlength="1000" placeholder="e.g. Level 3 scarred former scout with a silver compass"></textarea>
+                            </div>
+                        </div>
+
+                        <div class="rt-aw-pane" data-aw-pane="adventure">
+                            <label class="rt-aw-label" for="rt-aw-starting-circumstances">
+                                <span>Starting Circumstances (optional)</span>
+                                <small>Guides the opening situation, mood, or immediate local events.</small>
+                            </label>
+                            <textarea id="rt-aw-starting-circumstances" class="text_pole rt-aw-textarea" rows="3" maxlength="8000" placeholder="e.g. Heavy winter rains have washed out the bridge at the edge of town just as an envoy arrives."></textarea>
+
+                            <label class="rt-aw-label" for="rt-aw-opening-instructions">
+                                <span>Additional Opening Narration Instructions (optional)</span>
+                                <small>One-time guidance for the opening scene only — never saved to later turns.</small>
+                            </label>
+                            <textarea id="rt-aw-opening-instructions" class="text_pole rt-aw-textarea" rows="2" maxlength="3000" placeholder="e.g. Open in media res at dusk in the tavern yard."></textarea>
+
+                            <label class="rt-aw-check-row" for="rt-aw-review-mode">
+                                <input type="checkbox" id="rt-aw-review-mode" />
+                                <span>Review before continuing</span>
+                                <small class="rt-aw-muted">Review the scenario, then your character, before narration begins.</small>
+                            </label>
+                        </div>
+
+                        <div id="rt-aw-narrator-warning" class="rt-aw-notice rt-aw-notice-warn" style="display:none;" role="status"></div>
+                        <div id="rt-aw-profile-error" class="rt-aw-notice rt-aw-notice-error" style="display:none;" role="alert"></div>
+                        <div class="rt-aw-pane" data-aw-pane="review" style="display:none;">
+                            <div class="rt-aw-review-block">
+                                <div class="rt-aw-review-heading">
+                                    <span>Committed World</span>
+                                    <button type="button" class="rt-aw-btn" id="rt-aw-attach-artwork" style="display:none;">🖼️ Attach Artwork</button>
+                                </div>
+                                <div id="rt-aw-review-world" class="rt-aw-review-content"></div>
+                            </div>
+
+                            <div class="rt-aw-review-block">
+                                <div class="rt-aw-review-heading">
+                                    <span>Initial Scenario (temporary draft)</span>
+                                    <button type="button" class="rt-aw-btn" id="rt-aw-regen-scenario" style="display:none;">🔄 Regenerate Scenario</button>
+                                </div>
+                                <div id="rt-aw-scenario-title" class="rt-aw-scenario-title"></div>
+                                <textarea id="rt-aw-scenario-editor" class="text_pole rt-aw-textarea" rows="5" placeholder="Generated scenario will appear here for inspection or editing." disabled></textarea>
+                                <div id="rt-aw-scenario-refs" class="rt-aw-ref-list"></div>
+                            </div>
+
+                            <div class="rt-aw-review-block">
+                                <div class="rt-aw-review-heading"><span>Player Character</span></div>
+                                <div id="rt-aw-review-char" class="rt-aw-review-content"></div>
+                            </div>
+
+                            <div class="rt-aw-btn-group rt-aw-review-actions">
+                                <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-continue-char" style="display:none;">Continue to Character</button>
+                                <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-begin-opening" style="display:none;">Begin Adventure</button>
+                                <button type="button" class="rt-aw-btn" id="rt-aw-retry-stage" style="display:none;">🔄 Retry Failed Stage</button>
+                            </div>
+                        </div>
+
+                        <div class="rt-aw-footer">
+                            <div class="rt-aw-meta-row">
+                                <span id="rt-aw-call-estimate" class="rt-aw-meta-item">Estimated model calls: 8</span>
+                                <span class="rt-aw-meta-item">Elapsed: <strong id="rt-aw-elapsed">0:00</strong></span>
+                            </div>
+                            <div id="rt-aw-status" class="rt-aw-status" role="status"></div>
+                            <div class="rt-aw-btn-group rt-aw-primary-actions">
+                                <button type="button" class="rt-aw-btn rt-aw-btn-primary" id="rt-aw-generate-play">🗺️ Generate &amp; Play</button>
+                                <button type="button" class="rt-aw-btn rt-aw-btn-danger" id="rt-aw-cancel" style="display:none;">Cancel</button>
                             </div>
                         </div>
                     </div>
-                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px;">
-                        <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.85em;">
-                            <input type="checkbox" id="rt-onboarding-combat-guide-cb" ${obSettings.onboardingUseCombatScalingGuide !== false ? 'checked' : ''} />
-                            <span>Use Combat &amp; Skill Scaling Guide</span>
-                            <span class="rt-cr-help-icon" title="When enabled, the AI is guided by a classic d20/BAB-style combat and skill progression reference. Turn this off if you're using your own homebrew system and don't want D&D-flavored scaling language influencing Instant Action, Custom, or PC Import generation.">?</span>
-                        </label>
-                        <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.85em;">
-                            <input type="checkbox" id="rt-onboarding-economy-anchor-cb" ${obSettings.onboardingEconomyAnchor !== false ? 'checked' : ''} />
-                            <span>Generate Economy Anchor</span>
-                            <span class="rt-cr-help-icon" title="Generates a compact 3-line currency and price scale for the campaign (if one is not already set) so starting gear, wealth, and ongoing merchant prices stay consistent.">?</span>
-                        </label>
-                    </div>
-                    <textarea id="rt-onboarding-custom-instructions" class="text_pole rt-onboarding-custom-instructions" rows="5" placeholder="Custom setting/character instructions (e.g. Victorian London, space marine, gritty realism, cyberpunk decker...)">${escapeHtml(obSettings.onboardingCustomInstructions || '')}</textarea>
-                    <div class="rt-quickstart-name-picker rt-onboarding-name-picker">
-                        <input type="text" class="rt-quickstart-name" id="rt-onboarding-rolled-name" placeholder="Roll or enter a name" aria-label="Other Ways character name" autocomplete="off" />
-                        <button type="button" class="rt-quickstart-roll-btn" id="rt-onboarding-roll-name">🎲 Roll Name</button>
-                    </div>
-                    <div class="rt-onboarding-name-hint" id="rt-onboarding-name-hint">Roll or enter a name to create your character.</div>
-                    <div style="display:flex; flex-direction:column; gap:5px; flex-shrink:0; padding:4px 0 2px;">
-                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.88em;">
-                                <input type="checkbox" id="rt-onboarding-player-card-cb"${obSettings.onboardingCreatePersona ? ' checked' : ''} />
-                                <span>Create Player Card in Lorebook Agent (Recommended)</span>
-                            </label>
-                            <span class="rt-cr-help-icon" title="When checked, the AI writes a rich appearance, personality, habits, and backstory for a Lorebook Agent Player Card. A preview appears so you can edit, regenerate, copy, or add it to this chat.">?</span>
-                            <span style="opacity:0.6; font-size:0.8em; margin-left:4px;">Word count:</span>
-                            <select id="rt-onboarding-persona-words" class="text_pole" style="width:65px; font-size:11px; height:22px; padding:2px 4px;">
-                                ${[100, 150, 200, 300, 400, 500, 750, 1000].map(n => {
-                                    const sel = String(obSettings.onboardingPersonaWords || '150') === String(n) ? ' selected' : '';
-                                    return `<option value="${n}"${sel}>${n}</option>`;
-                                }).join('')}
-                                <option value="other"${obSettings.onboardingPersonaWords === 'other' ? ' selected' : ''}>Other...</option>
-                            </select>
-                            <input id="rt-onboarding-persona-words-custom" type="number" class="text_pole" value="${escapeHtml(String(obSettings.onboardingPersonaWordsCustom || ''))}" style="display:${obSettings.onboardingPersonaWords === 'other' ? 'inline-block' : 'none'}; width:65px; font-size:11px; height:22px; padding:2px 4px; margin-left:4px;" placeholder="e.g. 800" min="50" max="5000" />
-                        </div>
-                    </div>
-                </div>
 
-                <div class="rt-world-target-echo" data-world-target-echo="other" hidden></div>
-                <div class="rt-onboarding-buttons" style="width: 100%; display: flex; justify-content: center; margin: 4px 0; flex-shrink: 0;">
-                    <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled title="Roll or enter a character name first">Create Character</button>
-                </div>
-                <div class="rt-quickstart-status" id="rt-onboarding-status" role="status" aria-live="polite"></div>
+                    <details class="rt-aw-subdrawer">
+                        <summary class="rt-aw-subdrawer-summary">Create just a character from a short description</summary>
+                        <!-- Configuration Grid -->
+                        <div style="display: flex; flex-direction: column; gap: 8px; width: 100%; margin: 4px 0; flex-shrink: 0;">
+                            <div class="rt-onboarding-config-row">
+                                <div class="rt-onboarding-field">
+                                    <span class="rt-onboarding-field-label">Level <span class="rt-cr-help-icon" title="Pick 'N/A' if your system doesn't use numeric character levels — Custom generation will not invent a level, XP, or D&D-style level indicator.">?</span></span>
+                                    <select id="rt-starting-level" class="text_pole" style="width: auto; min-width: 60px; padding: 2px 4px; font-size: 11px; height: 22px; border-radius: 4px; background: var(--black70a);">
+                                        <option value="none"${onboardingLevelIsNone ? ' selected' : ''}>N/A — No Levels</option>
+                                        ${[...Array(20).keys()].map(i => {
+                                            const lvl = i + 1;
+                                            const isSel = !onboardingLevelIsNone && lvl === onboardingLevelNum ? 'selected' : '';
+                                            return `<option value="${lvl}" ${isSel}>Level ${lvl}</option>`;
+                                        }).join('')}
+                                    </select>
+                                </div>
+                                <div class="rt-onboarding-field" data-genre-picker>
+                                    <span class="rt-onboarding-field-label">Genre</span>
+                                    <select id="rt-onboarding-genre" class="text_pole" style="width: auto; min-width: 90px; padding: 2px 4px; font-size: 11px; height: 22px; border-radius: 4px; background: var(--black70a);">
+                                        <option value="fantasy" ${onboardingGenre === 'fantasy' ? 'selected' : ''}>⚔️ Fantasy RPG</option>
+                                        <option value="realistic" ${onboardingGenre === 'realistic' ? 'selected' : ''}>🏙️ Modern / Realistic</option>
+                                        <option value="scifi" ${onboardingGenre === 'scifi' ? 'selected' : ''}>🚀 Sci-Fi</option>
+                                        <option value="horror" ${onboardingGenre === 'horror' ? 'selected' : ''}>👻 Horror</option>
+                                    </select>
+                                </div>
+                                <div class="rt-onboarding-field">
+                                    <span class="rt-onboarding-field-label">Gear Tier</span>
+                                    <select id="rt-onboarding-gear-tier" class="text_pole" title="How well-equipped the generated character should be." style="width: auto; min-width: 110px; padding: 2px 4px; font-size: 11px; height: 22px; border-radius: 4px; background: var(--black70a);">
+                                        ${gearTierOptions}
+                                    </select>
+                                </div>
+                                <div class="rt-onboarding-field">
+                                    <span class="rt-onboarding-field-label">Time &amp; Date</span>
+                                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                        <div class="rt-seg-toggle" id="rt-onboarding-date-seg" role="group" title="Choose the calendar format used for [TIME] tracking.">
+                                            <button type="button" data-value="day" class="${!useDdMmYy ? 'active' : ''}">Day 1</button>
+                                            <button type="button" data-value="date" class="${useDdMmYy ? 'active' : ''}">DD MMM YYYY</button>
+                                        </div>
+                                        <input type="text" id="rt-onboarding-start-date" class="text_pole" value="${startDateInputVal}" placeholder="01 Jan 2026" style="width: 108px; text-align: center; height: 22px; font-size: 11px; border-radius: 4px; background: var(--black70a); display: ${useDdMmYy ? 'inline-block' : 'none'};" />
+                                        <div class="rt-seg-toggle" id="rt-onboarding-clock-seg" role="group" title="Choose the clock format used for [TIME] tracking.">
+                                            <button type="button" data-value="12" class="${!use24h ? 'active' : ''}">12h</button>
+                                            <button type="button" data-value="24" class="${use24h ? 'active' : ''}">24h</button>
+                                        </div>
+                                        <input type="text" id="rt-onboarding-start-time" class="text_pole" value="${startTimeInputVal}" placeholder="${use24h ? '08:00' : '08:00 AM'}" title="Initial time of day for the very first [TIME] block." style="width: 74px; text-align: center; height: 22px; font-size: 11px; border-radius: 4px; background: var(--black70a);" />
+                                    </div>
+                                </div>
+                            </div>
+                            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px;">
+                                <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.85em;">
+                                    <input type="checkbox" id="rt-onboarding-combat-guide-cb" ${obSettings.onboardingUseCombatScalingGuide !== false ? 'checked' : ''} />
+                                    <span>Use Combat &amp; Skill Scaling Guide</span>
+                                    <span class="rt-cr-help-icon" title="When enabled, the AI is guided by a classic d20/BAB-style combat and skill progression reference. Turn this off if you're using your own homebrew system and don't want D&D-flavored scaling language influencing Instant Action, Custom, or PC Import generation.">?</span>
+                                </label>
+                                <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.85em;">
+                                    <input type="checkbox" id="rt-onboarding-economy-anchor-cb" ${obSettings.onboardingEconomyAnchor !== false ? 'checked' : ''} />
+                                    <span>Generate Economy Anchor</span>
+                                    <span class="rt-cr-help-icon" title="Generates a compact 3-line currency and price scale for the campaign (if one is not already set) so starting gear, wealth, and ongoing merchant prices stay consistent.">?</span>
+                                </label>
+                            </div>
+                            <textarea id="rt-onboarding-custom-instructions" class="text_pole rt-onboarding-custom-instructions" rows="5" placeholder="Custom setting/character instructions (e.g. Victorian London, space marine, gritty realism, cyberpunk decker...)">${escapeHtml(obSettings.onboardingCustomInstructions || '')}</textarea>
+                            <div class="rt-quickstart-name-picker rt-onboarding-name-picker">
+                                <input type="text" class="rt-quickstart-name" id="rt-onboarding-rolled-name" placeholder="Roll or enter a name" aria-label="Other Ways character name" autocomplete="off" />
+                                <button type="button" class="rt-quickstart-roll-btn" id="rt-onboarding-roll-name">🎲 Roll Name</button>
+                            </div>
+                            <div class="rt-onboarding-name-hint" id="rt-onboarding-name-hint">Roll or enter a name to create your character.</div>
+                            <div style="display:flex; flex-direction:column; gap:5px; flex-shrink:0; padding:4px 0 2px;">
+                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                    <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:0.88em;">
+                                        <input type="checkbox" id="rt-onboarding-player-card-cb"${obSettings.onboardingCreatePersona ? ' checked' : ''} />
+                                        <span>Create Player Card in Lorebook Agent (Recommended)</span>
+                                    </label>
+                                    <span class="rt-cr-help-icon" title="When checked, the AI writes a rich appearance, personality, habits, and backstory for a Lorebook Agent Player Card. A preview appears so you can edit, regenerate, copy, or add it to this chat.">?</span>
+                                    <span style="opacity:0.6; font-size:0.8em; margin-left:4px;">Word count:</span>
+                                    <select id="rt-onboarding-persona-words" class="text_pole" style="width:65px; font-size:11px; height:22px; padding:2px 4px;">
+                                        ${[100, 150, 200, 300, 400, 500, 750, 1000].map(n => {
+                                            const sel = String(obSettings.onboardingPersonaWords || '150') === String(n) ? ' selected' : '';
+                                            return `<option value="${n}"${sel}>${n}</option>`;
+                                        }).join('')}
+                                        <option value="other"${obSettings.onboardingPersonaWords === 'other' ? ' selected' : ''}>Other...</option>
+                                    </select>
+                                    <input id="rt-onboarding-persona-words-custom" type="number" class="text_pole" value="${escapeHtml(String(obSettings.onboardingPersonaWordsCustom || ''))}" style="display:${obSettings.onboardingPersonaWords === 'other' ? 'inline-block' : 'none'}; width:65px; font-size:11px; height:22px; padding:2px 4px; margin-left:4px;" placeholder="e.g. 800" min="50" max="5000" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="rt-world-target-echo" data-world-target-echo="other" hidden></div>
+                        <div class="rt-onboarding-buttons" style="width: 100%; display: flex; justify-content: center; margin: 4px 0; flex-shrink: 0;">
+                            <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled title="Roll or enter a character name first">Create Character</button>
+                        </div>
+                        <div class="rt-quickstart-status" id="rt-onboarding-status" role="status" aria-live="polite"></div>
+                    </details>
                 </div>
                 </div>
                 </div>
@@ -2846,7 +2825,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                                     <li><b>Connect Your Narrator:</b> Open <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-api-connections">API Connections</button> (plug icon) and hook up a Chat Completion model. Set context and maximum response limits to values your provider and model support; reserve enough output for a complete State Tracker memo.</li>
                                     <li><b>Connect Background Agents:</b> Open <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-connections">Multihog&apos;s connection settings</button> (boar icon) and assign models to the State Tracker, Lorebook Agent, and map agents. Configure Summaryception under <button type="button" class="rt-onboarding-open-chat rt-onboarding-open-summaryception">Extensions → Summaryception</button>.</li>
                                     <li><b>Choose Your Preferences in Narrator Configuration Above (Optional):</b> Hybrid RNG tool rolls use function calling by default, while Persistent Local Maps (<code>CreateAreaMap</code>) are handled post-turn by the Map Agent. Prefer skipping tool calls? Use <b>Pre-Seeded Only</b> RNG—or disable Persistent Local Maps under <b>Game Systems / Components</b>.</li>
-                                    <li><b>Roll Your Character:</b> Pick one of the starting options above—<b>Character Creator</b> for a full build, <b>Create Adventure</b> to automatically generate a world, scenario, and character, <b>Instant Action</b> to drop straight in, or <b>Other Ways to Begin</b> for a loose sketch.</li>
+                                    <li><b>Roll Your Character:</b> Pick one of the starting options above—<b>Character Creator</b> for a full build, <b>Instant Action</b> to drop straight in, or <b>Other Ways to Begin</b> for a custom character and opening.</li>
                                     <li><b>Set Up Image Generation (Optional):</b> Configure image generation under <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-image-settings">Portraits</button> in Multihog Settings.</li>
                                 </ol>
                             </div>
@@ -3277,7 +3256,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 // CHARACTER and COMBAT (while active) are pinned above the tab strip in full,
 // unmodified detail — reusing renderSectionCard directly. Every other block
 // (Inventory, Abilities, Spells, XP, Time, Quests, Party, custom modules)
-// becomes a tab; only the active tab's card is rendered into the content pane.
+// becomes a tab; only the selected section's card is rendered into the content pane.
 // The tab strip wraps to additional rows when space runs out.
 
 const TABMODE_PINNED_TAGS = ['CHARACTER', 'COMBAT'];
@@ -3437,7 +3416,7 @@ function renderBenchedPartyPanel(benchedContent, isPanelCollapsed, expandedNames
 
 /**
  * Renders the full Tab Mode view: pinned CHARACTER/COMBAT cards, the party
- * vitals strip, a wrapping tab strip, and a single content pane for the active tab.
+ * vitals strip, a wrapping tab strip, and a single content pane for the selected section.
  * @param {string} memo
  * @param {object} sectionPages  mutable pagination state, keyed by tag
  * @param {{quests: object[], currentTime: string}|null} questsCtx  quest data, or null if the Quests module is off

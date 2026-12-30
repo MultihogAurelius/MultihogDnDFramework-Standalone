@@ -2598,7 +2598,7 @@ function openStartingOption(selector) {
     }
     if (control.getAttribute('aria-expanded') === 'false') control.click();
     else if (!control.hasAttribute('aria-expanded')) control.click();
-    const drawer = control.closest('.rt-onboarding-drawer, .rt-adventure-wizard') ?? control;
+    const drawer = control.closest('.rt-onboarding-drawer') ?? control;
     drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     drawer.classList.add('rt-drawer-flash');
     setTimeout(() => drawer.classList.remove('rt-drawer-flash'), 1300);
@@ -2730,18 +2730,15 @@ function renderChatStartControls(signal) {
         return [
             $('<h3>', { class: 'rt-getstarted-title' }).text(t`🧭 To get started, you have various options`),
             $('<ol>', { class: 'rt-getstarted-list' }).append(...[
-                ['🗺️', t`Create Adventure`, t`Most powerful`,
-                    t`Creates an initial world and optionally also your character. Creates Multihog lore entries in Lorebook Agent, then connects these together narratively, and finally creates an initial chat message using the created lore.`,
-                    t`📜 Can also connect your character card (PC Card) background to the world it creates.`, '#rt-aw-toggle'],
                 ['⚡', t`Instant Action`, t`Simplest`,
-                    t`The simplest option if you don't want to also create a world.`,
+                    t`Jump into the selected world or start fresh.`,
                     t`🎲 Simply choose a genre, roll a name, and optionally give a starting premise.`, '#rt-onboarding-instant-toggle'],
                 ['🎭', t`Character Creator`, t`Granular control`,
                     t`Allows granular control over your character.`,
-                    t`🔗 Can be combined with Create Adventure, using CA to create your world, and only afterward creating your character through the Character Creator.`, '.rt-onboarding-hero-btn'],
-                ['✦', t`Other Ways to Begin`, t`Middle ground`,
-                    t`Another way to create a character.`,
-                    t`⚖️ Less detailed than the Character Creator proper, but more than Instant Action.`, '#rt-onboarding-drawer-toggle'],
+                    t`Build your character for the world selected above.`, '.rt-onboarding-hero-btn'],
+                ['✦', t`Other Ways to Begin`, t`Custom opening`,
+                    t`Choose an archetype, level, gear and starting circumstances.`,
+                    t`Review the scenario and character before the opening, or start with a short description.`, '#rt-onboarding-drawer-toggle'],
             ].map(([icon, name, badge, main, extra, target], index) => $('<li>', { class: 'rt-getstarted-card' }).append(
                 $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text(icon),
                 $('<div>', { class: 'rt-getstarted-body' }).append(
@@ -2757,7 +2754,7 @@ function renderChatStartControls(signal) {
                 ),
             ))),
             $('<p>', { class: 'rt-getstarted-scenario-note' }).text(
-                t`💡 The scenario options below are an optional alternative for Create Adventure. They don't create any lore entries, just an initial chat message.`,
+                t`💡 The scenario options below are another way to begin. They don't create any lore entries, just an initial chat message.`,
             ),
             $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(choose, start),
             $('<p>', { class: 'rt-getstarted-scenario-note rt-getstarted-help-note' }).append(

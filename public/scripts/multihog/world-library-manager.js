@@ -407,7 +407,7 @@ async function openCreateWorldDialog() {
  * Manage only explicitly saved library entries. This popup never lists or opens chats.
  * When mode === 'simulate', emphasizes active background simulations and 1-click Simulate.
  */
-export async function openWorldLibraryManager({ mode = 'manage', onChanged = () => {} } = {}) {
+export async function openWorldLibraryManager({ mode = 'manage', onChanged = () => {}, campaignSettings = null } = {}) {
     const simulateMode = mode === 'simulate';
     const host = element('div', 'rt-world-library-manager');
     host.innerHTML = `
@@ -678,8 +678,15 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
     });
     renderList();
     await refresh();
-    await dialog.show();
-    requestSerial++;
-    previewController?.abort();
+    // Keep the bound controls and their draft intact across library visits.
+    const originalParent = campaignSettings?.parentElement;
+    try {
+        if (originalParent) host.querySelector('.rt-world-library-starters').before(campaignSettings);
+        await dialog.show();
+    } finally {
+        originalParent?.append(campaignSettings);
+        requestSerial++;
+        previewController?.abort();
+    }
     return selected;
 }

@@ -16,6 +16,7 @@ const f = vi.hoisted(() => ({
     generateAdventureAutofill: vi.fn(),
     refreshCalendarConfiguration: vi.fn(),
     runFull: vi.fn(),
+    coordinator: vi.fn(),
 }));
 
 vi.mock('../../../multihog/world-library-client.js', async importOriginal => {
@@ -99,7 +100,7 @@ vi.mock('../src/state/instant-action-instructions.js', () => ({
     resolveInstantActionStartingLevel: vi.fn(),
 }));
 vi.mock('../src/state/adventure-wizard-coordinator.js', () => ({
-    createAdventureWizardCoordinator: () => ({
+    createAdventureWizardCoordinator: f.coordinator.mockImplementation(() => ({
         getState: () => ({
             running: false,
             startedAt: null,
@@ -124,7 +125,7 @@ vi.mock('../src/state/adventure-wizard-coordinator.js', () => ({
         updateScenarioDraft: vi.fn(),
         cancel: vi.fn(),
         reset: vi.fn(() => true),
-    }),
+    })),
 }));
 vi.mock('../adventure-wizard-prompts.js', () => ({
     ADVENTURE_DEFAULT_COUNTS: { LOC: 4, FAC: 2, NPC: 6 },
@@ -257,11 +258,12 @@ function createHarness() {
     const generateBtn = new FakeElement('button');
     const fillMeBtn = new FakeElement('button');
     const fillPageBtn = new FakeElement('button');
+    const fillScope = new FakeElement('select');
+    fillScope.value = 'world';
+    const campaignSettings = new FakeElement('details');
     const estimateEl = new FakeElement('div');
     const echo = new FakeElement('div');
     echo.dataset.worldTargetEcho = 'adventure';
-    const worldModelSelect = new FakeElement('select');
-    const scenarioModelSelect = new FakeElement('select');
     const importBrowse = new FakeElement('button');
 
     const paneControls = [premise, worldInstructions, facCount, npcCount, economyAnchor, startTime,
@@ -274,7 +276,6 @@ function createHarness() {
         makeHost([facCount, npcCount]),
         makeSelfHost(worldInstructions),
         makeHost([economyAnchor]),
-        makeHost([worldModelSelect]),
     ];
 
     f.importControls = {
@@ -290,6 +291,9 @@ function createHarness() {
 
     const section = new FakeElement('div');
     const elements = new Map([
+        ['[data-aw-pane="review"]', new FakeElement('div')],
+        ['#rt-aw-begin-opening', new FakeElement('button')],
+        ['#rt-aw-retry-stage', new FakeElement('button')],
         ['#rt-aw-world', picker],
         ['#rt-aw-world-preview', preview],
         ['#rt-aw-create-world', createWorldBtn],
@@ -305,9 +309,9 @@ function createHarness() {
         ['#rt-aw-generate-play', generateBtn],
         ['#rt-aw-fill-me', fillMeBtn],
         ['#rt-aw-fill-page', fillPageBtn],
+        ['#rt-fill-scope', fillScope],
+        ['#rt-campaign-world', campaignSettings],
         ['#rt-aw-call-estimate', estimateEl],
-        ['#rt-aw-model-world', worldModelSelect],
-        ['#rt-aw-model-scenario', scenarioModelSelect],
         ['#rt-aw-import-host', new FakeElement('div')],
     ]);
     section.querySelector = selector => elements.get(selector) ?? null;
@@ -327,7 +331,7 @@ function createHarness() {
     bindAdventureWizardEvents(root);
     return { section, picker, preview, createWorldBtn, premise, worldInstructions, facCount, npcCount,
         economyAnchor, startTime, segButton, startingCircumstances, openingInstructions, charName,
-        generateBtn, fillMeBtn, fillPageBtn, estimateEl, echo, worldModelSelect, scenarioModelSelect,
+        generateBtn, fillMeBtn, fillPageBtn, fillScope, campaignSettings, estimateEl, echo,
         importBrowse, hosts };
 }
 
@@ -382,7 +386,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe('Create Adventure saved-world lock', () => {
+describe('Other Ways to Begin saved-world lock', () => {
     it('takes world-creation fields away when a saved world is selected', async () => {
         const harness = createHarness();
         await loadWorlds(harness);
@@ -397,18 +401,16 @@ describe('Create Adventure saved-world lock', () => {
         expect(harness.npcCount.disabled).toBe(true);
         expect(harness.worldInstructions.disabled).toBe(true);
         expect(harness.economyAnchor.disabled).toBe(true);
-        expect(harness.worldModelSelect.disabled).toBe(true);
         expect(harness.echo.textContent).toContain('Alpha');
-        expect(harness.echo.textContent).toContain('world-creation options are taken away');
+        expect(harness.echo.textContent).toContain('genre follows the world');
 
-        // Character and Opener tabs stay editable.
+        // Character and opening fields stay editable.
         expect(harness.startingCircumstances.disabled).toBe(false);
         expect(harness.openingInstructions.disabled).toBe(false);
         expect(harness.charName.disabled).toBe(false);
-        expect(harness.scenarioModelSelect.disabled).toBe(false);
 
-        // Fill This Page cannot target the taken-away World tab.
-        expect(harness.fillPageBtn.disabled).toBe(true);
+        expect(harness.fillScope.value).toBe('character');
+        expect(harness.fillPageBtn.disabled).toBe(false);
 
         // Estimates and stage connections use the neutralized inputs.
         const estimateArgs = f.estimateAdventureModelCalls.mock.calls.at(-1)[0];
@@ -475,18 +477,46 @@ describe('Create Adventure saved-world lock', () => {
         expect(harness.economyAnchor.disabled).toBe(false);
         expect(harness.startTime.disabled).toBe(false);
         expect(harness.importBrowse.disabled).toBe(false);
-        expect(harness.worldModelSelect.disabled).toBe(false);
         expect(harness.fillPageBtn.disabled).toBe(false);
         expect(harness.echo.textContent).toContain('Using a fresh world');
         // The calendar segment buttons are re-enabled through the calendar refresh path.
         expect(f.refreshCalendarConfiguration).toHaveBeenCalled();
     });
 
-    it('warns instead of filling the World tab while a saved world is loaded', async () => {
+    it('shows inline review and recovery only when the coordinator needs input', () => {
+        const { section, generateBtn } = createHarness();
+        const review = section.querySelector('[data-aw-pane="review"]');
+        const { onStateChange } = f.coordinator.mock.calls.at(-1)[0];
+        const initial = f.coordinator.mock.results.at(-1).value.getState();
+        expect(review.style.display).toBe('none');
+        onStateChange({ ...initial, phase: 'checkpoint-character' });
+        expect(review.style.display).toBe('');
+        expect(generateBtn.hidden).toBe(true);
+        expect(section.querySelector('#rt-aw-begin-opening').style.display).toBe('');
+        onStateChange({ ...initial, phase: 'failed' });
+        expect(review.style.display).toBe('');
+        expect(section.querySelector('#rt-aw-retry-stage').style.display).toBe('');
+        onStateChange(initial);
+        expect(review.style.display).toBe('none');
+        expect(generateBtn.hidden).toBe(false);
+    });
+
+    it('offers fresh campaign settings in Manage / Create only without a saved world', async () => {
+        const harness = createHarness();
+        await loadWorlds(harness);
+        expect(f.openWorldLibraryManager.mock.calls.at(-1)[0].campaignSettings).toBe(harness.campaignSettings);
+        await selectWorld(harness, worldA.id);
+        await harness.createWorldBtn.emit('click');
+        await vi.waitFor(() => expect(f.listSavedWorlds).toHaveBeenCalledTimes(2));
+        expect(f.openWorldLibraryManager.mock.calls.at(-1)[0].campaignSettings).toBeNull();
+    });
+
+    it('rejects a stale world fill target while a saved world is loaded', async () => {
         const harness = createHarness();
         await loadWorlds(harness);
         await selectWorld(harness, worldA.id);
 
+        harness.fillScope.value = 'world';
         await harness.fillPageBtn.emit('click');
         await vi.waitFor(() => expect(globalThis.toastr.warning).toHaveBeenCalled());
         expect(globalThis.toastr.warning.mock.calls[0][0]).toContain('taken away');

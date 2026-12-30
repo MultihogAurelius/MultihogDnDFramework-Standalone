@@ -145,10 +145,17 @@ describe('onboarding Player Card options', () => {
         expect(html).toContain('class="rt-bmc-btn"');
     });
 
-    it('renders Create Adventure without "(including character)", with World tab Time & Date controls and optional character toggle', () => {
+    it('groups custom setup under Other Ways and keeps fresh campaign controls available to Worlds', () => {
         const html = renderMemoAsCards('', null, {});
 
-        expect(html).toContain('<span class="rt-aw-title">🗺️ Create Adventure</span>');
+        expect(html).not.toContain('Create Adventure');
+        expect(html).not.toContain('data-aw-tab=');
+        expect(html).not.toContain('rt-aw-entity-progress');
+        expect(html).toContain('id="rt-campaign-world"');
+        const other = html.slice(html.indexOf('id="rt-onboarding-drawer-body"'), html.indexOf('id="rt-char-roll-panel"'));
+        for (const id of ['char-class', 'gear-tier', 'starting-circumstances', 'review-mode', 'generate-play']) {
+            expect(other).toContain(`id="rt-aw-${id}"`);
+        }
         expect(html).not.toContain('(including character)');
         expect(html).toContain('id="rt-aw-date-seg"');
         expect(html).toContain('id="rt-aw-start-date"');
