@@ -207,7 +207,7 @@ export function formatPartyRosterForMapUpdater(memo) {
  * exists, because extractPartyMemberNames reads only [PARTY] in that case.
  */
 export function extractPlayerBubbleNames(memo) {
-    const names = extractPartyMemberNames(memo);
+    const names = extractPartyMemberNames(extractMemoSection(memo, 'PARTY'));
     const player = extractCharNameFromMemo(memo);
     if (player && !names.some(name => String(name).trim().toLowerCase() === player.toLowerCase())) {
         names.push(player);

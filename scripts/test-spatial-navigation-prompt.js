@@ -14,7 +14,7 @@ import { setConfigFilePath } from '../src/util.js';
 import { scenarios, start } from './spatial-navigation-cases.js';
 import { isCombatMemoActive } from '../public/scripts/multihog/combat-state.js';
 import { changes, classifyTurnOutcome, providerPass, providerWireEffort, summarizeAgentRecovery, withoutRevision } from './spatial-navigation-recovery.js';
-import { buildFailureIndex, buildProseReviewInput, PROSE_REVIEW_SYSTEM_PROMPT, readCompletedRunKeys, validateProseReviewVerdict } from './spatial-navigation-qa.js';
+import { ADAPTIVE_PILOT_SYSTEM_PROMPT, buildFailureIndex, buildPilotPrompt, buildProseReviewInput, detectPilotLoop, PROSE_REVIEW_SYSTEM_PROMPT, readCompletedRunKeys, validateProseReviewVerdict } from './spatial-navigation-qa.js';
 import { captureGitProvenance, writeRunMeta } from './verify-spatial-evidence.js';
 
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
@@ -33,6 +33,9 @@ const { values: options } = parseArgs({ options: {
     retries: { type: 'string', default: '1' }, turns: { type: 'string' },
     output: { type: 'string' }, summarize: { type: 'string' }, resume: { type: 'string' },
     'review-prose': { type: 'boolean' }, save: { type: 'boolean' }, force: { type: 'boolean' },
+    pilot: { type: 'boolean' }, 'pilot-max-turns': { type: 'string', default: '30' },
+    'pilot-objective': { type: 'string' }, 'pilot-model': { type: 'string' },
+    'pilot-base-url': { type: 'string' },
 } });
 
 function integer(name, minimum) {
@@ -42,6 +45,10 @@ function integer(name, minimum) {
 }
 
 const baseUrl = options['base-url'].replace(/\/+$/, '');
+const pilotBaseUrl = (options['pilot-base-url'] || baseUrl).replace(/\/+$/, '');
+const pilotMaxTurns = integer('pilot-max-turns', 1);
+const pilotObjective = options['pilot-objective']?.trim()
+    || 'Explore the Cathedral of Ash, overcome its sealed vault and inner threat, and return safely to Tristram.';
 const reasoningEffort = options['reasoning-effort']?.trim().toLowerCase() || null;
 const agentReasoningEfforts = {};
 for (const entry of options['agent-reasoning-effort'] || []) {
@@ -600,6 +607,166 @@ async function runScenario(scenario, model, number, setting) {
     });
 }
 
+const PILOT_THINK_RE = /<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi;
+
+async function runPilotScenario(scenario, model, pilotModel, number, setting) {
+    await spatialFixture(scenario.variant, async fixture => {
+        const { state, chats, chatId, targets, directories, lore, commitSetting } = fixture;
+        if (setting === 'explicit') commitSetting('enabled', true);
+        commitSetting('routerEnabled', true);
+        commitSetting('routerRunEvery', 1);
+        const endpoint = baseUrl + '/chat/completions';
+        const profileConfig = { model, endpoint };
+        if (reasoningEffort) profileConfig.reasoning = { effort: reasoningEffort };
+        const profile = state.saveGenerationProfile({
+            name: 'Navigation dyno', provider: 'custom', config: profileConfig,
+            secretRefs: {}, expectedRevision: 0, mutationId: 'provider',
+        });
+        const agentProfiles = Object.fromEntries(Object.entries(agentReasoningEfforts).map(([kind, effort]) => [kind,
+            state.saveGenerationProfile({ name: `Navigation dyno ${kind} (${effort})`, provider: 'custom',
+                config: { model, endpoint, reasoning: { effort } }, secretRefs: {},
+                expectedRevision: 0, mutationId: 'provider-' + kind }),
+        ]));
+        const agentProfileIds = Object.fromEntries(GENERATION_AGENT_KINDS.map(kind =>
+            [kind, agentProfiles[kind]?.id || profile.id]));
+        const chat = chats.getChat(chatId);
+        chats.commitChat({
+            chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'fixture-history',
+            operations: seededMessages(scenario, targets).map(payload => ({ type: 'message.append', payload })),
+        });
+        emit({ type: 'campaign-start', scenario: scenario.name, suite: scenario.suite, mode: 'pilot',
+            run: number, setting, pilotModel, pilotBaseUrl, pilotMaxTurns, pilotObjective,
+            targets: Object.fromEntries(targets), maps: fixture.scopedMaps, agentReasoningEfforts, agentProfileIds });
+        let previous = scenario.initial || start;
+        let observedPrevious = previous;
+        let completed = 0;
+        let firstFailure = null;
+        let defeatTurn = null;
+        let stalledInPlay = false;
+        let pilotStopReason = 'turn-limit';
+        const actionHistory = [];
+        const locationHistory = [];
+        const visitedAreas = new Set();
+        const campaignSeed = seed + number - 1;
+        const planned = Math.min(pilotMaxTurns, turnLimit || Infinity);
+
+        for (let index = 0; index < planned; index++) {
+            const visibleMessages = chats.getChat(chatId).messages.map(msg => ({
+                is_user: Boolean(msg.is_user),
+                mes: msg.mes || '',
+            }));
+            const pilotUserPrompt = buildPilotPrompt({
+                history: visibleMessages,
+                objective: pilotObjective,
+            });
+            if (dry) {
+                emit({ type: 'pilot-prompt', scenario: scenario.name, run: number, turn: index + 1,
+                    system: ADAPTIVE_PILOT_SYSTEM_PROMPT, user: pilotUserPrompt });
+                pilotStopReason = 'dry-run';
+                break;
+            }
+            const pilotStarted = performance.now();
+            const pilotResponse = await fetch(pilotBaseUrl + '/chat/completions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    model: pilotModel,
+                    messages: [
+                        { role: 'system', content: ADAPTIVE_PILOT_SYSTEM_PROMPT },
+                        { role: 'user', content: pilotUserPrompt },
+                    ],
+                    stream: false,
+                    seed: campaignSeed + index,
+                }),
+            });
+            const pilotData = await pilotResponse.json();
+            const pilotAction = String(pilotData?.choices?.[0]?.message?.content || '')
+                .replace(PILOT_THINK_RE, '')
+                .trim();
+            const pilotMs = Math.round(performance.now() - pilotStarted);
+            emit({ type: 'pilot-action', scenario: scenario.name, run: number, turn: index + 1,
+                pilotModel, action: pilotAction, ms: pilotMs, usage: pilotData?.usage || null });
+            if (!pilotAction) {
+                pilotStopReason = 'empty-pilot-action';
+                stalledInPlay = true;
+                break;
+            }
+            actionHistory.push(pilotAction);
+            const loop = detectPilotLoop(actionHistory, locationHistory);
+            if (loop.stuck) {
+                emit({ type: 'pilot-loop', scenario: scenario.name, run: number, turn: index + 1, ...loop });
+                pilotStopReason = loop.reason;
+                stalledInPlay = true;
+                break;
+            }
+
+            const promptSeed = `${campaignSeed}:${index}`;
+            const promptNow = promptEpoch + index * 300000;
+            state.testHooks.promptRandom = seededRandom(promptSeed);
+            state.testHooks.promptNow = () => promptNow;
+            const action = { kind: 'pilot', action: pilotAction };
+            const evidence = { scenario: scenario.name, suite: scenario.suite, mode: 'pilot', run: number,
+                setting, turn: index + 1, recoveryAttempt: 0, seed: campaignSeed, promptSeed, promptNow,
+                model, previous, observedPrevious, action, history: scenario.history, calls: [], validation: [] };
+            const before = snapshot(fixture);
+            const live = chats.getChat(chatId);
+            let queued;
+            try {
+                queued = chats.queueGeneration({
+                    chatId, expectedRevision: live.revision, loadToken: live.loadToken,
+                    mutationId: 'pilot-turn-' + index, profileId: profile.id, agentProfileIds,
+                    userMessage: { name: 'Player', is_user: true, mes: pilotAction },
+                });
+            } catch (error) {
+                firstFailure ??= index + 1;
+                pilotStopReason = error.code || 'blocked';
+                emit({ type: 'blocked', scenario: scenario.name, run: number, turn: index + 1, code: error.code,
+                    error: error.message, details: error.details });
+                break;
+            }
+            const coordinator = new GenerationCoordinator(state, {
+                chats, lore, directories, provider: providerProbe(fixture, evidence, scenario, null),
+                readSecret: () => '',
+                testHooks: { onLocationValidation: event => evidence.validation.push(structuredClone(event)) },
+            });
+            const run = await drainTurn(fixture, coordinator, queued.runId, evidence);
+            const output = result(fixture, before, null, evidence, run);
+            emit(output);
+            completed++;
+            const locKey = output.finalResolved?.siteId
+                ? `${output.finalResolved.siteId}/${output.finalResolved.areaId || ''}`
+                : (output.finalFooter?.location || '');
+            if (locKey) {
+                locationHistory.push(locKey);
+                visitedAreas.add(locKey);
+            }
+            observedPrevious = [...targets].find(([, target]) =>
+                target.siteId === output.finalResolved.siteId && target.areaId === output.finalResolved.areaId)?.[0] ?? null;
+            if (observedPrevious) previous = observedPrevious;
+            console.log(scenario.name + ' pilot run ' + number + ' turn ' + (index + 1),
+                output.failure ?? output.outcome ?? 'committed',
+                'corrections=' + output.correctionAttempts, output.finalFooter.location);
+            if (output.failure) {
+                firstFailure ??= index + 1;
+                pilotStopReason = output.failure;
+                break;
+            }
+            if (!run.assistantMessage) {
+                pilotStopReason = 'no-assistant-message';
+                break;
+            }
+            if (output.legitimateDefeat) {
+                defeatTurn = index + 1;
+                pilotStopReason = 'legitimate-defeat';
+                break;
+            }
+        }
+        emit({ type: 'campaign-end', scenario: scenario.name, mode: 'pilot', run: number, setting,
+            planned, routeLength: planned, completed, longestStreak: completed, firstFailure,
+            defeatTurn, stalledInPlay, recoveries: 0, pilotStopReason, uniqueAreasVisited: visitedAreas.size });
+    });
+}
+
 function report() {
     const mutations = rows.filter(row => row.type === 'mutation');
     const controls = rows.filter(row => row.type === 'canonical-control');
@@ -926,13 +1093,18 @@ async function main() {
             baseUrl, runs, seed, retries, dry, reasoningEffort, agentReasoningEfforts, promptEpoch,
             supportedReasoningEfforts: metadata?.reasoning?.supported_efforts ?? null,
             defaultReasoningEffort: metadata?.reasoning?.default_effort ?? null });
+        const pilotModel = options['pilot-model'] || model;
         for (const scenario of selected) {
             for (let number = 1; number <= runs; number++) {
                 if (completedKeys.has(`${scenario.name}#${number}`)) {
                     console.log('Skipping completed run', scenario.name, number);
                     continue;
                 }
-                await runScenario(scenario, model, number, number % 2 ? 'sparse' : 'explicit');
+                if (options.pilot) {
+                    await runPilotScenario(scenario, model, pilotModel, number, number % 2 ? 'sparse' : 'explicit');
+                } else {
+                    await runScenario(scenario, model, number, number % 2 ? 'sparse' : 'explicit');
+                }
             }
         }
         if (options['review-prose'] && !dry) {
@@ -962,7 +1134,7 @@ async function main() {
         ];
         writeRunMeta(directory, {
             id: path.basename(directory),
-            kind: corpus && !selected.length ? 'corpus' : 'navigation-campaign',
+            kind: options.pilot ? 'adaptive-pilot' : (corpus && !selected.length ? 'corpus' : 'navigation-campaign'),
             startedAt: runStartedAt,
             wallTimeSeconds: Math.round((Date.now() - runStartedMs) / 1000),
             exitCode: 0,

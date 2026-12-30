@@ -140,7 +140,7 @@ function toolDefinitions(categories, settings, manual, locationFields) {
                         items: { type: 'object', properties: {
                             label: { type: 'string' }, keys: { type: 'array', maxItems: 6, items: { type: 'string' } },
                             fields: { type: 'object', minProperties: 1, additionalProperties: { type: 'string' },
-                                description: 'Structured identity fields keyed by section name (e.g. Species, Body, Worn Equipment, Personality, Combat Profile, Overview).' },
+                                description: 'Structured identity fields keyed by section name (e.g. Species, Body, Worn Equipment, Personality, Combat Profile, Overview). Every value MUST be a single plain string — never a JSON array; join bulleted lists (such as Strengths or Flaws) with newlines.' },
                             content: { type: 'string', minLength: 1, description: 'Chronicle narrative lines (optional when fields carries the identity).' },
                             category: { type: 'string', enum: categories },
                             parentId: { type: 'string', description: 'LOC records only. Use an existing LOC compact ID from context or a $record:N reference to an earlier LOC record. Label is the local child name.' },

@@ -466,6 +466,12 @@ Status: Healthy
             + '[PARTY]\nRambo: 23/23 HP\nStatus: Healthy\n[/PARTY]';
         expect(extractPlayerBubbleNames(playerAlsoListed)).toEqual(['Rambo']);
 
+        const combatOnly = '[COMBAT]\nCOMBAT ROUND 1\nENEMIES:\nArchbishop Lazarus: 96/96 HP\nStatus: Healthy\n[/COMBAT]';
+        expect(extractPlayerBubbleNames(combatOnly)).toEqual([]);
+
+        const playerWithCombat = '[CHARACTER]\nRambo (Rim Marine): 23/23 HP\nStatus: Healthy\n[/CHARACTER]\n' + combatOnly;
+        expect(extractPlayerBubbleNames(playerWithCombat)).toEqual(['Rambo']);
+
         expect(extractPlayerBubbleNames('')).toEqual([]);
     });
 
