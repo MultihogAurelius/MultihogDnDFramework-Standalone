@@ -1,4 +1,5 @@
 import { installSmoothStreamingMenu } from './story-smooth-streaming.js';
+import { getSmoothStreamingDelay } from '../../../../multihog/generation-draft-display.js';
 
 const STORY_MODE_KEY = 'rpg_tracker_story_mode';
 
@@ -70,44 +71,51 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     let writing = false;
     let scrollFrame = null;
     let lastTop = 0;
-    let pilotStream = { active: false, text: '', thinking: false };
+    let pilotStream = { active: false, pending: false, text: '', thinking: false };
     let pilotRevealTarget = '';
     let pilotRevealShown = 0;
-    let pilotRevealLastAt = 0;
-    let pilotRevealFrame = null;
+    let pilotRevealTimer = null;
     const seenPilotKeys = new Set();
 
-    function smoothPilotCharsPerSec() {
+    function readSmoothSpeed() {
         const input = document.querySelector('#smooth_streaming_speed');
         const raw = Number(input?.value);
-        if (!Number.isFinite(raw)) return 85;
-        return Math.max(35, Math.min(200, 35 + raw * 1.4));
+        return Number.isFinite(raw) ? raw : 40;
     }
 
     function stopPilotReveal() {
-        if (pilotRevealFrame !== null) {
-            cancelAnimationFrame(pilotRevealFrame);
-            pilotRevealFrame = null;
+        if (pilotRevealTimer !== null) {
+            clearTimeout(pilotRevealTimer);
+            pilotRevealTimer = null;
         }
-        pilotRevealLastAt = 0;
     }
 
     function schedulePilotReveal() {
-        if (pilotRevealFrame !== null) return;
-        pilotRevealLastAt = performance.now();
-        const step = (now) => {
-            pilotRevealFrame = null;
+        if (pilotRevealTimer !== null) return;
+        const speed = readSmoothSpeed();
+        const remaining = Array.from(pilotRevealTarget.slice(pilotRevealShown));
+        if (!remaining.length) return;
+        const first = remaining[0];
+        let delayMs = getSmoothStreamingDelay(first, speed);
+        let stepChars = first.length;
+        if (delayMs < 4) {
+            const maxChars = Math.max(1, Math.round(4 / Math.max(delayMs, 0.1)));
+            stepChars = 0;
+            for (let i = 0; i < remaining.length && i < maxChars; i++) {
+                stepChars += remaining[i].length;
+                delayMs = getSmoothStreamingDelay(remaining[i], speed);
+                if (delayMs >= 4) break;
+            }
+        }
+        pilotRevealTimer = setTimeout(() => {
+            pilotRevealTimer = null;
             if (!enabled || selected) return;
-            const elapsed = Math.max(0, (now - pilotRevealLastAt) / 1000);
-            pilotRevealLastAt = now;
-            const advance = Math.max(1, Math.round(elapsed * smoothPilotCharsPerSec()));
-            pilotRevealShown = Math.min(pilotRevealTarget.length, pilotRevealShown + advance);
+            pilotRevealShown = Math.min(pilotRevealTarget.length, pilotRevealShown + stepChars);
             render();
             if (pilotRevealShown < pilotRevealTarget.length) {
-                pilotRevealFrame = requestAnimationFrame(step);
+                schedulePilotReveal();
             }
-        };
-        pilotRevealFrame = requestAnimationFrame(step);
+        }, Math.max(4, delayMs));
     }
 
     // The turn itself scrolls in Story Mode. Ignore our own scroll events even
@@ -207,14 +215,23 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         const pending = !selected && after?.is_user;
         const input = pending ? after : before?.is_user ? before : null;
         const livePilot = !selected && pilotStream.active && (pilotStream.text || pilotStream.thinking);
-        const caption = livePilot ? '' : (input?.mes?.trim() || '');
-        const isPilot = livePilot || Boolean(input?.extra?.spectator?.authoredBy === 'spectator');
+        const pilotWaiting = !selected && pilotStream.pending && !pending;
+        const caption = (livePilot || pilotWaiting) ? '' : (input?.mes?.trim() || '');
+        const isPilot = livePilot || pilotWaiting || Boolean(input?.extra?.spectator?.authoredBy === 'spectator');
         let pilotDisplayText = caption;
         let pilotAnimating = false;
-        if (livePilot && !pilotStream.text) {
-            stopPilotReveal();
-            pilotRevealTarget = '';
-            pilotRevealShown = 0;
+        if ((livePilot && !pilotStream.text) || (pilotWaiting && !livePilot)) {
+            if (!pilotRevealTarget) {
+                stopPilotReveal();
+                pilotRevealShown = 0;
+            } else {
+                // Keep showing the streamed pilot text seamlessly while commit is in flight.
+                pilotDisplayText = pilotRevealTarget.slice(0, pilotRevealShown);
+                if (pilotRevealShown < pilotRevealTarget.length) {
+                    pilotAnimating = true;
+                    schedulePilotReveal();
+                }
+            }
         } else if (isPilot && !selected) {
             const target = livePilot ? pilotStream.text : caption;
             const key = livePilot ? '__live__' : (input?.message_id || `idx:${index + (pending ? 1 : -1)}:${caption}`);
@@ -247,13 +264,14 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             pilotRevealTarget = '';
             pilotRevealShown = 0;
         }
-        const labelText = livePilot && !pilotStream.text
+        const showingThinking = (livePilot && !pilotStream.text && !pilotDisplayText) || (pilotWaiting && !pilotDisplayText);
+        const labelText = showingThinking
             ? '↳ [Pilot] Thinking…'
             : (pilotDisplayText ? (isPilot ? '↳ [Pilot] ' + pilotDisplayText : '↳ ' + pilotDisplayText) : (isPilot && pilotAnimating ? '↳ [Pilot] ' : ''));
         action.hidden = !labelText;
         action.classList.toggle('rt-story-action-pilot', isPilot);
-        action.classList.toggle('rt-story-action-streaming', Boolean(livePilot || pilotAnimating));
-        page.classList.toggle('rt-story-pilot-pending', Boolean(livePilot || (pending && isPilot)));
+        action.classList.toggle('rt-story-action-streaming', Boolean(livePilot || pilotWaiting || pilotAnimating));
+        page.classList.toggle('rt-story-pilot-pending', Boolean(livePilot || pilotWaiting || (pending && isPilot)));
         if (action.textContent !== labelText) action.textContent = labelText;
         prev.disabled = loading || (!at && !chat.querySelector('#show_more_messages'));
         next.disabled = !selected;
@@ -301,11 +319,18 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     });
     document.addEventListener('rt_spectator_pilot_stream', event => {
         const detail = event?.detail || {};
+        const wasPending = pilotStream.pending;
         pilotStream = {
             active: Boolean(detail.active),
+            pending: Boolean(detail.pending),
             text: String(detail.text || ''),
             thinking: Boolean(detail.thinking),
         };
+        if (pilotStream.pending && !wasPending && !pilotStream.text) {
+            stopPilotReveal();
+            pilotRevealTarget = '';
+            pilotRevealShown = 0;
+        }
         if (enabled) render();
     });
     function switchMode(remember = true) {

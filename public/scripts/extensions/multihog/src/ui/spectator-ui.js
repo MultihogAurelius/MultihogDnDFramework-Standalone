@@ -270,13 +270,13 @@ export function installSpectatorUi({
     let cyoaSaving = false;
     let lastPilotStreamKey = '';
 
-    function emitPilotStream({ active, text, thinking }) {
-        const key = `${active ? 1 : 0}:${thinking ? 1 : 0}:${text}`;
+    function emitPilotStream({ active, pending, text, thinking }) {
+        const key = `${active ? 1 : 0}:${pending ? 1 : 0}:${thinking ? 1 : 0}:${text}`;
         if (key === lastPilotStreamKey) return;
         lastPilotStreamKey = key;
         if (typeof CustomEvent === 'function') {
             doc.dispatchEvent(new CustomEvent('rt_spectator_pilot_stream', {
-                detail: { active, text, thinking },
+                detail: { active, pending, text, thinking },
             }));
         }
     }
@@ -418,8 +418,15 @@ export function installSpectatorUi({
 
         const streamText = String(session?.pilotStreamText || '');
         const streamThinking = Boolean(session?.pilotStreamReasoning && !streamText);
+        const pilotBusy = Boolean(
+            active
+            && (session?.pilotStatus === 'queued'
+                || session?.pilotStatus === 'running'
+                || session?.pilotStatus === 'succeeded'
+                || session?.phase === 'pilot-deciding'),
+        );
         const streamActive = Boolean(active && session?.pilotStatus === 'running' && (streamText || streamThinking));
-        emitPilotStream({ active: streamActive, text: streamText, thinking: streamThinking });
+        emitPilotStream({ active: streamActive, pending: pilotBusy, text: streamText, thinking: streamThinking });
         const inStoryMode = Boolean(chatEl?.classList?.contains('rt-story'));
         if (streamActive && !inStoryMode) {
             pilotStreamRow.hidden = false;
