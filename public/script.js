@@ -299,7 +299,7 @@ import { getDistanceUnits } from './scripts/multihog/distance-units.js';
 import { createGenerationDraftDisplay } from './scripts/multihog/generation-draft-display.js';
 import { multihogFetchJson } from './scripts/multihog/api-fetch.js';
 import { getSharedCombatSliceGate } from './scripts/multihog/combat-slice-gate.js';
-import { clearCombatInitBanner, registerCombatVisibleLengthReader, syncCombatInitBannerFromRun } from './scripts/multihog/combat-init-banner.js';
+import { registerCombatVisibleLengthReader, syncCombatInitBannerFromRun } from './scripts/multihog/combat-init-banner.js';
 import { onStateViewsChanged, readStateComponent } from './scripts/extensions/multihog/src/state/sqlite-state-store.js';
 import { createTrackerTaskController } from './scripts/multihog/tracker-task-controller.js';
 import { createManualTaskController } from './scripts/multihog/manual-task-controller.js';
@@ -2348,7 +2348,16 @@ function renderAssistantSnapshot(incomingRun, { livePreview = false, forceCommit
                 addOneMessage(chat[targetIndex], { ...targetRender, forceId: targetIndex });
             }
             finishCommittedRenderAt(targetIndex, targetRun);
-            if (combatSliceGate.markFinalReleased(targetRun.id)) clearCombatInitBanner();
+            if (combatSliceGate.markFinalReleased(targetRun.id)) {
+                syncCombatInitBannerFromRun(targetRun, document, {
+                    getCombatManual: chatId => {
+                        try { return readStateComponent('campaign-config', { chatId, fields: ['combatManual'] }).value.combatManual; } catch { return undefined; }
+                    },
+                    getTrackerMemo: chatId => {
+                        try { return readStateComponent('tracker', { chatId, fields: ['currentMemo'] }).value.currentMemo; } catch { return ''; }
+                    },
+                });
+            }
         };
         if (!targetRun.selectedVariantId) {
             commit();
@@ -2418,7 +2427,14 @@ combatSliceGate.subscribe(({ reason, view }) => {
     document.dispatchEvent(new CustomEvent('rt_combat_reveal_sync', { detail: { reason, view } }));
     if (['advance', 'mode', 'flush'].includes(reason) && view?.messageRun) {
         renderAssistantSnapshot(view.messageRun, { livePreview: true, forceCommit: reason === 'flush' });
-        syncCombatInitBannerFromRun(view.run || view.messageRun);
+        syncCombatInitBannerFromRun(view.run || view.messageRun, document, {
+            getCombatManual: chatId => {
+                try { return readStateComponent('campaign-config', { chatId, fields: ['combatManual'] }).value.combatManual; } catch { return undefined; }
+            },
+            getTrackerMemo: chatId => {
+                try { return readStateComponent('tracker', { chatId, fields: ['currentMemo'] }).value.currentMemo; } catch { return ''; }
+            },
+        });
     }
 });
 const generationSession = createGenerationSession({

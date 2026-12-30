@@ -29,7 +29,7 @@ import {
 } from '../../../multihog/combat-tool-contract.js';
 import { buildToolInvocationMessage, resolveToolDisplayName, visibleToolMessage } from '../../../multihog/tool-invocation-format.js';
 import { describeGenerationActivity, latestRunningActivity } from '../../../multihog/generation-activity.js';
-import { clearCombatInitBanner, syncCombatInitBannerFromRun } from '../../../multihog/combat-init-banner.js';
+import { clearCombatInitBanner, syncActiveCombatBanner, syncCombatInitBannerFromRun } from '../../../multihog/combat-init-banner.js';
 import { RT_PROMPTS } from '../constants.js';
 
 const BASE_MEMO = `[CHARACTER]
@@ -1549,6 +1549,54 @@ describe('combat-init banner and generation-activity', () => {
 
         syncCombatInitBannerFromRun(makeRun(), doc, { getActiveChatId: () => activeChatId });
         clearCombatInitBanner(doc);
+        expect(doc.querySelector('#rt-combat-init-banner')).toBeNull();
+    });
+
+    it('keeps the combat banner visible on the player turn while [COMBAT] is active and clears it when combat ends', async () => {
+        const { doc } = createBannerDomHarness();
+        const chatId = 'chat-combat-idle';
+        let memo = '[COMBAT]\nRound: 2\nOrder: Hero, Goblin\n[/COMBAT]';
+        const persistManual = vi.fn(async () => {});
+        const control = vi.fn(async () => {});
+        const run = {
+            id: 'run-combat-1',
+            chatId,
+            chatRevision: 3,
+            loadToken: 'tok-1',
+            status: 'finalized',
+            jobs: [{ id: 'job-1', kind: 'narrator', status: 'succeeded', attempts: 1 }],
+            activity: [],
+        };
+
+        const banner = syncCombatInitBannerFromRun(run, doc, {
+            getActiveChatId: () => chatId,
+            getTrackerMemo: () => memo,
+            getCombatManual: () => true,
+            persistManual,
+            control,
+        });
+        expect(banner).not.toBeNull();
+        expect(banner.getAttribute('data-combat-idle')).toBe('true');
+        expect(banner.getAttribute('aria-busy')).toBe('false');
+        expect(banner.querySelector('.rt-combat-init-spinner')?.hidden).toBe(true);
+        expect(banner.querySelector('.rt-batch-next')?.hidden).toBe(true);
+        expect(banner.querySelector('.rt-combat-init-text')?.textContent).toBe('⚔ Round 2 — Player’s turn');
+
+        const modeBtn = banner.querySelector('.rt-batch-mode');
+        expect(modeBtn?.textContent).toBe('Manual');
+        await modeBtn.onclick();
+        expect(persistManual).toHaveBeenCalledWith(chatId, false);
+        expect(control).not.toHaveBeenCalled();
+        expect(modeBtn.textContent).toBe('Auto');
+        expect(modeBtn.getAttribute('aria-pressed')).toBe('true');
+
+        memo = '[CHARACTER]\nHero: 20/20 HP\n[/CHARACTER]';
+        expect(syncActiveCombatBanner(doc, {
+            chatId,
+            getTrackerMemo: () => memo,
+            getCombatManual: () => false,
+            persistManual,
+        })).toBeNull();
         expect(doc.querySelector('#rt-combat-init-banner')).toBeNull();
     });
 });

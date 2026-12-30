@@ -158,8 +158,9 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     function render() {
         const turns = enabled ? rows() : [];
         const latest = turns.at(-1);
+        const turnInFlight = Boolean(streaming() || isGenerating() || pilotStream.pending || pilotStream.active);
         // Keep the last scene visible until the new draft actually contains prose.
-        if (streaming() && turns.length > 1 && latest !== current && !latest.querySelector('.mes_text')?.textContent.trim().replace(/^\.{3}$|^…$/, '')) turns.pop();
+        if (turnInFlight && turns.length > 1 && latest !== current && !latest.querySelector('.mes_text')?.textContent.trim().replace(/^\.{3}$|^…$/, '')) turns.pop();
         if (!turns.includes(selected) || selected === turns.at(-1)) selected = null;
         const page = selected || turns.at(-1);
         const active = Boolean(page);
@@ -292,12 +293,19 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             button.classList.toggle('rt-story-picked', Boolean(after?.is_user && raw && raw === after.mes?.trim()));
         }
 
+        const keepLiveHud = !selected && (turnInFlight || pending);
         const strip = page.querySelector('.rt-status-strip')
             || (isLevelUpSummary && turns[at - 1]?.querySelector('.rt-status-strip'))
-            || (!selected && streaming() && turns.at(-2)?.querySelector('.rt-status-strip'));
-        if (footer !== strip) {
+            || (keepLiveHud && turns.at(-2)?.querySelector('.rt-status-strip'))
+            || (keepLiveHud && footer)
+            || null;
+        if (strip && footer !== strip) {
+            const unchanged = Boolean(footer && hud.firstElementChild && footer.isEqualNode(strip));
             footer = strip;
-            hud.replaceChildren(...(strip ? [strip.cloneNode(true)] : []));
+            if (!unchanged) hud.replaceChildren(strip.cloneNode(true));
+        } else if (!strip && footer !== null) {
+            footer = null;
+            hud.replaceChildren();
         }
 
         // Include the final render, when choices and the HUD can change height.

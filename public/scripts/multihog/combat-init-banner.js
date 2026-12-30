@@ -4,14 +4,110 @@ import { generateUuid } from './uuid.js';
 import { COMBAT_BATCH_SIZE, MAX_COMBAT_BATCH_SIZE } from './combat-settings.js';
 import { getChatIdentity } from '../chat-state-client.js';
 import { getActiveDatabaseCampaignId } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { isCombatMemoActive } from './combat-state.js';
 import { getSharedCombatSliceGate } from './combat-slice-gate.js';
 
 const BANNER_ID = 'rt-combat-init-banner';
 const TERMINAL_RUN_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
 const menuCleanups = new WeakMap();
 const streamSyncStates = new WeakMap();
+const lastCombatRunByChat = new Map();
 let registeredReloadChat = null;
 let registeredVisibleLengthReader = null;
+
+function parseCombatRoundFromMemo(memo) {
+    if (!isCombatMemoActive(memo)) return { active: false, round: null };
+    const body = String(memo || '').match(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/i)?.[1] || '';
+    const roundMatch = body.match(/\bRound\s*[:#]?\s*(\d+)\b/i);
+    return { active: true, round: roundMatch ? Number(roundMatch[1]) : null };
+}
+
+function ensureBannerElement(root, doc) {
+    let banner = root.querySelector?.(`#${BANNER_ID}`) || null;
+    if (banner) return banner;
+    banner = doc.createElement('div');
+    banner.id = BANNER_ID;
+    banner.className = 'rt-combat-init-banner';
+    banner.setAttribute('role', 'status');
+    banner.setAttribute('aria-busy', 'true');
+
+    const spinner = doc.createElement('span');
+    spinner.className = 'rt-combat-init-spinner';
+    const icon = doc.createElement('i');
+    icon.className = 'fa-solid fa-spinner fa-spin';
+    icon.setAttribute('aria-hidden', 'true');
+    spinner.appendChild(icon);
+
+    const label = doc.createElement('span');
+    label.className = 'rt-combat-init-text';
+
+    banner.append(spinner, label);
+    const sendForm = root.querySelector?.('#send_form');
+    if (sendForm?.parentElement) {
+        const chat = root.querySelector?.('#chat');
+        const wasNearBottom = Boolean(chat && !chat.classList?.contains?.('rt-story')
+            && Number.isFinite(chat.scrollHeight) && Number.isFinite(chat.clientHeight) && Number.isFinite(chat.scrollTop)
+            && (chat.scrollHeight - chat.clientHeight - chat.scrollTop) < 20);
+        sendForm.parentElement.insertBefore(banner, sendForm);
+        if (wasNearBottom) {
+            chat.scrollTop = chat.scrollHeight;
+        }
+    } else {
+        (root.body || root).appendChild(banner);
+    }
+    return banner;
+}
+
+function renderIdleCombatBanner(root, {
+    chatId,
+    memo,
+    run = null,
+    control = sendControl,
+    retryCombat = sendRetryCombat,
+    confirmRetry = defaultConfirmRetryCombat,
+    reviewRewind = defaultReviewRewindConflicts,
+    reloadChat = defaultReloadChat,
+    readChatIdentity = getChatIdentity,
+    persistManual = defaultPersistManual,
+    getCombatManual,
+} = {}) {
+    const parsed = parseCombatRoundFromMemo(memo);
+    if (!parsed.active || !chatId) {
+        clearCombatInitBanner(root);
+        return null;
+    }
+    const doc = root.ownerDocument || root;
+    detachStreamListener(doc);
+    const remembered = run?.id ? run : (lastCombatRunByChat.get(chatId) || null);
+    const syntheticRun = remembered || { id: '', chatId, chatRevision: 0, loadToken: '' };
+    const banner = ensureBannerElement(root, doc);
+    banner.setAttribute('data-combat-idle', 'true');
+    banner.setAttribute('data-chat-id', chatId);
+    if (syntheticRun.id) banner.setAttribute('data-run-id', syntheticRun.id);
+    else banner.removeAttribute?.('data-run-id');
+    banner.setAttribute('aria-busy', 'false');
+    const spinner = banner.querySelector('.rt-combat-init-spinner');
+    if (spinner) spinner.hidden = true;
+
+    const idleOptions = {
+        control, retryCombat, confirmRetry, reviewRewind, reloadChat, readChatIdentity,
+        persistManual, getCombatManual, idle: true,
+    };
+    syncControls(doc, banner, syntheticRun, null, false, false, false, null, control, idleOptions);
+    const retryBtn = banner.querySelector?.('.rt-batch-retry-combat');
+    if (retryBtn) retryBtn.disabled = !syntheticRun.id;
+    const moreWrap = banner.querySelector?.('.rt-batch-more-wrap');
+    if (moreWrap) moreWrap.hidden = !syntheticRun.id;
+    syncWaitingState(doc, false);
+
+    const textNode = banner.querySelector?.('.rt-combat-init-text');
+    if (textNode) {
+        textNode.textContent = parsed.round
+            ? `⚔ Round ${parsed.round} — Player’s turn`
+            : '⚔ Combat active — Player’s turn';
+    }
+    return banner;
+}
 
 export function registerCombatRetryReloadHandler(handler) {
     registeredReloadChat = typeof handler === 'function' ? handler : null;
@@ -237,6 +333,19 @@ function syncControls(doc, banner, run, job, waiting, serverWaiting, localWaitin
     mode.onclick = async () => {
         if (mode.disabled) return;
         const action = manual ? 'auto' : 'manual';
+        if (actions.idle) {
+            setBusy(true);
+            try {
+                await persistManual(run.chatId, action !== 'auto');
+                mode.textContent = action === 'auto' ? 'Auto' : 'Manual';
+                mode.setAttribute('aria-pressed', String(action === 'auto'));
+            } catch (error) {
+                globalThis.toastr?.error(error.message || 'Could not save combat mode.');
+            } finally {
+                setBusy(false);
+            }
+            return;
+        }
         const progress = run.draft?.payload?.combatProgress;
         if (view?.active) {
             sliceGate?.setManual?.(action !== 'auto', { visibleLength: getVisibleLength?.() ?? 0 });
@@ -374,6 +483,41 @@ export function clearCombatInitBanner(root = globalThis.document) {
 }
 
 /**
+ * Keep the red combat banner visible between turns (player/pilot turn) while
+ * `[COMBAT]` is active in the tracker memo, and clear an idle banner as soon
+ * as combat ends. Leaves any actively-streaming/waiting run banner untouched.
+ */
+export function syncActiveCombatBanner(root = globalThis.document, {
+    chatId = getActiveDatabaseCampaignId(),
+    getTrackerMemo,
+    getCombatManual,
+    persistManual = defaultPersistManual,
+} = {}) {
+    if (!root) return null;
+    const activeChatId = String(chatId || '');
+    const existing = root.querySelector?.(`#${BANNER_ID}`) || null;
+    const existingIdle = existing?.getAttribute?.('data-combat-idle') === 'true';
+    if (!activeChatId) {
+        if (existingIdle) clearCombatInitBanner(root);
+        return null;
+    }
+    const memo = typeof getTrackerMemo === 'function' ? getTrackerMemo(activeChatId) : '';
+    if (!isCombatMemoActive(memo)) {
+        lastCombatRunByChat.delete(activeChatId);
+        if (existingIdle) clearCombatInitBanner(root);
+        return null;
+    }
+    // Never clobber an active generation / combat-batch banner.
+    if (existing && !existingIdle) return existing;
+    return renderIdleCombatBanner(root, {
+        chatId: activeChatId,
+        memo,
+        getCombatManual,
+        persistManual,
+    });
+}
+
+/**
  * Render or clear the Combat Initialization banner above `#send_form` based on
  * the live server generation run snapshot. Styled to match `#rt-pending-levelup-banner`.
  */
@@ -389,16 +533,37 @@ export function syncCombatInitBannerFromRun(run, root = globalThis.document, {
     getVisibleLength = registeredVisibleLengthReader,
     persistManual = defaultPersistManual,
     getCombatManual,
+    getTrackerMemo,
 } = {}) {
     if (!root || !run?.id || !run?.chatId) return null;
 
     const activeChatId = String(getActiveChatId() || '');
     if (activeChatId && run.chatId !== activeChatId) return null;
 
+    const memo = typeof getTrackerMemo === 'function' ? getTrackerMemo(run.chatId) : '';
+    const combatActiveInMemo = isCombatMemoActive(memo);
+    if (combatActiveInMemo) {
+        lastCombatRunByChat.set(run.chatId, {
+            id: run.id,
+            chatId: run.chatId,
+            chatRevision: run.chatRevision,
+            loadToken: run.loadToken,
+        });
+    }
+
     const view = sliceGate?.getView?.(run.id) || null;
     const keepForGate = Boolean(view?.active && (view.waitingForNext || view.holdFinalCommit || (view.isFinalSlice && !view.finalReleased)));
 
     if (TERMINAL_RUN_STATUSES.has(run.status) && !keepForGate) {
+        if (combatActiveInMemo) {
+            return renderIdleCombatBanner(root, {
+                chatId: run.chatId,
+                memo,
+                run,
+                control, retryCombat, confirmRetry, reviewRewind, reloadChat, readChatIdentity,
+                persistManual, getCombatManual,
+            });
+        }
         clearCombatInitBanner(root);
         return null;
     }
@@ -418,47 +583,29 @@ export function syncCombatInitBannerFromRun(run, root = globalThis.document, {
         && banner?.getAttribute('data-run-id') === run.id;
     const gateActive = Boolean(view?.active && !view.finalReleased);
     if (!serverWaiting && !localWaiting && !hasActivity && !advancing && !gateActive) {
+        if (combatActiveInMemo) {
+            return renderIdleCombatBanner(root, {
+                chatId: run.chatId,
+                memo,
+                run,
+                control, retryCombat, confirmRetry, reviewRewind, reloadChat, readChatIdentity,
+                persistManual, getCombatManual,
+            });
+        }
         clearCombatInitBanner(root);
         return null;
     }
 
     const options = {
         getActiveChatId, control, retryCombat, confirmRetry, reviewRewind, reloadChat, readChatIdentity, getCombatManual,
-        sliceGate, getVisibleLength, persistManual,
+        getTrackerMemo, sliceGate, getVisibleLength, persistManual,
     };
     attachStreamListener(doc, run, options);
-    if (!banner) {
-        banner = doc.createElement('div');
-        banner.id = BANNER_ID;
-        banner.className = 'rt-combat-init-banner';
-        banner.setAttribute('role', 'status');
-        banner.setAttribute('aria-busy', 'true');
-
-        const spinner = doc.createElement('span');
-        spinner.className = 'rt-combat-init-spinner';
-        const icon = doc.createElement('i');
-        icon.className = 'fa-solid fa-spinner fa-spin';
-        icon.setAttribute('aria-hidden', 'true');
-        spinner.appendChild(icon);
-
-        const label = doc.createElement('span');
-        label.className = 'rt-combat-init-text';
-
-        banner.append(spinner, label);
-        const sendForm = root.querySelector?.('#send_form');
-        if (sendForm?.parentElement) {
-            const chat = root.querySelector?.('#chat');
-            const wasNearBottom = Boolean(chat && !chat.classList?.contains?.('rt-story')
-                && Number.isFinite(chat.scrollHeight) && Number.isFinite(chat.clientHeight) && Number.isFinite(chat.scrollTop)
-                && (chat.scrollHeight - chat.clientHeight - chat.scrollTop) < 20);
-            sendForm.parentElement.insertBefore(banner, sendForm);
-            if (wasNearBottom) {
-                chat.scrollTop = chat.scrollHeight;
-            }
-        } else {
-            (root.body || root).appendChild(banner);
-        }
-    }
+    banner = ensureBannerElement(root, doc);
+    banner.removeAttribute?.('data-combat-idle');
+    banner.setAttribute('data-chat-id', run.chatId);
+    const moreWrap = banner.querySelector?.('.rt-batch-more-wrap');
+    if (moreWrap) moreWrap.hidden = false;
 
     banner.setAttribute('data-run-id', run.id);
     banner.setAttribute('aria-busy', String(!waiting));

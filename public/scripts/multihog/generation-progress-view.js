@@ -89,7 +89,12 @@ const applyProgress = createServerRunSync({
 export function syncServerGenerationProgress(run) {
     applyProgress(run);
     syncCombatInitBannerFromRun(run, globalThis.document, {
-        getCombatManual: chatId => readStateComponent('campaign-config', { chatId, fields: ['combatManual'] }).value.combatManual,
+        getCombatManual: chatId => {
+            try { return readStateComponent('campaign-config', { chatId, fields: ['combatManual'] }).value.combatManual; } catch { return undefined; }
+        },
+        getTrackerMemo: chatId => {
+            try { return readStateComponent('tracker', { chatId, fields: ['currentMemo'] }).value.currentMemo; } catch { return ''; }
+        },
     });
     if (!run?.id) return;
     if (restHandler && run.status === 'finalized' && !handledRests.has(run.id)

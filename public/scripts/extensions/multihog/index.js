@@ -137,7 +137,7 @@ import {
     flushHeldStateViewNotifications,
 } from './src/state/sqlite-state-store.js';
 import { registerLevelUpTriggerHandler, registerLongRestHandler, resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
-import { registerCombatRetryReloadHandler } from '../../multihog/combat-init-banner.js';
+import { registerCombatRetryReloadHandler, syncActiveCombatBanner } from '../../multihog/combat-init-banner.js';
 import { clearCombatTrackerDisplayOverride, isCombatTrackerRefreshDeferred } from '../../multihog/combat-slice-gate.js';
 import { startPreparation } from '../../multihog/spell-preparation-ui.js';
 import { resumeAfterRest } from '../../../script.js';
@@ -1124,9 +1124,19 @@ export const multihogReady = (async function init() {
             quotaEl.value = String(resolved);
         };
         syncManagedImageQuota();
+        const refreshCombatBanner = () => syncActiveCombatBanner(document, {
+            getTrackerMemo: chatId => {
+                try { return readStateComponent('tracker', { chatId, fields: ['currentMemo'] }).value.currentMemo; } catch { return ''; }
+            },
+            getCombatManual: chatId => {
+                try { return readStateComponent('campaign-config', { chatId, fields: ['combatManual'] }).value.combatManual; } catch { return undefined; }
+            },
+        });
         onStateViewsChanged((changes) => {
             if (changes?.components?.includes?.('global-config')) syncManagedImageQuota();
+            refreshCombatBanner();
         });
+        refreshCombatBanner();
         $('#rpg_managed_image_quota_mb').on('change', async function () {
             const select = /** @type {HTMLSelectElement} */ (this);
             const nextValue = Number(select.value);
