@@ -441,6 +441,33 @@ describe('world simulation panel UX', () => {
         await panel.promise;
     });
 
+    it('displays live chain of thought, phase, and tools while a tick is running', async () => {
+        state.getStatus.mockResolvedValueOnce(statusFixture({
+            activeRun: { id: 'run-1', createdAt: Date.now() - 12000 },
+            liveProgress: {
+                runId: 'run-1',
+                phase: 'Thinking…',
+                reasoning: 'Evaluating Hearthwick grain blockade.',
+                output: '',
+                toolCalls: ['map_inspect', 'map_update'],
+            },
+        }));
+        const panel = await openPanel();
+        const liveCot = panel.host.querySelector('[data-live-cot]');
+        expect(liveCot.hidden).toBe(false);
+        expect(panel.host.querySelector('[data-live-cot-summary]').textContent).toBe('Live chain of thought · Thinking…');
+        expect(panel.host.querySelector('[data-live-cot-tools]').textContent).toBe('Tools: map_inspect → map_update');
+        expect(panel.host.querySelector('[data-live-cot-text]').textContent).toBe('Evaluating Hearthwick grain blockade.');
+
+        state.getStatus.mockResolvedValueOnce(statusFixture({ activeRun: null, liveProgress: null }));
+        await panel.click('refresh');
+        await flush();
+        expect(liveCot.hidden).toBe(true);
+
+        panel.popup.close();
+        await panel.promise;
+    });
+
     it('shows the start card and hides runtime controls when no runtime exists yet', async () => {
         state.listSimulations.mockResolvedValueOnce([]);
         const panel = await openPanel();

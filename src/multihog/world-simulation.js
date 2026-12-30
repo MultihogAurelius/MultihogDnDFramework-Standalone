@@ -176,6 +176,47 @@ export class WorldSimulationRuntime {
         this.app = app;
         this.userRoot = userRoot;
         this.testHooks = testHooks;
+        this.liveProgress = new Map();
+    }
+
+    /** Record bounded in-memory streaming progress (CoT, tool calls, phase) for a running tick. */
+    recordLiveProgress(worldId, runId, { reset = false, phase, reasoningDelta, outputDelta, toolCall, round } = {}) {
+        const key = String(worldId || '');
+        if (!key || !runId) return;
+        const MAX_REASONING = 12000;
+        const MAX_OUTPUT = 2000;
+        const prev = (!reset && this.liveProgress.get(key)?.runId === runId)
+            ? this.liveProgress.get(key)
+            : { runId, phase: '', reasoning: '', output: '', toolCalls: [], round: 0, updatedAt: Date.now() };
+        const next = {
+            ...prev,
+            runId,
+            ...(phase !== undefined ? { phase: String(phase).slice(0, 120) } : {}),
+            ...(round !== undefined ? { round: Number(round) || 0 } : {}),
+            updatedAt: Date.now(),
+        };
+        if (reasoningDelta) {
+            const combined = prev.reasoning + String(reasoningDelta);
+            next.reasoning = combined.length > MAX_REASONING ? combined.slice(-MAX_REASONING) : combined;
+        }
+        if (outputDelta) {
+            const combined = prev.output + String(outputDelta);
+            next.output = combined.length > MAX_OUTPUT ? combined.slice(-MAX_OUTPUT) : combined;
+        }
+        if (toolCall) {
+            next.toolCalls = [...prev.toolCalls.slice(-7), String(toolCall).slice(0, 80)];
+        }
+        this.liveProgress.set(key, next);
+    }
+
+    getLiveProgress(worldId, runId) {
+        const entry = this.liveProgress.get(String(worldId || ''));
+        if (!entry || (runId && entry.runId !== runId)) return null;
+        return { ...entry, toolCalls: [...entry.toolCalls] };
+    }
+
+    clearLiveProgress(worldId) {
+        this.liveProgress.delete(String(worldId || ''));
     }
 
     get facade() { return { database: this.database, userRoot: this.userRoot, testHooks: this.testHooks }; }
@@ -319,6 +360,7 @@ export class WorldSimulationRuntime {
                     component, this.repository.getStoredComponent('campaign', row.id, component).revision,
                 ])),
                 activeRun: active ? runView(this.database, active) : null,
+                liveProgress: active ? this.getLiveProgress(row.id, active.id) : null,
                 schedule: this.getSchedule(row.id),
             };
         });
@@ -427,6 +469,7 @@ export class WorldSimulationRuntime {
                 this.database.prepare('UPDATE multihog_world_simulations SET status = \'ready\', updated_at = ? WHERE id = ?')
                     .run(now, id);
             }
+            this.clearLiveProgress(id);
             return { cancelled: runIds.length > 0, worldId: id, runIds, revision: Number(world.revision) };
         });
     }

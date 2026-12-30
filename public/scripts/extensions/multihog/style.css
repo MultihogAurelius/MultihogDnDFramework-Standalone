@@ -16104,6 +16104,37 @@ html.rt-cyoa-active #send_textarea::placeholder {
     line-height: 1.45;
 }
 .rt-sim-raw-diffs { margin-top: 6px; }
+.rt-sim-live-cot {
+    margin-top: 8px;
+    border: 1px solid rgba(125, 211, 252, .32);
+    border-radius: 10px;
+    background: rgba(14, 116, 144, .08);
+    padding: 6px 10px;
+}
+.rt-sim-live-cot > summary {
+    cursor: pointer;
+    font-size: 0.85em;
+    font-weight: 600;
+    color: rgba(186, 230, 253, .95);
+    user-select: none;
+}
+.rt-sim-live-cot-tools {
+    margin-top: 6px;
+    font-size: 0.8em;
+    opacity: 0.82;
+}
+.rt-sim-live-cot-text {
+    margin: 6px 0 0;
+    max-height: 220px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 0.8em;
+    line-height: 1.45;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, .28);
+}
 .rt-sim-advanced-settings,
 .rt-sim-filters,
 .rt-sim-advanced-author { margin-top: 8px; }

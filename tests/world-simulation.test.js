@@ -939,3 +939,35 @@ test('cancelling an active tick stops the lease, prevents scheduler resume, and 
     // Deleting the world is now allowed immediately without waiting for lease expiry.
     expect(runtime.delete({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'cancel-then-delete' }).deleted).toBe(true);
 });
+
+test('independent tick streams bounded live reasoning progress while running and clears it after completion', async () => {
+    const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'CoT source', mutationId: 'cot-source', world: SALT_BELOW });
+    const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'CoT world', mutationId: 'cot-export' });
+    const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'cot-start' });
+    const [map] = lore.listMaps({ scopeId: simulation.worldId });
+    const queued = runtime.queueTick({
+        worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'cot-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { siteIds: [map.entryId], advanceMinutes: 60 },
+    });
+    let snapshotMidRun = null;
+    const cotProvider = {
+        async *dispatch() {
+            yield { type: 'reasoning', text: 'Checking grain stocks at Tristram. ' };
+            yield { type: 'tool_call', id: 'tc-1', name: 'map_inspect', arguments: '{}' };
+            yield { type: 'reasoning', text: 'Road remains open.' };
+            snapshotMidRun = runtime.get(simulation.worldId).liveProgress;
+            yield { type: 'delta', text: JSON.stringify({ noop: true }) };
+        },
+    };
+    const result = await runWorldSimulationTick({
+        runtime, worldId: simulation.worldId, jobId: queued.jobId, runId: queued.runId,
+        coordinator: { provider: cotProvider, directories, readSecret: () => 'fixture' },
+    });
+    expect(result.run.status).toBe('finalized');
+    expect(snapshotMidRun).toMatchObject({
+        runId: queued.runId,
+        reasoning: 'Checking grain stocks at Tristram. Road remains open.',
+        toolCalls: ['map_inspect'],
+    });
+    expect(runtime.get(simulation.worldId).liveProgress).toBeNull();
+});

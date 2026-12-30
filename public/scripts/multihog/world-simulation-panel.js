@@ -66,6 +66,11 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         <section data-replay class="rt-sim-replay" hidden></section>
         <div class="mh-world rt-sim-preview-chart" data-chart hidden></div>
         <div data-runtime></div>
+        <details class="rt-sim-live-cot" data-live-cot open hidden>
+            <summary data-live-cot-summary>Live chain of thought</summary>
+            <div class="rt-sim-live-cot-tools" data-live-cot-tools hidden></div>
+            <pre class="rt-sim-live-cot-text" data-live-cot-text></pre>
+        </details>
         <section class="rt-sim-start-card" data-start-card hidden>
             <p class="rt-world-library-help">Start an independent simulation copy of this world. Your saved library entry remains untouched until you save evolved state back.</p>
             <button type="button" class="rt-world-library-button is-primary" data-action="start"><i class="fa-solid fa-play" aria-hidden="true"></i>Start Simulation</button>
@@ -217,6 +222,31 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         if (current?.schedule?.enabled) {
             runtime.append(node('p', 'rt-world-library-help',
                 `Automatic ticks: +${current.schedule.advanceMinutes / 60} h every ${current.schedule.intervalMs / 1000} real second${current.schedule.intervalMs === 1000 ? '' : 's'}.`));
+        }
+        const liveCot = host.querySelector('[data-live-cot]');
+        if (liveCot) {
+            const progress = current?.liveProgress;
+            const showCot = Boolean(simulation) && tickRunning;
+            liveCot.hidden = !showCot;
+            if (showCot) {
+                const summary = host.querySelector('[data-live-cot-summary]');
+                const tools = host.querySelector('[data-live-cot-tools]');
+                const text = host.querySelector('[data-live-cot-text]');
+                const phaseLabel = progress?.phase || 'Waiting for model…';
+                if (summary) summary.textContent = `Live chain of thought · ${phaseLabel}`;
+                if (tools) {
+                    const toolList = Array.isArray(progress?.toolCalls) ? progress.toolCalls : [];
+                    tools.hidden = !toolList.length;
+                    tools.textContent = toolList.length ? `Tools: ${toolList.join(' → ')}` : '';
+                }
+                if (text) {
+                    const body = progress?.reasoning
+                        || (progress?.output ? `(Response preview)\n${progress.output}` : 'Waiting for reasoning or response tokens…');
+                    const nearBottom = text.scrollHeight - text.clientHeight - text.scrollTop < 48;
+                    text.textContent = body;
+                    if (nearBottom) text.scrollTop = text.scrollHeight;
+                }
+            }
         }
         syncPresetHighlights();
     }
