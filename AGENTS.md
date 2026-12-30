@@ -134,6 +134,8 @@ Use headless CLI harnesses in `scripts/test-*-prompt.js` only to evaluate behavi
 
 Consult [the spatial navigation dyno](docs/spatial-navigation-dyno.md) when testing hosted-map occupancy, Narrator Location repair, relay consistency, or duplicate-map prevention.
 
+Consult the [causal divergence dyno assignment](docs/causal-divergence-dyno.md) when building the independent Diablo Bootleg world-history benchmark or comparing local and OpenRouter simulation cohorts.
+
 ### Development loop
 
 1. Define the simulation behavior to evaluate and capture a baseline before tuning. Use the smallest simulation that can expose the failure.
