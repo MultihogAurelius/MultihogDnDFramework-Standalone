@@ -1,5 +1,5 @@
 /**
- * settings-overlay.js — Multihog D&D Framework
+ * settings-overlay.js — Multihog Simulation Sandbox
  *
  * External (floating) settings window with a left tab rail.
  * Directionally based on the Fatbody full-screen overlay prototype, but sized
@@ -231,10 +231,10 @@ export function initSettingsOverlay(settingsHtml, opts = {}) {
     overlay.setAttribute('aria-hidden', 'true');
     overlay.innerHTML = `
         <div class="rt-so-dim" data-rt-so-close="1"></div>
-        <div class="rt-so-panel" role="dialog" aria-modal="true" aria-label="Multihog D&D Framework Settings">
+        <div class="rt-so-panel" role="dialog" aria-modal="true" aria-label="Multihog Simulation Sandbox Settings">
             <div class="rt-so-bg">${backgroundSvg()}</div>
             <div class="rt-so-header">
-                <div class="rt-so-title"><i class="fa-solid fa-dungeon"></i> Multihog D&amp;D Framework — Settings</div>
+                <div class="rt-so-title"><i class="fa-solid fa-dungeon"></i> Multihog Simulation Sandbox — Settings</div>
                 <div class="rt-so-search">
                     <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                     <input type="search" id="rt-so-search-input" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings" />

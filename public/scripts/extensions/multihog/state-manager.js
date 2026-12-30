@@ -1,5 +1,5 @@
 /**
- * state-manager.js — Multihog D&D Framework
+ * state-manager.js — Multihog Simulation Sandbox
  * Public barrel for game state schema, defaults, persistence, migration, and profile I/O.
  * Implementation lives under src/state/; consumers keep importing from this file.
  *

@@ -2,11 +2,11 @@
 
 Check out the most recent developments in the devblogs in [Discussions](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions).
 
-# Multihog D&D Framework
+# Multihog Simulation Sandbox
 
 *A Systemic Multi-Agent RPG Engine and World Simulator*
 
-Multihog D&D Framework is back better than ever and this time on its own fork, with a large refactor to use SQLite as the storage layer.
+Multihog Simulation Sandbox is back better than ever and this time on its own fork, with a large refactor to use SQLite as the storage layer.
 
 This is a systemic multi-agent RPG engine built for systems nerds, not writers. It's focused on mechanical integrity and anti-sycophancy, meaning consequences are real and death is a possibility. It also contains world simulation features akin to something like The Sims 3, Dwarf Fortress, or the A-Life system from S.T.A.L.K.E.R. You act in that world, but you don't have to be the one who initiates activity necessarily. Towns and dungeons evolve independent of your actions (or partially dependent as your own actions also figure in), which means that the RP remains interesting even if you never leave that one town. This is also great for "slice of life" type of scenarios.
 
