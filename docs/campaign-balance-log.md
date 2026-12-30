@@ -166,6 +166,23 @@ aggressive for balance assessment. Pilot mode preferred.
 Narrative context overrides tier labels. Compensation via lower tier keywords
 and explicit campaign-level stat scaling instructions.
 
+6. **Context window overflow in long combats** (OPEN — infrastructure limitation):
+   Trio validation run (pilot-trio-v2-statfix) hit `request exceeds the context
+   window: prompt (66092 tokens) leaves no room to answer in the context (65536)`
+   on turn 14 during the second combat. Accumulated chat history + memo + combat
+   stat blocks exceeded the 65K context window. The run never reached Depth 2,
+   so the stat inflation fix remains unvalidated. Long combats with many
+   combatants (each with a full stat block) can overflow the context window.
+
+### Experiment 9: Depth 2 stat fix validation (pilot-trio-v2-statfix) — FAILED
+**Conditions:** pilot-L5-trio-balanced, 1 run, 30 max turns, v3 tier adjustments.
+**Result:** Framework error on turn 14 — context window overflow (66,092 tokens
+vs 65,536 limit). Run only reached Desecrated Nave (Depth 1), never made it to
+Depth 2. Stat inflation fix is UNVALIDATED.
+**Aggregate:** 14 turns, 12 HP lost, 2 combats started, 1 ended, no defeat.
+**Verdict:** Need to either reduce context usage (shorter combats, fewer
+combatants) or use a larger context window to validate Depth 2 balance.
+
 ## Current Tier Assignments (v3 — after stat inflation fix)
 
 | Encounter | Creatures | Tier | Count | Notes |
