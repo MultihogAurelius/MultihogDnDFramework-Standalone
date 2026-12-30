@@ -559,6 +559,23 @@ export function controlSpectator({
                 throw new MultihogStateError('Chat load validation is unavailable.', 'CHAT_VALIDATION_UNAVAILABLE', 503);
             }
             chats.validateLoadedChat({ chatId: chat.id, expectedRevision: expectedChatRevision, loadToken });
+            const isPromotingActiveStep = action === 'play'
+                && current.status === 'stepping'
+                && current.controller_id === cleanController;
+            if (isPromotingActiveStep) {
+                const activeRun = repository.getActiveGenerationRun(chat.id);
+                if (activeRun?.status === 'barrier_failed') {
+                    throw new MultihogStateError('Required turn processing failed. Retry or continue from the turn status banner before resuming Spectator Mode.', 'TURN_BARRIER_FAILED', 409, { runId: activeRun.id });
+                }
+                database.prepare(`UPDATE multihog_spectator_sessions SET
+                    revision = revision + 1,
+                    status = 'running',
+                    pending_stop_target = NULL,
+                    updated_at = ?
+                    WHERE chat_id = ?`)
+                    .run(now, chat.id);
+                return readRow(database, chat.id);
+            }
             const activeRun = repository.getActiveGenerationRun(chat.id);
             if (activeRun) {
                 if (activeRun.status === 'barrier_failed') {
