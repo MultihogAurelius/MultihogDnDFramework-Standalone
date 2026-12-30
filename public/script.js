@@ -295,6 +295,7 @@ import {
 } from './scripts/generation-client.js';
 import { resolveNativeUtilityProfile } from './scripts/native-generation-profile.js';
 import { createGenerationSession } from './scripts/multihog/generation-session.js';
+import { getDistanceUnits } from './scripts/multihog/distance-units.js';
 import { createGenerationDraftDisplay } from './scripts/multihog/generation-draft-display.js';
 import { multihogFetchJson } from './scripts/multihog/api-fetch.js';
 import { getSharedCombatSliceGate } from './scripts/multihog/combat-slice-gate.js';
