@@ -106,15 +106,38 @@ function activeSimulationRow(sim) {
     return row;
 }
 
+/**
+ * Return a world title that does not collide with existing saved worlds,
+ * appending ` #2`, ` #3`, etc. to duplicates within the 120-character limit.
+ */
+export function nextUniqueStarterTitle(title, existingWorlds = []) {
+    const base = String(title || '').trim();
+    if (!base) return '';
+    const taken = new Set(
+        (Array.isArray(existingWorlds) ? existingWorlds : [])
+            .map(world => String(typeof world === 'string' ? world : world?.title || '').trim().toLowerCase())
+            .filter(Boolean),
+    );
+    if (!taken.has(base.toLowerCase())) return base;
+    let n = 2;
+    while (true) {
+        const suffix = ` #${n}`;
+        const candidate = `${base.slice(0, 120 - suffix.length).trimEnd()}${suffix}`;
+        if (!taken.has(candidate.toLowerCase())) return candidate;
+        n++;
+    }
+}
+
 /** Add the bundled starter world directly into the library. */
-async function saveStarterWorld(title, kind = 'salt') {
+async function saveStarterWorld(title, kind = 'salt', existingWorlds = []) {
     const defaultTitle = kind === 'diablo'
         ? DIABLO_BOOTLEG_TITLE
         : kind === 'starship'
             ? STARSHIP_BOOTLEG_TITLE
             : SALT_BELOW.title;
-    const customTitle = String(title || defaultTitle).trim();
-    if (!customTitle) throw new Error('Enter a world name.');
+    const requestedTitle = String(title || defaultTitle).trim();
+    if (!requestedTitle) throw new Error('Enter a world name.');
+    const customTitle = nextUniqueStarterTitle(requestedTitle, existingWorlds);
     const pkg = kind === 'diablo'
         ? buildDiabloBootlegWorld({ title: customTitle })
         : kind === 'starship'
@@ -125,7 +148,7 @@ async function saveStarterWorld(title, kind = 'salt') {
     try {
         const result = await importSavedWorld(args.package, { name: args.name, mutationId: args.mutationId });
         libraryMutations.acknowledge(mutationKey);
-        return result;
+        return { result, title: customTitle };
     } catch (error) {
         libraryMutations.fail(mutationKey, error);
         throw error;
@@ -136,7 +159,7 @@ async function saveStarterWorld(title, kind = 'salt') {
  * Create-world dialog with three tabs: Generate with AI, Starter Worlds (The Salt Below & Diablo Bootleg),
  * and Blank Scaffold. Validates inline and never closes or wipes inputs on error.
  */
-async function openCreateWorldDialog() {
+async function openCreateWorldDialog({ existingWorlds = [] } = {}) {
     const form = element('div', 'rt-map-studio rt-world-library-manager rt-world-create-dialog');
     form.innerHTML = `
         <h3>Create World</h3>
@@ -209,6 +232,9 @@ async function openCreateWorldDialog() {
         <p data-status role="status" aria-live="polite" class="rt-world-prompt-status"></p>`;
 
     const q = sel => form.querySelector(sel);
+    q('[data-starter-name]').value = nextUniqueStarterTitle(SALT_BELOW.title, existingWorlds);
+    q('[data-diablo-name]').value = nextUniqueStarterTitle(DIABLO_BOOTLEG_TITLE, existingWorlds);
+    q('[data-starship-name]').value = nextUniqueStarterTitle(STARSHIP_BOOTLEG_TITLE, existingWorlds);
     const status = q('[data-status]');
     const report = msg => { if (status) status.textContent = String(msg || ''); };
     let busy = false;
@@ -356,7 +382,7 @@ async function openCreateWorldDialog() {
             form.inert = true;
             report('Adding starter world…');
             try {
-                await saveStarterWorld(name, kind);
+                await saveStarterWorld(name, kind, existingWorlds);
                 created = true;
                 busy = false;
                 await dialog.completeAffirmative();
@@ -639,8 +665,8 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             host.inert = true;
             report(`Adding ${title}…`);
             try {
-                await saveStarterWorld(title, kind);
-                report(`Added ${title} to your library.`);
+                const saved = await saveStarterWorld(title, kind, worlds);
+                report(`Added ${saved.title} to your library.`);
                 await refresh();
             } catch (error) {
                 report(error.message);
@@ -651,7 +677,7 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             return;
         }
         if (action === 'create') {
-            const created = await openCreateWorldDialog();
+            const created = await openCreateWorldDialog({ existingWorlds: worlds });
             if (created) {
                 report('World saved to library.');
                 await refresh();

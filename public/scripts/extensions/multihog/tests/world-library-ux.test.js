@@ -34,6 +34,7 @@ import {
     getSelectedSavedWorld,
     setSelectedSavedWorld,
 } from '../../../multihog/selected-world-state.js';
+import { nextUniqueStarterTitle } from '../../../multihog/world-library-manager.js';
 
 describe('world library package chart and scenario conversion', () => {
     it('converts SALT_BELOW into a valid multihog-world-library package and chart', () => {
@@ -462,5 +463,29 @@ describe('shared welcome World bar', () => {
             globalThis.getComputedStyle = prevGetComputedStyle;
             globalThis.Option = prevOption;
         }
+    });
+});
+
+describe('nextUniqueStarterTitle', () => {
+    it('keeps the base title when unused and appends #2, #3, etc. for duplicates', () => {
+        expect(nextUniqueStarterTitle(DIABLO_BOOTLEG_TITLE, [])).toBe(DIABLO_BOOTLEG_TITLE);
+        expect(nextUniqueStarterTitle(DIABLO_BOOTLEG_TITLE, [{ title: 'Other World' }])).toBe(DIABLO_BOOTLEG_TITLE);
+        expect(nextUniqueStarterTitle(DIABLO_BOOTLEG_TITLE, [{ title: DIABLO_BOOTLEG_TITLE }]))
+            .toBe(`${DIABLO_BOOTLEG_TITLE} #2`);
+        expect(nextUniqueStarterTitle(DIABLO_BOOTLEG_TITLE, [
+            { title: DIABLO_BOOTLEG_TITLE.toLowerCase() },
+            { title: `${DIABLO_BOOTLEG_TITLE} #2` },
+        ])).toBe(`${DIABLO_BOOTLEG_TITLE} #3`);
+        expect(nextUniqueStarterTitle(DIABLO_BOOTLEG_TITLE, [
+            { title: DIABLO_BOOTLEG_TITLE },
+            { title: `${DIABLO_BOOTLEG_TITLE} #3` },
+        ])).toBe(`${DIABLO_BOOTLEG_TITLE} #2`);
+    });
+
+    it('keeps suffixed titles within the 120-character limit', () => {
+        const longTitle = 'A'.repeat(120);
+        const next = nextUniqueStarterTitle(longTitle, [{ title: longTitle }]);
+        expect(next.length).toBeLessThanOrEqual(120);
+        expect(next.endsWith(' #2')).toBe(true);
     });
 });
