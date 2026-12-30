@@ -16386,7 +16386,16 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .rt-spectator-options-row {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-end;
     gap: 8px 14px;
+}
+
+.rt-spectator-checkbox-field {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding-bottom: 6px;
+    cursor: pointer;
 }
 
 .rt-spectator-input,

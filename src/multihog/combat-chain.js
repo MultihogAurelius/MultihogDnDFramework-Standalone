@@ -2,6 +2,7 @@ import { customQueue } from '../../public/scripts/multihog/custom-rng.js';
 import { stripAwards } from '../../public/scripts/multihog/xp-awards.js';
 import { randomInt } from 'node:crypto';
 import { buildRngBlock, combatFooterReminder, expandPromptMacros, makeRngQueue, mergeSnapshotSettings, RNG_QUEUE_LEN } from '../../public/scripts/multihog/prompt-snapshot.js';
+import { isCyoaEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { planCombat, combatDirective, MAX_COMBAT_SLICES } from '../../public/scripts/multihog/combat-batches.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { executeStateTrackerJob } from './state-tracker-executor.js';
@@ -55,7 +56,8 @@ export function prepareBatch(repository, run, job, draft, used) {
     const prefixLength = progress ? (progress.length || 0) : (Number(draft.payload?.carriedPrefixLength) || 0);
     const prefix = String(draft.payload.mes || '').slice(0, prefixLength);
     const campaignConfig = run.promptSnapshot?.components?.['campaign-config']?.value || {};
-    const directive = combatDirective(plan, count, campaignConfig.combatDeathRulePrompt);
+    const cyoaEnabled = isCyoaEnabled(mergeSnapshotSettings(run.promptSnapshot));
+    const directive = combatDirective(plan, count, campaignConfig.combatDeathRulePrompt, { cyoaEnabled });
     const rolls = closing ? '' : progress?.rolls ?? batchRolls(run.promptSnapshot, run.id + '-' + (count + 1), undefined, plan.slice.length);
     const actor = plan?.slice[0];
     const actorName = actor ? (expandPromptMacros(actor.name, run.promptSnapshot) || actor.name) : '';

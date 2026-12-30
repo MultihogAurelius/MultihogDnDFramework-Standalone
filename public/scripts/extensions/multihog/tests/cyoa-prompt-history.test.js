@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
     replacePromptArray,
+    stripAllChoicesFromChatPrompt,
     stripSupersededChoicesFromChatPrompt,
     stripSupersededChoicesFromTextPromptMessages,
 } from '../src/features/cyoa-prompt-history.js';
@@ -96,6 +97,22 @@ describe('CYOA prompt history filtering', () => {
         expect(index).not.toContain('event_types.GENERATE_BEFORE_COMBINE_PROMPTS');
         const composer = readFileSync(new URL('../../../multihog/prompt-snapshot.js', import.meta.url), 'utf8');
         expect(composer).toContain('stripSupersededChoicesFromChatPrompt(regexedHistory)');
+        expect(composer).toContain('stripAllChoicesFromChatPrompt(regexedHistory)');
         expect(CYOA_VISUAL_CONFIG_KEYS).not.toContain('stripOldChoicesFromPrompt');
+    });
+
+    it('stripAllChoicesFromChatPrompt removes every assistant choice block without touching user or system messages', () => {
+        const chat = [
+            { role: 'system', content: 'Example <choices>sys</choices>' },
+            { role: 'assistant', content: 'Turn 1\n<choices><button>Go left</button></choices>' },
+            { role: 'user', content: 'I said <choices>literal</choices>' },
+            { role: 'assistant', content: 'Turn 2\n<choices><button>Go right</button></choices>' },
+        ];
+        const filtered = stripAllChoicesFromChatPrompt(chat);
+        expect(filtered[0].content).toContain('<choices>sys</choices>');
+        expect(filtered[1].content).not.toContain('<choices>');
+        expect(filtered[2].content).toContain('<choices>literal</choices>');
+        expect(filtered[3].content).not.toContain('<choices>');
+        expect(chat[1].content).toContain('<choices>');
     });
 });

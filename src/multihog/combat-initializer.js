@@ -1,6 +1,8 @@
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
+import { isCyoaEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
     assembleCanonicalCombatBlock,
+    buildStartCombatDirective,
     extractCombatBlock,
     formatLlmStartCombatToolResult,
     formatStartCombatToolResult,
@@ -500,15 +502,18 @@ export async function executeStartCombatTool(rawArgs, context = {}) {
         orderLine: initiative.orderLine,
         round: 1,
     });
+    const startDirective = buildStartCombatDirective({ cyoaEnabled: isCyoaEnabled(settings) });
     const formattedResult = mode === 'llm'
         ? formatLlmStartCombatToolResult({
             combatBlock,
             entries: initiative.entries,
             batchRolls: validated.batchRolls,
+            directive: startDirective,
         })
         : formatStartCombatToolResult({
             combatBlock,
             entries: initiative.entries,
+            directive: startDirective,
         });
 
     const memoPolicy = {

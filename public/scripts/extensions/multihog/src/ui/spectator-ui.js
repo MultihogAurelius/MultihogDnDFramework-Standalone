@@ -7,6 +7,7 @@ import {
     resolveTurnProfiles,
 } from '../../../../chat-submission-service.js';
 import { resolveNativeUtilityProfile } from '../../../../native-generation-profile.js';
+import { createNarratorOptionControl, readNarratorOptions } from '../../../../multihog/narrator-options.js';
 import { flushStateSaves, readStateComponent } from '../state/sqlite-state-store.js';
 
 const STOP_LABELS = Object.freeze({
@@ -236,7 +237,13 @@ export function installSpectatorUi({
     delayInput.step = '0.5';
     delayInput.value = '1.5';
     delayField.append(delayInput);
-    optionsRow.append(turnLimitField, delayField);
+
+    const cyoaField = el(doc, 'label', 'rt-spectator-field rt-spectator-checkbox-field');
+    cyoaField.title = 'Toggle campaign CYOA choice blocks (<choices>) for both the Narrator and Spectator pilot.';
+    const cyoaCheckbox = el(doc, 'input');
+    cyoaCheckbox.type = 'checkbox';
+    cyoaField.append(cyoaCheckbox, el(doc, 'span', 'rt-spectator-field-label', 'CYOA choices'));
+    optionsRow.append(turnLimitField, delayField, cyoaField);
 
     const drawerActions = el(doc, 'div', 'rt-spectator-drawer-actions');
     const saveOrdersBtn = makeButton(doc, 'Save orders', { icon: 'fa-floppy-disk' });
@@ -256,6 +263,21 @@ export function installSpectatorUi({
     let savedPlaceholder = sendTextarea ? sendTextarea.placeholder : '';
     let composerLocked = false;
     let lastHydratedKey = '';
+    let cyoaSaving = false;
+
+    function syncCyoaToggle(disabled = false) {
+        if (cyoaSaving) {
+            cyoaCheckbox.disabled = true;
+            return;
+        }
+        try {
+            const options = readNarratorOptions();
+            cyoaCheckbox.checked = Boolean(options.available && options.values.CYOA_mode);
+            cyoaCheckbox.disabled = disabled || !options.available;
+        } catch {
+            cyoaCheckbox.disabled = true;
+        }
+    }
 
     function readDraftPatch() {
         const rawLimit = turnLimitInput.value.trim();
@@ -408,6 +430,7 @@ export function installSpectatorUi({
             delayInput.value = String((Number(session.delayMs ?? 1500)) / 1000);
         }
         syncPresetToggle();
+        syncCyoaToggle(disabled);
         drawer.hidden = !state?.drawerOpen;
         drawerPlayBtn.disabled = disabled || isStopping;
         drawerStepBtn.disabled = disabled || isStopping;
@@ -496,6 +519,23 @@ export function installSpectatorUi({
     ordersInput.addEventListener('input', () => { draftDirty = true; });
     turnLimitInput.addEventListener('input', () => { draftDirty = true; });
     delayInput.addEventListener('input', () => { draftDirty = true; });
+    cyoaCheckbox.addEventListener('change', async () => {
+        const nextEnabled = cyoaCheckbox.checked;
+        cyoaSaving = true;
+        cyoaCheckbox.disabled = true;
+        try {
+            const control = createNarratorOptionControl();
+            await control.set('CYOA_mode', nextEnabled);
+        } catch (error) {
+            cyoaCheckbox.checked = !nextEnabled;
+            errorRow.textContent = error?.message || 'Could not update CYOA setting.';
+            errorRow.hidden = false;
+            globalThis.toastr?.error?.(error?.message || 'Could not update CYOA setting.', 'Spectator Mode');
+        } finally {
+            cyoaSaving = false;
+            syncCyoaToggle(Boolean(controller.getState().busy));
+        }
+    });
 
     saveOrdersBtn.addEventListener('click', async () => {
         const ok = await controller.saveConfig(readDraftPatch());

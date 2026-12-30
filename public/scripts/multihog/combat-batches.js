@@ -112,24 +112,38 @@ export function planCombat(tracker, run, progress = {}) {
 
 export const DEFAULT_COMBAT_DEATH_RULE = 'Enemies die immediately at 0 HP without death saves unless explicitly marked "Boss Death Saves: Yes".';
 
-export function combatDirective(plan, count, deathRule = DEFAULT_COMBAT_DEATH_RULE) {
-    if (!plan?.slice?.length) return 'Closing beat only. No actions, rolls, new mechanical changes or repeated events. Offer choices only if the player can act.';
+export function combatDirective(plan, count, deathRule = DEFAULT_COMBAT_DEATH_RULE, { cyoaEnabled = true } = {}) {
+    if (!plan?.slice?.length) {
+        return cyoaEnabled
+            ? 'Closing beat only. No actions, rolls, new mechanical changes or repeated events. Offer choices only if the player can act.'
+            : 'Closing beat only. No actions, rolls, new mechanical changes or repeated events.';
+    }
     const resolvedDeathRule = String(deathRule ?? DEFAULT_COMBAT_DEATH_RULE).trim();
+    const retryLine = cyoaEnabled
+        ? 'Resolve ONLY the submitted player action and immediate consequences. No NPC turns. Do not invent further player decisions. If the action cannot be attempted (out of range, unsafe/blocked path, unavailable item/resource, or requires player input) and the player’s turn is NOT spent, explain why, put <retry_turn/> on its own line, and give updated CYOA options and the normal footer (keeping the current Location) so control returns immediately to the player without running NPC turns. This overrides the no-footer/no-CYOA limit below.'
+        : 'Resolve ONLY the submitted player action and immediate consequences. No NPC turns. Do not invent further player decisions. If the action cannot be attempted (out of range, unsafe/blocked path, unavailable item/resource, or requires player input) and the player’s turn is NOT spent, explain why, put <retry_turn/> on its own line, and give the normal footer (keeping the current Location) so control returns immediately to the player without running NPC turns. This overrides the no-footer limit below.';
+    const endCombatLine = cyoaEnabled
+        ? 'If combat ends, immediately skip ALL remaining turns, even the entire list. Narrate the outcome, then put <end_combat/> on its own line and give normal noncombat choices and footer. This overrides all batch limits below. Never fill turns with standby actions or HP recaps.'
+        : 'If combat ends, immediately skip ALL remaining turns, even the entire list. Narrate the outcome, then put <end_combat/> on its own line and give the normal footer. This overrides all batch limits below. Never fill turns with standby actions or HP recaps.';
+    const closingLine = plan.final
+        ? (cyoaEnabled ? 'Return control in round ' + plan.playerRound + '. Present updated CYOA options if appropriate.' : 'Return control in round ' + plan.playerRound + '.')
+        : (cyoaEnabled
+            ? 'End on the final assigned action or its immediate consequence. No summary, transition, closing remark or footer. Do NOT advance to the player or output CYOA options.'
+            : 'End on the final assigned action or its immediate consequence. No summary, transition, closing remark or footer. Do NOT advance to the player.');
     return [
         'COMBAT BATCH ' + (count + 1) + '/' + (count + plan.totalRemaining) + ' overrides normal combat instructions.',
         plan.batchSize === 1
             ? plan.slice[0].role === 'player'
-                ? 'Resolve ONLY the submitted player action and immediate consequences. No NPC turns. Do not invent further player decisions. If the action cannot be attempted (out of range, unsafe/blocked path, unavailable item/resource, or requires player input) and the player’s turn is NOT spent, explain why, put <retry_turn/> on its own line, and give updated CYOA options and the normal footer (keeping the current Location) so control returns immediately to the player without running NPC turns. This overrides the no-footer/no-CYOA limit below.'
+                ? retryLine
                 : 'Resolve only the named combatant. Do not replay or invent a player action or take another combatant’s turn.'
             : count || plan.opening ? 'Do not replay the player action.' : 'Resolve the submitted player action once before these turns.',
         ...(resolvedDeathRule ? [resolvedDeathRule] : []),
         'Before the first NPC and after each action, check whether combat is over. Honor an explicit exit from combat mode, successful escape, surrender, or no remaining active opposition. A failed escape alone does not end combat.',
-        'If combat ends, immediately skip ALL remaining turns, even the entire list. Narrate the outcome, then put <end_combat/> on its own line and give normal noncombat choices and footer. This overrides all batch limits below. Never fill turns with standby actions or HP recaps.',
+        endCombatLine,
         'Only while combat continues, resolve ONLY these actors in order, observing round boundaries exactly once. Allow reactions. Skip newly defeated actors. Stop for incapacitation or required player input.',
         'Never mention batches, count who has acted or is waiting, or recap initiative progress. Continue directly with the action.',
         'Start each turn actually narrated (including a submitted player action) with **⚔ Name** in its own paragraph, blank line before and after. Replace Name with the exact actor name from initiative. No headings for targets, reactions, skipped turns or choices.',
         ...plan.slice.map(item => 'Round ' + item.round + ' | ' + item.name + ' | ' + item.type),
-        plan.final ? 'Return control in round ' + plan.playerRound + '. Present updated CYOA options if appropriate.'
-            : 'End on the final assigned action or its immediate consequence. No summary, transition, closing remark or footer. Do NOT advance to the player or output CYOA options.',
+        closingLine,
     ].join('\n');
 }

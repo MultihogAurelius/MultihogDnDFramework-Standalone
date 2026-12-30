@@ -16,7 +16,7 @@ import { buildCyoaModeBlock, STATE_MEMO_INJECT_PREAMBLE } from '../extensions/mu
 import { restContinuation } from './spell-preparation.js';
 import { isCombatMemoActive } from './combat-state.js';
 import { memoForGmContext } from '../extensions/multihog/memo-processor.js';
-import { stripSupersededChoicesFromChatPrompt } from '../extensions/multihog/src/features/cyoa-prompt-history.js';
+import { stripAllChoicesFromChatPrompt, stripSupersededChoicesFromChatPrompt } from '../extensions/multihog/src/features/cyoa-prompt-history.js';
 import {
     buildDungeonRealityInjection,
     buildMappedSitesInjection,
@@ -456,15 +456,26 @@ function footerReminder(settings, snapshot, memo, combatEnd = false) {
     }
     const afterWith = inner.match(/\bwith\b\s*:?\s*([\s\S]*)/i);
     const format = text(afterWith?.[1]);
-    if (combatEnd) return expandPromptMacros('Finish with the required player footer AFTER </choices> if present. Use the latest player state. Do not stop at the choices.\n' + (format || inner), snapshot);
+    const cyoaActive = isCyoaEnabled(resolveCyoa(settings));
+    if (combatEnd) {
+        return expandPromptMacros(
+            (cyoaActive
+                ? 'Finish with the required player footer AFTER </choices> if present. Use the latest player state. Do not stop at the choices.\n'
+                : 'Finish with the required player footer. Use the latest player state.\n') + (format || inner),
+            snapshot,
+        );
+    }
     if (!format) return '';
     const userCount = chatPayloads(snapshot).filter(message => message.is_user).length;
     if (userCount > 1) return '';
     const xp = parseXpBlock(memo);
     const xpReminder = xp ? `\nCopy the opening level and XP into the footer from this tracker value: ${formatXpBlockLine(xp)}.` : '';
+    const footerLead = cyoaActive
+        ? 'Do NOT stop after the narrative or <choices>. Your response is INCOMPLETE unless the absolute final two lines of your output match this exact format (placed AFTER </choices> if <choices> is present):'
+        : 'Do NOT stop early. Your response is INCOMPLETE unless the absolute final two lines of your output match this exact format:';
     return expandPromptMacros(`<end_of_output_footer>
 [CRITICAL — MANDATORY END-OF-OUTPUT FOOTER (REQUIRED ON THIS OPENING/FIRST MESSAGE)]
-Do NOT stop after the narrative or <choices>. Your response is INCOMPLETE unless the absolute final two lines of your output match this exact format (placed AFTER </choices> if <choices> is present):
+${footerLead}
 ${format}${xpReminder}
 </end_of_output_footer>`, snapshot);
 }
@@ -747,8 +758,11 @@ export function composePromptContributions(snapshot, options = {}) {
     if (enabled && memo) {
         add('memo', `${STATE_MEMO_INJECT_PREAMBLE}\n\n## TRACKER STATE 0 (Current)\n${memoForPrompt(memo, { ...settings, overdueBenchNames: source.overdueBenchNames })}`);
         if (settings.syspromptModules?.quests !== false && settings.narratorHiddenModules?.QUESTS !== true) add('quests', formatQuests(memo));
+        const cyoaActive = isCyoaEnabled(resolveCyoa(settings));
         const restPause = allowLongRest
-            ? 'LONG REST EXCEPTION (overrides footer and choice requirements): When a Long Rest actually completes this turn and there are spells to prepare, call long_rest alone. Put the entire wake-up scene in its narration argument with elapsed time and wake-up time. No separate text, status footer or choices. Never call in modern scenarios or any scenario with no spells to prepare. Never call for a mention, interrupted rest, short rest or an already completed rest. In those cases follow the normal narration, footer and choice requirements.'
+            ? (cyoaActive
+                ? 'LONG REST EXCEPTION (overrides footer and choice requirements): When a Long Rest actually completes this turn and there are spells to prepare, call long_rest alone. Put the entire wake-up scene in its narration argument with elapsed time and wake-up time. No separate text, status footer or choices. Never call in modern scenarios or any scenario with no spells to prepare. Never call for a mention, interrupted rest, short rest or an already completed rest. In those cases follow the normal narration, footer and choice requirements.'
+                : 'LONG REST EXCEPTION (overrides footer requirements): When a Long Rest actually completes this turn and there are spells to prepare, call long_rest alone. Put the entire wake-up scene in its narration argument with elapsed time and wake-up time. No separate text or status footer. Never call in modern scenarios or any scenario with no spells to prepare. Never call for a mention, interrupted rest, short rest or an already completed rest. In those cases follow the normal narration and footer requirements.')
             : '';
         add('footer-reminder', [footerReminder(settings, source, memo), restPause].filter(Boolean).join('\n'));
     }
@@ -1075,8 +1089,10 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
             return content === message.content ? message : { ...message, content };
         })
         : rawHistory;
-    const history = userCore.some(item => item.kind === 'cyoa') && settings.cyoaConfig?.stripOldChoicesFromPrompt !== false
-        ? stripSupersededChoicesFromChatPrompt(regexedHistory) : regexedHistory;
+    const cyoaEnabled = userCore.some(item => item.kind === 'cyoa');
+    const history = cyoaEnabled
+        ? (settings.cyoaConfig?.stripOldChoicesFromPrompt !== false ? stripSupersededChoicesFromChatPrompt(regexedHistory) : regexedHistory)
+        : stripAllChoicesFromChatPrompt(regexedHistory);
     const userIndex = lastUserIndex(history);
     if (userCore.length && userIndex >= 0) {
         const original = text(history[userIndex].content) || '[Continue the narrative]';

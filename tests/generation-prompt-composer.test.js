@@ -7,10 +7,15 @@ import { describe, expect, test } from '@jest/globals';
 import { restContinuation } from '../public/scripts/multihog/spell-preparation.js';
 
 import {
+    combatFooterReminder,
     composeNarratorMessages,
     composePromptContributions,
     makeRngQueue,
 } from '../public/scripts/multihog/prompt-snapshot.js';
+import { buildManagedMainPrompt } from '../public/scripts/multihog/managed-main.js';
+import { combatDirective } from '../public/scripts/multihog/combat-batches.js';
+import { buildStartCombatDirective } from '../public/scripts/multihog/combat-tool-contract.js';
+import { RT_PROMPTS } from '../public/scripts/extensions/multihog/constants.js';
 import { write as writeCharacterCard } from '../src/character-card-parser.js';
 import { loadPromptSources } from '../src/multihog/prompt-sources.js';
 import { CHAT_COMPLETION_ORDER_ID, withLegacyPromptSlots } from '../public/scripts/multihog/sillytavern-legacy-prompts.js';
@@ -887,5 +892,42 @@ describe('first-party prompt composer', () => {
 
         database.close();
         fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    test('disabling CYOA strips assistant history choices and omits CYOA wording across prompts and combat directives', () => {
+        const snapshot = {
+            components: {
+                'global-config': { value: { enabled: true } },
+                'campaign-config': { value: { syspromptModules: { CYOA_mode: false, end_of_output_footer: true } } },
+            },
+            chat: {
+                messages: [
+                    { id: 'u1', payload: { is_user: true, mes: 'Look around.' } },
+                    { id: 'a1', payload: { is_user: false, mes: 'You see a hall.\n<choices><button>Open door</button></choices>' } },
+                    { id: 'u2', payload: { is_user: true, mes: 'I enter.' } },
+                ],
+            },
+        };
+        const messages = composeNarratorMessages(snapshot);
+        const assistant = messages.find(m => m.role === 'assistant');
+        expect(assistant.content).toContain('You see a hall.');
+        expect(assistant.content).not.toContain('<choices>');
+        expect(messages.at(-1).content).not.toContain('<CYOA_mode>');
+        expect(combatFooterReminder(snapshot)).not.toMatch(/<\/choices>|choices/i);
+
+        const main = buildManagedMainPrompt(RT_PROMPTS['sysprompt.txt'], {
+            enabled: true,
+            syspromptModules: { CYOA_mode: false },
+        });
+        expect(main).not.toMatch(/<choices>|CYOA options/i);
+
+        const directive = combatDirective(
+            { batchSize: 1, totalRemaining: 1, playerRound: 2, final: true, slice: [{ id: 'p', role: 'player', round: 1, name: 'Aldric', type: 'PC' }] },
+            0,
+            undefined,
+            { cyoaEnabled: false },
+        );
+        expect(directive).not.toMatch(/CYOA|noncombat choices/i);
+        expect(buildStartCombatDirective({ cyoaEnabled: false })).not.toMatch(/CYOA/i);
     });
 });

@@ -7,6 +7,12 @@ export const START_COMBAT_TOOL_NAME = 'start_combat';
 
 export const START_COMBAT_ANTI_STUTTER_DIRECTIVE = 'Combat initialized (Round 1). Do not repeat prior narration. An explicit combat batch overrides the following instructions. Otherwise resolve actions for any combatants ahead of the player in initiative order using these authoritative stats, then present updated CYOA options for the player\'s turn.';
 
+export function buildStartCombatDirective({ cyoaEnabled = true } = {}) {
+    return cyoaEnabled
+        ? START_COMBAT_ANTI_STUTTER_DIRECTIVE
+        : 'Combat initialized (Round 1). Do not repeat prior narration. An explicit combat batch overrides the following instructions. Otherwise resolve actions for any combatants ahead of the player in initiative order using these authoritative stats.';
+}
+
 export const START_COMBAT_TOOL = Object.freeze({
     type: 'function',
     function: {
