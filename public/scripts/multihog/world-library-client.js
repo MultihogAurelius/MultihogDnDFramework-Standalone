@@ -63,6 +63,10 @@ export function listWorldSimulations(options = {}) {
     return request('simulation/list', {}, options).then(result => result.simulations || []);
 }
 
+export function deleteWorldSimulation(worldId, expectedRevision, { mutationId = generateUuid(), ...options } = {}) {
+    return request('simulation/delete', { worldId, expectedRevision, mutationId }, options);
+}
+
 export function listWorldSimulationProfiles(options = {}) {
     return request('simulation/profiles', {}, options).then(result => result.profiles || []);
 }

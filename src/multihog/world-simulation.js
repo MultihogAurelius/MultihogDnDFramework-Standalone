@@ -225,6 +225,54 @@ export class WorldSimulationRuntime {
         return result;
     }
 
+    delete({ worldId, expectedRevision, mutationId }) {
+        const id = requiredWorldId(worldId);
+        requiredRevision(expectedRevision);
+        const result = this.#mutation(mutationId, { action: 'world.simulation.delete', worldId: id, expectedRevision }, () => {
+            const world = worldRow(this.database, id);
+            if (Number(world.revision) !== Number(expectedRevision)) {
+                throw new MultihogRevisionConflictError(Number(expectedRevision), Number(world.revision), 'The independent world changed.');
+            }
+            const now = Date.now();
+            const runningJob = this.database.prepare(`SELECT j.id FROM multihog_world_generation_jobs j
+                JOIN multihog_world_generation_runs r ON r.id = j.run_id
+                WHERE j.world_id = ? AND r.status IN ('queued', 'streaming')
+                  AND j.status = 'running' AND COALESCE(j.lease_expires_at, 0) > ?
+                LIMIT 1`).get(id, now);
+            if (runningJob) {
+                throw new MultihogStateError('This independent world has a tick in progress. Wait for it to finish before deleting.',
+                    'WORLD_SIMULATION_IN_PROGRESS', 409);
+            }
+            const config = this.database.prepare(`SELECT payload FROM multihog_components
+                WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(id);
+            const scopeId = String(parse(config?.payload, {})?.lorebookScopeId || id);
+            this.database.prepare('DELETE FROM multihog_components WHERE scope_type = \'campaign\' AND scope_id = ?').run(id);
+            const bookIds = this.database.prepare('SELECT lorebook_id FROM scope_books WHERE scope_id = ?').all(scopeId)
+                .map(row => Number(row.lorebook_id));
+            this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(scopeId);
+            this.database.prepare('DELETE FROM mutation_receipts WHERE scope_id = ?').run(scopeId);
+            this.database.prepare('DELETE FROM scope_books WHERE scope_id = ?').run(scopeId);
+            this.database.prepare('DELETE FROM scope_state WHERE scope_id = ?').run(scopeId);
+            for (const bookId of bookIds) {
+                const stillReferenced = this.database.prepare('SELECT 1 FROM scope_books WHERE lorebook_id = ? LIMIT 1').get(bookId);
+                if (stillReferenced) continue;
+                const book = this.database.prepare('SELECT id, name, projection_checksum FROM lorebooks WHERE id = ?').get(bookId);
+                if (!book) continue;
+                if (book.projection_checksum !== null) {
+                    const filename = `${String(book.name || '').replace(/[<>:"/\\|?*]/g, '_')}.json`;
+                    this.database.prepare(`INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?)
+                        ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at`).run(filename, now);
+                }
+                this.database.prepare('DELETE FROM lorebooks WHERE id = ?').run(book.id);
+            }
+            // Cascades multihog_world_schedules, runs, jobs, evolution_history, and chronicle_accounts.
+            this.database.prepare('DELETE FROM multihog_world_simulations WHERE id = ?').run(id);
+            return { deleted: true, simulationId: id, worldId: id, revision: expectedRevision };
+        });
+        try { this.lore.reconcileProjections(); } catch { /* Dirty projections retry without undoing the committed delete. */ }
+        return result;
+    }
+
     list() {
         return readSnapshot(this.database, () => this.database.prepare('SELECT * FROM multihog_world_simulations ORDER BY created_at DESC').all().map(row => ({
             simulationId: row.id, worldId: row.id, libraryWorldId: row.library_world_id,

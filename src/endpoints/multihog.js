@@ -169,6 +169,17 @@ router.post('/worlds/simulation/list', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/worlds/simulation/delete', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.json(simulationRuntimeFor(request).delete({
+            worldId: body.worldId || body.simulationId,
+            expectedRevision: body.expectedRevision ?? body.expectedWorldRevision,
+            mutationId: body.mutationId,
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
 router.post('/worlds/simulation/status', (request, response) => {
     try {
         const body = request.body || {};

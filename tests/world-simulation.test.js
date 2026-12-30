@@ -874,3 +874,40 @@ test('independent world noop ticks reject concurrent map-book edits without adva
         .toEqual(schedulerBefore.value.mapEvolutionLastFiredBySite);
     expect(runtime.get(simulation.worldId).revision).toBe(simulation.revision);
 });
+
+test('deleting an active simulation removes its schedule, components, and scope while preserving the library world', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'delete-sim-start' });
+    runtime.setSchedule({
+        worldId: simulation.worldId, expectedWorldRevision: simulation.revision, expectedScheduleRevision: 0,
+        mutationId: 'delete-sim-schedule', enabled: true, advanceMinutes: 60, intervalMs: 5000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {},
+    });
+    expect(runtime.list().some(item => item.worldId === simulation.worldId)).toBe(true);
+
+    expect(() => runtime.delete({ worldId: simulation.worldId, expectedRevision: simulation.revision + 1, mutationId: 'delete-sim-stale' }))
+        .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+
+    const deleted = runtime.delete({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'delete-sim-ok' });
+    expect(deleted).toEqual({ deleted: true, simulationId: simulation.worldId, worldId: simulation.worldId, revision: simulation.revision });
+    expect(runtime.list().some(item => item.worldId === simulation.worldId)).toBe(false);
+    expect(state.database.prepare('SELECT 1 FROM multihog_world_schedules WHERE world_id = ?').get(simulation.worldId)).toBeUndefined();
+    expect(state.database.prepare('SELECT 1 FROM multihog_components WHERE scope_type = \'campaign\' AND scope_id = ?').get(simulation.worldId)).toBeUndefined();
+    expect(state.database.prepare('SELECT 1 FROM scope_state WHERE scope_id = ?').get(simulation.worldId)).toBeUndefined();
+    expect(state.database.prepare('SELECT 1 FROM multihog_world_simulations WHERE id = ?').get(simulation.worldId)).toBeUndefined();
+    expect(getWorldLibrary(app, saved.world.id).world.id).toBe(saved.world.id);
+
+    // Exact retry replays the committed receipt.
+    expect(runtime.delete({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'delete-sim-ok' })).toEqual(deleted);
+});
+
+test('deleting an active simulation refuses while a tick is actively running', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'delete-running-start' });
+    runtime.queueTick({
+        worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'delete-running-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 },
+    });
+    runtime.claimNextJob(simulation.worldId, { leaseMs: 60000 });
+    expect(() => runtime.delete({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'delete-running-attempt' }))
+        .toThrow(expect.objectContaining({ code: 'WORLD_SIMULATION_IN_PROGRESS' }));
+    expect(runtime.list().some(item => item.worldId === simulation.worldId)).toBe(true);
+});

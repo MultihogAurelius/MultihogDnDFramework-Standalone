@@ -427,6 +427,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 operationFences.clear();
                 report('Independent simulation ready.');
                 await refresh();
+                if (!closed) onChanged();
             } else if (action === 'advance') {
                 const selectedProfile = (await listWorldSimulationProfiles({ signal: lifetime.signal })).find(item => item.id === profile.value);
                 if (!selectedProfile) throw new Error('Choose an available generation profile.');
@@ -477,6 +478,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 }
                 report('Continuous simulation started on the server.');
                 render();
+                if (!closed) onChanged();
             } else if (action === 'stop-continuous') {
                 const schedule = current?.schedule;
                 if (!schedule?.enabled) return;
@@ -500,6 +502,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 }
                 report('Continuous simulation stopped; the current world is preserved.');
                 render();
+                if (!closed) onChanged();
             } else if (action === 'refresh') {
                 await refresh();
                 report('World status refreshed.');

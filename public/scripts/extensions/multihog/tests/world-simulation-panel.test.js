@@ -448,6 +448,40 @@ describe('world simulation panel UX', () => {
         await panel.promise;
     });
 
+    it('notifies onChanged when starting a simulation and toggling continuous mode', async () => {
+        state.listSimulations.mockResolvedValueOnce([]);
+        state.startSim.mockResolvedValueOnce({
+            simulationId: 'sim-2', worldId: 'sim-2', libraryWorldId: 'lib-1', libraryRevision: 4,
+            title: 'Sim World', revision: 1, status: 'idle', chatId: null, schedule: null,
+        });
+        const panel = await openPanel();
+        expect(state.onChanged).toHaveBeenCalledTimes(0);
+
+        await panel.click('start');
+        await flush();
+        expect(state.onChanged).toHaveBeenCalledTimes(1);
+
+        const enabledSchedule = {
+            revision: 1, enabled: true, advanceMinutes: 480, intervalMs: 5000,
+            profileId: 'prof-1', profileRevision: 2, options: {},
+        };
+        state.setSchedule.mockResolvedValueOnce({ schedule: enabledSchedule });
+        panel.host.querySelector('[data-profile]').value = 'prof-1';
+        panel.host.querySelector('[data-hours]').value = '8';
+        panel.host.querySelector('[data-interval]').value = '5';
+        await panel.click('continuous');
+        await flush();
+        expect(state.onChanged).toHaveBeenCalledTimes(2);
+
+        state.setSchedule.mockResolvedValueOnce({ schedule: { ...enabledSchedule, revision: 2, enabled: false } });
+        await panel.click('stop-continuous');
+        await flush();
+        expect(state.onChanged).toHaveBeenCalledTimes(3);
+
+        panel.popup.close();
+        await panel.promise;
+    });
+
     it('forwards duration preset and optional event prose into advanceWorldSimulation and clears event input', async () => {
         const panel = await openPanel();
         panel.host.querySelector('[data-profile]').value = 'prof-1';
