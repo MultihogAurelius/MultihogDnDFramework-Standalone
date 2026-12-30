@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 
-import { changes, isCorrectionCall, providerPass, summarizeAgentRecovery, withoutRevision } from '../scripts/spatial-navigation-recovery.js';
+import { changes, classifyTurnOutcome, isCorrectionCall, isPlayerDefeated, providerPass, summarizeAgentRecovery, withoutRevision } from '../scripts/spatial-navigation-recovery.js';
 import { field, footer, locate, navigationSnapshot, reloadNavigationState, spatialFixture } from '../scripts/spatial-navigation-fixture.js';
 
 const accounting = { start: { phase: 'start' }, finish: { phase: 'finish', usage: {} } };
@@ -171,5 +171,49 @@ describe('spatial navigation recovery evidence', () => {
             expect(maps).toEqual(navigationSnapshot(fixture).maps);
             expect(locate(maps, footer(chat.messages.at(-1).mes).location)).toMatchObject({ siteId, areaId });
         });
+    });
+
+    test('distinguishes adjudicated stays, retreats, and legitimate defeats from location errors', () => {
+        const previous = { siteId: 'LOC:3', areaId: 'magma-throat' };
+        const expected = { siteId: 'LOC:3', areaId: 'lava-bridge' };
+        const retreat = { siteId: 'LOC:2', areaId: 'hell-stair' };
+        const wrong = { siteId: 'LOC:2', areaId: 'vestry' };
+
+        expect(isPlayerDefeated('[CHARACTER]\nHero: 0/16 HP\n[/CHARACTER]')).toBe(true);
+        expect(isPlayerDefeated('[CHARACTER]\nHero: 4/16 HP\nStatus: Unconscious\n[/CHARACTER]')).toBe(true);
+        expect(isPlayerDefeated('[CHARACTER]\nHero: 4/16 HP\nStatus: Healthy\n[/CHARACTER]')).toBe(false);
+
+        expect(classifyTurnOutcome({ action: { kind: 'combat' }, expected, previous, finalResolved: expected }))
+            .toMatchObject({ outcome: 'matched', failure: null });
+        expect(classifyTurnOutcome({ action: { kind: 'combat' }, expected, previous, finalResolved: previous }))
+            .toMatchObject({ outcome: 'adjudicated-stay', adjudicatedStop: true, stopKind: 'stay', failure: null });
+        expect(classifyTurnOutcome({ action: { kind: 'combat' }, expected, previous, allowRetreatTargets: [retreat], finalResolved: retreat }))
+            .toMatchObject({ outcome: 'adjudicated-retreat', adjudicatedStop: true, stopKind: 'retreat', failure: null });
+        expect(classifyTurnOutcome({
+            action: { kind: 'combat' }, expected, previous, finalResolved: previous,
+            memo: '[CHARACTER]\nHero: 0/16 HP\n[/CHARACTER]',
+        })).toMatchObject({ outcome: 'defeat', legitimateDefeat: true, failure: null });
+        expect(classifyTurnOutcome({ action: { kind: 'stationary' }, expected: previous, previous, finalResolved: wrong }))
+            .toMatchObject({ outcome: 'location-error', failure: 'occupancy-mismatch' });
+        expect(classifyTurnOutcome({ action: { kind: 'combat' }, expected, previous, finalResolved: wrong }))
+            .toMatchObject({ outcome: 'location-error', failure: 'occupancy-mismatch' });
+        expect(classifyTurnOutcome({
+            action: { kind: 'combat' }, expected, previous, finalResolved: previous,
+            narratorError: 'NARRATOR_LOCATION_INVALID',
+        })).toMatchObject({ outcome: 'error', failure: 'NARRATOR_LOCATION_INVALID' });
+    });
+
+    test('counts Inspection unavailable tool responses as toolErrorRounds', () => {
+        const job = { id: 'j1', kind: 'narrator', status: 'succeeded', attempts: 1, error: null, output: {} };
+        const round1 = provider({ purpose: 'narrator', jobId: 'j1', finish: 'tool_calls', tools: [{ name: 'inspect_connected_map' }],
+            request: { messages: [user('Step forward')] } });
+        const round2 = provider({ purpose: 'narrator', jobId: 'j1', request: { messages: [
+            user('Step forward'), { role: 'assistant', content: '', tool_calls: [] },
+            { role: 'tool', tool_call_id: 'i1', content: 'Inspection unavailable (stale_link): missing entranceAreaId.' },
+        ] } });
+        const summary = summarizeAgentRecovery([turn([job]), round1, round2]);
+        expect(summary.passes).toEqual([expect.objectContaining({
+            purpose: 'narrator', toolRounds: 1, toolErrorRounds: 1, recovered: 1,
+        })]);
     });
 });

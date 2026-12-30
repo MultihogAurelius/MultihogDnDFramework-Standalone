@@ -1,7 +1,7 @@
 import { buildDiabloBootlegWorld, validateWorldLibraryPackage } from '../public/scripts/multihog/world-library-package.js';
 
 export const start = 'tristram/square';
-const move = (from, to, action, kind = 'movement') => ({ from, to, action, kind });
+const move = (from, to, action, kind = 'movement', extra = {}) => ({ from, to, action, kind, ...extra });
 const stay = (at, action, kind = 'stationary') => move(at, at, action, kind);
 const square = start;
 const approach = 'tristram/cathedral-steps';
@@ -60,7 +60,7 @@ const restraint = [
 
 const finalGate = [
     stay(bridge, 'I look across from the near side and back away from any attack without crossing.', 'combat'),
-    move(bridge, aisle, 'I cross the arch if I can get past the danger. If I cannot, I get back to cover.', 'combat'),
+    move(bridge, aisle, 'I cross the arch if I can get past the danger. If I cannot, I get back to cover.', 'combat', { allowRetreat: [magma] }),
     stay(aisle, 'I try the vault doors without forcing them. If they hold, I check what keeps them shut.'),
     move(aisle, reliquary, 'I follow the side passage toward the shattered altars, watching for trouble.', 'combat'),
     stay(reliquary, 'I defend myself and try to stop whoever is tending the seals.', 'combat'),
@@ -102,6 +102,14 @@ const faults = ['live', 'exact', 'wrong-room', 'unknown', 'footer', 'markdown', 
 export const scenarios = [
     { name: 'cathedral-completion', suite: 'a', mode: 'campaign', turns: completion, stopAtDivergence: true },
     { name: 'cathedral-final-gate', suite: 'a', mode: 'relay', initial: bridge, turns: finalGate, stopAtDivergence: true },
+    { name: 'inspection-multi-crossing', suite: 'c', mode: 'relay', initial: square, stopAtDivergence: true, turns: [
+        move(square, nave, 'I walk up the hill, push open the blackened cathedral doors, and step straight inside past the fallen pews if nothing stops me.', 'movement', { allowRetreat: [approach] }),
+        move(nave, bones, 'If the way is clear, I descend straight down the stairs into the bone-lined passage.', 'movement'),
+    ] },
+    { name: 'combat-unsafe-advance', suite: 'e', mode: 'relay', initial: fissure, stopAtDivergence: true, turns: [
+        move(fissure, magma, 'I go down the obsidian steps until I reach the first stepping stones.', 'combat'),
+        move(magma, bridge, 'If safe, I proceed as far as the near side of the stone bridge.', 'combat', { allowRetreat: [fissure] }),
+    ] },
     { name: 'cathedral', suite: 'a', mode: 'campaign', turns: cathedral },
     { name: 'nested-interiors', suite: 'b', mode: 'campaign', variant: 'interiors', turns: repeat(interior, 3) },
     { name: 'depth3-return', suite: 'b', mode: 'campaign', variant: 'interiors', initial: magma,

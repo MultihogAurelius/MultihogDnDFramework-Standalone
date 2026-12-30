@@ -439,21 +439,47 @@ export function combatFooterReminder(snapshot) {
     return settings.enabled === false ? '' : footerReminder(settings, snapshot, '', true);
 }
 
-export function completeCombatFooter(snapshot, memo, narration) {
+function findLatestFooterXp(chat) {
+    for (let index = chat.length - 1; index >= 0; index--) {
+        const message = chat[index];
+        if (!message || message.is_user || message.is_system) continue;
+        const mes = String(message.mes || '');
+        const xpMatch = mes.match(/\(XP:\s*([\d,]+)\s*\/\s*([\d,]+)\)/i);
+        const levelMatch = mes.match(/\*+Level\s+(\d+)\b/i);
+        if (xpMatch && levelMatch) {
+            return {
+                level: Number(levelMatch[1]),
+                currentXp: Number(xpMatch[1].replaceAll(',', '')),
+                xpThreshold: Number(xpMatch[2].replaceAll(',', '')),
+            };
+        }
+    }
+    return null;
+}
+
+export function completeCombatFooter(snapshot, memo, narration, { retryTurn = false } = {}) {
     const reminder = combatFooterReminder(snapshot);
     if (!reminder.includes('(Status:') || !reminder.includes('(Location:') || !reminder.includes('*Level ')) return narration;
     const tail = narration.split(/<\/choices>/i).at(-1);
-    if (/\(Status:|\(Location:|^\s*\*+Level\s+\d+/im.test(tail)) return narration;
+    if (/\(Location:/i.test(tail)) return narration;
+    const chat = chatPayloads(snapshot);
+    const location = findLatestDungeonLocation(chat);
+    if (/\(Status:|^\s*\*+Level\s+\d+/im.test(tail)) {
+        return retryTurn && location ? narration.trimEnd() + '\n*(Location: ' + location + ')*' : narration;
+    }
     const player = memo.match(/\[CHARACTER\]([\s\S]*?)\[\/CHARACTER\]/i)?.[1];
     const hp = player?.match(/:\s*(-?[\d,]+\s*\/\s*[\d,]+)\s*HP\b/i)?.[1];
-    const xp = parseXpBlock(memo);
+    const xp = parseXpBlock(memo) || findLatestFooterXp(chat);
     const time = memo.match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i)?.[1]?.match(/Current Time:\s*([^\r\n]+)/i)?.[1]?.trim();
-    const location = findLatestDungeonLocation(chatPayloads(snapshot));
-    if (!hp || !xp || !time || !location) return narration;
-    return [
+    if (!hp || !time || !location) return narration;
+    return xp ? [
         narration.trimEnd(), '',
         '*(Status: ' + hp + ' HP) | (XP: ' + xp.currentXp + '/' + xp.xpThreshold + ') | (Location: ' + location + ')*',
         '*Level ' + xp.level + ' | ' + time + '*',
+    ].join('\n') : [
+        narration.trimEnd(), '',
+        '*(Status: ' + hp + ' HP) | (Location: ' + location + ')*',
+        '*' + time + '*',
     ].join('\n');
 }
 

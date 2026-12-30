@@ -12,6 +12,7 @@ import { CREATE_AREA_MAP_TOOL_NAME } from './map-architect-executor.js';
 import { createNarratorDiceTools, DICE_TOOL_NAMES } from './dice-tools.js';
 import { executeJoinParty } from './party-recruitment.js';
 import { createNarratorStartCombatTool, executeJoinCombatTool } from './combat-initializer.js';
+import { INSPECT_CONNECTED_MAP_TOOL, INSPECT_CONNECTED_MAP_TOOL_NAME, createConnectedMapInspector } from './connected-map-inspection.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { START_COMBAT_TOOL_NAME } from '../../public/scripts/multihog/combat-tool-contract.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
@@ -37,6 +38,19 @@ const NARRATOR_LEASE_MS = 5 * 60 * 1000;
 const STREAM_CHECKPOINT_INTERVAL_MS = 500;
 const STREAM_CHECKPOINT_MAX_PENDING_BYTES = 2 * 1024;
 const ABORT_CHECK_INTERVAL_MS = 100;
+const PRIVATE_NARRATOR_TOOLS = new Set([START_COMBAT_TOOL_NAME, 'join_combat', INSPECT_CONNECTED_MAP_TOOL_NAME]);
+
+function joinProseSegments(prefix, continuation) {
+    const pre = String(prefix || '');
+    const cont = String(continuation || '');
+    if (!pre.trim()) return cont;
+    if (!cont.trim()) return pre;
+    const cleanPrefix = pre.trimEnd();
+    const trimmedPrefix = cleanPrefix.trim();
+    const cleanCont = cont.trimStart();
+    if (cleanCont.startsWith(trimmedPrefix)) return cleanCont;
+    return `${cleanPrefix}\n\n${cleanCont}`;
+}
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -273,10 +287,9 @@ function buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDu
 }
 
 function roundInterruptMessages({ run, avatar, content, reasoning, reasoningDuration, genStarted, invocations, api, model, combatSliceIndex }) {
-    invocations = invocations.filter(item => item.name !== START_COMBAT_TOOL_NAME && item.name !== 'join_combat');
-    if (!invocations.length && !content.trim()) return [];
+    invocations = invocations.filter(item => !PRIVATE_NARRATOR_TOOLS.has(item.name));
+    if (!invocations.length) return [];
     const intermediary = buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDuration, genStarted, api, model, combatSliceIndex });
-    if (!invocations.length) return intermediary ? [intermediary] : [];
     const drawer = buildToolInvocationMessage(invocations, {
         api,
         model,
@@ -369,6 +382,15 @@ export async function executeNarratorJob({
     let travelled = false;
     let completedTravel = null;
     let retriedTravelNarration = false;
+    const mapInspector = isLocationMappingEnabled(mergeSnapshotSettings(run.promptSnapshot))
+        ? createConnectedMapInspector(run.promptSnapshot)
+        : null;
+    let carriedPrefix = Number(draft.payload?.carriedPrefixLength) > 0
+        ? String(draft.payload.mes || '').slice(0, Number(draft.payload.carriedPrefixLength))
+        : '';
+    let carriedReasoning = carriedPrefix ? String(draft.payload?.extra?.reasoning || '') : '';
+    let carriedReasoningDuration = carriedPrefix ? (Number(draft.payload?.extra?.reasoning_duration) || 0) : 0;
+    let slicePrefix = '';
     for (const stored of readNarratorToolResults(repository.database, run.id)) {
         if (stored.call.name === 'internal_combat_slice') continue;
         if (stored.call.name === 'travel' && stored.result?.moved) {
@@ -379,8 +401,17 @@ export async function executeNarratorJob({
             restNarration = stored.result.narration;
             continue;
         }
+        if (stored.call.name === INSPECT_CONNECTED_MAP_TOOL_NAME) {
+            mapInspector?.replayStored(stored.call, stored.result);
+        }
         messages = appendToolMessages(messages, stored.call, stored.result, run.promptSnapshot.mapDistanceMode);
-        if (stored.call.name === START_COMBAT_TOOL_NAME || stored.call.name === 'join_combat') continue;
+        if (PRIVATE_NARRATOR_TOOLS.has(stored.call.name)) {
+            if (!draft.payload?.carriedPrefixLength && !draft.payload?.combatProgress
+                && typeof stored.call.assistantContent === 'string' && stored.call.assistantContent.trim()) {
+                carriedPrefix = joinProseSegments(carriedPrefix, stored.call.assistantContent);
+            }
+            continue;
+        }
         if (!seenInvocationIds.has(stored.call.id)) {
             missingStoredInvocations.push(toInvocation({
                 call: stored.call,
@@ -390,7 +421,7 @@ export async function executeNarratorJob({
             seenInvocationIds.add(stored.call.id);
         }
     }
-    if (['JOIN_COMBAT_UNAVAILABLE', 'JOIN_PARTY_UNAVAILABLE', 'INVALID_DICE_ARGUMENTS', 'BENCH_TOOL_UNAVAILABLE', 'DICE_TOOL_UNAVAILABLE', 'START_COMBAT_TOOL_UNAVAILABLE', 'NARRATOR_TOOL_LIMIT', 'NARRATOR_EMPTY_RESPONSE'].includes(job.error?.code)) {
+    if (['JOIN_COMBAT_UNAVAILABLE', 'JOIN_PARTY_UNAVAILABLE', 'INVALID_DICE_ARGUMENTS', 'BENCH_TOOL_UNAVAILABLE', 'DICE_TOOL_UNAVAILABLE', 'START_COMBAT_TOOL_UNAVAILABLE', 'INSPECT_CONNECTED_MAP_UNAVAILABLE', 'NARRATOR_TOOL_LIMIT', 'NARRATOR_EMPTY_RESPONSE'].includes(job.error?.code)) {
         messages.push(...modelCorrection(job.error));
     }
     const isLiveCombatActive = () => isCombatMemoActive(
@@ -444,6 +475,13 @@ export async function executeNarratorJob({
     delete activeTools.join_combat;
     delete activeTools.travel;
     delete activeTools.survey;
+    delete activeTools[INSPECT_CONNECTED_MAP_TOOL_NAME];
+    if (mapInspector?.available) {
+        activeTools[INSPECT_CONNECTED_MAP_TOOL_NAME] = {
+            definition: INSPECT_CONNECTED_MAP_TOOL,
+            execute: args => mapInspector.inspect(args),
+        };
+    }
     if (run.promptSnapshot.travel && !isLiveCombatActive()) {
         activeTools.survey = { definition: SURVEY_TOOL, execute: args => survey(run.promptSnapshot.travel, args) };
         activeTools.travel = { definition: TRAVEL_TOOL, execute: executeTravel };
@@ -627,6 +665,21 @@ export async function executeNarratorJob({
         if (useStartReplyWith && !String(payload.mes || '').startsWith(startReplyWith)) {
             payload = { ...payload, mes: `${startReplyWith}${payload.mes || ''}` };
         }
+        if (!batch && !pending && carriedPrefix && payload.mes !== carriedPrefix) {
+            payload = {
+                ...payload,
+                mes: carriedPrefix,
+                carriedPrefixLength: carriedPrefix.length,
+                ...(carriedReasoning ? {
+                    extra: {
+                        ...asObject(payload.extra),
+                        reasoning: carriedReasoning,
+                        reasoning_type: 'model',
+                        reasoning_duration: carriedReasoningDuration,
+                    },
+                } : {}),
+            };
+        }
         const request = {
             purpose: 'narrator',
             runId: run.id,
@@ -657,7 +710,12 @@ export async function executeNarratorJob({
                     hasPreview = true;
                     assistantContent += event.text;
                     streamed ||= /\S/.test(event.text);
-                    payload = { ...payload, mes: batch ? prefix + visibleBeat(assistantContent, batch.plan?.final || batch.closing) : `${payload.mes || ''}${event.text}` };
+                    const nextMes = batch
+                        ? prefix + visibleBeat(slicePrefix ? joinProseSegments(slicePrefix, assistantContent) : assistantContent, batch.plan?.final || batch.closing)
+                        : carriedPrefix
+                            ? joinProseSegments(carriedPrefix, assistantContent)
+                            : `${payload.mes || ''}${event.text}`;
+                    payload = { ...payload, mes: nextMes };
                     pendingBytes += Buffer.byteLength(String(event.text));
                     await flushPending();
                 } else if (event.type === 'reasoning' && event.text) {
@@ -757,12 +815,14 @@ export async function executeNarratorJob({
                 await persist({ ...payload, combatProgress: doneProgress });
                 break;
             }
+            const fullSliceAssistant = slicePrefix ? joinProseSegments(slicePrefix, assistantContent) : assistantContent;
             const isPlayerSlice = batch.plan?.slice?.length === 1 && batch.plan.slice[0]?.role === 'player';
-            const retryTurn = isPlayerSlice && combatRetryTurnLine.test(assistantContent);
-            if (!pending) await persist({ ...payload, combatProgress: { ...payload.combatProgress, pending: true, endCombat: combatEndLine.test(assistantContent), ...(retryTurn ? { retryTurn: true } : {}) } });
+            const retryTurn = isPlayerSlice && combatRetryTurnLine.test(fullSliceAssistant);
+            if (!pending) await persist({ ...payload, combatProgress: { ...payload.combatProgress, pending: true, endCombat: combatEndLine.test(fullSliceAssistant), ...(retryTurn ? { retryTurn: true } : {}) } });
             payload = await commitBatch({ repository, chats, lore, job, provider, directories, readSecret, signal, run },
                 batch, draft, payload, beat);
             draft = { ...draft, revision: Number(draft.revision) + 1, payload };
+            slicePrefix = '';
             used++;
             round = -1;
             continue;
@@ -802,6 +862,9 @@ export async function executeNarratorJob({
             }
             if (!handler && call.name === START_COMBAT_TOOL_NAME) {
                 throw new MultihogStateError('Combat is already active or start_combat is unavailable on this turn. Continue using the active combat state without calling start_combat.', 'START_COMBAT_TOOL_UNAVAILABLE', 409);
+            }
+            if (!handler && call.name === INSPECT_CONNECTED_MAP_TOOL_NAME) {
+                throw new MultihogStateError('inspect_connected_map is unavailable on this turn. Continue using the maps already provided without calling inspect_connected_map.', 'INSPECT_CONNECTED_MAP_UNAVAILABLE', 409);
             }
             if (!handler || typeof handler.execute !== 'function') {
                 if (roundInvocations.length) {
@@ -868,7 +931,8 @@ export async function executeNarratorJob({
                 logNarratorToolResult({ runId: run.id, jobId: job.id, call, result, secrets });
                 let toolError = (call.name === 'travel' && !result?.moved)
                     || (call.name === 'join_party' && !result.startsWith('Joined:'))
-                    || (call.name === 'join_combat' && result.startsWith('No change.'));
+                    || (call.name === 'join_combat' && result.startsWith('No change.'))
+                    || (call.name === INSPECT_CONNECTED_MAP_TOOL_NAME && typeof result === 'string' && result.startsWith('Inspection unavailable'));
                 if (call.name === START_COMBAT_TOOL_NAME) {
                     const combatNowActive = isLiveCombatActive();
                     if (combatNowActive) {
@@ -907,19 +971,54 @@ export async function executeNarratorJob({
             }
         }
         if (roundInvocations.length) {
-            interruptMessages.push(...roundInterruptMessages({
-                run,
-                avatar,
-                content: assistantContent,
-                reasoning: roundReasoning,
-                reasoningDuration: roundReasoningDuration,
-                genStarted: payload.gen_started,
-                invocations: roundInvocations,
-                api,
-                model,
-                combatSliceIndex: batch ? batch.count : (isLiveCombatActive() ? 0 : undefined),
-            }));
-            payload = batch ? { ...baseRoundPayload(), mes: batch.prefix, combatProgress: payload.combatProgress } : baseRoundPayload(Date.now());
+            const hasVisibleInvocation = roundInvocations.some(item => !PRIVATE_NARRATOR_TOOLS.has(item.name));
+            const roundFullContent = batch
+                ? (slicePrefix ? joinProseSegments(slicePrefix, assistantContent) : assistantContent)
+                : (carriedPrefix ? joinProseSegments(carriedPrefix, assistantContent) : assistantContent);
+            if (hasVisibleInvocation) {
+                interruptMessages.push(...roundInterruptMessages({
+                    run,
+                    avatar,
+                    content: roundFullContent,
+                    reasoning: roundReasoning,
+                    reasoningDuration: roundReasoningDuration,
+                    genStarted: payload.gen_started,
+                    invocations: roundInvocations,
+                    api,
+                    model,
+                    combatSliceIndex: batch ? batch.count : (isLiveCombatActive() ? 0 : undefined),
+                }));
+                carriedPrefix = '';
+                carriedReasoning = '';
+                carriedReasoningDuration = 0;
+                slicePrefix = '';
+                payload = batch ? { ...baseRoundPayload(), mes: batch.prefix, combatProgress: payload.combatProgress } : baseRoundPayload(Date.now());
+            } else if (batch) {
+                slicePrefix = roundFullContent;
+                payload = {
+                    ...payload,
+                    mes: batch.prefix + visibleBeat(slicePrefix, false),
+                };
+            } else {
+                carriedPrefix = roundFullContent;
+                if (roundReasoning) {
+                    carriedReasoning = carriedReasoning ? `${carriedReasoning}\n\n${roundReasoning}` : roundReasoning;
+                    carriedReasoningDuration += roundReasoningDuration;
+                }
+                payload = {
+                    ...baseRoundPayload(payload.gen_started),
+                    mes: carriedPrefix,
+                    ...(carriedPrefix ? { carriedPrefixLength: carriedPrefix.length } : {}),
+                    ...(carriedReasoning ? {
+                        extra: {
+                            ...asObject(payload.extra),
+                            reasoning: carriedReasoning,
+                            reasoning_type: 'model',
+                            reasoning_duration: carriedReasoningDuration,
+                        },
+                    } : {}),
+                };
+            }
             streamed = false;
             await persist(payload);
         }
@@ -934,10 +1033,13 @@ export async function executeNarratorJob({
     const combatDone = Boolean(payload.combatProgress?.done);
     if (combatDone) {
         const tracker = repository.getComponent('campaign', run.chatId, MULTIHOG_COMPONENTS.TRACKER);
-        finalDraftPayload.mes = completeCombatFooter(run.promptSnapshot, tracker.value.currentMemo || '', payload.mes);
+        finalDraftPayload.mes = completeCombatFooter(run.promptSnapshot, tracker.value.currentMemo || '', payload.mes, {
+            retryTurn: Boolean(payload.combatProgress?.retryTurn),
+        });
     }
     const rawFinalMes = String(finalDraftPayload.mes || '');
     delete finalDraftPayload.combatProgress;
+    delete finalDraftPayload.carriedPrefixLength;
     if (Number(draft.revision) === 1 && !Object.keys(asObject(draft.payload)).length) {
         await persist(payload);
     }

@@ -119,7 +119,7 @@ export function combatDirective(plan, count, deathRule = DEFAULT_COMBAT_DEATH_RU
         'COMBAT BATCH ' + (count + 1) + '/' + (count + plan.totalRemaining) + ' overrides normal combat instructions.',
         plan.batchSize === 1
             ? plan.slice[0].role === 'player'
-                ? 'Resolve ONLY the submitted player action and immediate consequences. No NPC turns. Do not invent further player decisions. If the action cannot be attempted (out of range, unavailable item/resource, or requires player input) and the player’s turn is NOT spent, explain why, put <retry_turn/> on its own line, and offer updated CYOA options so control returns immediately to the player without running NPC turns.'
+                ? 'Resolve ONLY the submitted player action and immediate consequences. No NPC turns. Do not invent further player decisions. If the action cannot be attempted (out of range, unsafe/blocked path, unavailable item/resource, or requires player input) and the player’s turn is NOT spent, explain why, put <retry_turn/> on its own line, and give updated CYOA options and the normal footer (keeping the current Location) so control returns immediately to the player without running NPC turns. This overrides the no-footer/no-CYOA limit below.'
                 : 'Resolve only the named combatant. Do not replay or invent a player action or take another combatant’s turn.'
             : count || plan.opening ? 'Do not replay the player action.' : 'Resolve the submitted player action once before these turns.',
         ...(resolvedDeathRule ? [resolvedDeathRule] : []),

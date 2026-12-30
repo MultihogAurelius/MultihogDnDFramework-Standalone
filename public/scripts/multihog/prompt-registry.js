@@ -1311,6 +1311,16 @@ function buildStaticEntries() {
             getText: () => spatialPrompts.HOSTED_THRESHOLD_GUIDANCE,
         }),
         makeReadonlyEntry({
+            id: 'readonly.inspectConnectedMap',
+            name: 'Connected Map Inspection Tool',
+            category: 'narrator',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Lets the Narrator inspect the full private map across a verified gateway or parent link without moving the party.',
+            whenSent: 'Declared on Narrator turns when the active mapped site has at least one verified connected map.',
+            readonlyReason: 'Read-only server lookup bound to scoped map links and traversal limits.',
+            getText: () => spatialPrompts.INSPECT_CONNECTED_MAP_DESCRIPTION,
+        }),
+        makeReadonlyEntry({
             id: 'readonly.mappedFooterGuidance',
             name: 'Mapped Location Footer Breadcrumb',
             category: 'narrator',

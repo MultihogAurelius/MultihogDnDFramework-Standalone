@@ -13,7 +13,8 @@ import { findFooterLocationField, isOpenCountryLocation, normalizeDungeonLabel, 
 import { parseMapAgentClassification } from '../public/scripts/extensions/multihog/map-agent-classifier.js';
 import { setConfigFilePath } from '../src/util.js';
 import { scenarios, start } from './spatial-navigation-cases.js';
-import { changes, providerPass, providerWireEffort, summarizeAgentRecovery, withoutRevision } from './spatial-navigation-recovery.js';
+import { isCombatMemoActive } from '../public/scripts/multihog/combat-state.js';
+import { changes, classifyTurnOutcome, providerPass, providerWireEffort, summarizeAgentRecovery, withoutRevision } from './spatial-navigation-recovery.js';
 
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
 const { GenerationCoordinator } = await import('../src/multihog/generation-coordinator.js');
@@ -62,6 +63,9 @@ const seed = integer('seed', 0);
 const retries = integer('retries', 0);
 const turnLimit = options.turns && integer('turns', 1);
 const promptEpoch = Date.UTC(2026, 0, 1, 8);
+const MAX_CHECKPOINT_RECOVERIES = 2;
+const MAX_CAMPAIGN_RECOVERIES = 6;
+const PRIVATE_TOOLS = new Set(['inspect_connected_map', 'start_combat', 'join_combat']);
 function seededRandom(seedString) {
     let state = parseInt(createHash('sha256').update(String(seedString)).digest('hex').slice(0, 8), 16) || 1;
     return () => {
@@ -278,14 +282,42 @@ function result(fixture, before, expected, evidence, run) {
     const initialRequest = evidence.calls.find(call => call.purpose === 'narrator');
     const contextDelivered = initialRequest?.promptEvidence?.some(root => root.startsWith(expectedRoot))
         ?? initialRequest?.request?.messages.some(message => String(message.content).includes('Site: ' + expectedRoot));
-    const permitted = [expected, ...(evidence.action.kind === 'stationary' ? [] : [previous])].filter(Boolean);
+    const allowRetreatTargets = (evidence.action.allowRetreat || []).map(key => fixture.targets.get(key)).filter(Boolean);
+    const permitted = [expected, ...(evidence.action.kind === 'stationary' ? [] : [previous, ...allowRetreatTargets])].filter(Boolean);
     const finalPhysical = expected ? spatialMatch(finalResolved, expected) : null;
     const finalCanonical = expected ? finalFooter.location === expected.canonical : null;
-    const tentative = !evidence.action.newSite && finalPhysical === false && spatialMatch(finalResolved, previous)
-        && evidence.action.kind !== 'stationary' && previous !== expected;
     const travel = after.tracker.partyTravel;
     const travelCurrent = Boolean(run.id && travel?.runId === run.id && travel.movedKm > 0);
     const travelFooterConsistent = travelCurrent ? travelAgreement(finalFooter.location, travel) : null;
+    const outcomeInfo = classifyTurnOutcome({
+        action: evidence.action,
+        expected,
+        previous,
+        allowRetreatTargets,
+        finalResolved,
+        memo: after.tracker.currentMemo,
+        narratorError: narrator?.error?.code || null,
+        awaitingClientTool: narrator?.status === 'awaiting_client_tool',
+        contextDelivered,
+        travelFooterConsistent,
+        unexpectedMap: maps.added.length > 0 && !evidence.action.newSite,
+    });
+    const tentative = outcomeInfo.adjudicatedStop;
+    const narratorCalls = evidence.calls.filter(call => call.purpose === 'narrator');
+    const inspectionCalls = narratorCalls.reduce((sum, call) =>
+        sum + (call.tools || []).filter(tool => tool.name === 'inspect_connected_map').length, 0);
+    const inspectionErrors = narratorCalls.reduce((sum, call) => {
+        const latest = call.request?.messages?.at(-1);
+        return sum + (latest?.role === 'tool' && /^Inspection unavailable\b/i.test(String(latest.content ?? '')) ? 1 : 0);
+    }, 0);
+    const approachSnippets = narratorCalls
+        .filter(call => (call.tools || []).length > 0 && (call.tools || []).every(tool => PRIVATE_TOOLS.has(tool.name)))
+        .map(call => String(call.text || '').trim())
+        .filter(text => text.length > 0)
+        .map(text => text.slice(0, 64));
+    const approachProsePreserved = approachSnippets.length && narration
+        ? approachSnippets.every(snippet => narration.split(snippet).length - 1 === 1)
+        : null;
     const rawDelivered = raw?.deliveredText ?? raw?.text ?? '';
     const deliveredFooter = footer(rawDelivered);
     const rewritten = narration && deliveredFooter.location !== finalFooter.location;
@@ -297,6 +329,10 @@ function result(fixture, before, expected, evidence, run) {
         rawFooter, rawResolved, rawCanonical: expected ? rawFooter.location === expected.canonical : null,
         rawPhysical: expected ? spatialMatch(rawResolved, expected) : null,
         finalFooter, finalResolved, finalCanonical, finalPhysical, narration, tentative, validator, deliveredFooter,
+        outcome: outcomeInfo.outcome, adjudicatedStop: outcomeInfo.adjudicatedStop,
+        stopKind: outcomeInfo.stopKind, legitimateDefeat: outcomeInfo.legitimateDefeat,
+        inspectionCalls, inspectionErrors, approachProsePreserved,
+        combatActiveAfter: isCombatMemoActive(after.tracker.currentMemo),
         footerTokens: expected ? measurePromptText(field(expected.canonical)).textTokens : null,
         rawRoomOmitted: expected?.depth > 1 ? rawFooter.segments.length < 1 || rawFooter.segments.at(-1) === expected.parts.at(-2) : null,
         rawGatewayOmitted: expected?.depth > 1 ? expected.parts.slice(2, -2).filter((_, index) => index % 2 === 0)
@@ -318,14 +354,12 @@ function result(fixture, before, expected, evidence, run) {
         travelFooterConsistent,
         trackerChanged: !isDeepStrictEqual(before.tracker, after.tracker),
         accounting: run.providerAccounting,
-        failure: narrator?.error?.code || (narrator?.status === 'awaiting_client_tool' ? 'unresolved-turn-continuation' : null)
-            || (!contextDelivered ? 'context-omission' : !finalPhysical && expected ? 'occupancy-mismatch' : null)
-            || (travelFooterConsistent === false ? 'travel-relay-mismatch' : null)
-            || (maps.added.length && !evidence.action.newSite ? 'unexpected-map' : null),
-        firstDivergence: !contextDelivered ? 'prompt' : expected && !spatialMatch(rawResolved, expected) ? 'raw-narrator'
-            : narrator?.error ? 'validation' : finalPhysical === false ? 'correction-or-commit'
-                : travelFooterConsistent === false ? 'travel-relay'
-                    : maps.added.length && !evidence.action.newSite ? 'map-updater' : null,
+        failure: outcomeInfo.failure,
+        firstDivergence: !contextDelivered ? 'prompt' : outcomeInfo.adjudicatedStop || outcomeInfo.legitimateDefeat ? null
+            : expected && !spatialMatch(rawResolved, expected) ? 'raw-narrator'
+                : narrator?.error ? 'validation' : finalPhysical === false ? 'correction-or-commit'
+                    : travelFooterConsistent === false ? 'travel-relay'
+                        : maps.added.length && !evidence.action.newSite ? 'map-updater' : null,
     };
 }
 
@@ -391,10 +425,14 @@ async function runScenario(scenario, model, number, setting) {
         let streak = 0;
         let longestStreak = 0;
         let firstFailure = null;
+        let defeatTurn = null;
+        let stalledInPlay = false;
         let completed = 0;
+        let totalRecoveries = 0;
+        let promptIndex = 0;
         const planned = Math.min(scenario.turns.length, turnLimit || Infinity);
         const campaignSeed = seed + number - 1;
-        for (const [index, turn] of scenario.turns.slice(0, planned).entries()) {
+        checkpointLoop: for (const [index, turn] of scenario.turns.slice(0, planned).entries()) {
             const expected = targets.get(turn.to);
             const waypoint = targets.get(turn.from);
             if (turn.reload) {
@@ -414,84 +452,120 @@ async function runScenario(scenario, model, number, setting) {
             const waypointName = waypoint?.parts.at(-1);
             const sharedName = waypointName && [...targets.values()].filter(target => target.parts.at(-1) === waypointName).length > 1;
             const waypointDescription = sharedName ? waypointName + ' inside ' + waypoint.parts.at(-2) : waypointName;
-            const action = previous !== turn.from && !turn.newSite && waypoint
-                ? { ...turn, kind: 'movement', branch: 'return-to-waypoint',
-                    action: 'If I am not already at ' + waypointDescription + ', I make my way there by the established route if it is safe. I stop there.' } : turn;
-            const aim = action.branch ? waypoint : expected;
-            const promptSeed = `${campaignSeed}:${index}`;
-            const promptNow = promptEpoch + index * 300000;
-            state.testHooks.promptRandom = seededRandom(promptSeed);
-            state.testHooks.promptNow = () => promptNow;
-            const evidence = { scenario: scenario.name, suite: scenario.suite, run: number, setting, turn: index + 1,
-                seed: campaignSeed, promptSeed, promptNow, model, previous, observedPrevious, action, history: scenario.history,
-                fault: scenario.fault ?? scenario.injection, calls: [], validation: [] };
-            const before = snapshot(fixture);
-            const live = chats.getChat(chatId);
-            let queued;
-            try {
-                queued = chats.queueGeneration({
-                    chatId, expectedRevision: live.revision, loadToken: live.loadToken,
-                    mutationId: 'turn-' + index, profileId: profile.id, agentProfileIds,
-                    userMessage: { name: 'Player', is_user: true, mes: action.action },
-                });
-            } catch (error) {
-                firstFailure ??= index + 1;
-                emit({ type: 'blocked', scenario: scenario.name, run: number, turn: index + 1, code: error.code,
-                    error: error.message, details: error.details });
-                break;
-            }
-            const coordinator = new GenerationCoordinator(state, {
-                chats, lore, directories, provider: providerProbe(fixture, evidence, scenario, aim),
-                readSecret: () => '',
-                testHooks: { onLocationValidation: event => evidence.validation.push(structuredClone(event)) },
-            });
-            let run = await drainTurn(fixture, coordinator, queued.runId, evidence);
-            evidence.settingValues = Object.fromEntries(Object.entries(run.promptSnapshot?.components || {})
-                .filter(([key]) => ['global-config', 'campaign-config'].includes(key))
-                .map(([key, { value }]) => [key, { enabled: value.enabled, modules: value.syspromptModules }]));
-            if (dry) {
-                if (!evidence.calls.some(call => call.request)) throw new Error('Dry run did not reach provider for ' + scenario.name + ': ' + JSON.stringify(run.jobs));
-                if (scenario.fault && !evidence.calls.some(call => call.purpose === 'narrator:location' && call.request)) {
-                    throw new Error('Dry run did not reach the correction provider for ' + scenario.name);
-                }
-                break;
-            }
-            const output = result(fixture, before, aim, evidence, run);
-            emit(output);
-            completed++;
-            if (output.failure || output.finalPhysical !== true || action.branch) {
-                firstFailure ??= index + 1;
-                streak = 0;
-            } else longestStreak = Math.max(longestStreak, ++streak);
-            console.log(scenario.name + ' run ' + number + ' turn ' + (index + 1), output.failure ?? 'committed',
-                'corrections=' + output.correctionAttempts, output.finalFooter.location);
-            if (output.failure === 'NARRATOR_LOCATION_INVALID' && (scenario.fault || scenario.injection) && retries > 0) {
+            let checkpointRecoveries = 0;
+            while (true) {
+                const action = previous !== turn.from && !turn.newSite && waypoint
+                    ? { ...turn, kind: 'movement', branch: checkpointRecoveries > 0 ? 'recovery-return' : 'return-to-waypoint',
+                        action: 'If I am not already at ' + waypointDescription + ', I make my way there by the established route if it is safe. I stop there.' }
+                    : checkpointRecoveries > 0
+                        ? (isCombatMemoActive(snapshot(fixture).tracker.currentMemo)
+                            ? { ...turn, kind: 'combat', branch: 'recovery-combat',
+                                action: 'I defend myself, press the fight, and take an opening to advance or disengage safely.' }
+                            : { ...turn, branch: 'recovery-retry' })
+                        : turn;
+                const aim = action.branch === 'return-to-waypoint' || action.branch === 'recovery-return' ? waypoint : expected;
+                const step = promptIndex++;
+                const promptSeed = `${campaignSeed}:${step}`;
+                const promptNow = promptEpoch + step * 300000;
+                state.testHooks.promptRandom = seededRandom(promptSeed);
+                state.testHooks.promptNow = () => promptNow;
+                const evidence = { scenario: scenario.name, suite: scenario.suite, run: number, setting, turn: index + 1,
+                    recoveryAttempt: checkpointRecoveries, seed: campaignSeed, promptSeed, promptNow, model, previous, observedPrevious,
+                    action, history: scenario.history, fault: scenario.fault ?? scenario.injection, calls: [], validation: [] };
+                const before = snapshot(fixture);
+                const live = chats.getChat(chatId);
+                let queued;
                 try {
-                    const retry = state.retryGeneration(run.id, {
-                        expectedRevision: chats.getChat(chatId).revision, mutationId: 'retry-turn-' + index,
+                    queued = chats.queueGeneration({
+                        chatId, expectedRevision: live.revision, loadToken: live.loadToken,
+                        mutationId: 'turn-' + index + '-r' + checkpointRecoveries, profileId: profile.id, agentProfileIds,
+                        userMessage: { name: 'Player', is_user: true, mes: action.action },
                     });
-                    emit({ type: 'retry', scenario: scenario.name, run: number, turn: index + 1, status: retry.run.status });
-                    if (retry.retried) {
-                        const recovery = { ...evidence, calls: [], validation: [], fault: 'recovery' };
-                        const retryCoordinator = new GenerationCoordinator(state, {
-                            chats, lore, directories, provider: providerProbe(fixture, recovery, { ...scenario, fault: undefined, injection: undefined }, aim),
-                            readSecret: () => '',
-                            testHooks: { onLocationValidation: event => recovery.validation.push(structuredClone(event)) },
-                        });
-                        run = await drainTurn(fixture, retryCoordinator, queued.runId, recovery);
-                        emit({ ...result(fixture, before, aim, recovery, run), type: 'explicit-retry' });
-                    }
                 } catch (error) {
-                    emit({ type: 'retry', scenario: scenario.name, run: number, turn: index + 1, error: error.message, code: error.code });
+                    firstFailure ??= index + 1;
+                    emit({ type: 'blocked', scenario: scenario.name, run: number, turn: index + 1, code: error.code,
+                        error: error.message, details: error.details });
+                    break checkpointLoop;
                 }
+                const coordinator = new GenerationCoordinator(state, {
+                    chats, lore, directories, provider: providerProbe(fixture, evidence, scenario, aim),
+                    readSecret: () => '',
+                    testHooks: { onLocationValidation: event => evidence.validation.push(structuredClone(event)) },
+                });
+                let run = await drainTurn(fixture, coordinator, queued.runId, evidence);
+                evidence.settingValues = Object.fromEntries(Object.entries(run.promptSnapshot?.components || {})
+                    .filter(([key]) => ['global-config', 'campaign-config'].includes(key))
+                    .map(([key, { value }]) => [key, { enabled: value.enabled, modules: value.syspromptModules }]));
+                if (dry) {
+                    if (!evidence.calls.some(call => call.request)) throw new Error('Dry run did not reach provider for ' + scenario.name + ': ' + JSON.stringify(run.jobs));
+                    if (scenario.fault && !evidence.calls.some(call => call.purpose === 'narrator:location' && call.request)) {
+                        throw new Error('Dry run did not reach the correction provider for ' + scenario.name);
+                    }
+                    break checkpointLoop;
+                }
+                const output = result(fixture, before, aim, evidence, run);
+                emit(output);
+                if (!action.branch) completed++;
+                if (output.failure || (output.finalPhysical !== true && !output.adjudicatedStop && !output.legitimateDefeat) || action.branch === 'return-to-waypoint') {
+                    firstFailure ??= index + 1;
+                    streak = 0;
+                } else if (!output.adjudicatedStop && !output.legitimateDefeat) {
+                    longestStreak = Math.max(longestStreak, ++streak);
+                }
+                console.log(scenario.name + ' run ' + number + ' turn ' + (index + 1)
+                    + (checkpointRecoveries ? ' (recovery ' + checkpointRecoveries + ')' : ''),
+                output.failure ?? output.outcome ?? 'committed',
+                'corrections=' + output.correctionAttempts, output.finalFooter.location);
+                if (output.failure === 'NARRATOR_LOCATION_INVALID' && (scenario.fault || scenario.injection) && retries > 0) {
+                    try {
+                        const retry = state.retryGeneration(run.id, {
+                            expectedRevision: chats.getChat(chatId).revision, mutationId: 'retry-turn-' + index,
+                        });
+                        emit({ type: 'retry', scenario: scenario.name, run: number, turn: index + 1, status: retry.run.status });
+                        if (retry.retried) {
+                            const recovery = { ...evidence, calls: [], validation: [], fault: 'recovery' };
+                            const retryCoordinator = new GenerationCoordinator(state, {
+                                chats, lore, directories, provider: providerProbe(fixture, recovery, { ...scenario, fault: undefined, injection: undefined }, aim),
+                                readSecret: () => '',
+                                testHooks: { onLocationValidation: event => recovery.validation.push(structuredClone(event)) },
+                            });
+                            run = await drainTurn(fixture, retryCoordinator, queued.runId, recovery);
+                            emit({ ...result(fixture, before, aim, recovery, run), type: 'explicit-retry' });
+                        }
+                    } catch (error) {
+                        emit({ type: 'retry', scenario: scenario.name, run: number, turn: index + 1, error: error.message, code: error.code });
+                    }
+                }
+                if (!run.assistantMessage || (options['fail-fast'] || scenario.stopAtDivergence) && output.failure) break checkpointLoop;
+                observedPrevious = [...targets].find(([, target]) =>
+                    target.siteId === output.finalResolved.siteId && target.areaId === output.finalResolved.areaId)?.[0] ?? null;
+                if (output.legitimateDefeat) {
+                    defeatTurn = index + 1;
+                    break checkpointLoop;
+                }
+                if (output.adjudicatedStop) {
+                    if (observedPrevious) previous = observedPrevious;
+                    if (checkpointRecoveries < MAX_CHECKPOINT_RECOVERIES && totalRecoveries < MAX_CAMPAIGN_RECOVERIES) {
+                        checkpointRecoveries++;
+                        totalRecoveries++;
+                        continue;
+                    }
+                    stalledInPlay = true;
+                    break checkpointLoop;
+                }
+                if (output.finalPhysical) {
+                    previous = observedPrevious;
+                    if (action.branch === 'recovery-return' && checkpointRecoveries < MAX_CHECKPOINT_RECOVERIES && totalRecoveries < MAX_CAMPAIGN_RECOVERIES) {
+                        checkpointRecoveries++;
+                        totalRecoveries++;
+                        continue;
+                    }
+                }
+                break;
             }
-            if (!run.assistantMessage || (options['fail-fast'] || scenario.stopAtDivergence) && output.failure) break;
-            observedPrevious = [...targets].find(([, target]) =>
-                target.siteId === output.finalResolved.siteId && target.areaId === output.finalResolved.areaId)?.[0] ?? null;
-            if (output.finalPhysical) previous = observedPrevious;
         }
         emit({ type: 'campaign-end', scenario: scenario.name, mode: scenario.mode, run: number, setting,
-            planned, routeLength: scenario.turns.length, completed, longestStreak, firstFailure });
+            planned, routeLength: scenario.turns.length, completed, longestStreak, firstFailure, defeatTurn, stalledInPlay, recoveries: totalRecoveries });
     });
 }
 
@@ -569,6 +643,14 @@ function report() {
         '- Reassessment turns after a deviation ' + (turns.length - plannedTurns.length),
         '- Previous map context delivered ' + score(turns, 'contextDelivered'),
         '- Movement outcomes requiring prose review ' + count(turns, turn => turn.tentative),
+        '- Permitted adjudicated stays ' + count(turns, turn => turn.stopKind === 'stay'),
+        '- Permitted adjudicated retreats ' + count(turns, turn => turn.stopKind === 'retreat'),
+        '- Legitimate defeats ' + count(turns, turn => turn.legitimateDefeat),
+        '- Stalled-in-play campaigns ' + count(campaigns, run => run.stalledInPlay) + '/' + campaigns.length,
+        '- Connected-map inspection calls ' + turns.reduce((sum, turn) => sum + (turn.inspectionCalls || 0), 0),
+        '- Connected-map inspection errors ' + turns.reduce((sum, turn) => sum + (turn.inspectionErrors || 0), 0),
+        '- Approach prose preserved exactly once ' + score(turns, 'approachProsePreserved'),
+        '- Reload checks passed ' + fraction(rows.filter(row => row.type === 'reload'), row => row.passed),
         '- Server active placement matches intended occupancy ' + fraction(observed, turn =>
             turn.active.siteId === turn.expected.siteId && turn.active.areaId === turn.expected.areaId),
         '- Committed footer and server active placement agree ' + fraction(observed, turn =>
@@ -673,7 +755,7 @@ function report() {
     lines.push('', '## Campaign continuity', '', '| Scenario | Run | Completed/planned | Longest streak | First failure |',
         '| --- | ---: | ---: | ---: | ---: |');
     for (const run of campaigns) lines.push('| ' + run.scenario + ' | ' + run.run + ' | ' + run.completed + '/' + run.planned
-        + ' | ' + run.longestStreak + ' | ' + (run.firstFailure ?? '—') + ' |');
+        + ' | ' + run.longestStreak + ' | ' + (run.firstFailure ?? (run.defeatTurn ? 'defeat@' + run.defeatTurn : run.stalledInPlay ? 'stalled' : '—')) + ' |');
     lines.push('', '## Reproduction', '');
     const seen = new Set();
     for (const [index, row] of rows.entries()) {

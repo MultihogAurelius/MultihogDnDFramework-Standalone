@@ -69,7 +69,7 @@ describe('combat scheduling', () => {
 
     it('repairs a missing final footer once with player data and the last known location', () => {
         const snapshot = { chat: { messages: [
-            { is_user: false, mes: '*(Location: Karrow Ford, Silt Road)*' },
+            { is_user: false, mes: '*(Status: 102/126 HP) | (XP: 100000/120000) | (Location: Karrow Ford, Silt Road)*\n*Level 12 | 01:00 AM, Day 1*' },
             { is_user: true, mes: 'Attack' },
         ] } };
         const memo = '[CHARACTER]\nIanthe: 102/126 HP\n[/CHARACTER]\n[XP]\nLevel: 12 | XP: 100000/120000\n[/XP]\n[TIME]\nCurrent Time: 02:00 AM, Day 1\n[/TIME]';
@@ -78,8 +78,30 @@ describe('combat scheduling', () => {
         expect(fixed).toBe(reply + '\n\n*(Status: 102/126 HP) | (XP: 100000/120000) | (Location: Karrow Ford, Silt Road)*\n*Level 12 | 02:00 AM, Day 1*');
         expect(completeCombatFooter(snapshot, memo, fixed)).toBe(fixed);
         expect(completeCombatFooter(snapshot, '', reply)).toBe(reply);
+        // Falls back to prior footer XP/Level when memo lacks [XP].
+        const noXpMemo = '[CHARACTER]\nIanthe: 102/126 HP\n[/CHARACTER]\n[TIME]\nCurrent Time: 02:00 AM, Day 1\n[/TIME]';
+        expect(completeCombatFooter(snapshot, noXpMemo, reply)).toBe(fixed);
+        // Works without XP anywhere by emitting Status + Location and time.
+        const noXpSnapshot = { chat: { messages: [
+            { is_user: false, mes: '*(Location: Karrow Ford, Silt Road)*' },
+            { is_user: true, mes: 'Attack' },
+        ] } };
+        expect(completeCombatFooter(noXpSnapshot, noXpMemo, reply)).toBe(
+            reply + '\n\n*(Status: 102/126 HP) | (Location: Karrow Ford, Silt Road)*\n*02:00 AM, Day 1*',
+        );
+        // Appends Location on a partial retry_turn footer missing Location.
+        expect(completeCombatFooter(noXpSnapshot, noXpMemo, 'Blocked.\n*(Status: 102/126 HP)*', { retryTurn: true }))
+            .toBe('Blocked.\n*(Status: 102/126 HP)*\n*(Location: Karrow Ford, Silt Road)*');
         snapshot.components = { 'global-config': { value: { syspromptModules: { end_of_output_footer: false } } } };
         expect(completeCombatFooter(snapshot, memo, reply)).toBe(reply);
+    });
+
+    it('instructs player-slice <retry_turn/> to keep the current Location in the normal footer', () => {
+        const tracker = fixture(1, false);
+        const first = planCombat(tracker, run, { batchSize: 1 });
+        const directive = combatDirective(first, 0);
+        expect(directive).toContain('<retry_turn/>');
+        expect(directive).toContain('normal footer (keeping the current Location)');
     });
 
     it.each([0, 1, 4, 5, 7, 12, 13, 18, 36, 37])('bounds %i actors', size => {

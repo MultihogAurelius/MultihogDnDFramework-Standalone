@@ -34,3 +34,19 @@ test('the Cathedral completion route reaches the sealed gate and reloads before 
         'cathedral/nave', 'tristram/cathedral-steps', 'tristram/square', 'tristram/cathedral-steps', 'cathedral/nave',
     ]);
 });
+
+test('Slice 3 inspection and unsafe-advance relays reference valid targets and retreat stops', () => {
+    const areas = new Set(worldFor().locations.flatMap(location =>
+        (location.map?.document.areas ?? []).map(area => `${location.key}/${area.id}`)));
+    for (const name of ['inspection-multi-crossing', 'combat-unsafe-advance', 'cathedral-final-gate']) {
+        const scenario = scenarios.find(item => item.name === name);
+        expect(scenario).toBeDefined();
+        for (const turn of scenario.turns) {
+            expect(areas.has(turn.from)).toBe(true);
+            expect(areas.has(turn.to)).toBe(true);
+            for (const retreat of turn.allowRetreat || []) expect(areas.has(retreat)).toBe(true);
+        }
+    }
+    const bridgeAdvance = scenarios.find(item => item.name === 'cathedral-final-gate').turns[1];
+    expect(bridgeAdvance.allowRetreat).toContain('hell/magma-throat');
+});

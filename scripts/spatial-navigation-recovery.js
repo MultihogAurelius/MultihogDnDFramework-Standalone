@@ -77,7 +77,61 @@ function isToolRound(call) {
 
 function hasToolError(call) {
     const latest = messagesFor(call).at(-1);
-    return latest?.role === 'tool' && /"error"\s*:|^\s*error\s*:/i.test(String(latest.content ?? ''));
+    return latest?.role === 'tool' && /"error"\s*:|^\s*error\s*:|^Inspection unavailable\b/i.test(String(latest.content ?? ''));
+}
+
+export function isPlayerDefeated(memo) {
+    const section = String(memo || '').match(/\[CHARACTER\]([\s\S]*?)\[\/CHARACTER\]/i)?.[1];
+    if (!section) return false;
+    const hpHeader = section.match(/:\s*(-?[\d,]+)(?:\s*\/\s*[\d,?]+)?\s*HP\b/i);
+    const hpField = hpHeader ?? section.match(/^\s*HP\s*:\s*(-?[\d,]+)(?=\/|\s|$)/im);
+    if (hpField && Number(hpField[1].replaceAll(',', '')) <= 0) return true;
+    return /Status:[^|\r\n]*\b(?:dead|dying|incapacitated|unconscious)\b/i.test(section);
+}
+
+export function classifyTurnOutcome({
+    action,
+    expected,
+    previous,
+    allowRetreatTargets = [],
+    finalResolved,
+    memo,
+    narratorError,
+    awaitingClientTool = false,
+    contextDelivered = true,
+    travelFooterConsistent = null,
+    unexpectedMap = false,
+}) {
+    const matches = target => Boolean(target && finalResolved
+        && finalResolved.siteId === target.siteId && finalResolved.areaId === target.areaId);
+    const legitimateDefeat = isPlayerDefeated(memo);
+    const hardFailure = narratorError
+        || (awaitingClientTool ? 'unresolved-turn-continuation' : null)
+        || (!contextDelivered ? 'context-omission' : null)
+        || (travelFooterConsistent === false ? 'travel-relay-mismatch' : null)
+        || (unexpectedMap ? 'unexpected-map' : null);
+    if (hardFailure) {
+        return { outcome: 'error', adjudicatedStop: false, stopKind: null, legitimateDefeat, failure: hardFailure };
+    }
+    if (!expected) {
+        return { outcome: legitimateDefeat ? 'defeat' : 'unscored', adjudicatedStop: false, stopKind: null, legitimateDefeat, failure: null };
+    }
+    if (matches(expected)) {
+        return { outcome: legitimateDefeat ? 'defeat' : 'matched', adjudicatedStop: false, stopKind: null, legitimateDefeat, failure: null };
+    }
+    const matchedRetreat = allowRetreatTargets.some(matches);
+    if (legitimateDefeat && (matches(previous) || matchedRetreat)) {
+        return { outcome: 'defeat', adjudicatedStop: false, stopKind: null, legitimateDefeat: true, failure: null };
+    }
+    if (action?.kind !== 'stationary' && !action?.newSite) {
+        if (matches(previous) && previous !== expected) {
+            return { outcome: 'adjudicated-stay', adjudicatedStop: true, stopKind: 'stay', legitimateDefeat, failure: null };
+        }
+        if (matchedRetreat) {
+            return { outcome: 'adjudicated-retreat', adjudicatedStop: true, stopKind: 'retreat', legitimateDefeat, failure: null };
+        }
+    }
+    return { outcome: 'location-error', adjudicatedStop: false, stopKind: null, legitimateDefeat, failure: 'occupancy-mismatch' };
 }
 
 export function finalJobSuccess(job) {
