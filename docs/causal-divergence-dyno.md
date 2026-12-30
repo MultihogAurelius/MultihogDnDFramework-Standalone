@@ -4,7 +4,7 @@
 
 ## Assignment
 
-Build and run a headless causal divergence benchmark for **The Cathedral of Ash (Diablo Bootleg)** using the local inference endpoint. Support a second, independently launched OpenRouter process so I can run both simultaneously. Run the local experiment yourself. Leave paid runs to me unless I explicitly authorize them.
+Build and run a headless causal divergence benchmark for **The Cathedral of Ash (Diablo Bootleg)** using both local inference and OpenRouter. You are authorized to launch, monitor and resume both workers in parallel, including paid OpenRouter calls. Run the baseline and counterfactuals on each provider independently.
 
 Answer one question above all. **From the same starting world, do we get materially different histories whose consequences make sense and continue to matter?** A thousand differently worded accounts of the same outcome score as one outcome. Chaotic changes without evidence of a cause are failures of coherence. A stable peace can be a valid result.
 
@@ -22,7 +22,7 @@ Freeze one validated starting package before the batch and record its hash, sour
 
 ## Experiment
 
-1. Run offline contracts, dry-run prompt inspection and a live local smoke run spanning multiple due ticks. Confirm real provider traffic, costs in calls/tokens, clock progression and evidence recovery. Estimate full runtime from measurements.
+1. Run offline contracts, dry-run prompt inspection and a live smoke run on each provider spanning multiple due ticks. Confirm real provider traffic, costs in calls/tokens, clock progression and evidence recovery. Estimate runtime and OpenRouter spend from measured usage before scaling up.
 2. Launch **100 independent baseline worlds for 30 in-world days each**. Hold authored facts and settings constant. Vary sampling across replicates, record seeds where supported and distinguish engine randomness from provider sampling. Verify repeatability claims empirically. Do not assume a provider honors seeds.
 3. Run matched one-change experiments. Start with **half of Hearthwick’s initial grain**. Then test Captain Bren absent, Stone Bridge impassable, increased refugee pressure and a different governing priority for Elder Mara. Inspect the actual fixture first. Use valid existing representations and record exact diffs. If a quantity has no baseline or a crossing cannot be blocked faithfully, report that limitation and define a separate controlled pair or skip it. Avoid contradictory lore and dangling references. Never change the shipped package for an experiment.
 4. Start with ten matched pairs per intervention, reusing baseline replicates where appropriate. Expand promising or uncertain comparisons toward 100 pairs. Reuse matching seeds where possible. If sampling cannot be paired, use independent groups and say so. Keep providers and models in separate cohorts. Never treat a model change as a world intervention.
@@ -52,21 +52,21 @@ Default to http://127.0.0.1:8080/v1 with model and slot discovery. Run sequentia
 
 Support OpenRouter through https://openrouter.ai/api/v1 with an explicitly chosen tool-capable model and OPENROUTER_API_KEY from the environment. Keep the key out of arguments, logs, manifests, errors and saved payloads. Send it only to the intended OpenRouter endpoint. Never forward it to local inference or arbitrary base URLs. Fail clearly on missing configuration. Use bounded backoff for rate limits, record retries and support a per-run request budget for external calls. Never silently switch providers.
 
-Each process needs independent output, temporary state, counters, locks and checkpoints. Reject conflicting writers. Keep shared inputs read-only. Save results incrementally and support safe resume without double-counting completed worlds or replaying committed ticks. If interrupted mid-world without a verified checkpoint, mark that attempt incomplete and restart it cleanly. Test concurrent isolation with offline provider fixtures before the live local batch.
+Each process needs independent output, temporary state, counters, locks and checkpoints. Reject conflicting writers. Keep shared inputs read-only. Save results incrementally and support safe resume without double-counting completed worlds or replaying committed ticks. If interrupted mid-world without a verified checkpoint, mark that attempt incomplete and restart it cleanly. Test concurrent isolation with offline provider fixtures before either live batch.
 
 Provide this CLI or document equivalent working commands. Create the frozen fixture once before starting either worker.
 
 ```powershell
 node scripts/test-causal-divergence-prompt.js --export-fixture runs/diablo.json
-# Terminal 1
+# Agent worker 1
 node scripts/test-causal-divergence-prompt.js --fixture runs/diablo.json --case baseline --runs 100 --days 30 --output runs/local --save
-# Terminal 2, launched separately by the operator
+# Agent worker 2, concurrent with worker 1
 node scripts/test-causal-divergence-prompt.js --fixture runs/diablo.json --provider openrouter --model $env:OPENROUTER_MODEL --case baseline --runs 100 --days 30 --output runs/openrouter --save
 ```
 
 ## Delivery and handoff
 
-Run the local work through completion where available. For long batches, persist progress, inspect early results and provide exact status, process and resume instructions. Never report planned or running worlds as completed. If local inference is unavailable, complete dry runs and offline validation and report the blocker. Keep raw artifacts and credentials out of Git.
+Run both cohorts through completion where available. Track OpenRouter usage across smoke tests, retries, evaluations and resumed runs. Honor configured spending and request limits. Stop the affected worker at its limit and report partial results. For long batches, persist progress, inspect early results and provide exact status, process and resume instructions. Never report planned or running worlds as completed. If one endpoint is unavailable or OpenRouter credentials or model selection are missing, continue the other worker and report the specific blocker. Ask only for missing configuration and never request a key in chat. Keep raw artifacts and credentials out of Git.
 
 Print first-shot results separately from retry recoveries, including rejected calls and exact first errors with secrets redacted. Report calls, rounds, state reads, time, tokens, failures and committed versus expected outcomes. Preserve failed attempts. Produce machine-readable per-world results, a cohort comparison and a short Markdown report with contrasting histories, counterexamples and the strongest supported conclusion about simulation quality.
 
