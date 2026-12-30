@@ -261,6 +261,38 @@ router.post('/worlds/simulation/cancel', (request, response) => {
     } catch (error) { sendError(response, error); }
 });
 
+router.get('/worlds/simulation/stream', (request, response) => {
+    try {
+        const worldId = String(request.query?.worldId || '');
+        if (!worldId) {
+            response.status(400).json({ error: 'worldId is required.' });
+            return;
+        }
+        const runtime = simulationRuntimeFor(request);
+        response.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
+        });
+        response.flushHeaders?.();
+        const send = payload => {
+            if (!response.writableEnded) response.write(`data: ${JSON.stringify(payload)}\n\n`);
+        };
+        const initial = runtime.getLiveProgress(worldId);
+        if (initial) send(initial);
+        const unsubscribe = runtime.subscribeLiveProgress(worldId, send);
+        const keepalive = setInterval(() => {
+            if (!response.writableEnded) response.write(': keepalive\n\n');
+        }, 15000);
+        keepalive.unref?.();
+        request.on('close', () => {
+            clearInterval(keepalive);
+            unsubscribe();
+        });
+    } catch (error) { sendError(response, error); }
+});
+
 router.post('/worlds/simulation/timeline', (request, response) => {
     try {
         const body = request.body || {};

@@ -177,6 +177,31 @@ export class WorldSimulationRuntime {
         this.userRoot = userRoot;
         this.testHooks = testHooks;
         this.liveProgress = new Map();
+        this.liveListeners = new Map();
+    }
+
+    /** Subscribe to in-memory live progress updates for a running simulation tick. */
+    subscribeLiveProgress(worldId, listener) {
+        const key = String(worldId || '');
+        if (!key || typeof listener !== 'function') return () => {};
+        let set = this.liveListeners.get(key);
+        if (!set) {
+            set = new Set();
+            this.liveListeners.set(key, set);
+        }
+        set.add(listener);
+        return () => {
+            set.delete(listener);
+            if (!set.size) this.liveListeners.delete(key);
+        };
+    }
+
+    #emitLiveProgress(worldId, payload) {
+        const set = this.liveListeners.get(String(worldId || ''));
+        if (!set) return;
+        for (const listener of set) {
+            try { listener(payload); } catch { /* ignore disconnected listener */ }
+        }
     }
 
     /** Record bounded in-memory streaming progress (CoT, tool calls, phase) for a running tick. */
@@ -207,6 +232,7 @@ export class WorldSimulationRuntime {
             next.toolCalls = [...prev.toolCalls.slice(-7), String(toolCall).slice(0, 80)];
         }
         this.liveProgress.set(key, next);
+        this.#emitLiveProgress(key, { ...next, toolCalls: [...next.toolCalls] });
     }
 
     getLiveProgress(worldId, runId) {
@@ -216,7 +242,9 @@ export class WorldSimulationRuntime {
     }
 
     clearLiveProgress(worldId) {
-        this.liveProgress.delete(String(worldId || ''));
+        const key = String(worldId || '');
+        this.liveProgress.delete(key);
+        this.#emitLiveProgress(key, null);
     }
 
     get facade() { return { database: this.database, userRoot: this.userRoot, testHooks: this.testHooks }; }

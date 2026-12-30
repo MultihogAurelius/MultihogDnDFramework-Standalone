@@ -115,11 +115,74 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     const reader = createChronicleReader();
     let replay, liveChart, lastChartSig, chartLabels = new Map(), selectedSite = '', latestTimeline = [];
     let closed = false, refreshSerial = 0, profileSerial = 0;
+    let cotStream = null, cotStreamWorldId = '', cotRafId = 0, liveStreamProgress = null;
     const lifetime = new AbortController();
+    function stopCotStream() {
+        if (cotRafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(cotRafId);
+        cotRafId = 0;
+        cotStream?.close?.();
+        cotStream = null;
+        cotStreamWorldId = '';
+        liveStreamProgress = null;
+    }
+    function paintLiveCot() {
+        const liveCot = host.querySelector('[data-live-cot]');
+        if (!liveCot) return;
+        const tickRunning = pendingAction === 'advance' || Boolean(current?.activeRun);
+        const progress = liveStreamProgress || current?.liveProgress;
+        const showCot = Boolean(simulation) && tickRunning;
+        liveCot.hidden = !showCot;
+        if (!showCot) return;
+        const summary = host.querySelector('[data-live-cot-summary]');
+        const tools = host.querySelector('[data-live-cot-tools]');
+        const text = host.querySelector('[data-live-cot-text]');
+        const phaseLabel = progress?.phase || 'Waiting for model…';
+        if (summary) summary.textContent = `Live chain of thought · ${phaseLabel}`;
+        if (tools) {
+            const toolList = Array.isArray(progress?.toolCalls) ? progress.toolCalls : [];
+            tools.hidden = !toolList.length;
+            tools.textContent = toolList.length ? `Tools: ${toolList.join(' → ')}` : '';
+        }
+        if (text) {
+            const body = progress?.reasoning
+                || (progress?.output ? `(Response preview)\n${progress.output}` : 'Waiting for reasoning or response tokens…');
+            const nearBottom = text.scrollHeight - text.clientHeight - text.scrollTop < 48;
+            text.textContent = body;
+            if (nearBottom) text.scrollTop = text.scrollHeight;
+        }
+    }
+    function scheduleCotPaint() {
+        if (closed) return;
+        if (typeof requestAnimationFrame !== 'function') {
+            paintLiveCot();
+            return;
+        }
+        if (cotRafId) return;
+        cotRafId = requestAnimationFrame(() => {
+            cotRafId = 0;
+            if (!closed) paintLiveCot();
+        });
+    }
+    function ensureCotStream() {
+        const nextWorldId = simulation?.worldId || '';
+        if (closed || !nextWorldId || typeof EventSource !== 'function') return;
+        if (cotStream && cotStreamWorldId === nextWorldId) return;
+        stopCotStream();
+        cotStreamWorldId = nextWorldId;
+        cotStream = new EventSource(`/api/multihog/worlds/simulation/stream?worldId=${encodeURIComponent(nextWorldId)}`);
+        cotStream.onmessage = event => {
+            if (closed) return;
+            try {
+                liveStreamProgress = JSON.parse(event.data);
+            } catch { return; }
+            scheduleCotPaint();
+        };
+    }
     function invalidatePanel() {
         closed = true;
         refreshSerial++;
         profileSerial++;
+        stopCotStream();
         lifetime.abort();
         replay?.clear();
         liveChart?.dispose();
@@ -223,31 +286,8 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             runtime.append(node('p', 'rt-world-library-help',
                 `Automatic ticks: +${current.schedule.advanceMinutes / 60} h every ${current.schedule.intervalMs / 1000} real second${current.schedule.intervalMs === 1000 ? '' : 's'}.`));
         }
-        const liveCot = host.querySelector('[data-live-cot]');
-        if (liveCot) {
-            const progress = current?.liveProgress;
-            const showCot = Boolean(simulation) && tickRunning;
-            liveCot.hidden = !showCot;
-            if (showCot) {
-                const summary = host.querySelector('[data-live-cot-summary]');
-                const tools = host.querySelector('[data-live-cot-tools]');
-                const text = host.querySelector('[data-live-cot-text]');
-                const phaseLabel = progress?.phase || 'Waiting for model…';
-                if (summary) summary.textContent = `Live chain of thought · ${phaseLabel}`;
-                if (tools) {
-                    const toolList = Array.isArray(progress?.toolCalls) ? progress.toolCalls : [];
-                    tools.hidden = !toolList.length;
-                    tools.textContent = toolList.length ? `Tools: ${toolList.join(' → ')}` : '';
-                }
-                if (text) {
-                    const body = progress?.reasoning
-                        || (progress?.output ? `(Response preview)\n${progress.output}` : 'Waiting for reasoning or response tokens…');
-                    const nearBottom = text.scrollHeight - text.clientHeight - text.scrollTop < 48;
-                    text.textContent = body;
-                    if (nearBottom) text.scrollTop = text.scrollHeight;
-                }
-            }
-        }
+        ensureCotStream();
+        paintLiveCot();
         syncPresetHighlights();
     }
     async function refreshTimeline(serial) {
