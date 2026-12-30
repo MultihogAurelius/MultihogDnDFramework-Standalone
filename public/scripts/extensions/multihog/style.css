@@ -15154,18 +15154,29 @@ body:not(.documentstyle, .hideChatAvatars) #chat:not(.rt-story):has(> .last_mes 
 #rt-story-bar button:hover:enabled, #chat .rt-story-action:hover { background: rgb(145 130 185 / 20%); }
 #rt-story-bar button:disabled { opacity: .3; cursor: default; }
 #chat .rt-story-action:not([hidden]) {
-    display: block;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    white-space: normal;
+    overflow-wrap: anywhere;
     margin: 0 auto 1em;
     width: min(100%, 88ch);
+    padding: 0;
+    border: solid transparent;
+    border-width: 8px clamp(4px, 1vw, 12px);
     text-align: left;
     font-size: .9em;
+    line-height: 1.45;
     opacity: .78;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 #chat .rt-story-action[aria-expanded="true"] {
+    display: block;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+    padding: 8px clamp(4px, 1vw, 12px);
+    border: none;
     max-height: 20dvh;
     overflow-y: auto;
 }
