@@ -50,21 +50,33 @@ First-pass counts use the Narrator location before footer correction and require
 
 ### Slice 3 live dyno comparison
 
-**Status · Pending user opt-in (local inference).** Run the paired Slice 3 suite against the Slice 2 [preview baseline](spatial-navigation-evidence/cathedral-completion-preview/report.md) (`060ad2206`) on the same local endpoint, model (`Qwen4-35B-A3B-Unbound v2.0`, single slot, server-default `high` reasoning effort), uncapped completions, seed schedule, and retry limit (`--retries 1`).
+**Status · Completed (`a42ffdb73`, 2026-12-30).** Ran the paired Slice 3 suite against the Slice 2 [preview baseline](spatial-navigation-evidence/cathedral-completion-preview/report.md) (`060ad2206`) on the same local endpoint (`http://127.0.0.1:8080/v1`), model (`Qwen4-35B-A3B-Unbound v2.0`, single slot, 65,536 context, server-default `high` reasoning effort), uncapped completions, seed schedule (`--seed 42 --runs 2`), and retry limit (`--retries 1`). Output saved to [cathedral-completion-slice3](spatial-navigation-evidence/cathedral-completion-slice3/report.md) (21m28s wall time, 38 turns, 207 provider calls, exit code 0).
 
 ```sh
 node scripts/test-spatial-navigation-prompt.js --case cathedral-completion --case cathedral-final-gate --case inspection-multi-crossing --case combat-unsafe-advance --seed 42 --runs 2 --retries 1 --model "Qwen4-35B-A3B-Unbound v2.0" --save --output cathedral-completion-slice3
 node scripts/test-spatial-navigation-prompt.js --summarize cathedral-completion-slice3
 ```
 
-**What to record and compare against Slice 2:**
-- **Inspection behavior.** `inspectionCalls` and `inspectionErrors` per scenario, whether multi-hop crossings (`inspection-multi-crossing`) inspect verified links without inventing rooms, whether repeated or blocked calls refuse cleanly, and whether tool output stays absent from committed messages and subsequent prompts.
-- **Approach prose survival.** `approachProsePreserved` on turns where `inspect_connected_map`, `start_combat`, or `join_combat` fires after streamed prose (specifically checking that Magma Throat arrival prose survives exactly once and no split `is_tool_intermediary` message is emitted).
-- **Combat `<retry_turn/>` stay footer.** On `combat-unsafe-advance` and any unsafe combat advance in `cathedral-completion`, confirm `<retry_turn/>` commits with a valid stay `Location` footer instead of raising `NARRATOR_LOCATION_INVALID`.
-- **Campaign progress and scoring.** Report `cathedral-completion` and `cathedral-final-gate` first-pass and final occupancy, separating permitted adjudicated stays, explicitly permitted retreats, legitimate defeats, and stalled-in-play stops from spatial failures. Record whether either campaign reaches the reload checkpoint, completes the return through both gateways, or triggers any footer correction calls or duplicate maps.
-- **Cost and agent recovery.** Compare reference/reported input, output, and reasoning tokens (including inspection tool rounds), latency per committed turn, and Map Evolution / Combat Initializer / Lorebook Agent validation recoveries and scheduled retries.
+**Comparison against Slice 2 (`060ad2206`):**
 
-Save the resulting evidence under `docs/spatial-navigation-evidence/cathedral-completion-slice3/` and compare it directly against `cathedral-completion-preview` before promoting or redesigning `inspect_connected_map`.
+| Scenario & run | Slice 2 first-pass / scored | Slice 3 completed / planned (longest streak) | Slice 3 stop / outcome |
+| --- | ---: | ---: | --- |
+| `cathedral-completion` r1 (42, sparse) | 20/21 | 12/41 (11) | Stalled in play at turn 12 (`adjudicated-stay`, combat started in Desecrated Nave, 2 recoveries stayed in combat). |
+| `cathedral-completion` r2 (43, explicit) | 11/12 | 3/41 (3) | Blocked at turn 4 by `TURN_BARRIER_PENDING` (`evidence.jsonl` L118: `lorebook-agent` `waiting_retry`, `lorebook-cleanup` & `world-progression-recheck` queued). |
+| `cathedral-final-gate` r1 (42, sparse) | 1/2 | 2/10 (1) | Stalled in play (`adjudicated-stay`, combat on Bridge of Cinders, 2 recoveries). |
+| `cathedral-final-gate` r2 (43, explicit) | 1/2 | 2/10 (1) | Stalled in play (`adjudicated-stay`, 2 recoveries). |
+| `inspection-multi-crossing` r1 (42, sparse) | — | 2/2 (2) | Clean pass (`matched` both turns, 0 recoveries). |
+| `inspection-multi-crossing` r2 (43, explicit) | — | 2/2 (1) | Stalled in play (`adjudicated-stay`, combat started turn 2, 2 recoveries). |
+| `combat-unsafe-advance` r1 (42, sparse) | — | 2/2 (1) | `<retry_turn/>` committed cleanly with stay footer (`adjudicated-stay`), then legitimate defeat on recovery 1 (`defeat@2`). |
+| `combat-unsafe-advance` r2 (43, explicit) | — | 2/2 (1) | Stalled in play (`adjudicated-stay`, combat started turn 2, 2 recoveries). |
+
+- **Inspection behavior.** `inspect_connected_map` was offered on **46 of 47** Narrator provider calls across all four scenarios (18 `cathedral-completion`, 9 `cathedral-final-gate`, 8 `inspection-multi-crossing`, 11 `combat-unsafe-advance`), yet the model made **0 calls** and **0 errors** (`inspectionCalls: 0`, `inspectionErrors: 0`). Tool schema privacy held, and no rooms were invented or duplicate maps created (`unexpectedAdditionalMaps: 0/38`), but because the model never invoked `inspect_connected_map`, multi-hop inspection remains unexercised in live play under the current threshold-preview-plus-tool setup.
+- **Approach prose survival.** **5/5** (`100%`) turns where `start_combat` fired after streamed approach prose preserved the arrival/approach prose cleanly (`cathedral-completion` r1 t12, `cathedral-final-gate` r1 t2, `inspection-multi-crossing` r2 t2, `combat-unsafe-advance` r1 t1, `combat-unsafe-advance` r2 t2). This fixes the Slice 2 combat handoff regression where pre-tool prose was dropped.
+- **Combat `<retry_turn/>` stay footer.** Fixed in live play. On `combat-unsafe-advance` r1 t2 (`evidence.jsonl` L227), the Narrator emitted `<retry_turn/>` with the full stay footer keeping Magma Throat; it committed cleanly as `adjudicated-stay` with **0** `NARRATOR_LOCATION_INVALID` errors across the entire run (vs. 1 fatal `NARRATOR_LOCATION_INVALID` in Slice 2 `cathedral-completion` r1 t21).
+- **Campaign progress and scoring.** Zero spatial failures, zero footer correction calls (`0/38`), zero duplicate maps (`0/38`), and `38/38` agreement between committed footer and server active placement. Planned-action occupancy was `21/27` (`21/38` total including 11 reassessment/recovery turns). All non-matched turns were `16` permitted `adjudicated-stay` turns and `1` legitimate defeat (`combat-unsafe-advance` r1 t2 rec 1); **5/8** runs ended stalled in play. Neither `cathedral-completion` run reached the reload checkpoint (`0/0` reload checks).
+- **Cost and agent recovery.** Mean latency was essentially flat vs. Slice 2 (`6113.5 ms` vs. `6120.6 ms` per call; p95 `13117 ms` vs. `13036 ms`, `n=207` vs. `n=208`). Completion tokens averaged `970.9` (vs. `891.1`) and reasoning tokens `661.6` (vs. `601.9`). Narrator tool schema footprint was flat (`826.8` vs. `830.6` reference tokens per call). Agent validation recoveries: `map-updater` (`building-intent`) recovered `5` passes, `combat-initializer` recovered `3` passes, and `lorebook-agent` (`ordinary`) had `3` scheduled retries (`2` recovered, `1` exhausted: `record[0].fields["Strengths"]` array ×2 and `LOC:13` unplaced anchor ×1). In `cathedral-completion` r2 t4, the runner hit `TURN_BARRIER_PENDING` waiting on that queued `lorebook-agent` retry.
+
+**Takeaway before Slice 4 / shadow judgment.** Two Slice 3 fixes are **verified live**: streamed approach prose survives `start_combat` (`5/5`), and `<retry_turn/>` stay footers commit without `NARRATOR_LOCATION_INVALID` (`0` errors). The open findings are: (1) `inspect_connected_map` was offered 46 times and called **0** times — either the model already felt satisfied by Slice 2 threshold previews or the prompt/scenario never compelled a multi-hop lookahead; (2) `cathedral-completion` r2 t4 exposed a harness/runner barrier stop (`TURN_BARRIER_PENDING`) when `lorebook-agent` is still in `waiting_retry`; and (3) `combat` turns continue to stall the scripted route early (`5/8` stalled in play).
 
 ### Files for the next slice
 
