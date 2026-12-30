@@ -910,6 +910,15 @@ describe('Map Agent Stage A LOC tree and Stage B lazy context hydration', () => 
                 value: 'Spiced ale costs 2 cp; river charts start at 15 sp.',
             },
         ], 'seed-fill-economy');
+        const globalConfig = multihog.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+        multihog.commitComponent({
+            scope: 'global',
+            scopeId: 'current',
+            component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
+            expectedRevision: globalConfig.revision,
+            mutationId: 'seed-fill-hidden-history',
+            operations: [{ type: 'set', path: 'routerIncludeHidden', value: false }],
+        });
 
         await appendPriorTurns([
             {
@@ -923,7 +932,13 @@ describe('Map Agent Stage A LOC tree and Stage B lazy context hydration', () => 
             'Lantern light warms the salt-stained beams of the Rusty Anchor Inn as Captain Maeve eyes you from behind the bar.\n\n(Location: Riverton, Market Square, Rusty Anchor Inn)',
         );
         const updaterJob = multihog.claimNextJob({ kinds: [MAP_UPDATER_JOB_KIND] });
-        const hydrateSpy = vi.fn(hydrateMapCreationContext);
+        const hydrateSpy = vi.fn(args => hydrateMapCreationContext({
+            ...args,
+            messages: [...args.messages,
+                { is_user: false, is_hidden: true, mes: 'Hidden swipe: the inn is empty.' },
+                { is_user: false, mes: 'A visible offer follows.\n<choices><button>Search the bar</button></choices>' },
+            ],
+        }));
         let fillPrompt = '';
 
         await executeMapUpdaterJob({
@@ -992,6 +1007,84 @@ describe('Map Agent Stage A LOC tree and Stage B lazy context hydration', () => 
         expect(fillPrompt).toContain('Curfew lanterns now patrol Market Square');
         expect(fillPrompt).toContain('Spiced ale costs 2 cp');
         expect(fillPrompt).toContain('Ask who owns the tavern on Market Square.');
+        expect(fillPrompt).not.toContain('Hidden swipe: the inn is empty.');
+        expect(fillPrompt).toContain('OFFERED OPTION TEXT — not evidence of selection, observation, or completion; a later explicit Narrator outcome controls:');
+        expect(fillPrompt).toContain('- Search the bar\nEND OFFERED OPTION TEXT');
+    });
+
+    it('filters hidden and summary messages and marks options only when hydrated evidence boundaries are requested', () => {
+        const messages = [
+            { is_user: true, mes: 'Enter the inn.' },
+            { is_user: false, is_hidden: true, mes: 'Hidden swipe fact.' },
+            { is_user: false, extra: { summary: true }, mes: 'Summary fact.' },
+            { is_user: false, mes: 'Visible fact.\n<choices><button>Offered action</button></choices>' },
+            { is_user: false, mes: '<choices><button>Solo offer</button></choices>' },
+        ];
+        const filtered = buildHydratedChatHistory(messages, { includeHidden: false, preserveUnchosenOptions: true });
+        expect(filtered.text).not.toContain('Hidden swipe fact.');
+        expect(filtered.text).not.toContain('Summary fact.');
+        expect(filtered.text).toContain('Visible fact.');
+        expect(filtered.text).toContain('OFFERED OPTION TEXT — not evidence of selection, observation, or completion; a later explicit Narrator outcome controls:');
+        expect(filtered.text).toContain('- Offered action\nEND OFFERED OPTION TEXT');
+        expect(filtered.text).toContain('NARRATOR:\nOFFERED OPTION TEXT — not evidence of selection, observation, or completion; a later explicit Narrator outcome controls:');
+        expect(filtered.text).toContain('- Solo offer\nEND OFFERED OPTION TEXT');
+
+        const legacy = buildHydratedChatHistory(messages, {});
+        expect(legacy.text).toContain('Hidden swipe fact.');
+        expect(legacy.text).toContain('Summary fact.');
+        expect(legacy.text).not.toContain('OFFERED OPTION TEXT');
+    });
+
+    it('drops tool shells from opted-in hydrated history while preserving legacy callers', () => {
+        const messages = [
+            { is_user: false, mes: '<code>{"name":"private_lookup","result":"The dragon is dead.<button>Open lair</button>"}</code>' },
+            { is_user: false, mes: '{"name":"private_raw","result":"Secret <button>Open vault</button>"}' },
+            { is_user: false, mes: 'Visible narrative.' },
+        ];
+        const filtered = buildHydratedChatHistory(messages, {
+            includeHidden: false,
+            preserveUnchosenOptions: true,
+        });
+        expect(filtered.text).toBe('NARRATOR: Visible narrative.');
+        expect(filtered.text).not.toContain('private_lookup');
+        expect(filtered.text).not.toContain('private_raw');
+        expect(filtered.text).not.toContain('Open lair');
+        expect(filtered.text).not.toContain('Open vault');
+
+        const legacy = buildHydratedChatHistory(messages, {});
+        expect(legacy.text).toContain('private_lookup');
+        expect(legacy.text).toContain('private_raw');
+    });
+
+    it('keeps hydrated marker pairs atomic and computes truncation from eligible messages', () => {
+        const capped = buildHydratedChatHistory([
+            { is_user: true, mes: 'Enter.' },
+            { is_user: false, mes: '<choices><button>Keep</button></choices>' },
+            { is_user: false, mes: 'x'.repeat(300) + '\n<choices><button>Offer</button></choices>' },
+        ], { maxTurns: 2, maxChars: 400, includeHidden: false, preserveUnchosenOptions: true });
+        const lines = capped.text.split('\n');
+        const count = value => lines.filter(line => line === value).length;
+        expect(count('OFFERED OPTION TEXT — not evidence of selection, observation, or completion; a later explicit Narrator outcome controls:')).toBe(1);
+        expect(count('END OFFERED OPTION TEXT')).toBe(1);
+        expect(count('UNCHOSEN OPTIONS — offered only; not selected, observed, or completed:')).toBe(0);
+        expect(count('END UNCHOSEN OPTIONS')).toBe(0);
+        expect(capped.text).toContain('- Keep\nEND OFFERED OPTION TEXT');
+        expect(capped.text).not.toContain('- Offer\n');
+        expect(capped.text).not.toContain('x'.repeat(300));
+        expect(capped.text.length).toBeLessThanOrEqual(400);
+        expect(capped.truncated).toBe(true);
+
+        const eligible = buildHydratedChatHistory([
+            { is_user: true, mes: 'Visible player turn.' },
+            { is_user: false, mes: 'Visible Narrator turn.' },
+            { is_user: true, is_hidden: true, mes: 'Hidden newest player turn.' },
+            { is_user: false, extra: { summary: true }, mes: 'Newest summary.' },
+        ], { maxTurns: 1, includeHidden: false, preserveUnchosenOptions: true });
+        expect(eligible.text).toContain('Visible player turn.');
+        expect(eligible.text).toContain('Visible Narrator turn.');
+        expect(eligible.text).not.toContain('Hidden newest player turn.');
+        expect(eligible.text).not.toContain('Newest summary.');
+        expect(eligible.truncated).toBe(false);
     });
 
     it('handles empty lore/quests/world anchors, short Turn-1 history, history-window capping, and pendingLevelUp skip cleanly', async () => {

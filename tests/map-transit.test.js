@@ -286,6 +286,78 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
         }
     });
 
+    async function queueOpenCountryNarrator(mutationId) {
+        chats.commitChat({
+            chatId: chat.chatId,
+            expectedRevision: chat.revision,
+            loadToken: chat.loadToken,
+            mutationId: `${mutationId}-seed`,
+            operations: [{
+                type: 'message.append',
+                payload: { is_user: false, mes: 'You step outside. (Location: Cindermouth March, Millbrook Village)' },
+            }],
+        });
+        chat = chats.getChat(chat.chatId);
+        setField('campaign-config', 'syspromptModules', { world_maps: true });
+        setField('global-config', 'enabled', true);
+        setField('scheduler', 'use24hTime', true);
+        setTime(480);
+        chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: `${mutationId}-queue`, userMessage: { is_user: true, mes: 'Walk east for an hour.' }, profileId: profile.id });
+        new GenerationCoordinator(state, { chats, lore, directories }).runOnce();
+        return state.claimNextJob({ kinds: ['narrator'] });
+    }
+
+    function openCountryConflictProvider(requests, retryText) {
+        return { async *dispatch(req) {
+            requests.push(req);
+            if (requests.length === 1) {
+                yield { type: 'tool_call', id: 'step-conflict', name: 'travel',
+                    arguments: JSON.stringify({ bearing: 'E', distance_km: 4, advance_minutes: 60 }) };
+            } else if (requests.length === 2) {
+                yield { type: 'delta', text: 'You enter Millbrook Village. (Location: Cindermouth March, Millbrook Village)' };
+            } else {
+                yield { type: 'delta', text: retryText };
+            }
+        } };
+    }
+
+    test('open-country travel retries a contradictory mapped-site footer without moving twice', async () => {
+        const job = await queueOpenCountryNarrator('walk-location-conflict');
+        const requests = [];
+        const provider = openCountryConflictProvider(requests, 'You reach a stream. (Location: Cindermouth March, [OPEN])');
+
+        await executeNarratorJob({ repository: state, chats, lore, job, directories, provider, readSecret: () => 'test-key' });
+
+        expect(requests).toHaveLength(3);
+        expect(requests[1].tools).toEqual([]);
+        expect(requests[2].tools).toEqual([]);
+        expect(requests[2].messages.at(-1)).toMatchObject({ role: 'system',
+            content: expect.stringContaining('Committed travel location: Cindermouth March, [OPEN]') });
+        expect(requests[2].messages.filter(message => message.role === 'tool')).toHaveLength(1);
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('You reach a stream. (Location: Cindermouth March, [OPEN])');
+        const tracker = state.getComponent('campaign', chat.chatId, 'tracker').value;
+        expect(tracker.partyTravel).toMatchObject({ location: '[OPEN]', movedKm: 4, now: 540 });
+    });
+
+    test('repeated open-country footer contradiction fails closed without finalizing it', async () => {
+        const job = await queueOpenCountryNarrator('walk-location-conflict-repeat');
+        const requests = [];
+        const provider = openCountryConflictProvider(requests,
+            'You enter Millbrook Village again. (Location: Cindermouth March, Millbrook Village)');
+
+        await expect(executeNarratorJob({ repository: state, chats, lore, job, directories, provider,
+            readSecret: () => 'test-key' })).rejects.toMatchObject({ code: 'TRAVEL_LOCATION_CONFLICT' });
+
+        expect(requests).toHaveLength(3);
+        expect(requests[2].messages.filter(message => message.role === 'tool')).toHaveLength(1);
+        const stored = chats.getChat(chat.chatId);
+        expect(stored.messages.at(-1).is_user).toBe(true);
+        expect(stored.drafts.at(-1).payload.mes).toBe('You enter Millbrook Village again. (Location: Cindermouth March, Millbrook Village)');
+        const tracker = state.getComponent('campaign', chat.chatId, 'tracker').value;
+        expect(tracker.partyTravel).toMatchObject({ location: '[OPEN]', movedKm: 4, now: 540 });
+    });
+
     test('projectWorld hides route entrance area IDs from player view while preserving them for GM', () => {
         const scope = lore.getScopeState(chat.chatId).value.spatial;
         const rows = [

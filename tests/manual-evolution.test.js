@@ -102,6 +102,7 @@ describe('durable manual Map Evolution', () => {
             ['rebuilding', 'The taproom and its roof have been rebuilt over the original vaulted cellar.', ruin,
                 edit(rebuilt, 'Rebuilding restored the taproom and roof.')],
         ];
+        const reviewSystemPrompts = [];
         let lastRun;
         for (const [name, outcome, expectedOverview, action] of cases) {
             const input = { ...request({ lookback: 0 }), mutationId: name };
@@ -138,6 +139,7 @@ describe('durable manual Map Evolution', () => {
                     provider: { async *dispatch(req) {
                         expect(req.tools.map(tool => tool.function.name)).toEqual(['commit']);
                         expect(Object.keys(req.tools[0].function.parameters.properties)).toEqual(['location_fields']);
+                        reviewSystemPrompts.push(req.messages[0].content);
                         expect(req.messages[1].content).toContain(outcome);
                         expect(req.messages[1].content).toContain(expectedOverview);
                         expect(req.messages[1].content).toContain(chronicle);
@@ -157,6 +159,8 @@ describe('durable manual Map Evolution', () => {
             expect(read().fields).toEqual([{ key: 'Overview', value: action?.location_fields[0].content || expectedOverview }, original.fields[1]]);
             expect(lore.readEntries([parent.id])[0]).toEqual(parentOriginal);
         }
+        expect(reviewSystemPrompts).toHaveLength(3);
+        expect(reviewSystemPrompts.every(prompt => !prompt.includes('Before using location_fields for an ID, call read_entry'))).toBe(true);
         const review = lastRun.jobs.find(job => job.kind === 'lorebook-agent');
         expect(review.payload.locationReview.changes).toBeUndefined();
         const row = state.database.prepare('SELECT * FROM lore_change_sets WHERE mutation_id = ?').get(`job-lore:${review.id}`);
@@ -555,6 +559,101 @@ describe('durable manual Map Evolution', () => {
         expect(prompts.join('')).not.toContain('CURVEBALL FOR THIS WINDOW');
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
         expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A ration notice.');
+    });
+
+    test('replays one rejection, one correction tool error, and an atomic final Evolution commit', async () => {
+        field('global-config', 'mapEvolutionCompressEnabled', false);
+        field('map', 'mapEvolutionThreadsBySite', { [siteId]: [{
+            id: 'prior:nave', at: 'Day 1, 08:05', status: 'open', op: 'SET_AREA', subjectId: 'nave',
+            cause: 'The party stepped through the great doors into the Entrance Hall.',
+        }] });
+        const initial = {
+            operation_id: 'evo-basilica-d1-0810',
+            operations: [
+                { op: 'SET_ASSET', evidence: 'EVOLVED', asset_id: 'nave', thread_status: 'resolved',
+                    cause: 'The party stepped into the Entrance Hall and back out onto the landing; the arrival observation is spent.' },
+                { op: 'ADD_ASSET', evidence: 'EVOLVED', name: 'Custodian Aldric', kind: 'CREATURE', location: 'vestry',
+                    state: 'ACTIVE', knowledge: 'UNREVEALED', origin: 'MAP_EVOLUTION',
+                    detail: 'An aging custodian bracing a settled timber in the guard room; the creaking heard from the nave is his work.',
+                    cause: 'The basilica custodians maintain it; the guard room timber has been settling and creaking, so the morning round includes bracing it.',
+                    thread_status: 'open' },
+            ],
+        };
+        const final = {
+            ...initial,
+            operations: [
+                { op: 'SET_AREA', evidence: 'EVOLVED', area_id: 'nave', geometry_append: [], thread_status: 'resolved',
+                    cause: initial.operations[0].cause },
+                initial.operations[1],
+            ],
+        };
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'evolution-contract-map', operations: [{
+            op: 'setMap', id: siteId,
+            document: {
+                version: 3, site: 'Old Ward', kind: 'INTERIOR',
+                areas: [
+                    { id: 'nave', name: 'Entrance Hall', knowledge: 'VISITED', geometry: ['Nave geometry.'], connections: [] },
+                    { id: 'vestry', name: 'Guard Room', knowledge: 'UNREVEALED', geometry: [], connections: [] },
+                    { id: 'hell-stair', name: 'Reliquary Stair', knowledge: 'UNREVEALED', geometry: [], connections: [] },
+                ],
+                assets: [{ id: 'fissure-gateway', kind: 'SUBDUNGEON', name: 'Buried Ossuary', location: 'hell-stair',
+                    state: 'ACTIVE', knowledge: 'UNREVEALED', detail: 'The stairs descend.' }],
+            },
+        }] });
+        const documentBefore = structuredClone(lore.getMap(siteId).document);
+        const mapComponentBefore = structuredClone(state.getComponent('campaign', chat.chatId, 'map').value);
+        const queued = chats.queueEvolutionTask({ ...request({ lookback: 0 }), mutationId: 'evolution-contract-replay' });
+        const job = state.claimNextJob({ kinds: ['map-evolution'] });
+        const calls = [];
+        const run = await executeMapEvolutionJob({
+            repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
+            provider: { async *dispatch(input) {
+                calls.push({ messages: input.messages.map(message => ({ ...message })), tools: input.tools || [] });
+                expect(lore.getMap(siteId).document).toEqual(documentBefore);
+                expect(state.getComponent('campaign', chat.chatId, 'map').value).toEqual(mapComponentBefore);
+                if (calls.length === 1) {
+                    yield { type: 'delta', text: JSON.stringify(initial) };
+                    return;
+                }
+                if (calls.length === 2) {
+                    yield { type: 'tool_call', id: 'call-empty', name: 'ResolveClash', arguments: JSON.stringify({ clashes: [] }) };
+                    return;
+                }
+                yield { type: 'delta', text: JSON.stringify(final) };
+            } },
+        });
+        expect(calls).toHaveLength(3);
+        const outerCorrections = calls.filter(call => call.messages.at(-1)?.role === 'user'
+            && /^CORRECTION PASS \d+/.test(String(call.messages.at(-1).content || '')));
+        expect(outerCorrections).toHaveLength(1);
+        const correction = calls[1].messages.at(-1);
+        expect(correction.role).toBe('user');
+        expect(correction.content).toContain('CORRECTION PASS 1');
+        expect(correction.content).toContain('ASSET_NOT_FOUND');
+        expect(correction.content).toContain('map.operations[0].asset_id');
+        expect(correction.content).toContain('fissure-gateway');
+        const toolError = calls[2].messages.at(-1);
+        expect(toolError.role).toBe('tool');
+        expect(toolError.content).toContain('must be an array of 1 to 6 clash objects');
+        expect(calls[2].messages.some(message => message.role === 'user'
+            && String(message.content).includes('CORRECTION PASS 2'))).toBe(false);
+        const storedJob = run.jobs.find(row => row.id === job.id);
+        expect(storedJob).toMatchObject({ status: 'succeeded', attempts: 1, nextAttemptAt: null });
+        expect(storedJob.output.changed).toBe(true);
+        expect(storedJob.output.sites[0]).toMatchObject({ changed: true, operationId: 'evo-basilica-d1-0810' });
+        expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(state.getGenerationRun(queued.runId).jobs.filter(row => row.kind === 'map-evolution')).toHaveLength(1);
+        expect(state.getGenerationRun(queued.runId).jobs.filter(row => row.kind === 'map-evolution'
+            && row.status === 'waiting_retry')).toHaveLength(0);
+        const stored = lore.getMap(siteId);
+        expect(stored.document.areas.find(area => area.id === 'nave').geometry).toEqual(['Nave geometry.']);
+        expect(stored.document.assets).toEqual(expect.arrayContaining([
+            expect.objectContaining({ id: 'fissure-gateway' }),
+            expect.objectContaining({ name: 'Custodian Aldric', location: 'vestry', knowledge: 'UNREVEALED' }),
+        ]));
+        expect(stored.operationIds).toEqual(expect.arrayContaining([
+            expect.objectContaining({ id: 'evo-basilica-d1-0810' }),
+        ]));
     });
 
     test('the player bubble is enforced by validation, not merely by prompt instructions', async () => {

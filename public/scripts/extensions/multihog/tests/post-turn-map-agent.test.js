@@ -822,8 +822,12 @@ describe('post-turn Map Agent architecture', () => {
         }
     });
 
-    it('retains a footerless draft when committed history places the party inside a mapped dungeon', async () => {
-        const map = { ...makeDungeonTopology(), assets: [] };
+    it.each([
+        { kind: 'DUNGEON', makeMap: () => makeDungeonTopology(), location: 'Ashen Cistern, Gate Landing' },
+        { kind: 'INTERIOR', makeMap: () => makeInteriorTopology(), location: 'Clockwork Workshop, Shop Floor' },
+        { kind: 'SETTLEMENT', makeMap: () => makeSettlementTopology(), location: 'Riverton, Market Square' },
+    ])('retains a footerless draft when committed history places the party inside a mapped $kind', async ({ makeMap, location }) => {
+        const map = { ...makeMap(), assets: [] };
         lore.replaceBook('Locations', { entries: { 0: {
             uid: 0, comment: map.site, key: [map.site], extensions: { rpgCategory: 'LOC' },
             content: `[CORE]Site.[/CORE]\n[MAP]\n${JSON.stringify(map)}\n[/MAP]`,
@@ -831,9 +835,15 @@ describe('post-turn Map Agent architecture', () => {
         const current = chats.getChat(chat.chatId);
         chats.commitChat({
             chatId: chat.chatId, expectedRevision: current.revision, loadToken: current.loadToken, mutationId: 'room-history',
-            operations: [{ type: 'message.append', payload: { is_user: false, mes: '(Location: Ashen Cistern, Gate Landing)' } }],
+            operations: [{ type: 'message.append', payload: { is_user: false, mes: `(Location: ${location})` } }],
         });
         const original = 'You listen briefly at the gate.';
+        const mapDocuments = () => lore.listMaps({ scopeId: chat.chatId }).map(site => ({ entryId: site.entryId, document: site.document }));
+        const loreContent = () => lore.catalog({ scopeId: chat.chatId }).map(entry => ({
+            id: entry.id, label: entry.label, entry: entry.entry, fields: entry.fields,
+        }));
+        const trackerValue = () => multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value;
+        const before = { maps: mapDocuments(), lore: loreContent(), tracker: trackerValue() };
         const requests = [];
         const { queued, done } = runTurnWithProvider('I pause to listen.', { async* dispatch(request) {
             requests.push(request.purpose);
@@ -848,6 +858,53 @@ describe('post-turn Map Agent architecture', () => {
         });
         expect(run.draft.payload.mes).toBe(original);
         expect(requests).toEqual(['narrator']);
+        expect(mapDocuments()).toEqual(before.maps);
+        expect(loreContent()).toEqual(before.lore);
+        expect(trackerValue()).toEqual(before.tracker);
+    });
+
+    it('retains a draft when a hosted child footer appends its full direct gateway', async () => {
+        const gatewayName = 'Old Ecclesiastical Quarter and the Pilgrims’ Landing';
+        const host = { version: 3, site: 'Red Keep', kind: 'SETTLEMENT', areas: [
+            { id: 'steps', name: gatewayName, knowledge: 'KNOWN', geometry: ['Stone steps.'], connections: [] },
+        ], assets: [] };
+        const child = { version: 3, site: `Red Keep :: ${gatewayName} :: Archives`, kind: 'INTERIOR',
+            hostSite: 'Red Keep', hostBrief: 'Above the steps.', areas: [
+                { id: 'nave', name: 'Entrance Hall', knowledge: 'VISITED', geometry: [], connections: [] },
+                { id: 'pilgrims-landing', name: 'Pilgrims\' Landing', knowledge: 'VISITED', geometry: [], connections: [] },
+            ], assets: [] };
+        const entries = [host, child].map((map, uid) => ({
+            uid, comment: map.site, key: [map.site], extensions: { rpgCategory: 'LOC' },
+            content: `[CORE]Site.[/CORE]\n[MAP]\n${JSON.stringify(map)}\n[/MAP]`,
+        }));
+        lore.replaceBook('Locations', { entries: { ...entries } }, { scopeId: chat.chatId });
+        const current = chats.getChat(chat.chatId);
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: current.revision, loadToken: current.loadToken,
+            mutationId: 'hosted-gateway-history',
+            operations: [{ type: 'message.append', payload: { is_user: false,
+                mes: `(Location: Red Keep, ${gatewayName}, Archives, Entrance Hall)` } }],
+        });
+        const original = `You step onto the landing.\n\n(Location: Red Keep, ${gatewayName}, Archives, ${gatewayName})`;
+        const requests = [];
+        const validation = [];
+        const before = lore.listMaps({ scopeId: chat.chatId }).map(site => site.document);
+        expect(before).toHaveLength(2);
+        const { queued, done } = runTurnWithProvider('Leave the archives.', { async* dispatch(request) {
+            requests.push(request.purpose);
+            yield { type: 'delta', text: request.purpose === 'narrator' ? original : 'NO_CHANGES_DETECTED' };
+            yield { type: 'done', finishReason: 'stop' };
+        } }, { testHooks: { onLocationValidation: event => validation.push(event) } });
+        await done;
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(validation[0].decision).toBe('host-gateway-conflict');
+        expect(requests).toEqual(['narrator']);
+        expect(run.assistantMessage).toBeNull();
+        expect(run.jobs.find(job => job.kind === 'narrator')).toMatchObject({
+            status: 'failed', attempts: 1, error: { code: 'NARRATOR_LOCATION_INVALID' },
+        });
+        expect(run.draft.payload.mes).toBe(original);
+        expect(lore.listMaps({ scopeId: chat.chatId }).map(site => site.document)).toEqual(before);
     });
 
     it.each([false, true])('reviews similarly named hosted dungeons before creation (separate=%s)', async separate => {

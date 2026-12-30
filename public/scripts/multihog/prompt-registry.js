@@ -1,6 +1,6 @@
 import * as spatialPrompts from './spatial-prompts.js';
 import { LORE_TIME_WRITER, LORE_TIME_READER } from './lore-time-prompts.js';
-import { LOCATION_OVERVIEW_AUTONOMOUS, LOCATION_OVERVIEW_REVIEW } from './location-overview-prompt.js';
+import { LOCATION_OVERVIEW_AUTONOMOUS, LOCATION_OVERVIEW_INSPECTION, LOCATION_OVERVIEW_REVIEW } from './location-overview-prompt.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
 import {
     buildCyoaModeBlock,
@@ -1055,14 +1055,16 @@ function buildStaticEntries() {
         }),
     );
 
-    for (const [id, name, prompt] of [
+    for (const [id, name, prompt, whenSent] of [
         ['LOCATION_OVERVIEW_REVIEW', 'Lorebook Agent: Permanent Location Overview', LOCATION_OVERVIEW_REVIEW],
+        ['LOCATION_OVERVIEW_INSPECTION', 'Lorebook Agent: Overview inspection', LOCATION_OVERVIEW_INSPECTION,
+            'When an ordinary Lorebook Agent pass offers read_entry and location_fields.'],
         ['LOCATION_OVERVIEW_AUTONOMOUS', 'Lorebook Agent: Map Evolution review', LOCATION_OVERVIEW_AUTONOMOUS],
     ]) {
         entries.push(makeReadonlyEntry({
             id: 'readonly.' + id, name, category: 'lorebook', subcategory: 'Runtime Fragments',
             purpose: 'Review permanent location descriptions after confirmed changes.',
-            whenSent: 'When the corresponding Overview review tool is available.',
+            whenSent: whenSent || 'When the corresponding Overview review tool is available.',
             readonlyReason: 'Bound to the server location-field write contract.',
             getText: () => prompt,
         }));
@@ -1298,6 +1300,16 @@ function buildStaticEntries() {
 
     // 11. Read-only fixed structural & technical contracts (inspectable & searchable)
     entries.push(
+        makeReadonlyEntry({
+            id: 'readonly.mappedFooterGuidance',
+            name: 'Mapped Location Footer Breadcrumb',
+            category: 'narrator',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Requires the complete mapped path, every gateway and dungeon/interior title, and the exact occupied area in Location.',
+            whenSent: 'In the mapped-site manifest and repeated beside the current action on active room-scale turns and at mapped gateways.',
+            readonlyReason: 'Canonical geography and room identity are server-owned; the reminder only delivers existing map data.',
+            getText: () => spatialPrompts.MAPPED_FOOTER_GUIDANCE,
+        }),
         makeReadonlyEntry({
             id: 'readonly.mappedRoomRepair',
             name: 'Mapped Room Footer Correction',

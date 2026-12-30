@@ -73,6 +73,7 @@ Omit the member's Abilities: prefix in Old, New and Entry. The editor supplies i
 ## Failure and retry rules
 
 - Use standalone paired blocks in the shown order, outside section bodies. At most 16 commands per response, 512 characters per entry field and 160 per other field. Unknown actions, malformed fields, duplicate targets and mixing commands with NO_CHANGES_DETECTED reject the response before writing.
+- An exact `NO_CHANGES_DETECTED` response is a quiet successful no-op through both browser memo processing and server coordinator merging. Blank, malformed and other untagged output still produces the no-TAG warning; the sentinel must not be erased before parsing or used to suppress unrelated warnings.
 - Resolve against the persisted original, the displayed memo and the merged candidate. Verify original spans, then apply edits right to left. Preserve unrelated bytes on patch-only turns. A normal section may accompany a patch if it leaves the target unchanged. A conflicting rewrite is withheld along with affected patches.
 - Missing, stale, ambiguous, disabled or out-of-range edits produce tracker notices. Independent valid edits can still apply. Review skipped changes manually. Never retry by silently rewriting the sheet.
 - Use the existing sealed tracker input, source message and variant checks, job lease and expected revision. Reuse job completion receipts on replay. A stale revision must fail closed. Never refresh the revision and replay arithmetic.

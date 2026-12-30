@@ -11,7 +11,7 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
-import { executeMapUpdaterJob } from '../src/multihog/map-updater-executor.js';
+import { composeMapUpdaterUserPrompt, currentTimeFrom, executeMapUpdaterJob } from '../src/multihog/map-updater-executor.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 
 const SECRET = 'sk-test-secret-value';
@@ -43,6 +43,38 @@ function scriptedProvider(events, capture = {}, { classify = { action: 'UPDATE_E
             for (const event of events) yield event;
         },
     };
+}
+
+function exitScopeProvider(requests, leakedDestination, guideDeparture) {
+    return { async *dispatch(request) {
+        if (request.purpose === 'map-updater:classify') {
+            yield { type: 'delta', text: JSON.stringify({ action: 'UPDATE_EXISTING', site: SITE, reason: 'Moved.' }) };
+            yield { type: 'done', finishReason: 'stop' };
+            return;
+        }
+        requests.push(request);
+        const prompt = String(request.messages[1]?.content || '');
+        const output = prompt.includes('SITE EXIT CLEANUP')
+            ? (prompt.startsWith('CORRECTION PASS') ? guideDeparture : leakedDestination)
+            : { noop: true };
+        yield { type: 'delta', text: JSON.stringify(output) };
+        yield { type: 'done', finishReason: 'stop' };
+    } };
+}
+
+function correctionProvider(requests, invalid, corrected, classifySite = SITE) {
+    let occupancyCalls = 0;
+    return { async *dispatch(request) {
+        if (request.purpose === 'map-updater:classify') {
+            yield { type: 'delta', text: JSON.stringify({ action: 'UPDATE_EXISTING', site: classifySite, reason: 'Update.' }) };
+            yield { type: 'done', finishReason: 'stop' };
+            return;
+        }
+        requests.push(request);
+        occupancyCalls++;
+        yield { type: 'delta', text: JSON.stringify(occupancyCalls === 1 ? invalid : corrected) };
+        yield { type: 'done', finishReason: 'stop' };
+    } };
 }
 
 function occupancyRequest(capture) {
@@ -162,7 +194,7 @@ describe('server-owned Map Updater execution', () => {
         });
     }
 
-    function finalizeTurn() {
+    function finalizeTurn(location = SITE, narrative = 'Cormac steps into the ossuary.') {
         const queued = queue();
         const pre = multihog.claimNextJob();
         multihog.completeJob({ jobId: pre.id, leaseToken: pre.leaseToken });
@@ -174,7 +206,7 @@ describe('server-owned Map Updater execution', () => {
             payload: {
                 name: 'Narrator',
                 is_user: false,
-                mes: `Cormac steps into the ossuary.\n\n(Location: ${SITE})`,
+                mes: `${narrative}\n\n(Location: ${location})`,
             },
         });
         return queued;
@@ -187,12 +219,133 @@ describe('server-owned Map Updater execution', () => {
         });
     }
 
-    function claimUpdater() {
-        const queued = finalizeTurn();
+    function claimUpdater(location = SITE, narrative) {
+        const queued = finalizeTurn(location, narrative);
         multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'succeeded' WHERE run_id = ? AND kind <> 'map-updater'")
             .run(queued.runId);
         return multihog.claimNextJob({ kinds: ['map-updater'] });
     }
+
+    test('uses the latest narrative timestamp and preserves the memo fallback', () => {
+        const settings = { currentMemo: '[TIME]\nCurrent Time: 08:00 AM, Day 1\n[/TIME]' };
+        const recentStory = [
+            'Narrator: The earlier room settles.\n*Level 1 | 08:10 AM, Day 1*',
+            'Player: I enter the archives.',
+            'Narrator: The latest hall falls quiet.\n*Level 1 | 08:15 AM, Day 1*',
+        ].join('\n\n');
+        expect(currentTimeFrom(settings, recentStory)).toBe('08:15 AM, Day 1');
+        expect(currentTimeFrom(settings, 'Narrator: No clock appears here.')).toBe('08:00 AM, Day 1');
+    });
+
+    test('places current-site story scope before the recent story', () => {
+        const prompt = composeMapUpdaterUserPrompt({
+            context: { siteRoot: 'Archives', document: { kind: 'INTERIOR', areas: [], assets: [] } },
+            currentLocation: 'Archives, Entrance Hall',
+        }, { recentStory: 'Narrator: Earlier landing geometry.', memo: '', currentTime: '08:00 AM, Day 1' });
+        const scope = 'Do not copy direct-host, gateway, exterior, or pre-entry geometry into this child map';
+        const catchUp = 'Earlier story may establish catch-up facts inside this same map';
+        expect(prompt).toContain(scope);
+        expect(prompt).toContain(catchUp);
+        expect(prompt.indexOf(scope)).toBeLessThan(prompt.indexOf('Narrator: Earlier landing geometry.'));
+    });
+
+    test('automatic occupancy marks offered Narrator options as unchosen in the real request', async () => {
+        seedLocationsBook();
+        const job = claimUpdater(SITE, 'Cormac steps into the ossuary.\n<choices>\n<button>Ring the Old Pilgrim Bell</button>\n<button>Leave</button>\n</choices>');
+        const capture = {};
+        await executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: JSON.stringify(OCCUPANCY) }], capture) });
+        const request = occupancyRequest(capture);
+        const prompt = (request.messages || []).map(message => String(message.content || '')).join('\n');
+        expect(prompt.match(/Do not copy direct-host/g)).toHaveLength(1);
+        expect(prompt).toContain('OFFERED OPTION TEXT — not evidence of selection, observation, or completion; a later explicit Narrator outcome controls:');
+        expect(prompt).toContain('- Ring the Old Pilgrim Bell\n- Leave\nEND OFFERED OPTION TEXT');
+        expect(prompt).toContain('cannot alone justify ADD_ASSET, KNOWN, observed:true, or a thread');
+    });
+
+    test('automatic occupancy rejects a hosted gateway alias atomically before correction', async () => {
+        const gatewayName = 'Old Ecclesiastical Quarter and the Pilgrims’ Landing';
+        const childRoot = `${SITE} :: ${gatewayName} :: Archives`;
+        const book = `${PREFIX}_Locations`;
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'routerCampaignPrefix', value: PREFIX },
+        ], 'seed-hosted-prefix');
+        lore.replaceBook(book, { entries: {} }, { scopeId: chat.chatId });
+        const created = lore.commitEntries({
+            scopeId: chat.chatId,
+            mutationId: 'seed-hosted-occupancy-guard',
+            expectedScopeRevision: lore.getScopeState(chat.chatId).revision,
+            operations: [
+                { op: 'create', book, category: 'LOC', label: SITE, keys: [SITE],
+                    fields: { Overview: 'A ruined keep.' },
+                    map: { document: { version: 3, site: SITE, kind: 'SETTLEMENT', areas: [
+                        { id: 'ossuary', name: gatewayName, knowledge: 'KNOWN', geometry: ['Stone steps.'], connections: [] },
+                    ], assets: [] } } },
+                { op: 'create', book, category: 'LOC', label: 'Archives', parentId: '$created:0',
+                    fields: { Overview: 'A dry archive.' },
+                    map: { document: { version: 3, site: childRoot, kind: 'INTERIOR', hostSite: SITE,
+                        hostBrief: 'Above the steps.', areas: [
+                            { id: 'nave', name: 'Entrance Hall', knowledge: 'UNREVEALED', geometry: [], connections: [] },
+                        ], assets: [] }, hosting: { hostEntryId: '$created:0', hostAreaId: 'ossuary' } } },
+            ],
+        });
+        const childId = created.created[1].id;
+        const job = claimUpdater(`${childRoot}, Entrance Hall`);
+        const valid = { op: 'SET_AREA', area_id: 'nave', knowledge: 'VISITED',
+            evidence: 'CONFIRMED', cause: 'The party entered the archive.' };
+        const invalid = { operation_id: 'hosted-gateway-1', operations: [valid, {
+            op: 'ADD_AREA', name: gatewayName, knowledge: 'VISITED', geometry: ['Exterior geometry.'],
+            connections: ['nave'], evidence: 'CONFIRMED', cause: 'The earlier landing remained outside.',
+        }], chronicles: [{ area_id: gatewayName, text: 'The earlier landing remained outside.' }] };
+        const corrected = { operation_id: 'hosted-gateway-1', operations: [valid] };
+        const requests = [];
+        await executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: correctionProvider(requests, invalid, corrected, childRoot) });
+        expect(requests).toHaveLength(2);
+        expect(requests[1].messages[1].content).toContain('HOST_GATEWAY_AREA_CONFLICT');
+        const stored = lore.getMap(childId);
+        expect(stored.document.areas.map(area => area.name)).toEqual(['Entrance Hall']);
+        expect(stored.document.areas[0].knowledge).toBe('VISITED');
+        expect(stored.operationIds).toContainEqual(expect.objectContaining({ id: 'hosted-gateway-1' }));
+        expect(lore.readEntries([childId])[0].entry.content).not.toContain('The earlier landing remained outside.');
+        expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).output)
+            .toMatchObject({ ok: true, changed: true });
+    });
+
+    test('correction feedback includes complete rejected operations beyond the excerpt', async () => {
+        seedLocationsBook();
+        const job = claimUpdater();
+        const requests = [];
+        const invalid = {
+            operation_id: 'long-correction-1',
+            operations: [
+                { op: 'SET_AREA', area_id: 'ossuary', geometry_append: ['x'.repeat(1400)],
+                    evidence: 'CONFIRMED', cause: 'Long but valid geometry.' },
+                { op: 'ADD_AREA', name: 'Invalid Room', knowledge: 'UNREVEALED', detail: 'not allowed',
+                    evidence: 'CONFIRMED', cause: 'Invalid detail.' },
+            ],
+        };
+        const corrected = { operation_id: 'long-correction-1', operations: [OCCUPANCY.operations[0]] };
+        const provider = correctionProvider(requests, invalid, corrected);
+
+        await executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret, provider });
+
+        expect(requests).toHaveLength(2);
+        const correction = requests[1].messages[1].content;
+        expect(correction).toContain('PREVIOUS OUTPUT EXCERPT (up to 1000 characters)');
+        expect(correction).toContain('COMPLETE REJECTED OPERATIONS (untruncated)');
+        expect(correction).toContain('Do not copy direct-host, gateway, exterior, or pre-entry geometry into this child map');
+        expect(correction).toContain('"name": "Invalid Room"');
+        expect(correction).toContain('"detail": "not allowed"');
+        expect(correction).not.toContain('Long but valid geometry.');
+        expect(mapDocument().areas.some(area => area.name === 'Invalid Room')).toBe(false);
+        expect(mapDocument().areas[0].knowledge).toBe('VISITED');
+        expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).output)
+            .toMatchObject({ ok: true, changed: true });
+        const entry = Object.values(lore.getBook(`${PREFIX}_Locations`).entries)[0];
+        expect(lore.getMap(entry.extensions.multihogStableId).operationIds)
+            .toContainEqual(expect.objectContaining({ id: 'long-correction-1' }));
+    });
 
     test('adds an unentered building without a correction request for the redundant default', async () => {
         seedLocationsBook(undefined, undefined, 'SETTLEMENT');
@@ -451,6 +604,8 @@ describe('server-owned Map Updater execution', () => {
             .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(prompts).toHaveLength(2);
         expect(prompts[0]).toContain('SITE EXIT CLEANUP');
+        expect(prompts[0]).toContain('Do not use ADD_AREA, ADD_ASSET, SET_AREA, or SET_CONNECTION here.');
+        expect(prompts[0]).toContain('destination changes belong to the destination map\'s own pass.');
         expect(prompts[0]).toContain('Watch the vault.');
         expect(prompts[0]).not.toContain('Track echoes.');
         expect(prompts[1]).toContain('Track echoes.');
@@ -460,6 +615,56 @@ describe('server-owned Map Updater execution', () => {
         expect(lore.getBook(`${PREFIX}_Locations`)).toEqual(edited);
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP)).toEqual(beforeMap);
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).revision).toBe(0);
+    });
+
+    test('exit cleanup rejects destination creation but preserves existing-asset departures', async () => {
+        seedLocationsBook();
+        const departedSite = 'Old Vault';
+        const arrivalId = lore.catalog({ scopeId: chat.chatId })[0].id;
+        const arrivalDoc = lore.getMap(arrivalId).document;
+        const departedDoc = {
+            ...structuredClone(arrivalDoc), site: departedSite,
+            assets: [{ id: 'guide', name: 'Guide', kind: 'CREATURE', location: 'ossuary',
+                state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Waits by the gate.' }],
+        };
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'seed-exit-scope', operations: [{
+            op: 'create', book: 'Departure Atlas', category: 'LOC', label: departedSite,
+            fields: { Overview: 'Departed site.' }, content: '', keys: [departedSite],
+            map: { document: departedDoc },
+        }] });
+        commit(MULTIHOG_COMPONENTS.MAP, [{ type: 'set', path: 'mapUpdaterLastSiteRoot', value: departedSite }], 'previous-site');
+        const job = claimUpdater();
+        const requests = [];
+        const operationId = 'exit-cleanup-1';
+        const leakedDestination = {
+            operation_id: operationId,
+            operations: [
+                { op: 'ADD_AREA', evidence: 'CONFIRMED', name: 'Chamber of the Broken Censers',
+                    knowledge: 'VISITED', geometry: ['Destination room.'], observed: true,
+                    cause: 'The party entered the destination chamber.', thread_status: 'resolved' },
+                { op: 'ADD_ASSET', evidence: 'CONFIRMED', name: 'Broken Censers', kind: 'OBJECT',
+                    location: 'Chamber of the Broken Censers', state: 'ACTIVE', knowledge: 'KNOWN',
+                    detail: 'Seven broken censers.', observed: true,
+                    cause: 'The party saw the destination censers.', thread_status: 'resolved' },
+            ],
+        };
+        const guideDeparture = {
+            operation_id: operationId,
+            operations: [{ op: 'SET_ASSET', asset_id: 'guide', state: 'LEFT', knowledge: 'KNOWN',
+                detail: 'Departed with the party.', evidence: 'CONFIRMED', observed: true,
+                cause: 'The guide left the old vault with the party.', actor: 'guide', thread_status: 'resolved' }],
+        };
+        const provider = exitScopeProvider(requests, leakedDestination, guideDeparture);
+
+        await executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret, provider });
+
+        const correction = requests.find(request => String(request.messages[1]?.content || '').startsWith('CORRECTION PASS'));
+        expect(correction).toBeDefined();
+        expect(correction.messages[1].content).toContain('EXIT_PASS_OPERATION_FORBIDDEN');
+        const departed = mapDocument('Departure Atlas');
+        expect(departed.areas.some(area => area.name === 'Chamber of the Broken Censers')).toBe(false);
+        expect(departed.assets.some(asset => asset.name === 'Broken Censers')).toBe(false);
+        expect(departed.assets).toContainEqual(expect.objectContaining({ id: 'guide', state: 'LEFT' }));
     });
 
     test('re-entering the pending departure map runs one occupancy pass, not competing replacements of the same entry', async () => {

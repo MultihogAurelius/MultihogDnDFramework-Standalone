@@ -268,6 +268,16 @@ describe('durable manual Lorebook Agent foundation', () => {
         expect(lore.listHistory(chat.chatId)).toHaveLength(0);
     });
 
+    test('manual direct plans mark offered Narrator options as unchosen', () => {
+        chat = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Choice history', mutationId: 'choice-history',
+            messages: [{ is_user: true, mes: 'I return to the landing.' },
+                { is_user: false, mes: 'The landing is quiet.\n<choices><button>Ring the Old Pilgrim Bell</button><button>Leave</button></choices>' }] });
+        const queued = chats.queueLorebookTask(request({ mode: 'direct', lookback: 1, instruction: 'Review the landing.' }));
+        const plan = state.getGenerationRun(queued.runId).promptSnapshot.manualLorebook;
+        expect(plan.narrative).toContain('OFFERED OPTION TEXT — not evidence of selection, observation, or completion; a later explicit Narrator outcome controls:');
+        expect(plan.narrative).toContain('- Ring the Old Pilgrim Bell\n- Leave\nEND OFFERED OPTION TEXT');
+    });
+
     const sceneJson = JSON.stringify({ id: 'Market alliance', desc: 'Sera joins the expedition.',
         content: 'Sera agreed to guide the party through the northern gate.', keys: ['Sera', 'Market alliance'] });
 
@@ -621,7 +631,8 @@ describe('durable manual Lorebook Agent foundation', () => {
         field('global-config', 'fullAuditMaxTokens', 8000);
         const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'audit-story', operations: Array.from({ length: 4 }, (_, index) => ({ type: 'message.append',
-                payload: { is_user: index % 2 === 0, mes: `Chronology ${index}: ${'river archive fact '.repeat(1000)}` } })) });
+                payload: { is_user: index % 2 === 0, mes: `Chronology ${index}: ${'river archive fact '.repeat(1000)}`
+                    + (index === 3 ? '\n<choices><button>Offered audit fact</button></choices>' : '') } })) });
         chat = { ...chat, revision: seeded.revision, loadToken: seeded.loadToken };
     }
 
@@ -631,6 +642,9 @@ describe('durable manual Lorebook Agent foundation', () => {
         const queued = chats.queueLorebookTask(request({ mode: 'audit' }));
         const frozen = state.getGenerationRun(queued.runId);
         const plan = frozen.promptSnapshot.manualLorebook;
+        const auditNarrative = plan.chunks.map(chunk => chunk.narrative).join('\n');
+        expect(auditNarrative).toContain('OFFERED OPTION TEXT — not evidence of selection, observation, or completion; a later explicit Narrator outcome controls:');
+        expect(auditNarrative).toContain('- Offered audit fact\nEND OFFERED OPTION TEXT');
         const orderedJobs = [...frozen.jobs].sort((a, b) => a.payload.manualChunk - b.payload.manualChunk);
         expect(queued.chunks).toBeGreaterThan(1);
         expect(frozen.jobs).toHaveLength(plan.chunks.length);

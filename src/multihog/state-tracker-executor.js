@@ -425,7 +425,7 @@ export async function executeStateTrackerJob({
                 'TRACKER_INVALID_OUTPUT', 502);
         }
 
-        const parsed = extractStateTrackerRelationshipCommands(hasTaggedSection || hasBenchCommands ? cleaned : '');
+        const parsed = extractStateTrackerRelationshipCommands((hasTaggedSection || hasBenchCommands || noChanges) ? cleaned : '');
         const manualMode = run.mode === 'manual' ? run.promptSnapshot.manualPlan.options.mode : null;
         const canEditPlayerXp = manualMode === 'direct' || manualMode === 'character-setup';
         const priorXp = parseXpBlock(composed.currentMemo);

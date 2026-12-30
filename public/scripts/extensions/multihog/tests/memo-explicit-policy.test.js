@@ -16,6 +16,19 @@ describe('explicit memo and time policies', () => {
         const other = mergeTrackerMemo(current, '[TIME]\nDay 2, 08:00\n[/TIME]'); expect(other.combatDefeatedUi).toEqual([]);
         expect(deduplicateMemo('[TIME]Old[/TIME]\n[TIME]New[/TIME]')).not.toContain('Old');
     });
+    it('keeps the exact no-change sentinel quiet but warns for other untagged output', () => {
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const memo = '[TIME]\nCurrent Time: 08:00 AM, Day 1\n[/TIME]';
+            expect(mergeTrackerMemo(memo, 'NO_CHANGES_DETECTED').memo).toBe(memo);
+            expect(mergeTrackerMemo(memo, '  no_changes_detected\n').memo).toBe(memo);
+            expect(warning).not.toHaveBeenCalled();
+            expect(mergeTrackerMemo(memo, 'Untagged prose').memo).toBe(memo);
+            expect(warning).toHaveBeenCalledTimes(1);
+        } finally {
+            warning.mockRestore();
+        }
+    });
     it('uses explicit party policy independently for every merge and outgoing context', () => {
         const memo = '[PARTY]\nAlice: 20/20 HP\nStatus: Healthy\n[/PARTY]';
         const output = '[TIME]\nDay 2, 08:00\n[/TIME]\n[BENCH] Alice - Rest';

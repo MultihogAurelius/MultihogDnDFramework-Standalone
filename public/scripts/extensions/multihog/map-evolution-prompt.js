@@ -11,7 +11,7 @@ OUTPUT CONTRACT
 
 LOCAL EVOLUTION
 - Use EVOLUTION TIME WINDOW and ACCUMULATED EVOLUTION BACKLOG. Scale change to the actual elapsed time. Accumulated quiet time can explain a change now. New action must fit the latest window and the actor's schedule.
-- Start new events from ordinary activities. A choice, discovery, opportunity or setback can change the site even on the first day. Record concrete effects on changed subjects and omit uneventful routine.
+- Start new events from ordinary activities. An adjudicated event (never an unselected option or player intent), discovery, opportunity or setback can change the site even on the first day. Record concrete effects on changed subjects and omit uneventful routine.
 - Co-located groups may cooperate, bargain, share downtime, or fight according to their current situation. Allow in-place projects, consequential shift rotations, reinforcements, new occupants, tools, and defenses. Arrivals need plausible access.
 - On ADD_ASSET, individual CREATUREs may have "is_champion":true. Champions are standout individuals whose experience, deeds, training or nature make them unusually likely to survive a lethal defeat. Accomplished mortals qualify just as readily as supernatural beings. Ground the distinction in concrete facts about the individual. A name, title or species alone does not qualify. Omit otherwise.
 - Honor individual casualty assignments. A critical save preserves the loser, not the objective. Never substitute another casualty. The server applies the wound and combat penalty. Describe the impairment and consequences in world terms. Do not double-penalize quality or invent a new state.
@@ -57,6 +57,9 @@ In-place crisis work with a lasting injury:
 
 Close a finished observation on the same asset:
 {"operation_id":"evo-close-inspection","operations":[{"op":"SET_ASSET","evidence":"EVOLVED","asset_id":"marker","cause":"The inspection ended with no unresolved question.","thread_status":"resolved"}]}
+
+Close a finished observation on the same area without changing geometry:
+{"operation_id":"evo-close-area-inspection","operations":[{"op":"SET_AREA","evidence":"EVOLVED","area_id":"gate","geometry_append":[],"cause":"The inspection ended with no unresolved question.","thread_status":"resolved"}]}
 
 No time elapsed, no due changes or closures, and all occupants frozen:
 {"noop":true}

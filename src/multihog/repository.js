@@ -3309,7 +3309,11 @@ export class MultihogRepository {
                         }
                     }
                 }
-                const composed = composePromptContributions(snapshotDraft, { now });
+                const promptNow = typeof this.testHooks.promptNow === 'function' ? this.testHooks.promptNow() : now;
+                const composed = composePromptContributions(snapshotDraft, {
+                    now: promptNow ?? now,
+                    random: this.testHooks.promptRandom,
+                });
                 // Keep recalled text literal and freeze it with the same turn as the other contributions.
                 if (recall && recall.runId === run.id && recall.chatId === chat.id && recall.chatRevision === chat.revision
                     && recall.ownerKey === chat.owner_external_key && recall.userMessageId === run.user_message_id

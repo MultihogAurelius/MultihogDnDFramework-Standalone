@@ -795,7 +795,13 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const buildLoreWrite = () => {
         const ops = [];
         for (const [entryId, document] of pendingDocsBySite.entries()) {
-            ops.push({ op: 'setMap', id: entryId, document, operationIds: pendingOpsBySite.get(entryId) || [] });
+            const site = sitesById.get(entryId);
+            ops.push({ op: 'setMap', id: entryId, document, operationIds: pendingOpsBySite.get(entryId) || [],
+                // Normalization can drop hostSite when the stored host brief is null.
+                ...(site?.hostEntryId != null ? { hosting: {
+                    hostEntryId: site.hostEntryId,
+                    hostAreaId: site.hostAreaId,
+                } } : {}) });
         }
         return ops.length ? {
             operations: ops,

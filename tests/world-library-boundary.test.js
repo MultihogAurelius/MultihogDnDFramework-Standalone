@@ -1,5 +1,5 @@
-import { loadDungeonMapContext } from '../src/multihog/dungeon-map-context.js';
-import { buildMappedSitesInjection, extractFooterLocation, inspectMappedRoomFooter, mappedRoomRepair, pickActiveSiteForLocation } from '../public/scripts/extensions/multihog/dungeon-reality.js';
+import { loadDungeonMapContext, prepareDungeonMapTransaction } from '../src/multihog/dungeon-map-context.js';
+import { buildMappedFooterReminder, buildMappedSitesInjection, extractFooterLocation, inspectMappedRoomFooter, mappedRoomRepair, pickActiveSiteForLocation } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -539,6 +539,159 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
         lore, run: { chatId: launched.chatId }, siteId: depth1.entryId,
         chats: { getChat: () => ({ messages: [{ mes: '(Location: ' + [...deepPath, 'Magma Throat'].join(', ') + ')' }] }) },
     }).isActiveSite).toBe(false);
+});
+
+test('occupancy updates preserve hosted identity when the stored host brief is null', () => {
+    const imported = importWorldLibrary(app, buildDiabloBootlegWorld({ now: 0 }), {
+        mutationId: 'import-hosted-occupancy',
+    });
+    const launched = launchWorldLibrary({
+        app, chats, lore, worldId: imported.world.id, expectedWorldRevision: imported.world.revision,
+        ownerKey: 'fixture', name: 'Hosted occupancy', mutationId: 'launch-hosted-occupancy',
+    });
+    const byLabel = new Map(lore.catalog({ scopeId: launched.chatId }).map(entry => [entry.label, entry]));
+    const before = ['Depth 1 — Cathedral & Catacombs', 'Depth 2 — Caves & Hellscape']
+        .map(label => lore.getMap(byLabel.get(label).id));
+    expect(before[0].document.hostBrief).toBeNull();
+    expect(before[1].document.hostBrief).toBeNull();
+
+    const prepared = prepareDungeonMapTransaction({
+        lore,
+        context: { entryId: before[0].entryId, bookRevision: before[0].bookRevision },
+        transaction: {
+            operation_id: 'hosted-occupancy-identity',
+            operations: [{
+                op: 'SET_AREA', area_id: 'nave', geometry_append: ['Muddy footprints cross the nave.'],
+                evidence: 'CONFIRMED', cause: 'The party entered the nave.',
+            }],
+        },
+    });
+    expect(prepared.ok).toBe(true);
+    lore.commitEntries({
+        scopeId: launched.chatId,
+        mutationId: 'commit-hosted-occupancy',
+        operations: prepared.operations,
+        expectedBookRevisions: prepared.expectedBookRevisions,
+        expectedScopeRevision: lore.getScopeState(launched.chatId).revision,
+    });
+
+    const after = before.map(map => lore.getMap(map.entryId));
+    for (let index = 0; index < before.length; index++) {
+        expect(after[index]).toMatchObject({
+            parentId: before[index].parentId,
+            hostEntryId: before[index].hostEntryId,
+            hostAreaId: before[index].hostAreaId,
+            path: before[index].path,
+            siteRoot: before[index].siteRoot,
+            document: {
+                site: before[index].document.site,
+                hostSite: before[index].document.hostSite,
+                hostBrief: before[index].document.hostBrief,
+            },
+        });
+    }
+    expect(after[0].document.areas.find(area => area.id === 'nave').geometry).toContain('Muddy footprints cross the nave.');
+});
+
+test('hosted occupancy rejects direct gateway names but allows distinct shorter names', () => {
+    const source = install('Hosted gateway write guard');
+    const gatewayName = 'Old Ecclesiastical Quarter and the Pilgrims’ Landing';
+    const host = lore.getMap(source.ids.hamlet);
+    const hostAreaId = host.document.areas[0].id;
+    const hostDocument = { ...host.document, areas: host.document.areas.map((area, index) =>
+        index ? area : { ...area, name: gatewayName }) };
+    lore.commitEntries({
+        scopeId: source.chatId,
+        mutationId: 'rename-hosted-gateway-write-guard',
+        expectedScopeRevision: lore.getScopeState(source.chatId).revision,
+        expectedBookRevisions: { [host.book]: host.bookRevision },
+        operations: [{ op: 'setMap', id: host.entryId, document: hostDocument }],
+    });
+    const created = lore.commitEntries({
+        scopeId: source.chatId,
+        mutationId: 'seed-hosted-gateway-write-guard',
+        expectedScopeRevision: lore.getScopeState(source.chatId).revision,
+        operations: [{
+            op: 'create', book: `World ${source.chatId}`, category: 'LOC', label: 'Archives',
+            keys: ['Archives'], parentId: source.ids.hamlet,
+            fields: { Overview: 'A dry archive.' }, extensions: { locationTier: 'T3' },
+            map: { document: { version: 3, site: 'Archives', kind: 'INTERIOR', hostSite: hostDocument.site,
+                hostBrief: 'Above the steps.', areas: [
+                    { id: 'nave', name: 'Entrance Hall', knowledge: 'VISITED', geometry: [], connections: [] },
+                ], assets: [] }, hosting: { hostEntryId: source.ids.hamlet, hostAreaId } } },
+        ],
+    });
+    const child = created.created[0];
+    const before = lore.getMap(child.id);
+    const attempt = (name, operationId, protectHostGateway = true) => prepareDungeonMapTransaction({
+        lore,
+        context: { entryId: child.id, bookRevision: lore.getMap(child.id).bookRevision },
+        protectHostGateway,
+        transaction: { operation_id: operationId, operations: [{
+            op: 'ADD_AREA', name, knowledge: 'VISITED', geometry: [], connections: ['nave'],
+            evidence: 'CONFIRMED', observed: true, cause: 'The party entered the room.',
+        }] },
+    });
+    const exact = attempt(gatewayName, 'gateway-exact');
+    const alias = attempt('Pilgrims\' Landing', 'gateway-alias');
+    expect(attempt(hostAreaId, 'gateway-id-as-local-name').ok).toBe(true);
+    const distinct = attempt('Reading Room', 'gateway-distinct');
+    const extension = attempt('Pilgrims Landing Annex', 'gateway-extension');
+    const sharedDefault = attempt(gatewayName, 'gateway-shared-default', false);
+    expect({ exact: exact.ok, alias: alias.ok, distinct: distinct.ok, extension: extension.ok, sharedDefault: sharedDefault.ok }).toEqual({
+        exact: false, alias: true, distinct: true, extension: true, sharedDefault: true,
+    });
+    expect(exact.errors).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'HOST_GATEWAY_AREA_CONFLICT', path: 'map.operations[0].name' }),
+    ]));
+    expect(exact.operations).toBeUndefined();
+    expect(lore.getMap(child.id).document).toEqual(before.document);
+    const legacy = attempt(gatewayName, 'gateway-legacy', false);
+    expect(legacy.ok).toBe(true);
+    lore.commitEntries({
+        scopeId: source.chatId,
+        mutationId: 'commit-legacy-gateway-alias',
+        expectedScopeRevision: lore.getScopeState(source.chatId).revision,
+        expectedBookRevisions: legacy.expectedBookRevisions,
+        operations: legacy.operations,
+    });
+    expect(attempt(gatewayName, 'gateway-legacy')).toMatchObject({ ok: true, alreadyApplied: true });
+    expect(attempt(gatewayName, 'gateway-new-after-legacy').ok).toBe(false);
+});
+
+test('hosted child footers reject full gateway labels but preserve rooms and exits', () => {
+    const gatewayName = 'Old Ecclesiastical Quarter and the Pilgrims’ Landing';
+    const host = { entryId: 'LOC:1', siteRoot: 'Marches :: Red Keep', document: { kind: 'SETTLEMENT',
+        areas: [{ id: 'steps', name: gatewayName }] } };
+    const child = { entryId: 'LOC:2', hostEntryId: 'LOC:1', hostAreaId: 'steps',
+        siteRoot: `Marches :: Red Keep :: ${gatewayName} :: Archives`, document: { kind: 'INTERIOR', areas: [
+            { id: 'nave', name: 'Entrance Hall' }, { id: 'pilgrims-landing', name: 'Pilgrims\' Landing' },
+        ] } };
+    const footer = suffix => `(Location: Marches, Red Keep, ${gatewayName}, Archives, ${suffix})`;
+    expect(inspectMappedRoomFooter([host, child], footer(gatewayName)).decision).toBe('host-gateway-conflict');
+    expect(inspectMappedRoomFooter([host, child], footer('Pilgrims\' Landing')).decision).toBe('accepted');
+    expect(inspectMappedRoomFooter([host, child], footer('Entrance Hall')).decision).toBe('accepted');
+    expect(inspectMappedRoomFooter([host, child], `(Location: Marches, Red Keep, ${gatewayName})`).decision).toBe('outside-room-scope');
+    const unhosted = { ...child, hostEntryId: null, hostAreaId: null };
+    expect(inspectMappedRoomFooter([unhosted], footer('Pilgrims\' Landing')).decision).toBe('accepted');
+});
+
+test('hosted exit reminders put the canonical host gateway beside the action', () => {
+    const gatewayName = 'Old Ecclesiastical Quarter and the Pilgrims’ Landing';
+    const host = { entryId: 'LOC:1', siteRoot: 'Marches :: Red Keep', document: { kind: 'SETTLEMENT',
+        areas: [{ id: 'steps', name: gatewayName }] } };
+    const child = { entryId: 'LOC:2', hostEntryId: 'LOC:1', hostAreaId: 'steps',
+        siteRoot: `Marches :: Red Keep :: ${gatewayName} :: Archives`, document: { kind: 'INTERIOR', areas: [
+            { id: 'nave', name: 'Entrance Hall' }, { id: 'pilgrims-landing', name: 'Pilgrims\' Landing' },
+        ] } };
+    const currentLocation = `Marches, Red Keep, ${gatewayName}, Archives, Entrance Hall`;
+    const reminder = buildMappedFooterReminder([host, child], { currentLocation });
+    expect(reminder).toContain(`If this action exits to the host gateway: Marches, Red Keep, ${gatewayName}`);
+    expect(reminder).toContain('end here');
+    expect(reminder).toContain('Pilgrims\' Landing');
+    expect(buildMappedSitesInjection([host, child], { currentLocation: 'Marches, Red Keep, ' + gatewayName })).toContain('Pilgrims\' Landing');
+    const standalone = buildMappedFooterReminder([{ ...child, hostEntryId: null, hostAreaId: null }], { currentLocation });
+    expect(standalone).not.toContain('If this action exits to the host gateway');
 });
 
 test('an exact mapped path outranks a similar path independently of catalogue order', () => {

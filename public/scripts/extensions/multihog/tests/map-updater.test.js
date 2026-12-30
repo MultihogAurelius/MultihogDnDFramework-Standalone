@@ -99,6 +99,15 @@ describe('Map Updater', () => {
         expect(selectMapUpdaterSystemPrompt('   ', 'NORMAL')).toBe('NORMAL');
     });
 
+    it('documents generated area IDs and flat connection contracts in normal and direct prompts', () => {
+        for (const prompt of [DEFAULT_MAP_UPDATER_SYSTEM_PROMPT, DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT]) {
+            expect(prompt).toContain('ADD_AREA uses name, knowledge, geometry (string[]), and connections (string[] of exact existing area IDs).');
+            expect(prompt).toContain('never supply id, kind, detail, or connection objects');
+            expect(prompt).toContain('reciprocal OPEN routes with empty detail');
+            expect(prompt).toContain('SET_CONNECTION with required from, to, state, and cause');
+        }
+    });
+
     it('requires every PARTY-matching CREATURE to be removed while leaving residents and GROUPs alone', () => {
         const map = {
             assets: [
@@ -214,7 +223,33 @@ describe('Map Updater', () => {
         expect(resolveCurrentMapPlacement(result.document, footer).area).toMatchObject({
             name: 'Low-Water Shingle', knowledge: 'VISITED', connections: [expect.objectContaining({ to: 'landing-track' })],
         });
+        const added = result.document.areas.find(area => area.name === 'Low-Water Shingle');
+        expect(added.connections).toEqual([{ to: 'landing-track', state: 'OPEN', detail: '' }]);
+        expect(result.document.areas.find(area => area.id === 'landing-track').connections)
+            .toEqual([{ to: added.id, state: 'OPEN', detail: '' }]);
         expect(formatDungeonMapForUpdater(result.document, footer)).not.toContain('UNMAPPED CURRENT LOCATION');
+    });
+
+    it.each([
+        ['an object entry', [{ to: 'landing-track', state: 'OPEN' }], 'map.operations[0].connections[0]', { to: 'landing-track', state: 'OPEN' }],
+        ['a non-array value', 'landing-track', 'map.operations[0].connections', 'landing-track'],
+        ['a blank entry', ['   '], 'map.operations[0].connections[0]', '   '],
+    ])('rejects %s in ADD_AREA connections without writing a partial area', (_label, connections, path, received) => {
+        const map = {
+            version: 3, site: 'Rillhook', kind: 'SETTLEMENT', assets: [],
+            areas: [{ id: 'landing-track', name: 'Landing Track', knowledge: 'VISITED', geometry: [], connections: [] }],
+        };
+        const result = applyDungeonMapTransaction(map, { operation_id: 'invalid-connections', operations: [{
+            op: 'ADD_AREA', name: 'Low-Water Shingle', knowledge: 'VISITED', geometry: [], connections,
+            evidence: 'CONFIRMED', cause: 'The party reached the shore.',
+        }] });
+        expect(result.ok).toBe(false);
+        expect(result.errors).toContainEqual(expect.objectContaining({
+            code: 'INVALID_FIELD', path, received,
+            hint: 'Use exact existing area ID strings, e.g. ["nave"]; do not use objects. Set non-OPEN state or detail with SET_CONNECTION.',
+        }));
+        expect(result.document).toBeUndefined();
+        expect(map.areas).toHaveLength(1);
     });
 
     it('flags a settlement building in CURRENT LOCATION that is not yet a BUILDING asset', () => {
@@ -330,6 +365,8 @@ describe('Map Updater', () => {
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('The Lorebook Agent stores all lore and story state separately');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('replace stale occupancy state rather than appending turn-by-turn history');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('SET_ASSET never accepts location');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Rooms are areas, not assets. Use SET_AREA with the exact area_id for room knowledge: UNREVEALED, DISCOVERED (seen or reliably reported, not entered), or VISITED (entered).');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Never use SET_ASSET for an area ID; SUSPECTED and KNOWN are asset knowledge values, not area knowledge values.');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('MOVE_ASSET uses to (required) and from (optional current direct area or container) — never location');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('"op":"MOVE_ASSET"');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('gateways may exist on SETTLEMENT, DUNGEON, or INTERIOR maps');

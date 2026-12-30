@@ -19,8 +19,8 @@ import { attachJourney, executeTravel, survey, SURVEY_TOOL, TRAVEL_TOOL } from '
 import { presentTravelDistances } from '../../public/scripts/multihog/spatial-presentation.js';
 import { stripCyoaChoiceBlocks } from '../../public/scripts/extensions/multihog/src/state/present-now.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
-import { findLatestDungeonLocation, inspectMappedRoomFooter, pickActiveSiteForLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
-import { MAPPED_ROOM_REPAIR, TRAVEL_NARRATION_READY, TRAVEL_NARRATION_RETRY } from '../../public/scripts/multihog/spatial-prompts.js';
+import { findFooterLocationField, findLatestDungeonLocation, inspectMappedRoomFooter, isOpenCountryLocation, pickActiveSiteForLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { MAPPED_ROOM_REPAIR, TRAVEL_LOCATION_RETRY, TRAVEL_NARRATION_READY, TRAVEL_NARRATION_RETRY } from '../../public/scripts/multihog/spatial-prompts.js';
 import { BENCH_TOOL_NAME } from '../../public/scripts/multihog/bench-contract.js';
 import { normalizeBenchRequest } from './bench-timers.js';
 import { buildToolInvocationMessage, resolveToolDisplayName } from '../../public/scripts/multihog/tool-invocation-format.js';
@@ -144,11 +144,16 @@ async function correctMappedRoom(reply, snapshot, provider, request, observe) {
     if (inspection.decision === 'ambiguous-site') {
         throw new MultihogStateError('The Location field matches more than one hosted map. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
     }
+    if (inspection.decision === 'host-gateway-conflict') {
+        throw new MultihogStateError('The Location field appends a direct host gateway as a room inside its child map. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
+    }
     const previousLocation = () => findLatestDungeonLocation((snapshot.chat?.messages || []).map(row => row.payload || row));
     if (inspection.decision === 'no-usable-field') {
-        const previousSite = pickActiveSiteForLocation(Object.values(snapshot.lore.maps), previousLocation());
-        if (['DUNGEON', 'INTERIOR'].includes(previousSite?.document?.kind)) {
-            throw new MultihogStateError('The reply has no usable Location field after a mapped room. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
+        const previous = previousLocation();
+        if (isOpenCountryLocation(previous)) return;
+        const previousSite = pickActiveSiteForLocation(Object.values(snapshot.lore.maps), previous);
+        if (previousSite) {
+            throw new MultihogStateError('The reply has no usable Location field after a mapped site. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
         }
         return;
     }
@@ -362,10 +367,14 @@ export async function executeNarratorJob({
     const missingStoredInvocations = [];
     let restNarration;
     let travelled = false;
+    let completedTravel = null;
     let retriedTravelNarration = false;
     for (const stored of readNarratorToolResults(repository.database, run.id)) {
         if (stored.call.name === 'internal_combat_slice') continue;
-        if (stored.call.name === 'travel' && stored.result?.moved) travelled = true;
+        if (stored.call.name === 'travel' && stored.result?.moved) {
+            travelled = true;
+            completedTravel = stored.result;
+        }
         if (stored.call.name === 'long_rest') {
             restNarration = stored.result.narration;
             continue;
@@ -701,6 +710,22 @@ export async function executeNarratorJob({
             messages = [...messages, { role: 'system', content: TRAVEL_NARRATION_RETRY }];
             continue;
         }
+        if (travelled && !pendingTools.length && completedTravel && isOpenCountryLocation(completedTravel.location)) {
+            const footer = findFooterLocationField(assistantContent);
+            if (footer && !isOpenCountryLocation(footer.location)) {
+                if (retriedTravelNarration || round === MAX_TOOL_ROUNDS) {
+                    throw new MultihogStateError('Travel succeeded but the Location footer contradicts the committed open-country result.',
+                        'TRAVEL_LOCATION_CONFLICT', 409);
+                }
+                payload = baseRoundPayload();
+                streamed = false;
+                await persist(payload);
+                retriedTravelNarration = true;
+                messages = [...messages, { role: 'system',
+                    content: `${TRAVEL_LOCATION_RETRY}\nCommitted travel location: ${completedTravel.location}` }];
+                continue;
+            }
+        }
         if (travelled && pendingTools.length) {
             throw new MultihogStateError('Narrate the completed leg and wait for player input.', 'TRAVEL_ALREADY_MOVED', 409);
         }
@@ -835,7 +860,10 @@ export async function executeNarratorJob({
                 });
                 signal?.throwIfAborted();
                 const result = commitNarratorTool(repository, { job, call, lore, renderResult: () => returned });
-                if (call.name === 'travel' && result?.moved) travelled = true;
+                if (call.name === 'travel' && result?.moved) {
+                    travelled = true;
+                    completedTravel = result;
+                }
                 signal?.throwIfAborted();
                 logNarratorToolResult({ runId: run.id, jobId: job.id, call, result, secrets });
                 let toolError = (call.name === 'travel' && !result?.moved)

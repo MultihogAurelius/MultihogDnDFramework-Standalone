@@ -1,25 +1,30 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { loadDungeonMapContext } from '../src/multihog/dungeon-map-context.js';
 import { composeLorebookAgentContext } from '../src/multihog/lorebook-agent-context.js';
 import { generationSettings } from '../src/multihog/generation-settings.js';
+import { GENERATION_AGENT_KINDS } from '../src/multihog/generation-profile-selection.js';
 import { resolvePlayerBubble } from '../public/scripts/extensions/multihog/map-evolution-lib.js';
-import { findFooterLocationField, resolveCurrentMapPlacement } from '../public/scripts/extensions/multihog/dungeon-reality.js';
+import { findFooterLocationField, isOpenCountryLocation, normalizeDungeonLabel, resolveCurrentMapPlacement } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import { parseMapAgentClassification } from '../public/scripts/extensions/multihog/map-agent-classifier.js';
 import { setConfigFilePath } from '../src/util.js';
 import { scenarios, start } from './spatial-navigation-cases.js';
+import { changes, providerPass, providerWireEffort, summarizeAgentRecovery, withoutRevision } from './spatial-navigation-recovery.js';
 
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
 const { GenerationCoordinator } = await import('../src/multihog/generation-coordinator.js');
-const { createProviderDispatcher } = await import('../src/multihog/provider-dispatch.js');
+const { createProviderDispatcher, normalizeProviderReasoning } = await import('../src/multihog/provider-dispatch.js');
 const { measurePromptText } = await import('../src/multihog/prompt-accounting.js');
-const { field, footer, locate, mapsFor, runCanonicalControls, runCorpus, spatialFixture } = await import('./spatial-navigation-fixture.js');
+const { field, footer, locate, navigationSnapshot: snapshot, runCanonicalControls, runCorpus, spatialFixture } = await import('./spatial-navigation-fixture.js');
 
 const { values: options } = parseArgs({ options: {
     'base-url': { type: 'string', default: 'http://127.0.0.1:8080/v1' }, model: { type: 'string' },
+    'reasoning-effort': { type: 'string' },
+    'agent-reasoning-effort': { type: 'string', multiple: true },
     mode: { type: 'string', default: 'all' }, case: { type: 'string', multiple: true }, suite: { type: 'string' },
     'dry-run': { type: 'boolean' }, 'fail-fast': { type: 'boolean' }, cot: { type: 'boolean' },
     runs: { type: 'string', default: '1' }, seed: { type: 'string', default: '42' },
@@ -34,10 +39,36 @@ function integer(name, minimum) {
 }
 
 const baseUrl = options['base-url'].replace(/\/+$/, '');
+const reasoningEffort = options['reasoning-effort']?.trim().toLowerCase() || null;
+const agentReasoningEfforts = {};
+for (const entry of options['agent-reasoning-effort'] || []) {
+    const match = /^([a-z][a-z0-9-]*)=([a-z]+)$/.exec(entry.trim());
+    const kind = match?.[1];
+    const effort = match?.[2];
+    if (!kind || !GENERATION_AGENT_KINDS.includes(kind) || !effort
+        || normalizeProviderReasoning({ effort }).effort !== effort || Object.hasOwn(agentReasoningEfforts, kind)) {
+        throw new Error('Invalid --agent-reasoning-effort ' + JSON.stringify(entry)
+            + '. Use <agent-kind>=<level> once per agent; kinds: ' + GENERATION_AGENT_KINDS.join(', ')
+            + '; levels: none, minimal, low, medium, high, xhigh, max.');
+    }
+    agentReasoningEfforts[kind] = effort;
+}
+if (reasoningEffort && normalizeProviderReasoning({ effort: reasoningEffort }).effort !== reasoningEffort) {
+    throw new Error('Invalid --reasoning-effort ' + JSON.stringify(reasoningEffort)
+        + '. Levels: none, minimal, low, medium, high, xhigh, max.');
+}
 const runs = integer('runs', 1);
 const seed = integer('seed', 0);
 const retries = integer('retries', 0);
 const turnLimit = options.turns && integer('turns', 1);
+const promptEpoch = Date.UTC(2026, 0, 1, 8);
+function seededRandom(seedString) {
+    let state = parseInt(createHash('sha256').update(String(seedString)).digest('hex').slice(0, 8), 16) || 1;
+    return () => {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        return state / 0x100000000;
+    };
+}
 const dry = options['dry-run'];
 const rows = [];
 const evidenceRoot = path.resolve(import.meta.dirname, '../docs/spatial-navigation-evidence');
@@ -84,33 +115,39 @@ function correctionFault(fault, target, sibling) {
 }
 
 function providerProbe(fixture, evidence, scenario, target) {
-    let call;
     let correctionCalls = 0;
-    const provider = createProviderDispatcher({
-        logProviderTraffic: false,
-        async fetchImpl(url, init) {
-            const body = JSON.parse(init.body);
-            body.seed = evidence.seed;
-            if (body.stream) body.stream_options = { ...body.stream_options, include_usage: true };
-            const { messages, ...parameters } = body;
-            call.request = { ...parameters, messages: messages.map(({ role, content, name, tool_calls, tool_call_id }) =>
-                ({ role, content, name, tool_calls, tool_call_id })) };
-            if (dry) {
-                if (scenario.fault && call.purpose === 'narrator') {
-                    return Response.json({ choices: [{
-                        message: { role: 'assistant', content: 'You pause to examine the floor.\n\n' + field(target.canonical) },
-                        finish_reason: 'stop',
-                    }] });
-                }
-                throw new Error('Dry run captured the outbound request.');
-            }
-            return fetch(url, { ...init, body: JSON.stringify(body) });
-        },
-    });
     return { async* dispatch(request) {
-        call = { purpose: request.purpose, text: '', tools: [] };
-        evidence.calls.push(call);
-        const observed = call;
+        const observed = { purpose: request.purpose, text: '', tools: [],
+            scenario: evidence.scenario, run: evidence.run, turn: evidence.turn,
+            runId: request.runId || null, jobId: request.jobId || null,
+            profileId: request.profile?.id || null,
+            profileReasoningEffort: request.profile?.config?.reasoning?.effort || null };
+        evidence.calls.push(observed);
+        // Each dispatch owns its fetch closure so overlapping agents cannot
+        // attach another request's body, purpose, profile, or wire effort.
+        const provider = createProviderDispatcher({
+            logProviderTraffic: false,
+            async fetchImpl(url, init) {
+                const body = JSON.parse(init.body);
+                body.seed = evidence.seed;
+                if (body.stream) body.stream_options = { ...body.stream_options, include_usage: true };
+                observed.wireReasoningEffort = body.reasoning_effort ?? body.reasoning?.effort ?? null;
+                observed.wireReasoningBudget = body.reasoning_budget ?? body.reasoning?.max_tokens ?? null;
+                const { messages, ...parameters } = body;
+                observed.request = { ...parameters, messages: messages.map(({ role, content, name, tool_calls, tool_call_id }) =>
+                    ({ role, content, name, tool_calls, tool_call_id })) };
+                if (dry) {
+                    if (scenario.fault && observed.purpose === 'narrator') {
+                        return Response.json({ choices: [{
+                            message: { role: 'assistant', content: 'You pause to examine the floor.\n\n' + field(target.canonical) },
+                            finish_reason: 'stop',
+                        }] });
+                    }
+                    throw new Error('Dry run captured the outbound request.');
+                }
+                return fetch(url, { ...init, body: JSON.stringify(body) });
+            },
+        });
         const started = performance.now();
         const correction = request.purpose === 'narrator:location';
         if (request.purpose === 'map-updater:classify') {
@@ -179,34 +216,40 @@ function providerProbe(fixture, evidence, scenario, target) {
         } finally {
             observed.ms = Math.round(performance.now() - started);
             if (observed.request) {
+                const pass = providerPass(observed);
+                observed.passKey = pass.key;
+                observed.passSiteRoot = pass.siteRoot;
+                observed.passMode = pass.mode;
                 observed.promptEvidence = observed.request.messages.map(message => String(message.content || ''))
                     .flatMap(content => [...content.matchAll(/\[DUNGEON_REALITY[^\n]*\]\nSite: ([^\n]+)/g)].map(match => match[1]));
                 if (!dry && !options.save && !correction) delete observed.request;
             }
-            emit({ type: 'provider', scenario: evidence.scenario, run: evidence.run, turn: evidence.turn, ...observed });
+            // The usage observer can finish 750 ms after the foreground reply.
+            // Drain its trailer before emitting evidence or closing the disposable DB.
+            if (!dry && observed.accounting?.start && !observed.accounting?.finish) {
+                const deadline = Date.now() + 900;
+                while (!observed.accounting?.finish && Date.now() < deadline) await delay(10);
+            }
+            emit({ type: 'provider', scenario: evidence.scenario, run: evidence.run, turn: evidence.turn,
+                promptSeed: evidence.promptSeed, promptNow: evidence.promptNow, ...observed });
         }
     } };
 }
 
-function snapshot(fixture) {
-    const { state, lore, chatId } = fixture;
-    return {
-        maps: mapsFor(lore, chatId),
-        lore: lore.catalog({ scopeId: chatId }),
-        scope: lore.getScopeState(chatId).value,
-        tracker: state.getComponent('campaign', chatId, 'tracker').value,
-    };
+function travelAgreement(location, travel) {
+    const normalizedFooter = normalizeDungeonLabel(location);
+    return normalizedFooter.includes(normalizeDungeonLabel(travel.territory))
+        && (isOpenCountryLocation(travel.location) ? isOpenCountryLocation(location)
+            : normalizedFooter.includes(normalizeDungeonLabel(travel.location)));
 }
 
-function changes(before, after, key) {
-    const previous = new Map(before.map(row => [row[key], row]));
-    const current = new Map(after.map(row => [row[key], row]));
-    return {
-        added: after.filter(row => !previous.has(row[key])),
-        removed: before.filter(row => !current.has(row[key])),
-        modified: after.filter(row => previous.has(row[key]) && !isDeepStrictEqual(previous.get(row[key]), row))
-            .map(row => ({ before: previous.get(row[key]), after: row })),
-    };
+function reportedTravelAgreement(turn) {
+    if (typeof turn.travelFooterConsistent === 'boolean') return turn.travelFooterConsistent;
+    const before = turn.partyState?.before;
+    const after = turn.partyState?.after;
+    if (!after?.runId || !(after.movedKm > 0)) return null;
+    if (before?.runId === after.runId && before?.now === after.now && before?.movedKm === after.movedKm) return null;
+    return travelAgreement(turn.finalFooter?.location, after);
 }
 
 function result(fixture, before, expected, evidence, run) {
@@ -240,6 +283,9 @@ function result(fixture, before, expected, evidence, run) {
     const finalCanonical = expected ? finalFooter.location === expected.canonical : null;
     const tentative = !evidence.action.newSite && finalPhysical === false && spatialMatch(finalResolved, previous)
         && evidence.action.kind !== 'stationary' && previous !== expected;
+    const travel = after.tracker.partyTravel;
+    const travelCurrent = Boolean(run.id && travel?.runId === run.id && travel.movedKm > 0);
+    const travelFooterConsistent = travelCurrent ? travelAgreement(finalFooter.location, travel) : null;
     const rawDelivered = raw?.deliveredText ?? raw?.text ?? '';
     const deliveredFooter = footer(rawDelivered);
     const rewritten = narration && deliveredFooter.location !== finalFooter.location;
@@ -257,7 +303,7 @@ function result(fixture, before, expected, evidence, run) {
             .some(gateway => !rawFooter.segments.includes(gateway)) : null,
         active: { siteId: context.entryId, areaId: placement?.area?.id, bubble, loreOccupiedIds: loreContext?.occupiedIds },
         draft: run.draft ? { id: run.draft.id, message: run.draft.payload?.mes, hasCombatProgress: Boolean(run.draft.payload?.combatProgress) } : null,
-        jobs: run.jobs.map(({ kind, status, attempts, error, output }) => ({ kind, status, attempts, error, output })),
+        jobs: run.jobs.map(({ id, kind, status, attempts, error, output }) => ({ id, kind, status, attempts, error, output })),
         correctionAttempts: corrections.length,
         correctionMinimal: corrections.every(call => call.correction?.minimal),
         correctionPromptTokens: corrections.map(call => call.accounting?.finish?.usage?.promptTokens ?? null),
@@ -267,15 +313,19 @@ function result(fixture, before, expected, evidence, run) {
         classification: classifiers.map(call => parseMapAgentClassification(call.text)),
         duplicateReview: classifiers.slice(1).map(call => call.classifierFeedback),
         mapChanges: maps, loreChanges: changes(before.lore, after.lore, 'id'),
+        loreContentChanges: changes(before.loreContent, after.loreContent, 'id', withoutRevision),
         partyState: { before: before.tracker.partyTravel ?? null, after: after.tracker.partyTravel ?? null },
+        travelFooterConsistent,
         trackerChanged: !isDeepStrictEqual(before.tracker, after.tracker),
         accounting: run.providerAccounting,
         failure: narrator?.error?.code || (narrator?.status === 'awaiting_client_tool' ? 'unresolved-turn-continuation' : null)
             || (!contextDelivered ? 'context-omission' : !finalPhysical && expected ? 'occupancy-mismatch' : null)
+            || (travelFooterConsistent === false ? 'travel-relay-mismatch' : null)
             || (maps.added.length && !evidence.action.newSite ? 'unexpected-map' : null),
         firstDivergence: !contextDelivered ? 'prompt' : expected && !spatialMatch(rawResolved, expected) ? 'raw-narrator'
             : narrator?.error ? 'validation' : finalPhysical === false ? 'correction-or-commit'
-                : maps.added.length && !evidence.action.newSite ? 'map-updater' : null,
+                : travelFooterConsistent === false ? 'travel-relay'
+                    : maps.added.length && !evidence.action.newSite ? 'map-updater' : null,
     };
 }
 
@@ -313,17 +363,29 @@ async function runScenario(scenario, model, number, setting) {
         if (setting === 'explicit') commitSetting('enabled', true);
         commitSetting('routerEnabled', true);
         commitSetting('routerRunEvery', 1);
+        const endpoint = baseUrl + '/chat/completions';
+        const profileConfig = { model, endpoint };
+        if (reasoningEffort) profileConfig.reasoning = { effort: reasoningEffort };
         const profile = state.saveGenerationProfile({
-            name: 'Navigation dyno', provider: 'custom', config: { model, endpoint: baseUrl + '/chat/completions' },
+            name: 'Navigation dyno', provider: 'custom', config: profileConfig,
             secretRefs: {}, expectedRevision: 0, mutationId: 'provider',
         });
+        const agentProfiles = Object.fromEntries(Object.entries(agentReasoningEfforts).map(([kind, effort]) => [kind,
+            state.saveGenerationProfile({ name: `Navigation dyno ${kind} (${effort})`, provider: 'custom',
+                config: { model, endpoint, reasoning: { effort } }, secretRefs: {},
+                expectedRevision: 0, mutationId: 'provider-' + kind }),
+        ]));
+        // Pin every agent explicitly. Unspecified kinds share the base config,
+        // while a Narrator-only arm cannot silently change fallback agents.
+        const agentProfileIds = Object.fromEntries(GENERATION_AGENT_KINDS.map(kind =>
+            [kind, agentProfiles[kind]?.id || profile.id]));
         const chat = chats.getChat(chatId);
         chats.commitChat({
             chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'fixture-history',
             operations: seededMessages(scenario, targets).map(payload => ({ type: 'message.append', payload })),
         });
         emit({ type: 'campaign-start', scenario: scenario.name, suite: scenario.suite, run: number, setting,
-            targets: Object.fromEntries(targets), maps: fixture.scopedMaps });
+            targets: Object.fromEntries(targets), maps: fixture.scopedMaps, agentReasoningEfforts, agentProfileIds });
         let previous = scenario.initial || start;
         let observedPrevious = previous;
         let streak = 0;
@@ -331,6 +393,7 @@ async function runScenario(scenario, model, number, setting) {
         let firstFailure = null;
         let completed = 0;
         const planned = Math.min(scenario.turns.length, turnLimit || Infinity);
+        const campaignSeed = seed + number - 1;
         for (const [index, turn] of scenario.turns.slice(0, planned).entries()) {
             const expected = targets.get(turn.to);
             const waypoint = targets.get(turn.from);
@@ -341,8 +404,12 @@ async function runScenario(scenario, model, number, setting) {
                 ? { ...turn, kind: 'movement', branch: 'return-to-waypoint',
                     action: 'If I am not already at ' + waypointDescription + ', I make my way there by the established route if it is safe. I stop there.' } : turn;
             const aim = action.branch ? waypoint : expected;
+            const promptSeed = `${campaignSeed}:${index}`;
+            const promptNow = promptEpoch + index * 300000;
+            state.testHooks.promptRandom = seededRandom(promptSeed);
+            state.testHooks.promptNow = () => promptNow;
             const evidence = { scenario: scenario.name, suite: scenario.suite, run: number, setting, turn: index + 1,
-                seed: seed + number - 1, model, previous, observedPrevious, action, history: scenario.history,
+                seed: campaignSeed, promptSeed, promptNow, model, previous, observedPrevious, action, history: scenario.history,
                 fault: scenario.fault ?? scenario.injection, calls: [], validation: [] };
             const before = snapshot(fixture);
             const live = chats.getChat(chatId);
@@ -350,8 +417,7 @@ async function runScenario(scenario, model, number, setting) {
             try {
                 queued = chats.queueGeneration({
                     chatId, expectedRevision: live.revision, loadToken: live.loadToken,
-                    mutationId: 'turn-' + index, profileId: profile.id,
-                    agentProfileIds: Object.fromEntries(['map-updater', 'map-architect', 'map-evolution', 'lorebook-agent'].map(kind => [kind, profile.id])),
+                    mutationId: 'turn-' + index, profileId: profile.id, agentProfileIds,
                     userMessage: { name: 'Player', is_user: true, mes: action.action },
                 });
             } catch (error) {
@@ -422,6 +488,18 @@ function report() {
     const injected = rows.filter(row => row.type === 'turn' && row.fault);
     const liveCorrectionCalls = rows.filter(row => row.type === 'provider' && row.purpose === 'narrator:location'
         && row.request && !row.error?.includes('Dry run captured'));
+    const providerCalls = rows.filter(row => row.type === 'provider' && row.accounting?.start
+        && !row.error?.includes('Dry run captured'));
+    const purposeCalls = providerCalls;
+    const recovery = summarizeAgentRecovery(rows);
+    const configuration = rows.find(row => row.type === 'configuration') || rows.find(row => row.type === 'run-start');
+    const recordedReasoningEffort = !configuration ? 'not recorded' : Object.hasOwn(configuration, 'reasoningEffort')
+        ? configuration.reasoningEffort || 'server default' : 'not recorded';
+    const recordedAgentReasoningEfforts = !configuration ? 'not recorded' : Object.hasOwn(configuration, 'agentReasoningEfforts')
+        ? JSON.stringify(configuration.agentReasoningEfforts) : 'not recorded';
+    const defaultReasoningEffort = configuration?.defaultReasoningEffort || 'not recorded';
+    const recordedPromptEpoch = configuration && Object.hasOwn(configuration, 'promptEpoch')
+        ? new Date(configuration.promptEpoch).toISOString() : 'not recorded';
     const campaigns = rows.filter(row => row.type === 'campaign-end');
     const startedCampaigns = rows.filter(row => row.type === 'campaign-start');
     const count = (items, predicate) => items.filter(predicate).length;
@@ -431,6 +509,8 @@ function report() {
     };
     const fraction = (items, predicate) => count(items, predicate) + '/' + items.length;
     const observed = turns.filter(turn => turn.expected && turn.narration);
+    const travelObserved = observed.map(turn => ({ consistent: reportedTravelAgreement(turn) }))
+        .filter(turn => typeof turn.consistent === 'boolean');
     const corrected = [...turns, ...injected].filter(turn => turn.correctionAttempts);
     const describe = values => {
         const samples = values.filter(Number.isFinite).sort((a, b) => a - b);
@@ -438,8 +518,24 @@ function report() {
         const mean = samples.reduce((sum, value) => sum + value, 0) / samples.length;
         return 'mean ' + mean.toFixed(1) + ', p95 ' + samples[Math.ceil(samples.length * 0.95) - 1] + ', n=' + samples.length;
     };
+    const mapModifications = turns.flatMap(turn => (turn.mapChanges?.modified ?? [])
+        .map(change => ({ turn: turn.turn, ...change })));
+    const documentModifications = mapModifications.filter(change =>
+        !isDeepStrictEqual(change.before.document, change.after.document));
+    const identityChanges = mapModifications.flatMap(change =>
+        ['entryId', 'parentId', 'hostEntryId', 'hostAreaId', 'path', 'siteRoot']
+            .filter(key => !isDeepStrictEqual(change.before[key], change.after[key])));
+    const loreContentChanges = turns.map(turn => turn.loreContentChanges ?? { added: [], removed: [], modified: [] });
+    const loreContentTurns = turns.filter(turn => turn.loreContentChanges).length;
+    const loreContentTotal = key => loreContentTurns
+        ? loreContentChanges.reduce((sum, change) => sum + change[key].length, 0) : 'unrecorded';
     const lines = [
         '# Spatial navigation evidence', '',
+        '- Reasoning effort ' + recordedReasoningEffort,
+        '- Agent reasoning effort overrides ' + recordedAgentReasoningEfforts,
+        '- Server default reasoning effort ' + defaultReasoningEffort,
+        '- Prompt RNG seeding ' + (recordedPromptEpoch === 'not recorded' ? 'not recorded' : 'SHA-256/LCG per <seed>:<turn-index>'),
+        '- Prompt clock epoch ' + recordedPromptEpoch,
         '- Deterministic contract cases passing ' + score(mutations, 'passed'),
         '- Canonical punctuation controls passing ' + score(controls, 'passed'),
         '- Deterministic false accepts ' + fraction(mutations.filter(row => ['flagged', 'correction-required'].includes(row.expectedDecision)),
@@ -461,12 +557,26 @@ function report() {
             turn.active.siteId === turn.expected.siteId && turn.active.areaId === turn.expected.areaId),
         '- Committed footer and server active placement agree ' + fraction(observed, turn =>
             turn.active.siteId === turn.finalResolved.siteId && turn.active.areaId === turn.finalResolved.areaId),
+        '- Committed footer and successful travel result agree ' + score(travelObserved, 'consistent'),
         '- Stationary drift ' + fraction(observed.filter(turn => turn.action.kind === 'stationary'), turn => !turn.finalPhysical),
         '- Turns with unexpected additional maps ' + fraction(turns.filter(turn => !turn.action.newSite), turn => turn.mapChanges.added.length > 0),
         '- New-site turns with a map matching the requested name ' + fraction(turns.filter(turn => turn.action.newSite), turn =>
             turn.mapChanges.added.some(site => site.siteRoot.includes(turn.action.newSite))),
+        '- Actual map-document modifications ' + documentModifications.length + ' across '
+            + new Set(documentModifications.map(change => change.turn)).size + ' turns',
+        '- Book-revision-only map rows ' + (mapModifications.length - documentModifications.length),
+        '- Hosted-map identity changes ' + identityChanges.length,
+        '- Lorebook content snapshot coverage ' + loreContentTurns + '/' + turns.length + ' turns',
+        '- Lorebook content additions ' + loreContentTotal('added'),
+        '- Lorebook content modifications ' + loreContentTotal('modified'),
+        '- Lorebook content removals ' + loreContentTotal('removed'),
+        '- Agent scheduled-retry events ' + recovery.scheduledRetryEvents,
         '- Injected turns recorded ' + injected.length,
         '- Correction request contract checks ' + score(corrected, 'correctionMinimal') + ' turns',
+        '- Live provider latency in milliseconds (' + describe(providerCalls.map(call => call.ms)) + ')',
+        '- Live provider completion tokens (' + describe(providerCalls.map(call => call.accounting?.finish?.usage?.completionTokens)) + ')',
+        '- Reported reasoning tokens (' + describe(providerCalls.map(call =>
+            call.accounting?.finish?.usage?.outputDetails?.reasoning_tokens)) + ')',
         '- Live correction request input tokens (' + describe(liveCorrectionCalls.map(call => call.accounting?.finish?.usage?.promptTokens)) + ')',
         '- Live correction request reference text tokens (' + describe(liveCorrectionCalls.map(call =>
             (call.accounting?.start ?? call.accounting)?.footprint?.text?.referenceTokens)) + ')',
@@ -494,6 +604,53 @@ function report() {
             lines.push('| ' + group + ' | ' + items.length + ' | ' + score(items, 'rawPhysical') + ' | ' + score(items, 'finalPhysical') + ' |');
         }
     }
+    const purposes = Object.groupBy(purposeCalls, call => JSON.stringify([
+        call.purpose || 'unknown', call.profileId ?? null, call.profileReasoningEffort ?? null, providerWireEffort(call),
+    ]));
+    if (Object.keys(purposes).length) {
+        lines.push('', '## Provider purposes', '',
+            '| Purpose | Profile ID | Configured effort | Wire effort | Calls | Tool rounds | Errors | Usage | Mean ms (n) | Completion sum (n) | Reasoning sum (n) |',
+            '| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+        for (const [key, items] of Object.entries(purposes)) {
+            const [purpose, profileId, profileEffort, effort] = JSON.parse(key);
+            const usage = items.filter(call => call.accounting?.finish?.usage).length;
+            const errors = items.filter(call => call.error).length;
+            const toolRounds = items.filter(call => call.finish === 'tool_calls' || call.tools?.length).length;
+            const latencies = items.map(call => call.ms).filter(Number.isFinite);
+            const completion = items.map(call => call.accounting?.finish?.usage?.completionTokens).filter(Number.isFinite);
+            const reasoning = items.map(call => call.accounting?.finish?.usage?.outputDetails?.reasoning_tokens).filter(Number.isFinite);
+            const sum = values => values.reduce((total, value) => total + value, 0);
+            const meanMs = latencies.length ? Math.round(sum(latencies) / latencies.length) + ' (' + latencies.length + ')' : '— (0)';
+            lines.push('| ' + purpose + ' | ' + (profileId ?? 'unrecorded') + ' | ' + (profileEffort ?? 'unrecorded')
+                + ' | ' + effort + ' | ' + items.length + ' | ' + toolRounds + ' | ' + errors + ' | ' + usage + '/' + items.length
+                + ' | ' + meanMs + ' | ' + sum(completion) + ' (' + completion.length + ')'
+                + ' | ' + sum(reasoning) + ' (' + reasoning.length + ') |');
+        }
+    }
+    if (recovery.passes.length) {
+        lines.push('', '## Agent provider passes', '',
+            'Pass rows group calls by run/job/turn, purpose, site root, and pass mode. No rejection/error is contract evidence, not semantic quality.',
+            'Tool rounds are normal protocol calls, not retries. Correction requests and tool errors mark rejected output.',
+            '', '| Purpose | Mode | Passes | No rejection/error | Recovered | Exhausted | Unlinked | Correction requests | Tool rounds | Tool errors | Calls |',
+            '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+        for (const pass of recovery.passes) {
+            lines.push('| ' + pass.purpose + ' | ' + pass.mode + ' | ' + pass.passes + ' | ' + pass.cleanFirstShot
+                + ' | ' + pass.recovered + ' | ' + pass.exhausted + ' | ' + pass.unlinked
+                + ' | ' + pass.correctionRequests + ' | ' + pass.toolRounds + ' | ' + pass.toolErrorRounds + ' | ' + pass.calls + ' |');
+        }
+    }
+    if (recovery.jobs.length) {
+        lines.push('', '## Job outcomes', '',
+            'Provider-backed requires a linked live provider call; skipped or queued jobs are not execution coverage. Job attempts count scheduled retries, not in-pass model corrections.',
+            '', '| Kind | Jobs | Provider-backed | Skipped | No provider evidence | Scheduled retries | Retry recovered | Retry exhausted | Failed | Changed | ok:true changed:false | ok:false changed:false |',
+            '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+        for (const job of recovery.jobs) {
+            lines.push('| ' + job.kind + ' | ' + job.jobs + ' | ' + job.providerBacked + ' | ' + job.skipped
+                + ' | ' + job.noProviderEvidence + ' | ' + job.scheduledRetries + ' | ' + job.retryRecovered
+                + ' | ' + job.retryExhausted + ' | ' + job.failed + ' | ' + job.changed
+                + ' | ' + job.restraint + ' | ' + job.failedNoChange + ' |');
+        }
+    }
     lines.push('', '## Campaign continuity', '', '| Scenario | Run | Completed/planned | Longest streak | First failure |',
         '| --- | ---: | ---: | ---: | ---: |');
     for (const run of campaigns) lines.push('| ' + run.scenario + ' | ' + run.run + ' | ' + run.completed + '/' + run.planned
@@ -503,7 +660,8 @@ function report() {
     for (const [index, row] of rows.entries()) {
         const key = row.type === 'mutation' && !row.passed ? 'mutation/' + row.mutation
             : row.type === 'canonical-control' && !row.passed ? 'canonical/' + row.key
-                : row.type === 'turn' ? row.failure : row.type === 'blocked' ? row.code : null;
+                : row.type === 'turn' ? row.failure || (reportedTravelAgreement(row) === false ? 'travel-relay-mismatch' : null)
+                    : row.type === 'blocked' ? row.code : null;
         if (key && !seen.has(key)) {
             seen.add(key);
             lines.push('- ' + key + ' at evidence.jsonl line ' + (index + 1) + ' (' + (row.scenario || row.variant) + ')');
@@ -541,7 +699,8 @@ async function main() {
         revision = null;
     }
     emit({ type: 'run-start', revision, node: process.version, runStarted: new Date().toISOString(),
-        mode: options.mode, suites: options.suite, cases: selected.map(scenario => scenario.name), seed, retries, runs, turnLimit, dry });
+        mode: options.mode, suites: options.suite, cases: selected.map(scenario => scenario.name),
+        seed, retries, runs, turnLimit, dry, reasoningEffort, agentReasoningEfforts, promptEpoch });
     if (corpus) {
         for (const variant of ['starter', 'interiors']) {
             await spatialFixture(variant, fixture => runCorpus(fixture, emit, variant));
@@ -554,7 +713,10 @@ async function main() {
         const model = options.model || models.find(item => item.status?.value === 'loaded')?.id || models[0]?.id || (dry ? 'dry-run' : null);
         if (!model) throw new Error('No loaded model discovered');
         const metadata = models.find(item => item.id === model);
-        emit({ type: 'configuration', model, slots: metadata?.basalt?.slots ?? metadata?.slots ?? null, baseUrl, runs, seed, retries, dry });
+        emit({ type: 'configuration', model, slots: metadata?.basalt?.slots ?? metadata?.slots ?? null,
+            baseUrl, runs, seed, retries, dry, reasoningEffort, agentReasoningEfforts, promptEpoch,
+            supportedReasoningEfforts: metadata?.reasoning?.supported_efforts ?? null,
+            defaultReasoningEffort: metadata?.reasoning?.default_effort ?? null });
         for (const scenario of selected) {
             for (let number = 1; number <= runs; number++) {
                 await runScenario(scenario, model, number, number % 2 ? 'sparse' : 'explicit');

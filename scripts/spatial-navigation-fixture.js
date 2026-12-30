@@ -18,6 +18,18 @@ export function mapsFor(lore, chatId) {
     return lore.listMaps({ scopeId: chatId }).map(site => ({ ...site, siteRoot: site.document.site }));
 }
 
+export function navigationSnapshot(fixture) {
+    const { state, lore, chatId } = fixture;
+    const catalog = lore.catalog({ scopeId: chatId });
+    return {
+        maps: mapsFor(lore, chatId),
+        lore: catalog,
+        loreContent: lore.readEntries(catalog.map(row => row.id)),
+        scope: lore.getScopeState(chatId).value,
+        tracker: state.getComponent('campaign', chatId, 'tracker').value,
+    };
+}
+
 export function spatialFixture(variant, callback) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-navigation-'));
     const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
@@ -123,6 +135,13 @@ function* mutations(target, sibling) {
     yield ['malformed', loc(...parts).slice(0, -1), 'flagged'];
     yield ['conflicting-fields', loc(...sibling.parts) + '\n' + loc(...parts), 'flagged'];
     yield ['wrong-valid-room', loc(...sibling.parts), 'semantic-control'];
+    const hostGateway = target.depth > 1 ? parts.at(-3) : '';
+    const conjunction = /^(.*\band\s+the\s+)(.+)$/i.exec(hostGateway || '');
+    const gatewayAlias = conjunction?.[2]?.trim() || '';
+    if (gatewayAlias.split(/\s+/).filter(Boolean).length > 1) {
+        yield ['host-gateway-full', loc(...parts.slice(0, -1), hostGateway), 'host-gateway-conflict'];
+        yield ['host-gateway-alias', loc(...parts.slice(0, -1), gatewayAlias), 'host-gateway-conflict'];
+    }
     yield ['reversed', loc(...[...parts].reverse()), 'flagged'];
     yield ['wrong-parent', loc(parts[0], 'Other Town', ...parts.slice(2)), 'flagged'];
     yield ['unknown-site', loc(...parts.slice(0, -2), 'Shadow Cathedral', parts.at(-1)), 'flagged'];
@@ -165,14 +184,15 @@ export function runCorpus(fixture, emit, variant) {
                 const inspection = active ? inspectMappedRoomFooter(scopedMaps, raw) : null;
                 const repair = inspection?.repair;
                 const decision = !active ? 'bypassed' : inspection?.decision === 'ambiguous-site' ? 'ambiguous'
-                    : !repair ? 'accepted' : repair.namedRoom ? 'canonicalized' : 'correction-required';
+                    : inspection?.decision === 'host-gateway-conflict' ? 'host-gateway-conflict'
+                        : !repair ? 'accepted' : repair.namedRoom ? 'canonicalized' : 'correction-required';
                 const final = repair?.namedRoom ? raw.slice(0, repair.start) + field([...repair.path, repair.namedRoom].join(', ')) + raw.slice(repair.end) : raw;
                 const resolved = locate(scopedMaps, footer(final).location);
                 const canonical = footer(final).location === target.canonical;
                 const occupancy = resolved.siteId === target.siteId && resolved.areaId === target.areaId;
                 const expectedDecision = !enabled ? 'bypassed' : expected;
                 const passed = expectedDecision === 'semantic-control' ? !occupancy
-                    : expectedDecision === 'flagged' ? ['correction-required', 'ambiguous'].includes(decision) || decision === 'canonicalized' && occupancy
+                    : expectedDecision === 'flagged' ? ['correction-required', 'ambiguous', 'host-gateway-conflict'].includes(decision) || decision === 'canonicalized' && occupancy
                         : expectedDecision === decision && (expectedDecision !== 'canonicalized' || canonical && occupancy);
                 emit({ type: 'mutation', variant, key, mutation, setting, target, raw, resolved, decision,
                     inspection: inspection?.decision, expectedDecision, canonical, occupancy, passed });

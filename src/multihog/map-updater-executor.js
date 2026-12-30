@@ -36,7 +36,7 @@ import { preparePostTurnAreaMap } from './map-architect-executor.js';
 import { synthesizePostTurnCreateBrief } from './map-architect-brief.js';
 import { hydrateMapCreationContext, resolveStageALocationLoreTree } from './map-agent-hydration.js';
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
-import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from '../../public/scripts/extensions/multihog/map-updater-prompt.js';
+import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT, MAP_UPDATER_STORY_SCOPE } from '../../public/scripts/extensions/multihog/map-updater-prompt.js';
 import { selectMapUpdaterSystemPrompt } from '../../public/scripts/extensions/multihog/map-updater-direct-prompt.js';
 import {
     BUILDING_POPULATION_MIN_LOOKBACK_TURNS,
@@ -63,6 +63,7 @@ export const MAP_UPDATER_LEASE_MS = 3 * 60 * 1000;
 export const MAX_AUTO_CREATE_ATTEMPTS = 3;
 const MAX_CORRECTION_ATTEMPTS = 1;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const EXIT_PASS_FORBIDDEN_OPERATIONS = new Set(['ADD_AREA', 'ADD_ASSET', 'SET_AREA', 'SET_CONNECTION']);
 const MAX_CREATION_FAILURE_RECORDS = 32;
 const MAX_CREATION_FAILURE_MESSAGE_CHARS = 600;
 const SAFE_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -230,7 +231,7 @@ function formatLocationSection(loaded, { exitPass = false, previousLocation = ''
 Departed mapped site: ${loaded.context.siteRoot}
 Previous footer location: ${previousLocation || loaded.context.siteRoot}
 Current footer location: ${loaded.currentLocation || 'Unknown'}
-Review CREATURE assets who left with the party. Do not add assets on the destination map.`;
+Review only existing assets on this departed map, especially CREATURE/GROUP assets who left with the party. Do not use ADD_AREA, ADD_ASSET, SET_AREA, or SET_CONNECTION here. Never create or restructure destination rooms, assets, areas, or connections in this pass; destination changes belong to the destination map's own pass. Use {"noop":true} when no existing departed-site asset changed.`;
     }
     if (inspectorPass) return `## INSPECTOR TARGET SITE
 ${loaded.context.siteRoot}
@@ -251,8 +252,8 @@ function formatFailure(errors) {
 }
 
 export function currentTimeFrom(settings, recentStory) {
-    const timeRegex = new RegExp(String.raw`(\d{1,2}:\d{2}\s*(?:AM|PM)?,\s*${CAMPAIGN_DATE_PATTERN})`, 'i');
-    const narrativeTimeMatch = String(recentStory || '').match(timeRegex);
+    const timeRegex = new RegExp(String.raw`(\d{1,2}:\d{2}\s*(?:AM|PM)?,\s*${CAMPAIGN_DATE_PATTERN})`, 'gi');
+    const narrativeTimeMatch = [...String(recentStory || '').matchAll(timeRegex)].at(-1);
     const memoTimeMatch = settings.currentMemo?.match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
     const cleanMemoTime = memoTimeMatch ? extractCurrentTimeStr(memoTimeMatch[1]) : '';
     return narrativeTimeMatch ? normalizeCalendarDates(narrativeTimeMatch[1]) : cleanMemoTime;
@@ -261,7 +262,7 @@ export function currentTimeFrom(settings, recentStory) {
 function recentStoryContext(messages, settings, extra = {}) {
     if (extra.isManual && extra.lookback === 0 && !extra.minLookbackTurns) return '';
     const window = resolveMapUpdaterStoryWindow(messages, settings, extra);
-    return formatAgentChatLogFromIndex(messages, window.startIdx, !!settings.routerIncludeHidden, window.sinceLastRun);
+    return formatAgentChatLogFromIndex(messages, window.startIdx, !!settings.routerIncludeHidden, window.sinceLastRun, { preserveUnchosenOptions: true });
 }
 
 export function composeMapUpdaterUserPrompt(loaded, {
@@ -311,8 +312,23 @@ ${formatDungeonMapForUpdater(loaded.context.document, inspectorPass ? '' : loade
 ${formatBuildingPopulationBundle(populationTarget)}${text(hydratedContext) ? `\n\n## HYDRATED CAMPAIGN CONTEXT\n${text(hydratedContext)}` : ''}
 
 ## RECENT STORY
+${MAP_UPDATER_STORY_SCOPE}
 ${recentStory || '(No additional recent context.)'}
 Output only the required JSON object. Use {"noop":true} when no durable map fact or player observation changed.`;
+}
+
+function completeRejectedOperations(priorOutput, errors) {
+    if (priorOutput.length <= 1000) return '';
+    const parsed = parseMapArchitectResponse(priorOutput).value;
+    if (!parsed || !Array.isArray(parsed.operations)) return '';
+    const indexes = new Set();
+    for (const error of errors || []) {
+        const match = /^map\.operations\[(\d+)\]/.exec(String(error?.path || ''));
+        if (match) indexes.add(Number(match[1]));
+    }
+    const operations = [...indexes].sort((left, right) => left - right).flatMap(index =>
+        parsed.operations[index] === undefined ? [] : [{ index, operation: parsed.operations[index] }]);
+    return operations.length ? `\n\nCOMPLETE REJECTED OPERATIONS (untruncated)\n${JSON.stringify(operations, null, 2)}` : '';
 }
 
 function correctionPrompt(loaded, recentStory, priorOutput, errors, attempt, memo, currentTime, populationTarget, promptOpts) {
@@ -321,7 +337,7 @@ Return one complete corrected JSON object. Preserve the direct instruction's sco
 VALIDATION ERRORS
 ${formatFailure(errors)}
 PREVIOUS OUTPUT EXCERPT (up to 1000 characters)
-${priorOutput.slice(0, 1000)}
+${priorOutput.slice(0, 1000)}${completeRejectedOperations(priorOutput, errors)}
 ${composeMapUpdaterUserPrompt(loaded, { recentStory, memo, currentTime, ...promptOpts })}`;
     return `CORRECTION PASS ${attempt}
 Your previous map update was rejected. Return a complete corrected JSON object, not a patch.
@@ -330,7 +346,7 @@ VALIDATION ERRORS
 ${formatFailure(errors)}
 
 PREVIOUS OUTPUT EXCERPT (up to 1000 characters)
-${priorOutput.slice(0, 1000)}
+${priorOutput.slice(0, 1000)}${completeRejectedOperations(priorOutput, errors)}
 
 ${formatLocationSection(loaded, promptOpts)}
 ${partyRosterSection(memo)}
@@ -342,6 +358,7 @@ ${formatDungeonMapForUpdater(loaded.context.document, promptOpts.inspectorPass ?
 ${formatBuildingPopulationBundle(populationTarget)}${text(promptOpts?.hydratedContext) ? `\n\n## HYDRATED CAMPAIGN CONTEXT\n${text(promptOpts.hydratedContext)}` : ''}
 
 ## RECENT STORY
+${MAP_UPDATER_STORY_SCOPE}
 ${recentStory || '(No additional recent context.)'}
 Output only the corrected JSON object.`;
 }
@@ -443,7 +460,15 @@ async function runOccupancyPass({
         const partyIssues = rejectPartyMemberAssets(parsed.value, memo);
         const partyRemovalIssues = instruction ? [] : validatePartyMemberRemovalTransaction(parsed.value, loadedContext.document, memo);
         const populationIssues = validateBuildingPopulationTransaction(parsed.value, populationTarget);
-        lastIssues = [...partyIssues, ...partyRemovalIssues, ...populationIssues];
+        const exitIssues = exitPass && Array.isArray(parsed.value.operations)
+            ? parsed.value.operations.flatMap((operation, index) => {
+                const op = text(operation?.op).toUpperCase();
+                return EXIT_PASS_FORBIDDEN_OPERATIONS.has(op) ? [{
+                    code: 'EXIT_PASS_OPERATION_FORBIDDEN', path: `map.operations[${index}].op`, received: op,
+                    hint: 'Site exit cleanup updates existing assets only. Do not add or restructure rooms, assets, areas, or connections on the departed map; destination changes belong to the destination map pass.',
+                }] : [];
+            }) : [];
+        lastIssues = [...partyIssues, ...partyRemovalIssues, ...populationIssues, ...exitIssues];
         if (lastIssues.length) {
             if (attempt < MAX_CORRECTION_ATTEMPTS) {
                 prompt = correctionPrompt(loaded, recentStory, lastOutput, lastIssues, attempt + 1, memo, currentTime, populationTarget, promptOpts);
@@ -469,6 +494,7 @@ async function runOccupancyPass({
             transaction: parsed.value,
             currentTime,
             observationAllowed: !instruction && !inspectorPass && populationTarget?.phase !== 'intent',
+            protectHostGateway: !manual,
             scopeId: String(settings.lorebookScopeId || run.chatId),
         });
         if (!committed.ok) {
@@ -1080,6 +1106,8 @@ export async function executeMapUpdaterJob({
                 messages,
                 scopeId,
                 action: MAP_AGENT_ACTIONS.FILL_BUILDING,
+                includeHidden: Boolean(settings.routerIncludeHidden),
+                preserveUnchosenOptions: true,
                 targetSite: forcedPopulationTarget?.building?.name
                     || forcedPopulationTarget?.untrackedName
                     || classification.building,

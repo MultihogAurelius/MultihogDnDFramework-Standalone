@@ -43,6 +43,7 @@ export function formatMapEvolutionRecentStory(chat, settings, lookback = null) {
         findNthUserMessageStartIdx(messages, turns),
         !!settings?.routerIncludeHidden,
         false,
+        { preserveUnchosenOptions: true },
     );
 }
 
@@ -849,7 +850,8 @@ export function formatEvolutionThreadLine(entry) {
     }
     const status = String(entry?.status || 'open').toUpperCase();
     const actor = entry?.actor ? ` by ${entry.actor}` : '';
-    return `- ${entry?.at || 'Unknown'} — ${status} ${entry?.subjectId || entry?.op || 'event'}${actor}: ${entry?.cause || ''}`;
+    const label = [String(entry?.op || '').trim(), String(entry?.subjectId || '').trim()].filter(Boolean).join(' ') || 'event';
+    return `- ${entry?.at || 'Unknown'} — ${status} ${label}${actor}: ${entry?.cause || ''}`;
 }
 
 export function storedEvolutionThreads(threadsBySite, siteRoot) {

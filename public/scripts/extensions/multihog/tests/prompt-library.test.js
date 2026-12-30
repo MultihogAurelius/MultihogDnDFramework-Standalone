@@ -11,6 +11,7 @@ import {
     GAMEPLAY_PROMPT_KEYS,
     expandPromptTemplate,
 } from '../../../multihog/gameplay-prompts.js';
+import { MAPPED_FOOTER_GUIDANCE } from '../../../multihog/spatial-prompts.js';
 import {
     listPromptEntries,
     searchPromptEntries,
@@ -68,6 +69,16 @@ describe('Prompt Library Registry & Defaults', () => {
             expect(stateAuthorityForKey(key)).not.toBeNull();
             expect(defaults[key]).toBe(GAMEPLAY_PROMPT_DEFAULTS[key]);
         }
+    });
+
+    it('exposes the shared mapped footer rule as a read-only fixed contract', () => {
+        const defaults = buildDefaultSettings();
+        const entries = listPromptEntries(defaults);
+        const entry = entries.find(candidate => candidate.id === 'readonly.mappedFooterGuidance');
+        expect(entry).toMatchObject({ access: 'readonly', subcategory: 'Fixed Technical Contracts' });
+        expect(entry.getValue(defaults)).toBe(MAPPED_FOOTER_GUIDANCE);
+        expect(searchPromptEntries(entries, { query: 'complete mapped path' }, defaults)
+            .some(hit => hit.entry.id === entry.id)).toBe(true);
     });
 
     it('keeps state registry exhaustive over all default settings keys', () => {

@@ -19,6 +19,7 @@ import { memoForGmContext } from '../extensions/multihog/memo-processor.js';
 import { stripSupersededChoicesFromChatPrompt } from '../extensions/multihog/src/features/cyoa-prompt-history.js';
 import {
     buildDungeonRealityInjection,
+    buildMappedFooterReminder,
     buildMappedSitesInjection,
     findLatestDungeonLocation,
     resolveActiveDungeonSite,
@@ -55,7 +56,7 @@ const NATIVE_WORLD_INFO_KINDS = new Set([
 ]);
 export const USER_CORE_CONTRIBUTION_KINDS = Object.freeze([
     'player-character', 'npc-relations', 'narrative-pacing', 'cyoa', 'rng',
-    'memo', 'quests', 'maps', 'lore', 'world-progression', 'narrator-recall', 'footer-reminder',
+    'memo', 'quests', 'lore', 'world-progression', 'narrator-recall', 'footer-reminder', 'maps',
 ]);
 
 function asObject(value) {
@@ -346,19 +347,22 @@ function siteActivityKey(site, threadsBySite, backlogBySite) {
 }
 
 function formatMaps(snapshot, settings) {
-    if (!isLocationMappingEnabled(settings)) return '';
+    if (!isLocationMappingEnabled(settings)) return { manifest: '', canon: '', footerReminder: '' };
     const sites = {
         ...asObject(asObject(settings.dungeonReality).sites),
         ...asObject(asObject(snapshot.lore).maps),
     };
     const chat = chatPayloads(snapshot);
     const currentLocation = findLatestDungeonLocation(chat);
-    const parts = [buildMappedSitesInjection(sites, { currentLocation })];
+    const manifest = buildMappedSitesInjection(sites, { currentLocation });
     const active = resolveActiveDungeonSite({ sites }, currentLocation);
     const mentioned = resolveMentionedDungeonSites({ sites }, findLatestPlayerText(chat));
     const sitesToInject = [active, ...mentioned]
         .filter((site, index, list) => site && list.findIndex(candidate =>
-            (candidate?.entryId || candidate?.siteRoot) === (site?.entryId || site?.siteRoot)) === index);
+            (candidate?.entryId || candidate?.siteRoot) === (site?.entryId || site?.siteRoot)) === index)
+        // Keep the occupied map closest to the current action; mentioned maps stay available above it.
+        .sort((a, b) => Number(a === active) - Number(b === active));
+    const parts = [];
     for (const site of sitesToInject) {
         const key = siteActivityKey(site, settings.mapEvolutionThreadsBySite, settings.mapEvolutionBacklogBySite);
         const activityText = key ? formatNarratorSiteActivity(
@@ -375,7 +379,11 @@ function formatMaps(snapshot, settings) {
             ...(site !== active ? { referencedByName: true } : {}),
         }));
     }
-    return parts.filter(Boolean).join('\n\n');
+    return {
+        manifest,
+        canon: parts.filter(Boolean).join('\n\n'),
+        footerReminder: buildMappedFooterReminder(sites, { currentLocation }),
+    };
 }
 
 function roleFromNumeric(value) {
@@ -680,7 +688,14 @@ export function composePromptContributions(snapshot, options = {}) {
             : '';
         add('footer-reminder', [footerReminder(settings, source, memo), restPause].filter(Boolean).join('\n'));
     }
-    add('maps', [formatMaps(source, settings), source.spatialScene && SPATIAL_NARRATOR + '\n' + JSON.stringify(presentSpatialScene(source.spatialScene, source.mapDistanceMode)), source.spatialScene && LORE_TIME_READER].filter(Boolean).join('\n\n'));
+    const maps = formatMaps(source, settings);
+    add('maps', [
+        source.spatialScene && SPATIAL_NARRATOR + '\n' + JSON.stringify(presentSpatialScene(source.spatialScene, source.mapDistanceMode)),
+        source.spatialScene && LORE_TIME_READER,
+        maps.manifest,
+        maps.canon,
+    ].filter(Boolean).join('\n\n'));
+    add('map-footer-reminder', maps.footerReminder);
     if (!source.skipWIAN && (isLorebookAgentRuntimeActive(settings) || loreEntries(source).length)) {
         const loreText = formatLore(source, settings);
         const loreDepthExtra = Number(settings.loreInjectionPosition) === 4 ? {
@@ -925,6 +940,9 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     const instructionFooter = hasInstruction
         ? contributions.find(item => item.kind === 'footer-reminder')
         : null;
+    const mapFooterReminder = contributions.find(item => item.kind === 'map-footer-reminder');
+    const currentInputFooter = hasInstruction ? '' : text(mapFooterReminder?.content);
+    const withCurrentInputFooter = content => currentInputFooter ? `${content}\n\n${currentInputFooter}` : content;
     const isPositionedContribution = item => LEGACY_PROMPT_IDS.has(item.kind)
         || item.kind === CUSTOM_PROMPT_KIND
         || NATIVE_WORLD_INFO_KINDS.has(item.kind)
@@ -1001,12 +1019,12 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
         const original = text(history[userIndex].content) || '[Continue the narrative]';
         history[userIndex] = {
             ...history[userIndex],
-            content: `${joinContents(userCore)}\n\n### CURRENT USER INPUT\n${original}`,
+            content: withCurrentInputFooter(`${joinContents(userCore)}\n\n### CURRENT USER INPUT\n${original}`),
         };
     } else if (userCore.length && userIndex < 0) {
         history.push({
             role: 'user',
-            content: `${joinContents(userCore)}\n\n### CURRENT USER INPUT\n[Continue the narrative]`,
+            content: withCurrentInputFooter(`${joinContents(userCore)}\n\n### CURRENT USER INPUT\n[Continue the narrative]`),
         });
     }
     let retainedHistory = history.filter(message => text(message.content) || message.media?.length || message.tool_calls?.length);
@@ -1024,12 +1042,11 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     tailMessages.push(...afterJailbreakItems);
     if (snapshot.mode === 'continue') tailMessages.push({ role: 'user',
         content: 'Continue the last assistant message exactly from where it ends. Output only the new continuation; do not repeat the existing text.' });
-    if (snapshot.mode === 'reply' && history.at(-1)?.role !== 'user' && (snapshot.targetMessageId || !snapshot.instruction)) tailMessages.push({ role: 'user',
+    if (snapshot.mode === 'reply' && history.at(-1)?.role !== 'user' && (snapshot.targetMessageId || !hasInstruction)) tailMessages.push({ role: 'user',
         content: 'Write the next assistant reply, continuing the narrative from the committed conversation.' });
-    if (snapshot.instruction) {
-        const instructionText = instructionFooter?.content
-            ? `${snapshot.instruction}\n\n${instructionFooter.content}`
-            : snapshot.instruction;
+    if (hasInstruction) {
+        const instructionText = [snapshot.instruction, mapFooterReminder?.content, instructionFooter?.content]
+            .filter(Boolean).join('\n\n');
         tailMessages.push({ role: 'user', content: instructionText });
     }
     const maxContext = Number(options.maxContext ?? snapshot.maxContext);

@@ -23,6 +23,31 @@ function sequentialRandom() {
     };
 }
 
+function mappedFooterSnapshot(currentLocation, action) {
+    const hostDocument = {
+        version: 3, site: 'Rustport', kind: 'SETTLEMENT',
+        areas: [{ id: 'dock', name: 'Dock Ward' }, { id: 'market', name: 'Market' }], assets: [],
+    };
+    const childDocument = {
+        version: 3, site: 'Rustport :: Dock Ward :: Flooded Sewers', kind: 'DUNGEON', hostSite: 'Rustport',
+        areas: [{ id: 'grate', name: 'Treatment Grate' }, { id: 'sump', name: 'Lower Sump' }], assets: [],
+    };
+    return {
+        components: {
+            'global-config': { value: { enabled: true, rngEnabled: false } },
+            tracker: { value: { currentMemo: '[TIME] Dawn [/TIME]\n[XP]Level: 4 | XP: 2,700/6,500[/XP]' } },
+        },
+        lore: { maps: {
+            host: { siteRoot: hostDocument.site, entryId: 'LOC:1', mapChunks: [JSON.stringify(hostDocument)] },
+            child: { siteRoot: childDocument.site, entryId: 'LOC:2', mapChunks: [JSON.stringify(childDocument)] },
+        } },
+        chat: { messages: [
+            { payload: { is_user: false, mes: `You pause to take stock.\n(Location: ${currentLocation})` } },
+            { payload: { is_user: true, mes: action } },
+        ] },
+    };
+}
+
 describe('first-party prompt composer', () => {
     test('asks the narrator to yield once at a long rest and resumes with the updated sheet', () => {
         const snapshot = { mode: 'append', components: {
@@ -599,6 +624,118 @@ describe('first-party prompt composer', () => {
         expect(finalMessage.content).toContain('placed AFTER </choices>');
         expect(finalMessage.content).toContain('Level: 4 | XP: 2,700/6,500');
         expect(finalMessage.content).not.toContain('XP_TABLE');
+    });
+
+    test('keeps the active map canon next to the action after travel prose and mentioned maps', () => {
+        const action = 'I inspect the grate without moving and consider Sunken Archive.';
+        const snapshot = mappedFooterSnapshot(
+            'Rustport, Dock Ward, Flooded Sewers, Treatment Grate',
+            action,
+        );
+        snapshot.lore.activeEntries = [{ id: 'LOC:3', category: 'LOCATION', label: 'Rustport', content: 'A port city.' }];
+        snapshot.lore.maps.mentioned = {
+            siteRoot: 'Sunken Archive', entryId: 'LOC:4',
+            mapChunks: [JSON.stringify({
+                version: 3, site: 'Sunken Archive', kind: 'DUNGEON',
+                areas: [{ id: 'entry', name: 'Archive Entry' }], assets: [],
+            })],
+        };
+        snapshot.spatialScene = { distanceUnit: 'km', current: { site: 'Rustport' } };
+        const current = composeNarratorMessages(snapshot)
+            .find(message => String(message.content).includes('### CURRENT USER INPUT'));
+        const content = current.content;
+        const inputPosition = content.indexOf('### CURRENT USER INPUT');
+        const endMarker = '[/DUNGEON_REALITY]';
+        const blocks = [...content.matchAll(/^\[DUNGEON_REALITY — INTERNAL GM CANON\]\nSite: ([^\n]+)/gm)]
+            .map(match => ({
+                site: match[1], start: match.index,
+                end: content.indexOf(endMarker, match.index) + endMarker.length,
+            }));
+
+        expect(blocks.map(block => block.site)).toEqual([
+            'Sunken Archive',
+            'Rustport :: Dock Ward :: Flooded Sewers',
+        ]);
+        expect(content.indexOf('[MAPPED_SITES — INTERNAL]')).toBeLessThan(blocks[0].start);
+        expect(content.indexOf('Geography follows a strict three-level hierarchy')).toBeLessThan(blocks[0].start);
+        expect(content.indexOf('## ACTIVE LORE (AGENT)')).toBeLessThan(blocks[0].start);
+        expect(content.indexOf('<end_of_output_footer>')).toBeLessThan(blocks[0].start);
+        expect(content.slice(blocks.at(-1).end, inputPosition).trim()).toBe('');
+        expect(content.indexOf(action)).toBeGreaterThan(inputPosition);
+    });
+
+    test('repeats the active mapped path and room names after the current action', () => {
+        const snapshot = mappedFooterSnapshot(
+            'Rustport, Dock Ward, Flooded Sewers, Treatment Grate',
+            'I inspect the grate without moving.',
+        );
+        const { contributions } = composePromptContributions(snapshot);
+        const mapsIndex = contributions.findIndex(item => item.kind === 'maps');
+        expect(contributions[mapsIndex + 1]?.kind).toBe('map-footer-reminder');
+
+        const messages = composeNarratorMessages({ ...snapshot, contributions });
+        expect(composeNarratorMessages({ ...snapshot, contributions })).toEqual(messages);
+        const current = messages.find(message => String(message.content).includes('### CURRENT USER INPUT'));
+        const actionPosition = current.content.indexOf('I inspect the grate without moving.');
+        const reminderPosition = current.content.indexOf('[MAPPED LOCATION FOOTER — CURRENT ACTION]');
+        expect(reminderPosition).toBeGreaterThan(actionPosition);
+        expect(current.content.trimEnd().endsWith('[/MAPPED LOCATION FOOTER]')).toBe(true);
+        expect(current.content).toContain(
+            'Active mapped path: Rustport, Dock Ward, Flooded Sewers, <Exact Current Map Area>\n  Mapped areas: Treatment Grate | Lower Sump',
+        );
+        expect(current.content.match(/On entry and every turn inside/g)).toHaveLength(2);
+        expect(current.content).toContain('using one exact area name from the occupied map and preserving its spelling and punctuation');
+        expect(current.content).toContain('Choose that area from the current action and finished narration, not the previous footer or offered choices.');
+        expect(current.content).toContain('When the current footer already names the mapped site, movement within it or through its hosted gateways is local narration, not world travel: do not call travel; update the Location footer instead.');
+
+        const instructed = composeNarratorMessages({
+            ...snapshot, contributions, mode: 'reply', instruction: 'Inspect the grate carefully.',
+        });
+        const instructedCore = instructed.find(message => String(message.content).includes('### CURRENT USER INPUT'));
+        expect(instructedCore.content).not.toContain('[MAPPED LOCATION FOOTER — CURRENT ACTION]');
+        expect(instructed.at(-1).content).toMatch(/^Inspect the grate carefully\.\n\n\[MAPPED LOCATION FOOTER/);
+        expect(instructed.at(-1).content.indexOf('<end_of_output_footer>'))
+            .toBeGreaterThan(instructed.at(-1).content.indexOf('[MAPPED LOCATION FOOTER — CURRENT ACTION]'));
+
+        const whitespaceInstruction = composeNarratorMessages({ ...snapshot, contributions, instruction: '   ' });
+        expect(whitespaceInstruction.map(message => String(message.content)).join('\n')
+            .match(/\[MAPPED LOCATION FOOTER — CURRENT ACTION\]/g)).toHaveLength(1);
+        expect(whitespaceInstruction.filter(message => message.role === 'user' && !String(message.content).trim()))
+            .toHaveLength(0);
+        expect(whitespaceInstruction.at(-1).content).toContain('[MAPPED LOCATION FOOTER — CURRENT ACTION]');
+
+        const whitespaceReply = composeNarratorMessages({
+            contributions: [{ kind: 'managed-main', content: 'Narrate.' }],
+            mode: 'reply', instruction: '   ',
+            chat: { messages: [{ payload: { is_user: false, mes: 'Earlier scene.' } }] },
+        });
+        expect(whitespaceReply.at(-1)).toEqual({ role: 'user',
+            content: 'Write the next assistant reply, continuing the narrative from the committed conversation.' });
+    });
+
+    test('offers a mapped entry path only at its complete current gateway', () => {
+        const snapshot = mappedFooterSnapshot('Rustport, Dock Ward', 'I enter the flooded sewers.');
+        const { contributions } = composePromptContributions(snapshot);
+        const reminder = contributions.find(item => item.kind === 'map-footer-reminder')?.content;
+        expect(reminder).toContain(
+            'If this action enters: Rustport, Dock Ward, Flooded Sewers, <Exact Current Map Area>\n  Mapped areas: Treatment Grate | Lower Sump',
+        );
+        expect(reminder).not.toContain('Active mapped path: Rustport, Dock Ward, Flooded Sewers');
+        const current = composeNarratorMessages({ ...snapshot, contributions })
+            .find(message => String(message.content).includes('### CURRENT USER INPUT'));
+        expect(current.content.indexOf('[MAPPED LOCATION FOOTER — CURRENT ACTION]'))
+            .toBeGreaterThan(current.content.indexOf('I enter the flooded sewers.'));
+
+        const elsewhere = mappedFooterSnapshot('Rustport, Market', 'I enter the flooded sewers.');
+        const elsewhereReminder = composePromptContributions(elsewhere).contributions
+            .find(item => item.kind === 'map-footer-reminder')?.content;
+        expect(elsewhereReminder).toContain('Active mapped path: Rustport, <Exact Current Map Area>');
+        expect(elsewhereReminder).not.toContain('If this action enters:');
+
+        const disabled = mappedFooterSnapshot('Rustport, Dock Ward', 'I enter the flooded sewers.');
+        disabled.components['global-config'].value.enabled = false;
+        expect(composePromptContributions(disabled).contributions
+            .some(item => ['maps', 'map-footer-reminder'].includes(item.kind))).toBe(false);
     });
 
     test('injects Summaryception summaries and skips hidden or ghosted messages without losing story text', () => {

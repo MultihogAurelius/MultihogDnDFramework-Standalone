@@ -7,6 +7,7 @@ import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { promptReleaseManifest } from '../src/multihog/prompt-release.js';
+import { makeRngQueue } from '../public/scripts/multihog/prompt-snapshot.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 
@@ -49,6 +50,19 @@ test('metadata inspection is compact, read-only and contains no prompt or campai
     expect(result.release).toEqual(promptReleaseManifest()); expect(result.changedCategories).toHaveLength(5);
     expect(JSON.stringify(result)).not.toMatch(/CUSTOM|PRESERVE MEMO/); expect(state.bootstrap(chat.chatId)).toEqual(before);
 });
+
+test('prompt composition test hooks control the real RNG queue and turn clock', () => {
+    state.testHooks.promptRandom = () => 0.25;
+    state.testHooks.promptNow = () => 42;
+    queueNarrator();
+    const context = state.claimNextJob({ kinds: ['pre-prompt-context'] });
+    state.completePrePromptContextJob({ jobId: context.id, leaseToken: context.leaseToken });
+    const job = state.claimNextJob({ kinds: ['prompt-snapshot'] });
+    const { snapshot } = state.completePromptSnapshotJob({ jobId: job.id, leaseToken: job.leaseToken });
+    expect(snapshot.rng.d20).toEqual(makeRngQueue(snapshot.rng.d20.length, false, () => 0.25));
+    expect(snapshot.contributions.find(item => item.kind === 'rng').content).toContain('turn_id=42');
+});
+
 test('keeping custom acknowledges the release without rewriting either prompt authority', () => {
     const before = state.bootstrap(chat.chatId), input = request(), result = state.commitPromptRelease(input);
     expect(result.categories).toEqual([]); expect(state.commitPromptRelease(input)).toEqual(result);

@@ -17,6 +17,8 @@ import {
     resolveEnclosingLocationParent,
     resolveLocationLoreEntry,
 } from '../../public/scripts/extensions/multihog/map-agent-classifier.js';
+import { OFFERED_OPTIONS_HEADER, markCyoaChoiceBlocksUnchosen, neutralizeOfferedOptionMarkerLines, stripEvidencePayloads } from '../../public/scripts/extensions/multihog/src/state/present-now.js';
+import { cleanToolCallMessage } from '../../public/scripts/extensions/multihog/memo-processor.js';
 
 export const DEFAULT_STAGE_A_LIMITS = Object.freeze({
     maxChildren: STAGE_A_MAX_CHILD_LOCS,
@@ -199,6 +201,8 @@ export function buildHydratedChatHistory(messages, {
     maxTurns = DEFAULT_STAGE_B_LIMITS.maxHistoryTurns,
     maxChars = DEFAULT_STAGE_B_LIMITS.maxHistoryChars,
     sites = null,
+    includeHidden = null,
+    preserveUnchosenOptions = false,
 } = {}) {
     const list = Array.isArray(messages) ? messages : [];
     const clone = list.map(msg => ({
@@ -212,15 +216,29 @@ export function buildHydratedChatHistory(messages, {
     const turnLimit = Math.max(1, Number(maxTurns) || DEFAULT_STAGE_B_LIMITS.maxHistoryTurns);
     const charLimit = Math.max(400, Number(maxChars) || DEFAULT_STAGE_B_LIMITS.maxHistoryChars);
 
+    const filterEvidence = typeof includeHidden === 'boolean' || preserveUnchosenOptions;
+    const eligibleMessage = msg => Boolean(msg && !msg.is_system
+        && (!filterEvidence || includeHidden === true || !msg.is_hidden)
+        && (!filterEvidence || !(msg.extra?.summary || msg.extra?.is_summary || msg.extra?.summary_data)));
     const formattedEntries = [];
     let userTurnsSeen = 0;
     for (let i = clone.length - 1; i >= 0; i--) {
         const msg = clone[i];
-        if (!msg || msg.is_system) continue;
-        const body = stripTransientMarkup(getDungeonMessageText(msg));
+        if (!eligibleMessage(msg)) continue;
+        const rawBody = getDungeonMessageText(msg);
+        const toolStripped = preserveUnchosenOptions ? cleanToolCallMessage(rawBody) : rawBody;
+        if (preserveUnchosenOptions && toolStripped === null) continue;
+        const body = preserveUnchosenOptions ? toolStripped : stripTransientMarkup(rawBody);
         if (!body) continue;
+        const safeBody = preserveUnchosenOptions && msg.is_user
+            ? neutralizeOfferedOptionMarkerLines(stripEvidencePayloads(body)) : body;
+        const evidenceBody = preserveUnchosenOptions && !msg.is_user
+            ? markCyoaChoiceBlocksUnchosen(safeBody) : safeBody;
+        if (!evidenceBody) continue;
         const role = msg.is_user ? 'PLAYER' : 'NARRATOR';
-        formattedEntries.unshift({ isUser: Boolean(msg.is_user), line: `${role}: ${body}` });
+        const rolePrefix = preserveUnchosenOptions && evidenceBody.startsWith(OFFERED_OPTIONS_HEADER)
+            ? `${role}:\n` : `${role}: `;
+        formattedEntries.unshift({ isUser: Boolean(msg.is_user), line: `${rolePrefix}${evidenceBody}` });
         if (msg.is_user) {
             userTurnsSeen += 1;
             if (userTurnsSeen >= turnLimit) break;
@@ -237,6 +255,9 @@ export function buildHydratedChatHistory(messages, {
         const cost = line.length + (kept.length ? 2 : 0);
         if (kept.length && usedChars + cost > charLimit) break;
         if (!kept.length && line.length > charLimit) {
+            // Never slice through a generated option-boundary pair. Opted-in
+            // entries are omitted atomically; legacy callers keep the old cap.
+            if (preserveUnchosenOptions) continue;
             kept.unshift(`${line.slice(0, Math.max(0, charLimit - 1)).trimEnd()}…`);
             usedChars = kept[0].length;
             break;
@@ -245,7 +266,7 @@ export function buildHydratedChatHistory(messages, {
         usedChars += cost;
     }
 
-    const truncated = userTurnsSeen < list.filter(m => m?.is_user && !m?.is_system).length
+    const truncated = userTurnsSeen < list.filter(message => eligibleMessage(message) && message.is_user).length
         || kept.length < totalBeforeCharCap
         || (kept[0]?.endsWith('…') && formattedEntries.some(entry => entry.line.length > charLimit));
 
@@ -579,6 +600,8 @@ export function hydrateMapCreationContext({
     currentLocation = '',
     stageALocTree = null,
     parentPromotion = null,
+    includeHidden = null,
+    preserveUnchosenOptions = false,
     limits = {},
 } = {}) {
     const mergedLimits = { ...DEFAULT_STAGE_B_LIMITS, ...limits };
@@ -586,6 +609,8 @@ export function hydrateMapCreationContext({
         maxTurns: mergedLimits.maxHistoryTurns,
         maxChars: mergedLimits.maxHistoryChars,
         sites: loadedSites?.sites || null,
+        includeHidden,
+        preserveUnchosenOptions,
     });
 
     const catalog = lore && typeof lore.catalog === 'function' ? (lore.catalog({ scopeId }) || []) : [];

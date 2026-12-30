@@ -5,6 +5,7 @@
 
 import {
     applyDungeonMapTransaction,
+    dungeonLabelConflictMatch,
     findLatestDungeonLocation,
     pickActiveSiteForLocation,
     normalizeDungeonLabel,
@@ -86,6 +87,24 @@ function mapTransactionSignature(value) {
     return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
+function hostedGatewayAreaConflicts(lore, fresh, transaction) {
+    if (!fresh?.hostEntryId || !fresh?.hostAreaId) return [];
+    const host = lore.getMap(fresh.hostEntryId);
+    const gateway = host?.document?.areas?.find(area => area?.id === fresh.hostAreaId);
+    if (!gateway) return [];
+    return (Array.isArray(transaction?.operations) ? transaction.operations : []).flatMap((operation, index) => {
+        if (text(operation?.op).toUpperCase() !== 'ADD_AREA') return [];
+        const name = text(operation?.name);
+        if (!name || !dungeonLabelConflictMatch(name, gateway.name)) return [];
+        return [{
+            code: 'HOST_GATEWAY_AREA_CONFLICT',
+            path: `map.operations[${index}].name`,
+            received: operation?.name,
+            hint: `The direct host gateway "${gateway.name}" (${fresh.hostAreaId} on ${fresh.hostEntryId}) belongs to the host map. Use an existing child area or a distinct interior name; CreateAreaMap owns gateway identity.`,
+        }];
+    });
+}
+
 /**
  * Validate occupancy against the inspected book revision and prepare only
  * affected entry fields. No database or projection writes occur here.
@@ -101,6 +120,7 @@ export function prepareDungeonMapTransaction({
     evolutionDay = null,
     documentOverride = null,
     authorOnly = false,
+    protectHostGateway = false,
 }) {
     if (!context?.entryId) {
         return {
@@ -139,6 +159,8 @@ export function prepareDungeonMapTransaction({
             }],
         };
     }
+    const gatewayConflicts = protectHostGateway ? hostedGatewayAreaConflicts(lore, fresh, transaction) : [];
+    if (gatewayConflicts.length) return { ok: false, retryable: true, errors: gatewayConflicts };
     const baseDocument = documentOverride || fresh.document;
     const applied = applyDungeonMapTransaction(baseDocument, transaction, {
         currentTime,
@@ -160,7 +182,15 @@ export function prepareDungeonMapTransaction({
         observationOnly: applied.observationOnly,
         document: applied.document,
         operationIds,
-        operations: [{ op: 'setMap', id: context.entryId, document: applied.document, operationIds }],
+        operations: [{
+            op: 'setMap', id: context.entryId, document: applied.document, operationIds,
+            // Normalization drops hostSite when an imported host brief is null.
+            // Preserve the authoritative hosting FKs across partial map updates.
+            ...(fresh.hostEntryId != null ? { hosting: {
+                hostEntryId: fresh.hostEntryId,
+                hostAreaId: fresh.hostAreaId,
+            } } : {}),
+        }],
         expectedBookRevisions: { [fresh.book]: fresh.bookRevision },
         createdAssets: applied.createdAssets || [],
         createdAreas: applied.createdAreas || [],

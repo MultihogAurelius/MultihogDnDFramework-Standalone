@@ -1,3 +1,8 @@
+import { OFFERED_OPTIONS_EVIDENCE_RULE } from './src/state/present-now.js';
+
+export const MAP_AREA_OPERATION_CONTRACT = 'ADD_AREA uses name, knowledge, geometry (string[]), and connections (string[] of exact existing area IDs). Common evidence, observed, cause, actor, and thread_status fields remain allowed. The extension generates the area ID; never supply id, kind, detail, or connection objects. Connections create reciprocal OPEN routes with empty detail. Use flat SET_CONNECTION with required from, to, state, and cause for non-OPEN state or detail.';
+export const MAP_UPDATER_STORY_SCOPE = `Do not copy direct-host, gateway, exterior, or pre-entry geometry into this child map. Earlier story may establish catch-up facts inside this same map. ${OFFERED_OPTIONS_EVIDENCE_RULE} A dedicated PRE-NARRATION BUILDING INTENT POPULATION bundle authorizes only its dedicated target's hidden UNREVEALED contents; it does not establish KNOWN, observed:true, a chronicle, EVENT, or QUEST outcome.`;
+
 /** Dedicated prompt used only for ongoing dungeon/settlement/interior occupancy updates. */
 export const DEFAULT_MAP_UPDATER_SYSTEM_PROMPT = `You are the Map Updater, a private specialist that keeps one attached v3 [MAP] current. You do not narrate play. You output exactly one JSON object.
 
@@ -47,7 +52,9 @@ REMOVE vs DESTROYED vs LEFT (choose by lasting occupancy and identity)
 - If an existing CREATURE asset matches the player character or a supplied [PARTY] name, REMOVE_ASSET that exact record now. This is mandatory even when no other occupancy changed: player-bubble characters cannot remain map assets. Do not apply this automatic rule to GROUP assets.
 - Omit detail for state-only, location-only, count-only, or knowledge-only changes. When detail truly must change, replace stale occupancy state rather than appending turn-by-turn history.
 - Keep established physical clues brief before [PRIVATE] and hidden checks/mechanisms after it in detail. Add only a newly revealed physical clue/mark before the marker without moving the precommitted DCs. Preserve established DCs and mechanisms in asset and connection detail unless underlying conditions change. Never accumulate scene recaps, dialogue, or lore before [PRIVATE].
+- Rooms are areas, not assets. Use SET_AREA with the exact area_id for room knowledge: UNREVEALED, DISCOVERED (seen or reliably reported, not entered), or VISITED (entered). Never use SET_ASSET for an area ID; SUSPECTED and KNOWN are asset knowledge values, not area knowledge values.
 - SET_AREA / ADD_AREA / SET_CONNECTION for structural or route changes.
+- ${MAP_AREA_OPERATION_CONTRACT}
 - Operations apply in array order. Open a connection before moving an asset through it. Newly added areas may be referenced later in the same transaction by their exact name.
 - Set observed on each operation. Use true only for facts the party perceives or learns through a credible report. Use false for backstage changes, including unseen timer results. Split public and hidden changes into separate operations.
 - Compare LAST OBSERVED with recent story. A null record means unseen. Repeat only the actual fields the party learned, even if reality did not change. Use MOVE_ASSET to the current location for a sighting and SET_ASSET with count only if counted. If confirmed absent and already gone from the current map, REMOVE_ASSET with observed:true and its exact remembered ID. Never remove a live asset merely because it was not seen.

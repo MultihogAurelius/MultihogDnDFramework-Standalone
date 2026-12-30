@@ -234,7 +234,7 @@ function storyWindow(messages, watermark, settings) {
     const sinceLastRun = settings.routerLookbackSinceLastRun !== false;
     const start = sinceLastRun ? (watermark <= messages.length ? watermark : 0)
         : findNthUserMessageStartIdx(messages, settings.routerLookbackSinceLastUser ? 1 : Math.max(1, Number(settings.routerLookback) || 4));
-    return formatAgentChatLogFromIndex(messages, start, Boolean(settings.routerIncludeHidden), sinceLastRun);
+    return formatAgentChatLogFromIndex(messages, start, Boolean(settings.routerIncludeHidden), sinceLastRun, { preserveUnchosenOptions: true });
 }
 
 function dueForPass(messages, settings) {

@@ -2,6 +2,7 @@
 import { formatDungeonMapForEvolution, normalizeMapSiteKind } from './dungeon-reality.js';
 import { formatClashReceiptsForCorrection } from './map-clash-lib.js';
 import { evolutionAttentionHint, evolutionClockLandmarks, formatEvolutionThreadLine, formatEvolutionElapsedMinutes, stripEvolutionDigestSitePrefix } from './map-evolution-lib.js';
+import { OFFERED_OPTIONS_EVIDENCE_RULE } from './src/state/present-now.js';
 
 export const EVOLUTION_AUTHORITY_CONTRACT = `AUTONOMOUS EVOLUTION RULES
 Apply these rules if earlier wording or examples conflict.
@@ -126,7 +127,7 @@ function triggerHeadline(trigger) {
 function formatDirectInstructionBlock(directInstruction) {
     const text = String(directInstruction || '').trim();
     if (!text) return '';
-    return `\n## DIRECT INSTRUCTION (THIS PASS ONLY)\nFollow this user instruction for this evolution pass. It does not override JSON output rules or the durable-only contract.\n${text}\n`;
+    return `\n## DIRECT INSTRUCTION (THIS PASS ONLY)\nFollow this user instruction for this evolution pass. It does not override JSON output rules or the durable-only contract. The actual top-level instruction authorizes only the specific change it explicitly requests; it does not reclassify other RECENT STORY options or intents.\n${text}\n`;
 }
 
 function evolutionDetailPolicy(partyIsHere, onSitePreset) {
@@ -138,6 +139,8 @@ Outside the frozen area, prioritize material developments the party could discov
 function formatRecentStoryBlock(recentStory) {
     return `## RECENT STORY
 ${recentStory || '(None — lookback is 0 or chat is empty.)'}
+${OFFERED_OPTIONS_EVIDENCE_RULE}
+Independent off-screen simulation is limited to EVOLVED causes derived from map, time, and established state; never use an offered option or player intent as the cause or as player knowledge.
 This block may be empty. When present, it is global recent play — not pre-filtered to this site. Apply only facts that belong to THIS map: occupants who left, went elsewhere, joined the party away from here, died off-map, or other contradictions with CURRENT MAP. Ignore unrelated events on other maps. Map Updater runs only on the party's current map; Map Evolution runs on every due map and must reconcile stale ACTIVE occupancy when play says someone is gone. Do not restage events in the frozen bubble. When empty, evolve from the map, time window, backlog, threads, and World Reports only.`;
 }
 

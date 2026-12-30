@@ -36,6 +36,7 @@ function hasDungeonMapAttribute(attributes) {
 export const DUNGEON_MAP_EXTENSION_KEY = 'multihogDungeonMap';
 export const DUNGEON_MAP_OPERATION_IDS_KEY = 'multihogDungeonMapOperationIds';
 import { generateUuid } from '../../multihog/uuid.js';
+import { MAPPED_FOOTER_GUIDANCE } from '../../multihog/spatial-prompts.js';
 export const DUNGEON_MAP_FORMAT_VERSION = 3;
 const MAP_SECTION_RE = /\[MAP\]([\s\S]*?)\[\/MAP\]/i;
 
@@ -1976,6 +1977,14 @@ export function dungeonLabelsMatch(left, right) {
     return next === ' ' || (next === 's' && longer.length === shorter.length + 1);
 }
 
+/** A shared suffix alone cannot establish that two rooms are the same place. */
+export function dungeonLabelConflictMatch(candidate, gateway) {
+    const expected = splitLocationSegments(gateway);
+    const actual = Array.isArray(candidate) ? candidate : splitLocationSegments(candidate);
+    return expected.length > 0 && expected.length === actual.length
+        && expected.every((part, index) => dungeonLabelIdentitiesMatch(actual[index], part));
+}
+
 /**
  * Structural identity for map sites, areas, assets, and attachment addresses.
  * Unlike dungeonLabelsMatch(), whole-word prefixes are never aliases: adding
@@ -2526,6 +2535,17 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                 errors.push(mapError('DUPLICATE_AREA', `${path}.name`, name, 'Use SET_AREA for the existing area.', { candidates: duplicates.map(area => ({ id: area.id, name: area.name })) }));
                 continue;
             }
+            const connections = operation.connections === undefined ? [] : operation.connections;
+            const connectionHint = 'Use exact existing area ID strings, e.g. ["nave"]; do not use objects. Set non-OPEN state or detail with SET_CONNECTION.';
+            if (!Array.isArray(connections)) {
+                errors.push(mapError('INVALID_FIELD', `${path}.connections`, operation.connections, connectionHint));
+                continue;
+            }
+            const invalidConnectionIndex = connections.findIndex(connection => typeof connection !== 'string' || !connection.trim());
+            if (invalidConnectionIndex >= 0) {
+                errors.push(mapError('INVALID_FIELD', `${path}.connections[${invalidConnectionIndex}]`, connections[invalidConnectionIndex], connectionHint));
+                continue;
+            }
             const area = {
                 id: allocateMapId(areaIds, name, 'area'),
                 name,
@@ -2535,7 +2555,7 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             };
             working.areas.push(area);
             createdAreas.push({ id: area.id, name: area.name });
-            for (const [connectionIndex, connectionRef] of cleanStringList(operation.connections).entries()) {
+            for (const [connectionIndex, connectionRef] of cleanStringList(connections).entries()) {
                 const resolved = resolveMapArea(working, connectionRef);
                 if (!resolved.area || resolved.area.id === area.id) {
                     errors.push(mapError('AREA_NOT_FOUND', `${path}.connections[${connectionIndex}]`, connectionRef, 'Use an exact existing area ID or label.', { allowed: working.areas.filter(item => item.id !== area.id).map(item => item.id) }));
@@ -3111,7 +3131,7 @@ export function buildDungeonMapCommitSchema() {
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['ADD_AREA'] }, evidence, observed, cause, actor, thread_status, name: { type: 'string' }, knowledge: { type: 'string', enum: AREA_KNOWLEDGE }, geometry: { type: 'array', items: { type: 'string' } }, connections: { type: 'array', items: { type: 'string' } } },
+            properties: { op: { type: 'string', enum: ['ADD_AREA'] }, evidence, observed, cause, actor, thread_status, name: { type: 'string' }, knowledge: { type: 'string', enum: AREA_KNOWLEDGE }, geometry: { type: 'array', items: { type: 'string' }, description: 'Durable room geometry as string[]. Use this for structural facts; ADD_AREA has no detail field.' }, connections: { type: 'array', items: { type: 'string' }, description: 'Array of exact existing area ID strings, e.g. ["nave"], never objects or connection records. Each creates a reciprocal OPEN route with empty detail; use SET_CONNECTION for non-OPEN state or detail.' } },
             required: ['op', 'evidence', 'name', 'knowledge', 'cause'],
         },
         {
@@ -3141,7 +3161,7 @@ export function buildDungeonMapCommitSchema() {
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['SET_CONNECTION'] }, evidence, observed, cause, actor, thread_status, from: { type: 'string' }, to: { type: 'string' }, state: { type: 'string', enum: CONNECTION_STATES }, detail: { type: 'string' }, bidirectional: { type: 'boolean' } },
+            properties: { op: { type: 'string', enum: ['SET_CONNECTION'] }, evidence, observed, cause, actor, thread_status, from: { type: 'string', description: 'Exact existing source area ID, never an asset ID.' }, to: { type: 'string', description: 'Exact existing destination area ID, never an asset ID.' }, state: { type: 'string', enum: CONNECTION_STATES }, detail: { type: 'string' }, bidirectional: { type: 'boolean' } },
             required: ['op', 'evidence', 'from', 'to', 'state', 'cause'],
         },
     ];
@@ -3526,7 +3546,8 @@ function siteDocument(site) {
 /** Compact name+kind rows for the narrator's always-on mapped-site index. */
 export function listMappedSiteSummaries(sites) {
     const rows = [];
-    for (const site of Object.values(sites || {})) {
+    const siteValues = Object.values(sites || {});
+    for (const site of siteValues) {
         const parsed = siteDocument(site);
         if (!site?.siteRoot || !parsed) continue;
         const row = {
@@ -3535,7 +3556,12 @@ export function listMappedSiteSummaries(sites) {
         };
         const hostSite = String(parsed?.hostSite || '').trim();
         if (hostSite) row.hostSite = hostSite;
-        const cells = (parsed?.areas || []).map(area => String(area?.name || '').trim()).filter(Boolean);
+        const host = site.hostEntryId && site.hostAreaId
+            ? siteValues.find(candidate => candidate.entryId === site.hostEntryId) : null;
+        const gateway = host ? siteDocument(host)?.areas?.find(area => area?.id === site.hostAreaId) : null;
+        const cells = (parsed?.areas || [])
+            .filter(area => !gateway || !dungeonLabelConflictMatch(area?.name, gateway.name))
+            .map(area => String(area?.name || '').trim()).filter(Boolean);
         if (cells.length) row.cells = cells;
         rows.push(row);
     }
@@ -3569,9 +3595,59 @@ export function buildMappedSitesInjection(sites, { forMapAgent = false, currentL
         })
         : ['- None.'];
     const guidance = rows.length
-        ? 'Existing mapped sites (read-only reference). Before describing a destination or its approach, match story descriptions and nicknames to mapped paths. Reuse the existing gateway and site even if the prose uses different names. A descriptive adjective or a new view of a landmark does not establish a second place. On entry and every turn inside, copy the complete mapped path including the gateway area into Location, then append the exact occupied area. Never end at a dungeon or interior name. Keep unseen rooms private. DUNGEON_REALITY is attached when inside a mapped site.'
+        ? `Existing mapped sites (read-only reference). Before describing a destination or its approach, match story descriptions and nicknames to mapped paths. Reuse the existing gateway and site even if the prose uses different names. A descriptive adjective or a new view of a landmark does not establish a second place. ${MAPPED_FOOTER_GUIDANCE} Keep unseen rooms private. DUNGEON_REALITY is attached when inside a mapped site.`
         : 'No private maps exist yet. Narrate locations naturally; the external post-turn Map Agent manages map creation.';
     return `[MAPPED_SITES — INTERNAL]\n${guidance}\n\n${lines.join('\n')}\n[/MAPPED_SITES]\n`;
+}
+
+/** Repeat the footer contract and eligible room names beside the current action. */
+export function buildMappedFooterReminder(sites, { currentLocation = '' } = {}) {
+    if (isOpenCountryLocation(currentLocation)) return '';
+    const siteValues = Object.values(sites || {});
+    const rows = listMappedSiteSummaries(sites);
+    const activeMatch = pickActiveSiteMatch(siteValues, currentLocation);
+    if (activeMatch?.ambiguous) return '';
+    const activeRoot = String(activeMatch?.site?.siteRoot || '').trim();
+    const currentSegments = splitLocationSegments(currentLocation);
+    const roomScale = row => ['DUNGEON', 'INTERIOR'].includes(row.kind);
+    const activeRow = rows.find(row => row.siteRoot === activeRoot);
+    const gatewayRows = rows.filter(row => {
+        if (!roomScale(row) || row.siteRoot === activeRoot || !currentSegments.length) return false;
+        const path = splitLocationSegments(row.siteRoot);
+        if (path.length < 3 || locationContainsSiteRoot(currentLocation, row.siteRoot)) return false;
+        // Only offer a canonical host/area/child when the footer ends at its
+        // complete host-and-gateway path under normalized equality, never an
+        // edit-distance or shorter match.
+        const hostPath = path.slice(0, -1).join(' :: ');
+        const hostMatch = locationPathMatchScore(currentLocation, hostPath);
+        return hostMatch?.exact && hostMatch.endIndex === currentSegments.length - 1;
+    });
+    const relevant = [...(activeRow ? [activeRow] : []), ...gatewayRows];
+    if (!relevant.length) return '';
+    const lines = relevant.map(row => {
+        const canonicalSegments = splitLocationSegments(row.siteRoot);
+        const livePath = locationPathMatchScore(currentLocation, row.siteRoot);
+        const liveStart = livePath ? livePath.endIndex + 1 - canonicalSegments.length : -1;
+        const exactLivePath = livePath?.depth === canonicalSegments.length && liveStart >= 0
+            && canonicalSegments.every((segment, index) => currentSegments[liveStart + index] === segment);
+        const path = exactLivePath
+            ? currentSegments.slice(0, livePath.endIndex + 1).join(', ')
+            : canonicalSegments.join(', ');
+        const label = row.siteRoot === activeRoot ? 'Active mapped path' : 'If this action enters';
+        const areas = row.cells?.length ? `\n  Mapped areas: ${row.cells.join(' | ')}` : '';
+        const activeSite = activeMatch?.site;
+        const host = row.siteRoot === activeRoot && activeSite?.hostEntryId && activeSite?.hostAreaId
+            ? siteValues.find(candidate => candidate.entryId === activeSite.hostEntryId) : null;
+        const gateway = host ? siteDocument(host)?.areas?.find(area => area?.id === activeSite.hostAreaId) : null;
+        const exitPath = row.siteRoot === activeRoot && roomScale(row) && gateway && canonicalSegments.length >= 2
+            && dungeonLabelIdentitiesMatch(gateway.name, canonicalSegments.at(-2))
+            ? canonicalSegments.slice(0, -1).join(', ') : '';
+        const exit = exitPath
+            ? `\nIf this action exits to the host gateway: ${exitPath} — end here; drop ${canonicalSegments.at(-1)} and never append the gateway as a child room`
+            : '';
+        return `${label}: ${path}, <Exact Current Map Area>${areas}${exit}`;
+    });
+    return `[MAPPED LOCATION FOOTER — CURRENT ACTION]\n${MAPPED_FOOTER_GUIDANCE} Keep unseen rooms private; these names are footer references, not permission to reveal them.\n${lines.join('\n')}\n[/MAPPED LOCATION FOOTER]`;
 }
 
 /**
@@ -3774,7 +3850,8 @@ export function inspectMappedRoomFooter(sites, message) {
     const site = match?.site;
     const map = site?.document;
     if (!site) return { decision: 'unrecognized-site' };
-    if (!['DUNGEON', 'INTERIOR'].includes(map?.kind) || !map?.areas?.length) {
+    const roomScale = ['DUNGEON', 'INTERIOR'].includes(map?.kind);
+    if (!['DUNGEON', 'INTERIOR', 'SETTLEMENT'].includes(map?.kind) || !map?.areas?.length) {
         return { decision: 'outside-room-scope', siteId: site.entryId };
     }
 
@@ -3783,6 +3860,10 @@ export function inspectMappedRoomFooter(sites, message) {
     const rooms = map.areas.map(area => area.name).filter(Boolean);
     const prefix = parts.slice(0, match.start);
     const suffix = parts.slice(match.endIndex + 1);
+    if (roomScale && (site.hostEntryId || map?.hostSite) && path.length >= 2 && suffix.length
+        && dungeonLabelConflictMatch(suffix, path.at(-2))) {
+        return { decision: 'host-gateway-conflict', siteId: site.entryId };
+    }
     const matchingRooms = rooms.filter(room => {
         const segments = splitLocationSegments(room);
         return segments.length === suffix.length
@@ -3791,8 +3872,14 @@ export function inspectMappedRoomFooter(sites, message) {
     const exactRooms = matchingRooms.filter(room => location.endsWith(room)
         && /(?:::|[,/>›»→])$/.test(location.slice(0, -room.length).trimEnd()));
     const namedRoom = exactRooms.length === 1 ? exactRooms[0] : matchingRooms.length === 1 ? matchingRooms[0] : null;
-    if (exactRooms.length === 1 && path.every((part, index) => parts[match.start + index] === part)
-        && match.endIndex === match.start + path.length - 1) return { decision: 'accepted', siteId: site.entryId };
+    const exactCanonical = exactRooms.length === 1 && path.every((part, index) => parts[match.start + index] === part)
+        && match.endIndex === match.start + path.length - 1;
+    if (roomScale && exactCanonical) return { decision: 'accepted', siteId: site.entryId };
+    // Settlement occupancy stays outside room validation. Repair only unique
+    // normalized spelling drift, never an exact wrong or unknown area name.
+    if (!roomScale && (exactRooms.length > 0 || !namedRoom)) {
+        return { decision: 'outside-room-scope', siteId: site.entryId };
+    }
     return {
         decision: namedRoom ? 'canonicalized' : 'correction-required',
         siteId: site.entryId,
@@ -3800,7 +3887,7 @@ export function inspectMappedRoomFooter(sites, message) {
     };
 }
 
-/** Return a constrained repair only for a recognized room-scale destination. */
+/** Return constrained room repair or unique settlement spelling-drift repair. */
 export function mappedRoomRepair(sites, message) {
     return inspectMappedRoomFooter(sites, message).repair ?? null;
 }

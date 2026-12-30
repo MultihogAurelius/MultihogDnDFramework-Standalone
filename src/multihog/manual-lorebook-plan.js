@@ -86,7 +86,7 @@ export function composeManualLorebookPlan(database, chatId, intent) {
             ? 1 : Math.max(1, Number(settings.routerLookback) || 4));
     }
     const plan = { ...intent, scopeId,
-        narrative: formatAgentChatLogFromIndex(messages, start, Boolean(settings.routerIncludeHidden), sinceLastRun),
+        narrative: formatAgentChatLogFromIndex(messages, start, Boolean(settings.routerIncludeHidden), sinceLastRun, { preserveUnchosenOptions: true }),
         messageIds: messages.slice(start).map(message => message.message_id), messageCount: messages.length };
     if (Buffer.byteLength(JSON.stringify(plan)) > 8 * 1024 * 1024) {
         throw new ChatStateError('The Lorebook Agent story window is too large. Choose a smaller lookback.', 'AGENT_PLAN_TOO_LARGE', 413);
@@ -129,7 +129,7 @@ function composeLorebookAudit(database, settings, chatId, scopeId, intent, messa
         lines = []; ids = []; used = 0;
     };
     for (const message of messages) {
-        const line = formatAgentChatLogFromIndex([message], 0, Boolean(settings.routerIncludeHidden), false);
+        const line = formatAgentChatLogFromIndex([message], 0, Boolean(settings.routerIncludeHidden), false, { preserveUnchosenOptions: true });
         if (!line.trim()) continue;
         const tokens = measurePromptText(line).textTokens;
         if (tokens > budget) throw new ChatStateError('One message exceeds the Lorebook full-audit context budget. Increase that budget before retrying.',

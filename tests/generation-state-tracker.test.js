@@ -646,7 +646,13 @@ describe('server-owned State Tracker execution', () => {
                 { type: 'done', finishReason: 'stop' },
             ]),
         });
-        await worker.waitForIdle();
+        const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            await worker.waitForIdle();
+            expect(warning.mock.calls.filter(([message]) => String(message).includes('No valid [TAG]'))).toEqual([]);
+        } finally {
+            warning.mockRestore();
+        }
         expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'state-tracker'))
             .toMatchObject({ status: 'succeeded', output: expect.objectContaining({ changed: false }) });
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)

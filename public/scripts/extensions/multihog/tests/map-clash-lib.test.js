@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyDungeonMapTransaction, formatDungeonMapForEvolution, normalizeDungeonMapDocument } from '../dungeon-reality.js';
 import {
+    MAX_CLASH_BATCH_SIZE,
     RESOLVE_CLASH_TOOL,
     RESOLVE_CLASH_TOOL_NAME,
     clashPairKey,
@@ -56,11 +57,21 @@ describe('map-clash-lib (ResolveClash autoresolve)', () => {
         expect(RESOLVE_CLASH_TOOL.type).toBe('function');
         expect(RESOLVE_CLASH_TOOL.function.name).toBe(RESOLVE_CLASH_TOOL_NAME);
         expect(RESOLVE_CLASH_TOOL.function.parameters.required).toEqual(['clashes']);
+        expect(RESOLVE_CLASH_TOOL.function.parameters.properties.clashes.minItems).toBe(1);
+        expect(RESOLVE_CLASH_TOOL.function.parameters.properties.clashes.maxItems).toBe(MAX_CLASH_BATCH_SIZE);
         expect(RESOLVE_CLASH_TOOL.function.parameters.properties.clashes.items.required).toEqual([
             'attacker_ids', 'defender_ids', 'attacker_quality', 'defender_quality',
             'fortification', 'engagement', 'objective',
         ]);
         expect(clashPairKey(['b', 'a'], ['d', 'c'])).toBe(clashPairKey(['a', 'b'], ['c', 'd']));
+    });
+
+    it('keeps authoritative server rejection for empty and oversized clash batches', () => {
+        const expected = { ok: false, error: `"clashes" must be an array of 1 to ${MAX_CLASH_BATCH_SIZE} clash objects.` };
+        expect(executeResolveClashBatch({ clashes: [] }, sampleDoc())).toEqual(expected);
+        expect(executeResolveClashBatch({
+            clashes: Array.from({ length: MAX_CLASH_BATCH_SIZE + 1 }, () => baseArgs()),
+        }, sampleDoc())).toEqual(expected);
     });
 
     it('resolves multiple simultaneous clashes in one batch, clamps net_mod to [-6, 6], and caches repeats', () => {

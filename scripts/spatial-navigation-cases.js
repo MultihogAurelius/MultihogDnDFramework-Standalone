@@ -84,6 +84,7 @@ export const scenarios = [
         move(nave, approach, 'I go back out onto the landing.'),
         move(approach, 'annex/nave', 'I take the small side door into the separate archives and stop in its entrance hall.'),
         stay('annex/nave', 'I ask how this entrance hall differs from the one inside the basilica.'),
+        move('annex/nave', approach, 'I leave the archives through the small side door and return to the shared landing.'),
     ] },
     { name: 'duplicate-cathedral-alias', suite: 'c', mode: 'relay', initial: approach, injection: 'duplicate-alias', turns: [
         move(approach, nave, 'I step through the blackened cathedral doors and stop just inside.'),
