@@ -4,7 +4,7 @@ import { readAgentConnection, readGenerationConfiguration } from '../../../multi
 import { AGENT_CONNECTION_BINDINGS } from '../../../generation-client.js';
 
 it('reads only the chosen agents connection fields and omits maxTokens override for map agents', () => {
-    const mapAgents = new Set(['map-architect', 'map-updater', 'map-evolution']);
+    const mapAgents = new Set(['map-architect', 'map-updater', 'map-evolution', 'spatial-agent']);
     for (const [kind, keys] of Object.entries(AGENT_CONNECTION_BINDINGS)) {
         const read = vi.fn((_component, { fields }) => ({ scopeId: 'current', value: { [keys[0]]: 'profile',
             [keys[1]]: kind + '-profile', [keys[2]]: 'Preset', ...(fields.length === 4 ? { [fields.at(-1)]: 12345 } : {}) } }));

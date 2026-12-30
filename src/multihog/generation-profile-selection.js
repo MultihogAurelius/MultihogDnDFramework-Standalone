@@ -7,6 +7,7 @@ export const GENERATION_AGENT_KINDS = Object.freeze([
     'map-updater',
     'map-evolution',
     'world-progression',
+    'spatial-agent',
 ]);
 
 const AGENT_KIND_SET = new Set(GENERATION_AGENT_KINDS);

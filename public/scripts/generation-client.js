@@ -49,6 +49,7 @@ export const AGENT_CONNECTION_BINDINGS = Object.freeze({
     'map-updater': ['mapRuntimeConnectionSource', 'mapRuntimeConnectionProfileId', 'mapRuntimeCompletionPresetId'],
     'map-evolution': ['mapEvolutionConnectionSource', 'mapEvolutionConnectionProfileId', 'mapEvolutionCompletionPresetId'],
     'world-progression': ['worldConnectionSource', 'worldConnectionProfileId', 'worldCompletionPresetId'],
+    'spatial-agent': ['spatialAgentConnectionSource', 'spatialAgentConnectionProfileId', 'spatialAgentCompletionPresetId'],
 });
 
 export function isTerminalGenerationStatus(status) {

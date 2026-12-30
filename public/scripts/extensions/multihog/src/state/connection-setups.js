@@ -175,6 +175,21 @@ export const AGENT_CONNECTION_SETUPS = [
         },
     },
     {
+        key: 'spatial_agent',
+        label: 'Spatial Agent',
+        settingsKeys: {
+            connectionSource: 'spatialAgentConnectionSource',
+            connectionProfileId: 'spatialAgentConnectionProfileId',
+            completionPresetId: 'spatialAgentCompletionPresetId',
+        },
+        ui: {
+            source: '#rpg_spatial_agent_connection_source',
+            profile: '#rpg_spatial_agent_connection_profile',
+            preset: '#rpg_spatial_agent_completion_preset',
+            profileGroup: '#rpg_spatial_agent_profile_group',
+        },
+    },
+    {
         key: 'character_creation',
         label: 'Character Creation & Progression',
         settingsKeys: {

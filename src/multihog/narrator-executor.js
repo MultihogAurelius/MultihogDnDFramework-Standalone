@@ -19,6 +19,7 @@ import { attachJourney, executeTravel, survey, SURVEY_TOOL, TRAVEL_TOOL } from '
 import { presentTravelDistances } from '../../public/scripts/multihog/spatial-presentation.js';
 import { findFooterLocationField, isOpenCountryLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { reconcileSpatialOccupancy } from './spatial-reconciliation.js';
+import { generationProfileFor } from './generation-profile-selection.js';
 import { TRAVEL_LOCATION_RETRY, TRAVEL_NARRATION_READY, TRAVEL_NARRATION_RETRY } from '../../public/scripts/multihog/spatial-prompts.js';
 import { BENCH_TOOL_NAME } from '../../public/scripts/multihog/bench-contract.js';
 import { normalizeBenchRequest } from './bench-timers.js';
@@ -964,13 +965,18 @@ export async function executeNarratorJob({
     invoke('beforeFinalize');
     signal?.throwIfAborted();
     const finalizedPayload = assistantPayload(run, finalDraftPayload);
+    const hasDedicatedSpatialProfile = Boolean(run?.profile?.agentProfiles?.['spatial-agent']?.provider);
+    const spatialProfile = hasDedicatedSpatialProfile ? generationProfileFor(run, 'spatial-agent') : narratorProfile;
+    const spatialSecrets = hasDedicatedSpatialProfile
+        ? (resolveProviderEndpoint(spatialProfile), resolveGenerationSecrets(directories, spatialProfile?.secretRefs, { readSecret }))
+        : secrets;
     const { occupancy: spatialOccupancy } = await reconcileSpatialOccupancy({
         reply: finalizedPayload,
         snapshot: run.promptSnapshot,
         repository,
         run,
         provider,
-        request: { runId: run.id, jobId: job.id, profile: narratorProfile, secrets, signal },
+        request: { runId: run.id, jobId: job.id, profile: spatialProfile, secrets: spatialSecrets, signal },
         completedTravel,
         observe: testHooks.onLocationValidation,
     });

@@ -347,6 +347,29 @@
                         </div>
                         <div id="rpg_connection_slot_map_runtime" class="rt-connection-drawer-slot"></div>
                         <div id="rpg_connection_slot_map_evolution" class="rt-connection-drawer-slot"></div>
+                        <div id="rpg_connection_slot_spatial_agent" class="rt-connection-drawer-slot">
+                            <div class="inline-drawer rt-central-connection-drawer" data-connection-key="spatial_agent">
+                                <div class="inline-drawer-toggle inline-drawer-header rt-centered-drawer-header rt-central-connection-header">
+                                    <b>Spatial Agent</b>
+                                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
+                                </div>
+                                <div class="inline-drawer-content">
+                                    <div class="flex-container flexFlowColumn gap-1">
+                                        <div style="font-size: 0.75em; opacity: 0.6; line-height: 1.35; margin-bottom: 4px;">Runs post-narration spatial occupancy verification and conflict adjudication separately from the Narrator.</div>
+                                        <label for="rpg_spatial_agent_connection_source">Connection Source</label>
+                                        <select id="rpg_spatial_agent_connection_source" class="text_pole">
+                                            <option value="default">Main API</option>
+                                            <option value="profile">Saved SQLite profile</option>
+                                        </select>
+                                        <div id="rpg_spatial_agent_profile_group" style="display:none;">
+                                            <select id="rpg_spatial_agent_connection_profile" class="text_pole" aria-label="Saved SQLite profile"></select>
+                                        </div>
+                                        <label for="rpg_spatial_agent_completion_preset">Preset</label>
+                                        <select id="rpg_spatial_agent_completion_preset" class="text_pole"></select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </section>
 
                     <section class="rt-connection-category" data-connection-category="characters" aria-labelledby="rpg_connection_cat_characters">

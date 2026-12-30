@@ -1255,6 +1255,9 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
         chronicleConnectionSource: 'default',
         chronicleConnectionProfileId: '',
         chronicleCompletionPresetId: '',
+        spatialAgentConnectionSource: 'default',
+        spatialAgentConnectionProfileId: '',
+        spatialAgentCompletionPresetId: '',
 
         mapArchitectConnectionProfileId: "",
 

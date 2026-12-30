@@ -118,6 +118,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'locationImages', 'lookbackMessages', 'lookbackSinceLastUser', 'managedImageQuotaMb',
     'mapArchitectCompletionPresetId', 'mapArchitectConnectionProfileId', 'mapArchitectConnectionSource', 'mapArchitectLookback',
     'chronicleCompletionPresetId', 'chronicleConnectionProfileId', 'chronicleConnectionSource',
+    'spatialAgentCompletionPresetId', 'spatialAgentConnectionProfileId', 'spatialAgentConnectionSource',
     'mapArchitectMaxTokens', 'mapArchitectSystemPrompt', 'mapEvolutionCompletionPresetId',
     'mapEvolutionCompressEnabled', 'mapEvolutionCompressSystemPrompt', 'mapEvolutionCompressThreshold', 'mapEvolutionConnectionProfileId',
     'mapEvolutionConnectionSource', 'mapEvolutionEnabled', 'mapEvolutionIntervalHours', 'mapEvolutionLookback',
