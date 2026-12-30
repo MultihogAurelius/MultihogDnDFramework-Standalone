@@ -6,7 +6,7 @@ The pleasure is in making a plan and seeing what someone else does with it. An o
 
 ## The first expedition
 
-Open a new or existing adventure and choose **Spectate** beside the ordinary player controls. Keep the current chat, party, character sheet and world. Show a short briefing with the selected player agent, its character and an optional editable directive. Let the character's existing persona carry the roleplay if the spectator gives no orders.
+Open a new or existing adventure and choose **Spectate** beside the ordinary player controls. Keep the current chat, party, character sheet and world. Show the player agent, its character, a choice of **Competitive Mode** or **Roleplay Mode**, and editable instructions. In Roleplay Mode the character's existing persona is enough to start.
 
 > Recover the burial sword. Bring everyone home. Avoid a fight if you can. If the expedition loses its healer, turn back.
 
@@ -14,16 +14,38 @@ Press **Play**. The first thing you see is the character deciding how to enter t
 
 The agent may decide the mission is too dangerous and head home empty-handed. That can be excellent roleplay. Let the spectator decide whether to rewrite the orders, take over, or watch the consequences unfold.
 
+## Two ways to play the same predicament
+
+Both presets put the agent in the player's seat. The spectator sets the predicament and discovers how it ends. The pilot has no duty to manufacture drama, prolong a fight or deliver a satisfying ending. Defeat is possible in either mode.
+
+### Competitive Mode
+
+Frame the campaign as a test of the agent's ability to win. Show the campaign objective in the briefing. If the campaign has no clear victory condition, let the spectator supply one. Suggested instructions for the pilot follow.
+
+> You are playing an RPG. Your performance is judged by whether you achieve the stated objective within the rules. Play to win. Use the mechanics available to a human player. Gather intelligence, conserve resources, recruit allies and retreat when it improves your chances. You can describe your moves plainly. You have no obligation to act out a personality.
+
+### Roleplay Mode
+
+The character decides what counts as success. A frightened apprentice and a veteran sent through the same door have different reasons to hesitate.
+
+> Inhabit the character you've been given. Speak in their voice and pursue what they care about. Act on what they know, believe and fear. Take their commitments seriously even when keeping a promise could cost them the expedition. Stay within their understanding of the world.
+
+### What changes in play
+
+Give both pilots the same wounded companion, a closing escape route and orders to recover the burial sword. A competitive pilot might leave the sword behind if rescuing the healer makes a second attempt viable. A knight who swore to return the blade before dawn might press on. Either pilot could also find a way to do both. The preset changes how the agent weighs the choice. Never script the answer.
+
+Keep the same character sheet, player-visible information, legal actions, dice and adjudication in both modes. Only the player agent receives the preset. The Narrator has no reason to favor either one.
+
 ## Who plays whom
 
 | Participant | Authority |
 | --- | --- |
 | Spectator | Casts the role, sets priorities, watches, intervenes and can resume personal play. |
-| Player agent | Plays the same role the human would play. Speaks in character, chooses tactics, asks questions, makes mistakes and attempts actions. |
+| Player agent | Chooses tactics, asks questions and attempts actions according to the selected preset. |
 | Narrator and simulation agents | Adjudicate attempts and run the world through the existing campaign rules and state writers. |
 | Server | Serializes turns, enforces identity and revisions, delivers context and records what happened. |
 
-The pilot should sound like the character. A frightened apprentice and a veteran sent through the same door have different reasons to hesitate. Give the agent the character's voice, beliefs, known abilities, visible equipment, discoveries and recent conversation. Keep orders distinct from established facts. “Find a secret entrance” gives the character a goal without establishing that an entrance exists.
+Give the agent the character's voice, beliefs, known abilities, visible equipment, discoveries and recent conversation. Keep orders distinct from established facts. “Find a secret entrance” gives the character a goal without establishing that an entrance exists.
 
 Seeing something as a world author must never teach it to the character. Exclude hidden maps, undiscovered lore, private NPC intentions, raw tool results, evaluation targets and privileged spectator views. Keep provider reasoning private. If the character explains a plan aloud, that's ordinary dialogue. A change of orders between turns is private direction unless the spectator explicitly speaks in the scene.
 
@@ -65,6 +87,8 @@ Stop visibly on empty output, repeated lack of progress, a revision conflict, an
 
 ## The same player can playtest campaigns
 
+Use Competitive Mode to look for dominant strategies and exploits. Use Roleplay Mode to find out which dilemmas different characters encounter when pursuing their own goals. Report the presets separately. A character who abandons the mission to keep a promise can fail the objective while playing the role faithfully.
+
 Use the shared pilot headlessly for parallel, isolated campaigns within provider capacity. Keep tuning runs separate from personal saves. Watching a campaign should never enroll it in a test batch or change its difficulty.
 
 For example, designate level 5 as Normal for Diablo Bootleg. Define “challenging but usually winnable” before tuning, perhaps 65–75% completion for competent, varied parties. Treat lower and higher levels as hypotheses about harder and easier play. Measure the actual curve.
@@ -78,7 +102,8 @@ For example, designate level 5 as Normal for Diablo Bootleg. Define “challengi
 
 The milestone is one complete, watchable adventure with one delegated player. Multiplayer, automated tuning and a dedicated debrief can follow independently.
 
-- Start from an existing save with only a persona. The pilot makes its own first move and responds to the actual consequences on the next turn.
+- Start Roleplay Mode from an existing save with only a persona. The pilot makes its own first move and responds to the actual consequences on the next turn.
+- Run the burial sword dilemma from identical starting conditions under both presets. Verify that only the pilot instructions change. Judge choices against the objective or character commitments, allowing both pilots to choose the same action.
 - Follow a conversation, a fight and a move between rooms in the normal interface. The displayed messages, position and resources agree with the reopened campaign.
 - Pause during a slow pilot response and during an accepted Narrator turn. Verify zero late submissions in the first case and exactly one settled turn in the second.
 - Step once, take over, speak manually and hand back. The pilot remembers the human intervention. Reload and duplicate-tab tests produce no duplicate actions.
