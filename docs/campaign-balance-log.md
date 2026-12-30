@@ -119,6 +119,25 @@ Minion-tier Risen Dead couldn't hit AC 22 (need 21+). Combat stalled.
 - Narrator adds creative content (puzzles) that consumes turns
 - Framework error from unrecruited companion in combat block
 
+### Experiment 6: Scripted mode with updated tiers (scripted-test-v2)
+**Conditions:** L5-stock-short, scripted route, updated tiers v2.
+**Result:** Combat is now dangerous — Kael lost 33 HP in 2 turns (44→35→11).
+- Combat Initializer created a "Risen Dead Priest" caster variant (+3 init)
+  from the "Soldier-tier undead" keyword — creative interpretation.
+- Narrator attempted join_combat for catacombs reinforcements but included
+  party members in the call → "No change. Specify each unscheduled party
+  member once by exact sheet name."
+- Scripted route is maximally aggressive (no retreat, no healing) — not
+  representative of smart play. Pilot mode is more realistic.
+**Verdict:** Tier keywords produce dangerous combat. Scripted mode too
+aggressive for balance assessment. Pilot mode preferred.
+
+### Experiment 7: Solo and trio pilot baseline (IN PROGRESS)
+**Conditions:** pilot-L5-solo-melee-balanced + pilot-L5-trio-balanced,
+1 run each, 35 max turns.
+**Status:** Running in background.
+**Evidence:** docs/campaign-balance-evidence/pilot-solo-trio-v1/
+
 ## Current Tier Assignments (v2)
 
 | Encounter | Creatures | Tier | Count | Notes |
