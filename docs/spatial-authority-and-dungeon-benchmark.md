@@ -124,6 +124,37 @@ node scripts/test-spatial-navigation-prompt.js --summarize cathedral-completion-
 - Do not spend time trying to force `inspect_connected_map` calls before shadow evidence shows a real multi-hop gap.
 - Do not add a standalone `cathedral-completion` rerun just for `TURN_BARRIER_PENDING` (it will be verified automatically in the next live campaign run).
 
+#### Slice 4 live shadow replay results (`a90167b84`, 2026-12-30)
+
+Ran `node scripts/test-shadow-spatial-prompt.js --retries 1 --save --output shadow-spatial-slice4` against `Qwen4-35B-A3B-Unbound v2.0` (`slots: 1`, 65,536 context, server-default `high` reasoning effort, uncapped completions, sequential execution, `3m28s` wall time, exit code `0`). Full local output saved under `docs/spatial-navigation-evidence/shadow-spatial-slice4/` (`report.md`, `shadow-evidence.jsonl`).
+
+| Metric | Value |
+| --- | ---: |
+| Turns evaluated (across 5 corpora) | `127` |
+| First-shot valid JSON / schema | `127/127` (`100%`, `0` retries, `0` invalid) |
+| Agree (mapped) | `116/127` (`91.3%`) |
+| Conflict (hold) | `8/127` (`6.3%`) |
+| Shadow abstain (`unmapped` / `insufficient_evidence`) | `3/127` (`2.4%` — `2` `unmapped`, `1` `insufficient_evidence`) |
+| Wrong-footer catches (vs. scripted `expected`) | `1` |
+| Shadow regressions (vs. scripted `expected`) | `7` |
+| Both wrong (all legitimate adjudicated stays in pre-Slice-3 corpora) | `6` |
+| Multi-hop moves flagged | `4` (all in legacy `baseline` corpora lacking `entranceAreaId`; `0` in Slice 2+/3) |
+| Mean compact graph size | `3,251` bytes (`18` areas) |
+| Mean latency per adjudicated turn | `1,634` ms |
+| Mean tokens (prompt / completion / reasoning) | `1,927` / `289` / `161` |
+
+**Diagnosis of disagreements (evidence-backed):**
+- **1 real wrong-footer catch.** `cathedral-completion-baseline-reload` `cathedral-completion` r2 t22: footer regressed to `LOC:4/magma-throat`, while the shadow pass correctly kept `stay: LOC:4/lava-bridge` (*"You back off the arch's near shoulder and drop your weight onto the causeway stone behind you"*).
+- **7 shadow regressions — all one systematic `stay` bias, zero random hallucinations.** Every regression kept `previous` when the narration actually put the party on the threshold/edge/top step of the next room (`hell-stair` ×4, `nave` ×1 on a `STALE` pre-preview gateway, `lava-bridge` ×1, `magma-throat` ×1). Cause: the strict prompt phrasing (*"stopping at a threshold does NOT move the party"*) makes the independent pass overly conservative on boundary arrivals.
+- **6 "both wrong" turns were actually both right.** All 6 are legitimate combat/blocked stays in pre-Slice-3 corpora (`baseline-reload`, `preview`) that lacked `adjudicated-stay` classification (`footerOutcome: null`).
+- **3 clean abstentions.** `preview` r1 t21 (`insufficient_evidence`) was the empty narration from the Slice 2 `<retry_turn/>` bug; `baseline-reload` r1 t15 (`unmapped`) was a mid-crawl low side passage; `slice3` `cathedral-final-gate` r2 t2 (`unmapped`) was the far bank past the Bridge of Cinders (refused to guess between `lava-bridge`, `anvil-forge`, and `blood-aisle`).
+- **Multi-hop & `inspect_connected_map` verdict.** All 4 flagged `multiHop` moves occurred only in legacy `baseline` corpora without `entranceAreaId` (`findDirectGatewayBetweenSites` returned `[]`). Across all Slice 2+ preview and Slice 3 runs with explicit `entranceAreaId`, there were **0** multi-hop misses. Under negative engineering, `inspect_connected_map` has **no** live evidence justifying its complexity (`0/46` calls, `0` multi-hop gaps).
+
+**Exit-criteria verdict for Slice 5 (committed occupancy):**
+- Do **not** replace the Narrator footer with the independent shadow pass alone (its `stay` bias caused 7 regressions vs. 1 catch).
+- **Use a reconciliation gate in Slice 5** (commit directly when footer and shadow agree — `116/127` / `91.3%` — and hold / adjudicate explicitly only on the `~6–9%` conflict or abstain turns) at ~`1.6s` mean latency and ~`1.9k` prompt tokens per turn.
+- Keep `inspect_connected_map` parked (candidate for removal in Slice 5/6 cleanup).
+
 ### Files for the next slice
 
 - [Connected map inspection](../src/multihog/connected-map-inspection.js), [Narrator executor](../src/multihog/narrator-executor.js), and [combat chain](../src/multihog/combat-chain.js) cover read-only inspection, private tool rounds, and streamed approach prose survival.
