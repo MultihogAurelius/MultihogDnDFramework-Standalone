@@ -35,12 +35,17 @@ function defaultGetJobsStatus(chatId, { headers, fetchImpl, signal } = {}) {
     }).then(response => response.ok ? response.json() : null).catch(() => null);
 }
 
+function defaultIsSmoothStreaming() {
+    return Boolean(globalThis.document?.documentElement?.classList?.contains?.('rt-smooth-streaming'));
+}
+
 /**
  * Browser-side Spectator Mode controller.
  *
  * SQLite holds authoritative session status, orders, and turn locks.
  * This controller owns only the tab-scoped controller ID, cancellable polling
- * timers, scrollback lock / unseen tracking, and intent submission.
+ * timers, advance mode (Manual vs Auto), scrollback lock / unseen tracking,
+ * and intent submission.
  */
 export function createSpectatorController({
     getIdentity = getChatIdentity,
@@ -52,6 +57,8 @@ export function createSpectatorController({
     resolveTurnProfiles,
     observeGeneration = async () => {},
     getJobsStatus = defaultGetJobsStatus,
+    isSmoothStreaming = defaultIsSmoothStreaming,
+    doc = globalThis.document,
     client = {
         getSpectatorStatus,
         configureSpectator,
@@ -73,6 +80,8 @@ export function createSpectatorController({
     let drawerOpen = false;
     let busy = false;
     let errorMessage = '';
+    let advanceMode = 'manual';
+    let waitingSmoothStream = false;
     let loopToken = 0;
     let pollTimer = null;
     let delayCancel = null;
@@ -94,6 +103,8 @@ export function createSpectatorController({
             drawerOpen,
             busy,
             errorMessage,
+            advanceMode,
+            waitingSmoothStream,
             scrolledUp,
             firstUnseenMessageId,
             unseenCount,
@@ -133,8 +144,42 @@ export function createSpectatorController({
         });
     }
 
+    function waitForSmoothStreamingDone(token) {
+        if (!isSmoothStreaming?.() || token !== loopToken) return Promise.resolve();
+        waitingSmoothStream = true;
+        emit();
+        return new Promise(resolve => {
+            let done = false;
+            let timerId = null;
+            const cleanup = () => {
+                if (done) return;
+                done = true;
+                doc?.removeEventListener?.('rt_smooth_streaming_sync', onSync);
+                if (timerId !== null) timers.clearTimeout?.(timerId);
+                if (delayCancel === cleanup) delayCancel = null;
+                waitingSmoothStream = false;
+                emit();
+                resolve();
+            };
+            const onSync = () => {
+                if (token !== loopToken || !isSmoothStreaming?.()) cleanup();
+            };
+            const poll = () => {
+                if (token !== loopToken || !isSmoothStreaming?.()) {
+                    cleanup();
+                    return;
+                }
+                timerId = timers.setTimeout(poll, pollMs);
+            };
+            delayCancel = cleanup;
+            doc?.addEventListener?.('rt_smooth_streaming_sync', onSync);
+            timerId = timers.setTimeout(poll, pollMs);
+        });
+    }
+
     function applyStatusResponse(response) {
         if (response?.session) session = response.session;
+        if (session?.status === 'running') advanceMode = 'auto';
         if (response?.character) character = response.character;
         if (typeof response?.suggestedObjective === 'string') suggestedObjective = response.suggestedObjective;
     }
@@ -246,6 +291,8 @@ export function createSpectatorController({
                         }
                         if (!isCurrentLoop(chatId, token)) return;
                         if (session?.status === 'running' && session.ownsControl) {
+                            await waitForSmoothStreamingDone(token);
+                            if (!isCurrentLoop(chatId, token)) return;
                             const delay = Math.max(0, Number(session.delayMs) || 0);
                             if (delay > 0) await cancellableWait(delay, token);
                         }
@@ -589,17 +636,40 @@ export function createSpectatorController({
         cancelLoop();
     }
 
+    async function setAdvanceMode(mode) {
+        const nextMode = mode === 'auto' ? 'auto' : 'manual';
+        if (nextMode === advanceMode) {
+            if (nextMode === 'auto' && session && session.status !== 'running' && session.status !== 'stopping' && !session.controlledByOther) {
+                return startAction('play');
+            }
+            return true;
+        }
+        advanceMode = nextMode;
+        emit();
+        if (!activeChatId || !session || session.status === 'inactive') return true;
+        if (nextMode === 'manual') {
+            if (session.status === 'running' || session.status === 'stepping') {
+                return pause();
+            }
+            return true;
+        }
+        if (session.controlledByOther) return false;
+        return startAction('play');
+    }
+
     return {
         get controllerId() { return controllerId; },
         getState: snapshot,
         open,
         openSpectatorPanel,
         setDrawerOpen,
+        setAdvanceMode,
         refreshStatus,
         saveConfig,
-        play: options => startAction('play', options),
+        play: options => { advanceMode = 'auto'; return startAction('play', options); },
         step: options => startAction('step', options),
-        takeControl: () => startAction('play', { takeControl: true }),
+        nextAction: options => startAction('step', options),
+        takeControl: () => { advanceMode = 'auto'; return startAction('play', { takeControl: true }); },
         pause,
         takeOver,
         handlePageHide,

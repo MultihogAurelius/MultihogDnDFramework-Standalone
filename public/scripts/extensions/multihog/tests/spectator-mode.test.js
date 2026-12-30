@@ -165,4 +165,27 @@ describe('spectator-controller lifecycle & scrollback', () => {
         expect(view.scrollToBottom).toHaveBeenCalledTimes(1);
         expect(client.requestSpectatorDecision).not.toHaveBeenCalled();
     });
+
+    it('defaults to Manual mode with nextAction and toggles cleanly between Manual and Auto', async () => {
+        const { controller, client } = makeController();
+        await controller.open('chat-1');
+        expect(controller.getState().advanceMode).toBe('manual');
+
+        await controller.setAdvanceMode('auto');
+        expect(controller.getState().advanceMode).toBe('auto');
+        expect(client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({
+            action: 'play',
+        }), expect.any(Object));
+
+        await controller.setAdvanceMode('manual');
+        expect(controller.getState().advanceMode).toBe('manual');
+        expect(client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({
+            action: 'pause',
+        }), expect.any(Object));
+
+        await controller.nextAction();
+        expect(client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({
+            action: 'step',
+        }), expect.any(Object));
+    });
 });

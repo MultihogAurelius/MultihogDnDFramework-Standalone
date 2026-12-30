@@ -23,6 +23,7 @@ const PHASE_LABELS = Object.freeze({
     'pilot-deciding': 'Pilot deciding…',
     'narrator-responding': 'Narrator responding…',
     'world-updating': 'World updating…',
+    'waiting-smooth-stream': 'Finishing reveal…',
     'finishing-turn': 'Finishing current turn…',
     'waiting-next-turn': 'Preparing next turn…',
     stopped: 'Stopped',
@@ -150,17 +151,26 @@ export function installSpectatorUi({
     identityGroup.append(titleEl, presetPill, phaseEl, turnEl);
 
     const actionsGroup = el(doc, 'div', 'rt-spectator-actions');
+    const advanceToggle = el(doc, 'div', 'rt-spectator-advance-toggle');
+    advanceToggle.setAttribute('role', 'radiogroup');
+    advanceToggle.setAttribute('aria-label', 'Turn pacing');
+    const manualModeBtn = makeButton(doc, 'Manual', { className: 'rt-spectator-mode-btn', title: 'Ask for each next action manually' });
+    const autoModeBtn = makeButton(doc, 'Auto', { className: 'rt-spectator-mode-btn', title: 'Automatically request the next action after the turn pipeline and Smooth Streaming finish' });
+    manualModeBtn.setAttribute('role', 'radio');
+    autoModeBtn.setAttribute('role', 'radio');
+    advanceToggle.append(manualModeBtn, autoModeBtn);
+
+    const nextActionBtn = makeButton(doc, 'Next action', { className: 'rt-spectator-btn-primary', icon: 'fa-forward-step', title: 'Ask the pilot for the next action and run one turn' });
     const playPauseBtn = makeButton(doc, 'Play', { className: 'rt-spectator-btn-primary', icon: 'fa-play' });
-    const stepBtn = makeButton(doc, 'Step', { icon: 'fa-forward-step', title: 'Play one action and pause' });
     const ordersBtn = makeButton(doc, 'Edit orders', { icon: 'fa-scroll' });
     const takeControlBtn = makeButton(doc, 'Take control', { className: 'rt-spectator-btn-accent', icon: 'fa-right-to-bracket', title: 'Take control from the other tab' });
     takeControlBtn.hidden = true;
-    const takeOverBtn = makeButton(doc, 'Take over', { className: 'rt-spectator-btn-danger', icon: 'fa-hand', title: 'Revoke AI control and resume manual play' });
+    const takeOverBtn = makeButton(doc, 'Take over', { className: 'rt-spectator-btn-danger', icon: 'fa-hand', title: 'Turn off Spectator Mode and resume manual play' });
     const followLiveBtn = makeButton(doc, 'Follow live', { className: 'rt-spectator-btn-accent', icon: 'fa-angles-down', title: 'Catch up to the latest message without advancing time' });
     followLiveBtn.hidden = true;
     const firstUnseenBtn = makeButton(doc, 'First unseen', { className: 'rt-spectator-btn-accent', icon: 'fa-eye', title: 'Jump to the first unseen action' });
     firstUnseenBtn.hidden = true;
-    actionsGroup.append(firstUnseenBtn, followLiveBtn, playPauseBtn, stepBtn, ordersBtn, takeControlBtn, takeOverBtn);
+    actionsGroup.append(firstUnseenBtn, followLiveBtn, advanceToggle, nextActionBtn, playPauseBtn, ordersBtn, takeControlBtn, takeOverBtn);
     bar.append(identityGroup, actionsGroup);
 
     const errorRow = el(doc, 'div', 'rt-spectator-error');
@@ -314,7 +324,9 @@ export function installSpectatorUi({
         presetPill.textContent = sessionPreset === 'competitive' ? 'Competitive' : 'Roleplay';
         presetPill.dataset.preset = sessionPreset;
 
-        let phaseText = PHASE_LABELS[session?.phase || 'manual'] || 'Paused';
+        let phaseKey = session?.phase || 'manual';
+        if (state?.waitingSmoothStream) phaseKey = 'waiting-smooth-stream';
+        let phaseText = PHASE_LABELS[phaseKey] || 'Paused';
         if (session?.status === 'stopping') {
             phaseText = session.pendingStopTarget === 'inactive'
                 ? 'Taking over — finishing current turn…'
@@ -323,7 +335,7 @@ export function installSpectatorUi({
             phaseText = 'Controlled by another tab';
         }
         phaseEl.textContent = phaseText;
-        phaseEl.dataset.phase = session?.phase || 'manual';
+        phaseEl.dataset.phase = phaseKey;
 
         const turns = Number(session?.turnsCompleted || 0);
         const limit = session?.turnLimit;
@@ -333,13 +345,24 @@ export function installSpectatorUi({
         const isRunning = session?.status === 'running' || session?.status === 'stepping';
         const isStopping = session?.status === 'stopping';
         const isStopped = session?.status === 'stopped';
+        const isAuto = state?.advanceMode === 'auto';
         const disabled = Boolean(state?.busy);
 
+        manualModeBtn.classList.toggle('is-active', !isAuto);
+        autoModeBtn.classList.toggle('is-active', isAuto);
+        manualModeBtn.setAttribute('aria-checked', String(!isAuto));
+        autoModeBtn.setAttribute('aria-checked', String(isAuto));
+        manualModeBtn.disabled = disabled || isStopping;
+        autoModeBtn.disabled = disabled || isStopping || Boolean(session?.controlledByOther && !isRunning);
+
+        nextActionBtn.hidden = isAuto;
+        nextActionBtn.disabled = disabled || isRunning || isStopping || Boolean(session?.controlledByOther);
+
+        playPauseBtn.hidden = !isAuto;
         const playLabel = isRunning ? 'Pause' : (turns > 0 || isStopped ? 'Resume' : 'Play');
         playPauseBtn.querySelector('span').textContent = playLabel;
         playPauseBtn.querySelector('i').className = `fa-solid ${isRunning ? 'fa-pause' : 'fa-play'} fa-fw`;
         playPauseBtn.disabled = disabled || isStopping || Boolean(session?.controlledByOther && !isRunning);
-        stepBtn.disabled = disabled || isRunning || isStopping || Boolean(session?.controlledByOther);
         ordersBtn.disabled = disabled;
         takeOverBtn.disabled = disabled;
         takeControlBtn.hidden = !session?.controlledByOther;
@@ -436,13 +459,19 @@ export function installSpectatorUi({
     const onPageHide = () => controller.handlePageHide();
     globalThis.addEventListener?.('pagehide', onPageHide);
 
-    toggleButton.addEventListener('click', () => { void controller.openSpectatorPanel(); });
+    toggleButton.addEventListener('click', () => {
+        const s = controller.getState().session;
+        if (s && s.status !== 'inactive') void controller.takeOver();
+        else void controller.openSpectatorPanel();
+    });
+    manualModeBtn.addEventListener('click', () => { void controller.setAdvanceMode('manual'); });
+    autoModeBtn.addEventListener('click', () => { void controller.setAdvanceMode('auto'); });
+    nextActionBtn.addEventListener('click', () => { void controller.nextAction(); });
     playPauseBtn.addEventListener('click', () => {
         const s = controller.getState().session;
         if (s?.status === 'running' || s?.status === 'stepping') void controller.pause();
         else void controller.play();
     });
-    stepBtn.addEventListener('click', () => { void controller.step(); });
     ordersBtn.addEventListener('click', () => {
         const opening = !controller.getState().drawerOpen;
         if (opening) {

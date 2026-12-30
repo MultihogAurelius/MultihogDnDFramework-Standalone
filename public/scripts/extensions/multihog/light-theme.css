@@ -1565,6 +1565,11 @@ body.rt-theme-light-active .rt-spectator-error {
 body.rt-theme-light-active .rt-spectator-drawer {
     border-top-color: rgba(15, 23, 42, 0.12);
 }
+body.rt-theme-light-active .rt-spectator-advance-toggle,
+body.rt-theme-light-active .rt-spectator-mode-toggle {
+    border-color: rgba(15, 23, 42, 0.18);
+    background: rgba(15, 23, 42, 0.06);
+}
 body.rt-theme-light-active .rt-spectator-mode-btn.is-active {
     border-color: rgba(15, 118, 110, 0.62);
     background: rgba(13, 148, 136, 0.18);
@@ -1583,4 +1588,21 @@ body.rt-theme-light-active .rt-spectator-badge {
 }
 body.rt-theme-light-active #chat .rt-story-action-pilot {
     color: #0f766e;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-instant-mode button {
+    color: #135a4a;
+    border-color: rgba(17, 119, 90, 0.42);
+    background: rgba(17, 119, 90, 0.08);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-instant-mode button[aria-pressed="true"] {
+    color: #073f31;
+    background: rgba(17, 119, 90, 0.2);
+    border-color: #11775a;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-instant-mode button:is(:hover, :focus-visible):not(:disabled) {
+    background: rgba(17, 119, 90, 0.3);
+    border-color: currentColor;
 }
