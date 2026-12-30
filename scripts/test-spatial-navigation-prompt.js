@@ -40,8 +40,12 @@ const retries = integer('retries', 0);
 const turnLimit = options.turns && integer('turns', 1);
 const dry = options['dry-run'];
 const rows = [];
-const directory = options.summarize || options.output
-    ? path.resolve(options.summarize || options.output) : fs.mkdtempSync(path.resolve('.spatial-navigation-report-'));
+const evidenceRoot = path.resolve(import.meta.dirname, '../docs/spatial-navigation-evidence');
+const requested = options.summarize || options.output;
+if (!requested) fs.mkdirSync(evidenceRoot, { recursive: true });
+const directory = requested
+    ? path.resolve(path.basename(requested) === requested ? evidenceRoot : '.', requested)
+    : fs.mkdtempSync(path.join(evidenceRoot, '.spatial-navigation-report-'));
 fs.mkdirSync(directory, { recursive: true });
 const logFile = path.join(directory, 'evidence.jsonl');
 if (!options.summarize) fs.closeSync(fs.openSync(logFile, 'wx'));

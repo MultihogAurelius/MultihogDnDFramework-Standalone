@@ -1,5 +1,7 @@
 # Spatial navigation dyno
 
+Keep local run evidence under `docs/spatial-navigation-evidence/` (ignored by Git). Run names cited below are relative to that folder. The CLI creates a unique folder there by default. For named runs, use `--output .spatial-navigation-baseline` and later `--summarize .spatial-navigation-baseline`. Bare names resolve inside the evidence folder. Use an absolute path or a path with a directory component for a custom location.
+
 ## Architecture and failure inventory
 
 World Library imports the shipped starter package and launches a chat scope. The location tree stores lore ancestry, while the map store keeps hosted map and gateway identities. The latter can insert an area into the map breadcrumb even when that area has no lore entry.
