@@ -796,3 +796,34 @@ test('smooth streaming reveals combat turn headings atomically with a brief paus
     expect(inlineFrames).toContain('He shouted **⚔️ F**');
     expect(inlineFrames.at(-1)).toBe(inline);
 });
+
+test('isHeld holds smooth streaming output and commit until released via resumeHeld', () => {
+    let held = true;
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 50 }),
+        isHeld: () => held,
+    });
+    const render = jest.fn();
+    const commit = jest.fn();
+
+    display.show('run-hold', 'Narrator reply.', '', render, { live: true });
+    expect(render).not.toHaveBeenCalled();
+    expect(display.isPending()).toBe(true);
+    expect(display.isSmoothStreaming()).toBe(true);
+
+    jest.advanceTimersByTime(10_000);
+    expect(render).not.toHaveBeenCalled();
+
+    display.finish('run-hold', () => {
+        display.show('run-hold', 'Narrator reply.', '', render, { live: true });
+    }, commit);
+    jest.advanceTimersByTime(10_000);
+    expect(commit).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+
+    held = false;
+    display.resumeHeld();
+    jest.runAllTimers();
+    expect(render).toHaveBeenLastCalledWith('Narrator reply.');
+    expect(commit).toHaveBeenCalledTimes(1);
+});

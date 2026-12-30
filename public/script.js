@@ -2087,12 +2087,14 @@ const generationDraftDisplay = createGenerationDraftDisplay({
         speed: Number(power_user.smooth_streaming_speed ?? 40),
         noThink: Boolean(power_user.smooth_streaming_no_think),
     }),
+    isHeld: () => document.documentElement.classList.contains('rt-pilot-smooth-streaming'),
     onSmoothStreamingChange: syncSmoothStreamingPlaceholder,
     onPauseChange: syncSmoothStreamingPaused,
     onSkipChange: (skipped) => {
         document.documentElement.classList.toggle('rt-smooth-streaming-skipped', Boolean(skipped));
     },
 });
+document.addEventListener('rt_pilot_smooth_done', () => generationDraftDisplay.resumeHeld());
 registerCombatVisibleLengthReader(() => generationDraftDisplay.getVisibleLength());
 document.addEventListener('keydown', (event) => {
     const smoothActive = generationDraftDisplay.isSmoothStreaming();
@@ -2109,6 +2111,9 @@ document.addEventListener('keydown', (event) => {
         if (target.closest('button, a, summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="slider"]')) return;
     }
     if (isR) {
+        if (document.documentElement.classList.contains('rt-pilot-smooth-streaming')) {
+            document.dispatchEvent(new CustomEvent('rt_pilot_smooth_skip'));
+        }
         if (smoothActive) {
             if (generationDraftDisplay.skip()) event.preventDefault();
         } else if (replayLastSmoothStream()) {
@@ -2134,6 +2139,9 @@ document.addEventListener('input', (event) => {
         generationDraftDisplay.refreshSettings();
     } else if (target.id === 'smooth_streaming') {
         power_user.smooth_streaming = Boolean(target.checked);
+        if (!power_user.smooth_streaming) {
+            document.dispatchEvent(new CustomEvent('rt_pilot_smooth_skip'));
+        }
         generationDraftDisplay.refreshSettings();
         syncComposerPlaceholder();
         if (!power_user.smooth_streaming) {

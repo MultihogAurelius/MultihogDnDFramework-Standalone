@@ -75,7 +75,19 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     let pilotRevealTarget = '';
     let pilotRevealShown = 0;
     let pilotRevealTimer = null;
+    let pilotEndBeatTimer = null;
+    let pilotHolding = false;
     const seenPilotKeys = new Set();
+
+    function syncPilotHold(nextHeld) {
+        const held = Boolean(nextHeld);
+        if (held === pilotHolding) return;
+        pilotHolding = held;
+        document.documentElement.classList.toggle('rt-pilot-smooth-streaming', held);
+        if (!held && typeof CustomEvent === 'function') {
+            document.dispatchEvent(new CustomEvent('rt_pilot_smooth_done'));
+        }
+    }
 
     function readSmoothSpeed() {
         const input = document.querySelector('#smooth_streaming_speed');
@@ -87,6 +99,10 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         if (pilotRevealTimer !== null) {
             clearTimeout(pilotRevealTimer);
             pilotRevealTimer = null;
+        }
+        if (pilotEndBeatTimer !== null) {
+            clearTimeout(pilotEndBeatTimer);
+            pilotEndBeatTimer = null;
         }
     }
 
@@ -111,6 +127,13 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             pilotRevealTimer = null;
             if (!enabled || selected) return;
             pilotRevealShown = Math.min(pilotRevealTarget.length, pilotRevealShown + stepChars);
+            if (pilotRevealShown >= pilotRevealTarget.length && !pilotStream.active && !pilotStream.pending && pilotEndBeatTimer === null) {
+                const beatMs = Math.min(600, Math.max(150, getSmoothStreamingDelay(pilotRevealTarget.slice(-1), readSmoothSpeed())));
+                pilotEndBeatTimer = setTimeout(() => {
+                    pilotEndBeatTimer = null;
+                    if (enabled) render();
+                }, beatMs);
+            }
             render();
             if (pilotRevealShown < pilotRevealTarget.length) {
                 schedulePilotReveal();
@@ -192,6 +215,8 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             }
         }
         if (!page) {
+            stopPilotReveal();
+            syncPilotHold(false);
             hud.replaceChildren();
             footer = null;
             return;
@@ -237,6 +262,10 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             const target = livePilot ? pilotStream.text : caption;
             const key = livePilot ? '__live__' : (input?.message_id || `idx:${index + (pending ? 1 : -1)}:${caption}`);
             if (target !== pilotRevealTarget) {
+                if (pilotEndBeatTimer !== null && pilotRevealShown < target.length) {
+                    clearTimeout(pilotEndBeatTimer);
+                    pilotEndBeatTimer = null;
+                }
                 const continues = Boolean(pilotRevealTarget && target.startsWith(pilotRevealTarget));
                 const smoothOn = document.querySelector('#smooth_streaming')?.checked !== false;
                 const alreadyCommitted = !livePilot && !pending && !streaming();
@@ -265,6 +294,13 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             pilotRevealTarget = '';
             pilotRevealShown = 0;
         }
+        const shouldHoldNarrator = Boolean(
+            enabled
+            && !selected
+            && document.querySelector('#smooth_streaming')?.checked !== false
+            && (livePilot || pilotWaiting || pilotAnimating || pilotEndBeatTimer !== null),
+        );
+        syncPilotHold(shouldHoldNarrator);
         const showingThinking = (livePilot && !pilotStream.text && !pilotDisplayText) || (pilotWaiting && !pilotDisplayText);
         const labelText = showingThinking
             ? '↳ [Pilot] Thinking…'
@@ -341,6 +377,12 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         }
         if (enabled) render();
     });
+    document.addEventListener('rt_pilot_smooth_skip', () => {
+        stopPilotReveal();
+        pilotRevealShown = pilotRevealTarget.length;
+        syncPilotHold(false);
+        if (enabled) render();
+    });
     function switchMode(remember = true) {
         if (!enabled && chat.querySelector('.edit_textarea, .reasoning_edit_textarea')) {
             toastr.info('Finish editing the message before entering Story Mode.');
@@ -363,6 +405,8 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             if (remember) streamingMenu.hintOnce();
         } else {
             observer.disconnect();
+            stopPilotReveal();
+            syncPilotHold(false);
             const anchor = selected;
             const old = current;
             const offset = old?.scrollTop || 0;
