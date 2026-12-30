@@ -191,3 +191,27 @@ export async function startOpeningNarrative({ instruction = '', source = 'scenar
         allowLegacyGreeting: Boolean(allowLegacyGreeting),
     });
 }
+
+let turnProfileResolver = null;
+export function registerTurnProfileResolver(handler) {
+    if (typeof handler !== 'function') throw new TypeError('A turn profile resolver is required.');
+    turnProfileResolver = handler;
+    return () => { if (turnProfileResolver === handler) turnProfileResolver = null; };
+}
+
+/** Reuse the core Narrator + agent profile sync pipeline for Spectator turns. */
+export async function resolveTurnProfiles() {
+    if (!turnProfileResolver) throw new Error('The turn profile resolver is not ready.');
+    return turnProfileResolver();
+}
+
+let spectatorScrollGuard = null;
+export function registerSpectatorScrollGuard(handler) {
+    if (typeof handler !== 'function') throw new TypeError('A spectator scroll guard is required.');
+    spectatorScrollGuard = handler;
+    return () => { if (spectatorScrollGuard === handler) spectatorScrollGuard = null; };
+}
+
+export function isSpectatorScrollPaused() {
+    return Boolean(spectatorScrollGuard?.());
+}

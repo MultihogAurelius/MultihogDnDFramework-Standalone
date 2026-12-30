@@ -247,6 +247,21 @@ export const AGENT_CONNECTION_SETUPS = [
         },
     },
     {
+        key: 'spectator_pilot',
+        label: 'Spectator Pilot',
+        settingsKeys: {
+            connectionSource: 'spectatorPilotConnectionSource',
+            connectionProfileId: 'spectatorPilotConnectionProfileId',
+            completionPresetId: 'spectatorPilotCompletionPresetId',
+        },
+        ui: {
+            source: '#rpg_spectator_pilot_connection_source',
+            profile: '#rpg_spectator_pilot_connection_profile',
+            preset: '#rpg_spectator_pilot_completion_preset',
+            profileGroup: '#rpg_spectator_pilot_profile_group',
+        },
+    },
+    {
         key: 'game_system_wizard',
         label: 'Game System Wizard',
         settingsKeys: {

@@ -284,7 +284,7 @@ import { event_types, eventSource } from './scripts/events.js';
 import { initAccessibility } from './scripts/a11y.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
-import { registerUserMessageSubmitter, registerQueuedGenerationObserver, registerOpeningNarrativeStarter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController, registerUpdaterTaskController, registerWorldTaskController, registerArchitectTaskController } from './scripts/chat-submission-service.js';
+import { registerUserMessageSubmitter, registerQueuedGenerationObserver, registerTurnProfileResolver, isSpectatorScrollPaused, registerOpeningNarrativeStarter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController, registerUpdaterTaskController, registerWorldTaskController, registerArchitectTaskController } from './scripts/chat-submission-service.js';
 import {
     applyRunSnapshotToMessages,
     canStartServerGeneration,
@@ -3015,8 +3015,34 @@ registerOpeningNarrativeStarter(async ({ instruction, source, signal, targetChat
 registerQueuedGenerationObserver(async ({ chatId }) => {
     if (getChatIdentity().state !== 'loaded' || getChatIdentity().chatId !== chatId) return;
     // Reload acknowledged user/Companion state, then attach the normal foreground viewer.
-    // The Companion already queued the Narrator transactionally; do not submit again.
+    // The Companion/Spectator already queued the Narrator transactionally; do not submit again.
+    const preserveScroll = isSpectatorScrollPaused();
+    const savedScrollTop = preserveScroll ? chatElement.scrollTop() : null;
     await reloadCurrentChat();
+    if (preserveScroll && savedScrollTop !== null && chatElement[0]) {
+        chatElement.scrollTop(savedScrollTop);
+    }
+});
+
+registerTurnProfileResolver(async () => {
+    const multihogSettings = await readFirstPartyGenerationConfiguration();
+    const { profileId, presetsByName } = await resolveTurnNarrator(multihogSettings);
+    const agentProfileIds = await syncAgentGenerationProfiles({
+        settings: multihogSettings,
+        connection: {
+            mainApi: main_api,
+            chatCompletionSettings: oai_settings,
+            model: main_api === 'openai' ? getChatCompletionModel() : '',
+        },
+        presetsByName,
+        headers: getRequestHeaders(),
+    });
+    return {
+        profileId,
+        agentProfileIds,
+        mapDistanceMode: getDistanceUnits(),
+        combatPrefetch: Boolean(power_user.smooth_streaming),
+    };
 });
 
 registerTrackerTaskController(createTrackerTaskController({
@@ -3987,6 +4013,20 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
 
     setMessageAvatar(messageElement.find('.avatar')[0], avatarImg);
     messageElement.find('.ch_name .name_text').text(mes.name);
+    const isSpectatorAuthored = Boolean(mes.is_user && mes.extra?.spectator?.authoredBy === 'spectator');
+    messageElement.attr('data-spectator-authored', isSpectatorAuthored ? 'true' : null);
+    messageElement.find('.rt-spectator-badge').remove();
+    if (isSpectatorAuthored) {
+        const presetLabel = mes.extra.spectator.preset === 'competitive' ? 'Competitive' : 'Roleplay';
+        const badge = document.createElement('span');
+        badge.className = 'rt-spectator-badge';
+        badge.title = `Agent-authored (${presetLabel} Mode)`;
+        const icon = document.createElement('i');
+        icon.className = 'fa-solid fa-eye';
+        icon.setAttribute('aria-hidden', 'true');
+        badge.append(icon, document.createTextNode(' Pilot'));
+        messageElement.find('.ch_name .name_text').after(badge);
+    }
     messageElement.find('.timestamp').text(timestamp).attr('title', `${mes.extra?.api ? mes.extra.api + ' - ' : ''}${mes.extra?.model ?? ''}`);
     messageElement.find('.mesIDDisplay').text(`#${messageId}`);
     tokenCount && messageElement.find('.tokenCounterDisplay').text(`${tokenCount}t`);
@@ -4102,7 +4142,7 @@ let requestId = null;
  * @param {boolean} [options.force] If true, scrolls even when auto-scroll is disabled
  */
 export function scrollChatToBottom({ waitForFrame, force = false } = {}) {
-    if (!force && !power_user.auto_scroll_chat_to_bottom) {
+    if (!force && (isSpectatorScrollPaused() || !power_user.auto_scroll_chat_to_bottom)) {
         return;
     }
 

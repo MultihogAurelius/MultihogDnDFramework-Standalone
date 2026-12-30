@@ -161,6 +161,9 @@ export function buildDefaultSettings() {
         adventureCompanionConnectionSource: "default",
         adventureCompanionConnectionProfileId: "",
         adventureCompanionCompletionPresetId: "",
+        spectatorPilotConnectionSource: "default",
+        spectatorPilotConnectionProfileId: "",
+        spectatorPilotCompletionPresetId: "",
 
         adventureCompanionMaxTokens: 0,
         characterCreationConnectionSource: "default",

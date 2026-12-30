@@ -16129,3 +16129,322 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .rt-sim-run-bar { margin-top: 10px; align-items: center; }
 .rt-sim-top-bar { margin-top: 6px; }
 .rt-world-map-export-btn { white-space: nowrap; }
+
+/* ── Spectator Mode (Ant Farm) ──────────────────────────────────────────── */
+#spectator-mode-toggle {
+    width: var(--bottomFormBlockSize);
+    height: var(--bottomFormBlockSize);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: var(--bottomFormIconSize);
+    cursor: pointer;
+    opacity: 0.7;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: opacity 150ms ease, color 150ms ease, filter 150ms ease;
+}
+#spectator-mode-toggle:hover,
+#spectator-mode-toggle:focus-visible {
+    opacity: 1;
+    filter: brightness(1.2);
+}
+#spectator-mode-toggle.is-spectating {
+    opacity: 1;
+    color: #5eead4;
+}
+
+.rt-spectator-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 6px;
+    padding: 8px 12px;
+    border: 1px solid rgba(94, 234, 212, 0.35);
+    border-radius: 10px;
+    background: rgba(15, 23, 32, 0.88);
+    backdrop-filter: blur(8px);
+    color: var(--SmartThemeBodyColor, #e5e7eb);
+    font-size: 13px;
+    line-height: 1.35;
+}
+.rt-spectator-strip[hidden],
+.rt-spectator-strip [hidden] {
+    display: none;
+}
+
+.rt-spectator-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+
+.rt-spectator-identity {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+}
+
+.rt-spectator-title {
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.rt-spectator-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.08);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+.rt-spectator-pill-preset[data-preset="competitive"] {
+    border-color: rgba(251, 191, 36, 0.5);
+    background: rgba(251, 191, 36, 0.16);
+    color: #fde68a;
+}
+.rt-spectator-pill-preset[data-preset="roleplay"] {
+    border-color: rgba(94, 234, 212, 0.48);
+    background: rgba(94, 234, 212, 0.14);
+    color: #99f6e4;
+}
+
+.rt-spectator-phase {
+    font-size: 12px;
+    opacity: 0.85;
+}
+.rt-spectator-phase[data-phase="pilot-deciding"],
+.rt-spectator-phase[data-phase="narrator-responding"],
+.rt-spectator-phase[data-phase="world-updating"],
+.rt-spectator-phase[data-phase="finishing-turn"] {
+    color: #99f6e4;
+    opacity: 1;
+}
+
+.rt-spectator-turns {
+    font-size: 12px;
+    opacity: 0.72;
+    white-space: nowrap;
+}
+
+.rt-spectator-actions,
+.rt-spectator-drawer-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.rt-spectator-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    margin: 0;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.08);
+    color: inherit;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    flex: none;
+    cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+.rt-spectator-btn:hover:enabled,
+.rt-spectator-btn:focus-visible:enabled {
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.36);
+    outline: none;
+}
+.rt-spectator-btn:disabled {
+    opacity: 0.42;
+    cursor: default;
+}
+
+.rt-spectator-btn-primary {
+    border-color: rgba(45, 212, 191, 0.55);
+    background: rgba(20, 184, 166, 0.24);
+    color: #ccfbf1;
+}
+.rt-spectator-btn-primary:hover:enabled,
+.rt-spectator-btn-primary:focus-visible:enabled {
+    background: rgba(20, 184, 166, 0.36);
+    border-color: rgba(94, 234, 212, 0.8);
+}
+
+.rt-spectator-btn-accent {
+    border-color: rgba(125, 211, 252, 0.5);
+    background: rgba(14, 165, 233, 0.2);
+    color: #e0f2fe;
+}
+.rt-spectator-btn-accent:hover:enabled,
+.rt-spectator-btn-accent:focus-visible:enabled {
+    background: rgba(14, 165, 233, 0.32);
+    border-color: rgba(125, 211, 252, 0.8);
+}
+
+.rt-spectator-btn-danger {
+    border-color: rgba(248, 113, 113, 0.48);
+    background: rgba(239, 68, 68, 0.16);
+    color: #fecaca;
+}
+.rt-spectator-btn-danger:hover:enabled,
+.rt-spectator-btn-danger:focus-visible:enabled {
+    background: rgba(239, 68, 68, 0.28);
+    border-color: rgba(248, 113, 113, 0.78);
+}
+
+.rt-spectator-error {
+    padding: 6px 9px;
+    border-radius: 8px;
+    border: 1px solid rgba(248, 113, 113, 0.5);
+    background: rgba(127, 29, 29, 0.35);
+    color: #fecaca;
+    font-size: 12px;
+}
+
+.rt-spectator-stop-summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(251, 191, 36, 0.42);
+    background: rgba(251, 191, 36, 0.1);
+    font-size: 12px;
+}
+.rt-spectator-stop-summary[data-category="broken-turn"] {
+    border-color: rgba(248, 113, 113, 0.5);
+    background: rgba(239, 68, 68, 0.14);
+}
+.rt-spectator-stop-summary[data-category="earned-defeat"] {
+    border-color: rgba(244, 114, 182, 0.45);
+    background: rgba(190, 24, 93, 0.16);
+}
+.rt-spectator-stop-summary[data-category="voluntary-retreat"] {
+    border-color: rgba(125, 211, 252, 0.45);
+    background: rgba(14, 116, 144, 0.18);
+}
+.rt-spectator-stop-action {
+    opacity: 0.78;
+    overflow-wrap: anywhere;
+}
+
+.rt-spectator-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.rt-spectator-drawer-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: 12px;
+    opacity: 0.8;
+}
+
+.rt-spectator-mode-toggle {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.rt-spectator-mode-btn.is-active {
+    border-color: rgba(94, 234, 212, 0.7);
+    background: rgba(20, 184, 166, 0.28);
+    color: #ccfbf1;
+}
+
+.rt-spectator-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+}
+.rt-spectator-field-label {
+    font-weight: 600;
+    opacity: 0.86;
+}
+.rt-spectator-field-compact {
+    min-width: 120px;
+    flex: 0 1 160px;
+}
+
+.rt-spectator-options-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+}
+
+.rt-spectator-input,
+.rt-spectator-textarea {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 9px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 7px;
+    background: rgba(0, 0, 0, 0.28);
+    color: inherit;
+    font-family: inherit;
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+.rt-spectator-textarea {
+    resize: vertical;
+    min-height: 58px;
+}
+
+#send_form.rt-spectator-locked #send_textarea {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+#send_form.rt-spectator-locked #send_but {
+    opacity: 0.35;
+    pointer-events: none;
+}
+#chat.rt-spectator-locked .rt-cyoa-choices button,
+#chat.rt-spectator-locked button[data-cyoa-bound] {
+    pointer-events: none;
+    opacity: 0.55;
+}
+
+.rt-spectator-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid rgba(94, 234, 212, 0.42);
+    background: rgba(20, 184, 166, 0.16);
+    color: #99f6e4;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.4;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+#chat .rt-story-action-pilot {
+    color: #99f6e4;
+}

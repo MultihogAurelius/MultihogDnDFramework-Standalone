@@ -59,6 +59,7 @@ import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { installStoryMode } from './src/ui/story-mode.js';
+import { installSpectatorUi } from './src/ui/spectator-ui.js';
 import { installCyoaKeyboardNav } from './src/ui/cyoa-keyboard-nav.js';
 import { power_user } from '../../power-user.js';
 import { applyMultihogUpdate, showMoreMessages, chat, deleteChatFrom, isGenerating, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock, reloadCurrentChat } from '../../../script.js';
@@ -311,6 +312,7 @@ function sleepMs(ms) {
 
 // The entrypoint mounts controllers after acknowledged campaign state loads.
 let trackerPanel = null;
+let spectatorUi = null;
 let displayedChatId = null;
 let bindLevelUpChoicesRef = null;
 let syncLevelUpChoicesRef = null;
@@ -370,6 +372,7 @@ export async function openCommittedChat(identity) {
         void trackerPanel?.renderRouter();
         loadAdventureCompanionForChat(null);
     }
+    void spectatorUi?.open(resolvedId || null);
     syncAllNarratorTogglesForUnlockState();
     bindNativeNarratorOptions();
     scheduleAgentManifestRefresh(true);
@@ -906,6 +909,10 @@ export const multihogReady = (async function init() {
         autoScroll: () => power_user.auto_scroll_chat_to_bottom,
         isGenerating,
         undoPending: deleteChatFrom,
+    });
+    spectatorUi = installSpectatorUi({
+        getChat: () => chat,
+        getHeaders: getRequestHeaders,
     });
     installCyoaKeyboardNav();
     installWandTrackerToggle();
@@ -1921,6 +1928,7 @@ export const multihogReady = (async function init() {
             if (generationUpdate) setCyoaGenerating(Boolean(streaming));
             updateCyoaStyle();
             if (!streaming) bindLevelUpChoicesIn(messageElement, message);
+            if (!streaming && message?.message_id) spectatorUi?.notifyMessageAdded(message.message_id);
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
             const journey = renderJourney(messageElement, message, generationUpdate, streaming);
             decorateChatXpAwards(messageElement?.querySelector?.('.mes_text'), message);

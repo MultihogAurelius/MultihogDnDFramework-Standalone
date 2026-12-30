@@ -1,6 +1,6 @@
 # Spectator Mode (Ant Farm)
 
-**Product proposal · Not shipped.** Spectator Mode is a first-class way to play Multihog. You cast a character, give them a purpose and watch them play the campaign in the same interface you use to play it yourself. You can spend the entire adventure watching, from the opening scene to the credits, without ever writing a line of dialogue.
+**First release shipped · Future proposals separated below.** Spectator Mode is a first-class way to play Multihog. You cast a character, give them a purpose and watch them play the campaign in the same interface you use to play it yourself. You can spend the entire adventure watching, from the opening scene to the credits, without ever writing a line of dialogue.
 
 The pleasure is in making a plan and seeing what someone else does with it. An order to recover a burial sword might lead to a firefight in the nave. The moment worth watching might come ten minutes later, when the heavily armed intruder decides to talk their way past a seal.
 
@@ -110,3 +110,19 @@ The milestone is one complete, watchable adventure with one delegated player. Mu
 - Place a hidden exit in author context. Verify the pilot cannot see it until discovery. Test a failed generation separately from a legitimate defeat.
 
 Cover control races and persistence with offline tests. Use the [spatial benchmark](spatial-authority-and-dungeon-benchmark.md) for simulation behavior only. Reserve the live viewing experience for human acceptance.
+
+## Shipped in first release
+
+The single-seat live Spectator Mode workflow is implemented and backed by SQLite state, revision checks, and the ordinary player turn path:
+
+- **Shared pilot module:** [spectator-pilot.js](../public/scripts/multihog/spectator-pilot.js) exports the default Roleplay and Competitive preset prompts, fixed `SPECTATOR_PLAYER_CONTRACT`, markup/private redaction, `buildSpectatorPilotMessages`, `buildPilotPrompt`, `sanitizePilotAction`, `detectPilotLoop`, `detectPilotDefeat`, and `classifySpectatorStop`. Reused by [spatial-navigation-qa.js](../scripts/spatial-navigation-qa.js) and [test-spatial-navigation-prompt.js](../scripts/test-spatial-navigation-prompt.js) (`--pilot-preset roleplay|competitive`).
+- **Prompt Library & connection slot:** Registered `spectatorCompetitivePrompt`, `spectatorRoleplayPrompt`, and read-only `readonly.spectatorPlayerContract` in [gameplay-prompts.js](../public/scripts/multihog/gameplay-prompts.js), [prompt-registry.js](../public/scripts/multihog/prompt-registry.js), and [factory-and-diff.js](../public/scripts/extensions/multihog/src/state/factory-and-diff.js). Added the **Spectator Pilot** connection slot in [connection-setups.js](../public/scripts/extensions/multihog/src/state/connection-setups.js), [schema-registry.js](../public/scripts/multihog/schema-registry.js), [defaults.js](../public/scripts/extensions/multihog/src/state/defaults.js), and [settings.html](../public/scripts/extensions/multihog/settings.html).
+- **SQLite authority & player-only context:** Added `multihog_spectator_sessions` in [schema.js](../src/multihog/schema.js), strictly redacted context building in [spectator-context.js](../src/multihog/spectator-context.js) (excludes `worldInstructions`, inactive lore, hidden maps, `[PRIVATE]`-only unrevealed exits, tool calls, and reasoning), utility registration in [utility-intents.js](../src/multihog/utility-intents.js) and [utility-generation-executor.js](../src/multihog/utility-generation-executor.js) (`maxAttempts: 1`, reasoning stripped), transactional lifecycle/triple-check submission in [spectator-service.js](../src/multihog/spectator-service.js), branch isolation in [branch-state.js](../src/multihog/branch-state.js), and HTTP endpoints under `/api/multihog/spectator/*` in [multihog.js](../src/endpoints/multihog.js).
+- **Browser UI & core hooks:** [spectator-client.js](../public/scripts/multihog/spectator-client.js), [spectator-controller.js](../public/scripts/multihog/spectator-controller.js), and [spectator-ui.js](../public/scripts/extensions/multihog/src/ui/spectator-ui.js) mounted in [index.js](../public/scripts/extensions/multihog/index.js) with dark and light theme styles in [style.css](../public/scripts/extensions/multihog/style.css) and [light-theme.css](../public/scripts/extensions/multihog/light-theme.css). Core hooks in [chat-submission-service.js](../public/scripts/chat-submission-service.js), [script.js](../public/script.js), and [story-mode.js](../public/scripts/extensions/multihog/src/ui/story-mode.js) mark agent-authored messages with a `Pilot` badge, reuse the existing turn profile resolver, and honor independent scrollback / **Follow live**.
+- **Unfinished proposals (not yet shipped):** Multi-seat players, unattended background play across disconnects/reloads, automated parallel batch playtesting runner, and dedicated post-campaign debrief view.
+
+### Verification
+
+- `npm --prefix public/scripts/extensions/multihog test`
+- `npm --prefix tests run test:unit -- --runTestsByPath spectator-mode.test.js branch-state.test.js companion-executor.test.js prompt-library-server-assembly.test.js`
+- `node scripts/test-spatial-navigation-prompt.js --dry-run --case cathedral-approach` (verifies shared pilot import)

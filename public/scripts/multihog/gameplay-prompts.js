@@ -16,6 +16,10 @@ import {
     DEFAULT_ADVENTURE_AUTOFILL_SYSTEM_PROMPT,
     DEFAULT_ADVENTURE_ECONOMY_SYSTEM_PROMPT,
 } from '../extensions/multihog/adventure-wizard-prompts.js';
+import {
+    DEFAULT_SPECTATOR_COMPETITIVE_PROMPT,
+    DEFAULT_SPECTATOR_ROLEPLAY_PROMPT,
+} from './spectator-pilot.js';
 
 /**
  * Pure gameplay prompt defaults & safe template expansion.
@@ -316,6 +320,8 @@ For expansion, return only JSON {"rooms":[{"id":"ward","name":"Ward","geometry":
     sceneArchiveSystemPrompt: DEFAULT_SCENE_ARCHIVE_SYSTEM_PROMPT,
     newNpcNamingRulePrompt: DEFAULT_NEW_NPC_NAMING_RULE,
     companionPersonaPrompt: DEFAULT_COMPANION_PERSONA_PROMPT,
+    spectatorCompetitivePrompt: DEFAULT_SPECTATOR_COMPETITIVE_PROMPT,
+    spectatorRoleplayPrompt: DEFAULT_SPECTATOR_ROLEPLAY_PROMPT,
     gameSystemSectionGeneratorPrompt: DEFAULT_GAME_SYSTEM_SECTION_GENERATOR_PROMPT,
     biographyGenerationStylePrompt: DEFAULT_BIOGRAPHY_GENERATION_STYLE_PROMPT,
     combatInitiativePrompt: LLM_INITIATIVE_PROMPT_ADDENDUM,

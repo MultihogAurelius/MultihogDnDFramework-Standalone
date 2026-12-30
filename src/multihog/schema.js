@@ -481,6 +481,32 @@ export function ensureMultihogSchema(database) {
             ON multihog_chronicle_accounts(owner_kind, owner_id, tick_id, evidence_revision);
         CREATE INDEX IF NOT EXISTS multihog_chronicle_job_lookup
             ON multihog_chronicle_accounts(owner_kind, owner_id, job_id);
+        CREATE TABLE IF NOT EXISTS multihog_spectator_sessions (
+            chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+            revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
+            status TEXT NOT NULL DEFAULT 'inactive' CHECK (status IN (
+                'inactive', 'paused', 'running', 'stepping', 'stopping', 'stopped'
+            )),
+            pending_stop_target TEXT CHECK (pending_stop_target IS NULL OR pending_stop_target IN ('paused', 'inactive')),
+            preset TEXT NOT NULL DEFAULT 'roleplay' CHECK (preset IN ('roleplay', 'competitive')),
+            objective TEXT NOT NULL DEFAULT '',
+            orders TEXT NOT NULL DEFAULT '',
+            orders_revision INTEGER NOT NULL DEFAULT 1 CHECK (orders_revision > 0),
+            turn_limit INTEGER CHECK (turn_limit IS NULL OR turn_limit >= 1),
+            turns_completed INTEGER NOT NULL DEFAULT 0 CHECK (turns_completed >= 0),
+            delay_ms INTEGER NOT NULL DEFAULT 1500 CHECK (delay_ms >= 0 AND delay_ms <= 30000),
+            controller_id TEXT,
+            authority_epoch INTEGER NOT NULL DEFAULT 1 CHECK (authority_epoch > 0),
+            active_pilot_run_id TEXT REFERENCES multihog_utility_runs(id) ON DELETE SET NULL,
+            active_generation_run_id TEXT REFERENCES multihog_generation_runs(id) ON DELETE SET NULL,
+            pending_submission_json TEXT CHECK (pending_submission_json IS NULL OR json_valid(pending_submission_json)),
+            last_action_message_id TEXT,
+            last_action_text TEXT NOT NULL DEFAULT '',
+            stop_reason_json TEXT CHECK (stop_reason_json IS NULL OR json_valid(stop_reason_json)),
+            action_history_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(action_history_json)),
+            location_history_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(location_history_json)),
+            updated_at INTEGER NOT NULL
+        ) STRICT;
     `);
     const variantColumns = new Set(database.prepare('PRAGMA table_info(multihog_message_variants)').all().map(row => row.name));
     if (!variantColumns.has('has_effects')) {

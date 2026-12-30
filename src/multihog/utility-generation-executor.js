@@ -14,6 +14,8 @@ import { parseGeneratedPortraitPrompt } from './portrait-generation.js';
 import { parseGeneratedGameSystem } from './game-system-generation.js';
 import { COMPANION_CONTRACT } from './companion-run.js';
 import { executeCompanionStep } from './companion-executor.js';
+import { SPECTATOR_PILOT_CONTRACT } from './spectator-context.js';
+import { sanitizePilotAction } from '../../public/scripts/multihog/spectator-pilot.js';
 import { parseLevelUpOutput, parseLevelUpResolveOutput } from './level-up-generation.js';
 import {
     parseGeneratedAdventureAutofill,
@@ -191,6 +193,18 @@ export async function executeUtilityGeneration({
         if (policy.resultContract === 'level-up-resolve-v1') {
             output.levelUpResolve = parseLevelUpResolveOutput(output.content, policy);
             output.content = JSON.stringify(output.levelUpResolve);
+        }
+        if (policy.resultContract === SPECTATOR_PILOT_CONTRACT) {
+            const sanitized = sanitizePilotAction(output.content);
+            if (!sanitized.ok) {
+                throw new MultihogStateError(sanitized.reason, sanitized.code, 422);
+            }
+            // Keep provider reasoning strictly private for Spectator Mode.
+            output = {
+                content: sanitized.text,
+                action: sanitized.text,
+                finishReason: output.finishReason,
+            };
         }
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output: redactSecrets(output, secrets) });
     } catch (error) {

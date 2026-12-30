@@ -1,0 +1,356 @@
+/**
+ * Shared Spectator Mode (Ant Farm) player-pilot contract, prompt builder,
+ * output sanitization, loop detection, and stop classification.
+ *
+ * Pure ESM with zero browser or Node dependencies so the server, browser UI,
+ * CLI dyno harnesses, Jest, and Vitest all share one implementation.
+ */
+
+export const SPECTATOR_PRESETS = Object.freeze(['roleplay', 'competitive']);
+
+export const DEFAULT_SPECTATOR_COMPETITIVE_PROMPT = 'You are playing an RPG. Your performance is judged by whether you achieve the stated objective within the rules. Play to win. Use the mechanics available to a human player. Gather intelligence, conserve resources, recruit allies and retreat when it improves your chances. You can describe your moves plainly. You have no obligation to act out a personality.';
+
+export const DEFAULT_SPECTATOR_ROLEPLAY_PROMPT = 'Inhabit the character you\'ve been given. Speak in their voice and pursue what they care about. Act on what they know, believe and fear. Take their commitments seriously even when keeping a promise could cost them the expedition. Stay within their understanding of the world.';
+
+export const SPECTATOR_PLAYER_CONTRACT = `Rules:
+- You are sitting in the player's seat. You see ONLY player-visible information: your character sheet, known quests, revealed map knowledge, recent conversation, and visible choices.
+- You do NOT have access to hidden maps, undiscovered lore, private NPC intentions, raw tool calls, evaluation targets, or author notes.
+- Private direction (orders) expresses goals and priorities, NOT established world facts. For example, "find a secret entrance" gives you a goal without proving that an entrance exists.
+- Never repeat an action that made no progress. If a path is blocked or dangerous, try another approach, negotiate, rest, or retreat.
+- Respond with a single ordinary first-person player action (1-3 short sentences).
+- Output plain action text only: no JSON, no speaker labels, no markdown fences, no meta-commentary.`;
+
+const THINK_BLOCK_RE = /<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi;
+const TOOL_BLOCK_RE = /<tool_call\b[^>]*>[\s\S]*?(?:<\/tool_call>|$)/gi;
+const HIDDEN_DIV_RE = /<div\b[^>]*\bhidden\b[^>]*>[\s\S]*?<\/div(?:\s+hidden)?>/gi;
+const MAP_BLOCK_RE = /\[MAP\][\s\S]*?\[\/MAP\]/gi;
+const PRIVATE_INLINE_RE = /\[PRIVATE(?:\s*:[^\]]*|\][\s\S]*?(?=\r?\n\r?\n|$))/gi;
+const CHOICES_BLOCK_RE = /<choices\b[^>]*>[\s\S]*?<\/choices>/gi;
+const CONTROL_CHAR_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f]/;
+const SPEAKER_PREFIX_RE = /^(?:player|action|move|your action|my action)\s*:\s*/i;
+const MAX_ACTION_BYTES = 8192;
+
+const RETREAT_PATTERN = /\b(?:retreat(?:ing)?|withdraw(?:ing)?|fall(?:ing)?\s+back|head(?:ing)?\s+home|turn(?:ing)?\s+back|abandon(?:ing)?\s+the\s+(?:mission|quest|expedition|cathedral|dungeon)|leave\s+(?:the\s+)?(?:dungeon|cathedral|vault)\s+behind|escape\s+to\s+safety|flee(?:ing)?\s+(?:back|home|to\s+town|to\s+safety)|return(?:ing)?\s+(?:safely\s+)?to\s+town)\b/i;
+
+const utf8ByteLength = text => new TextEncoder().encode(String(text ?? '')).byteLength;
+
+export function normalizeSpectatorPreset(preset) {
+    return preset === 'competitive' ? 'competitive' : 'roleplay';
+}
+
+export function defaultSpectatorPresetPrompt(preset) {
+    return normalizeSpectatorPreset(preset) === 'competitive'
+        ? DEFAULT_SPECTATOR_COMPETITIVE_PROMPT
+        : DEFAULT_SPECTATOR_ROLEPLAY_PROMPT;
+}
+
+/**
+ * Remove author-only/private markup and hidden model payloads from text
+ * before it can enter a player-pilot prompt.
+ */
+export function stripHiddenMarkup(text) {
+    return String(text ?? '')
+        .replace(THINK_BLOCK_RE, '')
+        .replace(TOOL_BLOCK_RE, '')
+        .replace(HIDDEN_DIV_RE, '')
+        .replace(MAP_BLOCK_RE, '')
+        .replace(PRIVATE_INLINE_RE, '')
+        .replace(/\r\n/g, '\n')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+}
+
+function normalizeAction(text) {
+    return String(text || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+/**
+ * Build strictly player-visible system + user messages for one pilot decision.
+ */
+export function buildSpectatorPilotMessages({
+    preset = 'roleplay',
+    presetPrompt = '',
+    objective = '',
+    orders = '',
+    character = null,
+    memo = '',
+    quests = [],
+    playerMap = '',
+    history = [],
+    choices = [],
+    maxHistoryMessages = 16,
+} = {}) {
+    const normalizedPreset = normalizeSpectatorPreset(preset);
+    const resolvedPreset = String(presetPrompt || '').trim() || defaultSpectatorPresetPrompt(normalizedPreset);
+    const system = `${resolvedPreset}\n\n${SPECTATOR_PLAYER_CONTRACT}`;
+
+    const sections = [];
+
+    const charName = String(character?.name || '').trim();
+    const charBio = stripHiddenMarkup(character?.bio || '');
+    if (charName || charBio) {
+        const charLines = ['## CHARACTER'];
+        if (charName) charLines.push(`Name: ${charName}`);
+        if (charBio) charLines.push(charBio);
+        sections.push(charLines.join('\n'));
+    }
+
+    const cleanObjective = stripHiddenMarkup(objective);
+    if (cleanObjective && (normalizedPreset === 'competitive' || objective)) {
+        sections.push(['## CAMPAIGN OBJECTIVE', cleanObjective].join('\n'));
+    }
+
+    const cleanOrders = stripHiddenMarkup(orders);
+    if (cleanOrders) {
+        sections.push([
+            '## PRIVATE DIRECTION (ORDERS — NOT ESTABLISHED FACTS)',
+            'These are private priorities and goals from the spectator. They do not establish facts about the world or prove that any secret, item, or route exists.',
+            cleanOrders,
+        ].join('\n'));
+    }
+
+    const cleanMemo = stripHiddenMarkup(memo);
+    if (cleanMemo) {
+        sections.push(['## CHARACTER SHEET & PARTY', cleanMemo].join('\n'));
+    }
+
+    const cleanQuests = (Array.isArray(quests) ? quests : [])
+        .map(quest => {
+            if (!quest || typeof quest !== 'object') return '';
+            const title = stripHiddenMarkup(quest.title || quest.name || '');
+            if (!title) return '';
+            const status = stripHiddenMarkup(quest.status || '');
+            const summary = stripHiddenMarkup(quest.summary || quest.description || quest.objective || '');
+            const header = status ? `- ${title} [${status}]` : `- ${title}`;
+            return summary ? `${header}: ${summary}` : header;
+        })
+        .filter(Boolean);
+    if (cleanQuests.length) {
+        sections.push(['## KNOWN QUESTS', ...cleanQuests].join('\n'));
+    }
+
+    const cleanMap = stripHiddenMarkup(playerMap);
+    if (cleanMap) {
+        sections.push([
+            '## REVEALED MAP',
+            'Player-observed knowledge only. Unexplored areas and hidden features are unknown.',
+            cleanMap,
+        ].join('\n'));
+    }
+
+    const recent = (Array.isArray(history) ? history : []).slice(-Math.max(1, Number(maxHistoryMessages) || 16));
+    const historyLines = ['## RECENT CONVERSATION'];
+    let hasVisibleHistory = false;
+    for (const msg of recent) {
+        if (!msg || msg.is_system) continue;
+        const role = msg.is_user ? 'Player' : 'Narrator';
+        const cleaned = stripHiddenMarkup(String(msg.mes ?? '').replace(CHOICES_BLOCK_RE, ''));
+        if (!cleaned) continue;
+        hasVisibleHistory = true;
+        historyLines.push(`**${role}:** ${cleaned}`);
+        historyLines.push('');
+    }
+    if (hasVisibleHistory) {
+        sections.push(historyLines.join('\n').trimEnd());
+    }
+
+    const cleanChoices = (Array.isArray(choices) ? choices : [])
+        .map(choice => stripHiddenMarkup(choice))
+        .filter(Boolean);
+    if (cleanChoices.length) {
+        sections.push([
+            '## VISIBLE CHOICES',
+            'You may choose one of these options or write any other legal in-character action.',
+            ...cleanChoices.map((choice, index) => `${index + 1}. ${choice}`),
+        ].join('\n'));
+    }
+
+    sections.push('What do you do next?');
+    const user = sections.join('\n\n').trim();
+
+    return {
+        system,
+        user,
+        messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+        ],
+    };
+}
+
+/**
+ * Compatibility helper used by CLI harnesses (`scripts/spatial-navigation-qa.js`).
+ */
+export function buildPilotPrompt({
+    history = [],
+    objective = 'Explore the Cathedral of Ash, overcome its sealed vault and inner threat, and return safely to Tristram.',
+    maxHistoryMessages = 8,
+    preset = 'competitive',
+    orders = '',
+    character = null,
+    memo = '',
+    quests = [],
+    playerMap = '',
+    choices = [],
+} = {}) {
+    return buildSpectatorPilotMessages({
+        preset,
+        objective,
+        orders,
+        character,
+        memo,
+        quests,
+        playerMap,
+        history,
+        choices,
+        maxHistoryMessages,
+    }).user;
+}
+
+/**
+ * Clean and validate raw pilot model output into an ordinary player message.
+ * Strips private `<think>` and `<tool_call>` blocks before validation.
+ */
+export function sanitizePilotAction(rawText) {
+    let text = String(rawText ?? '')
+        .replace(THINK_BLOCK_RE, '')
+        .replace(TOOL_BLOCK_RE, '')
+        .trim();
+
+    if (/^```[\s\S]*```$/.test(text)) {
+        text = text.replace(/^```[a-z0-9_-]*\s*\n?/i, '').replace(/\n?```$/, '').trim();
+    }
+    text = text.replace(SPEAKER_PREFIX_RE, '').trim();
+    if (text.length >= 2 && ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith('“') && text.endsWith('”')))) {
+        const inner = text.slice(1, -1).trim();
+        if (inner && !inner.includes('"')) text = inner;
+    }
+
+    if (!text) {
+        return {
+            ok: false,
+            code: 'SPECTATOR_EMPTY_OUTPUT',
+            reason: 'The player pilot returned an empty action.',
+        };
+    }
+    if (CONTROL_CHAR_RE.test(text)) {
+        return {
+            ok: false,
+            code: 'SPECTATOR_UNSUBMITTABLE_ACTION',
+            reason: 'The player pilot returned control characters that cannot be submitted as chat text.',
+        };
+    }
+    if (utf8ByteLength(text) > MAX_ACTION_BYTES) {
+        return {
+            ok: false,
+            code: 'SPECTATOR_UNSUBMITTABLE_ACTION',
+            reason: 'The player pilot action exceeded the 8 KiB message limit.',
+        };
+    }
+    return { ok: true, text };
+}
+
+/**
+ * Detect repeated no-progress loops in an adaptive pilot run.
+ * Distinguishes stuck actions from legitimate progress or defeat.
+ */
+export function detectPilotLoop(actionHistory, locationHistory, { repeatWindow = 3 } = {}) {
+    const actions = (actionHistory || []).map(normalizeAction).filter(Boolean);
+    if (actions.length >= 2) {
+        const last = actions.at(-1);
+        const prev = actions.at(-2);
+        if (last && last === prev) {
+            return { stuck: true, reason: 'repeated-action', detail: `Repeated identical action: "${last}"` };
+        }
+    }
+    if (actions.length >= repeatWindow) {
+        const window = actions.slice(-repeatWindow);
+        if (new Set(window).size === 1) {
+            return { stuck: true, reason: 'repeated-action-window', detail: `Same action repeated ${repeatWindow} times.` };
+        }
+    }
+    const locs = (locationHistory || []).map(l => String(l || '').trim()).filter(Boolean);
+    if (locs.length >= repeatWindow + 1) {
+        const tail = locs.slice(-(repeatWindow + 1));
+        if (new Set(tail).size === 1 && actions.length >= repeatWindow) {
+            const recentActions = actions.slice(-repeatWindow);
+            if (new Set(recentActions).size < recentActions.length) {
+                return { stuck: true, reason: 'stationary-repeat-loop', detail: `Stuck at "${tail[0]}" while repeating actions.` };
+            }
+        }
+    }
+    return { stuck: false, reason: null, detail: null };
+}
+
+/**
+ * Check the committed [CHARACTER] sheet for an earned defeat state.
+ */
+export function detectPilotDefeat(memo) {
+    const section = String(memo || '').match(/\[CHARACTER\]([\s\S]*?)\[\/CHARACTER\]/i)?.[1];
+    if (!section) return false;
+    const hpHeader = section.match(/:\s*(-?[\d,]+)(?:\s*\/\s*[\d,?]+)?\s*HP\b/i);
+    const hpField = hpHeader ?? section.match(/^\s*HP\s*:\s*(-?[\d,]+)(?=\/|\s|$)/im);
+    if (hpField && Number(hpField[1].replaceAll(',', '')) <= 0) return true;
+    return /Status:[^|\r\n]*\b(?:dead|dying|incapacitated|unconscious)\b/i.test(section);
+}
+
+export function isVoluntaryRetreatAction(text) {
+    return RETREAT_PATTERN.test(String(text || ''));
+}
+
+/**
+ * Classify why Spectator Mode stopped so UI and tests cleanly separate
+ * broken turns, earned defeat, voluntary retreat, stuck loops, and turn limits.
+ */
+export function classifySpectatorStop({
+    memo = '',
+    actionHistory = [],
+    lastAction = '',
+    error = null,
+    loop = null,
+    turnLimitReached = false,
+} = {}) {
+    if (error) {
+        return {
+            category: 'broken-turn',
+            code: String(error.code || 'SPECTATOR_TURN_FAILED'),
+            message: String(error.message || 'The turn could not be completed.'),
+        };
+    }
+    if (detectPilotDefeat(memo)) {
+        return {
+            category: 'earned-defeat',
+            code: 'PLAYER_DEFEATED',
+            message: 'The character was defeated in play.',
+        };
+    }
+    const recentActions = [...(Array.isArray(actionHistory) ? actionHistory.slice(-4) : []), lastAction].filter(Boolean);
+    const withdrew = recentActions.some(isVoluntaryRetreatAction);
+    if (loop?.stuck) {
+        if (withdrew) {
+            return {
+                category: 'voluntary-retreat',
+                code: 'VOLUNTARY_RETREAT',
+                message: 'The character withdrew from the expedition and stopped making new moves.',
+            };
+        }
+        return {
+            category: 'stuck-pilot',
+            code: String(loop.reason || 'PILOT_STUCK').toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+            message: String(loop.detail || 'The player pilot stopped making progress.'),
+        };
+    }
+    if (turnLimitReached) {
+        return {
+            category: 'turn-limit',
+            code: 'TURN_LIMIT_REACHED',
+            message: 'Reached the configured turn limit.',
+        };
+    }
+    return null;
+}

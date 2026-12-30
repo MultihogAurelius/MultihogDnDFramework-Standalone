@@ -28,11 +28,12 @@ it('individual choices write only their owning primitive and retain exact retry 
 it('Apply to All is one explicit field set, excludes the Combat Narrator, and retries without deriving another mutation', async () => {
     const f = fixture(); await f.preferences.set('connectionProfileId', 'saved-id'); await f.preferences.set('connectionSource', 'profile'); f.lose();
     await expect(f.preferences.applyAll('state_tracker')).rejects.toThrow('lost acknowledgement');
-    const response = await f.preferences.applyAll('state_tracker'); expect(response.appliedCount).toBe(12);
+    const response = await f.preferences.applyAll('state_tracker'); expect(response.appliedCount).toBe(13);
     expect(f.write.mock.calls.at(-1)).toEqual(f.write.mock.calls.at(-2));
-    const changed = f.write.mock.calls.at(-1)[0]; expect(Object.keys(changed)).toHaveLength(36);
+    const changed = f.write.mock.calls.at(-1)[0]; expect(Object.keys(changed)).toHaveLength(39);
     expect(changed).toMatchObject({ characterCreationConnectionProfileId: 'saved-id', routerConnectionSource: 'profile',
-        chronicleConnectionProfileId: 'saved-id', spatialAgentConnectionSource: 'profile', spatialAgentConnectionProfileId: 'saved-id' });
+        chronicleConnectionProfileId: 'saved-id', spatialAgentConnectionSource: 'profile', spatialAgentConnectionProfileId: 'saved-id',
+        spectatorPilotConnectionSource: 'profile', spectatorPilotConnectionProfileId: 'saved-id' });
     expect(changed.combatInitializerConnectionProfileId).toBe('saved-id');
     for (const key of ['combatConnectionProfileId', 'combatCompletionPresetId', 'combatProfileAutoSwitch']) expect(changed).not.toHaveProperty(key);
 });

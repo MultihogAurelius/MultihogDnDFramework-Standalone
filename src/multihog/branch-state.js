@@ -124,7 +124,20 @@ export function captureBranchBaseline(database, { chatId, boundary, boundaryVari
                 committedAt: Number(row.committedAt),
             }))
             : [];
-        return { chatId, components, scopeId, scopeState: scope ? JSON.parse(scope.state_json) : {}, books, effects, subjects, occupancies, profile, needsRebuild: false };
+        const hasSpectator = Boolean(database.prepare(
+            'SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'multihog_spectator_sessions\'',
+        ).get());
+        const spectatorRow = hasSpectator
+            ? database.prepare('SELECT preset, objective, orders, turn_limit, delay_ms FROM multihog_spectator_sessions WHERE chat_id = ?').get(chatId)
+            : null;
+        const spectator = spectatorRow ? {
+            preset: spectatorRow.preset,
+            objective: spectatorRow.objective,
+            orders: spectatorRow.orders,
+            turnLimit: spectatorRow.turn_limit == null ? null : Number(spectatorRow.turn_limit),
+            delayMs: Number(spectatorRow.delay_ms),
+        } : null;
+        return { chatId, components, scopeId, scopeState: scope ? JSON.parse(scope.state_json) : {}, books, effects, subjects, occupancies, profile, spectator, needsRebuild: false };
     } finally {
         database.exec('ROLLBACK TO branch_baseline');
         database.exec('RELEASE branch_baseline');
@@ -346,6 +359,24 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
         const profile = JSON.stringify(baseline.profile);
         database.prepare('INSERT INTO multihog_rebuild_profiles(chat_id, profile_json, checksum, updated_at) VALUES (?, ?, ?, ?)')
             .run(targetChatId, profile, hash(profile), now);
+    }
+    if (baseline.spectator) {
+        database.prepare(`INSERT INTO multihog_spectator_sessions(
+            chat_id, revision, status, pending_stop_target, preset, objective, orders,
+            orders_revision, turn_limit, turns_completed, delay_ms, controller_id,
+            authority_epoch, active_pilot_run_id, active_generation_run_id,
+            pending_submission_json, last_action_message_id, last_action_text,
+            stop_reason_json, action_history_json, location_history_json, updated_at
+        ) VALUES (?, 1, 'paused', NULL, ?, ?, ?, 1, ?, 0, ?, NULL, 1, NULL, NULL, NULL, NULL, '', NULL, '[]', '[]', ?)`)
+            .run(
+                targetChatId,
+                baseline.spectator.preset,
+                baseline.spectator.objective,
+                baseline.spectator.orders,
+                baseline.spectator.turnLimit == null ? null : Number(baseline.spectator.turnLimit),
+                Number(baseline.spectator.delayMs ?? 1500),
+                now,
+            );
     }
     pruneVariantEffectData(database);
     return {

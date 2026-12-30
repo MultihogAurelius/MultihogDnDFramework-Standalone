@@ -412,6 +412,29 @@
                             <span>Companion &amp; Tools</span>
                         </h3>
                         <div id="rpg_connection_slot_adventure_companion" class="rt-connection-drawer-slot"></div>
+                        <div id="rpg_connection_slot_spectator_pilot" class="rt-connection-drawer-slot">
+                            <div class="inline-drawer rt-central-connection-drawer" data-connection-key="spectator_pilot">
+                                <div class="inline-drawer-toggle inline-drawer-header rt-centered-drawer-header rt-central-connection-header">
+                                    <b>Spectator Pilot</b>
+                                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
+                                </div>
+                                <div class="inline-drawer-content">
+                                    <div class="flex-container flexFlowColumn gap-1">
+                                        <div style="font-size: 0.75em; opacity: 0.6; line-height: 1.35; margin-bottom: 4px;">Chooses player actions in Spectator Mode using only player-visible context.</div>
+                                        <label for="rpg_spectator_pilot_connection_source">Connection Source</label>
+                                        <select id="rpg_spectator_pilot_connection_source" class="text_pole">
+                                            <option value="default">Main API</option>
+                                            <option value="profile">Saved SQLite profile</option>
+                                        </select>
+                                        <div id="rpg_spectator_pilot_profile_group" style="display:none;">
+                                            <select id="rpg_spectator_pilot_connection_profile" class="text_pole" aria-label="Saved SQLite profile"></select>
+                                        </div>
+                                        <label for="rpg_spectator_pilot_completion_preset">Preset</label>
+                                        <select id="rpg_spectator_pilot_completion_preset" class="text_pole"></select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                         <div id="rpg_connection_slot_game_system_wizard" class="rt-connection-drawer-slot"></div>
                     </section>
 

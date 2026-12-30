@@ -79,6 +79,18 @@ Smooth Streaming paces the reply text independently of how fast the model produc
 
 If the full reply arrives before any preview can be shown, Smooth Streaming reveals it at the same pace as a live preview.
 
+## Spectator Mode (Ant Farm)
+
+Spectator Mode lets an AI player pilot your character in the same live campaign interface. Click the **eye** button (**Spectate**) beside the message controls to open the compact control strip without leaving the chat, map, or sheet.
+
+- **Roleplay Mode** inhabits the character you've been given using their persona, voice, knowledge, and commitments. Orders are optional — the character's existing persona is enough to start.
+- **Competitive Mode** frames play around achieving the stated campaign objective efficiently within the rules. Supply or refine the **Campaign Objective** in the briefing drawer.
+- **Live controls:** **Play / Resume** (with optional turn limit and reading delay), **Pause** (stops the next submission immediately while letting an accepted Narrator turn finish cleanly), **Step** (one action then pause), **Edit orders** (revises private direction for future turns), and **Take over** (restores normal manual input once any accepted turn settles; you can hand the seat back later in the same chat).
+- **Visibility boundary:** The pilot sees only player-visible information — character sheet, known quests, revealed map knowledge, recent conversation, and visible choices. Hidden maps, unrevealed exits marked `[PRIVATE]`, inactive lore, author instructions, raw tool payloads, and provider reasoning are excluded. Private orders guide priorities without establishing world facts.
+- **Reading history:** Scroll up during play to pause auto-scroll without stopping the game. **First unseen** jumps to the first new action since you scrolled up, and **Follow live** catches up to the bottom without advancing time.
+- **Connection:** Configure the pilot's model under **Connections & Models → Companion & Tools → Spectator Pilot**. Preset instructions are editable in the Prompt Library under **Spectator Mode**.
+- **Stops & safety:** Only one tab may drive a campaign at a time. Reloading or switching chats pauses further pilot decisions until you explicitly resume. Stops distinguish earned defeat, voluntary retreat, stuck loops, turn limits, and broken turns.
+
 ## The Core Components
 
 1. **The System Prompt** â€” the brain of the Game Master (GM) / Narrator; game logic lives here.

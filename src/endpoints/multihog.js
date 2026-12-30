@@ -19,6 +19,13 @@ import { createWorldSimulationRuntime, NATIVE_WORLD_PROFILE_ID } from '../multih
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
 import { runWorldSimulationTick } from '../multihog/world-simulation-worker.js';
 import { listArchitectCharacterCards } from '../multihog/map-architect-character-references.js';
+import {
+    commitPilotTurn,
+    configureSpectator,
+    controlSpectator,
+    getSpectatorStatus,
+    requestPilotDecision,
+} from '../multihog/spectator-service.js';
 
 export const router = express.Router();
 
@@ -800,4 +807,105 @@ router.post('/images/jobs/:jobId/retry', (request, response) => {
 // Cached clients may not recreate browser-lifetime image requests.
 router.post('/images/pollinations', (_request, response) => {
     response.status(410).json({ code: 'IMAGE_JOB_REQUIRED', error: 'Reload to use durable server image jobs.' });
+});
+
+router.get('/spectator/status', (request, response) => {
+    try {
+        response.set('Cache-Control', 'no-store');
+        response.set('ETag', false);
+        const repository = repositoryFor(request);
+        response.json(getSpectatorStatus({
+            database: repository.database,
+            repository,
+            chatId: String(request.query.chatId || ''),
+            controllerId: request.query.controllerId ? String(request.query.controllerId) : null,
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/spectator/config', (request, response) => {
+    try {
+        const repository = repositoryFor(request);
+        const body = request.body || {};
+        response.json(configureSpectator({
+            database: repository.database,
+            repository,
+            coordinator: getMultihogCoordinator(request.user.directories.root),
+            chatId: body.chatId,
+            expectedSessionRevision: body.expectedSessionRevision,
+            preset: body.preset,
+            objective: body.objective,
+            orders: body.orders,
+            turnLimit: body.turnLimit,
+            delayMs: body.delayMs,
+            controllerId: body.controllerId,
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/spectator/control', (request, response) => {
+    try {
+        const repository = repositoryFor(request);
+        const body = request.body || {};
+        response.json(controlSpectator({
+            database: repository.database,
+            repository,
+            coordinator: getMultihogCoordinator(request.user.directories.root),
+            chats: getChatStateRepository(request.user.directories),
+            chatId: body.chatId,
+            action: body.action,
+            controllerId: body.controllerId,
+            expectedSessionRevision: body.expectedSessionRevision,
+            expectedChatRevision: body.expectedChatRevision,
+            loadToken: body.loadToken,
+            takeControl: body.takeControl === true,
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/spectator/decide', (request, response) => {
+    try {
+        const repository = repositoryFor(request);
+        const body = request.body || {};
+        response.status(202).json(requestPilotDecision({
+            database: repository.database,
+            repository,
+            coordinator: getMultihogCoordinator(request.user.directories.root),
+            chats: getChatStateRepository(request.user.directories),
+            chatId: body.chatId,
+            controllerId: body.controllerId,
+            authorityEpoch: body.authorityEpoch,
+            expectedSessionRevision: body.expectedSessionRevision,
+            expectedOrdersRevision: body.expectedOrdersRevision,
+            expectedChatRevision: body.expectedChatRevision,
+            loadToken: body.loadToken,
+            profileId: body.profileId,
+            expectedProfileRevision: body.expectedProfileRevision,
+            expectedGlobalRevision: body.expectedGlobalRevision,
+            expectedCampaignRevision: body.expectedCampaignRevision,
+            expectedTrackerRevision: body.expectedTrackerRevision,
+            mutationId: body.mutationId,
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/spectator/commit-turn', (request, response) => {
+    try {
+        const repository = repositoryFor(request);
+        const body = request.body || {};
+        response.json(commitPilotTurn({
+            database: repository.database,
+            repository,
+            chats: getChatStateRepository(request.user.directories),
+            chatId: body.chatId,
+            controllerId: body.controllerId,
+            authorityEpoch: body.authorityEpoch,
+            pilotRunId: body.pilotRunId,
+            loadToken: body.loadToken,
+            profileId: body.profileId,
+            agentProfileIds: body.agentProfileIds || {},
+            mapDistanceMode: body.mapDistanceMode,
+            combatPrefetch: body.combatPrefetch,
+        }));
+    } catch (error) { sendError(response, error); }
 });

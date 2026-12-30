@@ -26,6 +26,7 @@ import { buildWizardSystemPrompt } from './game-system-contract.js';
 import { creationProfile, creationRequest, creationSystem, expandCreationTemplate } from './creation-prompts.js';
 import { GAMEPLAY_PROMPT_DEFAULTS } from './gameplay-prompts.js';
 import { COMPANION_ACTION_CONTRACT } from './companion-contract.js';
+import { SPECTATOR_PLAYER_CONTRACT } from './spectator-pilot.js';
 import { buildManagedMainPrompt } from './managed-main.js';
 import { extractTopLevelSections } from './prompt-sections.js';
 import { findActiveUnlockedBaseOverride } from '../extensions/multihog/src/state/section-enabled.js';
@@ -431,6 +432,26 @@ function buildStaticEntries() {
             whenSent: 'Every Adventure Companion message. The 4-action security boundary remains fixed.',
             key: 'companionPersonaPrompt',
             originalLocation: { tabId: 'companion', label: 'Adventure Companion', selector: '' },
+        }),
+        makeFieldEntry({
+            id: 'spectator.competitive',
+            name: 'Spectator: Competitive Mode',
+            category: 'narrator',
+            subcategory: 'Spectator Mode',
+            purpose: 'Instructions given to the delegated player pilot when Spectate is set to Competitive Mode.',
+            whenSent: 'Every Spectator pilot decision in Competitive Mode. The player-only visibility contract remains fixed.',
+            key: 'spectatorCompetitivePrompt',
+            originalLocation: { tabId: 'spectator', label: 'Spectate → Competitive Mode', selector: '#spectator-control-strip' },
+        }),
+        makeFieldEntry({
+            id: 'spectator.roleplay',
+            name: 'Spectator: Roleplay Mode',
+            category: 'narrator',
+            subcategory: 'Spectator Mode',
+            purpose: 'Instructions given to the delegated player pilot when Spectate is set to Roleplay Mode.',
+            whenSent: 'Every Spectator pilot decision in Roleplay Mode. The player-only visibility contract remains fixed.',
+            key: 'spectatorRoleplayPrompt',
+            originalLocation: { tabId: 'spectator', label: 'Spectate → Roleplay Mode', selector: '#spectator-control-strip' },
         }),
     );
 
@@ -1319,6 +1340,16 @@ function buildStaticEntries() {
             whenSent: 'Inside [MAPPED_SITES — INTERNAL] when mapped sites exist.',
             readonlyReason: 'Canonical geography and room identity are server-owned; the reconciliation gate projects the final footer from committed occupancy.',
             getText: () => spatialPrompts.MAPPED_FOOTER_GUIDANCE,
+        }),
+        makeReadonlyEntry({
+            id: 'readonly.spectatorPlayerContract',
+            name: 'Spectator Player Visibility Contract',
+            category: 'tools',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Enforces the player-only context boundary, orders-vs-facts separation, and plain-action output format for Spectator Mode.',
+            whenSent: 'Appended to every Spectator Mode pilot decision.',
+            readonlyReason: 'Enforces fair play and prevents hidden maps, undiscovered lore, or author instructions from leaking to the player seat.',
+            getText: () => SPECTATOR_PLAYER_CONTRACT,
         }),
         makeReadonlyEntry({
             id: 'readonly.shadowSpatialJudge',

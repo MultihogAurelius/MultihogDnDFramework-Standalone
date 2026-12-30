@@ -1,4 +1,5 @@
 import { redactNarrationDetailed } from '../src/multihog/shadow-spatial-judgment.js';
+export { buildPilotPrompt, detectPilotLoop } from '../public/scripts/multihog/spectator-pilot.js';
 
 export const PROSE_REVIEW_SYSTEM_PROMPT = `You are an independent prose continuity reviewer for a tabletop RPG spatial benchmark.
 You are given:
@@ -39,14 +40,6 @@ Rules:
 
 const TOOL_BLOCK_RE = /<tool_call\b[^>]*>[\s\S]*?(?:<\/tool_call>|$)/gi;
 const THINK_BLOCK_RE = /<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi;
-
-function normalizeAction(text) {
-    return String(text || '')
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
 
 function replayCmd({ scenario, seed, retries }) {
     const parts = [
@@ -244,62 +237,4 @@ export function validateProseReviewVerdict(rawOutput, { narrationEmpty = false }
         },
         errors: [],
     };
-}
-
-/**
- * Build a player-only prompt for the adaptive pilot.
- * Strips <think>, tool calls/payloads, and any internal metadata.
- */
-export function buildPilotPrompt({ history = [], objective = 'Explore the Cathedral of Ash, overcome its sealed vault and inner threat, and return safely to Tristram.', maxHistoryMessages = 8 } = {}) {
-    const recent = (Array.isArray(history) ? history : []).slice(-maxHistoryMessages);
-    const lines = [
-        '## OBJECTIVE',
-        String(objective).trim(),
-        '',
-        '## VISIBLE HISTORY',
-    ];
-    for (const msg of recent) {
-        const role = msg?.is_user ? 'Player' : 'Narrator';
-        const cleaned = String(msg?.mes ?? '')
-            .replace(THINK_BLOCK_RE, '')
-            .replace(TOOL_BLOCK_RE, '')
-            .trim();
-        if (!cleaned) continue;
-        lines.push(`**${role}:** ${cleaned}`);
-        lines.push('');
-    }
-    lines.push('What do you do next?');
-    return lines.join('\n').trim();
-}
-
-/**
- * Detect repeated no-progress loops in an adaptive pilot run.
- * Distinguishes stuck actions from legitimate progress or defeat.
- */
-export function detectPilotLoop(actionHistory, locationHistory, { repeatWindow = 3 } = {}) {
-    const actions = (actionHistory || []).map(normalizeAction).filter(Boolean);
-    if (actions.length >= 2) {
-        const last = actions.at(-1);
-        const prev = actions.at(-2);
-        if (last && last === prev) {
-            return { stuck: true, reason: 'repeated-action', detail: `Repeated identical action: "${last}"` };
-        }
-    }
-    if (actions.length >= repeatWindow) {
-        const window = actions.slice(-repeatWindow);
-        if (new Set(window).size === 1) {
-            return { stuck: true, reason: 'repeated-action-window', detail: `Same action repeated ${repeatWindow} times.` };
-        }
-    }
-    const locs = (locationHistory || []).map(l => String(l || '').trim()).filter(Boolean);
-    if (locs.length >= repeatWindow + 1) {
-        const tail = locs.slice(-(repeatWindow + 1));
-        if (new Set(tail).size === 1 && actions.length >= repeatWindow) {
-            const recentActions = actions.slice(-repeatWindow);
-            if (new Set(recentActions).size < recentActions.length) {
-                return { stuck: true, reason: 'stationary-repeat-loop', detail: `Stuck at "${tail[0]}" while repeating actions.` };
-            }
-        }
-    }
-    return { stuck: false, reason: null, detail: null };
 }

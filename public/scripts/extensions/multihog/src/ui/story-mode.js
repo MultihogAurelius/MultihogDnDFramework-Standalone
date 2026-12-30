@@ -168,8 +168,11 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         const pending = !selected && after?.is_user;
         const input = pending ? after : before?.is_user ? before : null;
         const caption = input?.mes?.trim() || '';
+        const isPilot = Boolean(input?.extra?.spectator?.authoredBy === 'spectator');
+        const labelText = caption ? (isPilot ? '↳ [Pilot] ' + caption : '↳ ' + caption) : '';
         action.hidden = !caption;
-        if (action.textContent !== '↳ ' + caption) action.textContent = '↳ ' + caption;
+        action.classList.toggle('rt-story-action-pilot', isPilot);
+        if (action.textContent !== labelText) action.textContent = labelText;
         prev.disabled = loading || (!at && !chat.querySelector('#show_more_messages'));
         next.disabled = !selected;
         present.hidden = !selected;

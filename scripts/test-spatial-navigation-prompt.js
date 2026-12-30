@@ -15,6 +15,7 @@ import { scenarios, start } from './spatial-navigation-cases.js';
 import { isCombatMemoActive } from '../public/scripts/multihog/combat-state.js';
 import { changes, classifyTurnOutcome, providerPass, providerWireEffort, summarizeAgentRecovery, withoutRevision } from './spatial-navigation-recovery.js';
 import { ADAPTIVE_PILOT_SYSTEM_PROMPT, buildFailureIndex, buildPilotPrompt, buildProseReviewInput, detectPilotLoop, PROSE_REVIEW_SYSTEM_PROMPT, readCompletedRunKeys, validateProseReviewVerdict } from './spatial-navigation-qa.js';
+import { buildSpectatorPilotMessages, sanitizePilotAction } from '../public/scripts/multihog/spectator-pilot.js';
 import { captureGitProvenance, writeRunMeta } from './verify-spatial-evidence.js';
 
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
@@ -36,6 +37,7 @@ const { values: options } = parseArgs({ options: {
     pilot: { type: 'boolean' }, 'pilot-max-turns': { type: 'string', default: '30' },
     'pilot-objective': { type: 'string' }, 'pilot-model': { type: 'string' },
     'pilot-base-url': { type: 'string' }, 'pilot-character': { type: 'string' },
+    'pilot-preset': { type: 'string' },
 } });
 
 function integer(name, minimum) {
@@ -701,13 +703,29 @@ async function runPilotScenario(scenario, model, pilotModel, number, setting) {
                 is_user: Boolean(msg.is_user),
                 mes: msg.mes || '',
             }));
-            const pilotUserPrompt = buildPilotPrompt({
-                history: visibleMessages,
-                objective: pilotObjective,
-            });
+            const pilotPreset = options['pilot-preset']?.trim().toLowerCase() || '';
+            if (pilotPreset && pilotPreset !== 'roleplay' && pilotPreset !== 'competitive') {
+                throw new Error('Invalid --pilot-preset ' + JSON.stringify(pilotPreset) + '. Use roleplay or competitive.');
+            }
+            const pilotMessages = pilotPreset
+                ? buildSpectatorPilotMessages({
+                    preset: pilotPreset,
+                    objective: pilotPreset === 'competitive' ? pilotObjective : '',
+                    orders: pilotPreset === 'roleplay' ? pilotObjective : '',
+                    history: visibleMessages,
+                    maxHistoryMessages: 8,
+                })
+                : {
+                    system: ADAPTIVE_PILOT_SYSTEM_PROMPT,
+                    user: buildPilotPrompt({
+                        history: visibleMessages,
+                        objective: pilotObjective,
+                    }),
+                };
+            const pilotUserPrompt = pilotMessages.user;
             if (dry) {
                 emit({ type: 'pilot-prompt', scenario: scenario.name, run: number, turn: index + 1,
-                    system: ADAPTIVE_PILOT_SYSTEM_PROMPT, user: pilotUserPrompt });
+                    preset: pilotPreset || null, system: pilotMessages.system, user: pilotUserPrompt });
                 pilotStopReason = 'dry-run';
                 break;
             }
@@ -718,7 +736,7 @@ async function runPilotScenario(scenario, model, pilotModel, number, setting) {
                 body: JSON.stringify({
                     model: pilotModel,
                     messages: [
-                        { role: 'system', content: ADAPTIVE_PILOT_SYSTEM_PROMPT },
+                        { role: 'system', content: pilotMessages.system },
                         { role: 'user', content: pilotUserPrompt },
                     ],
                     stream: false,
@@ -726,12 +744,12 @@ async function runPilotScenario(scenario, model, pilotModel, number, setting) {
                 }),
             });
             const pilotData = await pilotResponse.json();
-            const pilotAction = String(pilotData?.choices?.[0]?.message?.content || '')
-                .replace(PILOT_THINK_RE, '')
-                .trim();
+            const rawPilotContent = String(pilotData?.choices?.[0]?.message?.content || '');
+            const sanitizedPilot = sanitizePilotAction(rawPilotContent);
+            const pilotAction = sanitizedPilot.ok ? sanitizedPilot.text : '';
             const pilotMs = Math.round(performance.now() - pilotStarted);
             emit({ type: 'pilot-action', scenario: scenario.name, run: number, turn: index + 1,
-                pilotModel, action: pilotAction, ms: pilotMs, usage: pilotData?.usage || null });
+                pilotModel, preset: pilotPreset || null, action: pilotAction, ms: pilotMs, usage: pilotData?.usage || null });
             if (!pilotAction) {
                 pilotStopReason = 'empty-pilot-action';
                 stalledInPlay = true;

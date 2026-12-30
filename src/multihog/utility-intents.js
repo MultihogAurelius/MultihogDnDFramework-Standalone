@@ -12,6 +12,7 @@ import { buildNpcGenerationPayload, validateNpcGenerationIntent } from './npc-ge
 import { buildPortraitPayload, validatePortraitIntent } from './portrait-generation.js';
 import { buildGameSystemPayload, validateGameSystemIntent } from './game-system-generation.js';
 import { buildCompanionPayload, validateCompanionIntent } from './companion-context.js';
+import { buildSpectatorPilotPayload, validateSpectatorPilotIntent } from './spectator-context.js';
 import { buildLevelUpPayload, validateLevelUpIntent } from './level-up-generation.js';
 import {
     buildAdventureAutofillPayload,
@@ -82,6 +83,8 @@ const definitions = {
     'dice-builder': { purpose: 'Dice Builder', scopes: ['global'], kind: 'dice-builder', error: 'INVALID_DICE_INTENT', validate: validateDiceIntent, build: buildDicePayload },
     'companion-turn': { purpose: 'Adventure Companion', scopes: ['global', 'campaign'], kind: 'companion-turn', tracker: 'campaign', companion: 'campaign',
         error: 'INVALID_COMPANION_INTENT', validate: validateCompanionIntent, build: buildCompanionPayload },
+    'spectator-pilot': { purpose: 'Spectator Pilot', scopes: ['campaign'], kind: 'spectator-pilot', tracker: true,
+        error: 'INVALID_SPECTATOR_INTENT', validate: validateSpectatorPilotIntent, build: buildSpectatorPilotPayload },
     'game-system-preview': { purpose: 'Game Systems Wizard', scopes: ['global', 'campaign'], kind: 'game-system', tracker: 'campaign',
         error: 'INVALID_GAME_SYSTEM_INTENT', validate: validateGameSystemIntent, build: buildGameSystemPayload },
     'portrait-subject': { purpose: 'Visual Prompt', scopes: ['campaign'], kind: 'visual-prompt', tracker: true, visual: true,
