@@ -65,6 +65,7 @@ const turnLimit = options.turns && integer('turns', 1);
 const promptEpoch = Date.UTC(2026, 0, 1, 8);
 const MAX_CHECKPOINT_RECOVERIES = 2;
 const MAX_CAMPAIGN_RECOVERIES = 6;
+const POST_TURN_RETRY_WAIT_LIMIT = 8;
 const PRIVATE_TOOLS = new Set(['inspect_connected_map', 'start_combat', 'join_combat']);
 function seededRandom(seedString) {
     let state = parseInt(createHash('sha256').update(String(seedString)).digest('hex').slice(0, 8), 16) || 1;
@@ -383,11 +384,17 @@ async function drainTurn(fixture, coordinator, runId, evidence) {
             if (resumed) continue;
         }
         const waiting = run.jobs.filter(job => job.status === 'waiting_retry');
-        if (!waiting.length || waited >= retries || dry) return run;
+        if (!waiting.length || dry) return run;
+        // Post-turn required jobs allow up to 4 production attempts (3 durable retries).
+        // Keep draining them past --retries so the runner does not strand a job in
+        // waiting_retry and trigger TURN_BARRIER_PENDING on the next turn.
+        const waitingNarrator = waiting.some(job => job.kind === 'narrator');
+        const waitLimit = waitingNarrator ? retries : Math.max(retries, POST_TURN_RETRY_WAIT_LIMIT);
+        if (waited >= waitLimit) return run;
         waited++;
         emit({ type: 'scheduled-retry', scenario: evidence.scenario, run: evidence.run, turn: evidence.turn, jobs: waiting });
         const next = Math.min(...waiting.map(job => job.nextAttemptAt));
-        await delay(Math.max(0, next - Date.now()));
+        await delay(Math.max(50, next - Date.now() + 50));
     }
 }
 
