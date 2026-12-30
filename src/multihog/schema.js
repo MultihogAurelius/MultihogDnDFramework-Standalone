@@ -259,6 +259,19 @@ export function ensureMultihogSchema(database) {
             ON multihog_message_occupancy(chat_id, committed_at DESC);
         CREATE INDEX IF NOT EXISTS multihog_message_occupancy_variant
             ON multihog_message_occupancy(variant_id);
+        CREATE TABLE IF NOT EXISTS multihog_migration_issues (
+            id TEXT PRIMARY KEY,
+            migration_key TEXT NOT NULL,
+            chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+            message_id TEXT REFERENCES chat_messages(message_id) ON DELETE CASCADE,
+            variant_id TEXT REFERENCES multihog_message_variants(id) ON DELETE CASCADE,
+            issue_code TEXT NOT NULL,
+            raw_value TEXT NOT NULL DEFAULT '',
+            details_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(details_json)),
+            created_at INTEGER NOT NULL
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_migration_issues_chat
+            ON multihog_migration_issues(chat_id, migration_key, created_at DESC);
         CREATE TABLE IF NOT EXISTS multihog_bench_timers (
             chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
             id TEXT NOT NULL,

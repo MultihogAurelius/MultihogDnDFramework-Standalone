@@ -1,5 +1,5 @@
 import { prepareBatch, commitBatch, visibleBeat, combatEndLine, combatRetryTurnLine } from './combat-chain.js';
-import { applyLiveCombatActivation, completeCombatFooter, expandPromptMacros, mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
+import { applyLiveCombatActivation, completeCombatFooter, expandPromptMacros } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { applyPromptRegexScripts, REGEX_PLACEMENT } from '../../public/scripts/multihog/prompt-regex.js';
 import { measurePromptText } from './prompt-accounting.js';
 import { modelCorrection } from './model-correction.js';
@@ -12,13 +12,11 @@ import { CREATE_AREA_MAP_TOOL_NAME } from './map-architect-executor.js';
 import { createNarratorDiceTools, DICE_TOOL_NAMES } from './dice-tools.js';
 import { executeJoinParty } from './party-recruitment.js';
 import { createNarratorStartCombatTool, executeJoinCombatTool } from './combat-initializer.js';
-import { INSPECT_CONNECTED_MAP_TOOL, INSPECT_CONNECTED_MAP_TOOL_NAME, createConnectedMapInspector } from './connected-map-inspection.js';
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
 import { START_COMBAT_TOOL_NAME } from '../../public/scripts/multihog/combat-tool-contract.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { attachJourney, executeTravel, survey, SURVEY_TOOL, TRAVEL_TOOL } from './party-travel.js';
 import { presentTravelDistances } from '../../public/scripts/multihog/spatial-presentation.js';
-import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { findFooterLocationField, isOpenCountryLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { reconcileSpatialOccupancy } from './spatial-reconciliation.js';
 import { TRAVEL_LOCATION_RETRY, TRAVEL_NARRATION_READY, TRAVEL_NARRATION_RETRY } from '../../public/scripts/multihog/spatial-prompts.js';
@@ -38,7 +36,7 @@ const NARRATOR_LEASE_MS = 5 * 60 * 1000;
 const STREAM_CHECKPOINT_INTERVAL_MS = 500;
 const STREAM_CHECKPOINT_MAX_PENDING_BYTES = 2 * 1024;
 const ABORT_CHECK_INTERVAL_MS = 100;
-const PRIVATE_NARRATOR_TOOLS = new Set([START_COMBAT_TOOL_NAME, 'join_combat', INSPECT_CONNECTED_MAP_TOOL_NAME]);
+const PRIVATE_NARRATOR_TOOLS = new Set([START_COMBAT_TOOL_NAME, 'join_combat']);
 
 function joinProseSegments(prefix, continuation) {
     const pre = String(prefix || '');
@@ -319,9 +317,6 @@ export async function executeNarratorJob({
     let travelled = false;
     let completedTravel = null;
     let retriedTravelNarration = false;
-    const mapInspector = isLocationMappingEnabled(mergeSnapshotSettings(run.promptSnapshot))
-        ? createConnectedMapInspector(run.promptSnapshot)
-        : null;
     let carriedPrefix = Number(draft.payload?.carriedPrefixLength) > 0
         ? String(draft.payload.mes || '').slice(0, Number(draft.payload.carriedPrefixLength))
         : '';
@@ -337,9 +332,6 @@ export async function executeNarratorJob({
         if (stored.call.name === 'long_rest') {
             restNarration = stored.result.narration;
             continue;
-        }
-        if (stored.call.name === INSPECT_CONNECTED_MAP_TOOL_NAME) {
-            mapInspector?.replayStored(stored.call, stored.result);
         }
         messages = appendToolMessages(messages, stored.call, stored.result, run.promptSnapshot.mapDistanceMode);
         if (PRIVATE_NARRATOR_TOOLS.has(stored.call.name)) {
@@ -358,7 +350,7 @@ export async function executeNarratorJob({
             seenInvocationIds.add(stored.call.id);
         }
     }
-    if (['JOIN_COMBAT_UNAVAILABLE', 'JOIN_PARTY_UNAVAILABLE', 'INVALID_DICE_ARGUMENTS', 'BENCH_TOOL_UNAVAILABLE', 'DICE_TOOL_UNAVAILABLE', 'START_COMBAT_TOOL_UNAVAILABLE', 'INSPECT_CONNECTED_MAP_UNAVAILABLE', 'NARRATOR_TOOL_LIMIT', 'NARRATOR_EMPTY_RESPONSE'].includes(job.error?.code)) {
+    if (['JOIN_COMBAT_UNAVAILABLE', 'JOIN_PARTY_UNAVAILABLE', 'INVALID_DICE_ARGUMENTS', 'BENCH_TOOL_UNAVAILABLE', 'DICE_TOOL_UNAVAILABLE', 'START_COMBAT_TOOL_UNAVAILABLE', 'NARRATOR_TOOL_LIMIT', 'NARRATOR_EMPTY_RESPONSE'].includes(job.error?.code)) {
         messages.push(...modelCorrection(job.error));
     }
     const isLiveCombatActive = () => isCombatMemoActive(
@@ -412,13 +404,6 @@ export async function executeNarratorJob({
     delete activeTools.join_combat;
     delete activeTools.travel;
     delete activeTools.survey;
-    delete activeTools[INSPECT_CONNECTED_MAP_TOOL_NAME];
-    if (mapInspector?.available) {
-        activeTools[INSPECT_CONNECTED_MAP_TOOL_NAME] = {
-            definition: INSPECT_CONNECTED_MAP_TOOL,
-            execute: args => mapInspector.inspect(args),
-        };
-    }
     if (run.promptSnapshot.travel && !isLiveCombatActive()) {
         activeTools.survey = { definition: SURVEY_TOOL, execute: args => survey(run.promptSnapshot.travel, args) };
         activeTools.travel = { definition: TRAVEL_TOOL, execute: executeTravel };
@@ -800,9 +785,6 @@ export async function executeNarratorJob({
             if (!handler && call.name === START_COMBAT_TOOL_NAME) {
                 throw new MultihogStateError('Combat is already active or start_combat is unavailable on this turn. Continue using the active combat state without calling start_combat.', 'START_COMBAT_TOOL_UNAVAILABLE', 409);
             }
-            if (!handler && call.name === INSPECT_CONNECTED_MAP_TOOL_NAME) {
-                throw new MultihogStateError('inspect_connected_map is unavailable on this turn. Continue using the maps already provided without calling inspect_connected_map.', 'INSPECT_CONNECTED_MAP_UNAVAILABLE', 409);
-            }
             if (!handler || typeof handler.execute !== 'function') {
                 if (roundInvocations.length) {
                     interruptMessages.push(...roundInterruptMessages({
@@ -868,8 +850,7 @@ export async function executeNarratorJob({
                 logNarratorToolResult({ runId: run.id, jobId: job.id, call, result, secrets });
                 let toolError = (call.name === 'travel' && !result?.moved)
                     || (call.name === 'join_party' && !result.startsWith('Joined:'))
-                    || (call.name === 'join_combat' && result.startsWith('No change.'))
-                    || (call.name === INSPECT_CONNECTED_MAP_TOOL_NAME && typeof result === 'string' && result.startsWith('Inspection unavailable'));
+                    || (call.name === 'join_combat' && result.startsWith('No change.'));
                 if (call.name === START_COMBAT_TOOL_NAME) {
                     const combatNowActive = isLiveCombatActive();
                     if (combatNowActive) {

@@ -14,12 +14,12 @@ import {
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
-import { stripCyoaChoiceBlocks } from '../../public/scripts/extensions/multihog/src/state/present-now.js';
 import {
-    MAPPED_ROOM_REPAIR,
     SHADOW_SPATIAL_JUDGE,
     SPATIAL_RECONCILIATION_JUDGE,
 } from '../../public/scripts/multihog/spatial-prompts.js';
+import { locationRows } from '../lorebooks/spatial-world.js';
+import { resolveOpenCountryTerritoryId } from './spatial-occupancy-migration.js';
 import {
     buildCompactSpatialGraph,
     buildShadowJudgmentInput,
@@ -259,39 +259,16 @@ async function dispatchTextOnce(provider, request, purpose, messages) {
     return { answer, rejection };
 }
 
-async function runBoundedRoomRepair(reply, inspection, previousCanonical, provider, request, observe) {
-    const { repair } = inspection;
-    if (!repair) return;
-    const { start, end, path, rooms } = repair;
-    const setRoom = room => {
-        const field = `(Location: ${[...path, room].join(', ')})`;
-        reply.mes = reply.mes.slice(0, start) + field + reply.mes.slice(end);
-        reply.extra = { ...(reply.extra || {}), token_count: measurePromptText(reply.mes).textTokens };
-    };
-    if (repair.namedRoom) {
-        setRoom(repair.namedRoom);
-        return;
+function resolveTerritoryIdFromDb(repository, scopeId, breadcrumb = []) {
+    if (!repository?.database || !scopeId || !breadcrumb.length) return null;
+    try {
+        const hasEntries = repository.database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'entries\'').get()
+            && repository.database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'scope_books\'').get();
+        if (!hasEntries) return null;
+        return resolveOpenCountryTerritoryId(breadcrumb.join(', '), locationRows(repository.database, scopeId));
+    } catch {
+        return null;
     }
-    const narration = stripCyoaChoiceBlocks(reply.mes.slice(0, start))
-        .replace(/(?:\(Status:|\(XP:)[^\r\n]*$/i, '')
-        .replace(/^\s*\d+[.)]\s+.*$/gm, '')
-        .replace(/[\s*|]+$/, '').slice(-1600);
-    const messages = [
-        { role: 'system', content: MAPPED_ROOM_REPAIR },
-        { role: 'user', content: JSON.stringify({ path: path.join(', '), rooms, previous: previousCanonical, narration }) },
-    ];
-    for (let attempt = 0; attempt < 2; attempt++) {
-        request.signal?.throwIfAborted();
-        const { answer, rejection } = await dispatchTextOnce(provider, request, 'narrator:location', messages);
-        const room = answer.trim();
-        if (!rejection && rooms.includes(room)) {
-            setRoom(room);
-            return;
-        }
-        observe?.({ decision: 'correction-rejected', attempt: attempt + 1, reason: rejection ?? 'not-an-exact-room' });
-        messages.push(...modelCorrection({ message: 'Return just one exact listed room name.' }));
-    }
-    throw new MultihogStateError('Could not confirm the occupied room after two Location corrections. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
 }
 
 /**
@@ -334,9 +311,11 @@ export async function reconcileSpatialOccupancy({
         observe?.({ decision: 'mapping-unavailable' });
         const field = findFooterLocationField(reply.mes);
         if (!field?.location) return { occupancy: null, reconciliation: 'no-footer', shadowVerdict: null, adjudicated: false };
+        const baseCrumbs = field.location.split(/\s*(?:::|,|\/|>|›|»|→)\s*/).map(p => p.trim()).filter(p => p && !/^\[open\]$/i.test(p));
         if (isOpenCountryLocation(field.location)) {
             const occupancy = buildOpenCountryOccupancy({
-                breadcrumbSnapshot: field.location.split(/\s*(?:::|,|\/|>|›|»|→)\s*/).map(p => p.trim()).filter(p => p && !/^\[open\]$/i.test(p)),
+                territoryId: resolveTerritoryIdFromDb(repository, snapshot.lore?.scopeId, baseCrumbs),
+                breadcrumbSnapshot: baseCrumbs,
                 source: 'footer_only',
                 reconciliation: 'footer-only',
             });
@@ -351,14 +330,16 @@ export async function reconcileSpatialOccupancy({
         return { occupancy, reconciliation: 'footer-only', shadowVerdict: null, adjudicated: false };
     }
 
-    // 3. Previous committed occupancy (prefer committed SQLite occupancy over legacy footer text).
+    // 3. Previous committed occupancy (strictly from SQLite when a DB is present — never fall back past uncertain).
+    const hasDb = Boolean(repository?.database && run?.chatId);
     const excludeMessageId = run?.mode && run.mode !== 'append' ? run.assistantMessageId : null;
-    const storedPrevious = repository?.database && run?.chatId
+    const storedPrevious = hasDb
         ? readLatestChatOccupancy(repository.database, run.chatId, { excludeMessageId })
         : null;
-    const previousFooterText = findLatestDungeonLocation((snapshot.chat?.messages || []).map(row => row.payload || row));
+    const previousFooterText = hasDb
+        ? ''
+        : findLatestDungeonLocation((snapshot.chat?.messages || []).map(row => row.payload || row));
     let previous = null;
-    let previousCanonical = previousFooterText;
     if (storedPrevious?.kind === 'mapped') {
         const liveCrumbs = resolveOccupancyBreadcrumbFromDb(repository.database, snapshot.lore?.scopeId, storedPrevious);
         const derived = deriveMappedBreadcrumb(mapsList, storedPrevious.siteId, storedPrevious.areaId);
@@ -369,11 +350,13 @@ export async function reconcileSpatialOccupancy({
             areaId: storedPrevious.areaId,
             canonical,
         };
-        previousCanonical = canonical;
     } else if (storedPrevious?.kind === 'open_country') {
         previous = { kind: 'open_country', siteId: null, areaId: null, canonical: formatOccupancyLocation(storedPrevious) };
-        previousCanonical = previous.canonical || previousFooterText;
-    } else if (previousFooterText) {
+    } else if (storedPrevious?.kind === 'unmapped') {
+        previous = { kind: 'unmapped', siteId: null, areaId: null, canonical: formatOccupancyLocation(storedPrevious) };
+    } else if (storedPrevious?.kind === 'uncertain') {
+        previous = { kind: 'uncertain', siteId: null, areaId: null, canonical: '' };
+    } else if (!hasDb && previousFooterText) {
         const resolvedPrev = resolveFooterLocationToCandidate(mapsList, previousFooterText);
         if (resolvedPrev?.kind === 'mapped') {
             previous = {
@@ -387,7 +370,7 @@ export async function reconcileSpatialOccupancy({
         }
     }
 
-    // 4. Structural footer inspection + existing bounded room repair.
+    // 4. Structural footer inspection + deterministic canonicalization (no narrator:location LLM call).
     const inspection = inspectMappedRoomFooter(snapshot.lore.maps, reply.mes);
     observe?.(inspection);
     if (inspection.decision === 'ambiguous-site') {
@@ -397,19 +380,21 @@ export async function reconcileSpatialOccupancy({
         throw new MultihogStateError('The Location field appends a direct host gateway as a room inside its child map. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
     }
     if (inspection.decision === 'no-usable-field') {
-        if (previous?.kind === 'open_country' || isOpenCountryLocation(previousFooterText)) {
+        if (previous?.kind === 'open_country' || (!hasDb && isOpenCountryLocation(previousFooterText))) {
             return { occupancy: null, reconciliation: 'no-footer', shadowVerdict: null, adjudicated: false };
         }
         const previousSite = previous?.kind === 'mapped'
             ? previous.siteId
-            : pickActiveSiteForLocation(mapsList, previousFooterText);
+            : (!hasDb ? pickActiveSiteForLocation(mapsList, previousFooterText) : null);
         if (previousSite) {
             throw new MultihogStateError('The reply has no usable Location field after a mapped site. The narrative draft was retained.', 'NARRATOR_LOCATION_INVALID', 422);
         }
         return { occupancy: null, reconciliation: 'no-footer', shadowVerdict: null, adjudicated: false };
     }
-    if (inspection.repair) {
-        await runBoundedRoomRepair(reply, inspection, previousCanonical, provider, request, observe);
+    if (inspection.repair?.namedRoom) {
+        const { start, end, path, namedRoom } = inspection.repair;
+        reply.mes = reply.mes.slice(0, start) + `(Location: ${[...path, namedRoom].join(', ')})` + reply.mes.slice(end);
+        reply.extra = { ...(reply.extra || {}), token_count: measurePromptText(reply.mes).textTokens };
     }
 
     const footerCandidate = resolveFooterLocationToCandidate(mapsList, reply.mes, { isFullMessage: true });
@@ -417,12 +402,13 @@ export async function reconcileSpatialOccupancy({
         return { occupancy: null, reconciliation: 'no-footer', shadowVerdict: null, adjudicated: false };
     }
 
-    // If neither previous nor footer touches a mapped site, commit directly without calling shadow judge.
+    // If neither previous nor footer touches a mapped room-scale area (and inspection did not flag correction-required), commit directly.
     const previousMapped = previous?.kind === 'mapped' ? { siteId: previous.siteId, areaId: previous.areaId, canonical: previous.canonical } : null;
     const footerMapped = footerCandidate.kind === 'mapped' ? { siteId: footerCandidate.siteId, areaId: footerCandidate.areaId } : null;
-    if (!previousMapped && !footerMapped) {
+    if (!previousMapped && !footerMapped && inspection.decision !== 'correction-required') {
         const occupancy = footerCandidate.kind === 'open_country'
             ? buildOpenCountryOccupancy({
+                territoryId: resolveTerritoryIdFromDb(repository, snapshot.lore?.scopeId, footerCandidate.breadcrumbSnapshot),
                 breadcrumbSnapshot: footerCandidate.breadcrumbSnapshot,
                 source: 'footer_only',
                 reconciliation: 'footer-only',
@@ -503,10 +489,11 @@ export async function reconcileSpatialOccupancy({
         return { occupancy, reconciliation: 'agree-mapped', shadowVerdict: shadowResult.verdict, adjudicated: false };
     }
 
-    // 6b. Fast path: both agree the destination is unmapped (or open country + shadow unmapped).
-    if (shadowResult.ok && shadowResult.verdict.verdict === 'unmapped' && footerCandidate.kind !== 'mapped') {
+    // 6b. Fast path: both agree the destination is unmapped (or open country + shadow unmapped), unless inspection flagged a mapped room mismatch.
+    if (shadowResult.ok && shadowResult.verdict.verdict === 'unmapped' && footerCandidate.kind !== 'mapped' && inspection.decision !== 'correction-required') {
         const occupancy = footerCandidate.kind === 'open_country'
             ? buildOpenCountryOccupancy({
+                territoryId: resolveTerritoryIdFromDb(repository, snapshot.lore?.scopeId, footerCandidate.breadcrumbSnapshot),
                 breadcrumbSnapshot: footerCandidate.breadcrumbSnapshot,
                 source: 'reconciled',
                 reconciliation: 'agree-unmapped',
@@ -633,7 +620,7 @@ export async function reconcileSpatialOccupancy({
             ? footerCandidate.breadcrumbSnapshot
             : (previous?.canonical ? previous.canonical.split(/\s*(?:::|,|\/|>|›|»|→)\s*/).map(p => p.trim()).filter(p => p && !/^\[open\]$/i.test(p)) : []);
         occupancy = buildOpenCountryOccupancy({
-            territoryId: snapshot?.travel?.territoryId || null,
+            territoryId: snapshot?.travel?.territoryId || resolveTerritoryIdFromDb(repository, snapshot.lore?.scopeId, baseCrumbs),
             breadcrumbSnapshot: baseCrumbs,
             source: 'adjudicated',
             reconciliation: 'recovered',

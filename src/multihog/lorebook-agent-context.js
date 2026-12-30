@@ -29,11 +29,11 @@ function entryBlock(row, settings, newly, pinned, occupied) {
 }
 
 /** Read full bodies only for the scoped active pool; no inactive-book snapshot or seed stamp. */
-export function composeLorebookAgentContext({ lore, catalog, scope, settings, messages }) {
+export function composeLorebookAgentContext({ lore, catalog, scope, settings, messages, spatialOccupancy = undefined }) {
     const activeIds = scopedActiveLoreIds(scope, catalog);
     const known = new Set(catalog.map(row => row.id));
     const occupiedIds = isWorldMapsEnabled(settings)
-        ? occupiedLocationChain(catalog.filter(row => String(row.category || '').toUpperCase() === 'LOC' && !row.isSkeleton), messages)
+        ? occupiedLocationChain(catalog.filter(row => String(row.category || '').toUpperCase() === 'LOC' && !row.isSkeleton), messages, { spatialOccupancy })
             .map(row => row.id)
             .filter(id => known.has(id))
         : [];
@@ -42,7 +42,12 @@ export function composeLorebookAgentContext({ lore, catalog, scope, settings, me
     const rows = lore.readEntries(effectiveActiveIds);
     const pinned = new Set(scope.pinnedRouterKeys || []);
     const newly = new Set(scope.keywordActivatedKeys || []);
-    const currentLocation = findLatestDungeonLocation(messages);
+    const currentLocation = spatialOccupancy !== undefined
+        ? String(spatialOccupancy?.locationText || '')
+        : findLatestDungeonLocation(messages);
+    const openCountry = spatialOccupancy !== undefined
+        ? Boolean(spatialOccupancy?.isOpenCountry)
+        : isOpenCountryLocation(currentLocation);
     const mappedById = typeof lore.getMap === 'function'
         ? new Map(rows.filter(row => String(row.category).toUpperCase() === 'LOC')
             .map(row => [row.id, lore.getMap(row.id)]).filter(([, map]) => map?.document))
@@ -63,14 +68,16 @@ export function composeLorebookAgentContext({ lore, catalog, scope, settings, me
         }
         return listMappedSiteDocuments({ [row.entry.uid]: row.entry }, row.book).map(site => ({ ...site, entryId: row.id }));
     }) : [];
-    const currentSite = pickActiveSiteForLocation(sites, currentLocation);
+    const currentSite = spatialOccupancy?.kind === 'mapped' && spatialOccupancy.siteId
+        ? sites.find(site => site.entryId === spatialOccupancy.siteId) || null
+        : (spatialOccupancy?.isOpenCountry || spatialOccupancy?.isUncertain ? null : pickActiveSiteForLocation(sites, currentLocation));
     if (currentSite && sites.filter(site => normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(currentSite.siteRoot)).length > 1) {
         throw new MultihogStateError('More than one active scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
     }
     const mappedNote = currentSite ? `## MAPPED SITE\nThe party is inside mapped site "${currentSite.siteRoot}" (${currentSite.entryId}). Map occupancy is maintained by the Map Updater. Never emit MAP blocks, map commands or private occupancy in lore. This active root does not consume an activation slot.` : '';
     const occupiedLabels = rows.filter(row => occupiedSet.has(row.id))
         .map(row => `${row.path || row.entry.comment || row.id} (${row.id})`);
-    const openCountryNote = isOpenCountryLocation(currentLocation)
+    const openCountryNote = openCountry
         ? 'The party is currently in open country ([OPEN]) inside the occupied T1 territory without a T2 site. Never create a LOC record named "[OPEN]". Route incidental travel, roadside, and camp chronicles to the deepest occupied T1 territory unless a distinct persistent T2 site was genuinely established.'
         : '';
     const occupiedNote = [
@@ -91,7 +98,7 @@ export function composeLorebookAgentContext({ lore, catalog, scope, settings, me
         newlyActivated: rows.filter(row => !occupiedSet.has(row.id) && newly.has(row.id))
             .map(row => entryBlock(row, settings, true, pinned.has(row.id), false)).join('\n\n'),
         context: [
-            `## CURRENT LOCATION\n${currentLocation || 'Unknown'}\nParsed from the narrator status footer and may lag. If the latest narration clearly entered a named interior (chapel, inn, shop, house, alley) that this line omitted, treat the narration as authoritative — do not wait for the footer.`,
+            `## CURRENT LOCATION\n${currentLocation || 'Unknown'}\nAuthoritative committed occupancy. If the latest narration clearly entered a named interior (chapel, inn, shop, house, alley) not yet mapped, record its established facts accurately.`,
             `## CURRENT TIME\n${time}`,
             occupiedNote,
             mappedNote,

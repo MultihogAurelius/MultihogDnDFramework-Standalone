@@ -176,8 +176,8 @@ export function formatCompactSpatialGraph(graph) {
 
 const THINK_BLOCK_RE = /<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi;
 const CHOICES_BLOCK_RE = /<choices\b[^>]*>[\s\S]*?(?:<\/choices>|$)/gi;
-const LOCATION_FOOTER_LINE_RE = /^\s*(?:\*{0,2}\([^)\r\n]*\)\*{0,2}\s*\|\s*)*\*{0,2}\(\s*Location\s*:[^)\r\n]*\)\*{0,2}(?:\s*\|\s*\*{0,2}\([^)\r\n]*\)\*{0,2})*\s*$|^\s*\*{0,2}\s*Location\s*:[^\r\n]*\*{0,2}\s*$/i;
-const LEVEL_TIME_LINE_RE = /^\s*\*{0,2}\s*Level\s+[^\r\n|]+\|\s*[^\r\n]+\*{0,2}\s*$/i;
+const LOCATION_FOOTER_LINE_RE = /^\s*(?:\*{0,3}\([^)\r\n]*\)\*{0,3}\s*\|\s*)*\*{0,3}\(\s*Location\s*:[^)\r\n]*\)\*{0,3}(?:\s*\|\s*\*{0,3}\([^)\r\n]*\)\*{0,3})*\s*$|^\s*\*{0,3}\s*Location\s*:[^\r\n]*\*{0,3}\s*$/i;
+const LEVEL_TIME_LINE_RE = /^\s*\*{0,3}\s*Level\s+[^\r\n|]+\|\s*[^\r\n]+\*{0,3}\s*$/i;
 
 /**
  * Strictly redact private reasoning, offered <choices>, and the Narrator's proposed

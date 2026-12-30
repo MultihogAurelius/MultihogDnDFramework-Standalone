@@ -12,7 +12,6 @@ import { isLocationMappingEnabled, isWorldMapsEnabled } from '../../public/scrip
 import {
     canonicalizeReciprocalConnectionDetails,
     dungeonSiteRootsMatch,
-    findLatestDungeonLocation,
     formatDungeonMapForNarrator,
     getDungeonMessageText,
     getLocationLeaf,
@@ -26,6 +25,7 @@ import {
     stripCapturedDungeonMapsFromPrompt,
     validateDungeonMapArchitecture,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import {
     DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT,
     DEFAULT_MAP_ARCHITECT_TOPOLOGY_SYSTEM_PROMPT,
@@ -481,7 +481,9 @@ export async function executeManualArchitectJob(context) {
             const lookback = args.lookback ?? lookbackTurns(settings);
             const { messages } = context.chats.getChat(run.chatId);
             const story = recentStory(messages, lookback, { sites: loaded.sites });
-            const currentLocation = mapCurrentLocation ? findLatestDungeonLocation(messages) : '';
+            const currentLocation = mapCurrentLocation
+                ? resolveCommittedLocation(repository.database, { chatId: run.chatId, scopeId: plan.scopeId }).locationText
+                : '';
             renewLease(context);
             reportProgress('brief');
             args = await inferArchitectBrief({ ...context, run }, { plan, story, references, lookback, currentLocation, settings });
@@ -539,20 +541,29 @@ async function runCreateAreaMap(rawArgs, context) {
         });
     }
     if (!['SMALL', 'MEDIUM', 'LARGE'].includes(args.scale)) args.scale = 'MEDIUM';
-    let loaded = loadArchitectSites(lore, settings.lorebookScopeId || run.chatId,
+    const scopeId = settings.lorebookScopeId || run.chatId;
+    let loaded = loadArchitectSites(lore, scopeId,
         settings.routerCampaignPrefix ? `${settings.routerCampaignPrefix}_Locations` : 'Locations');
     const messages = chats?.getChat?.(run.chatId)?.messages || [];
-    const currentLocation = findLatestDungeonLocation(messages);
+    const committedLoc = resolveCommittedLocation(repository.database, { chatId: run.chatId, scopeId });
+    const currentLocation = committedLoc.locationText;
     let hostLocation = context.manualCreation ? '' : currentLocation;
-    if (context.mapCurrentLocation && currentLocation) {
+    if (context.mapCurrentLocation && (committedLoc.siteId || currentLocation)) {
         const sites = Object.values(loaded.sites);
-        const mappedTarget = pickActiveSiteForLocation(
-            sites.filter(site => dungeonSiteRootsMatch(getLocationLeaf(site.siteRoot), args.site)), currentLocation);
+        const mappedTarget = committedLoc.kind === 'mapped' && committedLoc.siteId
+            ? (() => {
+                const activeSite = sites.find(site => site.entryId === committedLoc.siteId);
+                return activeSite && dungeonSiteRootsMatch(getLocationLeaf(activeSite.siteRoot), args.site) ? activeSite : null;
+            })()
+            : pickActiveSiteForLocation(
+                sites.filter(site => dungeonSiteRootsMatch(getLocationLeaf(site.siteRoot), args.site)), currentLocation);
         if (mappedTarget) {
             context.reportProgress?.('reuse');
             return context.completeMap({ entryId: mappedTarget.entryId, created: false, existing: true, document: mappedTarget.document });
         }
-        const active = pickActiveSiteForLocation(sites, currentLocation);
+        const active = committedLoc.kind === 'mapped' && committedLoc.siteId
+            ? sites.find(site => site.entryId === committedLoc.siteId) || null
+            : (committedLoc.kind === 'unmapped' && currentLocation ? pickActiveSiteForLocation(sites, currentLocation) : null);
         const segments = splitLocationSegments(currentLocation);
         const targetIndex = segments.lastIndexOf(args.site);
         if (active && targetIndex > 0 && locationContainsSiteRoot(segments.slice(0, targetIndex).join(' :: '), active.siteRoot)) {

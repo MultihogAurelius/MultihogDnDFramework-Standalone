@@ -3,7 +3,6 @@ import { SALT_BELOW } from '../../../multihog/world-package.js';
 import {
     applyDungeonMapTransaction,
     buildDungeonRealityInjection,
-    buildMappedFooterReminder,
     buildMappedSitesInjection,
     listMappedSiteSummaries,
     buildDungeonMapCommitSchema,
@@ -2006,21 +2005,6 @@ The last guard falls and a loose stone reveals a niche.
         expect(legacyIncompleteFooter).toContain('FOOTER CORRECTION REQUIRED');
     });
 
-    it('repeats an active settlement path and its area choices', () => {
-        const settlement = {
-            siteRoot: 'Rustport',
-            mapChunks: [JSON.stringify({
-                version: 3, site: 'Rustport', kind: 'SETTLEMENT', assets: [],
-                areas: [{ id: 'north', name: 'North Ward' }, { id: 'dock', name: 'Dock Ward' }],
-            })],
-        };
-        const reminder = buildMappedFooterReminder({ settlement }, { currentLocation: 'Rustport, North Ward' });
-        expect(reminder).toContain(
-            'Active mapped path: Rustport, <Exact Current Map Area>\n  Mapped areas: North Ward | Dock Ward',
-        );
-        expect(reminder).toContain('do not call travel; update the Location footer instead.');
-    });
-
     it('canonicalizes unique settlement spelling drift without validating area occupancy', () => {
         const document = {
             version: 3, site: 'Rustport', kind: 'SETTLEMENT', assets: [],
@@ -2037,7 +2021,7 @@ The last guard falls and a loose stone reveals a niche.
         }
     });
 
-    it('limits post-action reminders to exact unambiguous canonical gateways', () => {
+    it('rejects ambiguous hosted child sites during footer inspection', () => {
         const site = (siteRoot, kind, areas, extra = {}) => ({
             siteRoot,
             mapChunks: [JSON.stringify({
@@ -2046,70 +2030,11 @@ The last guard falls and a loose stone reveals a niche.
                 ...extra,
             })],
         });
-        const host = site('Rustport', 'SETTLEMENT', ['North Ward', 'North Warm', 'Dock Ward']);
-        const sewers = site('Rustport :: North Ward :: Sewers', 'DUNGEON', ['Grate'], { hostSite: 'Rustport' });
-        const cellar = site('Rustport :: North Warm :: Cellar', 'DUNGEON', ['Shelf'], { hostSite: 'Rustport' });
-        const fuzzy = buildMappedFooterReminder({ host, sewers, cellar }, { currentLocation: 'Rustport, North Ward' });
-        expect(fuzzy).toContain('If this action enters: Rustport, North Ward, Sewers');
-        expect(fuzzy).not.toContain('North Warm, Cellar');
-
-        const dock = site('Rustport :: Dock Ward :: Flooded Sewers', 'DUNGEON', ['Grate'], { hostSite: 'Rustport' });
-        expect(buildMappedFooterReminder({ host, dock }, {
-            currentLocation: 'Rustport, Dock Ward, [OPEN]',
-        })).toBe('');
-
         const ashford = site('Ashford', 'DUNGEON', ['North', 'South']);
         const north = site('Ashford :: North :: House', 'INTERIOR', ['Hall'], { hostSite: 'Ashford' });
         const south = site('Ashford :: South :: House', 'INTERIOR', ['Hall'], { hostSite: 'Ashford' });
         const ambiguous = { ashford, north, south };
         expect(inspectMappedRoomFooter(ambiguous, '(Location: Ashford, House)').decision).toBe('ambiguous-site');
-        expect(buildMappedFooterReminder(ambiguous, { currentLocation: 'Ashford, House' })).toBe('');
-
-        const short = site('Rustport :: Sewers', 'DUNGEON', ['Grate'], { hostSite: 'Rustport' });
-        expect(buildMappedFooterReminder({ host, short }, { currentLocation: 'Rustport' }))
-            .not.toContain('If this action enters: Rustport, Sewers');
-    });
-
-    it('preserves the current host breadcrumb for legacy active footer leaves', () => {
-        const legacy = {
-            siteRoot: 'Residential House',
-            mapChunks: [JSON.stringify({
-                version: 3, site: 'Residential House', kind: 'INTERIOR', hostSite: 'Ashford', assets: [],
-                areas: [{ id: 'living', name: 'Living Room' }],
-            })],
-        };
-        const reminder = buildMappedFooterReminder({ legacy }, {
-            currentLocation: 'Ashford, North Residential Streets, Residential House, Living Room',
-        });
-        expect(reminder).toContain(
-            'Active mapped path: Ashford, North Residential Streets, Residential House, <Exact Current Map Area>',
-        );
-    });
-
-    it('uses stored canonical paths for partial fuzzy and punctuation-drifted live matches', () => {
-        const site = (siteRoot, area = 'Entry') => ({
-            siteRoot,
-            mapChunks: [JSON.stringify({
-                version: 3, site: siteRoot, kind: 'DUNGEON', assets: [],
-                areas: [{ id: 'entry', name: area }],
-            })],
-        });
-        const partial = site('Crypt of Whispers, Lower Halls');
-        expect(buildMappedFooterReminder({ partial }, { currentLocation: 'Crypt of Whispers' }))
-            .toContain('Active mapped path: Crypt of Whispers, Lower Halls, <Exact Current Map Area>');
-
-        const fuzzy = site('Rustport :: Dock Ward :: Flooded Sewers', 'Grate');
-        expect(buildMappedFooterReminder({ fuzzy }, {
-            currentLocation: 'Rustport, Dock Ward, Flooded Sewer, Grate',
-        })).toContain('Active mapped path: Rustport, Dock Ward, Flooded Sewers, <Exact Current Map Area>');
-
-        const apostrophe = site('The Free Chartered City of Saint Veyra :: Old Ecclesiastical Quarter and the Pilgrims’ Landing :: The Basilica', 'Entrance Hall');
-        const reminder = buildMappedFooterReminder({ apostrophe }, {
-            currentLocation: 'The Free Chartered City of Saint Veyra, Old Ecclesiastical Quarter and the Pilgrims\' Landing, The Basilica, Entrance Hall',
-        });
-        expect(reminder).toContain(
-            'Active mapped path: The Free Chartered City of Saint Veyra, Old Ecclesiastical Quarter and the Pilgrims’ Landing, The Basilica, <Exact Current Map Area>',
-        );
     });
 
     it('highlights new structured settlement interiors and legacy OBJECT buildings without migration', () => {

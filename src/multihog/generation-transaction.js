@@ -14,6 +14,7 @@ const TABLES = Object.freeze([
     'multihog_provider_accounting',
     'multihog_utility_runs', 'multihog_image_jobs', 'multihog_image_media', 'multihog_components', 'multihog_message_variants',
     'multihog_message_occupancy',
+    'multihog_migration_issues',
     'multihog_bench_timers', 'multihog_bench_returns', 'multihog_bench_departures',
     'multihog_visual_subjects', 'multihog_variant_selection', 'multihog_variant_slots',
     'multihog_stale_waivers', 'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_lifecycle_events',

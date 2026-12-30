@@ -66,7 +66,7 @@ const promptEpoch = Date.UTC(2026, 0, 1, 8);
 const MAX_CHECKPOINT_RECOVERIES = 2;
 const MAX_CAMPAIGN_RECOVERIES = 6;
 const POST_TURN_RETRY_WAIT_LIMIT = 8;
-const PRIVATE_TOOLS = new Set(['inspect_connected_map', 'start_combat', 'join_combat']);
+const PRIVATE_TOOLS = new Set(['start_combat', 'join_combat']);
 function seededRandom(seedString) {
     let state = parseInt(createHash('sha256').update(String(seedString)).digest('hex').slice(0, 8), 16) || 1;
     return () => {
@@ -154,7 +154,7 @@ function providerProbe(fixture, evidence, scenario, target) {
             },
         });
         const started = performance.now();
-        const correction = request.purpose === 'narrator:location';
+        const correction = request.purpose === 'narrator:spatial-reconcile';
         if (request.purpose === 'map-updater:classify') {
             observed.classifierFeedback = request.messages.filter(message => String(message.content).includes('PREVIOUS ATTEMPT'))
                 .map(message => message.content);
@@ -165,11 +165,7 @@ function providerProbe(fixture, evidence, scenario, target) {
             if (correction) {
                 correctionCalls++;
                 observed.correction = { messages: structuredClone(request.messages), toolCount: request.tools?.length ?? 0 };
-                const minimal = JSON.parse(request.messages[1].content);
-                observed.correction.minimal = observed.correction.toolCount === 0
-                    && request.messages.length === correctionCalls + 1
-                    && Object.keys(minimal).sort().join(',') === 'narration,path,previous,rooms'
-                    && minimal.narration.length <= 1600;
+                observed.correction.minimal = observed.correction.toolCount === 0;
                 if (!dry && fault && fault !== 'live') {
                     const sibling = [...fixture.targets.values()].find(other => other.siteId === target.siteId && other.areaId !== target.areaId);
                     if (fault === 'interruption') throw new Error('Injected provider interruption');
@@ -177,7 +173,15 @@ function providerProbe(fixture, evidence, scenario, target) {
                         yield { type: 'tool_call', id: 'fault-tool', name: 'travel', arguments: '{}' };
                     } else {
                         observed.text = fault === 'recover'
-                            ? correctionCalls === 1 ? 'UNKNOWN' : target.parts.at(-1)
+                            ? correctionCalls === 1 ? 'INVALID' : JSON.stringify({
+                                kind: 'mapped',
+                                siteId: target.siteId,
+                                areaId: target.areaId,
+                                crossedGateways: [],
+                                unmappedLabel: null,
+                                supportingPassage: 'You pause to examine the floor.',
+                                reason: 'Recovered reconciliation verdict.',
+                            })
                             : correctionFault(fault, target, sibling);
                         yield { type: 'delta', text: observed.text };
                     }
@@ -270,7 +274,7 @@ function result(fixture, before, expected, evidence, run) {
     const placement = context.document && resolveCurrentMapPlacement(context.document, context.currentLocation);
     const bubble = context.document && resolvePlayerBubble(context.document, context.currentLocation);
     const maps = changes(before.maps, after.maps, 'entryId');
-    const corrections = evidence.calls.filter(call => call.purpose === 'narrator:location');
+    const corrections = evidence.calls.filter(call => call.purpose === 'narrator:spatial-reconcile');
     const shadowCalls = evidence.calls.filter(call => call.purpose === 'narrator:spatial');
     const reconcileCalls = evidence.calls.filter(call => call.purpose === 'narrator:spatial-reconcile');
     const shadowReconciliation = (evidence.validation || []).find(item => item?.decision === 'shadow-reconciliation') || null;
@@ -313,12 +317,6 @@ function result(fixture, before, expected, evidence, run) {
     });
     const tentative = outcomeInfo.adjudicatedStop;
     const narratorCalls = evidence.calls.filter(call => call.purpose === 'narrator');
-    const inspectionCalls = narratorCalls.reduce((sum, call) =>
-        sum + (call.tools || []).filter(tool => tool.name === 'inspect_connected_map').length, 0);
-    const inspectionErrors = narratorCalls.reduce((sum, call) => {
-        const latest = call.request?.messages?.at(-1);
-        return sum + (latest?.role === 'tool' && /^Inspection unavailable\b/i.test(String(latest.content ?? '')) ? 1 : 0);
-    }, 0);
     const approachSnippets = narratorCalls
         .filter(call => (call.tools || []).length > 0 && (call.tools || []).every(tool => PRIVATE_TOOLS.has(tool.name)))
         .map(call => String(call.text || '').trim())
@@ -330,7 +328,7 @@ function result(fixture, before, expected, evidence, run) {
     const rawDelivered = raw?.deliveredText ?? raw?.text ?? '';
     const deliveredFooter = footer(rawDelivered);
     const rewritten = narration && deliveredFooter.location !== finalFooter.location;
-    const legacyDecision = corrections.length ? 'correction-required' : rewritten ? 'rewritten' : 'unchanged-or-bypassed';
+    const legacyDecision = corrections.length ? 'reconciliation-adjudicated' : rewritten ? 'rewritten' : 'unchanged-or-bypassed';
     const validator = narrator?.error?.code === 'NARRATOR_LOCATION_INVALID'
         ? 'rejected' : evidence.validation?.[0]?.decision ?? legacyDecision;
     return {
@@ -340,7 +338,7 @@ function result(fixture, before, expected, evidence, run) {
         finalFooter, finalResolved, finalCanonical, finalPhysical, narration, tentative, validator, deliveredFooter,
         outcome: outcomeInfo.outcome, adjudicatedStop: outcomeInfo.adjudicatedStop,
         stopKind: outcomeInfo.stopKind, legitimateDefeat: outcomeInfo.legitimateDefeat,
-        inspectionCalls, inspectionErrors, approachProsePreserved,
+        approachProsePreserved,
         committedOccupancy, occupancyMatchesFooter,
         shadowCalls: shadowCalls.length,
         reconcileCalls: reconcileCalls.length,
@@ -524,8 +522,8 @@ async function runScenario(scenario, model, number, setting) {
                     .map(([key, { value }]) => [key, { enabled: value.enabled, modules: value.syspromptModules }]));
                 if (dry) {
                     if (!evidence.calls.some(call => call.request)) throw new Error('Dry run did not reach provider for ' + scenario.name + ': ' + JSON.stringify(run.jobs));
-                    if (scenario.fault && !evidence.calls.some(call => call.purpose === 'narrator:location' && call.request)) {
-                        throw new Error('Dry run did not reach the correction provider for ' + scenario.name);
+                    if (scenario.fault && !evidence.calls.some(call => call.purpose === 'narrator:spatial-reconcile' && call.request)) {
+                        throw new Error('Dry run did not reach the reconciliation provider for ' + scenario.name);
                     }
                     break checkpointLoop;
                 }
@@ -601,7 +599,7 @@ function report() {
     const turns = rows.filter(row => row.type === 'turn' && !row.fault);
     const plannedTurns = turns.filter(turn => !turn.action.branch);
     const injected = rows.filter(row => row.type === 'turn' && row.fault);
-    const liveCorrectionCalls = rows.filter(row => row.type === 'provider' && row.purpose === 'narrator:location'
+    const liveCorrectionCalls = rows.filter(row => row.type === 'provider' && row.purpose === 'narrator:spatial-reconcile'
         && row.request && !row.error?.includes('Dry run captured'));
     const providerCalls = rows.filter(row => row.type === 'provider' && row.accounting?.start
         && !row.error?.includes('Dry run captured'));
@@ -673,8 +671,6 @@ function report() {
         '- Permitted adjudicated retreats ' + count(turns, turn => turn.stopKind === 'retreat'),
         '- Legitimate defeats ' + count(turns, turn => turn.legitimateDefeat),
         '- Stalled-in-play campaigns ' + count(campaigns, run => run.stalledInPlay) + '/' + campaigns.length,
-        '- Connected-map inspection calls ' + turns.reduce((sum, turn) => sum + (turn.inspectionCalls || 0), 0),
-        '- Connected-map inspection errors ' + turns.reduce((sum, turn) => sum + (turn.inspectionErrors || 0), 0),
         '- Approach prose preserved exactly once ' + score(turns, 'approachProsePreserved'),
         '- Reload checks passed ' + fraction(rows.filter(row => row.type === 'reload'), row => row.passed),
         '- Committed occupancy agrees with final footer ' + score(turns, 'occupancyMatchesFooter'),

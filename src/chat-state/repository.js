@@ -27,6 +27,7 @@ import { UserStateRedoLog } from './redo-log.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
 import { migrateMapMemory } from '../lorebooks/map-memory-migration.js';
+import { migrateLegacySpatialOccupancy } from '../multihog/spatial-occupancy-migration.js';
 import { ensureMapSchema, MAP_TABLES } from '../lorebooks/map-store.js';
 import { ENTITY_FIELDS_TABLES } from '../lorebooks/entity-fields.js';
 import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
@@ -84,6 +85,7 @@ const RECOVERY_TABLES = Object.freeze([
     'chat_mutation_receipts', 'user_commit_ledger',
     'multihog_generation_runs', 'multihog_generation_jobs', 'multihog_message_variants', 'multihog_rebuild_profiles',
     'multihog_message_occupancy',
+    'multihog_migration_issues',
     'multihog_bench_timers', 'multihog_bench_returns', 'multihog_bench_departures',
     'multihog_narrator_tools', 'multihog_provider_accounting',
     'multihog_utility_runs', 'multihog_image_jobs',
@@ -165,6 +167,7 @@ export class ChatStateRepository {
             this.redo = new UserStateRedoLog(this.userRoot, ledgerFloor);
             registerRecoveryLog(this.userRoot, this.redo);
             migrateMapMemory(this.database, this.userRoot);
+            migrateLegacySpatialOccupancy(this.database, this.userRoot);
             this.#replayCommittedRecoveryChangesets();
             this.assertHealthy();
             this.repairSearchIndexIfNeeded();
@@ -769,6 +772,7 @@ export class ChatStateRepository {
             ['multihog_utility_runs', 'chat_id'], ['multihog_image_jobs', 'chat_id'],
             ['multihog_visual_subjects', 'chat_id'], ['multihog_message_variants', 'chat_id'],
             ['multihog_message_occupancy', 'chat_id'],
+            ['multihog_migration_issues', 'chat_id'],
             ['multihog_variant_effect_sets', 'chat_id'], ['multihog_evolution_history', 'chat_id'],
             ['multihog_llm_io_log', 'chat_id'], ['multihog_chat_rewind_redo', 'chat_id'],
             ['multihog_bench_timers', 'chat_id'], ['multihog_bench_returns', 'chat_id'],
@@ -2575,7 +2579,7 @@ export class ChatStateRepository {
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
     }
 
-    finalizeGeneration({ runId, jobId, leaseToken, mutationId, payload: assistantPayload, interruptMessages = null, combatMeta = null, spatialOccupancy = null }) {
+    finalizeGeneration({ runId, jobId, leaseToken, mutationId, payload: assistantPayload, interruptMessages = null, combatMeta = null, spatialOccupancy = undefined }) {
         if (!assistantPayload || typeof assistantPayload !== 'object') {
             throw new ChatStateError('A complete assistant payload is required.', 'INVALID_GENERATION_RESULT', 400);
         }
@@ -2607,6 +2611,7 @@ export class ChatStateRepository {
                 const { variantId, derived } = commitNarratorMessage(this.database, {
                     runId, chat, messageId: run.assistant_message_id, mode: draft.mode,
                     payload: cleanAssistantPayload, interrupts, now,
+                    skipAutoOccupancy: spatialOccupancy !== undefined,
                 });
                 const committedOccupancy = spatialOccupancy
                     ? writeMessageOccupancy(this.database, {

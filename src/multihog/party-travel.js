@@ -40,11 +40,11 @@ function clock(memo) {
 
 const xy = ({ x, y }) => ({ x, y });
 
-export function travelContext(database, scopeId, world, messages, tracker) {
+export function travelContext(database, scopeId, world, messages, tracker, { spatialOccupancy = undefined } = {}) {
     const time = clock(tracker.currentMemo);
     if (!time) return null;
     const rows = locationRows(database, scopeId);
-    const chain = occupiedLocationChain(rows, messages.map(m => m.payload || m));
+    const chain = occupiedLocationChain(rows, messages.map(m => m.payload || m), { spatialOccupancy });
     const area = chain.find(r => r.tier === 'T1');
     const site = chain.find(r => r.tier === 'T2');
     const circle = area && territoryGeometry(world, rows)[area.id];
@@ -78,11 +78,16 @@ export function travelContext(database, scopeId, world, messages, tracker) {
         departure: site ? null : previous?.departure, exposure: previous?.exposure || 0, contact: leg?.routeId ? previous?.contact : null };
 }
 
-// Pin only an unambiguous new visited child named by this movement's footer.
-export function pinTravelSite(write, world, travel, messages) {
+// Pin only an unambiguous new visited child named by this movement's committed location.
+export function pinTravelSite(write, world, travel, messages, { spatialOccupancy = undefined } = {}) {
     if (!write?.geography || travel?.location !== '[OPEN]') return;
-    const footer = findLatestDungeonLocation(messages);
-    if (isOpenCountryLocation(footer)) return;
+    if (spatialOccupancy !== undefined) {
+        if (!spatialOccupancy || spatialOccupancy.isUncertain || spatialOccupancy.isOpenCountry) return;
+    }
+    const footer = spatialOccupancy !== undefined
+        ? String(spatialOccupancy.locationText || '')
+        : findLatestDungeonLocation(messages);
+    if (!footer || isOpenCountryLocation(footer)) return;
     const path = splitLocationSegments(footer);
     const anchor = world.territories?.[travel.territoryId];
     if (!anchor || path.at(-2) !== travel.territory) return;

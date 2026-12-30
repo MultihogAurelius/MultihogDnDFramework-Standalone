@@ -1,45 +1,81 @@
 import { territoryGeometry, relativePosition, ancestry, nearby, previewPosition, projectWorld, locationRows, isWorldInitialized } from '../lorebooks/spatial-world.js';
 import { findLatestDungeonLocation, isOpenCountryLocation, splitLocationSegments } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 
-export function occupiedLocationChain(rows, messages) {
-    const path = splitLocationSegments(findLatestDungeonLocation(messages));
-    const available = new Set(rows.map(row => row.id));
-    const byId = new Map(rows.map(row => [row.id, available.has(row.parentId) ? row : { ...row, parentId: null }]));
-    for (const name of [...path].reverse()) {
+function walkChainById(byId, startId) {
+    const chain = [];
+    const seen = new Set();
+    let id = startId;
+    while (id && !seen.has(id)) {
+        const row = byId.get(id);
+        if (!row) break;
+        seen.add(id);
+        chain.push(row);
+        id = row.parentId;
+    }
+    return chain;
+}
+
+function walkChainBySegments(rows, byId, segments) {
+    for (const name of [...segments].reverse()) {
         const matches = rows.filter(row => row.label === name);
-        if (matches.length === 1) {
-            const chain = [];
-            const seen = new Set();
-            let id = matches[0].id;
-            while (id && !seen.has(id)) {
-                const row = byId.get(id);
-                if (!row) break;
-                seen.add(id);
-                chain.push(row);
-                id = row.parentId;
-            }
-            return chain;
-        }
+        if (matches.length === 1) return walkChainById(byId, matches[0].id);
     }
     return [];
 }
 
-export function occupiedLocationIds(database, scopeId, messages) {
+export function occupiedLocationChain(rows, messages, { spatialOccupancy = undefined } = {}) {
+    const available = new Set(rows.map(row => row.id));
+    const byId = new Map(rows.map(row => [row.id, available.has(row.parentId) ? row : { ...row, parentId: null }]));
+    if (spatialOccupancy !== undefined) {
+        if (!spatialOccupancy || spatialOccupancy.isUncertain || !spatialOccupancy.kind) return [];
+        if (spatialOccupancy.kind === 'mapped' && spatialOccupancy.siteId && byId.has(spatialOccupancy.siteId)) {
+            return walkChainById(byId, spatialOccupancy.siteId);
+        }
+        if (spatialOccupancy.kind === 'open_country') {
+            if (spatialOccupancy.territoryId && byId.has(spatialOccupancy.territoryId)) {
+                return walkChainById(byId, spatialOccupancy.territoryId);
+            }
+            const crumbs = Array.isArray(spatialOccupancy.breadcrumb) ? spatialOccupancy.breadcrumb
+                : splitLocationSegments(spatialOccupancy.locationText || '');
+            return walkChainBySegments(rows, byId, crumbs);
+        }
+        if (spatialOccupancy.kind === 'unmapped') {
+            if (spatialOccupancy.parentSiteId && byId.has(spatialOccupancy.parentSiteId)) {
+                return walkChainById(byId, spatialOccupancy.parentSiteId);
+            }
+            const crumbs = Array.isArray(spatialOccupancy.breadcrumb) ? spatialOccupancy.breadcrumb
+                : splitLocationSegments(spatialOccupancy.locationText || '');
+            return walkChainBySegments(rows, byId, crumbs);
+        }
+        return [];
+    }
+    const path = splitLocationSegments(findLatestDungeonLocation(messages));
+    return walkChainBySegments(rows, byId, path);
+}
+
+export function occupiedLocationIds(database, scopeId, messages, { chatId = null, spatialOccupancy = undefined } = {}) {
     if (!database || !scopeId) return [];
     const hasLore = database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'entries\'').get()
         && database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'scope_books\'').get();
     if (!hasLore) return [];
-    return occupiedLocationChain(locationRows(database, scopeId), messages).map(row => row.id);
+    const resolved = spatialOccupancy !== undefined
+        ? spatialOccupancy
+        : (chatId ? resolveCommittedLocation(database, { chatId, scopeId }) : undefined);
+    return occupiedLocationChain(locationRows(database, scopeId), messages, { spatialOccupancy: resolved }).map(row => row.id);
 }
 
-export function spatialScene(database, scopeId, world, messages) {
+export function spatialScene(database, scopeId, world, messages, { chatId = null, spatialOccupancy = undefined } = {}) {
     if (!world) return null;
     const rows = locationRows(database, scopeId);
     const rowById = new Map(rows.map(row => [row.id, row]));
     const siteStateById = new Map(Object.entries(world.sites || {}).map(([id, site]) => [id, site?.state]));
     const payloads = messages.map(row => row.payload || row);
-    const latestFooter = findLatestDungeonLocation(payloads);
-    const current = occupiedLocationChain(rows, payloads);
+    const resolved = spatialOccupancy !== undefined
+        ? spatialOccupancy
+        : (chatId ? resolveCommittedLocation(database, { chatId, scopeId }) : undefined);
+    const latestFooter = resolved !== undefined ? (resolved?.locationText || '') : findLatestDungeonLocation(payloads);
+    const current = occupiedLocationChain(rows, payloads, { spatialOccupancy: resolved });
     const view = projectWorld(world, rows, false, current.map(item => item.id));
     const occupiedSiteRow = current.find(item => item.tier === 'T2') || null;
     const visible = view.sites.filter(site => site.x !== undefined);
@@ -49,7 +85,7 @@ export function spatialScene(database, scopeId, world, messages) {
             : null);
     const ordered = [...current].reverse();
     const occupiedRegions = ordered.filter(row => row.tier === 'T1');
-    const openCountry = !occupiedSiteRow && (isOpenCountryLocation(latestFooter) || occupiedRegions.length > 0);
+    const openCountry = !occupiedSiteRow && ((resolved !== undefined ? Boolean(resolved?.isOpenCountry) : isOpenCountryLocation(latestFooter)) || occupiedRegions.length > 0);
     const currentHierarchy = {
         regions: occupiedRegions.map(row => row.label),
         site: ordered.find(row => row.tier === 'T2')?.label || null,
@@ -209,9 +245,9 @@ export function neighborhood(lore, world, catalog, { id, placement, target }, pa
         })) };
 }
 
-export function agentGeography(lore, world, catalog, messages, party) {
+export function agentGeography(lore, world, catalog, messages, party, { spatialOccupancy = undefined } = {}) {
     const rows = catalog.filter(row => row.category === 'LOC' && !row.isSkeleton);
-    const chain = occupiedLocationChain(rows, messages);
+    const chain = occupiedLocationChain(rows, messages, { spatialOccupancy });
     const id = chain.find(row => row.tier === 'T2')?.id
         || chain.find(row => row.tier === 'T1')?.id
         || Object.keys(world.sites)[0];

@@ -64,7 +64,7 @@ The altar is visibly scorched.`,
         expect(executorSource).not.toContain("name: 'inspect_map'");
         expect(executorSource).not.toContain('commitProperties.map');
         expect(contextSource).toContain('Map occupancy is maintained by the Map Updater');
-        expect(contextSource).toContain('Parsed from the narrator status footer and may lag');
+        expect(contextSource).toContain('Authoritative committed occupancy.');
         expect(hookSource).not.toContain('syncDungeonLoreAgentActivation');
         expect(hookSource).not.toContain('buildMappedSitesInjection');
         expect(hookSource).not.toContain('stripDungeonRealityBlocksFromPrompt');

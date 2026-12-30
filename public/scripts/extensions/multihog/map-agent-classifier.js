@@ -580,6 +580,8 @@ export function extractTurnFootersAndMessages(messages, {
     userMessageId = '',
     assistantMessageId = '',
     maxTurns = STAGE_A_MAX_TURNS,
+    currentLocation = undefined,
+    previousLocation = undefined,
 } = {}) {
     const list = Array.isArray(messages) ? messages : [];
     const clone = list.map(msg => ({
@@ -621,18 +623,22 @@ export function extractTurnFootersAndMessages(messages, {
 
     const narratorText = narratorMsg ? getDungeonMessageText(narratorMsg).trim() : '';
     const playerText = playerMsg ? getDungeonMessageText(playerMsg).trim() : '';
-    const currentFooter = (narratorText ? extractFooterLocation(narratorText) : '')
-        || findLatestDungeonLocation(clone);
+    const currentFooter = currentLocation !== undefined
+        ? String(currentLocation || '')
+        : ((narratorText ? extractFooterLocation(narratorText) : '')
+            || findLatestDungeonLocation(clone));
 
-    let previousFooter = '';
-    const prevStart = narratorIndex >= 0 ? narratorIndex - 1 : clone.length - 1;
-    for (let i = prevStart; i >= 0; i--) {
-        const msg = clone[i];
-        if (!msg || msg.is_user || msg.is_system) continue;
-        const loc = extractFooterLocation(getDungeonMessageText(msg));
-        if (loc) {
-            previousFooter = loc;
-            break;
+    let previousFooter = previousLocation !== undefined ? String(previousLocation || '') : '';
+    if (previousLocation === undefined) {
+        const prevStart = narratorIndex >= 0 ? narratorIndex - 1 : clone.length - 1;
+        for (let i = prevStart; i >= 0; i--) {
+            const msg = clone[i];
+            if (!msg || msg.is_user || msg.is_system) continue;
+            const loc = extractFooterLocation(getDungeonMessageText(msg));
+            if (loc) {
+                previousFooter = loc;
+                break;
+            }
         }
     }
 

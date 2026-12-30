@@ -61,7 +61,8 @@ import { bindRawMemoEditor } from '../../../../../multihog/raw-memo-editor.js';
 import { bindTrackerDeltaClear } from '../../../../../multihog/tracker-delta-control.js';
 import { readPanelLayout } from '../../../../../multihog/panel-layout-state.js';
 import { bindMapUpdaterCadence, refreshNativeAgentConfiguration, commitNativeConfigurationValues } from '../../../../../multihog/native-agent-configuration.js';
-import { stripDungeonMapSection, defaultMapSiteThreat, findLatestDungeonLocation, formatLocationFooterForDisplay } from '../../../dungeon-reality.js';
+import { stripDungeonMapSection, defaultMapSiteThreat, formatLocationFooterForDisplay } from '../../../dungeon-reality.js';
+import { readCampaignMaps } from '../../../../../multihog/campaign-lore-views.js';
 import { escapeHtml as escapeMapHtml } from '../../../memo-processor.js';
 
 import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTrackerHistoryView, readStateComponent } from '../../state/sqlite-state-store.js';
@@ -339,7 +340,9 @@ function parseKeywordInput(value) {
 
 async function promptAndCreateMappedLocation({ listMappedEvolutionSites, escapeHtml = escapeMapHtml, lookbackDefault } = {}) {
     const task = captureArchitectTask();
-    const currentLocation = findLatestDungeonLocation(chat);
+    const campaignMaps = await readCampaignMaps().catch(() => null);
+    if (!task.isCurrent()) return { ok: false, cancelled: true };
+    const currentLocation = String(campaignMaps?.currentLocation || '');
     const lookbackValue = parseLookbackValue(lookbackDefault ?? 12, 12);
     const mappedSites = typeof listMappedEvolutionSites === 'function'
         ? await listMappedEvolutionSites().catch(() => [])

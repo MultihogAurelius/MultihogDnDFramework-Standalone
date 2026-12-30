@@ -85,7 +85,7 @@ test('wizard and manual profiles share validation and schemas', () => {
     expect(buildDicePayload({ kind: 'dice-builder', description: '3d6 under' }).messages[0].content).toContain(json);
     expect(compileCustomRng(parseDiceDraft(json))).toEqual(compileCustomRng(example));
     expect(() => parseDiceDraft('{"unsupported":"No deck draws"}')).toThrow('No deck draws');
-    for (const name of ['SkillCheck', 'constructor', 'prototype', 'RollTheDice', 'start_combat', 'BenchPartyMember', 'long_rest', 'CreateAreaMap', 'inspect_connected_map']) {
+    for (const name of ['SkillCheck', 'constructor', 'prototype', 'RollTheDice', 'start_combat', 'BenchPartyMember', 'long_rest', 'CreateAreaMap']) {
         example.tools[1].name = name;
         expect(() => compileCustomRng(example)).toThrow();
     }

@@ -3605,56 +3605,6 @@ export function buildMappedSitesInjection(sites, { forMapAgent = false, currentL
     return `[MAPPED_SITES — INTERNAL]\n${guidance}\n\n${lines.join('\n')}\n[/MAPPED_SITES]\n`;
 }
 
-/** Repeat the footer contract and eligible room names beside the current action. */
-export function buildMappedFooterReminder(sites, { currentLocation = '' } = {}) {
-    if (isOpenCountryLocation(currentLocation)) return '';
-    const siteValues = Object.values(sites || {});
-    const rows = listMappedSiteSummaries(sites);
-    const activeMatch = pickActiveSiteMatch(siteValues, currentLocation);
-    if (activeMatch?.ambiguous) return '';
-    const activeRoot = String(activeMatch?.site?.siteRoot || '').trim();
-    const currentSegments = splitLocationSegments(currentLocation);
-    const roomScale = row => ['DUNGEON', 'INTERIOR'].includes(row.kind);
-    const activeRow = rows.find(row => row.siteRoot === activeRoot);
-    const gatewayRows = rows.filter(row => {
-        if (!roomScale(row) || row.siteRoot === activeRoot || !currentSegments.length) return false;
-        const path = splitLocationSegments(row.siteRoot);
-        if (path.length < 3 || locationContainsSiteRoot(currentLocation, row.siteRoot)) return false;
-        // Only offer a canonical host/area/child when the footer ends at its
-        // complete host-and-gateway path under normalized equality, never an
-        // edit-distance or shorter match.
-        const hostPath = path.slice(0, -1).join(' :: ');
-        const hostMatch = locationPathMatchScore(currentLocation, hostPath);
-        return hostMatch?.exact && hostMatch.endIndex === currentSegments.length - 1;
-    });
-    const relevant = [...(activeRow ? [activeRow] : []), ...gatewayRows];
-    if (!relevant.length) return '';
-    const lines = relevant.map(row => {
-        const canonicalSegments = splitLocationSegments(row.siteRoot);
-        const livePath = locationPathMatchScore(currentLocation, row.siteRoot);
-        const liveStart = livePath ? livePath.endIndex + 1 - canonicalSegments.length : -1;
-        const exactLivePath = livePath?.depth === canonicalSegments.length && liveStart >= 0
-            && canonicalSegments.every((segment, index) => currentSegments[liveStart + index] === segment);
-        const path = exactLivePath
-            ? currentSegments.slice(0, livePath.endIndex + 1).join(', ')
-            : canonicalSegments.join(', ');
-        const label = row.siteRoot === activeRoot ? 'Active mapped path' : 'If this action enters';
-        const areas = row.cells?.length ? `\n  Mapped areas: ${row.cells.join(' | ')}` : '';
-        const activeSite = activeMatch?.site;
-        const host = row.siteRoot === activeRoot && activeSite?.hostEntryId && activeSite?.hostAreaId
-            ? siteValues.find(candidate => candidate.entryId === activeSite.hostEntryId) : null;
-        const gateway = host ? siteDocument(host)?.areas?.find(area => area?.id === activeSite.hostAreaId) : null;
-        const exitPath = row.siteRoot === activeRoot && roomScale(row) && gateway && canonicalSegments.length >= 2
-            && dungeonLabelIdentitiesMatch(gateway.name, canonicalSegments.at(-2))
-            ? canonicalSegments.slice(0, -1).join(', ') : '';
-        const exit = exitPath
-            ? `\nIf this action exits to the host gateway: ${exitPath} — end here; drop ${canonicalSegments.at(-1)} and never append the gateway as a child room`
-            : '';
-        return `${label}: ${path}, <Exact Current Map Area>${areas}${exit}`;
-    });
-    return `[MAPPED LOCATION FOOTER — CURRENT ACTION]\n${MAPPED_FOOTER_GUIDANCE} Keep unseen rooms private; these names are footer references, not permission to reveal them.\n${lines.join('\n')}\n[/MAPPED LOCATION FOOTER]`;
-}
-
 /**
  * Capture selected narrator-message hidden blocks and merge new chunks by site.
  * Existing map chunks are never rewritten.
@@ -4099,16 +4049,23 @@ function extractPlayerObservableChronicle(content) {
 }
 
 /** Preview only the opposite side of verified links at the occupied threshold. */
-export function formatHostedThresholds(scopedSites, active, currentLocation) {
-    if (!active?.entryId || !active.document || !scopedSites.includes(active) || isOpenCountryLocation(currentLocation)) return '';
-    const match = pickActiveSiteMatch(scopedSites, currentLocation);
-    const parts = splitLocationSegments(currentLocation);
-    if (match?.site !== active || match.ambiguous) return '';
+export function formatHostedThresholds(scopedSites, active, currentLocation, { activeAreaId = null } = {}) {
+    if (!active?.entryId || !active.document || !scopedSites.includes(active)) return '';
     if (scopedSites.filter(site => normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(active.siteRoot)).length !== 1) return '';
-    const areaName = normalizeDungeonLabel(parts.slice(match.endIndex + 1).join(', '));
-    const occupiedAreas = active.document.areas.filter(area => normalizeDungeonLabel(area.name) === areaName);
-    if (occupiedAreas.length !== 1) return '';
-    const [occupied] = occupiedAreas;
+    let occupied = null;
+    if (activeAreaId) {
+        occupied = active.document.areas.find(area => area.id === activeAreaId) || null;
+    } else {
+        if (isOpenCountryLocation(currentLocation)) return '';
+        const match = pickActiveSiteMatch(scopedSites, currentLocation);
+        const parts = splitLocationSegments(currentLocation);
+        if (match?.site !== active || match.ambiguous) return '';
+        const areaName = normalizeDungeonLabel(parts.slice(match.endIndex + 1).join(', '));
+        const occupiedAreas = active.document.areas.filter(area => normalizeDungeonLabel(area.name) === areaName);
+        if (occupiedAreas.length !== 1) return '';
+        occupied = occupiedAreas[0];
+    }
+    if (!occupied) return '';
 
     const byId = new Map(scopedSites.map(site => [site.entryId, site]));
     const destinations = [];

@@ -112,7 +112,7 @@ import { HISTORY_RETENTION_BYTES, pruneHistoryWithinTransaction } from '../user-
 import { captureTrackerMaps, historyChecksum, historyRows, readHistoryBlob, recordTrackerHistory, replaceHistoryRows,
     restoreTrackerMaps, storeHistoryPair } from './tracker-history.js';
 import { readStoredMap } from '../lorebooks/map-store.js';
-import { readLatestChatOccupancy, readMessageOccupancy } from './spatial-occupancy-store.js';
+import { readLatestChatOccupancy, readMessageOccupancy, resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { buildLocationPath, descendantEntryRowIds } from '../lorebooks/location-tree.js';
 import { formatEntityBody, readEntryFields, splitEmbeddedCore } from '../lorebooks/entity-fields.js';
 import { normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
@@ -155,6 +155,7 @@ const RECOVERY_TABLES = Object.freeze([
     'multihog_bench_timers', 'multihog_bench_returns', 'multihog_bench_departures',
     'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_message_variants',
     'multihog_message_occupancy',
+    'multihog_migration_issues',
     'campaign_history', 'campaign_redo', 'history_blobs', 'user_commit_ledger',
 ]);
 
@@ -3258,7 +3259,27 @@ export class MultihogRepository {
                         }
                     }
                 }
-                const { nativeWorldInfoTimedEffects, ...sources } = loadPromptSources({ userRoot: this.userRoot, chat, database: this.database, components, messages, spatial: isWorldMapsEnabled(settings) ? scopeState.spatial : null, scopeId, mode: queuedPrompt.mode });
+                const excludeMessageId = queuedPrompt.mode && queuedPrompt.mode !== 'append'
+                    ? (queuedPrompt.targetMessageId || null)
+                    : null;
+                const lastMessageId = messages.at(-1)?.id || null;
+                const lastOrdinalRow = lastMessageId
+                    ? this.database.prepare('SELECT ordinal FROM chat_messages WHERE chat_id = ? AND message_id = ?').get(chat.id, lastMessageId)
+                    : null;
+                const maxOrdinal = lastOrdinalRow && Number.isInteger(Number(lastOrdinalRow.ordinal))
+                    ? Number(lastOrdinalRow.ordinal)
+                    : null;
+                const spatialOccupancy = resolveCommittedLocation(this.database, {
+                    chatId: chat.id,
+                    scopeId,
+                    excludeMessageId,
+                    maxOrdinal,
+                });
+                const { nativeWorldInfoTimedEffects, ...sources } = loadPromptSources({
+                    userRoot: this.userRoot, chat, database: this.database, components, messages,
+                    spatial: isWorldMapsEnabled(settings) ? scopeState.spatial : null,
+                    scopeId, mode: queuedPrompt.mode, spatialOccupancy,
+                });
                 const chatMetadata = parse(chat.metadata_json, {});
                 if (nativeWorldInfoTimedEffects) {
                     chatMetadata.timedWorldInfo = nativeWorldInfoTimedEffects;
@@ -3283,6 +3304,7 @@ export class MultihogRepository {
                     ...(queuedPrompt.instruction ? { instruction: queuedPrompt.instruction } : {}),
                     ...(queuedPrompt.continuationPrefix !== undefined ? { continuationPrefix: queuedPrompt.continuationPrefix } : {}),
                     capturedAt: now,
+                    spatialOccupancy,
                     inputRevisions: parse(run.input_revisions_json, {}),
                     profile,
                     benchTriggerMode: triggerMode,
@@ -3318,7 +3340,7 @@ export class MultihogRepository {
                     ...(queuedPrompt.groupVariantName ? { groupVariantName: queuedPrompt.groupVariantName } : {}),
                 };
                 if (sources.spatialScene && settings.enabled !== false && !settings.paused && snapshotDraft.mode === 'append') {
-                    const travel = travelContext(this.database, scopeId, scopeState.spatial, messages, tracker);
+                    const travel = travelContext(this.database, scopeId, scopeState.spatial, messages, tracker, { spatialOccupancy });
                     if (travel) {
                         snapshotDraft.travel = travel;
                         snapshotDraft.travelEvents = Boolean(settings.rngEnabled && !settings.customRng && isBaseSectionEnabled('random_events', settings));

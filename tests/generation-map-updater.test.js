@@ -194,7 +194,7 @@ describe('server-owned Map Updater execution', () => {
         });
     }
 
-    function finalizeTurn(location = SITE, narrative = 'Cormac steps into the ossuary.') {
+    function finalizeTurn(location = `${SITE}, Ossuary`, narrative = 'Cormac steps into the ossuary.') {
         const queued = queue();
         const pre = multihog.claimNextJob();
         multihog.completeJob({ jobId: pre.id, leaseToken: pre.leaseToken });
@@ -219,7 +219,7 @@ describe('server-owned Map Updater execution', () => {
         });
     }
 
-    function claimUpdater(location = SITE, narrative) {
+    function claimUpdater(location = `${SITE}, Ossuary`, narrative) {
         const queued = finalizeTurn(location, narrative);
         multihog.database.prepare("UPDATE multihog_generation_jobs SET status = 'succeeded' WHERE run_id = ? AND kind <> 'map-updater'")
             .run(queued.runId);

@@ -1,6 +1,7 @@
 import { ChatStateError } from '../chat-state/errors.js';
 import { readStoredMap } from '../lorebooks/map-store.js';
-import { findLatestDungeonLocation, locationContainsSiteRoot, normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { locationContainsSiteRoot, normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 
 export function validateManualUpdaterOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -66,16 +67,23 @@ export function composeManualUpdaterPlan(database, chatId, intent) {
             throw new ChatStateError('More than one scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
         }
     }
-    const location = findLatestDungeonLocation(database.prepare(`SELECT payload_json FROM chat_messages
-        WHERE chat_id = ? ORDER BY ordinal`).all(chatId).map(row => JSON.parse(row.payload_json)));
-    const candidates = allSites.filter(({ root }) => Boolean(location && locationContainsSiteRoot(location, root)));
-    candidates.sort((a, b) => normalizeDungeonLabel(b.root).length - normalizeDungeonLabel(a.root).length);
-    if (!candidates.length) {
-        return { ...intent, siteId: null, scopeId };
+    const committedLoc = resolveCommittedLocation(database, { chatId, scopeId });
+    if (committedLoc.kind === 'mapped' && committedLoc.siteId) {
+        const matched = allSites.find(item => item.id === committedLoc.siteId);
+        return { ...intent, siteId: matched ? matched.id : null, scopeId };
     }
-    if (candidates.some((candidate, index) => index > 0
-        && normalizeDungeonLabel(candidate.root) === normalizeDungeonLabel(candidates[0].root))) {
+    if (committedLoc.isUncertain && /ambiguous-site/.test(committedLoc.occupancy?.reason || '')) {
         throw new ChatStateError('More than one scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
     }
-    return { ...intent, siteId: candidates[0].id, scopeId };
+    if (committedLoc.kind === 'unmapped' && committedLoc.locationText) {
+        const candidates = allSites.filter(({ root }) => Boolean(locationContainsSiteRoot(committedLoc.locationText, root)));
+        candidates.sort((a, b) => normalizeDungeonLabel(b.root).length - normalizeDungeonLabel(a.root).length);
+        if (!candidates.length) return { ...intent, siteId: null, scopeId };
+        if (candidates.some((candidate, index) => index > 0
+            && normalizeDungeonLabel(candidate.root) === normalizeDungeonLabel(candidates[0].root))) {
+            throw new ChatStateError('More than one scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
+        }
+        return { ...intent, siteId: candidates[0].id, scopeId };
+    }
+    return { ...intent, siteId: null, scopeId };
 }

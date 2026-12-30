@@ -6,7 +6,7 @@ import { buildGenerationProfileDraft, applyCompletionPreset, captureCompletionSa
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { resolveCurrentLocationPath } from '../../public/scripts/extensions/multihog/location-resolver.js';
 import { normalizeLocationPath } from '../../public/scripts/multihog/location-path.js';
-import { extractFooterLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { registerVisualSubject } from './visual-subjects.js';
 import { buildPortraitPayload } from './portrait-generation.js';
 import { validateVisualReferences, visualReferenceBase } from './visual-references.js';
@@ -47,20 +47,16 @@ export function sceneArtProfile(repository, settings) {
     return structuredClone(profile);
 }
 
-function extractSceneLocation(database, chatId, maxOrdinal, trackerValue, includeHidden) {
-    let location = '';
-    const rows = maxOrdinal == null
-        ? database.prepare('SELECT payload_json, payload_checksum FROM chat_messages WHERE chat_id = ? ORDER BY ordinal DESC LIMIT 100').all(chatId)
-        : database.prepare('SELECT payload_json, payload_checksum FROM chat_messages WHERE chat_id = ? AND ordinal <= ? ORDER BY ordinal DESC LIMIT 100').all(chatId, maxOrdinal);
-    for (const row of rows) {
-        if (hash(row.payload_json) !== row.payload_checksum) fail('Chat input failed verification.', 'COMPONENT_CORRUPT');
-        const message = JSON.parse(row.payload_json);
-        if (message.is_user || message.is_system || (message.is_hidden && !includeHidden)) continue;
-        location = extractFooterLocation(message.mes || message.content || '');
-        if (location) break;
-    }
-    if (!location) location = String(trackerValue.currentMemo || '').match(/Location:\s*([^)\n]+)/i)?.[1]?.trim() || '';
-    return location;
+function extractSceneLocation(database, chatId, scopeId, maxOrdinal, trackerValue, includeHidden) {
+    const loc = resolveCommittedLocation(database, {
+        chatId,
+        scopeId,
+        maxOrdinal: maxOrdinal ?? null,
+        includeHidden: Boolean(includeHidden),
+    });
+    if (loc.locationText) return loc.locationText;
+    if (loc.occupancy || loc.isUncertain) return '';
+    return String(trackerValue.currentMemo || '').match(/Location:\s*([^)\n]+)/i)?.[1]?.trim() || '';
 }
 
 function buildPreparedSceneArt(repository, { chatId, generationId = null, origin = null, variantId = null, requireMissingImage = false }) {
@@ -76,7 +72,7 @@ function buildPreparedSceneArt(repository, { chatId, generationId = null, origin
         WHERE s.scope_id = ? AND e.category = 'LOC' AND COALESCE(json_type(e.extra_json, '$.extensions.rpgSkeleton'), '') <> 'true' ORDER BY e.id`)
         .all(scopeId)
         .map(row => ({ ...row, path: buildLocationPath(database, row) }));
-    const location = extractSceneLocation(database, chatId, origin?.ordinal ?? null, tracker.value, Boolean(settings.routerIncludeHidden));
+    const location = extractSceneLocation(database, chatId, scopeId, origin?.ordinal ?? null, tracker.value, Boolean(settings.routerIncludeHidden));
     if (!location) return null;
     const scope = database.prepare('SELECT state_json FROM scope_state WHERE scope_id = ?').get(scopeId);
     const state = JSON.parse(scope?.state_json || '{}');

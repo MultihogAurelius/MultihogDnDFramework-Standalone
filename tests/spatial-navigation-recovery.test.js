@@ -203,13 +203,13 @@ describe('spatial navigation recovery evidence', () => {
         })).toMatchObject({ outcome: 'error', failure: 'NARRATOR_LOCATION_INVALID' });
     });
 
-    test('counts Inspection unavailable tool responses as toolErrorRounds', () => {
+    test('counts tool error responses as toolErrorRounds', () => {
         const job = { id: 'j1', kind: 'narrator', status: 'succeeded', attempts: 1, error: null, output: {} };
-        const round1 = provider({ purpose: 'narrator', jobId: 'j1', finish: 'tool_calls', tools: [{ name: 'inspect_connected_map' }],
+        const round1 = provider({ purpose: 'narrator', jobId: 'j1', finish: 'tool_calls', tools: [{ name: 'start_combat' }],
             request: { messages: [user('Step forward')] } });
         const round2 = provider({ purpose: 'narrator', jobId: 'j1', request: { messages: [
             user('Step forward'), { role: 'assistant', content: '', tool_calls: [] },
-            { role: 'tool', tool_call_id: 'i1', content: 'Inspection unavailable (stale_link): missing entranceAreaId.' },
+            { role: 'tool', tool_call_id: 'i1', content: 'Error: combat initialization failed.' },
         ] } });
         const summary = summarizeAgentRecovery([turn([job]), round1, round2]);
         expect(summary.passes).toEqual([expect.objectContaining({

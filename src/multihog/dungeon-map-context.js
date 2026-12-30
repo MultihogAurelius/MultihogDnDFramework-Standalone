@@ -6,10 +6,10 @@
 import {
     applyDungeonMapTransaction,
     dungeonLabelConflictMatch,
-    findLatestDungeonLocation,
     pickActiveSiteForLocation,
     normalizeDungeonLabel,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { MultihogStateError } from './errors.js';
 
 function text(value) {
@@ -36,30 +36,37 @@ function siteContext(site, currentLocation, extra = {}) {
 }
 
 /**
- * Load the mapped site from relational map storage for occupancy.
+ * Load the mapped site from relational map storage using committed occupancy.
  * `siteRoot` or `siteId` selects an explicit map (exit / inspector); otherwise
- * the narrator footer chooses the active site.
+ * committed occupancy chooses the active site.
  */
 export function loadDungeonMapContext({ lore, chats, run, settings, siteRoot = '', siteId = '' }) {
     if (!lore) return { skipped: 'no_active_map' };
-    const messages = chats?.getChat?.(run.chatId)?.messages || [];
-    const currentLocation = findLatestDungeonLocation(messages);
-    const requested = text(siteRoot);
-    if (!siteId && !requested && !currentLocation) return { skipped: 'no_active_map' };
     const scopeId = settings?.lorebookScopeId || run.chatId;
+    const database = chats?.database || lore?.database || null;
+    const loc = resolveCommittedLocation(database, { chatId: run.chatId, scopeId });
+    const currentLocation = loc.locationText;
+    const requested = text(siteRoot);
+    if (!siteId && !requested && (!loc.occupancy || loc.isOpenCountry || loc.isUncertain || !currentLocation && !loc.siteId)) {
+        return { skipped: 'no_active_map' };
+    }
     const sites = lore.listMaps({ scopeId }).map(site => ({
         ...site,
         siteRoot: site.document.site || site.label,
     }));
-    const active = pickActiveSiteForLocation(sites, currentLocation);
+    const active = loc.kind === 'mapped' && loc.siteId
+        ? sites.find(site => site.entryId === loc.siteId) || null
+        : (loc.kind === 'unmapped' && currentLocation ? pickActiveSiteForLocation(sites, currentLocation) : null);
     const matches = siteId
         ? sites.filter(site => site.entryId === siteId)
         : requested
             ? sites.filter(site => normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(requested))
-            : sites.filter(site => active && normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(active.siteRoot));
+            : sites.filter(site => active && site.entryId === active.entryId);
     const candidates = matches.map(site => siteContext(site, currentLocation, {
         prefix: text(settings?.routerCampaignPrefix),
         isActiveSite: site === active,
+        activeAreaId: site === active ? loc.areaId : null,
+        spatialOccupancy: loc,
     }));
     // Nested sites are selected by the most specific canonical breadcrumb.
     candidates.sort((a, b) => normalizeDungeonLabel(b.siteRoot).length - normalizeDungeonLabel(a.siteRoot).length);

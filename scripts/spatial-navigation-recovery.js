@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 const KIND_BY_PURPOSE = {
-    'narrator:location': 'narrator',
+    'narrator:spatial-reconcile': 'narrator',
     'map-updater:classify': 'map-updater',
 };
 
@@ -66,7 +66,7 @@ export function providerPass(call) {
 }
 
 export function isCorrectionCall(call) {
-    if (call.purpose === 'narrator:location') return true;
+    if (call.purpose === 'narrator:spatial-reconcile') return true;
     const latest = messagesFor(call).at(-1);
     return latest?.role === 'user' && CORRECTION_PATTERN.test(String(latest.content ?? ''));
 }

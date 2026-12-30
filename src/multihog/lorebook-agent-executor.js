@@ -1,6 +1,6 @@
 import { pinTravelSite } from './party-travel.js';
 import { isWorldMapsEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
-import { findLatestDungeonLocation, isOpenCountryLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { agentGeography, geographyReferences, neighborhood, resolvePartyPlacement, spatialTools } from './spatial-context.js';
 import { jsonSyntaxHint } from '../../public/scripts/extensions/multihog/model-json-error.js';
 import { modelCorrection } from './model-correction.js';
@@ -714,7 +714,8 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         : locationFields ? { kind: 'lorebook-pass', jobId: job.id, ...(updatedMap ? { mapJobId: updatedMap.id } : {}),
             ...(run.assistantMessageId ? { messageId: run.assistantMessageId } : {}) } : null;
     const knownIds = new Set(catalog.map(row => row.id));
-    const context = composeLorebookAgentContext({ lore, catalog, scope: scope.value, settings, messages });
+    const spatialOccupancy = resolveCommittedLocation(repository.database, { chatId: run.chatId, scopeId });
+    const context = composeLorebookAgentContext({ lore, catalog, scope: scope.value, settings, messages, spatialOccupancy });
     const { activeIds, unpinnedCount } = context;
     const categories = enabledCategories(settings);
     if (worldImport && !categories.includes('WI')) categories.push('WI');
@@ -725,7 +726,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const activeWorld = scope.value.spatial || (autoActivateSpatial ? emptyWorld() : null);
     const travel = tracker.value.partyTravel;
     const party = !manual && !worldImport && travel?.scopeId === scopeId && activeWorld?.territories?.[travel.territoryId]
-        && (travel.runId === run.id || (isOpenCountryLocation(findLatestDungeonLocation(messages)) && context.occupiedIds.includes(travel.territoryId)))
+        && (travel.runId === run.id || (spatialOccupancy.isOpenCountry && context.occupiedIds.includes(travel.territoryId)))
         ? travel : null;
     const { system: baseSystem, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, locationFields, spatial: spatial && !cleanup, manual: Boolean(manual), categories,
         npcBook: categoryBook('NPC', settings, catalog, scopeBooks, lore), locationBook: categoryBook('LOC', settings, catalog, scopeBooks, lore) });
@@ -747,7 +748,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
         `## AFFECTED LOCATIONS\n${[...inspectedLocations.values()].map(row =>
             `[${row.id}] ${row.path} (${row.tier})\nOverview: ${row.fields.find(field => field.key.toLowerCase() === 'overview')?.value || '(none)'}\nChronicle: ${row.entry.content}`).join('\n\n')}`,
     ] : [
-        ...(spatial && !cleanup ? ['Private geography\n' + JSON.stringify(agentGeography(lore, activeWorld, catalog, messages, party))] : []),
+        ...(spatial && !cleanup ? ['Private geography\n' + JSON.stringify(agentGeography(lore, activeWorld, catalog, messages, party, { spatialOccupancy }))] : []),
         ...(!worldImport ? [`## BUDGET STATUS\n${unpinnedCount} unpinned active entries; maximum ${maxActivations}. Pinned entries do not consume the cap.${unpinnedCount > maxActivations ? ' BUDGET VIOLATION: deactivate weaker entries in this commit.' : ''}`] : []),
         `## ACTIVE MEMORY\n${context.activeMemory || 'None.'}`,
         ...(!worldImport ? [`## NEWLY ACTIVATED THIS TURN\n${context.newlyActivated || 'None.'}`] : []),
@@ -886,7 +887,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                         }
                     }
                     if (party && travel.runId === run.id) {
-                        pinTravelSite(prepared.loreWrite, activeWorld, travel, messages);
+                        pinTravelSite(prepared.loreWrite, activeWorld, travel, messages, { spatialOccupancy });
                     }
                 }
                 const commitSummary = Object.entries(args)

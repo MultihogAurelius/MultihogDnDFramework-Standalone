@@ -4,7 +4,7 @@ import { memoActors, actorName, validateMemoActorBindings } from './memo-actors.
 import { buildLocationPath } from '../lorebooks/location-tree.js';
 import { formatEntityBody, readEntryFields } from '../lorebooks/entity-fields.js';
 import { normalizeLocationPath } from '../../public/scripts/multihog/location-path.js';
-import { extractFooterLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { readChatOccupancyHistory, resolveCommittedLocation } from './spatial-occupancy-store.js';
 export { visualMemoBlocks } from './memo-actors.js';
 
 const invalid = (message, code = 'INVALID_VISUAL_SUBJECT', status = 400) => { throw new MultihogStateError(message, code, status); };
@@ -54,14 +54,10 @@ function hasCommittedSceneLocation(database, chatId, trackerValue, targetLabel) 
     if (!want) return false;
     const memoLoc = String(trackerValue?.currentMemo || '').match(/Location:\s*([^)\n]+)/i)?.[1]?.trim() || '';
     if (memoLoc && normalized(normalizeLocationPath(memoLoc)) === want) return true;
-    const rows = database.prepare(`SELECT payload_json FROM chat_messages WHERE chat_id = ?
-        AND COALESCE(json_extract(payload_json, '$.is_system'), 0) != 1
-        ORDER BY ordinal DESC LIMIT 100`).all(chatId);
-    for (const row of rows) {
-        let message;
-        try { message = JSON.parse(row.payload_json); } catch { continue; }
-        const found = extractFooterLocation(message.mes || message.content || '');
-        if (found && normalized(normalizeLocationPath(found)) === want) return true;
+    const history = readChatOccupancyHistory(database, chatId, { limit: 100 });
+    for (const row of history) {
+        const resolved = resolveCommittedLocation(database, { chatId, occupancy: row });
+        if (resolved.locationText && normalized(normalizeLocationPath(resolved.locationText)) === want) return true;
     }
     return false;
 }

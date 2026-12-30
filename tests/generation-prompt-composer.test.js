@@ -664,45 +664,21 @@ describe('first-party prompt composer', () => {
         expect(content.indexOf(action)).toBeGreaterThan(inputPosition);
     });
 
-    test('repeats the active mapped path and room names after the current action', () => {
+    test('omits retired map-footer-reminder and keeps footer guidance inside MAPPED_SITES', () => {
         const snapshot = mappedFooterSnapshot(
             'Rustport, Dock Ward, Flooded Sewers, Treatment Grate',
             'I inspect the grate without moving.',
         );
         const { contributions } = composePromptContributions(snapshot);
-        const mapsIndex = contributions.findIndex(item => item.kind === 'maps');
-        expect(contributions[mapsIndex + 1]?.kind).toBe('map-footer-reminder');
+        expect(contributions.some(item => item.kind === 'map-footer-reminder')).toBe(false);
 
         const messages = composeNarratorMessages({ ...snapshot, contributions });
         expect(composeNarratorMessages({ ...snapshot, contributions })).toEqual(messages);
-        const current = messages.find(message => String(message.content).includes('### CURRENT USER INPUT'));
-        const actionPosition = current.content.indexOf('I inspect the grate without moving.');
-        const reminderPosition = current.content.indexOf('[MAPPED LOCATION FOOTER — CURRENT ACTION]');
-        expect(reminderPosition).toBeGreaterThan(actionPosition);
-        expect(current.content.trimEnd().endsWith('[/MAPPED LOCATION FOOTER]')).toBe(true);
-        expect(current.content).toContain(
-            'Active mapped path: Rustport, Dock Ward, Flooded Sewers, <Exact Current Map Area>\n  Mapped areas: Treatment Grate | Lower Sump',
-        );
-        expect(current.content.match(/On entry and every turn inside/g)).toHaveLength(2);
-        expect(current.content).toContain('using one exact area name from the occupied map and preserving its spelling and punctuation');
-        expect(current.content).toContain('Choose that area from the current action and finished narration, not the previous footer or offered choices.');
-        expect(current.content).toContain('When the current footer already names the mapped site, movement within it or through its hosted gateways is local narration, not world travel: do not call travel; update the Location footer instead.');
-
-        const instructed = composeNarratorMessages({
-            ...snapshot, contributions, mode: 'reply', instruction: 'Inspect the grate carefully.',
-        });
-        const instructedCore = instructed.find(message => String(message.content).includes('### CURRENT USER INPUT'));
-        expect(instructedCore.content).not.toContain('[MAPPED LOCATION FOOTER — CURRENT ACTION]');
-        expect(instructed.at(-1).content).toMatch(/^Inspect the grate carefully\.\n\n\[MAPPED LOCATION FOOTER/);
-        expect(instructed.at(-1).content.indexOf('<end_of_output_footer>'))
-            .toBeGreaterThan(instructed.at(-1).content.indexOf('[MAPPED LOCATION FOOTER — CURRENT ACTION]'));
-
-        const whitespaceInstruction = composeNarratorMessages({ ...snapshot, contributions, instruction: '   ' });
-        expect(whitespaceInstruction.map(message => String(message.content)).join('\n')
-            .match(/\[MAPPED LOCATION FOOTER — CURRENT ACTION\]/g)).toHaveLength(1);
-        expect(whitespaceInstruction.filter(message => message.role === 'user' && !String(message.content).trim()))
-            .toHaveLength(0);
-        expect(whitespaceInstruction.at(-1).content).toContain('[MAPPED LOCATION FOOTER — CURRENT ACTION]');
+        const combined = messages.map(message => String(message.content)).join('\n');
+        expect(combined).not.toContain('[MAPPED LOCATION FOOTER — CURRENT ACTION]');
+        expect(combined.match(/On entry and every turn inside/g)).toHaveLength(1);
+        expect(combined).toContain('using one exact area name from the occupied map and preserving its spelling and punctuation');
+        expect(combined).toContain('When the current footer already names the mapped site, movement within it or through its hosted gateways is local narration, not world travel: do not call travel; update the Location footer instead.');
 
         const whitespaceReply = composeNarratorMessages({
             contributions: [{ kind: 'managed-main', content: 'Narrate.' }],
@@ -713,24 +689,12 @@ describe('first-party prompt composer', () => {
             content: 'Write the next assistant reply, continuing the narrative from the committed conversation.' });
     });
 
-    test('offers a mapped entry path only at its complete current gateway', () => {
+    test('omits maps contribution when global enabled is false and excludes retired reminder at gateways', () => {
         const snapshot = mappedFooterSnapshot('Rustport, Dock Ward', 'I enter the flooded sewers.');
         const { contributions } = composePromptContributions(snapshot);
-        const reminder = contributions.find(item => item.kind === 'map-footer-reminder')?.content;
-        expect(reminder).toContain(
-            'If this action enters: Rustport, Dock Ward, Flooded Sewers, <Exact Current Map Area>\n  Mapped areas: Treatment Grate | Lower Sump',
-        );
-        expect(reminder).not.toContain('Active mapped path: Rustport, Dock Ward, Flooded Sewers');
-        const current = composeNarratorMessages({ ...snapshot, contributions })
-            .find(message => String(message.content).includes('### CURRENT USER INPUT'));
-        expect(current.content.indexOf('[MAPPED LOCATION FOOTER — CURRENT ACTION]'))
-            .toBeGreaterThan(current.content.indexOf('I enter the flooded sewers.'));
-
-        const elsewhere = mappedFooterSnapshot('Rustport, Market', 'I enter the flooded sewers.');
-        const elsewhereReminder = composePromptContributions(elsewhere).contributions
-            .find(item => item.kind === 'map-footer-reminder')?.content;
-        expect(elsewhereReminder).toContain('Active mapped path: Rustport, <Exact Current Map Area>');
-        expect(elsewhereReminder).not.toContain('If this action enters:');
+        expect(contributions.some(item => item.kind === 'map-footer-reminder')).toBe(false);
+        const mapsContent = contributions.find(item => item.kind === 'maps')?.content || '';
+        expect(mapsContent).toContain('[MAPPED_SITES — INTERNAL]');
 
         const disabled = mappedFooterSnapshot('Rustport, Dock Ward', 'I enter the flooded sewers.');
         disabled.components['global-config'].value.enabled = false;

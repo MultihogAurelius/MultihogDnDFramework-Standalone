@@ -9,15 +9,17 @@ import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.j
 import {
     buildMappedSitesInjection,
     dungeonSiteRootsMatch,
-    extractFooterLocation,
     formatDungeonMapForUpdater,
-    getDungeonMessageText,
-    isOpenCountryLocation,
-    locationContainsSiteRoot,
     normalizeDungeonLabel,
     normalizeMapSiteKind,
     resolveBuildingPopulationTarget,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import {
+    readMessageOccupancy,
+    readPreviousChatOccupancy,
+    resolveCommittedLocation,
+    resolvePreviousSiteOccupancyLocation,
+} from './spatial-occupancy-store.js';
 import {
     DEFAULT_MAP_AGENT_CLASSIFIER_SYSTEM_PROMPT,
     MAP_AGENT_ACTIONS,
@@ -210,36 +212,21 @@ ${children}
 Resolve this lightweight, map-free interior now using the normal flat operations array. RECENT STORY was widened for this population pass so you can ground contents in what was established. ADD_ASSET only map-worthy CREATURE, GROUP, LOOT, HAZARD, TRAP, ALARM, BARRIER, or interactive/scavengable OBJECT contents — never ambient set dressing (tipped chairs, dusty booths, ordinary counters, general mess). New children must be ADD_ASSET with location equal to the exact BUILDING id/name; never SET_ASSET a brand-new invented asset_id. Keep the interior lean and interesting, not excessive (do not pack every house with enemies when the district is already crowded). Reconcile established SUSPECTED contents rather than duplicating them. ${intentPhase ? 'Every newly generated contained asset must be UNREVEALED; only later GM narration can make it KNOWN or SUSPECTED. Do not emit chronicles in this pre-narration pass.' : 'KNOWN requires observation in RECENT STORY; concealed additions are UNREVEALED; an unconfirmed rumor stays SUSPECTED; certain knowledge may be KNOWN.'} An established empty, closed, or abandoned building may add no contents. In every case, explicitly finish with SET_ASSET on the BUILDING using notEntered:false. Do not output noop, ADD_AREA, SUBDUNGEON, SUBINTERIOR, or CreateAreaMap.`;
 }
 
-function previousFooterForSite(chat, siteRoot) {
-    let skippedCurrentFooter = false;
-    for (let index = (Array.isArray(chat) ? chat.length : 0) - 1; index >= 0; index--) {
-        const message = chat[index];
-        if (message?.is_user || message?.is_system) continue;
-        const location = extractFooterLocation(getDungeonMessageText(message));
-        if (location && !skippedCurrentFooter) {
-            skippedCurrentFooter = true;
-            continue;
-        }
-        if (location && locationContainsSiteRoot(location, siteRoot)) return location;
-    }
-    return siteRoot;
-}
-
 function formatLocationSection(loaded, { exitPass = false, previousLocation = '', inspectorPass = false } = {}) {
     if (exitPass) {
         return `## SITE EXIT CLEANUP (MANDATORY REVIEW)
 Departed mapped site: ${loaded.context.siteRoot}
-Previous footer location: ${previousLocation || loaded.context.siteRoot}
-Current footer location: ${loaded.currentLocation || 'Unknown'}
+Previous committed location: ${previousLocation || loaded.context.siteRoot}
+Current committed location: ${loaded.currentLocation || 'Unknown'}
 Review only existing assets on this departed map, especially CREATURE/GROUP assets who left with the party. Do not use ADD_AREA, ADD_ASSET, SET_AREA, or SET_CONNECTION here. Never create or restructure destination rooms, assets, areas, or connections in this pass; destination changes belong to the destination map's own pass. Use {"noop":true} when no existing departed-site asset changed.`;
     }
     if (inspectorPass) return `## INSPECTOR TARGET SITE
 ${loaded.context.siteRoot}
-The party is elsewhere. Use the footer only as context, not as evidence of arrival or building entry here.
-Current footer: ${loaded.currentLocation || 'Unknown'}`;
+The party is elsewhere. Use the current location only as context, not as evidence of arrival or building entry here.
+Current committed location: ${loaded.currentLocation || 'Unknown'}`;
     return `## CURRENT LOCATION
 ${loaded.currentLocation || 'Unknown'}
-Parsed from the narrator status footer.`;
+Authoritative committed occupancy.`;
 }
 
 function formatFailure(errors) {
@@ -407,6 +394,7 @@ async function runOccupancyPass({
     lore, job, run, provider, secrets, settings, messages,
     loadedContext, reportProgress, trigger = 'normal', deferWatermark = false, manual = null,
     forcedPopulationTarget = null, hydratedContext = '', hydratedHistory = '', signal,
+    database = null, scopeId = null,
 }) {
     if (loadedContext.skipped) return loadedContext;
     const loaded = { context: loadedContext, currentLocation: loadedContext.currentLocation };
@@ -422,11 +410,19 @@ async function runOccupancyPass({
         minLookbackTurns: populationTarget ? BUILDING_POPULATION_MIN_LOOKBACK_TURNS : null,
     });
     const currentTime = currentTimeFrom(settings, recentStory);
+    const previousLocation = exitPass
+        ? (resolvePreviousSiteOccupancyLocation(database, {
+            chatId: run.chatId,
+            scopeId: scopeId || settings.lorebookScopeId || run.chatId,
+            siteId: loadedContext.entryId,
+            excludeMessageId: run.assistantMessageId || null,
+        }) || loadedContext.siteRoot)
+        : '';
     const promptOpts = {
         exitPass,
         instruction, inspectorPass,
         hydratedContext,
-        previousLocation: exitPass ? previousFooterForSite(messages, loadedContext.siteRoot) : '',
+        previousLocation,
     };
     const systemPrompt = selectMapUpdaterSystemPrompt(instruction, settings.mapUpdaterSystemPrompt || DEFAULT_MAP_UPDATER_SYSTEM_PROMPT);
     let prompt = composeMapUpdaterUserPrompt(loaded, {
@@ -618,7 +614,7 @@ export async function executeMapUpdaterJob({
     try {
         if (manualTargeted) {
             const result = await runOccupancyPass({ lore, job, run: agentRun, provider, secrets, settings, messages,
-                loadedContext: currentContext, manual, reportProgress, signal });
+                loadedContext: currentContext, manual, reportProgress, signal, database: repository.database, scopeId });
             const operations = result.loreOperations || [];
             if (operations.length) reportProgress('updater-save');
             return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
@@ -632,11 +628,29 @@ export async function executeMapUpdaterJob({
         }
 
         // Step 1: Stage A — Classify the finished turn with targeted LOC lore tree (no Stage B hydration).
+        const assistantOccupancy = run.assistantMessageId
+            ? readMessageOccupancy(repository.database, { messageId: run.assistantMessageId })
+            : null;
+        const currentLoc = resolveCommittedLocation(repository.database, {
+            chatId: run.chatId,
+            scopeId,
+            ...(assistantOccupancy ? { occupancy: assistantOccupancy } : {}),
+        });
+        const previousOccupancy = readPreviousChatOccupancy(repository.database, run.chatId, {
+            beforeMessageId: run.assistantMessageId || null,
+        });
+        const previousLoc = resolveCommittedLocation(repository.database, {
+            chatId: run.chatId,
+            scopeId,
+            occupancy: previousOccupancy,
+        });
         const turnInfo = extractTurnFootersAndMessages(messages, {
             userMessageId: run.userMessageId,
             assistantMessageId: run.assistantMessageId,
+            currentLocation: currentLoc.locationText,
+            previousLocation: previousLoc.locationText,
         });
-        const openCountryFooter = isOpenCountryLocation(turnInfo.currentFooter);
+        const openCountryFooter = currentLoc.isOpenCountry;
         if (!manual && openCountryFooter && !pendingExitRoot) {
             return completeSkip(repository, job, 'open_country_no_map');
         }
@@ -1125,6 +1139,7 @@ export async function executeMapUpdaterJob({
             exitResult = await runOccupancyPass({
                 lore, job, run: agentRun, provider, secrets, settings, messages,
                 loadedContext: exitContext, trigger: 'site_exit', deferWatermark: true, reportProgress, signal,
+                database: repository.database, scopeId,
             });
             mapOps.push({ type: 'set', path: 'mapUpdaterPendingExitRoot', value: '' });
             if (targetRoot) mapOps.push({ type: 'set', path: 'mapUpdaterLastSiteRoot', value: targetRoot });
@@ -1137,7 +1152,7 @@ export async function executeMapUpdaterJob({
             loadedContext: targetContext, reportProgress, forcedPopulationTarget,
             hydratedContext: hydratedBuildingDossier?.formattedReferenceContext || '',
             hydratedHistory: hydratedBuildingDossier?.recentHistory || '',
-            signal,
+            signal, database: repository.database, scopeId,
         });
         if (occupancy.siteRoot) mapOps.push({ type: 'set', path: 'mapUpdaterLastSiteRoot', value: occupancy.siteRoot });
 

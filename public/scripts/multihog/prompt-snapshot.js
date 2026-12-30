@@ -19,13 +19,13 @@ import { memoForGmContext } from '../extensions/multihog/memo-processor.js';
 import { stripSupersededChoicesFromChatPrompt } from '../extensions/multihog/src/features/cyoa-prompt-history.js';
 import {
     buildDungeonRealityInjection,
-    buildMappedFooterReminder,
     buildMappedSitesInjection,
     findLatestDungeonLocation,
     formatHostedThresholds,
     resolveActiveDungeonSite,
     resolveMentionedDungeonSites,
 } from '../extensions/multihog/dungeon-reality.js';
+import { deriveMappedBreadcrumb } from './spatial-occupancy.js';
 import { formatNarratorSiteActivity } from '../extensions/multihog/map-evolution-lib.js';
 import { buildNarrativeModeTags, hasInjectableNarrativePacing } from '../extensions/multihog/src/state/narrative-pacing.js';
 import {
@@ -347,17 +347,53 @@ function siteActivityKey(site, threadsBySite, backlogBySite) {
     return entryId || siteRoot;
 }
 
+function snapshotLocationState(snapshot, chat = null) {
+    if (snapshot && snapshot.spatialOccupancy !== undefined) {
+        const loc = snapshot.spatialOccupancy;
+        if (!loc || typeof loc !== 'object') {
+            return { kind: null, siteId: null, areaId: null, territoryId: null, locationText: '', isOpenCountry: false, isUncertain: false };
+        }
+        return {
+            kind: loc.kind || null,
+            siteId: loc.siteId || null,
+            areaId: loc.areaId || null,
+            territoryId: loc.territoryId || null,
+            locationText: String(loc.locationText || ''),
+            isOpenCountry: Boolean(loc.isOpenCountry),
+            isUncertain: Boolean(loc.isUncertain),
+        };
+    }
+    const messages = chat || chatPayloads(snapshot);
+    const locationText = findLatestDungeonLocation(messages);
+    return { kind: null, siteId: null, areaId: null, territoryId: null, locationText, isOpenCountry: false, isUncertain: false };
+}
+
 function formatMaps(snapshot, settings) {
-    if (!isLocationMappingEnabled(settings)) return { manifest: '', canon: '', footerReminder: '' };
+    if (!isLocationMappingEnabled(settings)) return { manifest: '', canon: '' };
     const scopedMaps = asObject(asObject(snapshot.lore).maps);
     const sites = {
         ...asObject(asObject(settings.dungeonReality).sites),
         ...scopedMaps,
     };
+    const scopedList = Object.values(scopedMaps);
     const chat = chatPayloads(snapshot);
-    const currentLocation = findLatestDungeonLocation(chat);
+    const locState = snapshotLocationState(snapshot, chat);
+    let currentLocation = locState.locationText;
+    let active = null;
+    if (locState.kind === 'mapped' && locState.siteId) {
+        active = scopedList.find(site => site?.entryId === locState.siteId)
+            || Object.values(sites).find(site => site?.entryId === locState.siteId)
+            || null;
+        if (active && locState.areaId) {
+            const derived = deriveMappedBreadcrumb(scopedList, locState.siteId, locState.areaId);
+            if (derived?.length) currentLocation = derived.join(', ');
+        }
+    } else if (locState.isOpenCountry || locState.isUncertain) {
+        active = null;
+    } else if (currentLocation) {
+        active = resolveActiveDungeonSite({ sites }, currentLocation);
+    }
     const manifest = buildMappedSitesInjection(sites, { currentLocation });
-    const active = resolveActiveDungeonSite({ sites }, currentLocation);
     const mentioned = resolveMentionedDungeonSites({ sites }, findLatestPlayerText(chat));
     const sitesToInject = [active, ...mentioned]
         .filter((site, index, list) => site && list.findIndex(candidate =>
@@ -377,7 +413,7 @@ function formatMaps(snapshot, settings) {
             },
         ) : '';
         parts.push(buildDungeonRealityInjection(site, currentLocation, {
-            ...(site === active ? { thresholdPreview: formatHostedThresholds(Object.values(scopedMaps), active, currentLocation) } : {}),
+            ...(site === active ? { thresholdPreview: formatHostedThresholds(scopedList, active, currentLocation, { activeAreaId: locState.areaId || null }) } : {}),
             ...(activityText ? { activityText } : {}),
             ...(site !== active ? { referencedByName: true } : {}),
         }));
@@ -385,7 +421,6 @@ function formatMaps(snapshot, settings) {
     return {
         manifest,
         canon: parts.filter(Boolean).join('\n\n'),
-        footerReminder: buildMappedFooterReminder(sites, { currentLocation }),
     };
 }
 
@@ -463,7 +498,7 @@ export function completeCombatFooter(snapshot, memo, narration, { retryTurn = fa
     const tail = narration.split(/<\/choices>/i).at(-1);
     if (/\(Location:/i.test(tail)) return narration;
     const chat = chatPayloads(snapshot);
-    const location = findLatestDungeonLocation(chat);
+    const location = snapshotLocationState(snapshot, chat).locationText;
     if (/\(Status:|^\s*\*+Level\s+\d+/im.test(tail)) {
         return retryTurn && location ? narration.trimEnd() + '\n*(Location: ' + location + ')*' : narration;
     }
@@ -724,7 +759,6 @@ export function composePromptContributions(snapshot, options = {}) {
         maps.manifest,
         maps.canon,
     ].filter(Boolean).join('\n\n'));
-    add('map-footer-reminder', maps.footerReminder);
     if (!source.skipWIAN && (isLorebookAgentRuntimeActive(settings) || loreEntries(source).length)) {
         const loreText = formatLore(source, settings);
         const loreDepthExtra = Number(settings.loreInjectionPosition) === 4 ? {

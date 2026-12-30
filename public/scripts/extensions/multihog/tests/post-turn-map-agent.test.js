@@ -781,22 +781,34 @@ describe('post-turn Map Agent architecture', () => {
         const original = narration([map.site, room].filter(Boolean).join(', '));
         const requests = [];
         const validation = [];
-        let corrections = 0;
+        let reconcileCalls = 0;
         const provider = {
             async* dispatch(request) {
                 requests.push(request);
                 let text = 'NO_CHANGES_DETECTED';
                 if (request.purpose === 'narrator') text = original;
-                if (request.purpose === 'narrator:location') {
-                    corrections++;
-                    text = success && corrections === calls ? 'Gate Landing'
-                        : 'Changed prose (Location: Ashen Cistern, Outer Hall)';
-                }
                 if (request.purpose === 'narrator:spatial') {
                     const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
                     const graph = JSON.parse(graphText);
                     const site = graph.sites?.[0];
-                    text = JSON.stringify({ verdict: 'move', siteId: site.siteId, areaId: 'gate-landing', crossedGateways: [], unmappedLabel: null, supportingPassage: 'You stand on the landing.', reason: 'On Gate Landing.' });
+                    text = JSON.stringify({
+                        verdict: calls ? 'insufficient_evidence' : 'move',
+                        siteId: calls ? null : site.siteId,
+                        areaId: calls ? null : 'gate-landing',
+                        crossedGateways: [],
+                        unmappedLabel: null,
+                        supportingPassage: calls ? '' : 'You stand on the landing.',
+                        reason: calls ? 'Room mismatch.' : 'On Gate Landing.',
+                    });
+                }
+                if (request.purpose === 'narrator:spatial-reconcile') {
+                    reconcileCalls++;
+                    const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
+                    const graph = JSON.parse(graphText);
+                    const site = graph.sites?.[0];
+                    text = success && reconcileCalls === calls
+                        ? JSON.stringify({ kind: 'mapped', siteId: site.siteId, areaId: 'gate-landing', crossedGateways: [], unmappedLabel: null, supportingPassage: 'You stand on the landing.', reason: 'Resolved Gate Landing.' })
+                        : 'Changed prose (Location: Ashen Cistern, Outer Hall)';
                 }
                 if (request.purpose === 'map-updater:classify') text = '{"action":"NO_OP"}';
                 yield { type: 'delta', text };
@@ -808,19 +820,14 @@ describe('post-turn Map Agent architecture', () => {
         });
         await done;
         expect(requests.filter(r => r.purpose === 'narrator')).toHaveLength(1);
+        expect(requests.filter(r => r.purpose === 'narrator:location')).toHaveLength(0);
         expect(blob(requests.find(r => r.purpose === 'narrator'))).toContain('[MAPPED_SITES');
-        expect(corrections).toBe(calls);
-        const roomValidation = validation.filter(event => !event.decision.startsWith('shadow-') && !event.decision.startsWith('reconciliation-'));
-        expect(roomValidation[0].decision).toBe(calls ? 'correction-required' : 'accepted');
-        expect(roomValidation.slice(1)).toEqual(Array.from({ length: Math.max(0, calls - Number(success)) }, (_, index) => ({
-            decision: 'correction-rejected', attempt: index + 1, reason: 'not-an-exact-room',
-        })));
-        for (const request of requests.filter(r => r.purpose === 'narrator:location')) {
+        expect(reconcileCalls).toBe(calls);
+        for (const request of requests.filter(r => r.purpose === 'narrator:spatial-reconcile')) {
             expect(request.tools).toEqual([]);
-            expect(blob(request)).toContain('Outer Hall');
+            expect(blob(request)).toContain('Gate Landing');
             expect(blob(request)).toContain('You stand on the landing.');
-            expect(blob(request)).not.toMatch(/Earlier scene|Look around|Status:|XP:|MAPPED_SITES|TRACKER STATE/);
-            expect(JSON.parse(request.messages[1].content).narration.length).toBeLessThanOrEqual(1600);
+            expect(blob(request)).not.toMatch(/<choices>|Status:|XP:|MAPPED_SITES|TRACKER STATE/);
         }
         const stored = chats.getChat(chat.chatId);
         if (success) {

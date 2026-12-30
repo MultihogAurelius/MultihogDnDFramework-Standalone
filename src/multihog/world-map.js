@@ -11,7 +11,7 @@ import { geographyReferences, occupiedLocationChain, relativeCatalog } from './s
 import { normalizeJourneysList } from '../../public/scripts/extensions/multihog/map-transit-lib.js';
 import { journeyPositionAt } from '../../public/scripts/extensions/multihog/map-enroute-lib.js';
 import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
-import { findLatestDungeonLocation, isOpenCountryLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 
 function demand(condition, message) {
     if (!condition) throw new MultihogStateError(message, 'INVALID_GEOGRAPHY', 400);
@@ -442,14 +442,15 @@ export async function worldRequest(context, request) {
     ).all(chatId).reverse().map(row => {
         try { return JSON.parse(row.payload_json); } catch { return null; }
     }).filter(Boolean);
-    const chain = occupiedLocationChain(current.rows, recentMessages);
+    const loc = resolveCommittedLocation(repository.database, { chatId, scopeId: current.source.scopeId });
+    const chain = occupiedLocationChain(current.rows, recentMessages, { spatialOccupancy: loc });
     const view = projectWorld(current.world, current.rows, gm, chain.map(row => row.id));
     const tracker = repository.getStoredComponent('campaign', chatId, 'tracker').value;
     const travel = tracker.partyTravel;
     const party = projectPartyMarker(view, chain, current.source.scopeId, travel);
     if (gm) {
         const map = repository.getStoredComponent('campaign', chatId, 'map').value;
-        const contact = travel?.scopeId === current.source.scopeId && isOpenCountryLocation(findLatestDungeonLocation(recentMessages))
+        const contact = travel?.scopeId === current.source.scopeId && loc.isOpenCountry
             ? travel.contact : null;
         view.traffic = projectRoadTraffic(view.routes, map.mapEvolutionJourneys, tracker.currentMemo, contact);
     }

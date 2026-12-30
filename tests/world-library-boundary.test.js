@@ -1,5 +1,5 @@
 import { loadDungeonMapContext, prepareDungeonMapTransaction } from '../src/multihog/dungeon-map-context.js';
-import { buildMappedFooterReminder, buildMappedSitesInjection, extractFooterLocation, inspectMappedRoomFooter, mappedRoomRepair, pickActiveSiteForLocation } from '../public/scripts/extensions/multihog/dungeon-reality.js';
+import { buildMappedSitesInjection, extractFooterLocation, inspectMappedRoomFooter, mappedRoomRepair, pickActiveSiteForLocation } from '../public/scripts/extensions/multihog/dungeon-reality.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -528,16 +528,23 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
         expect(repair.rooms).toContain('Desecrated Nave');
     }
     for (const location of [gateway + ', ' + title, 'Khanduras, Tristram, ' + title, gateway + ', ' + title + ', Desecrated Nave']) {
-        const context = loadDungeonMapContext({
-            lore, run: { chatId: launched.chatId },
-            chats: { getChat: () => ({ messages: [{ mes: `***(Location: ${location})***`, is_user: false }] }) },
-        });
-        expect(context.siteRoot).toBe(depth1.document.site);
         expect(pickActiveSiteForLocation(sites, location)?.siteRoot).toBe(depth1.document.site);
     }
+    const validChat = chats.getChat(launched.chatId);
+    chats.commitChat({
+        chatId: launched.chatId, expectedRevision: validChat.revision, loadToken: validChat.loadToken,
+        mutationId: `seed-loc-valid-${validChat.revision}`,
+        operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: `***(Location: ${gateway + ', ' + title + ', Desecrated Nave'})***`, is_user: false } }],
+    });
+    expect(loadDungeonMapContext({ lore, run: { chatId: launched.chatId }, chats }).siteRoot).toBe(depth1.document.site);
+    const lastChat = chats.getChat(launched.chatId);
+    chats.commitChat({
+        chatId: launched.chatId, expectedRevision: lastChat.revision, loadToken: lastChat.loadToken,
+        mutationId: `seed-loc-deep-${lastChat.revision}`,
+        operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: '(Location: ' + [...deepPath, 'Magma Throat'].join(', ') + ')', is_user: false } }],
+    });
     expect(loadDungeonMapContext({
-        lore, run: { chatId: launched.chatId }, siteId: depth1.entryId,
-        chats: { getChat: () => ({ messages: [{ mes: '(Location: ' + [...deepPath, 'Magma Throat'].join(', ') + ')' }] }) },
+        lore, run: { chatId: launched.chatId }, siteId: depth1.entryId, chats,
     }).isActiveSite).toBe(false);
 });
 
@@ -684,14 +691,7 @@ test('hosted exit reminders put the canonical host gateway beside the action', (
         siteRoot: `Marches :: Red Keep :: ${gatewayName} :: Archives`, document: { kind: 'INTERIOR', areas: [
             { id: 'nave', name: 'Entrance Hall' }, { id: 'pilgrims-landing', name: 'Pilgrims\' Landing' },
         ] } };
-    const currentLocation = `Marches, Red Keep, ${gatewayName}, Archives, Entrance Hall`;
-    const reminder = buildMappedFooterReminder([host, child], { currentLocation });
-    expect(reminder).toContain(`If this action exits to the host gateway: Marches, Red Keep, ${gatewayName}`);
-    expect(reminder).toContain('end here');
-    expect(reminder).toContain('Pilgrims\' Landing');
     expect(buildMappedSitesInjection([host, child], { currentLocation: 'Marches, Red Keep, ' + gatewayName })).toContain('Pilgrims\' Landing');
-    const standalone = buildMappedFooterReminder([{ ...child, hostEntryId: null, hostAreaId: null }], { currentLocation });
-    expect(standalone).not.toContain('If this action exits to the host gateway');
 });
 
 test('an exact mapped path outranks a similar path independently of catalogue order', () => {

@@ -1,7 +1,8 @@
 import { MultihogStateError } from './errors.js';
 import { readStoredMap } from '../lorebooks/map-store.js';
 import { formatEntityBody, readEntryFields } from '../lorebooks/entity-fields.js';
-import { findLatestDungeonLocation, normalizeDungeonLabel, normalizeMapSiteKind } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { normalizeDungeonLabel, normalizeMapSiteKind } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { findMostRecentNarratorMessage, narrativeMentionsNpcName, stripCyoaChoiceBlocks }
     from '../../public/scripts/extensions/multihog/src/state/present-now.js';
 import { cleanMessageContent } from '../../public/scripts/extensions/multihog/memo-processor.js';
@@ -46,12 +47,16 @@ export function readCampaignMaps(repository, { chatId } = {}) {
                 bookRevision: Number(row.revision),
             });
         }
-        let currentLocation = '';
-        for (const row of database.prepare('SELECT payload_json FROM chat_messages WHERE chat_id = ? ORDER BY ordinal DESC').iterate(chatId)) {
-            currentLocation = findLatestDungeonLocation([JSON.parse(row.payload_json)]);
-            if (currentLocation) break;
-        }
-        return { sites, currentLocation };
+        const loc = resolveCommittedLocation(database, { chatId, scopeId });
+        const occupancy = loc.occupancy ? {
+            kind: loc.kind,
+            siteId: loc.siteId,
+            areaId: loc.areaId,
+            territoryId: loc.territoryId,
+            isOpenCountry: loc.isOpenCountry,
+            isUncertain: loc.isUncertain,
+        } : null;
+        return { sites, currentLocation: loc.locationText, occupancy };
     });
 }
 

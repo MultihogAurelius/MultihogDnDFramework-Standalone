@@ -7,7 +7,8 @@ import { composeWorldProgressionSystemPrompt } from '../../public/scripts/extens
 import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { formatInWorldTime } from '../../public/scripts/multihog/time-format.js';
 import { buildWorldProgressionLocationDossiers, selectWorldProgressionLocations, stampLocationAdvancement } from '../../public/scripts/extensions/multihog/world-progression-lib.js';
-import { findLatestDungeonLocation, normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { readWorldDriftSettings } from '../../public/scripts/multihog/world-drift-config.js';
 import { extractWorldDriftFallbacks, rollWorldDrift } from './world-drift.js';
 import { MultihogStateError } from './errors.js';
@@ -165,7 +166,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
             lastAdvanced: settings.worldProgressionLocationLastAdvanced,
             randomize: settings.worldProgressionLocationRandomize !== false,
             sites,
-            currentLocation: findLatestDungeonLocation(messages),
+            currentLocation: resolveCommittedLocation(repository.database, { chatId: run.chatId, scopeId }).locationText,
         });
     if (drift && (drift.nowMinutes !== nowMinutes || selected.some(row => !row))) {
         throw new MultihogStateError('The in-world time or designated World Progression locations changed after rolling.',

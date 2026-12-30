@@ -2,10 +2,6 @@ export const MAPPED_FOOTER_GUIDANCE = 'On entry and every turn inside, copy the 
 
 export const HOSTED_THRESHOLD_GUIDANCE = 'Use these current destination facts when adjudicating an approach or crossing. Reveal only what the party can perceive from its side of the threshold. A preview grants no discovery and does not establish movement or passage through an obstruction.';
 
-export const INSPECT_CONNECTED_MAP_DESCRIPTION = 'Inspect the full private map on the opposite side of a verified connected gateway or parent link from the current run’s mapped context (for deeper exploration, multiple crossings in one turn, sibling entrances, return trips, or scouting). Read-only: never moves the party, reveals secrets, marks rooms visited, creates maps, or advances time. Supply the target site path, gateway name, or entry ID from the active map or a previously inspected connected map.';
-
-export const MAPPED_ROOM_REPAIR = 'Identify the occupied room. Return only one exact name from rooms, without the path or Location label. The server assembles the footer. Use the finished narration and previous location to identify the occupied room. Looking toward a room or offering a choice does not move the party. Do not invent movement. If uncertain return UNKNOWN. No prose, Markdown, other fields or tools.';
-
 export const SHADOW_SPATIAL_JUDGE = `You are an independent, read-only spatial adjudicator. Determine the party's actual physical occupancy at the end of the completed narration using ONLY the previous committed occupancy, player intent, authoritative tool outcomes, compact spatial graph, and completed narration.
 
 Return JSON only with this exact shape:

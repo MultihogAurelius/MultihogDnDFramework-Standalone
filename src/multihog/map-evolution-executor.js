@@ -6,12 +6,11 @@ import { MULTIHOG_COMPONENTS, campaignComponentForKey } from '../../public/scrip
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
-    findLatestDungeonLocation,
-    isOpenCountryLocation,
     normalizeDungeonLabel,
     normalizeMapSiteKind,
     pickActiveSiteForLocation,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
 import {
     appendEvolutionBacklogEntry,
@@ -362,14 +361,18 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const hasGateways = sites.some(site => site.hostEntryId && mappedSiteIds.has(site.hostEntryId));
     const locRows = (worldRoutes.length || hasGateways) ? locationRows(repository.database, scopeId) : [];
     const messages = worldMode ? [] : (chats?.getChat(run.chatId).messages || []);
-    const currentLocation = worldMode ? '' : findLatestDungeonLocation(messages);
+    const committedLoc = worldMode ? null : resolveCommittedLocation(repository.database, { chatId: run.chatId, scopeId });
+    const currentLocation = worldMode ? '' : (committedLoc?.locationText || '');
     const currentTime = memoTime(settings);
     const currentMinutes = parseInWorldTime(currentTime);
     if (!currentTime || !Number.isFinite(currentMinutes)) {
         if (manual) throw new MultihogStateError('Set a valid campaign time before running Map Evolution.', 'MAP_TIME_REQUIRED', 409);
         return complete(repository, job, { changed: false, skipped: 'time-unavailable' });
     }
-    const occupiedSite = worldMode ? null : pickActiveSiteForLocation(sites, currentLocation);
+    const occupiedSite = worldMode ? null
+        : committedLoc?.kind === 'mapped'
+            ? (sitesById.get(committedLoc.siteId) || null)
+            : (committedLoc?.kind === 'unmapped' && currentLocation ? pickActiveSiteForLocation(sites, currentLocation) : null);
     const currentRoot = occupiedSite?.siteRoot || '';
     const currentSiteId = occupiedSite?.entryId || '';
     let fired = asObject(settings.mapEvolutionLastFiredBySite);
@@ -381,7 +384,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         labels: new Map([...locRows.map(row => [row.id, row.label]), ...sites.map(row => [row.entryId, row.siteRoot])]),
     }) : null;
     const travel = worldMode ? null : documents.tracker.value.partyTravel;
-    const heldId = travel?.scopeId === scopeId && travel.contact && isOpenCountryLocation(currentLocation)
+    const heldId = travel?.scopeId === scopeId && travel.contact && Boolean(committedLoc?.isOpenCountry)
         ? travel.contact.journeyId : null;
     let journeysChanged = false;
     // Keep progress fixed while the party parleys. Rebase once per elapsed
