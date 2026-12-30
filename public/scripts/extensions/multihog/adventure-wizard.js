@@ -106,7 +106,7 @@ function buildLiveCoordinator(rootEl, onStateChange) {
     return createAdventureWizardCoordinator({
         ensureSession: ({ genre, prepare, expectedChatId }) => ensureCharacterSetupSession({ genre, prepare, expectedChatId }),
         prepareLibraryWorld: async (world, signal) => {
-            const { characters, this_chid } = await import('../../script.js');
+            const { characters, this_chid } = await import('../../../script.js');
             let avatar = characters[this_chid]?.avatar || '';
             if (!avatar) {
                 const { ensureDefaultNarratorCard } = await import('./src/ui/game-master-card.js');
@@ -451,7 +451,7 @@ export function bindAdventureWizardEvents(rootEl) {
         if (openWorldBtn.disabled || !worldSelection?.worldId || !Number.isInteger(worldSelection.revision) || worldSelection.revision < 1) return;
         openWorldBtn.disabled = true;
         try {
-            const { characters, this_chid } = await import('../../script.js');
+            const { characters, this_chid } = await import('../../../script.js');
             let avatar = characters[this_chid]?.avatar || '';
             if (!avatar) {
                 const { ensureDefaultNarratorCard } = await import('./src/ui/game-master-card.js');
