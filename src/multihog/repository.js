@@ -409,6 +409,7 @@ export class MultihogRepository {
     constructor(userRoot, options = {}) {
         this.userRoot = userRoot;
         this.companionStreams = new Map();
+        this.spectatorPilotStreams = new Map();
         this.utilityPreviews = new Map();
         this.testHooks = options.testHooks || {};
         this.memoHistoryRetentionBytes = options.memoHistoryRetentionBytes ?? HISTORY_RETENTION_BYTES;
@@ -2641,6 +2642,29 @@ export class MultihogRepository {
 
     readCompanionStream(runId) {
         return this.companionStreams.get(runId) || null;
+    }
+
+    publishSpectatorPilotStream({ runId, leaseToken, content, reasoning = false }) {
+        const row = this.database.prepare('SELECT caller_id, status, lease_token FROM multihog_utility_runs WHERE id = ?')
+            .get(String(runId || ''));
+        if (row?.caller_id !== 'spectator-pilot' || row.status !== 'running' || row.lease_token !== leaseToken) return;
+        const text = String(content || '');
+        const bounded = Buffer.byteLength(text) <= 16 * 1024 ? text : text.slice(-16 * 1024);
+        this.spectatorPilotStreams.set(String(runId), {
+            reasoning: Boolean(reasoning && !bounded),
+            content: bounded,
+        });
+        while (this.spectatorPilotStreams.size > 32) {
+            this.spectatorPilotStreams.delete(this.spectatorPilotStreams.keys().next().value);
+        }
+    }
+
+    readSpectatorPilotStream(runId) {
+        return this.spectatorPilotStreams.get(String(runId || '')) || null;
+    }
+
+    clearSpectatorPilotStream(runId) {
+        this.spectatorPilotStreams.delete(String(runId || ''));
     }
 
     recordProviderAccounting(context, event) {

@@ -1550,6 +1550,11 @@ body.rt-theme-light-active .rt-spectator-btn-danger:focus-visible:enabled {
     background: rgba(239, 68, 68, 0.18);
     border-color: rgba(185, 28, 28, 0.68);
 }
+body.rt-theme-light-active .rt-spectator-pilot-stream {
+    border-color: rgba(15, 118, 110, 0.28);
+    background: rgba(204, 251, 241, 0.65);
+    color: #0f766e;
+}
 body.rt-theme-light-active .rt-spectator-error {
     border-color: rgba(185, 28, 28, 0.42);
     background: rgba(254, 226, 226, 0.9);

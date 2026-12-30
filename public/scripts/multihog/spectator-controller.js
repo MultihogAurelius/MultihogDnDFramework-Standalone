@@ -295,7 +295,8 @@ export function createSpectatorController({
                     const pilotRunId = session.activePilotRunId;
                     const epoch = session.authorityEpoch;
                     if (session.pilotStatus === 'queued' || session.pilotStatus === 'running' || session.pilotStatus === 'waiting_retry' || !session.pilotStatus) {
-                        await cancellableWait(pollMs, token);
+                        const waitMs = session.pilotStatus === 'running' ? Math.min(pollMs, 100) : pollMs;
+                        await cancellableWait(waitMs, token);
                         if (!isCurrentLoop(chatId, token)) return;
                         await refreshStatus(chatId);
                         continue;

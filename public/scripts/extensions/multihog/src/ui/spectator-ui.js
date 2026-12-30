@@ -174,6 +174,10 @@ export function installSpectatorUi({
     actionsGroup.append(firstUnseenBtn, followLiveBtn, advanceToggle, nextActionBtn, playPauseBtn, ordersBtn, takeControlBtn, takeOverBtn);
     bar.append(identityGroup, actionsGroup);
 
+    const pilotStreamRow = el(doc, 'div', 'rt-spectator-pilot-stream');
+    pilotStreamRow.setAttribute('aria-live', 'polite');
+    pilotStreamRow.hidden = true;
+
     const errorRow = el(doc, 'div', 'rt-spectator-error');
     errorRow.setAttribute('role', 'alert');
     errorRow.hidden = true;
@@ -253,7 +257,7 @@ export function installSpectatorUi({
     drawerActions.append(saveOrdersBtn, drawerPlayBtn, drawerStepBtn, closeDrawerBtn);
 
     drawer.append(metaRow, modeGroup, objectiveField, ordersField, optionsRow, drawerActions);
-    strip.append(bar, errorRow, stopRow, drawer);
+    strip.append(bar, pilotStreamRow, errorRow, stopRow, drawer);
 
     if (statusBanner) formSheld.insertBefore(strip, statusBanner);
     else formSheld.prepend(strip);
@@ -398,6 +402,19 @@ export function installSpectatorUi({
         firstUnseenBtn.hidden = !(Number(state?.unseenCount || 0) > 0);
         if (!firstUnseenBtn.hidden) {
             firstUnseenBtn.querySelector('span').textContent = `First unseen (${state.unseenCount})`;
+        }
+
+        const streamText = String(session?.pilotStreamText || '');
+        const streamThinking = Boolean(session?.pilotStreamReasoning && !streamText);
+        if (active && session?.pilotStatus === 'running' && (streamText || streamThinking)) {
+            pilotStreamRow.hidden = false;
+            pilotStreamRow.classList.toggle('is-thinking', streamThinking);
+            const nextText = streamText ? `↳ [Pilot] ${streamText}` : '↳ [Pilot] Thinking…';
+            if (pilotStreamRow.textContent !== nextText) pilotStreamRow.textContent = nextText;
+        } else {
+            pilotStreamRow.hidden = true;
+            pilotStreamRow.classList.remove('is-thinking');
+            if (pilotStreamRow.textContent) pilotStreamRow.textContent = '';
         }
 
         if (state?.errorMessage) {

@@ -69,6 +69,14 @@ export async function executeUtilityGeneration({
     const correctable = /^INVALID_[A-Z_]+_OUTPUT$/.test(previousError?.code || '')
         || ['UTILITY_OUTPUT_TOO_LARGE', 'UTILITY_OUTPUT_INVALID_TOOL', 'UTILITY_OUTPUT_EMPTY'].includes(previousError?.code);
     const correction = modelCorrection(correctable ? previousError : null);
+    const isSpectatorPilot = policy.resultContract === SPECTATOR_PILOT_CONTRACT;
+    let lastPilotYieldAt = 0;
+    const yieldPilotLoop = async (force = false) => {
+        const now = Date.now();
+        if (!force && now - lastPilotYieldAt < 16) return;
+        lastPilotYieldAt = now;
+        await new Promise(resolve => setImmediate(resolve));
+    };
     const request = {
         purpose: run.purpose,
         runId: run.id,
@@ -79,6 +87,24 @@ export async function executeUtilityGeneration({
         stream: true,
         signal,
         responseFormat,
+        ...(isSpectatorPilot ? {
+            onReasoningStart: async () => {
+                repository.publishSpectatorPilotStream?.({
+                    runId: run.id,
+                    leaseToken: run.leaseToken,
+                    reasoning: true,
+                });
+                await yieldPilotLoop(true);
+            },
+            onTextDelta: async (_delta, content) => {
+                repository.publishSpectatorPilotStream?.({
+                    runId: run.id,
+                    leaseToken: run.leaseToken,
+                    content: redactSecrets(content, secrets),
+                });
+                await yieldPilotLoop(false);
+            },
+        } : {}),
     };
     try {
         if (policy.resultContract === COMPANION_CONTRACT) {
@@ -195,6 +221,7 @@ export async function executeUtilityGeneration({
             output.content = JSON.stringify(output.levelUpResolve);
         }
         if (policy.resultContract === SPECTATOR_PILOT_CONTRACT) {
+            repository.clearSpectatorPilotStream?.(run.id);
             const sanitized = sanitizePilotAction(output.content);
             if (!sanitized.ok) {
                 throw new MultihogStateError(sanitized.reason, sanitized.code, 422);
@@ -220,6 +247,7 @@ export async function executeUtilityGeneration({
                 message: 'Utility generation failed unexpectedly; details withheld to protect credentials.',
             };
         if (trusted && error.details) safeError.details = redactSecrets(error.details, secrets);
+        if (isSpectatorPilot) repository.clearSpectatorPilotStream?.(run.id);
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, error: safeError });
     }
 }

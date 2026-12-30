@@ -16292,6 +16292,27 @@ html.rt-cyoa-active #send_textarea::placeholder {
     border-color: rgba(248, 113, 113, 0.78);
 }
 
+.rt-spectator-pilot-stream {
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: rgba(13, 148, 136, 0.12);
+    border: 1px solid rgba(45, 212, 191, 0.25);
+    color: #99f6e4;
+    font-size: 12.5px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.rt-spectator-pilot-stream.is-thinking {
+    font-style: italic;
+    opacity: 0.85;
+}
+.rt-spectator-pilot-stream:not(.is-thinking)::after {
+    content: '▍';
+    margin-left: 2px;
+    opacity: 0.75;
+}
+
 .rt-spectator-error {
     padding: 6px 9px;
     border-radius: 8px;

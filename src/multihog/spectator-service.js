@@ -10,6 +10,7 @@ import {
     normalizeSpectatorPreset,
     sanitizePilotAction,
     SPECTATOR_PRESETS,
+    stripHiddenMarkup,
 } from '../../public/scripts/multihog/spectator-pilot.js';
 
 const CONTROL_CHAR_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f]/;
@@ -169,6 +170,16 @@ function serializeSession(row, { database, repository, controllerId = null, chat
         && (effective.status === 'running' || effective.status === 'stepping'),
     );
     const pending = parseJson(effective.pending_submission_json, null);
+    const livePilotStream = pilotRun?.status === 'running'
+        ? repository.readSpectatorPilotStream?.(effective.active_pilot_run_id) || null
+        : null;
+    const pilotStreamText = livePilotStream?.content
+        ? stripHiddenMarkup(livePilotStream.content)
+            .replace(/^(?:player|action|move|your action|my action)\s*:\s*/i, '')
+            .replace(/^["“]+/, '')
+            .trim()
+        : '';
+    const pilotStreamReasoning = Boolean(livePilotStream?.reasoning && !pilotStreamText);
 
     return {
         chatId: effective.chat_id,
@@ -190,6 +201,8 @@ function serializeSession(row, { database, repository, controllerId = null, chat
         activeGenerationRunId: effective.active_generation_run_id || null,
         pilotStatus: pilotRun?.status || null,
         pilotError: pilotRun?.error || null,
+        pilotStreamText,
+        pilotStreamReasoning,
         generationStatus: generationRun?.status || null,
         pendingSubmission: pending ? {
             pilotRunId: pending.pilotRunId,
