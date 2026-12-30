@@ -3221,7 +3221,12 @@ export class MultihogRepository {
                             if (!stored?.document) continue;
                             const siteRoot = stored.document.site || buildLocationPath(this.database, row.row_id) || row.label;
                             const descendants = descendantEntryRowIds(this.database, row.row_id);
-                            scopedMaps[normalizeDungeonLabel(siteRoot)] = {
+                            const siteKey = normalizeDungeonLabel(siteRoot);
+                            if (Object.hasOwn(scopedMaps, siteKey)) {
+                                const previous = scopedMaps[siteKey];
+                                scopedMaps[previous.entryId] = previous;
+                            }
+                            scopedMaps[siteKey] = {
                                 siteRoot,
                                 entryId: row.public_id,
                                 hostEntryId: stored.hostEntryPublicId,

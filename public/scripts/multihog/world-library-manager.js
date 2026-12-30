@@ -667,10 +667,10 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             const packageValue = await readSavedWorldFile(file.files[0]);
             mutationKey = `import:${JSON.stringify(packageValue)}`;
             const args = libraryMutations.get(mutationKey, () => ({ package: packageValue }));
-            await importSavedWorld(args.package, { mutationId: args.mutationId });
+            const { warnings = [] } = await importSavedWorld(args.package, { mutationId: args.mutationId });
             libraryMutations.acknowledge(mutationKey);
-            report('World imported.');
             await refresh();
+            report(['World imported.', ...warnings].join(' '));
         } catch (error) {
             if (mutationKey) libraryMutations.fail(mutationKey, error);
             report(error.message);

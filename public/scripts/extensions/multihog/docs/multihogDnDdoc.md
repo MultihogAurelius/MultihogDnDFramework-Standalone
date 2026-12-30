@@ -904,6 +904,8 @@ In new **The Salt Below** worlds, the provisioner saves camping supplies for the
 
 **Create or Manage Worlds** opens the saved World Library, where you can create, import, preview (with an interactive world map), rename, duplicate, export, or delete explicitly saved worlds. Choose **Create world** to pick between **Generate with AI** (creates connected sites, roads, factions, and lore via the World Generation / Map Architect connection with a live map preview), **Starter World** (**The Salt Below** ready to simulate or play), or **Blank Scaffold** (minimal placeholder regions and sites without AI). Validation errors stay inside the dialog without clearing your inputs. From a campaign's **World Map** header or campaign **Simulate a World**, choose **Export World As…** to save a reusable copy into the library. The Scenario Library still provides opening text independently.
 
+An imported world can report a missing or outdated entrance link for a nested map. The world still imports, and the Narrator skips the preview for that connection. With a valid link, the GM receives a private preview of the opposite threshold when the party reaches a gateway, including current physical features, hazards and occupants. Looking through a threshold and crossing it are separate actions.
+
 Generated regions space their sites using the draft's compass hints and fit the map to the stated road lengths. Route labels appear where they fit, and the Routes list includes the names and distances. To reposition sites in a saved campaign, open **World Map → GM → Edit geography**.
 
 Open **Create Adventure** directly from the welcome screen and review the setup before launching.

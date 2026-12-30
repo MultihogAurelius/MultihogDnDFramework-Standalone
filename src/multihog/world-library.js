@@ -12,6 +12,7 @@ import {
     sanitizeWorldLibraryPackage,
     parseWorldLibraryClock,
     worldLibrarySummary,
+    auditWorldLibraryEntrances,
 } from '../../public/scripts/multihog/world-library-package.js';
 import { MultihogStateError, MultihogRevisionConflictError } from './errors.js';
 import { installLibraryWorld } from './world-library-install.js';
@@ -541,7 +542,9 @@ export function importWorldLibrary(app, input, { title, mutationId } = {}) {
             if (transfer.kind !== 'library') {
                 throw failure(transfer.compatibility.message, 'SCENARIO_V1_COMPATIBILITY_REQUIRED', 400, transfer.compatibility);
             }
-            return { title: nextTitle || transfer.world.title, source: transfer.world, sanitize: false };
+            const warnings = auditWorldLibraryEntrances(transfer.world);
+            return { title: nextTitle || transfer.world.title, source: transfer.world, sanitize: false,
+                ...(warnings.length ? { responseExtra: { warnings } } : {}) };
         },
     });
 }

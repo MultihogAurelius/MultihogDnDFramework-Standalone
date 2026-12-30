@@ -738,6 +738,44 @@ describe('first-party prompt composer', () => {
             .some(item => ['maps', 'map-footer-reminder'].includes(item.kind))).toBe(false);
     });
 
+    const thresholdCases = [
+        ['Rustport, Dock Ward', 'sump', 'Lower Sump'],
+        ['Rustport, Dock Ward, Flooded Sewers, Lower Sump', 'sump', 'Dock Ward'],
+        ['Rustport, Dock Ward, Flooded Sewers, Treatment Grate', 'sump', null],
+        ['Rustport, Market', 'sump', null],
+        ['Rustport, Dock Ward', 'missing', null],
+        ['Rustport, Dock Ward', undefined, null],
+    ];
+    for (const [location, entranceAreaId, expected] of thresholdCases) {
+        test(`previews the scoped opposite threshold from ${location} with entrance ${entranceAreaId}`, () => {
+            const snapshot = mappedFooterSnapshot(location, 'I look through the opening.');
+            const { host, child } = snapshot.lore.maps;
+            host.document = JSON.parse(host.mapChunks[0]);
+            child.document = JSON.parse(child.mapChunks[0]);
+            delete host.mapChunks;
+            delete child.mapChunks;
+            Object.assign(child, { hostEntryId: host.entryId, hostAreaId: 'dock' });
+            child.document.entranceAreaId = entranceAreaId;
+            child.document.areas[1].geometry = ['Stone steps under shallow water.'];
+            child.document.assets.push({ id: 'trap', name: 'Sluice trap', kind: 'TRAP', state: 'DISABLED',
+                knowledge: 'UNREVEALED', location: 'sump', cause: 'The sluice cable snapped.' });
+            child.document.assets.push({ id: 'sentry', name: 'Hidden sentry', kind: 'CREATURE', state: 'ACTIVE',
+                knowledge: 'UNREVEALED', location: 'sump' });
+            child.document.assets.push({ id: 'elsewhere', name: 'Distant secret', kind: 'CREATURE', state: 'ACTIVE',
+                knowledge: 'UNREVEALED', location: 'grate' });
+            const before = structuredClone(snapshot);
+            const canon = composePromptContributions(snapshot).contributions.find(item => item.kind === 'maps').content;
+            const preview = canon.match(/### Hosted threshold previews\n([\s\S]*?)\n\n### Player-observable Location history/)?.[1];
+            const facts = String(preview);
+            expect(facts.match(/ — (.*?) \[/)?.[1] ?? null).toBe(expected);
+            expect(facts.includes('Stone steps under shallow water.')).toBe(expected === 'Lower Sump');
+            expect(facts.includes('Hidden sentry')).toBe(expected === 'Lower Sump');
+            expect(facts.includes('The sluice cable snapped.')).toBe(expected === 'Lower Sump');
+            expect(facts).not.toContain('Distant secret');
+            expect(snapshot).toEqual(before);
+        });
+    }
+
     test('injects Summaryception summaries and skips hidden or ghosted messages without losing story text', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-summaryception-'));
         const database = new DatabaseSync(':memory:');

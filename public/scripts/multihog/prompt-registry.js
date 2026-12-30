@@ -1301,6 +1301,16 @@ function buildStaticEntries() {
     // 11. Read-only fixed structural & technical contracts (inspectable & searchable)
     entries.push(
         makeReadonlyEntry({
+            id: 'readonly.hostedThresholdGuidance',
+            name: 'Hosted Threshold Previews',
+            category: 'narrator',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Supplies private destination facts at a verified hosted threshold before narration.',
+            whenSent: 'With the active map when the party is at a linked gateway or entrance.',
+            readonlyReason: 'Destination identity and current facts come from scoped map records.',
+            getText: () => spatialPrompts.HOSTED_THRESHOLD_GUIDANCE,
+        }),
+        makeReadonlyEntry({
             id: 'readonly.mappedFooterGuidance',
             name: 'Mapped Location Footer Breadcrumb',
             category: 'narrator',

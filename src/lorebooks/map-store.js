@@ -43,7 +43,7 @@ const MAP_SECTION_PATTERN = /\[MAP\]([\s\S]*?)\[\/MAP\]/i;
 export const MAX_HOSTED_MAP_DEPTH = 3;
 
 const MAP_DOCUMENT_KNOWN_FIELDS = new Set([
-    'version', 'site', 'kind', 'threat', 'hostSite', 'hostBrief', 'areas', 'assets', 'roomPositions', 'playerMemory',
+    'version', 'site', 'kind', 'threat', 'hostSite', 'hostBrief', 'areas', 'assets', 'roomPositions', 'playerMemory', 'entranceAreaId',
 ]);
 const MAP_AREA_KNOWN_FIELDS = new Set(['id', 'name', 'knowledge', 'geometry', 'connections']);
 const MAP_CONNECTION_KNOWN_FIELDS = new Set(['to', 'state', 'detail']);
@@ -368,6 +368,9 @@ export function readStoredMap(database, entryId, { includeRaw = true } = {}) {
         document.hostBrief = site.host_brief;
     }
     const rawDocument = site.document_json ? JSON.parse(site.document_json) : null;
+    if (typeof rawDocument?.entranceAreaId === 'string' && rawDocument.entranceAreaId) {
+        document.entranceAreaId = rawDocument.entranceAreaId;
+    }
     return { document: includeRaw ? mergeRawDocument(rawDocument, document) : document,
         operationIds: JSON.parse(site.operation_ids_json), hostEntryId, hostEntryPublicId, hostAreaId };
 }

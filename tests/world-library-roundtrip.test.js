@@ -12,6 +12,7 @@ import {
     launchWorldLibrary, listWorldLibrary, renameWorldLibrary,
 } from '../src/multihog/world-library.js';
 import { SALT_BELOW } from '../public/scripts/multihog/world-package.js';
+import { buildDiabloBootlegWorld } from '../public/scripts/multihog/world-library-package.js';
 import { writeEntryFieldsVerbatim } from '../src/lorebooks/entity-fields.js';
 import { applyJourneyArrivalToDocument, dueJourneysAt } from '../public/scripts/extensions/multihog/map-transit-lib.js';
 import { formatCampaignTime } from '../src/multihog/campaign-time.js';
@@ -62,6 +63,42 @@ function launch(saved, name = 'Restored Campaign') {
     return launchWorldLibrary({ app, chats, lore, worldId: saved.world.id, expectedWorldRevision: saved.world.revision,
         ownerKey: 'fixture', name, mutationId: `launch-${name}` });
 }
+
+test('reports incomplete hosted entrances and preserves explicit IDs through map edits and package round trips', () => {
+    const world = buildDiabloBootlegWorld();
+    const cathedral = world.locations.find(location => location.key === 'cathedral');
+    cathedral.map.document.areas.reverse();
+    const saved = importWorldLibrary(app, world, { mutationId: 'import-explicit-entrance' });
+    expect(saved.warnings).toBeUndefined();
+    const campaign = launch(saved);
+    const stored = lore.listMaps({ scopeId: campaign.chatId }).find(map => map.label === cathedral.label);
+    const cathedralId = stored.entryId;
+    expect(stored.document.entranceAreaId).toBe('nave');
+    expect(stored.document.areas[0].id).not.toBe('nave');
+    const document = stored.document;
+    document.areas.find(area => area.id === 'nave').name = 'Renamed Nave';
+    lore.commitEntries({ scopeId: campaign.chatId, mutationId: 'rename-entrance',
+        expectedBookRevisions: { [stored.book]: stored.bookRevision },
+        operations: [{ op: 'setMap', id: cathedralId, document, hosting: {
+            hostEntryId: stored.hostEntryId, hostAreaId: stored.hostAreaId,
+        } }] });
+    const exported = exportSource(campaign);
+    const restored = launch(importWorldLibrary(app, exported.world, { mutationId: 'reimport-entrance' }), 'Second Campaign');
+    closeRepositories();
+    openRepositories();
+    const copied = lore.listMaps({ scopeId: restored.chatId }).find(map => map.label === cathedral.label);
+    expect(copied.document.entranceAreaId).toBe('nave');
+    expect(copied.document.areas.find(area => area.id === 'nave').name).toBe('Renamed Nave');
+
+    delete cathedral.map.document.entranceAreaId;
+    world.locations.find(location => location.key === 'hell').map.document.entranceAreaId = 'stale';
+    const incomplete = importWorldLibrary(app, world, { mutationId: 'import-incomplete-entrances' });
+    expect(incomplete.warnings).toEqual([
+        'Map cathedral has no entrance area ID.',
+        'Map hell references missing entrance area stale.',
+    ]);
+    expect(incomplete.world.locations.find(location => location.key === 'hell').map.document.entranceAreaId).toBe('stale');
+});
 
 /** Remap restored IDs back to source keys using the inverse mapping. */
 function inverseRemapGeography(restoredSpatial, inverseMapping) {

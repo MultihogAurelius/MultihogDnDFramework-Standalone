@@ -31,6 +31,8 @@ The world picker lists saved library entries only. Never scan chats to populate 
 | Local maps | Complete current documents, including rooms, connections, inhabitants, assets, changes, author edits, extensions and unknown fields |
 | Map Evolution | World-owned instructions, cadence, timing, pending effects, active journeys and encounter state needed for the next step. Include the campaign clock needed to interpret them |
 
+Hosted maps preserve their optional `document.entranceAreaId` through export, import and launch. The import response reports missing or stale hosted entrances as warnings while keeping the original document available. See the [spatial implementation handoff](spatial-authority-and-dungeon-benchmark.md#implementation-progress-and-handoff) for how the Narrator uses valid links.
+
 Exclude chronicle bodies, including condensed or undated summaries of Day X history. Read structured permanent fields directly. Exclude messages, protagonist, party state, player knowledge and discovery progress, quests, memo, Narrator, unrelated lore, scenario instructions, model settings and execution logs. Preserve world secrets and inherent visibility rules without transferring what the previous party discovered.
 
 **Example.** A ruined tavern survives export with its damaged rooms and current permanent description. The dated account of who burned it down stays behind. Never silently rewrite permanent prose to remove names. Authors can review the source if its permanent text already mentions a protagonist.

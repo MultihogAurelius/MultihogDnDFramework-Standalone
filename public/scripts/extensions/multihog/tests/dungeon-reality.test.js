@@ -175,6 +175,7 @@ describe('Map Architect validation', () => {
         });
         expect(result.valid).toBe(true);
         expect(result.document.areas).toHaveLength(2);
+        expect(result.document.entranceAreaId).toBe('cellar-landing');
         expect(result.document.threat).toBe('HIGH');
     });
 

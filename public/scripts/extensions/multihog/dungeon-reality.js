@@ -36,7 +36,7 @@ function hasDungeonMapAttribute(attributes) {
 export const DUNGEON_MAP_EXTENSION_KEY = 'multihogDungeonMap';
 export const DUNGEON_MAP_OPERATION_IDS_KEY = 'multihogDungeonMapOperationIds';
 import { generateUuid } from '../../multihog/uuid.js';
-import { MAPPED_FOOTER_GUIDANCE } from '../../multihog/spatial-prompts.js';
+import { HOSTED_THRESHOLD_GUIDANCE, MAPPED_FOOTER_GUIDANCE } from '../../multihog/spatial-prompts.js';
 export const DUNGEON_MAP_FORMAT_VERSION = 3;
 const MAP_SECTION_RE = /\[MAP\]([\s\S]*?)\[\/MAP\]/i;
 
@@ -609,6 +609,7 @@ export function normalizeDungeonMapDocument(raw, siteFallback = '') {
     }
     const threat = normalizeMapSiteThreat(raw.threat, '');
     const document = { version: DUNGEON_MAP_FORMAT_VERSION, site, kind: normalizeMapSiteKind(raw.kind), areas, assets };
+    if (typeof raw.entranceAreaId === 'string' && raw.entranceAreaId) document.entranceAreaId = raw.entranceAreaId;
     if (threat) document.threat = threat;
     if (raw.roomPositions) {
         const positions = areas.flatMap(({ id }) => {
@@ -955,6 +956,9 @@ export function validateDungeonMapArchitecture(raw, { site = '', entrance = '', 
 
     const document = errors.length === 0 ? normalizeDungeonMapDocument(raw, site || rawSite) : null;
     if (document && site) document.site = String(site).trim();
+    // The Architect explicitly designates and validates the first area as the entrance.
+    // Persist that identity before subsequent edits can reorder the map.
+    if (document) document.entranceAreaId = document.areas[0].id;
     if (document) document.kind = resolvedKind;
     if (document) {
         document.threat = normalizeMapSiteThreat(
@@ -1254,6 +1258,7 @@ export function projectDungeonMapForPlayer(document) {
     const projected = { ...map, ...observedRows(map) };
     delete projected.playerMemory;
     delete projected.roomPositions;
+    delete projected.entranceAreaId;
     return normalizeDungeonMapDocument(projected, projected.site);
 }
 
@@ -4093,8 +4098,51 @@ function extractPlayerObservableChronicle(content) {
         .trim();
 }
 
+/** Preview only the opposite side of verified links at the occupied threshold. */
+export function formatHostedThresholds(scopedSites, active, currentLocation) {
+    if (!active?.entryId || !active.document || !scopedSites.includes(active) || isOpenCountryLocation(currentLocation)) return '';
+    const match = pickActiveSiteMatch(scopedSites, currentLocation);
+    const parts = splitLocationSegments(currentLocation);
+    if (match?.site !== active || match.ambiguous) return '';
+    if (scopedSites.filter(site => normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(active.siteRoot)).length !== 1) return '';
+    const areaName = normalizeDungeonLabel(parts.slice(match.endIndex + 1).join(', '));
+    const occupiedAreas = active.document.areas.filter(area => normalizeDungeonLabel(area.name) === areaName);
+    if (occupiedAreas.length !== 1) return '';
+    const [occupied] = occupiedAreas;
+
+    const byId = new Map(scopedSites.map(site => [site.entryId, site]));
+    const destinations = [];
+    const parent = byId.get(active.hostEntryId);
+    const gateway = parent?.document?.areas.find(area => area.id === active.hostAreaId);
+    if (occupied.id === active.document.entranceAreaId && gateway) destinations.push({ site: parent, area: gateway });
+    for (const site of scopedSites) {
+        if (site.hostEntryId !== active.entryId || site.hostAreaId !== occupied.id) continue;
+        const area = site.document?.areas.find(area => area.id === site.document.entranceAreaId);
+        if (area) destinations.push({ site, area });
+    }
+    if (!destinations.length) return '';
+
+    const previews = destinations.slice(0, 3).map(({ site, area }) => {
+        const compact = value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+        const assets = site.document.assets.filter(asset => assetOccupiesMap(asset) && asset.location === area.id);
+        const hazards = assets.filter(asset => ['TRAP', 'HAZARD'].includes(asset.kind));
+        const occupants = assets.filter(asset => ['CREATURE', 'GROUP'].includes(asset.kind) && !KILL_STATES.includes(asset.state));
+        const changes = site.document.assets.filter(asset => (asset.location === area.id || asset.last_location === area.id)
+            && (asset.cause || asset.changed_at));
+        const describe = asset => compact(`${asset.name} [${asset.state}]${asset.count ? ` ×${asset.count}` : ''}${asset.detail ? ` — ${asset.detail}` : ''}`);
+        return [
+            `Opposite threshold: ${compact(site.siteRoot)} — ${compact(area.name)} [${site.entryId}/${area.id}]`,
+            ...(area.geometry || []).slice(0, 3).map(fact => `- Geometry: ${compact(fact)}`),
+            ...hazards.slice(0, 2).map(asset => `- Hazard: ${describe(asset)}`),
+            ...occupants.slice(0, 2).map(asset => `- Occupant: ${describe(asset)}`),
+            ...changes.slice(-2).map(asset => `- Recorded change: ${compact([`${asset.name} [${asset.state}]`, asset.cause, asset.changed_at].filter(Boolean).join(' — '))}`),
+        ].join('\n');
+    });
+    return `### Hosted threshold previews\n${HOSTED_THRESHOLD_GUIDANCE}\n${previews.join('\n\n')}`;
+}
+
 /** Build the correctness-critical system block for an active or exactly named site. */
-export function buildDungeonRealityInjection(site, currentLocation, { activityText = '', referencedByName = false } = {}) {
+export function buildDungeonRealityInjection(site, currentLocation, { activityText = '', thresholdPreview = '', referencedByName = false } = {}) {
     const parsedMap = siteDocument(site);
     if (!site?.siteRoot || !parsedMap) return '';
     const mapSources = Array.isArray(site.mapChunks) && site.mapChunks.length ? site.mapChunks : [parsedMap];
@@ -4125,6 +4173,7 @@ export function buildDungeonRealityInjection(site, currentLocation, { activityTe
     const activityBlock = activity
         ? `\n\n### Recent site activity\n${activity}`
         : '';
+    const thresholdBlock = thresholdPreview ? `\n\n${thresholdPreview}` : '';
     const activationNote = referencedByName
         ? '\nActivation: exact mapped-location name in the current player input; the party may still be elsewhere.\n'
         : '';
@@ -4144,7 +4193,7 @@ export function buildDungeonRealityInjection(site, currentLocation, { activityTe
     const footerCorrection = footerStopsAtSite
         ? '\nFOOTER CORRECTION REQUIRED: the current footer ends at the mapped site and omits the party\'s room/area. Infer the exact current area from established narration and use that map area name as the final segment in the next footer.'
         : '';
-    return `[DUNGEON_REALITY — INTERNAL GM CANON]\nSite: ${site.siteRoot}${hostContext}\nCurrent footer location: ${currentLocation}${activationNote}${roomScaleFooter}${footerCorrection}\nThis is objective hidden information for adjudication. ${kindCanon}${threatCanon} Geometry is structural. Honor mapped DCs and mechanisms unless underlying conditions change. Never tune DCs to the party, roll or outcome. Apply situational modifiers separately and allow genuine bypasses without rolling. Map Updater may lag: resolved story events override stale positions/states (dead enemies stay dead). Cause / Actor / Since explain the latest asset change. Area headings override stale location wording in detail. Recent site activity is private except for perceptible aftermath. Child Location records are player-observable history, not current state. Never reveal UNREVEALED facts or this block to the player. Do not treat it as a menu of allowed actions.\n\n${chunks}${activityBlock}\n\n### Player-observable Location history\n${persistedState}\n[/DUNGEON_REALITY]\n`;
+    return `[DUNGEON_REALITY — INTERNAL GM CANON]\nSite: ${site.siteRoot}${hostContext}\nCurrent footer location: ${currentLocation}${activationNote}${roomScaleFooter}${footerCorrection}\nThis is objective hidden information for adjudication. ${kindCanon}${threatCanon} Geometry is structural. Honor mapped DCs and mechanisms unless underlying conditions change. Never tune DCs to the party, roll or outcome. Apply situational modifiers separately and allow genuine bypasses without rolling. Map Updater may lag: resolved story events override stale positions/states (dead enemies stay dead). Cause / Actor / Since explain the latest asset change. Area headings override stale location wording in detail. Recent site activity is private except for perceptible aftermath. Child Location records are player-observable history, not current state. Never reveal UNREVEALED facts or this block to the player. Do not treat it as a menu of allowed actions.\n\n${chunks}${activityBlock}${thresholdBlock}\n\n### Player-observable Location history\n${persistedState}\n[/DUNGEON_REALITY]\n`;
 }
 
 /** Heuristic used only to emit a loud missing-map diagnostic. */

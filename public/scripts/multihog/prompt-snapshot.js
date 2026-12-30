@@ -22,6 +22,7 @@ import {
     buildMappedFooterReminder,
     buildMappedSitesInjection,
     findLatestDungeonLocation,
+    formatHostedThresholds,
     resolveActiveDungeonSite,
     resolveMentionedDungeonSites,
 } from '../extensions/multihog/dungeon-reality.js';
@@ -348,9 +349,10 @@ function siteActivityKey(site, threadsBySite, backlogBySite) {
 
 function formatMaps(snapshot, settings) {
     if (!isLocationMappingEnabled(settings)) return { manifest: '', canon: '', footerReminder: '' };
+    const scopedMaps = asObject(asObject(snapshot.lore).maps);
     const sites = {
         ...asObject(asObject(settings.dungeonReality).sites),
-        ...asObject(asObject(snapshot.lore).maps),
+        ...scopedMaps,
     };
     const chat = chatPayloads(snapshot);
     const currentLocation = findLatestDungeonLocation(chat);
@@ -375,6 +377,7 @@ function formatMaps(snapshot, settings) {
             },
         ) : '';
         parts.push(buildDungeonRealityInjection(site, currentLocation, {
+            ...(site === active ? { thresholdPreview: formatHostedThresholds(Object.values(scopedMaps), active, currentLocation) } : {}),
             ...(activityText ? { activityText } : {}),
             ...(site !== active ? { referencedByName: true } : {}),
         }));

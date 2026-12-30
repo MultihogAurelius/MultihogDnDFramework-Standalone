@@ -163,6 +163,7 @@ function mapDocument(value) {
     // Normalization is useful for legacy input, but a library restore must not
     // silently rename IDs, drop references, or move an asset to another room.
     const normalized = normalizeDungeonMapDocument(value, value.site);
+    if (value.entranceAreaId !== undefined) text(value.entranceAreaId, 'Invalid map entrance area ID.', { maximum: 128 });
     check(normalized.areas.length === value.areas.length && normalized.assets.length === value.assets.length,
         'Map topology changed during validation.');
     for (const [index, area] of value.areas.entries()) {
@@ -404,6 +405,18 @@ function validateWorldReferences(world, locations) {
                 `Journey ${item.id} payload ${asset.id || asset.name || '(unnamed)'} references a missing location.`);
         }
     }
+}
+
+/** Older packages may omit links. Preserve stale IDs for diagnosis without guessing a destination. */
+export function auditWorldLibraryEntrances(world) {
+    return world.locations.flatMap(location => {
+        const map = location.map;
+        if (!map?.hostKey) return [];
+        const id = map.document.entranceAreaId;
+        if (!id) return [`Map ${location.key} has no entrance area ID.`];
+        if (!locationAreas(location).has(id)) return [`Map ${location.key} references missing entrance area ${id}.`];
+        return [];
+    });
 }
 
 function simulation(value, locations, routes) {
@@ -1015,6 +1028,7 @@ export function buildDiabloBootlegWorld({ id, worldId, title = DIABLO_BOOTLEG_TI
                 version: 3,
                 kind: 'DUNGEON',
                 site: 'Depth 1 — Cathedral & Catacombs',
+                entranceAreaId: 'nave',
                 areas: [
                     room('nave', 'Desecrated Nave', 'Ash and wax coat toppled oak pews beneath cracked stained glass.', ['vestry', lock('butcher-lair', 'Heavy oak door smeared with dried blood and hung with butcher hooks.'), 'skeleton-tomb', 'catacombs']),
                     room('vestry', 'Ruined Vestry', 'Torn vestments and overturned reliquaries litter the dust.', ['nave']),
@@ -1048,6 +1062,7 @@ export function buildDiabloBootlegWorld({ id, worldId, title = DIABLO_BOOTLEG_TI
                 version: 3,
                 kind: 'DUNGEON',
                 site: 'Depth 2 — Caves & Hellscape',
+                entranceAreaId: 'magma-throat',
                 areas: [
                     room('magma-throat', 'Magma Throat', 'Blistering updrafts wash across stepping stones above glowing cracks.', ['lava-bridge']),
                     room('lava-bridge', 'Bridge of Cinders', 'A narrow stone arch spans a slow river of molten slag.', ['magma-throat', 'anvil-forge', 'blood-aisle']),
