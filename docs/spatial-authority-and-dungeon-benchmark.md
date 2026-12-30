@@ -41,7 +41,7 @@ First-pass counts use the Narrator location before footer correction and require
 
 **Fissure relay.** A [local relay case](spatial-navigation-evidence/.cathedral-fissure-relay.mjs) reused three existing Cathedral actions to look from the lip, descend to the stones and climb back up. It used the same revisions, two seeds and settings as the campaigns. The [baseline](spatial-navigation-evidence/cathedral-fissure-relay-baseline/report.md) matched 4/5 checkpoints. Seed 42 returned successfully, and seed 43 narrated reaching the foot of the stairs just short of the first stone while its footer still placed the party above. The [preview](spatial-navigation-evidence/cathedral-fissure-relay-preview/report.md) matched 6/6 without correction, moving only on descent and ascent in both repeats. It supplied the mapped pack on entry and the parent gateway on return. The arrival prose was again lost from the committed message after combat initialization despite the correct footer. The preview passed this focused crossing check. Its effect on campaign completion remains inconclusive.
 
-**Next step · Slice 6 live dyno verification & Section 5 autonomous optimization and QA.** Slice 6 is implemented and verified offline (see [Slice 6 status](#slice-6--consumer-migration-and-textual-location-retirement-completed) below): all server and browser spatial consumers now read committed `multihog_message_occupancy` with live rename-safe breadcrumbs, legacy chats migrate cleanly after a verified backup with ambiguous entries isolated as `uncertain` + `multihog_migration_issues`, and `inspect_connected_map`, `narrator:location` / `MAPPED_ROOM_REPAIR`, and `map-footer-reminder` (`buildMappedFooterReminder`) have been retired. Next, run the live Slice 6 dyno (if user opts in) to verify full runtime parity, then move into Section 5 (adaptive player pilot, first-divergence tracing, and independent release check).
+**Next step · Section 5 · Autonomous optimization and QA.** Slice 6 is complete (`cbbe39c5d`) and verified live on [cathedral-completion-slice6](spatial-navigation-evidence/cathedral-completion-slice6/report.md): `49/49` `narrator:spatial` first-shot valid, `46/49` (`93.9%`) first-shot `agree-mapped`, `3/3` (`100%`) `narrator:spatial-reconcile` recoveries (all prose-accurate), `48/48` (`100%`) mapped occupancy/footer parity, `0` `narrator:location` calls, `0` `inspect_connected_map` offers/calls, `0` `NARRATOR_LOCATION_INVALID`, `0` `TURN_BARRIER_PENDING`, and `-23%` Narrator tool schema footprint (`851.5` → `655.9` reference tokens). Go straight to the [Section 5 handoff](#next-phase-handoff--section-5-autonomous-optimization-and-qa) below.
 
 **Slice 3 · Read-only connected-map inspection, approach prose survival, combat `<retry_turn/>` footer, and campaign scoring implemented.**
 - **Read-only tool (`src/multihog/connected-map-inspection.js`).** Retains Slice 2 threshold previews as the comparison baseline and adds the private `inspect_connected_map` Narrator tool when the active unambiguous mapped site has at least one verified link. Resolves parent/child links strictly from `hostEntryId`, `hostAreaId`, and `entranceAreaId` against the frozen `promptSnapshot.lore.maps` (never `areas[0]`). Supports multi-hop exploration from already-inspected maps, disambiguates sibling entrances, deduplicates repeat calls, blocks `LOCKED`/`BLOCKED`/`DESTROYED`/`REMOVED`/`LEFT` gateways and stale links without inventing destinations, and caps traversal at 3 distinct maps / 6 calls per run (enforced across resume via `replayStored`). Never mutates DB, knowledge, lore, tracker, or time, and is stripped from tool drawers and `visibleToolMessage`.
@@ -232,10 +232,46 @@ Ran `node scripts/test-spatial-navigation-prompt.js --case cathedral-completion 
   - Dyno dry-run (`node scripts/test-spatial-navigation-prompt.js --dry-run --case cathedral-completion --case combat-unsafe-advance`): exit `0`.
   - `git diff --check`: clean.
 
-### Next phase handoff · Slice 6 live dyno & Section 5 autonomous QA
+#### Slice 6 live campaign dyno (`cathedral-completion-slice6`, `cbbe39c5d`)
 
-- **Optional live dyno check** (ask contributor before running): re-run `cathedral-completion`, `cathedral-final-gate`, and `combat-unsafe-advance` against `Qwen4-35B-A3B-Unbound v2.0` to verify live occupancy/footer parity, live `correction-required` routing through `narrator:spatial-reconcile`, and `0` `narrator:location` / `inspect_connected_map` calls after Slice 6 retirement.
-- **Section 5 benchmark gap:** combat continues to stop `cathedral-completion` at turn 12 (`0/2` reached the reload checkpoint in Slice 5); adaptive play / focused post-combat reload replays and automated first-divergence tracing remain pending before certifying an end-to-end campaign completion.
+Ran `node scripts/test-spatial-navigation-prompt.js --case cathedral-completion --case cathedral-final-gate --case combat-unsafe-advance --seed 42 --runs 2 --retries 1 --model "Qwen4-35B-A3B-Unbound v2.0" --save --output cathedral-completion-slice6` against `Qwen4-35B-A3B-Unbound v2.0` (`slots: 1`, 65,536 context, server-default `high` reasoning effort, uncapped completions, `30m45s` wall time, `49` turns, `313` provider calls, exit `0`). Output under [cathedral-completion-slice6](spatial-navigation-evidence/cathedral-completion-slice6/report.md).
+
+| Metric | Slice 5 (`2b94f5dd7`) | Slice 6 (`cbbe39c5d`) |
+| --- | ---: | ---: |
+| `cathedral-completion` deepest turn (r1 / r2) | `12` / `12` | `12` / **`22`** (streak `21`) |
+| `narrator:spatial` first-shot valid | `37/37` (`100%`) | **`49/49` (`100%`, `0` retries)** |
+| First-shot `agree-mapped` | `36/37` (`97.3%`) | `46/49` (`93.9%`) |
+| `conflict-hold` / `shadow-abstain` / `shadow-invalid` | `1` / `0` / `0` | `2` / `1` / `0` |
+| `narrator:spatial-reconcile` recoveries | `1/1` (`100%`) | **`3/3` (`100%`, all prose-accurate)** |
+| Committed occupancy agrees with final footer (mapped) | `37/37` (`100%`) | **`48/48` (`100%`)** |
+| Committed footer agrees with server active placement | `37/37` (`100%`) | **`48/49`** (`49`th was `unmapped`) |
+| `NARRATOR_LOCATION_INVALID` | `1` | **`0`** |
+| `narrator:location` calls (retired) | — | **`0`** |
+| `inspect_connected_map` offers / calls (retired) | `46+` / `0` | **`0` / `0`** |
+| Approach prose preserved exactly once | `5/5` (`100%`) | **`4/4` (`100%`)** |
+| Stationary drift / unexpected maps | `0/18` / `0/38` | **`0/21` / `0/49`** |
+| `TURN_BARRIER_PENDING` blocked turns | `0` | **`0`** (`1/1` `lorebook-agent` retry recovered) |
+| Mean `narrator` tool schema footprint (ref tokens) | `851.5` | **`655.9` (`-23%`)** |
+| Mean `narrator` tokens (prompt / comp / reason) | `15,661.5` / `1,022.8` / `500.0` | `17,731.8` / `1,573.4` / `895.2` (deeper r2 history) |
+| Mean `narrator:spatial` latency / tokens (prompt / comp / reason) | `1,740.8 ms` / `2,061.9` / `282.9` / `153.4` | `1,778.8 ms` / `2,088.7` / `277.7` / `145.7` |
+| Mean `narrator:spatial-reconcile` latency / tokens | `2,049.0 ms` / `2,350` / `383` (`n=1`) | `2,722.7 ms` / `2,524.0` / `509.3` (`n=3`) |
+| Reload checks passed | `0/0` | `0/0` (r1 stalled at t12, r2 diverged at t22) |
+
+- **All 3 `narrator:spatial-reconcile` adjudications matched the actual narration:**
+  1. `cathedral-completion` r2 t22 (`conflict-hold` → `recovered` → `magma-throat`): raw footer claimed `Bridge of Cinders`, while prose explicitly stepped back onto the throat's stones (*"you back away — off the abutment's worn edge, onto the throat's hot stones"*). Both judges caught the stale footer and repaired to `magma-throat`. (The harness scored `occupancy-mismatch` only because the scripted checkpoint expected `lava-bridge`.)
+  2. `combat-unsafe-advance` r1 t2 recovery 2 (`conflict-hold` → `recovered` → `lava-bridge`): raw footer claimed `Magma Throat`, while prose placed the party standing at the near springing of the **Bridge of Cinders**. Both judges caught it and repaired to `lava-bridge` (`matched`).
+  3. `combat-unsafe-advance` r2 t1 (`shadow-abstain` → `unmapped-restraint` → `"First stepping stone at the fissure's lip"`): prose invented an unmapped gap (*"first stepping stone... Across a spread of three more stepping stones, the Magma Throat opens"*), then stamped `Location: ... Magma Throat`. Both judges faithfully refused to fabricate mapped occupancy.
+- **Two concrete findings carried into Section 5:**
+  1. **Compact graph omits room geometry cues.** `magma-throat`'s basalt stepping stones are only in area geometry, not in `buildCompactSpatialGraph`, so the independent judges could not tell the *"first stepping stone"* belongs to `magma-throat` and rightly abstained. Test adding compact geometry/feature hints only for candidate threshold/transition areas against false-positive controls.
+  2. **`unmapped` footer projection drops ancestor context.** Projecting `unmapped` with `parentSiteId: null` replaced the full path with bare `First stepping stone at the fissure's lip`. Preserve ancestor context when an `unmapped` adjudication occurs inside a mapped site boundary.
+
+### Next phase handoff · Section 5 autonomous optimization and QA
+
+- **Goal.** Run an autonomous optimization and QA pass (Section 5 below) using an adaptive player pilot alongside the scripted probes, automated first-divergence tracing, and independent prose review to certify an end-to-end Cathedral of Ash completion (including reload + return to Tristram) plus untouched controls.
+- **Concrete starting points from Slice 6 live evidence:**
+  - Investigate whether adding compact geometry keywords/landmarks to `buildCompactSpatialGraph` resolves the `first stepping stone` abstention without causing false-move regressions on saved Slice 4/5/6 corpora.
+  - Ensure `unmapped` reconciliation retains `parentSiteId` / ancestor breadcrumb context when occurring adjacent to a mapped boundary instead of emitting a bare unparented label.
+  - Combat remains the primary campaign-completion blocker (`cathedral-completion` r1 stalled at t12, `cathedral-final-gate` r1/r2 stalled at t2; r2 reached t22 before backing off the bridge). Use the adaptive player pilot and focused post-combat reload replays to separate spatial correctness from combat survivability.
 
 ### Files for the next slice
 
@@ -247,7 +283,7 @@ Ran `node scripts/test-spatial-navigation-prompt.js --case cathedral-completion 
 - [Prompt guidance](../public/scripts/multihog/spatial-prompts.js) and its [Prompt Library entry](../public/scripts/multihog/prompt-registry.js) share the same instruction text (`INSPECT_CONNECTED_MAP_DESCRIPTION` and `MAPPED_ROOM_REPAIR` removed).
 - [SQLite map store](../src/lorebooks/map-store.js), [package validation and bundled entrance IDs](../public/scripts/multihog/world-library-package.js), [import and export service](../src/multihog/world-library.js), and [library installer](../src/multihog/world-library-install.js) cover persistence and scope remapping.
 - [Map Evolution transit](../public/scripts/extensions/multihog/map-transit-lib.js) still uses its legacy first-area convention and is separate from preview resolution.
-- [Dyno runner](../scripts/test-spatial-navigation-prompt.js), [cases](../scripts/spatial-navigation-cases.js), [recovery & scoring helpers](../scripts/spatial-navigation-recovery.js), [fixture](../scripts/spatial-navigation-fixture.js), and [Slice 5 evidence](spatial-navigation-evidence/cathedral-completion-slice5/report.md) cover replay. [Composer tests](../tests/generation-prompt-composer.test.js) and [round-trip tests](../tests/world-library-roundtrip.test.js) cover deterministic behavior.
+- [Dyno runner](../scripts/test-spatial-navigation-prompt.js), [cases](../scripts/spatial-navigation-cases.js), [recovery & scoring helpers](../scripts/spatial-navigation-recovery.js), [fixture](../scripts/spatial-navigation-fixture.js), and [Slice 6 evidence](spatial-navigation-evidence/cathedral-completion-slice6/report.md) cover replay. [Composer tests](../tests/generation-prompt-composer.test.js) and [round-trip tests](../tests/world-library-roundtrip.test.js) cover deterministic behavior.
 
 Adaptive play, automatic scene review, resumable batches, and the persistence and behavioral checks needed to certify a real completion are still pending. The scripted probe and the first live batch are inputs to that work.
 
