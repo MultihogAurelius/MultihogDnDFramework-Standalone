@@ -77,8 +77,8 @@ function setQuickStartButtonLabel(rootEl, text) {
 function setQuickStartBusy(rootEl, disabled) {
     if (!rootEl) return;
     const hasSelectedGenre = Boolean(rootEl.querySelector('.rt-quickstart-genre-btn.is-selected')) || Boolean(getSelectedSavedWorld());
-    const hasOnboardingName = Boolean(/** @type {HTMLInputElement|null} */ (rootEl.querySelector('#rt-onboarding-rolled-name'))?.value?.trim());
-    rootEl.querySelectorAll('.rt-quickstart button, .rt-random-char-btn').forEach((btn) => {
+    const hasOnboardingName = Boolean(/** @type {HTMLInputElement|null} */ (rootEl.querySelector('#rt-quickstart-name'))?.value?.trim());
+    rootEl.querySelectorAll('.rt-quickstart button, .rt-instant-mode button, .rt-random-char-btn').forEach((btn) => {
         const btnEl = /** @type {HTMLButtonElement} */ (btn);
         btnEl.classList.toggle('is-busy', disabled);
         if (disabled) {
@@ -93,7 +93,7 @@ function setQuickStartBusy(rootEl, disabled) {
             btnEl.disabled = false;
         }
     });
-    rootEl.querySelectorAll('.rt-quickstart input, .rt-quickstart textarea').forEach((field) => {
+    rootEl.querySelectorAll('.rt-quickstart input, .rt-quickstart textarea, .rt-quickstart select').forEach((field) => {
         /** @type {HTMLInputElement|HTMLTextAreaElement} */ (field).disabled = disabled;
     });
     const genBtn = /** @type {HTMLButtonElement|null} */ (rootEl.querySelector('#rt-cr-generate-btn'));
@@ -170,6 +170,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
         const randomLevel = s.onboardingInstantActionRandomLevel === true;
         const level = resolveInstantActionStartingLevel({
             noLevel,
+            level: s.onboardingLevel,
             randomLevel,
             random: secureRandom,
         });
@@ -258,7 +259,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
 }
 
 /**
- * Lazily bind the Create Adventure wizard when its container is rendered.
+ * Lazily bind the Advanced Instant Action when its container is rendered.
  * @param {HTMLElement} rootEl
  */
 export async function bindAdventureWizard(rootEl) {
@@ -268,14 +269,14 @@ export async function bindAdventureWizard(rootEl) {
 }
 
 /**
- * Wire Quick Start genre buttons and Create Adventure wizard inside an onboarding root.
+ * Wire Quick Start genre buttons and Advanced Instant Action inside an onboarding root.
  * @param {HTMLElement} rootEl
  */
 export function bindQuickStartEvents(rootEl) {
     if (!rootEl) return;
     if (rootEl.querySelector?.('#rt-adventure-wizard')) {
         void bindAdventureWizard(rootEl).catch(error => {
-            console.error('[Create Adventure] Failed to initialize wizard:', error);
+            console.error('[Instant Action] Failed to initialize advanced setup:', error);
         });
     }
     const section = rootEl.querySelector('#rt-quickstart');
@@ -292,6 +293,10 @@ export function bindQuickStartEvents(rootEl) {
     const sendStarterCheckbox = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-quickstart-send-starter'));
     const economyAnchorCheckbox = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-quickstart-economy-anchor'));
     const randomLevelCheckbox = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-quickstart-random-level'));
+    const levelSelect = section.querySelector('#rt-quickstart-level');
+    const setup = section.querySelector('#rt-adventure-wizard');
+    const goal = section.querySelector('#rt-instant-goal');
+    const modeButtons = [...section.querySelectorAll('[data-instant-mode]')];
     let selectedGenre = '';
     let selectedName = '';
 
@@ -304,6 +309,36 @@ export function bindQuickStartEvents(rootEl) {
     };
 
     const savedQuickStart = readOnboardingDraft('quickStart');
+    if (randomLevelCheckbox && levelSelect?.value === 'none') randomLevelCheckbox.checked = false;
+    const setMode = mode => {
+        if (!setup) return;
+        setup.dataset.mode = mode === 'advanced' ? 'advanced' : 'simple';
+        setup.dataset.goal = goal?.value || 'opening';
+        setup.classList.toggle('is-open', setup.dataset.mode === 'advanced' && section.classList.contains('is-open'));
+        for (const button of modeButtons) {
+            button.setAttribute('aria-pressed', String(button.dataset.instantMode === setup.dataset.mode));
+        }
+    };
+    if (goal && savedQuickStart?.goal === 'character') goal.value = 'character';
+    setMode(savedQuickStart?.mode);
+    for (const button of modeButtons) {
+        button.addEventListener('click', () => {
+            setMode(button.dataset.instantMode);
+            patchOnboardingDraft('quickStart', { mode: setup.dataset.mode });
+        });
+    }
+    goal?.addEventListener('change', () => {
+        setMode(setup.dataset.mode);
+        patchOnboardingDraft('quickStart', { goal: goal.value });
+    });
+    setup?.addEventListener('instant-setup', () => {
+        selectedGenre = section.querySelector('.rt-quickstart-genre-btn.is-selected')?.dataset.genre || '';
+        selectedName = nameInput?.value.trim() || '';
+        setQuickStartStatus(rootEl, selectedGenre ? 'Ready to begin' : 'Select a genre to begin');
+        if (startButton) startButton.disabled = !selectedGenre && !getSelectedSavedWorld();
+        if (rollButton) rollButton.disabled = !selectedGenre && !getSelectedSavedWorld();
+        saveQuickStartDraft();
+    });
     if (savedQuickStart) {
         if (typeof savedQuickStart.genre === 'string' && Object.hasOwn(CHARACTER_CREATION_GENRES, savedQuickStart.genre)) {
             selectedGenre = savedQuickStart.genre;
@@ -331,6 +366,7 @@ export function bindQuickStartEvents(rootEl) {
 
     const persistQuickStartOptions = async () => {
         const values = {};
+        if (levelSelect) values.onboardingLevel = levelSelect.value === 'none' ? 'none' : Number(levelSelect.value);
         if (wordCountSelect) values.onboardingPersonaWords = wordCountSelect.value || '150';
         if (wordCountCustom) values.onboardingPersonaWordsCustom = wordCountCustom.value;
         if (wordCountCustom) wordCountCustom.style.display = wordCountSelect?.value === 'other' ? 'block' : 'none';
@@ -364,7 +400,10 @@ export function bindQuickStartEvents(rootEl) {
         const effectiveGenre = selectedGenre || (getSelectedSavedWorld() ? 'fantasy' : '');
         if (!effectiveGenre) return;
         selectedName = pickGenreCharacterName(effectiveGenre);
-        if (nameInput) nameInput.value = selectedName;
+        if (nameInput) {
+            nameInput.value = selectedName;
+            nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
         if (startButton) startButton.disabled = false;
         setQuickStartStatus(rootEl, 'Name ready — reroll or begin');
         saveQuickStartDraft();
@@ -387,7 +426,14 @@ export function bindQuickStartEvents(rootEl) {
     wordCountCustom?.addEventListener('change', () => void persistQuickStartOptions().catch(reportSaveFailure));
     sendStarterCheckbox?.addEventListener('change', () => void persistQuickStartOptions().catch(reportSaveFailure));
     economyAnchorCheckbox?.addEventListener('change', () => void persistQuickStartOptions().catch(reportSaveFailure));
-    randomLevelCheckbox?.addEventListener('change', () => void persistQuickStartOptions().catch(reportSaveFailure));
+    levelSelect?.addEventListener('change', () => {
+        if (randomLevelCheckbox) randomLevelCheckbox.checked = false;
+        void persistQuickStartOptions().catch(reportSaveFailure);
+    });
+    randomLevelCheckbox?.addEventListener('change', () => {
+        if (randomLevelCheckbox.checked && levelSelect?.value === 'none') levelSelect.value = '1';
+        void persistQuickStartOptions().catch(reportSaveFailure);
+    });
 
     startButton?.addEventListener('click', (e) => {
         e.preventDefault();

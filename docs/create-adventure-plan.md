@@ -4,7 +4,9 @@
 
 The shared **World** bar owns selection, creation and simulation. With no saved world selected, **Manage / Create → Fresh campaign settings** edits the next custom launch. [The library manager](../public/scripts/multihog/world-library-manager.js) temporarily hosts the existing bound controls and returns them when the dialog closes. This preserves imports and draft edits without adding a second configuration source. Creating reusable library entries remains a separate action.
 
-**Other Ways to Begin** combines character and opening fields, section autofill and inline review. Its short-description option retains the simpler character path. The coordinator still runs the stages below, using configured connections without per-run model selectors. Verify the welcome markup with [onboarding-persona-options.test.js](../public/scripts/extensions/multihog/tests/onboarding-persona-options.test.js) and the library handoff with the saved-world tests below.
+[Instant Action](../public/scripts/extensions/multihog/quickstart.js) opens in Simple mode by default. The existing onboarding draft remembers the mode. Simple and Advanced share a single set of genre, name, setup, level and Player Card controls. [Starting level resolution](../public/scripts/extensions/multihog/src/state/instant-action-instructions.js) handles levels 1–20, a 1–10 roll and level-free systems. Verify the values sent to generation with [quickstart-owner.test.js](../public/scripts/extensions/multihog/tests/quickstart-owner.test.js).
+
+**Advanced** replaces Other Ways to Begin. It combines character and opening fields, section autofill and inline review. Its Character only option reuses the short-description path in [card-events.js](../public/scripts/extensions/multihog/src/ui/panel/card-events.js). The coordinator still runs the stages below, using configured connections without per-run model selectors. Verify the welcome markup with [onboarding-persona-options.test.js](../public/scripts/extensions/multihog/tests/onboarding-persona-options.test.js) and the library handoff with the saved-world tests below.
 
 ## Original design
 

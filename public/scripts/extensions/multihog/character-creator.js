@@ -385,13 +385,11 @@ export function showCharacterRollPanel(el) {
     const heroEl = /** @type {HTMLElement|null} */ (el.querySelector('.rt-onboarding-hero'));
     const secondaryEls = /** @type {HTMLElement[]} */ ([...el.querySelectorAll('.rt-onboarding-secondary')]);
     const quickStartEl = /** @type {HTMLElement|null} */ (el.querySelector('#rt-quickstart'));
-    const adventureWizardEl = /** @type {HTMLElement|null} */ (el.querySelector('#rt-adventure-wizard'));
 
     setCharacterCreatorPanelOpen(true);
 
     if (heroEl) heroEl.style.display = 'none';
     if (quickStartEl) quickStartEl.style.display = 'none';
-    if (adventureWizardEl) adventureWizardEl.style.display = 'none';
     secondaryEls.forEach(secondaryEl => { secondaryEl.style.display = 'none'; });
     panel.style.display = 'flex';
     bindCalendarConfiguration(el);
@@ -502,7 +500,6 @@ export function showCharacterRollPanel(el) {
             panel.style.display = 'none';
             if (heroEl) heroEl.style.display = '';
             if (quickStartEl) quickStartEl.style.display = '';
-            if (adventureWizardEl) adventureWizardEl.style.display = '';
             secondaryEls.forEach(secondaryEl => { secondaryEl.style.display = ''; });
         });
     }
@@ -648,7 +645,7 @@ async function handleCharRollGenerate(el, panel) {
             if (busy) {
                 btnEl.disabled = true;
             } else {
-                const hasName = Boolean(/** @type {HTMLInputElement|null} */ (targetEl.querySelector('#rt-onboarding-rolled-name'))?.value?.trim());
+                const hasName = Boolean(/** @type {HTMLInputElement|null} */ (targetEl.querySelector('#rt-quickstart-name'))?.value?.trim());
                 btnEl.disabled = btnEl.dataset.nameRequired === 'true' ? !hasName : false;
             }
         });

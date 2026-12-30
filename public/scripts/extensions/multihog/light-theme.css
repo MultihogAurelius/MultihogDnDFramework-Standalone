@@ -967,16 +967,12 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-tag 
     border-color: rgba(110, 80, 180, 0.28);
 }
 
-body.rt-theme-light-active #rt-campaign-world .rt-aw-genre-btn,
-.rpg-tracker-panel.rt-theme-light .rt-aw-genre-btn,
 .rpg-tracker-panel.rt-theme-light .rt-aw-btn {
     background: rgba(120, 80, 220, 0.12);
     border-color: rgba(110, 80, 180, 0.42);
     color: #2f2050;
 }
 
-body.rt-theme-light-active #rt-campaign-world .rt-aw-genre-btn.is-selected,
-.rpg-tracker-panel.rt-theme-light .rt-aw-genre-btn.is-selected,
 .rpg-tracker-panel.rt-theme-light .rt-aw-btn-primary {
     background: rgba(120, 80, 220, 0.26);
     border-color: rgba(100, 68, 175, 0.72);
@@ -989,10 +985,7 @@ body.rt-theme-light-active #rt-campaign-world .rt-aw-genre-btn.is-selected,
     color: #6b1414;
 }
 
-body.rt-theme-light-active #rt-campaign-world .rt-aw-genre-btn:is(:hover, :focus-visible):not(:disabled),
-.rpg-tracker-panel.rt-theme-light .rt-aw-genre-btn:hover:not(:disabled),
 .rpg-tracker-panel.rt-theme-light .rt-aw-btn:hover:not(:disabled),
-.rpg-tracker-panel.rt-theme-light .rt-aw-genre-btn:focus-visible,
 .rpg-tracker-panel.rt-theme-light .rt-aw-btn:focus-visible {
     background: rgba(120, 80, 220, 0.22);
     border-color: rgba(100, 68, 175, 0.72);

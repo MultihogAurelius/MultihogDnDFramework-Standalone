@@ -64,7 +64,7 @@ it('replaced DOM nodes rebind cleanly and invalid values cannot enter the owning
 });
 it('the old onboarding preference mutation and synchronization bridge are absent', () => {
     const source = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
-    const block = source.slice(source.indexOf('// Genre tab toggle'), source.indexOf('bindCalendarConfiguration(el)'));
+    const block = source.slice(source.indexOf('const onboardingName ='), source.indexOf('bindCalendarConfiguration(el)'));
     expect(block).toContain('bindOnboardingPreferences(el'); expect(block).not.toMatch(/getSettings\(|persistOnboardingPreference|syncOnboardingUI/);
     expect(validCreatorFormValue('onboardingCustomInstructions', 'x'.repeat(64 * 1024))).toBe(true);
     expect(validCreatorFormValue('onboardingCustomInstructions', 'x'.repeat(64 * 1024 + 1))).toBe(false);

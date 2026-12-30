@@ -65,13 +65,11 @@ describe('genre character-name pools', () => {
         expect(creatorSource).toMatch(/buildCharacterGenerationPrompt\(\{\s*nameVal: opts\.nameVal,/);
     });
 
-    it('lets Other Ways reroll by selected genre and reuse the accepted name', () => {
-        const cardEventsSource = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
-
-        expect(cardEventsSource).toMatch(/selectedOnboardingName = pickGenreCharacterName\(genre\)/);
-        expect(cardEventsSource).toMatch(/selectedOnboardingName = onboardingRolledName\.value\.trim\(\)/);
-        expect(cardEventsSource).toMatch(/const selectedName = selectedOnboardingName/);
-        expect(cardEventsSource).toContain('onGenreChanged: clearOnboardingName');
-        expect(cardEventsSource).toContain('Roll a character name before generating.');
+    it('uses the same entered or rolled name for both Advanced launch paths', () => {
+        for (const file of ['../src/ui/panel/card-events.js', '../adventure-wizard.js']) {
+            const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+            expect(source).toContain('#rt-quickstart-name');
+            expect(source).not.toContain('pickGenreCharacterName(');
+        }
     });
 });

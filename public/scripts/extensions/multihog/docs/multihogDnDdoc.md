@@ -57,7 +57,7 @@ Multihog keeps SillyTavern's familiar shape while adding its own simulation spin
 - **Player Card replaces Persona for campaign PCs:** Campaign player identity comes from Multihog's **PC Card** in Lorebook Agent, or from the State Tracker `[CHARACTER]` block when there is no PC Card. Use **Narrator Configuration** and **Narrator Library** for narrator cards; import existing SillyTavern cards through the Multihog managers.
 - **Dedicated Multihog Lore Editor:** The **open-book button** (**Multihog Lore Editor**) in the top bar lets you edit Multihog's lore recorded by the Lorebook Agent as well as view and edit map data (in addition to viewing it through Lorebook Agent). SillyTavern **World Info** (the atlas/globe book icon) continues to work alongside it as a separate system: globally selected, character-linked (`data.extensions.world` and extra character lore), chat-bound, and persona-linked unscoped books are evaluated server-side for the Narrator and populate `worldInfoBefore`, `worldInfoAfter`, and depth/position prompt slots. Multihog campaign-scoped books remain separate from native World Info.
 - **Bulk Deletion in Chat History:** The **Manage chat files** ("Chat History") menu now includes a **Bulk Delete** button to select and delete multiple chats at once.
-- **Narrator Configuration:** Set the narratorâ€™s name and picture, or open **Narrator Library** to switch narrators. Use **Choose Scenario** in an empty chat as an optional alternative to **Other Ways to Begin** to generate an initial chat message without creating lore entries or remaining permanent in context.
+- **Narrator Configuration:** Set the narratorâ€™s name and picture, or open **Narrator Library** to switch narrators. Use **Choose Scenario** in an empty chat as an optional alternative to **Instant Action → Advanced** to generate an initial chat message without creating lore entries or remaining permanent in context.
 
 The full development and release history is in [GitHub Releases](https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework/releases). [GitHub Discussions](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions) contains selected post-fork development blogs, not the complete history.
 
@@ -130,7 +130,7 @@ There is no fixed model list that stays current for every provider or setup. Che
 1. **Connect Your Narrator:** Open **API Connections** (plug icon in the top bar) and hook up a **Chat Completion** model. The connection configured there governs the **main narrator**. Set context and maximum response limits to values your provider and model support; reserve enough output for complete State Tracker memos. Enable reasoning in **AI Response Configuration** if your model supports it and benefits from it. The note at the top of **API Connections** links directly to **Connections & Models** and **Saved generation profiles** so you can save or update SQLite profiles without leaving the menu.
 2. **Connect Background Agents:** Open **Multihog's connection settings** (boar icon in the top bar â†’ **Connections & Models**). Each feature uses **Main API** (your current SillyTavern connection) or a saved SQLite generation profile. Click **Saved generation profiles** (also available under **API Connections**) to open the profile library, where you can enter a **New profile name** and click **Save current connection**, or manage existing entries with **Rename**, **Replace with current connection**, **Delete**, **Refresh library**, and **Close**. Old Connection Manager selections are not imported; select a saved profile explicitly in each agent slot. Assign a fast, cheap model to the State Tracker, Lorebook Agent, and other background agents. **Summaryception's** connection lives under **Extensions â†’ Summaryception**.
 3. **Choose Your Preferences in Narrator Configuration (Optional):** On the onboarding screen's **Narrator Configuration** drawer, choose your **Pacing/Output Length**, **RNG**, **Quests**, and **Optional Components**. Changes apply automatically. Use **Apply System Prompt** to refresh the prompt manually. Repeated clicks share one confirmation. Hybrid RNG tool rolls use function calling by default. Use **Pre-Seeded Only** RNG to avoid narrator roll tool calls. Persistent Maps run through the post-turn Map Agent and can be disabled under **Game Systems / Components**.
-4. **Roll Your Character** using **Instant Action** for a quick start, **Character Creator** for a detailed build or **Other Ways to Begin** for a custom opening.
+4. **Roll Your Character** with **Instant Action** or build one step by step with **Character Creator**.
 5. **Set Up Image Generation (Optional):** Configure image generation under **Portraits** in Multihog Settings.
 
 For community help and announcements, visit the [Multihog Discord](https://discord.gg/df66uFQYU6).
@@ -151,35 +151,41 @@ Under **AI Response Configuration**, **Extra Request Parameters (JSON)** lets yo
 
 Campaign-scoped settings and setup flows require an open chat. When no chat is open, select **Start New Chat** in the tracker. This opens a chat for the selected narrator or character, or opens the default Game Master card. Global settings (**General & UI**, **Connections & Models**, and **Portraits**) remain available anytime.
 
-If **Other Ways to Begin** is already open or **Instant Action** is running as a new chat opens, the tracker keeps the in-progress setup visible through the transition.
+If **Instant Action** is running or Advanced is open as a new chat opens, the tracker keeps the in-progress setup visible through the transition.
 
 Once a character exists in the tracker memo on an empty chat, the starting options are replaced by a **Character created!** screen. Type `Begin` or a beginning scenario directly in chat to start, or click **Choose Scenario** to use or save a reusable scenario. Click **Raw View** (or the **≡** button in the tracker header) to edit the character sheet manually, or use **Delete Character & Empty Memo** to clear the tracker memo (and optionally remove a linked PC Card) and return to the setup options.
 
 #### Scenario Library
 
-Open a new chat, then use **Choose Scenario** to pick or write a scenario as an optional alternative to **Other Ways to Begin**. Scenarios do not create any Lorebook Agent lore entriesâ€”they only inject **Initial Scenario / Lore** into the Game Masterâ€™s prompt to generate that initial chat message, and do not remain permanent in the context on later turns. You can still create your character after applying one. Press **Start** to have the Game Master write the opening, or send your own first action. **Narratorâ€™s First Message** is the option for playing a legacy SillyTavern greeting as written.
+Open a new chat, then use **Choose Scenario** to pick or write a scenario as an optional alternative to **Instant Action → Advanced**. Scenarios do not create any Lorebook Agent lore entriesâ€”they only inject **Initial Scenario / Lore** into the Game Masterâ€™s prompt to generate that initial chat message, and do not remain permanent in the context on later turns. You can still create your character after applying one. Press **Start** to have the Game Master write the opening, or send your own first action. **Narratorâ€™s First Message** is the option for playing a legacy SillyTavern greeting as written.
 
-#### Customize a character and opening
+#### Instant Action
 
-Under **Other Ways to Begin**, choose an archetype, level and gear tier. **Connect character to world** ties your background to the setting. Use **Character Initial Setup** for preferences, **Starting Circumstances** for the situation and **Additional Opening Narration Instructions** for one-time direction. **Review before continuing** pauses for the scenario and character before narration. Uncheck **Create character** to prepare the campaign first.
+**Simple** opens by default. Switch to **Advanced** for more control, then switch back without losing your edits. Instant Action remembers your mode. Both modes share genre, name, **Initial Setup**, starting level and Player Card length. Choose a genre for a fresh start or select a saved world above.
+
+Choose **Starting level** from 1–20 or **N/A — No Levels**. **Random Level?** rolls 1–10. Selecting a fixed level or **No Levels** turns randomization off. An explicit level in **Initial Setup** takes priority over the level controls.
+
+#### Advanced
+
+Under **Instant Action → Advanced**, choose an archetype, level and gear tier. **Connect character to world** ties your background to the setting. Use **Initial Setup** for preferences, **Starting Circumstances** for the situation and **Additional Opening Narration Instructions** for one-time direction. **Review before continuing** pauses for the scenario and character before narration. Uncheck **Create character** to prepare the campaign first.
 
 **Fill for Me** drafts the setup. Add instructions for a specific idea, or select a section and use **Fill Section** to revise it alone. For fresh worlds, inspect the premise and generation settings under **Manage / Create → Fresh campaign settings**. Generation uses your configured connections.
 
-#### Instant Action (fastest path)
+#### Simple
 
-On an empty tracker, open the **Instant Action** drawer (or click its name in the empty chat\u2019s "To get started" guide, which opens the matching drawer for each option) and pick a genre (**Fantasy**, **Modern**, **Sci-Fi**, **Horror**). Select a genre, optionally enter or roll a name (leave it blank for the AI to choose), and optionally enter an **Initial Setup** for the character, starting setting, premise, or tone. Specified details override rolled defaults, while everything you omit remains randomized. Choose the **Player Card length** (word count) you want, toggle **Random Level?** (starts at **Level 1 with 0 XP** when off, or rolls 1â€“10 when on) and **Send Starter Message?** (on by default so the AI opens the campaign immediately; uncheck if you want to type your own first action), then select **Begin Instant Action**. The pipeline is sequential:
+Enter or roll a name, or leave it blank for the AI. Use **Initial Setup** for your character, premise or tone. Turn off **Send Starter Message?** to write the first action yourself. Choose **Begin Instant Action** to start.
 
 1. Applies your current Narrator Configuration (settings + sysprompt).
-2. Keeps a supplied name or invents one when blank, picks a random archetype from the genre, starts at Level 1 with 0 XP (or rolls 1â€“10 if Random Level is on, unless your system uses no numeric levels), then generates a character sheet into the State Tracker. Initial Setup details take higher priority than the random archetype and starting level â€” so "a level 7 ranger" becomes a Level 7 Ranger regardless of the default or roll.
+2. Keeps a supplied name or invents one, chooses an archetype and generates your character sheet at the requested level. **Initial Setup** can specify the archetype and level, such as a level 7 ranger.
 3. Generates a **Player Card (PC Card)** at the selected word count for Lorebook Agent, using both the character sheet and the same Initial Setup. Your character's name and image in the campaign come from this PC Card, or fall back to the State Tracker `[CHARACTER]` block when there is no PC Card.
 4. If **Send Starter Message?** is checked, sends `Begin the adventure` together with any optional instructions so the narrator's opening matches the requested character, setting, and premise. If it is unchecked, Instant Action stops after the character is ready and waits for your first action.
 
 Character-sheet generation sends the model only the active tracker-module instructions as its system prompt. The full State Extractor core prompt is reserved for ordinary tracking and manual tracker commands.
 
-#### Character Creator & Other Ways to Begin
+#### Character Creator and character-only generation
 
 - **Character Creator** lets you build your character step by step with explicit presets, fields (name, gender, age, orientation, species, ethnicity, genre, level or `N/A â€” No Levels`, gear tier, Time & Date, class, traits, abilities, background, appearance), and **Create Player Card in Lorebook Agent (Recommended)**.
-- **Other Ways to Begin → Create just a character from a short description** opens a form for **Level**, **Genre**, **Gear Tier**, **Time & Date**, **Use Combat & Skill Scaling Guide**, custom instructions, **Roll Name** (or enter a name), and **Create Player Card in Lorebook Agent (Recommended)** before clicking **Create Character**.
+- In **Instant Action → Advanced**, set **Generate** to **Character only**. Enter a name and a description in **Initial Setup**, choose gear and optional Player Card creation, then select **Create Character**. This skips the opening scene.
 - You can also paste an existing sheet directly into **Raw View** on the tracker. If formatting doesn't match what the UI expects, use the tracker's **ðŸ’¬** button and ask the model to fix it.
 
 #### Character creation prompts
@@ -188,7 +194,7 @@ Open a chat and go to **State Tracker â†’ Character Creation Prompts**. The
 
 Open **Preview an example request** to see how the current text expands for a level 3 character. Choose a genre to check its rules. The example uses sample modules and automatic equipment. Live generation also includes the campaign context, actual module settings and any selected progression documents.
 
-**Use custom creation prompts** switches to a separate set that starts neutral. Switching back preserves both sets of edits. Character Creator, Instant Action and Other Ways to Begin all use the selected templates.
+**Use custom creation prompts** switches to a separate set that starts neutral. Switching back preserves both sets of edits. Character Creator and Instant Action both use the selected templates.
 
 - `{{name|fallback}}` uses the fallback for an empty name. `{{#name}}â€¦{{/name}}` includes the enclosed text when a name is supplied. Keep conditional sections separate. The D&D level conditions distinguish no level, a fallback level from Instant Action, and a fixed level, with or without XP.
 - `{{levelRules}}`, `{{mechanics}}` and `{{genreRules}}` place the editable sections. `{{xpGuide}}`, `{{timeGuide}}`, `{{gearGuide}}` and `{{rewards}}` insert generated guidance or values. Delete the corresponding placeholder to omit it or replace it with your own wording.
@@ -196,7 +202,7 @@ Open **Preview an example request** to see how the current text expands for a le
 
 For example, a classless campaign could put `Give {{name}} a profession, a contact and one unresolved debt.` in **Mechanics** and `Describe one memory the character cannot trust.` in **Horror**. The request inserts these through `{{mechanics}}` and `{{genreRules}}`. Empty rules add nothing. Random starts let the model choose an archetype.
 
-- The system template accepts `{{customModules}}` for enabled custom modules and edited stock formats, `{{modules}}` for all enabled creation formats including stock wording, and `{{blocks}}` for tag names. Remove the format placeholders to supply all formatting yourself. For automatic player naming, keep a `Name: â€¦` line in `[CHARACTER]`. Instant Action and Other Ways to Begin expect a character block.
+- The system template accepts `{{customModules}}` for enabled custom modules and edited stock formats, `{{modules}}` for all enabled creation formats including stock wording, and `{{blocks}}` for tag names. Remove the format placeholders to supply all formatting yourself. For automatic player naming, keep a `Name: â€¦` line in `[CHARACTER]`. Both Instant Action modes expect a character block.
 - The request, mechanics and genre rules can use `{{preferences}}` or individual fields such as `{{name}}` and `{{archetype}}`. Use individual fields to choose your own labels. The editor lists all inputs, including `{{initialSetup}}`, `{{world}}`, `{{card}}`, `{{time}}`, `{{economy}}` and `{{blocks}}`. Missing inputs are blank. Player text is inserted literally.
 - Numeric level, gear tier and stock guides are optional. Insert `{{level}}`, `{{gearTier}}`, `{{gearGuide}}`, `{{xpGuide}}` or `{{combatGuide}}` where needed. **Include selected progression documents** adds the active guidance separately. Leave it off to exclude Multihog Core and other documents.
 - Campaign lore, prior memo, narrative context and the matching-tag requirement remain. Custom creation omits the normal Tracker suffix and automatic XP and pricing rules. Other agents and later progression keep their own settings.
@@ -209,7 +215,7 @@ The **NPC/PC Manager** can import SillyTavern character-card PNG or JSON files, 
 
 For a new campaign, choose **Manage / Create** to build a world or **Instant Action** to start quickly. In an existing campaign, use **Expand World** in Campaign Records to add lore from pasted setting text, a SillyTavern character card, or one or more SillyTavern World Info books. Add optional instructions and choose the source-token chunk size. Expand World processes each chunk as a sequential Lorebook Agent LLM pass (displaying an estimated pass count and a warning for large imports) and saves each completed chunk as it finishes, so follow progress in the Lorebook Agent terminal. This creates campaign lore entries; it does not make the imported World Info books writable authorities. Large read-only SillyTavern World Info books can remain attached as native World Info instead of being ingested all at once.
 
-The Character Creator random-name button uses the combined cross-genre name library without genre filtering. Random **Other Ways to Begin** and **Instant Action** name generators use the matching genre pool.
+The Character Creator random-name button uses the combined cross-genre name library without genre filtering. **Instant Action** uses the matching genre pool.
 
 ### Chat-Linked Mode
 
@@ -835,9 +841,9 @@ When someone gives you usable directions, the Lorebook Agent should record the r
 
 At a site, the GM can see up to eight known routes from your location and up to eight connecting routes one stop farther out. This helps the GM plan journeys through a junction and use details you’ve learned, such as landmarks, departure times and service disruptions.
 
-The welcome screen includes a single shared **World** bar at the top (**None (fresh world)** by default). Selecting a saved world there shows a read-only preview and applies across **Simulate** (opens that world's independent simulator in one click), **Character Creator**, **Instant Action**, and **Other Ways to Begin**, each echoing the active target before launch. Use **Manage / Create** to open the World Library, or the **×** button to clear back to a fresh world.
+The welcome screen includes a single shared **World** bar at the top (**None (fresh world)** by default). Selecting a saved world there shows a read-only preview and applies across **Simulate** (opens that world's independent simulator in one click), **Character Creator** and **Instant Action**, each echoing the active target before launch. Use **Manage / Create** to open the World Library, or the **×** button to clear back to a fresh world.
 
-**Other Ways to Begin** uses the shared **World** selection. With a saved world, **Generate & Play** installs an independent copy and uses its lore and economy. Choose **Begin Adventure** after character creation to start narration. Clearing the selection restores the fresh campaign draft. Under **Manage / Create → Fresh campaign settings**, choose genre, time and date, premise, imports, faction and NPC counts, world instructions, economy and whether character preferences guide generation. These settings apply at launch. Use **Create world** to save a reusable library entry.
+**Instant Action → Advanced** uses the shared **World** selection. With a saved world, **Generate & Play** installs an independent copy and uses its lore and economy. Choose **Begin Adventure** after character creation to start narration. Clearing the selection restores the fresh campaign draft. Under **Manage / Create → Fresh campaign settings**, choose time and date, premise, imports, faction and NPC counts, world instructions, economy and whether character preferences guide generation. These settings apply at launch. Use **Create world** to save a reusable library entry.
 
 Enable or disable **World Maps** under **Components**. Disabling it pauses spatial tools and map context without deleting saved geography.
 
@@ -922,7 +928,7 @@ An imported world can report a missing or outdated entrance link for a nested ma
 
 Generated regions space their sites using the draft's compass hints and fit the map to the stated road lengths. Route labels appear where they fit, and the Routes list includes the names and distances. To reposition sites in a saved campaign, open **World Map → GM → Edit geography**.
 
-Choose a world on the welcome screen, then use **Other Ways to Begin** to customize and review the opening.
+Choose a world on the welcome screen, then use **Instant Action → Advanced** to customize and review the opening.
 
 **Simulate a World** opens with a clean **Simple** mode by default and a **Simple | Advanced** toggle (remembered across sessions):
 
@@ -1145,7 +1151,7 @@ Older cartridges missing newly added keys automatically fall back to factory def
 
 **Not** included: API connections, credentials, personal UI preferences, or live per-chat memo/campaign state. A virtual **Stock** cartridge represents factory defaults.
 
-In **Manage Game Cartridges**, set **Use for new campaigns** to any saved cartridge (or leave it on **Stock / Narrator Defaults**). When a new campaign is created with no chat open â€” including from **Character Creator**, **Instant Action**, **Other Ways to Begin**, or a blank new chat â€” it initializes that campaign's per-campaign setup from the chosen cartridge (Control Room sections, tracker modules, block order, stock prompts, extractor prompt, Character Creation rules, progression documents & rules, CYOA config, RNG/dice rules, relationship bar toggle, and time/date format) and additively registers any missing progression documents, linked Game Systems, snippets, and custom modules without altering existing campaigns. Deleting the selected cartridge automatically resets this setting to **Stock / Narrator Defaults**. Global settings (Lorebook Agent, Portraits, Map/World prompts, NPC/PC sheet layouts, and CYOA visual theme) still apply only when you explicitly click **Load** inside a campaign. New chats started while an existing campaign is open continue to inherit from that campaign, and branches continue to inherit from their source campaign.
+In **Manage Game Cartridges**, set **Use for new campaigns** to any saved cartridge (or leave it on **Stock / Narrator Defaults**). When a new campaign is created with no chat open â€” including from **Character Creator**, **Instant Action**, or a blank new chat â€” it initializes that campaign's per-campaign setup from the chosen cartridge (Control Room sections, tracker modules, block order, stock prompts, extractor prompt, Character Creation rules, progression documents & rules, CYOA config, RNG/dice rules, relationship bar toggle, and time/date format) and additively registers any missing progression documents, linked Game Systems, snippets, and custom modules without altering existing campaigns. Deleting the selected cartridge automatically resets this setting to **Stock / Narrator Defaults**. Global settings (Lorebook Agent, Portraits, Map/World prompts, NPC/PC sheet layouts, and CYOA visual theme) still apply only when you explicitly click **Load** inside a campaign. New chats started while an existing campaign is open continue to inherit from that campaign, and branches continue to inherit from their source campaign.
 
 ---
 

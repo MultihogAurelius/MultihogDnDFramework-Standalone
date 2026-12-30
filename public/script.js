@@ -2730,15 +2730,12 @@ function renderChatStartControls(signal) {
         return [
             $('<h3>', { class: 'rt-getstarted-title' }).text(t`🧭 To get started, you have various options`),
             $('<ol>', { class: 'rt-getstarted-list' }).append(...[
-                ['⚡', t`Instant Action`, t`Simplest`,
+                ['⚡', t`Instant Action`, t`Simple or Advanced`,
                     t`Jump into the selected world or start fresh.`,
-                    t`🎲 Simply choose a genre, roll a name, and optionally give a starting premise.`, '#rt-onboarding-instant-toggle'],
+                    t`Pick a level and start quickly, or switch to Advanced to customize your character and opening.`, '#rt-onboarding-instant-toggle'],
                 ['🎭', t`Character Creator`, t`Granular control`,
                     t`Allows granular control over your character.`,
                     t`Build your character for the world selected above.`, '.rt-onboarding-hero-btn'],
-                ['✦', t`Other Ways to Begin`, t`Custom opening`,
-                    t`Choose an archetype, level, gear and starting circumstances.`,
-                    t`Review the scenario and character before the opening, or start with a short description.`, '#rt-onboarding-drawer-toggle'],
             ].map(([icon, name, badge, main, extra, target], index) => $('<li>', { class: 'rt-getstarted-card' }).append(
                 $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text(icon),
                 $('<div>', { class: 'rt-getstarted-body' }).append(

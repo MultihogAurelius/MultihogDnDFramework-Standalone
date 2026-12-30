@@ -2528,31 +2528,6 @@ a.rt-discord-btn:hover {
 }
 
 /* ĂÂ˘Ă˘âŹÂĂ˘âÂŹĂÂ˘Ă˘âŹÂĂ˘âÂŹ Onboarding layout ĂÂ˘Ă˘âŹÂĂ˘âÂŹĂÂ˘Ă˘âŹÂĂ˘âÂŹ */
-.rt-onboarding-config-row {
-    display: flex;
-    align-items: flex-end;
-    justify-content: flex-start;
-    flex-wrap: wrap;
-    gap: 8px 16px;
-    width: 100%;
-}
-
-.rt-onboarding-field {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    align-items: flex-start;
-}
-
-.rt-onboarding-field-label {
-    font-size: 10px;
-    font-weight: bold;
-    font-style: italic;
-    opacity: 0.7;
-    text-transform: uppercase;
-    letter-spacing: 0.3px;
-}
-
 .rt-onboarding-divider {
     display: flex;
     align-items: center;
@@ -3138,17 +3113,6 @@ a.rt-discord-btn:hover {
     cursor: not-allowed;
 }
 
-.rt-onboarding-name-picker {
-    margin-top: 2px;
-}
-
-.rt-onboarding-name-hint {
-    margin-top: -2px;
-    text-align: center;
-    font-size: 0.72em;
-    opacity: 0.58;
-}
-
 .rt-quickstart-status {
     text-align: center;
     font-size: 0.72em;
@@ -3193,7 +3157,6 @@ a.rt-discord-btn:hover {
     background: rgba(120, 80, 220, 0.08);
 }
 
-.rt-aw-genre-btn,
 .rt-aw-btn {
     width: max-content;
     white-space: nowrap;
@@ -3209,11 +3172,6 @@ a.rt-discord-btn:hover {
     transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.rt-aw-genre-btn.is-selected {
-    border-color: rgba(210, 185, 255, 0.95);
-    background: rgba(120, 80, 220, 0.44);
-}
-
 .rt-aw-btn-primary {
     background: rgba(120, 80, 220, 0.42);
     border-color: rgba(196, 160, 255, 0.72);
@@ -3225,17 +3183,14 @@ a.rt-discord-btn:hover {
     border-color: rgba(255, 110, 110, 0.55);
 }
 
-.rt-aw-genre-btn:hover:not(:disabled),
 .rt-aw-btn:hover:not(:disabled),
-.rt-aw-genre-btn:focus-visible,
 .rt-aw-btn:focus-visible {
     border-color: rgba(210, 185, 255, 0.85);
     background: rgba(120, 80, 220, 0.34);
     outline: none;
 }
 
-.rt-aw-btn:disabled,
-.rt-aw-genre-btn:disabled {
+.rt-aw-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
 }
@@ -3374,20 +3329,6 @@ a.rt-discord-btn:hover {
     box-sizing: border-box;
     padding: 4px 6px;
     font-size: 0.95em;
-}
-
-.rt-aw-name-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-}
-
-.rt-aw-name-input {
-    flex: 1 1 160px;
-    min-width: 120px;
-    box-sizing: border-box;
-    padding: 6px 8px;
 }
 
 .rt-aw-check-row {
@@ -3812,22 +3753,6 @@ a.rt-discord-btn:hover {
 
 .rt-onboarding-drawer .rt-onboarding-buttons {
     margin-top: 4px;
-}
-
-#rt-onboarding-custom-instructions.rt-onboarding-custom-instructions {
-    width: 100%;
-    box-sizing: border-box;
-    min-height: 120px;
-    max-height: 65vh;
-    height: auto;
-    font-size: 11.5px;
-    line-height: 1.4;
-    padding: 6px 8px;
-    border-radius: 4px;
-    background: var(--black70a);
-    resize: vertical;
-    overflow-y: auto;
-    margin-top: 2px;
 }
 
 .rt-onboarding-secondary-label {

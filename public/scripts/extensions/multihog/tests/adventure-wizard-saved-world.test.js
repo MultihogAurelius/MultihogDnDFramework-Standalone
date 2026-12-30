@@ -305,7 +305,7 @@ function createHarness() {
         ['#rt-aw-start-time', startTime],
         ['#rt-aw-starting-circumstances', startingCircumstances],
         ['#rt-aw-opening-instructions', openingInstructions],
-        ['#rt-aw-char-name', charName],
+        ['#rt-quickstart-name', charName],
         ['#rt-aw-generate-play', generateBtn],
         ['#rt-aw-fill-me', fillMeBtn],
         ['#rt-aw-fill-page', fillPageBtn],
@@ -386,7 +386,7 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe('Other Ways to Begin saved-world lock', () => {
+describe('Instant Action Advanced saved-world lock', () => {
     it('takes world-creation fields away when a saved world is selected', async () => {
         const harness = createHarness();
         await loadWorlds(harness);
