@@ -35,10 +35,25 @@ function findGatewayAsset(hostDocument, hostAreaId, childSite, childCountAtArea)
     return null;
 }
 
+const MAX_TRANSITION_GEOMETRY_CHARS = 120;
+
+function compactGeometryHint(rawGeometry) {
+    const raw = Array.isArray(rawGeometry)
+        ? rawGeometry.map(item => String(item ?? '').trim()).filter(Boolean).join(' ')
+        : String(rawGeometry ?? '').trim();
+    const cleaned = raw.replace(/\s+/g, ' ').trim();
+    if (!cleaned) return null;
+    if (cleaned.length <= MAX_TRANSITION_GEOMETRY_CHARS) return cleaned;
+    const clipped = cleaned.slice(0, MAX_TRANSITION_GEOMETRY_CHARS - 1);
+    const lastSpace = clipped.lastIndexOf(' ');
+    return `${(lastSpace > 40 ? clipped.slice(0, lastSpace) : clipped).trimEnd()}…`;
+}
+
 /**
  * Build a compact, read-only spatial graph spanning all scoped maps.
- * Excludes detailed room geometry prose, asset lore essays, and non-gateway entities.
- * Never mutates input map records.
+ * Includes short geometry cues only for candidate threshold/transition areas
+ * (site entrances and child-map host gateways), keeping non-transition essays
+ * and non-gateway lore with the Narrator. Never mutates input map records.
  */
 export function buildCompactSpatialGraph(mapsInput) {
     const rawList = Array.isArray(mapsInput)
@@ -52,6 +67,13 @@ export function buildCompactSpatialGraph(mapsInput) {
         if (!byId.has(entryId)) byId.set(entryId, site);
     }
 
+    const hostGatewayAreas = new Set();
+    for (const child of byId.values()) {
+        if (child.hostEntryId && child.hostAreaId) {
+            hostGatewayAreas.add(`${child.hostEntryId}::${child.hostAreaId}`);
+        }
+    }
+
     const sites = [];
     const areaIndex = new Map();
     let areaCount = 0;
@@ -59,6 +81,7 @@ export function buildCompactSpatialGraph(mapsInput) {
 
     for (const [siteId, site] of byId.entries()) {
         const doc = site.document || {};
+        const entranceAreaId = doc.entranceAreaId || null;
         const areas = (Array.isArray(doc.areas) ? doc.areas : []).map(area => {
             const areaId = String(area?.id || '');
             const connections = (Array.isArray(area?.connections) ? area.connections : [])
@@ -68,17 +91,22 @@ export function buildCompactSpatialGraph(mapsInput) {
                 }))
                 .filter(conn => conn.to);
             connectionCount += connections.length;
+            const isTransitionArea = (entranceAreaId && areaId === entranceAreaId)
+                || hostGatewayAreas.has(`${siteId}::${areaId}`);
+            const geometryHint = isTransitionArea ? compactGeometryHint(area?.geometry) : null;
             areaIndex.set(`${siteId}::${areaId}`, {
                 siteId,
                 siteRoot: site.siteRoot || site.label || siteId,
                 areaId,
                 name: String(area?.name || areaId),
                 connections,
+                ...(geometryHint ? { geometry: geometryHint } : {}),
             });
             return {
                 id: areaId,
                 name: String(area?.name || areaId),
                 connections,
+                ...(geometryHint ? { geometry: geometryHint } : {}),
             };
         });
         areaCount += areas.length;
@@ -90,7 +118,7 @@ export function buildCompactSpatialGraph(mapsInput) {
             parentId: site.parentId || null,
             hostEntryId: site.hostEntryId || null,
             hostAreaId: site.hostAreaId || null,
-            entranceAreaId: doc.entranceAreaId || null,
+            entranceAreaId,
             areas,
         });
     }

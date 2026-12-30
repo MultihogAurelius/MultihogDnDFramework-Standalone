@@ -628,10 +628,30 @@ export async function reconcileSpatialOccupancy({
             reason: finalVerdict.reason,
         });
     } else {
+        let parentSiteId = footerCandidate.parentSiteId || null;
+        let ancestorCrumbs = footerCandidate.breadcrumbSnapshot || [];
+        if (!parentSiteId && !ancestorCrumbs.length) {
+            const anchorSiteId = footerCandidate.kind === 'mapped'
+                ? footerCandidate.siteId
+                : (previousMapped?.siteId || null);
+            if (anchorSiteId) {
+                parentSiteId = anchorSiteId;
+                const anchorAreaId = footerCandidate.kind === 'mapped'
+                    ? footerCandidate.areaId
+                    : (previousMapped?.areaId || null);
+                const dbCrumbs = anchorAreaId && repository?.database && snapshot.lore?.scopeId
+                    ? resolveOccupancyBreadcrumbFromDb(repository.database, snapshot.lore.scopeId, { kind: 'mapped', siteId: anchorSiteId, areaId: anchorAreaId })
+                    : null;
+                const fullCrumbs = dbCrumbs?.length
+                    ? dbCrumbs
+                    : (anchorAreaId ? (deriveMappedBreadcrumb(mapsList, anchorSiteId, anchorAreaId) || []) : []);
+                ancestorCrumbs = fullCrumbs.length > 1 ? fullCrumbs.slice(0, -1) : fullCrumbs;
+            }
+        }
         occupancy = buildUnmappedOccupancy({
             label: finalVerdict.unmappedLabel || footerCandidate.label || 'Unmapped location',
-            parentSiteId: footerCandidate.parentSiteId || null,
-            breadcrumbSnapshot: footerCandidate.breadcrumbSnapshot || [],
+            parentSiteId,
+            breadcrumbSnapshot: ancestorCrumbs,
             source: 'adjudicated',
             reconciliation: 'unmapped-restraint',
             supportingPassage: finalVerdict.supportingPassage,

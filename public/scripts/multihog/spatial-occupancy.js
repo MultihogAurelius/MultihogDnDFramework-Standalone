@@ -253,10 +253,21 @@ export function formatOccupancyLocation(occupancy, mapsInput = null) {
     }
     if (occupancy.kind === 'unmapped') {
         const label = typeof occupancy.label === 'string' ? occupancy.label.trim() : '';
-        if (label) return label;
         const crumbs = (Array.isArray(occupancy.breadcrumbSnapshot) ? occupancy.breadcrumbSnapshot : [])
             .map(s => String(s || '').trim())
             .filter(Boolean);
+        if (label) {
+            if (crumbs.length) {
+                const labelNorm = normalizeDungeonLabel(label);
+                const firstNorm = normalizeDungeonLabel(crumbs[0]);
+                if (firstNorm && !labelNorm.includes(firstNorm)) {
+                    const lastNorm = normalizeDungeonLabel(crumbs.at(-1));
+                    const prefix = lastNorm === labelNorm ? crumbs.slice(0, -1) : crumbs;
+                    if (prefix.length) return [...prefix, label].join(', ');
+                }
+            }
+            return label;
+        }
         return crumbs.length ? crumbs.join(', ') : null;
     }
     return null;

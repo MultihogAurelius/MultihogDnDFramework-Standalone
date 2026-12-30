@@ -179,14 +179,44 @@ describe('buildCompactSpatialGraph', () => {
         expect(staleGw.state).toBe('STALE');
         expect(staleGw.staleReason).toMatch(/missing host gateway area/i);
 
-        // Compactness: excludes detailed geometry prose and non-gateway lore essays.
+        // Compactness: excludes non-transition geometry essays and non-gateway lore essays.
         const serialized = JSON.stringify({ sites: graph.sites, gateways: graph.gateways });
         expect(serialized).not.toContain('HUGE SECRET GEOMETRY ESSAY');
         expect(serialized).not.toContain('PRIVATE DETAIL MUST NOT LEAK');
         expect(serialized).not.toContain('Deckard Cain');
 
+        // Transition areas (entranceAreaId & child hostAreaId) keep compact geometry cues.
+        expect(graph.getNode('LOC:2', 'cathedral-steps').geometry).toBe('Mossy steps.');
+        expect(graph.getNode('LOC:3', 'nave').geometry).toBe('Toppled pews.');
+        expect(graph.getNode('LOC:3', 'hell-stair').geometry).toBe('Sulfurous steps.');
+        expect(graph.getNode('LOC:2', 'square').geometry).toBeUndefined();
+        expect(graph.getNode('LOC:3', 'butcher').geometry).toBeUndefined();
+
         // Zero mutation.
         expect(JSON.stringify(maps)).toBe(snapshotBefore);
+    });
+
+    test('truncates long transition geometry hints at a word boundary', () => {
+        const longGeom = 'A '.repeat(80) + 'basalt ledge overlooking glowing molten slag cracks.';
+        const graph = buildCompactSpatialGraph([
+            {
+                entryId: 'LOC:10',
+                siteRoot: 'Test Dungeon',
+                label: 'Test Dungeon',
+                hostEntryId: null,
+                hostAreaId: null,
+                document: {
+                    kind: 'DUNGEON',
+                    entranceAreaId: 'entry',
+                    areas: [
+                        { id: 'entry', name: 'Entry', geometry: [longGeom], connections: [] },
+                    ],
+                },
+            },
+        ]);
+        const hint = graph.getNode('LOC:10', 'entry').geometry;
+        expect(hint.length).toBeLessThanOrEqual(120);
+        expect(hint.endsWith('…')).toBe(true);
     });
 });
 

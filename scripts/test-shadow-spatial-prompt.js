@@ -281,6 +281,7 @@ async function main() {
         options: {
             'base-url': { type: 'string', default: 'http://127.0.0.1:8080/v1' },
             model: { type: 'string' },
+            corpus: { type: 'string', multiple: true },
             case: { type: 'string', multiple: true },
             retries: { type: 'string', default: '1' },
             limit: { type: 'string' },
@@ -297,10 +298,12 @@ async function main() {
     const limit = options.limit ? Number(options.limit) : null;
     if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error('Invalid --limit');
     const dryRun = Boolean(options['dry-run']);
+    const corpora = (options.corpus || []).map(s => s.trim()).filter(Boolean);
+    const activeCorpora = corpora.length ? corpora : DEFAULT_CORPORA;
     const filters = (options.case || []).map(s => s.trim()).filter(Boolean);
 
     const allTurns = [];
-    for (const corpus of DEFAULT_CORPORA) {
+    for (const corpus of activeCorpora) {
         const turns = loadEvidenceCorpusTurns(corpus);
         for (const t of turns) {
             if (!filters.length || filters.includes(t.corpus) || filters.includes(t.scenario)) {

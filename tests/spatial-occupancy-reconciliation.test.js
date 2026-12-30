@@ -724,4 +724,80 @@ describe('spatial occupancy atomic persistence & reconciliation gate', () => {
         expect(run.draft).not.toBeNull();
         expect(run.jobs.filter(j => !['pre-prompt-context', 'prompt-snapshot', 'narrator'].includes(j.kind))).toEqual([]);
     });
+
+    test('unmapped adjudication preserves ancestor breadcrumb context inside a mapped site boundary', async () => {
+        const magmaLoc = 'Khanduras, Tristram, Cathedral Approach, Depth 1 — Cathedral & Catacombs, Fissure to the Depths, Depth 2 — Caves & Hellscape, Magma Throat';
+        const hellStairLoc = 'Khanduras, Tristram, Cathedral Approach, Depth 1 — Cathedral & Catacombs, Fissure to the Depths';
+        const magma = findTargetByArea('magma-throat');
+        seedLocationMessage(hellStairLoc);
+
+        const queued = queueTurn('I descend the obsidian stairs.');
+        const coordinator = new GenerationCoordinator(multihog, {
+            chats, lore, directories, readSecret: () => 'sk-test',
+            provider: {
+                async *dispatch(request) {
+                    if (request.purpose === 'narrator') {
+                        yield {
+                            type: 'delta',
+                            text: `Your boots reach the first stepping stone above a glowing crack.\n\n*(Location: ${magmaLoc})*`,
+                        };
+                        yield { type: 'done', finishReason: 'stop' };
+                        return;
+                    }
+                    if (request.purpose === 'narrator:spatial') {
+                        yield {
+                            type: 'delta',
+                            text: JSON.stringify({
+                                verdict: 'unmapped', siteId: null, areaId: null,
+                                crossedGateways: [],
+                                unmappedLabel: 'First stepping stone at the fissure\'s lip',
+                                supportingPassage: 'Your boots reach the first stepping stone',
+                                reason: 'Threshold feature.',
+                            }),
+                        };
+                        yield { type: 'done', finishReason: 'stop' };
+                        return;
+                    }
+                    if (request.purpose === 'narrator:spatial-reconcile') {
+                        yield {
+                            type: 'delta',
+                            text: JSON.stringify({
+                                kind: 'unmapped', siteId: null, areaId: null,
+                                crossedGateways: [],
+                                unmappedLabel: 'First stepping stone at the fissure\'s lip',
+                                supportingPassage: 'Your boots reach the first stepping stone',
+                                reason: 'Refused to force mapped room.',
+                            }),
+                        };
+                        yield { type: 'done', finishReason: 'stop' };
+                        return;
+                    }
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                    yield { type: 'done', finishReason: 'stop' };
+                },
+            },
+        });
+        await coordinator.waitForIdle();
+
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.spatialOccupancy).toMatchObject({
+            kind: 'unmapped',
+            siteId: null,
+            areaId: null,
+            parentSiteId: magma.siteId,
+            label: 'First stepping stone at the fissure\'s lip',
+            reconciliation: 'unmapped-restraint',
+        });
+        expect(run.spatialOccupancy.breadcrumbSnapshot).toEqual([
+            'Khanduras',
+            'Tristram',
+            'Cathedral Approach',
+            'Depth 1 — Cathedral & Catacombs',
+            'Fissure to the Depths',
+            'Depth 2 — Caves & Hellscape',
+        ]);
+        expect(run.assistantMessage.payload.mes).toContain(
+            '(Location: Khanduras, Tristram, Cathedral Approach, Depth 1 — Cathedral & Catacombs, Fissure to the Depths, Depth 2 — Caves & Hellscape, First stepping stone at the fissure\'s lip)',
+        );
+    });
 });
