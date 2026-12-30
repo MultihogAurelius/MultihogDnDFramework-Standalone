@@ -155,6 +155,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'syspromptSnippetDatabase', 'trackerHistoryCount', 'trackerModuleDatabase', 'trackerTheme',
     'worldCompletionPresetId', 'worldConnectionProfileId', 'worldConnectionSource', 'worldProgressionEnabled',
     'worldProgressionIntervalHours', 'worldProgressionKeepActive', 'worldProgressionSkeletonSystemPrompt', 'worldProgressionSystemPrompt',
+    'verboseLoggingAlways',
     'xpBarAtBottom', 'factoryVersion', 'customizedPaths',
     ...GAMEPLAY_GLOBAL_PROMPT_KEYS,
 ]);

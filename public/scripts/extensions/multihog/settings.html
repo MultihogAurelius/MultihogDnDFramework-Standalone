@@ -255,11 +255,18 @@
                                     <input id="rpg_tracker_debug_bench_eta" type="checkbox" />
                                     <span>Show actual bench return times</span>
                                 </label>
-                                <label class="checkbox_label">
-                                    <input id="rpg_tracker_verbose_logging" type="checkbox" />
-                                    <span>Verbose Logging (per chat)</span>
-                                    <i class="fa-solid fa-circle-question interactable" title="Durably log all LLM prompts and responses (every agent) to the campaign database for post-audit. Bounded to 16 MB, oldest-first pruning. Off by default."></i>
-                                </label>
+                                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:12px;">
+                                    <label class="checkbox_label">
+                                        <input id="rpg_tracker_verbose_logging" type="checkbox" />
+                                        <span>Verbose Logging (per chat)</span>
+                                        <i class="fa-solid fa-circle-question interactable" title="Durably log all LLM prompts and responses (every agent) to the campaign database for post-audit. Bounded to 16 MB, oldest-first pruning. Off by default."></i>
+                                    </label>
+                                    <label class="checkbox_label">
+                                        <input id="rpg_tracker_verbose_logging_always" type="checkbox" />
+                                        <span>Always</span>
+                                        <i class="fa-solid fa-circle-question interactable" title="Keep Verbose Logging enabled globally across all chats."></i>
+                                    </label>
+                                </div>
                                 <div class="rt-settings-action-row">
                                     <small>Inspect retained Narrator prompts and replies.</small>
                                     <button id="rpg_tracker_debug_button" type="button" class="menu_button rt-settings-action-button"><i class="fa-solid fa-bug" aria-hidden="true"></i> Multihog Context Debugger</button>

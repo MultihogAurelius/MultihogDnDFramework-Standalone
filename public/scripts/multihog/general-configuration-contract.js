@@ -18,6 +18,7 @@ export const GENERAL_CONFIGURATION_CONTROLS = [
     ['rpg_tracker_debug', 'debugMode', 'checkbox'],
     ['rpg_tracker_debug_bench_eta', 'debugBenchEta', 'checkbox'],
     ['rpg_tracker_verbose_logging', 'verboseLogging', 'checkbox'],
+    ['rpg_tracker_verbose_logging_always', 'verboseLoggingAlways', 'checkbox'],
     ['rpg_tracker_debug_reply_saved', 'showReplySavedBanner', 'checkbox'],
     ['rpg_tracker_animate_hp_bars', 'animateHpBarChanges', 'checkbox'],
     ['rpg_tracker_animate_all_custom_bars', 'animateAllCustomBarChanges', 'checkbox'],

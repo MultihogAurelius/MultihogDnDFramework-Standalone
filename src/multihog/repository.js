@@ -4469,8 +4469,10 @@ export class MultihogRepository {
         };
     }
 
-    /** Verbose LLM I/O logging is opt-in per chat via the campaign-config component. */
+    /** Verbose LLM I/O logging is opt-in per chat, or globally via verboseLoggingAlways. */
     isVerboseLoggingEnabled(chatId) {
+        const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+        if (global.value.verboseLoggingAlways === true) return true;
         const component = this.getComponent(CAMPAIGN_SCOPE, String(chatId || ''), MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
         return component.value.verboseLogging === true;
     }
