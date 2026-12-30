@@ -4,17 +4,15 @@ Check out the most recent developments in the devblogs in [Discussions](https://
 
 # Multihog Simulation Sandbox
 
-*A Systemic Multi-Agent RPG Engine and World Simulator*
+*Simulation First, RPG Second — A Multi-Agent World Simulator and "What If?" Laboratory*
 
-Multihog Simulation Sandbox is back better than ever and this time on its own fork, with a large refactor to use SQLite as the storage layer.
+Multihog started as an RPG platform, and has evolved into a **simulation sandbox** built for systems nerds, not writers. It's a "what if?" laboratory powered by SQLite and a multi-agent architecture. The RPG is just a means to an end to enforce consequence and make actions meaningful, whether taken by an AI or by a human player.
 
-This is a systemic multi-agent RPG engine built for systems nerds, not writers. It's focused on mechanical integrity and anti-sycophancy, meaning consequences are real and death is a possibility. It also contains world simulation features akin to something like The Sims 3, Dwarf Fortress, or the A-Life system from S.T.A.L.K.E.R. You act in that world, but you don't have to be the one who initiates activity necessarily. Towns and dungeons evolve independent of your actions (or partially dependent as your own actions also figure in), which means that the RP remains interesting even if you never leave that one town. This is also great for "slice of life" type of scenarios.
+Towns, dungeons, and factions evolve independently of your actions—like a mix of The Sims 3, Dwarf Fortress, and the A-Life system from S.T.A.L.K.E.R. Entities have stable IDs, motives, and causal histories, and they can travel between maps and clash along the way. You can build and reuse persistent **Worlds**, run **Simulate** with no player character at all, jump in and play yourself, or turn on **Spectator Mode** and watch an AI play the scenario for you.
 
-More recently, I've also given entities the ability to travel, meaning they're not confined to any single map or location. This allows for incredible emergent narratives through organic causality.
+But I am also conscious of **efficiency**, which means this is not some bloated monstrosity where cool features get slapped on without constraint. That philosophy also inspired cutting a lot of features I consider obsolete in SillyTavern, making it smoother and more focused to use.
 
-But I am also conscious of **efficiency**, which means that this is not some bloated monstrosity where the author slaps on "cool features" without any sense of constraint. This philosophy also inspired me to cut a lot of features I consider obsolete in SillyTavern, making it smoother to use (AI Response Configuration shown in the final screenshot.)
-
-The D&D game part is based on a "Frankenstein" version of D&D where I pull from multiple versions, taking whatever I think works best for an LLM implementation (at least the way I am doing it.) The system adapts to any kind of scenario; you don't have to play fantasy D&D with dragons.
+The default RPG ruleset is a "Frankenstein" version of D&D pulling from multiple editions—whatever works best for an LLM implementation. The system adapts to any genre or scenario; you don't have to play fantasy with dragons.
 
 ---
 
@@ -23,6 +21,34 @@ The D&D game part is based on a "Frankenstein" version of D&D where I pull from 
 https://github.com/user-attachments/assets/d60295d1-c54d-44da-9702-b6c27e6232d0
 
 </div>
+
+---
+
+## Core Pillars
+
+### 🌍 Worlds
+Scenarios are no longer created per-chat and discarded on the spot. Generate persistent worlds once and reuse them across campaigns or simulations, or import and export them to share. A world bundles its world map, local maps, and associated lore entries.
+
+<p align="center">
+<img width="752" height="284" alt="Worlds" src="https://github.com/user-attachments/assets/500537fa-013f-4816-a1f2-25500721d9fa" />
+</p>
+
+### ⏩ Simulate
+**Simulate** isolates Map Evolution into its own dedicated workspace. Advance time independently to generate history before you start a campaign, or just run a world simulation for fun and see where it goes—no chat, player character, or Narrator turn required.
+
+<p align="center">
+<img width="742" height="851" alt="Simulate" src="https://github.com/user-attachments/assets/3938abe1-aed3-4147-9733-d425ce82f094" />
+</p>
+
+### 👁️ Spectator Mode
+Instead of playing yourself, let an AI take the player seat and observe what happens. Paired with **Worlds**, this turns Multihog into a testing lab: build an obstacle course and send an AI through it.
+
+- **Competitive Mode:** The AI tries to win (or hit whatever goal you give it), metagaming within the bounds of the game rules.
+- **Roleplay Mode:** The AI plays strictly according to the PC Card in Lorebook Agent. Drop a T-800 Terminator into a Diablo-style dungeon, or put a slice-of-life character into a town and watch what unfolds.
+
+<p align="center">
+<img width="776" height="81" alt="Spectator Mode" src="https://github.com/user-attachments/assets/4d1afdee-129c-4fb0-a98a-206da3cebd5c" />
+</p>
 
 ---
 
@@ -38,13 +64,17 @@ https://github.com/user-attachments/assets/d60295d1-c54d-44da-9702-b6c27e6232d0
 
 The primary components are:
 
-- 🖥️ **State Tracker:** manages your state (and your party's state) autonomously. HP, inventory, stats, ability uses, spells, etc, as well as any custom modules.
-- 🤖 **Lorebook Agent**: Records, activates/deactivates, and compresses memories over time.
-- 🧠 **[Summaryception](https://github.com/Lodactio/Extension-Summaryception):** a great summarizer integrated into the framework to keep token budgets under control (thanks to the author Lodactio for the great work.) Works together with Lorebook Agent as a rough narrative spine for Lorebook Agent's granular entries.
-- 🧭 **Map Architect/Map Updater:** creates maps as JSON objects as well as updates them.
-- 🗺️ **Map Evolution**: A settlement/dungeon level story generator that moves entities and creates causal threads that evolve over time. Map Evolution uses a LoD (level of detail) system that allows you to configure tick-rates separately for the currently occupied and any # of background maps. The most crucial component of the bunch that makes it so that you can have a "slice of life" scenario where even staying within a single village remains interesting. Alerting enemies in a dungeon will also cause the whole dungeon to adapt and so on. Infinite possibilities.
-- 🌍 **World Progression**: A macroscopic story generator that works in conjunction with Map Evolution, creating "gravity" for maps which functions as macro pressure. Optional, but makes the world feel more alive as a whole. Allows creating a world skeleton which consists of factions, locations, etc. This creates "offscreen" activity that causes narratives to form autonomously.
-- 🪄 **Game Systems Wizard**: allows effortless creation of any number of custom systems/game mechanics by leveraging AI.
+- **🌍 Worlds:** Persistent, reusable scenarios bundling world maps, local maps, and scoped lore, with import/export support for sharing.
+- **⏩ Simulate:** Standalone world-simulation workspace to advance ticks, run schedules, write Chronicle accounts, and watch history unfold without a player character.
+- **👁️ Spectator Mode:** AI-delegated player seat with **Competitive** and **Roleplay** modes.
+- **🗺️ Map Evolution:** A settlement/dungeon-level simulation that moves entities across maps and creates causal threads over time, using a LoD (level of detail) system to configure tick rates separately for active and background maps.
+- **🧭 Map Architect / Map Updater:** Creates and updates granular asset-level maps as structured JSON.
+- **📍 Spatial Agent:** Dedicated agent responsible for tracking location instead of overloading the Narrator's status footer—more reliable location state while freeing the Narrator to narrate.
+- **🌐 World Progression:** Optional macroscopic story generator working alongside Map Evolution to create macro pressure across factions, locations, and conflicts.
+- **🖥️ State Tracker:** Manages player and party state autonomously—HP, inventory, stats, ability uses, spells, and any custom modules.
+- **🤖 Lorebook Agent:** Records, activates/deactivates, and compresses campaign lore in its own scope, separate from SillyTavern World Info.
+- **🧠 [Summaryception](https://github.com/Lodactio/Extension-Summaryception):** Integrated summarizer (thanks to Lodactio) that keeps token budgets under control alongside Lorebook Agent's granular entries.
+- **🪄 Game Systems Wizard:** Create custom systems and game mechanics from plain-language prompts.
 
 ---
 
@@ -126,10 +156,11 @@ Use the in-app update prompt, or stop Multihog and run `git pull --ff-only origi
 
 ## Usage Guide
 
-1. **Initial Setup:** Use Character Creator to build a player character, use Instant Action to start quickly, or paste an existing sheet into Raw View. Choose or create a narrator in Narrator Configuration. For example, name it Game Master. In Lorebook Agent, click **Create/Import World** to automatically create a world or import an existing one from SillyTavern.
-2. **Auto-Tracking:** As you roleplay, the extension intelligently parses assistant responses. It detects losses of HP, new loot, or combat triggers, stitching together multi-part tool-call responses and running background passes to update the state.
-3. **Prompt Injection & Execution:** The State Memo and RNG Queue are injected seamlessly into your outgoing prompt to act as the "source of truth." For narrative actions, the framework dynamically catches and resolves the AI's `RollTheDice` tool calls.
-4. **World Progression Skeleton & Settings:** Optionally create a macro-only world skeleton of locations, factions, and conflicts. Locations become simulation subjects while factions and conflicts provide wider context; named NPCs are established through play and ordinary lore instead.
+1. **Create or Simulate a World:** Open **Worlds** to generate, import, or pick a persistent world. Launch **Simulate** to advance ticks and generate history with no player character, or click to enter the world as a campaign.
+2. **Play or Spectate:** Build a character (with Character Creator, Instant Action, or Raw View), pick or create a narrator in Narrator Configuration, and either play yourself or enable **Spectator Mode** (Competitive or Roleplay) to watch an AI play it.
+3. **Auto-Tracking & Location:** As turns run, the **State Tracker** updates HP, loot, combat, and custom modules; the **Spatial Agent** tracks location; and the **Lorebook Agent** maintains campaign-scoped memory.
+4. **Prompt Injection & Execution:** The State Memo and RNG Queue act as the source of truth in outgoing prompts. Narrative actions resolve through tool-call dice rolls (`RollTheDice`).
+5. **World Progression & Settings:** Optionally enable a macro world skeleton of locations, factions, and conflicts so off-screen pressures drive Map Evolution autonomously.
 
 ---
 
