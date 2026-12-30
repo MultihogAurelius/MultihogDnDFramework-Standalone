@@ -177,6 +177,24 @@ export function createSpectatorController({
         });
     }
 
+    const drawerOpenKey = chatId => `multihog_spectator_drawer_open:${chatId}`;
+    function readSavedDrawerOpen(chatId) {
+        if (!chatId) return false;
+        try {
+            return storage?.getItem?.(drawerOpenKey(chatId)) === 'true';
+        } catch {
+            return false;
+        }
+    }
+    function writeSavedDrawerOpen(chatId, openState) {
+        if (!chatId) return;
+        try {
+            storage?.setItem?.(drawerOpenKey(chatId), openState ? 'true' : 'false');
+        } catch {
+            // Best-effort presentation preference only.
+        }
+    }
+
     const advanceModeKey = chatId => `multihog_spectator_advance_mode:${chatId}`;
     function readSavedAdvanceMode(chatId) {
         if (!chatId) return null;
@@ -395,7 +413,7 @@ export function createSpectatorController({
         firstUnseenMessageId = null;
         unseenCount = 0;
         seenUnseenIds.clear();
-        drawerOpen = false;
+        drawerOpen = readSavedDrawerOpen(activeChatId);
         advanceMode = readSavedAdvanceMode(activeChatId) || 'manual';
         if (!activeChatId) {
             emit();
@@ -449,6 +467,7 @@ export function createSpectatorController({
                 }, { headers: getHeaders() });
                 if (response?.session) session = response.session;
                 drawerOpen = true;
+                writeSavedDrawerOpen(activeChatId, true);
             } catch (error) {
                 errorMessage = error?.message || 'Could not open Spectator Mode.';
                 globalThis.toastr?.error?.(errorMessage, 'Spectator Mode');
@@ -459,11 +478,13 @@ export function createSpectatorController({
             return;
         }
         drawerOpen = !drawerOpen;
+        writeSavedDrawerOpen(activeChatId, drawerOpen);
         emit();
     }
 
     function setDrawerOpen(openState) {
         drawerOpen = Boolean(openState);
+        writeSavedDrawerOpen(activeChatId, drawerOpen);
         emit();
     }
 
@@ -525,6 +546,7 @@ export function createSpectatorController({
             }, { headers: getHeaders() });
             if (response?.session) session = response.session;
             drawerOpen = false;
+            writeSavedDrawerOpen(activeChatId, false);
             busy = false;
             emit();
             const token = ++loopToken;
@@ -581,6 +603,7 @@ export function createSpectatorController({
             }, { headers: getHeaders() });
             if (response?.session) session = response.session;
             drawerOpen = false;
+            writeSavedDrawerOpen(activeChatId, false);
             scrolledUp = false;
             firstUnseenMessageId = null;
             unseenCount = 0;
