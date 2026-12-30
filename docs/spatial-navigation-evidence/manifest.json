@@ -3352,6 +3352,69 @@
     {
       "artifacts": [
         {
+          "bytes": 7916465,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "76af61e63cc0677bbe940752857b42c4bbd22b1fbc961f404ebe1c80c6855e73"
+        },
+        {
+          "bytes": 3,
+          "committed": false,
+          "path": "failure-index.json",
+          "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+        },
+        {
+          "bytes": 12761,
+          "committed": false,
+          "path": "prose-review.json",
+          "sha256": "0887b022bd6e8185ed8e4b6bbf728f2916d116d65640102623d088d7b51853ff"
+        },
+        {
+          "bytes": 8618,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "655d58005cc8e4473c4eb429cb4595fa8485d4ea7c337d1d1c4b52f0d871c68a"
+        },
+        {
+          "bytes": 9562,
+          "committed": true,
+          "path": "run-meta.json",
+          "sha256": "d32bbfd5868a6231abb0ab0abc01fc0c1d7624d6a6433bab456702c8c12881a5"
+        }
+      ],
+      "dirty": true,
+      "docRefs": [],
+      "id": "cathedral-pilot-t800",
+      "kind": "adaptive-pilot",
+      "localPath": "cathedral-pilot-t800",
+      "metaSource": "run-meta.json",
+      "model": "Qwen4-35B-A3B-Unbound v2.0",
+      "reproduce": "node scripts/test-spatial-navigation-prompt.js --case cathedral-completion --seed 200 --runs 1 --retries 1 --model \"Qwen4-35B-A3B-Unbound v2.0\" --review-prose --save --output cathedral-pilot-t800",
+      "retries": 1,
+      "revision": "4bdd954117f8045fc0191819df6c2a357adc1de4",
+      "runs": 1,
+      "seeds": [
+        200
+      ],
+      "settings": {
+        "context": 65536,
+        "reasoningEffort": "high",
+        "slots": 1,
+        "uncapped": true
+      },
+      "summary": {
+        "agreeMapped": "16/20",
+        "locationInvalid": 0,
+        "narratorSpatialFirstShotValid": "21/21",
+        "reconcileRecoveries": "4/4",
+        "reloadChecksPassed": "0/0",
+        "turnBarrierPending": 0
+      },
+      "verdict": "inconclusive"
+    },
+    {
+      "artifacts": [
+        {
           "bytes": 1721837,
           "committed": false,
           "path": "evidence.jsonl",
@@ -3454,6 +3517,69 @@
         "unexpectedAdditionalMaps": "0/11"
       },
       "verdict": "pass"
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1631021,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "9855fb4af48fb245cb376ea2190eeffe305047b66a36fd688bc956df688afa9d"
+        },
+        {
+          "bytes": 399,
+          "committed": false,
+          "path": "failure-index.json",
+          "sha256": "2390c1a2d6928d10b14cb2ed90ea5511947886a0854649723e89ee1856621958"
+        },
+        {
+          "bytes": 3317,
+          "committed": false,
+          "path": "prose-review.json",
+          "sha256": "0269f338ae5addafa2c704e3027bfec035506e98cd02c2ff0349159e321b3d74"
+        },
+        {
+          "bytes": 7875,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "40c941def057a7aee95972ecccd3b8ec0ac358b2dee430507ca0e8bc2f97df83"
+        },
+        {
+          "bytes": 9522,
+          "committed": true,
+          "path": "run-meta.json",
+          "sha256": "e8e737222ff8410d9c0231615fc362e71e8484eb25345652a4dab1f87947a2ff"
+        }
+      ],
+      "dirty": true,
+      "docRefs": [],
+      "id": "cathedral-sanctum-reload-final-t800",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-sanctum-reload-final-t800",
+      "metaSource": "run-meta.json",
+      "model": "Qwen4-35B-A3B-Unbound v2.0",
+      "reproduce": "node scripts/test-spatial-navigation-prompt.js --case cathedral-sanctum-reload --seed 100 --runs 1 --retries 1 --model \"Qwen4-35B-A3B-Unbound v2.0\" --review-prose --save --output cathedral-sanctum-reload-final-t800",
+      "retries": 1,
+      "revision": "4bdd954117f8045fc0191819df6c2a357adc1de4",
+      "runs": 1,
+      "seeds": [
+        100
+      ],
+      "settings": {
+        "context": 65536,
+        "reasoningEffort": "high",
+        "slots": 1,
+        "uncapped": true
+      },
+      "summary": {
+        "agreeMapped": "5/5",
+        "locationInvalid": 0,
+        "narratorSpatialFirstShotValid": "5/5",
+        "reconcileRecoveries": "0/0",
+        "reloadChecksPassed": "0/0",
+        "turnBarrierPending": 0
+      },
+      "verdict": "inconclusive"
     },
     {
       "artifacts": [
