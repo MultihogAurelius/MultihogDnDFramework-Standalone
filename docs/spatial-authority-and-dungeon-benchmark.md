@@ -62,6 +62,46 @@ Inventory every reader of `findLatestDungeonLocation` and every independent foot
 
 Back up and verify before migration. Resolve legacy text only where the historical target is unambiguous. Preserve ambiguous evidence for review. Never guess from a newer map or silently reuse an older footer. Prevent dual writes and competing fallback authorities. Remove redundant breadcrumb prompts, correction calls and parsing paths after consumer parity. Keep the Prompt Library and player guide synchronized with shipped changes.
 
+## 5. Autonomous optimization and QA after implementation
+
+**Required deliverable.** Extend the [spatial navigation CLI](../scripts/test-spatial-navigation-prompt.js) so a coding agent can take a completed implementation through diagnosis, redesign and independent verification in one assignment. Build the baseline and tracing alongside the feature. Run the full loop after integration and again after any material redesign. The work is incomplete until another agent can reproduce the verdict from saved evidence without asking the contributor where to look.
+
+The contributor supplies the goal. The agent owns the investigation and the engineering decisions. Once authorized to run the campaign, continue through failures, retries, code changes and verification without asking for the next hypothesis or permission for each local experiment. Keep the runner responsible for repeatable simulation and measurement. The coding agent inspects evidence and changes the implementation. No production self-modification, live user data, UI automation or automatic publishing.
+
+### Run the dungeon without a human pilot
+
+Give the agent one documented CLI entry point for the full benchmark, with resumable batches and a command to replay each failed case. Preserve the existing case, seed, runs, retries, dry-run, save and summary controls. Use production executors, native tools and a fresh disposable SQLite world for each attempt. Respect local model slots, use uncapped completions and record actual model and profile settings. If inference is unavailable, complete offline work and mark live QA pending.
+
+Run both scripted probes and an adaptive player pursuing the dungeon objective using only player-visible history, discoveries and ordinary actions. The player can investigate, improvise, backtrack and abandon a bad plan. It cannot see the oracle, hidden maps, tool payloads or target IDs. Record decisions and detect repeated no-progress loops. Distinguish a stuck pilot, an earned defeat and a simulator failure. Add new probes from surprising behavior even when every existing assertion passes.
+
+### Find the first wrong fact
+
+For each turn correlate the prior committed state, visible player input, exact context delivered to each agent, tool requests and results, streamed narration, proposed occupancy, validation, commit and subsequent reads by every consumer. Retain the original failed call and rejection before any retry. Compare predictions with actual database changes and the next scene. Include a compact machine-readable failure index and a readable report with run, turn, evidence references, expected invariant, observed difference, suspected cause, confidence and replay command.
+
+Use independent checks for different failure modes. Check IDs, links, revisions and state diffs in code. Have a separate review pass read the fiction against pre-turn facts without seeing the candidate label or Spatial Agent verdict. Require cited evidence. Flag disagreement or insufficient evidence for investigation. A passing schema, a successful tool call and agreement between two models cannot establish scene correctness on their own.
+
+| First divergence | Experiment the agent should try |
+| --- | --- |
+| The Narrator invented the landing before receiving its map | Replay with a current threshold preview, then with destination context supplied before the first arrival sentence. Compare against tool-only access. |
+| The correct map arrived but the scene contradicts it | Move competing context, remove stale summaries or split the turn at the crossing. Check continuity and disclosure on the same scenes. |
+| The scene is right but the resolved room is wrong | Replay the frozen prose with different graph scope, evidence ordering and adjudication boundaries. Count newly broken correct cases. |
+| The proposal is right but a later reader disagrees | Trace commit order, revision, scope, caches and legacy fallback reads. Fix the earliest faulty handoff and reproduce through reload. |
+| All checks pass but play stalls or feels incoherent | Inspect successive transcripts and state changes for repeated choices, invented obstacles, knowledge leaks and lost consequences. Turn the first concrete counterexample into a regression case. |
+
+### Change the design when the evidence warrants it
+
+1. Freeze a baseline, budgets, evaluation rules, training cases and separate withheld scenarios and seeds. Save the revision and local diff. Capture successful controls alongside failures.
+2. Reduce the first divergence to the smallest faithful reproduction. State a falsifiable cause and the observation that would disprove it. Run a controlled comparison, then repeat variable results. Do not wait for the user to identify the failing component.
+3. **Treat every proposed mechanism in this plan as replaceable.** Move responsibilities between agents and server, reorder stages, change context selection, split or combine calls, replace tools, remove prompts or delete a redundant agent when evidence supports it. If a necessary fact arrives too late, change the execution order immediately. Do not spend repeated cycles wording instructions around a structural defect.
+4. Compare the candidate against the same inputs and successful controls, then run fresh end-to-end campaigns. Preserve unrelated work and keep experiments reversible. Keep improvements, discard regressions and record rejected hypotheses. Never relax validators, rewrite expected outcomes to fit the candidate, reveal the route to the pilot or hide failed attempts.
+5. After each fix, search for the next bottleneck. If gains stall, test a materially different approach or remove a component to measure its contribution. Continue until the release conditions hold or a documented blocker or predeclared experiment budget stops the run. A failed experiment is a reason to try another approach. Report a blocked or inconclusive result honestly.
+
+### Independent release check
+
+Freeze the winning revision. Run untouched scenarios and fresh seeds with tuning disabled, including sibling gateways, changed entrances, interrupted tool calls, combat, reload and a non-Cathedral world. Run the applicable regression suites and lint. If QA exposes a failure, preserve it as a new regression, reopen diagnosis and reserve fresh cases for the next independent check. Keep integrity and player knowledge boundaries mandatory. Rank passing designs by playability, then latency, inference cost and maintenance burden.
+
+Save a comparison report beside the local evidence with the baseline and winning revisions, changes retained and removed, failed alternatives, first-shot and recovered results, remaining uncertainties and exact reproduction commands. Return a clear pass, fail or inconclusive verdict. A clean run of the short route cannot certify the release.
+
 ## Release evidence
 
 Run the same package revision, model, settings and seeds across implementations. Repeat live campaigns because identical inputs can yield different narration. Retain the [dyno’s reporting conventions](spatial-navigation-dyno.md) and save local evidence under `docs/spatial-navigation-evidence/`. Publish the following alongside each comparison.

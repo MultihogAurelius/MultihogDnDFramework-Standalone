@@ -14,6 +14,8 @@ Pass questions directly to the contributor to answer personally. Never silently 
 
 **Primary next engineering priority.** Consult [Spatial authority and the Cathedral of Ash benchmark](docs/spatial-authority-and-dungeon-benchmark.md) before changing Narrator map access, occupancy, footer authority or spatial evaluation. The default Diablo Bootleg campaign is the end-to-end benchmark. The plan distinguishes proposed work from shipped behavior.
 
+After spatial integration, follow the [autonomous optimization and QA loop](docs/spatial-authority-and-dungeon-benchmark.md#5-autonomous-optimization-and-qa-after-implementation). Diagnose the first divergence, test structural changes independently and verify the winning design on fresh campaigns.
+
 **Multihog is a world simulator. Playing an RPG is one way to use it.** Treat creating a world, observing and shaping its history, and living in it as a character as equally important ways to use the same persistent world. Design new simulation features so time can advance without a player character, player action, chat message, or Narrator turn. Make changes and their causes easy to inspect while preserving what characters can discover in play. See [World simulation and scenario authoring](docs/world-simulation-and-scenario-authoring.md).
 
 **Know what Multihog already does.** Before proposing a new system, investigate how Multihog handles the same problem today. Walk the contributor through a concrete gap, how to check it, and whether a smaller change would suffice. Ignoring existing capabilities triggers [immediate rejection](CONTRIBUTING.md#know-what-multihog-already-does).
