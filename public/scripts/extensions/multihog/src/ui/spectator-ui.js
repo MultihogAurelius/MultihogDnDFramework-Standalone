@@ -1,12 +1,12 @@
-import { createSpectatorController } from '../../../multihog/spectator-controller.js';
-import { getChatIdentity } from '../../../chat-state-client.js';
+import { createSpectatorController } from '../../../../multihog/spectator-controller.js';
+import { getChatIdentity } from '../../../../chat-state-client.js';
 import {
     isSpectatorScrollPaused,
     observeQueuedGeneration,
     registerSpectatorScrollGuard,
     resolveTurnProfiles,
-} from '../../../chat-submission-service.js';
-import { resolveNativeUtilityProfile } from '../../../native-generation-profile.js';
+} from '../../../../chat-submission-service.js';
+import { resolveNativeUtilityProfile } from '../../../../native-generation-profile.js';
 import { flushStateSaves, readStateComponent } from '../state/sqlite-state-store.js';
 
 const STOP_LABELS = Object.freeze({
