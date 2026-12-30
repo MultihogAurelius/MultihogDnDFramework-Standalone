@@ -70,6 +70,7 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     let writing = false;
     let scrollFrame = null;
     let lastTop = 0;
+    let pilotStream = { active: false, text: '', thinking: false };
 
     // The turn itself scrolls in Story Mode. Ignore our own scroll events even
     // when another chunk has already increased the height before delivery.
@@ -167,11 +168,15 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         const after = messages[index + 1];
         const pending = !selected && after?.is_user;
         const input = pending ? after : before?.is_user ? before : null;
-        const caption = input?.mes?.trim() || '';
-        const isPilot = Boolean(input?.extra?.spectator?.authoredBy === 'spectator');
-        const labelText = caption ? (isPilot ? '↳ [Pilot] ' + caption : '↳ ' + caption) : '';
-        action.hidden = !caption;
+        const livePilot = !selected && pilotStream.active && (pilotStream.text || pilotStream.thinking);
+        const caption = livePilot ? '' : (input?.mes?.trim() || '');
+        const isPilot = livePilot || Boolean(input?.extra?.spectator?.authoredBy === 'spectator');
+        const labelText = livePilot
+            ? (pilotStream.text ? '↳ [Pilot] ' + pilotStream.text : '↳ [Pilot] Thinking…')
+            : (caption ? (isPilot ? '↳ [Pilot] ' + caption : '↳ ' + caption) : '');
+        action.hidden = !labelText;
         action.classList.toggle('rt-story-action-pilot', isPilot);
+        action.classList.toggle('rt-story-action-streaming', Boolean(livePilot));
         if (action.textContent !== labelText) action.textContent = labelText;
         prev.disabled = loading || (!at && !chat.querySelector('#show_more_messages'));
         next.disabled = !selected;
@@ -216,6 +221,15 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     const observer = new MutationObserver(() => {
         if (chat.querySelector('.edit_textarea, .reasoning_edit_textarea')) switchMode(false);
         else render();
+    });
+    document.addEventListener('rt_spectator_pilot_stream', event => {
+        const detail = event?.detail || {};
+        pilotStream = {
+            active: Boolean(detail.active),
+            text: String(detail.text || ''),
+            thinking: Boolean(detail.thinking),
+        };
+        if (enabled) render();
     });
     function switchMode(remember = true) {
         if (!enabled && chat.querySelector('.edit_textarea, .reasoning_edit_textarea')) {

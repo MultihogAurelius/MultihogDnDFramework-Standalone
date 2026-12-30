@@ -268,6 +268,18 @@ export function installSpectatorUi({
     let composerLocked = false;
     let lastHydratedKey = '';
     let cyoaSaving = false;
+    let lastPilotStreamKey = '';
+
+    function emitPilotStream({ active, text, thinking }) {
+        const key = `${active ? 1 : 0}:${thinking ? 1 : 0}:${text}`;
+        if (key === lastPilotStreamKey) return;
+        lastPilotStreamKey = key;
+        if (typeof CustomEvent === 'function') {
+            doc.dispatchEvent(new CustomEvent('rt_spectator_pilot_stream', {
+                detail: { active, text, thinking },
+            }));
+        }
+    }
 
     function syncCyoaToggle(disabled = false) {
         if (cyoaSaving) {
@@ -406,7 +418,10 @@ export function installSpectatorUi({
 
         const streamText = String(session?.pilotStreamText || '');
         const streamThinking = Boolean(session?.pilotStreamReasoning && !streamText);
-        if (active && session?.pilotStatus === 'running' && (streamText || streamThinking)) {
+        const streamActive = Boolean(active && session?.pilotStatus === 'running' && (streamText || streamThinking));
+        emitPilotStream({ active: streamActive, text: streamText, thinking: streamThinking });
+        const inStoryMode = Boolean(chatEl?.classList?.contains('rt-story'));
+        if (streamActive && !inStoryMode) {
             pilotStreamRow.hidden = false;
             pilotStreamRow.classList.toggle('is-thinking', streamThinking);
             const nextText = streamText ? `↳ [Pilot] ${streamText}` : '↳ [Pilot] Thinking…';

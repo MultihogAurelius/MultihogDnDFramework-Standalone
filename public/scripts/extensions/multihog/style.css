@@ -16471,3 +16471,8 @@ html.rt-cyoa-active #send_textarea::placeholder {
 #chat .rt-story-action-pilot {
     color: #99f6e4;
 }
+#chat .rt-story-action-streaming::after {
+    content: '▍';
+    margin-left: 2px;
+    opacity: 0.75;
+}
