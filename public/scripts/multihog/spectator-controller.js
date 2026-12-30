@@ -424,6 +424,7 @@ export function createSpectatorController({
                 drawerOpen = true;
             } catch (error) {
                 errorMessage = error?.message || 'Could not open Spectator Mode.';
+                globalThis.toastr?.error?.(errorMessage, 'Spectator Mode');
             } finally {
                 busy = false;
                 emit();

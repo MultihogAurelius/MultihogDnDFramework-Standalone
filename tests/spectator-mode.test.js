@@ -171,6 +171,22 @@ describe('Spectator Mode (Ant Farm) server integration', () => {
         }, 'global')).toThrow();
     });
 
+    test('opening a fresh chat with expectedSessionRevision 0 succeeds without 409 conflict', () => {
+        const initial = getSpectatorStatus({ database: state.database, repository: state, chatId: chat.chatId, controllerId: 'tab-a' });
+        expect(initial.session.revision).toBe(0);
+        const opened = controlSpectator({
+            database: state.database,
+            repository: state,
+            chats,
+            chatId: chat.chatId,
+            action: 'open',
+            controllerId: 'tab-a',
+            expectedSessionRevision: initial.session.revision,
+        });
+        expect(opened.session.status).toBe('paused');
+        expect(opened.session.revision).toBeGreaterThanOrEqual(1);
+    });
+
     test('Roleplay Mode starts from an existing save with only a persona and responds to consequences on turn 2', async () => {
         const rev1 = revisions();
         const opened = controlSpectator({

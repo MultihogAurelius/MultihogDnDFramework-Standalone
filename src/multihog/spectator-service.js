@@ -436,10 +436,12 @@ export function configureSpectator({
     const now = Date.now();
     let abortedPilotRunId = null;
     const updated = runInTx(database, () => {
-        const current = reconcileRow(database, repository, chat.id, now) || ensureRow(database, chat.id, now);
-        if (expectedSessionRevision !== undefined && Number(expectedSessionRevision) !== Number(current.revision)) {
-            throw new MultihogRevisionConflictError(Number(expectedSessionRevision), Number(current.revision), 'Spectator session changed. Refresh before saving orders.');
+        const existing = reconcileRow(database, repository, chat.id, now);
+        const existingRevision = existing ? Number(existing.revision) : 0;
+        if (expectedSessionRevision !== undefined && Number(expectedSessionRevision) !== existingRevision) {
+            throw new MultihogRevisionConflictError(Number(expectedSessionRevision), existingRevision, 'Spectator session changed. Refresh before saving orders.');
         }
+        const current = existing || ensureRow(database, chat.id, now);
         const nextPreset = preset !== undefined ? preset : current.preset;
         const nextObjective = objective !== undefined ? objective : current.objective;
         const nextOrders = orders !== undefined ? orders : current.orders;
@@ -521,12 +523,14 @@ export function controlSpectator({
     let abortedPilotRunId = null;
 
     const updated = runInTx(database, () => {
-        const current = reconcileRow(database, repository, chat.id, now) || ensureRow(database, chat.id, now);
+        const existing = reconcileRow(database, repository, chat.id, now);
+        const existingRevision = existing ? Number(existing.revision) : 0;
         if (expectedSessionRevision !== undefined && expectedSessionRevision !== null
-            && Number(expectedSessionRevision) !== Number(current.revision)
+            && Number(expectedSessionRevision) !== existingRevision
             && action !== 'disconnect') {
-            throw new MultihogRevisionConflictError(Number(expectedSessionRevision), Number(current.revision), 'Spectator session changed in another tab.');
+            throw new MultihogRevisionConflictError(Number(expectedSessionRevision), existingRevision, 'Spectator session changed in another tab.');
         }
+        const current = existing || ensureRow(database, chat.id, now);
 
         if (action === 'open') {
             if (current.status === 'inactive') {
