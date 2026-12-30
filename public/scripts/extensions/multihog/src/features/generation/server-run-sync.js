@@ -99,7 +99,7 @@ export function createServerRunSync({ getActiveChatId, setTrackerBusy, setAgentB
             if (!position && job.status === 'running' && stages.length) continue;
             if (!position && ['waiting_retry', 'failed'].includes(job.status) && stages.at(-1)?.stage?.startsWith('revision-')) continue;
             const [source, label] = AGENT_TERMINALS[job.kind];
-            const task = position ? `World Import · ${position}` : label;
+            const task = position ? `World Import · ${position}` : job.payload?.locationReview ? 'Location Overview review' : label;
             let type = 'progress';
             let content = `${task} is ${job.attempts > 1 ? 'retrying' : 'running'}…`;
             if (job.status === 'succeeded') {

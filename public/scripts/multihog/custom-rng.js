@@ -7,7 +7,7 @@ export const operations = {
     choice: { needs: ['options'], extra: ['weights'], fields: ['label'] },
     faces: { needs: ['faces'], fields: ['label'] },
     pool: { needs: ['count', 'sides', 'target', 'compare'], fields: ['dice', 'matches', 'total'] },
-    explode: { needs: ['sides', 'trigger', 'cap'], fields: ['dice', 'total'] },
+    explode: { needs: ['sides', 'trigger', 'cap'], extra: ['count'], fields: ['dice', 'total'] },
 };
 export const samples = { who: 'Mira', for: 'Stealth', formula: '2d6+3', target: 14, compare: 'lte',
     min: 0, max: 1, labels: ['Heads', 'Tails'], options: ['Rain', 'Sun'], weights: [1, 2],
@@ -184,11 +184,19 @@ export function renderCustomRoll(tool, args, rollDie = secureRollDie) {
     const formula = pool || explode ? (v.count || 1) + 'd' + v.sides : v.formula;
     const roll = rollDiceFormula(formula, { rollDie: draw });
     let total = Number(roll.total);
+    let capHit = false;
     if (explode) {
-        while (Number(roll.rolls.at(-1)) === v.trigger && roll.rolls.length <= v.cap) {
+        let extraDraws = 0;
+        for (let i = 0; i < roll.rolls.length; i++) {
+            if (Number(roll.rolls[i]) !== v.trigger) continue;
+            if (extraDraws >= v.cap) {
+                capHit = true;
+                break;
+            }
             const n = draw(v.sides);
             roll.rolls.push(String(n));
             total += n;
+            extraDraws++;
         }
     }
     const parts = [formula];
@@ -196,7 +204,7 @@ export function renderCustomRoll(tool, args, rollDie = secureRollDie) {
     if (show('total')) parts.push('= ' + total);
     const lower = v.compare === 'lte';
     if (pool && show('matches')) parts.push('· matches ' + roll.rolls.filter(n => lower ? Number(n) <= v.target : Number(n) >= v.target).length);
-    if (explode && Number(roll.rolls.at(-1)) === v.trigger) parts.push('(extra draw limit reached)');
+    if (explode && capHit) parts.push('(extra draw limit reached)');
     if (tool.operation === 'check' && v.target !== undefined) {
         const margin = lower ? v.target - total : total - v.target;
         const line = [];

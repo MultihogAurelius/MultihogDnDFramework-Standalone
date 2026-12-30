@@ -1,4 +1,4 @@
-import { mountReview } from './world-review.js';
+import { createGeographyDraft, mountReview } from './world-review.js';
 import { generateUuid } from './uuid.js';
 import { getRequestHeaders } from '../../script.js';
 import { multihogFetch } from './api-fetch.js';
@@ -12,13 +12,16 @@ export function openWorldMap({ initialTab = 'player' } = {}) {
     if (!target) return;
     const dialog = document.createElement('dialog');
     dialog.className = 'mh-world';
-    dialog.innerHTML = `<header class="mh-tools"><h2>World map</h2><select aria-label="Distance units"><option value="metric">Metric (km)</option><option value="imperial">Imperial (mi)</option></select><button>Player</button><button>GM</button>
-        <button class="close-world">Close</button></header><p role="status"></p><main></main><article></article>`;
+    dialog.innerHTML = `<header class="mh-tools"><h2>World map</h2><select aria-label="Distance units"><option value="metric">Metric (km)</option><option value="imperial">Imperial (mi)</option></select><button type="button" data-world-action="player">Player</button><button type="button" data-world-action="gm">GM</button><button type="button" data-world-action="export" hidden>Export World As…</button>
+        <button type="button" data-world-action="close" class="close-world">Close</button></header><p role="status"></p><main></main><article></article>`;
     document.body.append(dialog);
     dialog.showModal();
     const unitsSelect = dialog.querySelector('select');
     unitsSelect.value = getDistanceUnits();
-    const [player, gm, close] = dialog.querySelectorAll('button');
+    const player = dialog.querySelector('[data-world-action="player"]');
+    const gm = dialog.querySelector('[data-world-action="gm"]');
+    const exportBtn = dialog.querySelector('[data-world-action="export"]');
+    const close = dialog.querySelector('[data-world-action="close"]');
     const main = dialog.querySelector('main'), info = dialog.querySelector('article'), status = dialog.querySelector('p');
     const abort = () => dialog.remove();
     target.signal?.addEventListener('abort', abort, { once: true });
@@ -165,6 +168,7 @@ export function openWorldMap({ initialTab = 'player' } = {}) {
     async function renderPlayerReview(state) {
         pendingReview = state;
         setTabPressed('player');
+        exportBtn.hidden = true;
         dialog.classList.remove('is-review');
         main.replaceChildren();
         info.replaceChildren();
@@ -199,6 +203,7 @@ export function openWorldMap({ initialTab = 'player' } = {}) {
         pendingReview = state;
         if (tab === 'player') return renderPlayerReview(state);
         setTabPressed('gm');
+        exportBtn.hidden = true;
         main.replaceChildren();
         info.replaceChildren();
         dialog.classList.add('is-review');
@@ -320,6 +325,7 @@ export function openWorldMap({ initialTab = 'player' } = {}) {
         main.replaceChildren();
         info.replaceChildren();
         if (!data.active) {
+            exportBtn.hidden = true;
             text(main, 'Your campaign was created before the World Map feature. This wizard builds a world map from your existing location data and reconciles it with the feature. Your local maps stay unchanged. Reviewing the proposal may reveal GM knowledge.');
             button(main, 'Ask Lorebook Agent', async () => {
                 const { source, draft, locations } = await request('propose');
@@ -342,6 +348,7 @@ export function openWorldMap({ initialTab = 'player' } = {}) {
             }, false, data.locations, 'gm'));
             return;
         }
+        exportBtn.hidden = false;
         const chart = document.createElement('div');
         main.append(chart);
         mountWorldChart(chart, data, open);
@@ -350,12 +357,8 @@ export function openWorldMap({ initialTab = 'player' } = {}) {
             const actions = document.createElement('div');
             actions.className = 'mh-tools';
             main.append(actions);
-            button(actions, 'Edit geography', () => review(data.source, {
-                locations: data.locations.map(({ id, label, parentId, tier, provisional }) => ({ id, label, parentId, tier, provisional: Boolean(provisional) })),
-                territories: data.territories.map(({ id, radius, state }) => ({ id, radius, unit: 'km', ...(state ? { state } : {}) })),
-                sites: data.sites.map(({ id, state, learned }) => ({ id, state, learned })),
-                routes: data.routes, transfers: [],
-            }, true, data.locations.map(row => ({ ...row, position: positions.get(row.id) })), 'gm'));
+            button(actions, 'Edit geography', () => review(data.source, createGeographyDraft(data), true,
+                data.locations.map(row => ({ ...row, position: positions.get(row.id) })), 'gm'));
             button(actions, 'Delete world map', async () => {
                 if (!globalThis.confirm?.('Delete the current world map? Territory circles, site positions, and routes will be cleared. Your location lore entries and local maps will be kept so you can rebuild the world map with the Lorebook Agent.')) return;
                 await request('delete', { source: data.source, mutationId: generateUuid() });
@@ -380,5 +383,12 @@ export function openWorldMap({ initialTab = 'player' } = {}) {
     });
     player.onclick = run(() => switchTab('player'));
     gm.onclick = run(() => switchTab('gm'));
+    exportBtn.onclick = run(async () => {
+        const { exportActiveCampaignWorld } = await import('../extensions/multihog/src/ui/panel/world-export.js');
+        const { saved, cancelled } = await exportActiveCampaignWorld();
+        if (!cancelled && saved?.world) {
+            status.textContent = `Saved “${saved.world.title}” to World Library.`;
+        }
+    });
     (initialTab === 'gm' ? gm : player).click();
 }

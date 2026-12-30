@@ -1,0 +1,48 @@
+{
+  "cases": [
+    "cathedral-completion"
+  ],
+  "diffSha256": null,
+  "dirty": true,
+  "dirtyPaths": [
+    "scripts/spatial-navigation-fixture.js"
+  ],
+  "exitCode": 0,
+  "id": "cathedral-completion-a31980ac6",
+  "kind": "navigation-campaign",
+  "model": "Qwen4-35B-A3B-Unbound v2.0",
+  "providerCalls": 270,
+  "reproduce": "node scripts/test-spatial-navigation-prompt.js --case cathedral-completion --seed 100 --runs 2 --retries 1 --model \"Qwen4-35B-A3B-Unbound v2.0\" --review-prose --save --output cathedral-completion-a31980ac6",
+  "retries": 1,
+  "revision": "a31980ac62999b08ca02df413c385b20148f8186",
+  "runs": 2,
+  "schemaVersion": 1,
+  "seeds": [
+    100,
+    101
+  ],
+  "settings": {
+    "context": 65536,
+    "reasoningEffort": "high",
+    "slots": 1,
+    "uncapped": true
+  },
+  "startedAt": "2026-12-30T15:50:20Z",
+  "summary": {
+    "agreeMapped": "39/41",
+    "approachProsePreserved": "2/2",
+    "committedOccupancyAgreesFooter": "41/41",
+    "deepestTurn": 23,
+    "locationInvalid": 0,
+    "narratorSpatialFirstShotValid": "41/41",
+    "proseReviewFlags": "0/41",
+    "reconcileRecoveries": "2/2",
+    "reloadChecksPassed": "0/0",
+    "stationaryDrift": "0/22",
+    "turnBarrierPending": 0,
+    "unexpectedAdditionalMaps": "0/41"
+  },
+  "turns": 41,
+  "verdict": "inconclusive",
+  "wallTimeSeconds": 1528
+}

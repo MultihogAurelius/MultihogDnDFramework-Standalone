@@ -5,6 +5,8 @@ import { getLorebookRepository } from '../lorebooks/registry.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { MultihogStateError } from './errors.js';
 import { GenerationCoordinator } from './generation-coordinator.js';
+import { createWorldSimulationRuntime } from './world-simulation.js';
+import { WorldSimulationScheduler } from './world-simulation-scheduler.js';
 import { createProviderDispatcher } from './provider-dispatch.js';
 import { migrateCombatDefaults, migrateMapEvolutionDefaults, MultihogRepository } from './repository.js';
 import { getAppStateRepository } from '../app-state/registry.js';
@@ -12,6 +14,8 @@ import { assertUserStateAvailable } from '../user-state/initialization.js';
 
 const repositories = new Map();
 const coordinators = new Map();
+const worldRuntimes = new Map();
+const worldSchedulers = new Map();
 const failures = new Map();
 
 export async function initializeMultihog() {
@@ -33,12 +37,13 @@ export async function initializeMultihog() {
 }
 
 export function initializeMultihogRoot(userRoot, options = {}) {
-    if (repositories.has(userRoot)) return repositories.get(userRoot);
     const priorFailure = failures.get(userRoot);
     if (priorFailure) throw priorFailure;
+    if (repositories.has(userRoot)) return repositories.get(userRoot);
+    let repository = null, coordinator = null, worldScheduler = null;
     try {
         assertUserStateAvailable(userRoot);
-        const repository = new MultihogRepository(userRoot);
+        repository = new MultihogRepository(userRoot);
         repositories.set(userRoot, repository);
         const directories = options.directories || null;
         let chats = options.chats || null;
@@ -57,7 +62,7 @@ export function initializeMultihogRoot(userRoot, options = {}) {
                 onIoLog: entry => repository.recordLlmIoLogForRequest(entry),
             })
             : null);
-        const coordinator = new GenerationCoordinator(repository, {
+        coordinator = new GenerationCoordinator(repository, {
             chats,
             lore,
             provider,
@@ -69,32 +74,62 @@ export function initializeMultihogRoot(userRoot, options = {}) {
         });
         coordinator.start();
         coordinators.set(userRoot, coordinator);
+        if (lore && options.worldScheduler !== false) {
+            const app = getAppStateRepository(userRoot);
+            const worldRuntime = createWorldSimulationRuntime({ database: repository.database, repository, lore, app,
+                userRoot, testHooks: options.testHooks || {} });
+            worldScheduler = new WorldSimulationScheduler({ runtime: worldRuntime, coordinator,
+                pollIntervalMs: options.worldPollIntervalMs });
+            worldRuntimes.set(userRoot, worldRuntime);
+            worldSchedulers.set(userRoot, worldScheduler);
+            worldScheduler.start();
+        }
         failures.delete(userRoot);
         return repository;
     } catch (error) {
+        try { worldScheduler?.stop(); } catch { /* best-effort startup cleanup */ }
+        try { coordinator?.stop(); } catch { /* best-effort startup cleanup */ }
+        worldSchedulers.delete(userRoot);
+        worldRuntimes.delete(userRoot);
+        coordinators.delete(userRoot);
+        repositories.delete(userRoot);
+        try { repository?.close(); } catch { /* the original initialization error is authoritative */ }
         failures.set(userRoot, error);
         throw error;
     }
 }
 
+export function getMultihogCoordinator(userRoot) {
+    getMultihogRepository(userRoot);
+    return coordinators.get(userRoot) || null;
+}
+
+export function getMultihogWorldRuntime(userRoot) {
+    getMultihogRepository(userRoot);
+    return worldRuntimes.get(userRoot) || null;
+}
+
 export function getMultihogRepository(userRoot) {
+    const failure = failures.get(userRoot);
+    if (failure) {
+        throw new MultihogStateError('The Multihog runtime is in recovery mode.', 'DATABASE_UNAVAILABLE', 503, {
+            reason: failure.message,
+        });
+    }
     const repository = repositories.get(userRoot);
     if (repository) return repository;
-    const failure = failures.get(userRoot);
-    if (!failure) return initializeMultihogRoot(userRoot);
-    throw new MultihogStateError('The Multihog runtime is in recovery mode.', 'DATABASE_UNAVAILABLE', 503, {
-        reason: failure.message,
-    });
+    return initializeMultihogRoot(userRoot);
 }
 
 export function getMultihogStatus(userRoot) {
-    const repository = repositories.get(userRoot);
     const failure = failures.get(userRoot);
+    if (failure) return { healthy: false, writable: false, databasePath: null, error: failure.message };
+    const repository = repositories.get(userRoot);
     return repository?.getStatus() || {
         healthy: false,
         writable: false,
         databasePath: null,
-        error: failure?.message || 'Multihog has not initialized.',
+        error: 'Multihog has not initialized.',
     };
 }
 
@@ -151,6 +186,9 @@ export function commitRuntimePower(userRoot, input) {
 }
 
 export function closeMultihogRepository(userRoot) {
+    worldSchedulers.get(userRoot)?.stop();
+    worldSchedulers.delete(userRoot);
+    worldRuntimes.delete(userRoot);
     coordinators.get(userRoot)?.stop();
     coordinators.delete(userRoot);
     repositories.get(userRoot)?.close();
@@ -159,6 +197,9 @@ export function closeMultihogRepository(userRoot) {
 }
 
 export function closeAllMultihogRepositories() {
+    for (const scheduler of worldSchedulers.values()) scheduler.stop();
+    worldSchedulers.clear();
+    worldRuntimes.clear();
     for (const coordinator of coordinators.values()) coordinator.stop();
     coordinators.clear();
     for (const repository of repositories.values()) repository.close();

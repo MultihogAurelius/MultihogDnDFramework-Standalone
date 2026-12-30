@@ -70,6 +70,7 @@ const COMPONENT_KEYS = Object.freeze({
     [MULTIHOG_COMPONENTS.COMPANION]: Object.freeze(['adventureCompanion']),
     [MULTIHOG_COMPONENTS.TRACKER_CONFIG]: Object.freeze(['trackerPatchEnabled']),
     [MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]: Object.freeze([
+        'worldInstructions',
         'syspromptSectionOrder', 'syspromptModules', 'cyoaConfig', 'narrativePacing', 'combatManual',
         'npcRelationshipBars', 'rngEnabled', 'customRng', 'diceFunctionTool', 'diceD100Mode', 'benchTriggerMode',
         'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100',
@@ -95,6 +96,7 @@ const COMPONENT_KEYS = Object.freeze({
 export const GLOBAL_CONFIG_KEYS = Object.freeze([
     '_activePreset_npcSectionPresets', '_activePreset_pcSectionPresets', 'activeMapThemePresetId', 'activePortraitPromptPresetId',
     'adventureCompanionCompletionPresetId', 'adventureCompanionConnectionProfileId', 'adventureCompanionConnectionSource', 'adventureCompanionMaxTokens', 'adventureCompanionPreferences',
+    'spectatorPilotCompletionPresetId', 'spectatorPilotConnectionProfileId', 'spectatorPilotConnectionSource',
     'adventureWizardEntitySystemPrompt', 'adventureWizardIntegrationSystemPrompt', 'adventureWizardScenarioSystemPrompt',
     'agentFontSize', 'agentImmersionMode', 'agentPanelBgImage', 'agentPanelBgImageNight',
     'agentPanelBgOverlayStrength', 'animateAllCustomBarChanges', 'animateHpBarChanges', 'apiSetupGateSeen', 'autoResetPromptsOnUpdate',
@@ -116,6 +118,8 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'levelUpCompletionPresetId', 'levelUpConnectionProfileId', 'levelUpConnectionSource', 'levelUpMaxTokens', 'levelUpReferenceDocs', 'progressionLibrary',
     'locationImages', 'lookbackMessages', 'lookbackSinceLastUser', 'managedImageQuotaMb',
     'mapArchitectCompletionPresetId', 'mapArchitectConnectionProfileId', 'mapArchitectConnectionSource', 'mapArchitectLookback',
+    'chronicleCompletionPresetId', 'chronicleConnectionProfileId', 'chronicleConnectionSource',
+    'spatialAgentCompletionPresetId', 'spatialAgentConnectionProfileId', 'spatialAgentConnectionSource',
     'mapArchitectMaxTokens', 'mapArchitectSystemPrompt', 'mapEvolutionCompletionPresetId',
     'mapEvolutionCompressEnabled', 'mapEvolutionCompressSystemPrompt', 'mapEvolutionCompressThreshold', 'mapEvolutionConnectionProfileId',
     'mapEvolutionConnectionSource', 'mapEvolutionEnabled', 'mapEvolutionIntervalHours', 'mapEvolutionLookback',
@@ -151,6 +155,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'syspromptSnippetDatabase', 'trackerHistoryCount', 'trackerModuleDatabase', 'trackerTheme',
     'worldCompletionPresetId', 'worldConnectionProfileId', 'worldConnectionSource', 'worldProgressionEnabled',
     'worldProgressionIntervalHours', 'worldProgressionKeepActive', 'worldProgressionSkeletonSystemPrompt', 'worldProgressionSystemPrompt',
+    'verboseLoggingAlways',
     'xpBarAtBottom', 'factoryVersion', 'customizedPaths',
     ...GAMEPLAY_GLOBAL_PROMPT_KEYS,
 ]);

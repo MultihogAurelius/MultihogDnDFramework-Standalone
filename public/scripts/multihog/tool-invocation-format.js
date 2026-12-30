@@ -65,6 +65,7 @@ export function resolveToolDisplayName(name, promptSnapshot = null) {
     if (name === 'join_party') return 'Join Party';
     if (name === 'join_combat') return 'Join Combat';
     if (name === 'start_combat') return 'Start Combat';
+    if (name === 'inspect_connected_map') return 'Inspect Connected Map';
     return String(name || '');
 }
 
@@ -99,7 +100,7 @@ export function formatToolInvocationMessage(invocations) {
 export function visibleToolMessage(message) {
     const calls = message?.extra?.tool_invocations;
     if (!message?.is_system || !Array.isArray(calls)) return message;
-    const visible = calls.filter(item => item?.name !== 'start_combat' && item?.name !== 'join_combat' && item?.name !== 'long_rest');
+    const visible = calls.filter(item => item?.name !== 'start_combat' && item?.name !== 'join_combat' && item?.name !== 'long_rest' && item?.name !== 'inspect_connected_map');
     if (visible.length === calls.length) return message;
     if (!visible.length) return null;
     return { ...message, mes: formatToolInvocationMessage(visible),
@@ -118,6 +119,7 @@ export function buildToolInvocationMessage(invocations, {
     sendDate = Date.now(),
     sourceRunId = null,
     messageId = null,
+    combatSliceIndex,
 } = {}) {
     return {
         ...(messageId ? { message_id: messageId } : {}),
@@ -133,6 +135,7 @@ export function buildToolInvocationMessage(invocations, {
             ...(api ? { api } : {}),
             ...(model ? { model } : {}),
             ...(sourceRunId ? { source_run_id: sourceRunId } : {}),
+            ...(Number.isInteger(combatSliceIndex) ? { combat_slice_index: combatSliceIndex } : {}),
         },
     };
 }

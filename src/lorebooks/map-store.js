@@ -15,6 +15,9 @@
  * they participate in the owning unified write transaction.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import {
     DUNGEON_MAP_FORMAT_VERSION,
     MAP_AREA_KNOWLEDGE,
@@ -25,6 +28,7 @@ import {
     MAP_SITE_KINDS,
     MAP_SITE_THREATS,
     normalizeDungeonMapDocument,
+    normalizeDungeonLabel,
     preserveMapObservations,
     parseDungeonMapDocument,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
@@ -38,10 +42,136 @@ const MAP_SECTION_PATTERN = /\[MAP\]([\s\S]*?)\[\/MAP\]/i;
 
 export const MAX_HOSTED_MAP_DEPTH = 3;
 
+const MAP_DOCUMENT_KNOWN_FIELDS = new Set([
+    'version', 'site', 'kind', 'threat', 'hostSite', 'hostBrief', 'areas', 'assets', 'roomPositions', 'playerMemory', 'entranceAreaId',
+]);
+const MAP_AREA_KNOWN_FIELDS = new Set(['id', 'name', 'knowledge', 'geometry', 'connections']);
+const MAP_CONNECTION_KNOWN_FIELDS = new Set(['to', 'state', 'detail']);
+const MAP_ASSET_KNOWN_FIELDS = new Set([
+    'id', 'kind', 'name', 'location', 'state', 'knowledge', 'detail', 'origin', 'partyReserve', 'notEntered',
+    'last_location', 'behavior', 'faction', 'owner', 'duration', 'cause', 'actor', 'changed_at', 'entity_id', 'count', 'route',
+]);
+
+function verifyBackup(databasePath, stage) {
+    let verification;
+    try {
+        verification = new DatabaseSync(databasePath, { readOnly: true, allowExtension: false });
+        const failures = verification.prepare('PRAGMA quick_check').all().filter(row => Object.values(row)[0] !== 'ok');
+        if (failures.length) throw new Error('The pre-map-extension backup failed verification.');
+        const columns = new Set(verification.prepare('PRAGMA table_info(map_sites)').all().map(row => row.name));
+        if (!columns.size) throw new Error('The pre-map-extension backup has no map schema.');
+        if (stage === 'map-document-json' && columns.has('document_json')) {
+            throw new Error('The map backup is not a pre-document_json snapshot.');
+        }
+        if (stage === 'map-host' && columns.has('host_entry_id') && columns.has('host_area_id')) {
+            throw new Error('The map backup is not a pre-host-column snapshot.');
+        }
+    } catch (error) {
+        throw new Error(`The pre-map-extension backup is invalid: ${error.message}`);
+    } finally {
+        verification?.close();
+    }
+}
+
+/** Add the forward-compatible envelope without discarding any existing map rows. */
+function ensureRawDocumentColumn(database) {
+    const columns = new Set(database.prepare('PRAGMA table_info(map_sites)').all().map(row => row.name));
+    const needsRaw = !columns.has('document_json');
+    const needsHost = !columns.has('host_entry_id') || !columns.has('host_area_id');
+    if (!needsRaw && !needsHost) return;
+    const stage = needsRaw ? 'map-document-json' : 'map-host';
+    const databasePath = database.location();
+    const directory = path.join(path.dirname(databasePath), 'backups', 'user-state');
+    fs.mkdirSync(directory, { recursive: true });
+    const destination = path.join(directory, `user-state-pre-${stage}.sqlite3`);
+    if (fs.existsSync(destination)) {
+        verifyBackup(destination, stage);
+    } else {
+        const temporary = `${destination}.tmp`;
+        fs.rmSync(temporary, { force: true });
+        fs.rmSync(`${temporary}-wal`, { force: true });
+        fs.rmSync(`${temporary}-shm`, { force: true });
+        database.exec('PRAGMA wal_checkpoint(FULL)');
+        database.prepare('VACUUM INTO ?').run(temporary);
+        verifyBackup(temporary, stage);
+        fs.renameSync(temporary, destination);
+    }
+    if (needsRaw) database.exec('ALTER TABLE map_sites ADD COLUMN document_json TEXT');
+}
+
+function mergeUnknownFields(raw, normalized, knownFields) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return normalized;
+    for (const [key, value] of Object.entries(raw)) {
+        if (!knownFields.has(key) && !Object.hasOwn(normalized, key)) normalized[key] = value;
+    }
+    return normalized;
+}
+
+/** Recover extension fields that the normalized relational representation cannot store. */
+function mergeRawDocument(raw, document) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return document;
+    mergeUnknownFields(raw, document, MAP_DOCUMENT_KNOWN_FIELDS);
+    const rawAreaList = Array.isArray(raw.areas) ? raw.areas : [];
+    const rawAreaById = new Map(rawAreaList.map(area => [String(area?.id || ''), area]));
+    const resolveAreaRef = ref => {
+        const value = String(ref || '').trim();
+        if (!value) return null;
+        const rawIndex = rawAreaList.findIndex(area => String(area?.id || '') === value);
+        if (rawIndex >= 0) return document.areas?.[rawIndex]?.id || null;
+        const normalized = normalizeDungeonLabel(value);
+        const byName = rawAreaList.map((area, index) => ({ area, index }))
+            .filter(item => normalizeDungeonLabel(item.area?.name) === normalized);
+        if (byName.length === 1) return document.areas?.[byName[0].index]?.id || null;
+        const byNormalizedId = document.areas?.find(area => normalizeDungeonLabel(area.id) === normalized
+            || normalizeDungeonLabel(area.name) === normalized);
+        return byNormalizedId?.id || null;
+    };
+    const usedConnections = new Set();
+    for (const [areaIndex, area] of (document.areas || []).entries()) {
+        const rawArea = rawAreaList[areaIndex] || rawAreaById.get(String(area.id || ''));
+        if (!rawArea) continue;
+        mergeUnknownFields(rawArea, area, MAP_AREA_KNOWN_FIELDS);
+        const rawConnections = Array.isArray(rawArea.connections) ? rawArea.connections : [];
+        for (const connection of area.connections || []) {
+            const candidateIndex = rawConnections.findIndex((candidate, index) => !usedConnections.has(`${areaIndex}:${index}`)
+                && resolveAreaRef(typeof candidate === 'string' ? candidate : candidate?.to) === connection.to);
+            if (candidateIndex < 0) continue;
+            usedConnections.add(`${areaIndex}:${candidateIndex}`);
+            mergeUnknownFields(rawConnections[candidateIndex], connection, MAP_CONNECTION_KNOWN_FIELDS);
+        }
+    }
+    const rawAssetList = Array.isArray(raw.assets) ? raw.assets : [];
+    const rawAssetById = new Map(rawAssetList.map(asset => [String(asset?.id || ''), asset]));
+    for (const [index, asset] of (document.assets || []).entries()) {
+        const rawAsset = rawAssetList[index] || rawAssetById.get(String(asset.id || ''));
+        if (rawAsset) mergeUnknownFields(rawAsset, asset, MAP_ASSET_KNOWN_FIELDS);
+    }
+    return document;
+}
+
+export function normalizeRawMapDocument(raw, site = '') {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    return mergeRawDocument(raw, normalizeDungeonMapDocument(raw, site));
+}
+
+export function mapFromLegacyExtension(extension, label = '') {
+    if (!extension || typeof extension !== 'object' || Array.isArray(extension)) return null;
+    const candidate = extension.document && typeof extension.document === 'object' && !Array.isArray(extension.document)
+        ? extension.document : extension;
+    if (Array.isArray(candidate.areas) || Array.isArray(candidate.assets)) {
+        return normalizeRawMapDocument(candidate, String(candidate.siteRoot || candidate.site || label || ''));
+    }
+    const prose = typeof candidate.content === 'string' ? candidate.content : extension.content;
+    if (typeof prose !== 'string') return null;
+    return parseDungeonMapDocument(prose, String(candidate.siteRoot || candidate.site || label || '')).document;
+}
+
 /** Every table a recovery session must capture for map changes to be durable. */
 export const MAP_TABLES = Object.freeze(['map_sites', 'map_areas', 'map_connections', 'map_assets']);
 
 export function ensureMapSchema(database) {
+    const existingMapTable = database.prepare('SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=\'map_sites\'').get();
+    if (existingMapTable) ensureRawDocumentColumn(database);
     database.exec(`
         CREATE TABLE IF NOT EXISTS map_sites (
             entry_id INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
@@ -55,6 +185,7 @@ export function ensureMapSchema(database) {
             host_area_id TEXT,
             operation_ids_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(operation_ids_json)),
             player_memory_json TEXT CHECK (player_memory_json IS NULL OR json_valid(player_memory_json)),
+            document_json TEXT,
             CHECK ((host_site IS NULL) = (host_brief IS NULL)),
             CHECK (host_site IS NULL OR kind <> 'SETTLEMENT'),
             CHECK (host_entry_id IS NULL OR kind <> 'SETTLEMENT')
@@ -122,6 +253,8 @@ export function ensureMapSchema(database) {
             name TEXT NOT NULL,
             knowledge TEXT NOT NULL CHECK (knowledge IN (${list(MAP_AREA_KNOWLEDGE)})),
             geometry_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(geometry_json)),
+            layout_x INTEGER,
+            layout_y INTEGER,
             PRIMARY KEY (entry_id, area_id),
             UNIQUE (entry_id, ordinal)
         ) STRICT;
@@ -177,7 +310,7 @@ export function mappedEntryRowIds(database, entryRowIds) {
  * `site` and `hostSite` are derived dynamically from the parent/host FK chain.
  * @returns {{ document: object, operationIds: Array<string|object>, hostEntryId: number|null, hostEntryPublicId: string|null, hostAreaId: string|null } | null}
  */
-export function readStoredMap(database, entryId) {
+export function readStoredMap(database, entryId, { includeRaw = true } = {}) {
     const site = database.prepare('SELECT * FROM map_sites WHERE entry_id = ?').get(entryId);
     if (!site) return null;
     const connections = new Map();
@@ -186,8 +319,9 @@ export function readStoredMap(database, entryId) {
         if (!connections.has(row.from_area)) connections.set(row.from_area, []);
         connections.get(row.from_area).push({ to: row.to_area, state: row.state, detail: row.detail });
     }
-    const areas = database.prepare(`SELECT area_id, name, knowledge, geometry_json FROM map_areas
-        WHERE entry_id = ? ORDER BY ordinal`).all(entryId).map(row => ({
+    const rows = database.prepare(`SELECT area_id, name, knowledge, geometry_json, layout_x, layout_y FROM map_areas
+        WHERE entry_id = ? ORDER BY ordinal`).all(entryId);
+    const areas = rows.map(row => ({
         id: row.area_id,
         name: row.name,
         knowledge: row.knowledge,
@@ -224,13 +358,96 @@ export function readStoredMap(database, entryId) {
         }
     }
     const document = { version: Number(site.version), site: resolvedSite, kind: site.kind, areas, assets };
+    const positions = rows.filter(row => row.layout_x != null && row.layout_y != null);
+    if (positions.length) document.roomPositions = Object.fromEntries(positions.map(row =>
+        [row.area_id, { x: row.layout_x, y: row.layout_y }]));
     if (site.threat) document.threat = site.threat;
     if (site.player_memory_json) document.playerMemory = JSON.parse(site.player_memory_json);
     if (resolvedHostSite !== null) {
         document.hostSite = resolvedHostSite;
         document.hostBrief = site.host_brief;
     }
-    return { document, operationIds: JSON.parse(site.operation_ids_json), hostEntryId, hostEntryPublicId, hostAreaId };
+    const rawDocument = site.document_json ? JSON.parse(site.document_json) : null;
+    if (typeof rawDocument?.entranceAreaId === 'string' && rawDocument.entranceAreaId) {
+        document.entranceAreaId = rawDocument.entranceAreaId;
+    }
+    return { document: includeRaw ? mergeRawDocument(rawDocument, document) : document,
+        operationIds: JSON.parse(site.operation_ids_json), hostEntryId, hostEntryPublicId, hostAreaId };
+}
+
+function sameJson(left, right) {
+    return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+}
+
+function compareKnownFields(source, expected, actual, fields, path, differences, skip = new Set()) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) return;
+    for (const field of fields) {
+        if (skip.has(field) || !Object.hasOwn(source, field)) continue;
+        if (!sameJson(expected?.[field], actual?.[field])) differences.push(`${path}.${field}`);
+    }
+}
+
+function compareUnknownFields(source, actual, knownFields, path, differences) {
+    if (!source || typeof source !== 'object' || Array.isArray(source) || !actual) return;
+    for (const [key, value] of Object.entries(source)) {
+        if (knownFields.has(key) || !Object.hasOwn(actual, key)) continue;
+        if (!sameJson(value, actual[key])) differences.push(`${path}.${key}`);
+    }
+}
+
+/** Return raw-envelope/relational conflicts without choosing either representation. */
+export function mapStoreDivergence(database, entryId) {
+    const site = database.prepare('SELECT document_json FROM map_sites WHERE entry_id=?').get(entryId);
+    if (!site?.document_json) return [];
+    let raw, expected, relational;
+    try {
+        raw = JSON.parse(site.document_json);
+        expected = normalizeDungeonMapDocument(raw, raw?.site);
+        relational = readStoredMap(database, entryId, { includeRaw: false }).document;
+    } catch {
+        return ['document'];
+    }
+    const differences = [];
+    compareKnownFields(raw, expected, relational, ['version', 'kind', 'threat', 'roomPositions'], 'document', differences);
+    compareUnknownFields(raw, relational, MAP_DOCUMENT_KNOWN_FIELDS, 'document', differences);
+    if (raw && Array.isArray(raw.areas)) {
+        const expectedAreas = expected.areas || [], actualAreas = relational.areas || [];
+        if (expectedAreas.length !== actualAreas.length) differences.push('document.areas');
+        for (const [index, area] of expectedAreas.entries()) {
+            const source = raw.areas[index] || {}, actual = actualAreas[index];
+            if (!actual) { differences.push(`document.areas[${index}]`); continue; }
+            compareKnownFields(source, area, actual, MAP_AREA_KNOWN_FIELDS, `document.areas[${index}]`, differences);
+            compareUnknownFields(source, actual, MAP_AREA_KNOWN_FIELDS, `document.areas[${index}]`, differences);
+            const expectedConnections = area.connections || [], actualConnections = actual.connections || [];
+            if (expectedConnections.length !== actualConnections.length) differences.push(`document.areas[${index}].connections`);
+            for (const [connectionIndex, connection] of expectedConnections.entries()) {
+                const sourceConnection = source.connections?.[connectionIndex], actualConnection = actualConnections[connectionIndex];
+                if (!actualConnection) { differences.push(`document.areas[${index}].connections[${connectionIndex}]`); continue; }
+                compareKnownFields(typeof sourceConnection === 'string' ? { to: sourceConnection } : sourceConnection,
+                    connection, actualConnection, MAP_CONNECTION_KNOWN_FIELDS,
+                    `document.areas[${index}].connections[${connectionIndex}]`, differences);
+                compareUnknownFields(sourceConnection, actualConnection, MAP_CONNECTION_KNOWN_FIELDS,
+                    `document.areas[${index}].connections[${connectionIndex}]`, differences);
+            }
+        }
+    }
+    if (raw && Array.isArray(raw.assets)) {
+        const expectedAssets = expected.assets || [], actualAssets = relational.assets || [];
+        if (expectedAssets.length !== actualAssets.length) differences.push('document.assets');
+        for (const [index, asset] of expectedAssets.entries()) {
+            const source = raw.assets[index] || {}, actual = actualAssets[index];
+            if (!actual) { differences.push(`document.assets[${index}]`); continue; }
+            compareKnownFields(source, asset, actual, [...MAP_ASSET_KNOWN_FIELDS].filter(field => field !== 'location'),
+                `document.assets[${index}]`, differences);
+            if (Object.hasOwn(source, 'location')) {
+                if (actual.location !== source.location && actual.location !== asset.location) {
+                    differences.push(`document.assets[${index}].location`);
+                }
+            } else if (!sameJson(asset.location, actual.location)) differences.push(`document.assets[${index}].location`);
+            compareUnknownFields(source, actual, MAP_ASSET_KNOWN_FIELDS, `document.assets[${index}]`, differences);
+        }
+    }
+    return differences.slice(0, 50);
 }
 
 /** Remove a stored map; child rows cascade. Returns whether a map existed. */
@@ -328,7 +545,7 @@ export function writeStoredMap(database, entryId, rawDocument, operationIds = []
     // A failed insert must never cost the existing map, with or without a caller transaction.
     database.exec('SAVEPOINT map_write');
     try {
-        replaceMapRows(database, entryId, document, operationIds, resolvedHosting);
+        replaceMapRows(database, entryId, document, operationIds, resolvedHosting, rawDocument);
         database.exec('RELEASE map_write');
     } catch (error) {
         database.exec('ROLLBACK TO map_write');
@@ -338,7 +555,7 @@ export function writeStoredMap(database, entryId, rawDocument, operationIds = []
     return document;
 }
 
-function replaceMapRows(database, entryId, document, operationIds, hosting = {}) {
+function replaceMapRows(database, entryId, document, operationIds, hosting = {}, rawDocument = document) {
     const hostEntryId = hosting.hostEntryId ?? null;
     const hostAreaId = hostEntryId == null ? null : (hosting.hostAreaId || null);
     const storedSite = hostEntryId != null ? leafLocationName(document.site) : document.site;
@@ -346,8 +563,8 @@ function replaceMapRows(database, entryId, document, operationIds, hosting = {})
         ? null
         : (hostEntryId != null ? leafLocationName(document.hostSite) : document.hostSite);
     database.prepare(`INSERT INTO map_sites(entry_id, version, site, kind, threat, host_site, host_brief,
-        host_entry_id, host_area_id, operation_ids_json, player_memory_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        host_entry_id, host_area_id, operation_ids_json, player_memory_json, document_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(entry_id) DO UPDATE SET
             version = excluded.version,
             site = excluded.site,
@@ -358,7 +575,8 @@ function replaceMapRows(database, entryId, document, operationIds, hosting = {})
             host_entry_id = excluded.host_entry_id,
             host_area_id = excluded.host_area_id,
             operation_ids_json = excluded.operation_ids_json,
-            player_memory_json = excluded.player_memory_json`).run(
+            player_memory_json = excluded.player_memory_json,
+            document_json = excluded.document_json`).run(
         entryId,
         Number(document.version) || DUNGEON_MAP_FORMAT_VERSION,
         storedSite,
@@ -370,14 +588,15 @@ function replaceMapRows(database, entryId, document, operationIds, hosting = {})
         hostAreaId,
         JSON.stringify(operationIds || []),
         document.playerMemory ? JSON.stringify(document.playerMemory) : null,
+        JSON.stringify(rawDocument ?? document),
     );
     database.prepare('DELETE FROM map_connections WHERE entry_id = ?').run(entryId);
     database.prepare('DELETE FROM map_assets WHERE entry_id = ?').run(entryId);
     database.prepare('DELETE FROM map_areas WHERE entry_id = ?').run(entryId);
-    const insertArea = database.prepare(`INSERT INTO map_areas(entry_id, area_id, ordinal, name, knowledge, geometry_json)
-        VALUES (?, ?, ?, ?, ?, ?)`);
+    const insertArea = database.prepare(`INSERT INTO map_areas(entry_id, area_id, ordinal, name, knowledge, geometry_json, layout_x, layout_y)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
     document.areas.forEach((area, ordinal) => insertArea.run(entryId, area.id, ordinal, area.name, area.knowledge,
-        JSON.stringify(area.geometry || [])));
+        JSON.stringify(area.geometry || []), document.roomPositions?.[area.id]?.x ?? null, document.roomPositions?.[area.id]?.y ?? null));
     const insertConnection = database.prepare(`INSERT INTO map_connections(entry_id, from_area, ordinal, to_area, state, detail)
         VALUES (?, ?, ?, ?, ?, ?)`);
     for (const area of document.areas) {
@@ -402,8 +621,8 @@ export function editStoredMapAsset(database, entryId, edit) {
     const current = readStoredMap(database, entryId)?.document;
     if (!current) throw new TypeError('The selected entry no longer has a map.');
     const updated = preserveMapObservations(current, editMapAsset(current, edit));
-    database.prepare('UPDATE map_sites SET player_memory_json = ? WHERE entry_id = ?')
-        .run(updated.playerMemory ? JSON.stringify(updated.playerMemory) : null, entryId);
+    database.prepare('UPDATE map_sites SET player_memory_json = ?, document_json = ? WHERE entry_id = ?')
+        .run(updated.playerMemory ? JSON.stringify(updated.playerMemory) : null, JSON.stringify(updated), entryId);
     database.prepare('DELETE FROM map_assets WHERE entry_id = ?').run(entryId);
     insertMapAssets(database, entryId, updated.assets);
     const discover = database.prepare(`UPDATE map_areas SET knowledge = 'DISCOVERED'
@@ -428,7 +647,16 @@ export function writeMapOperationIds(database, entryId, operationIds) {
 export function splitEmbeddedMap(content, label, extra = {}) {
     const match = String(content ?? '').match(MAP_SECTION_PATTERN);
     if (!match) return { content, extra, map: null };
-    const document = parseDungeonMapDocument(match[1].trim(), String(label || '').trim()).document;
+    const source = match[1].trim();
+    const structuredSource = source.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    let document = null;
+    if (structuredSource.startsWith('{')) {
+        let raw;
+        try { raw = JSON.parse(structuredSource); } catch { return { content, extra, map: null }; }
+        document = normalizeRawMapDocument(raw, String(label || '').trim());
+    } else {
+        document = parseDungeonMapDocument(source, String(label || '').trim()).document;
+    }
     if (!document) return { content, extra, map: null };
     const nextExtra = structuredClone(extra || {});
     let operationIds = [];
@@ -446,22 +674,44 @@ export function splitEmbeddedMap(content, label, extra = {}) {
     };
 }
 
+function splitLegacyEntryMap(row, extra) {
+    if (MAP_SECTION_PATTERN.test(String(row.content || ''))) {
+        return splitEmbeddedMap(row.content, row.label, extra);
+    }
+    if (!Object.hasOwn(extra?.extensions || {}, 'multihogDungeonMap')) return { content: row.content, extra, map: null };
+    const document = mapFromLegacyExtension(extra.extensions.multihogDungeonMap, row.label);
+    if (!document) return { content: row.content, extra, map: null };
+    const nextExtra = structuredClone(extra);
+    const operationIds = Array.isArray(nextExtra.extensions.multihogDungeonMapOperationIds)
+        ? nextExtra.extensions.multihogDungeonMapOperationIds : [];
+    delete nextExtra.extensions.multihogDungeonMap;
+    delete nextExtra.extensions.multihogDungeonMapOperationIds;
+    return { content: row.content, extra: nextExtra, map: { document, operationIds } };
+}
+
 /**
  * One-time lossless upgrade for entries that still embed `[MAP]…[/MAP]` in their
- * text. Parsable maps move into tables and are removed from the text; anything
- * unparsable is left untouched and reported, never discarded.
+ * text or carry the earlier private map extension. Parsable maps move into
+ * tables; anything unparsable is left untouched and reported, never discarded.
  */
 export function upgradeEmbeddedMaps(database, now = Date.now()) {
     const issues = [];
     let upgraded = 0;
     const rows = database.prepare(`SELECT id, public_id, label, content, extra_json FROM entries
-        WHERE category = 'LOC' AND content LIKE '%[MAP]%[/MAP]%'`).all();
+        WHERE category = 'LOC' AND (content LIKE '%[MAP]%[/MAP]%'
+            OR extra_json LIKE '%multihogDungeonMap%')`).all();
     for (const row of rows) {
         let extra = {};
-        try { extra = JSON.parse(row.extra_json || '{}'); } catch { extra = {}; }
+        let extraValid = true;
+        try { extra = JSON.parse(row.extra_json || '{}'); } catch { extra = {}; extraValid = false; }
+        const hasLegacyExtension = String(row.extra_json || '').includes('multihogDungeonMap');
+        if (!extraValid && hasLegacyExtension && !MAP_SECTION_PATTERN.test(String(row.content || ''))) {
+            issues.push({ id: row.public_id, reason: 'The legacy map extension could not be parsed.' });
+            continue;
+        }
         let split;
         try {
-            split = splitEmbeddedMap(row.content, row.label, extra);
+            split = splitLegacyEntryMap(row, extra);
         } catch (error) {
             issues.push({ id: row.public_id, reason: String(error?.message || error) });
             continue;

@@ -11,6 +11,7 @@ import { MultihogRepository } from '../../../../../src/multihog/repository.js';
 import { GenerationCoordinator } from '../../../../../src/multihog/generation-coordinator.js';
 import { publicGenerationRun } from '../../../../../src/multihog/generation-event-stream.js';
 import { batchRolls } from '../../../../../src/multihog/combat-chain.js';
+import { insertCombatants } from '../../../../../src/multihog/combat-arrivals.js';
 import { executeStateTrackerJob } from '../../../../../src/multihog/state-tracker-executor.js';
 import { recruitmentProblem, recruitmentMessages, appendRecruit, recruitValidationOptions } from '../../../../../src/multihog/party-recruitment.js';
 import { executeNarratorJob } from '../../../../../src/multihog/narrator-executor.js';
@@ -28,7 +29,7 @@ import {
 } from '../../../multihog/combat-tool-contract.js';
 import { buildToolInvocationMessage, resolveToolDisplayName, visibleToolMessage } from '../../../multihog/tool-invocation-format.js';
 import { describeGenerationActivity, latestRunningActivity } from '../../../multihog/generation-activity.js';
-import { clearCombatInitBanner, syncCombatInitBannerFromRun } from '../../../multihog/combat-init-banner.js';
+import { clearCombatInitBanner, syncActiveCombatBanner, syncCombatInitBannerFromRun } from '../../../multihog/combat-init-banner.js';
 import { RT_PROMPTS } from '../constants.js';
 
 const BASE_MEMO = `[CHARACTER]
@@ -206,6 +207,40 @@ Status: Healthy
             expect(source).toContain('do NOT invent enemy HP, AC, saves, spells, or initiative rolls inline');
             expect(source).not.toContain('Declare all previously-unknown NPC stats');
         }
+    });
+
+    it('rejects enemy names colliding with party members and unsafe turn-order syntax', () => {
+        const collidingEnemy = `[COMBAT]
+COMBAT ROUND 1
+ENEMIES:
+Sera: 18/18 HP
+Att/def: Dagger (1 attack, +4 / 1d4+2 Piercing) | Leather (AC: 13)
+Saves: Fort +2, Ref +4, Will +1
+Status: Healthy
+[/COMBAT]`;
+        const collision = validateInitializedCombatBlock(collidingEnemy, { partyNames: ['Nimue Mortis', 'Sera'] });
+        expect(collision.ok).toBe(false);
+        expect(collision.error).toMatch(/conflicts with an existing character or party member/i);
+
+        for (const badName of ['Goblin -> Boss', 'Goblin → Boss', 'Goblin (1)', 'Goblin [Boss]', 'Goblin: Boss']) {
+            const unsafe = collidingEnemy.replace('Sera: 18/18 HP', `${badName}: 18/18 HP`);
+            const res = validateInitializedCombatBlock(unsafe, { partyNames: ['Nimue Mortis', 'Sera'] });
+            expect(res.ok).toBe(false);
+            expect(res.error).toMatch(/reserved turn-order syntax/i);
+        }
+    });
+
+    it('rejects stock arrivals with inline closing tag or arrow delimiter without modifying memo', () => {
+        const inlineMemo = `${BASE_MEMO}\n\n[COMBAT]\nCOMBAT ROUND 1\nInitiative/Turn Order: Nimue Mortis (18) -> Sera (15) -> Wolf (12)\nENEMIES:\nWolf: 10/10 HP\nStatus: Healthy [/COMBAT]`;
+        const tracker = { currentMemo: inlineMemo };
+        const entity = { name: 'Goblin', side: 'enemies', refMod: 2, lines: ['Goblin: 7/7 HP', 'Status: Healthy'] };
+        expect(insertCombatants(tracker, { id: 'r1', assistantMessageId: 'm1' }, [entity], [], () => 10)).toBeNull();
+        expect(tracker.currentMemo).toBe(inlineMemo);
+
+        const validMemo = `${BASE_MEMO}\n\n[COMBAT]\nCOMBAT ROUND 1\nInitiative/Turn Order: Nimue Mortis (18) -> Sera (15) -> Wolf (12)\nENEMIES:\nWolf: 10/10 HP\nStatus: Healthy\n[/COMBAT]`;
+        expect(insertCombatants({ currentMemo: validMemo }, { id: 'r0', assistantMessageId: 'm0' }, [entity], [], () => 10)).not.toBeNull();
+        const arrowEntity = { name: 'Goblin → Boss', side: 'enemies', refMod: 2, lines: ['Goblin → Boss: 7/7 HP', 'Status: Healthy'] };
+        expect(insertCombatants({ currentMemo: validMemo }, { id: 'r2', assistantMessageId: 'm2' }, [arrowEntity], [], () => 10)).toBeNull();
     });
 });
 
@@ -435,7 +470,13 @@ describe('start_combat end-to-end Narrator execution', () => {
                     return;
                 }
                 if (request.purpose === 'party-recruitment') {
-                    yield { type: 'delta', text: '[PARTY]\nLark (Scout): 20/20 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +3\nSaves: Fort +2 | Ref +4 | Will +1\n[/PARTY]' };
+                    const isTamsin = JSON.stringify(request.messages).includes('Tamsin');
+                    yield {
+                        type: 'delta',
+                        text: isTamsin
+                            ? '[PARTY]\nTamsin (Healer): 18/18 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +2\nSaves: Fort +2 | Ref +2 | Will +4\n[/PARTY]'
+                            : '[PARTY]\nLark (Scout): 20/20 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +3\nSaves: Fort +2 | Ref +4 | Will +1\n[/PARTY]',
+                    };
                     return;
                 }
                 if (request.purpose === 'state-tracker') {
@@ -498,7 +539,13 @@ describe('start_combat end-to-end Narrator execution', () => {
                     return;
                 }
                 if (request.purpose === 'party-recruitment') {
-                    yield { type: 'delta', text: '[PARTY]\nLark (Scout): 20/20 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +3\nSaves: Fort +2 | Ref +4 | Will +1\n[/PARTY]' };
+                    const isTamsin = JSON.stringify(request.messages).includes('Tamsin');
+                    yield {
+                        type: 'delta',
+                        text: isTamsin
+                            ? '[PARTY]\nTamsin (Healer): 18/18 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +2\nSaves: Fort +2 | Ref +2 | Will +4\n[/PARTY]'
+                            : '[PARTY]\nLark (Scout): 20/20 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +3\nSaves: Fort +2 | Ref +4 | Will +1\n[/PARTY]',
+                    };
                     return;
                 }
                 if (request.purpose === 'state-tracker') {
@@ -836,6 +883,245 @@ describe('start_combat end-to-end Narrator execution', () => {
         })).rejects.toMatchObject({ code: 'START_COMBAT_TOOL_UNAVAILABLE' });
         expect(requests[0].tools.map(t => t.function.name)).not.toContain(START_COMBAT_TOOL_NAME);
         expect(readNarratorToolResults(repository.database, queued.runId)).toEqual([]);
+    });
+
+    it('keeps omitted trailing actors pending in an incomplete combat batch', async () => {
+        const playerOnly = '[CHARACTER]\nNimue Mortis (Wizard): 24/24 HP\nSaves: Fort +2 | Ref +3 | Will +5\nStatus: Healthy\n[/CHARACTER]';
+        const memo = `${playerOnly}\n\n[COMBAT]\nCOMBAT ROUND 1\nInitiative/Turn Order: Nimue Mortis (20) -> Bandit 1 (15) -> Bandit 2 (12) -> Bandit 3 (9)\nENEMIES:\nBandit 1: 10/10 HP\nStatus: Healthy\nBandit 2: 10/10 HP\nStatus: Healthy\nBandit 3: 10/10 HP\nStatus: Healthy\n[/COMBAT]`;
+        setTrackerMemo(memo);
+        repository.commitComponent({
+            scope: 'global',
+            scopeId: 'current',
+            component: 'global-config',
+            expectedRevision: repository.getComponent('global', 'current', 'global-config').revision,
+            mutationId: crypto.randomUUID(),
+            operations: [{ type: 'set', path: 'combatBatchSize', value: 2 }],
+        });
+        const { job } = queueTurn('I brace behind my shield.');
+        const narratorPrompts = [];
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'state-tracker') {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                    return;
+                }
+                narratorPrompts.push(request.messages.at(-1).content);
+                if (narratorPrompts.length === 1) {
+                    yield { type: 'delta', text: '**⚔ Bandit 1**\n\nBandit 1 slashes at Nimue and misses.' };
+                } else {
+                    yield { type: 'delta', text: '**⚔ Bandit 2**\n\nBandit 2 flanks.\n\n**⚔ Bandit 3**\n\nBandit 3 fires wide.' };
+                }
+            },
+        };
+        await executeNarratorJob({ repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key' });
+        expect(narratorPrompts).toHaveLength(2);
+        expect(narratorPrompts[1]).toContain('Bandit 2');
+        expect(narratorPrompts[1]).toContain('Bandit 3');
+    });
+
+    it('fails closed when a live middle actor is skipped out of order in a combat batch', async () => {
+        const playerOnly = '[CHARACTER]\nNimue Mortis (Wizard): 24/24 HP\nSaves: Fort +2 | Ref +3 | Will +5\nStatus: Healthy\n[/CHARACTER]';
+        const memo = `${playerOnly}\n\n[COMBAT]\nCOMBAT ROUND 1\nInitiative/Turn Order: Nimue Mortis (20) -> Bandit 1 (15) -> Bandit 2 (12) -> Bandit 3 (9) -> Bandit 4 (6)\nENEMIES:\nBandit 1: 10/10 HP\nStatus: Healthy\nBandit 2: 10/10 HP\nStatus: Healthy\nBandit 3: 10/10 HP\nStatus: Healthy\nBandit 4: 10/10 HP\nStatus: Healthy\n[/COMBAT]`;
+        setTrackerMemo(memo);
+        repository.commitComponent({
+            scope: 'global',
+            scopeId: 'current',
+            component: 'global-config',
+            expectedRevision: repository.getComponent('global', 'current', 'global-config').revision,
+            mutationId: crypto.randomUUID(),
+            operations: [{ type: 'set', path: 'combatBatchSize', value: 3 }],
+        });
+        const { job } = queueTurn('I stand ready.');
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'state-tracker') {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                    return;
+                }
+                yield { type: 'delta', text: '**⚔ Bandit 1**\n\nBandit 1 strikes.\n\n**⚔ Bandit 3**\n\nBandit 3 shoots.' };
+            },
+        };
+        await expect(executeNarratorJob({
+            repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key',
+        })).rejects.toMatchObject({ code: 'COMBAT_INCOMPLETE_BATCH' });
+    });
+
+    it('allows advancing past an omitted middle actor who became defeated during the batch', async () => {
+        const playerOnly = '[CHARACTER]\nNimue Mortis (Wizard): 24/24 HP\nSaves: Fort +2 | Ref +3 | Will +5\nStatus: Healthy\n[/CHARACTER]';
+        const memo = `${playerOnly}\n\n[COMBAT]\nCOMBAT ROUND 1\nInitiative/Turn Order: Nimue Mortis (20) -> Bandit 1 (15) -> Bandit 2 (12) -> Bandit 3 (9) -> Bandit 4 (6)\nENEMIES:\nBandit 1: 10/10 HP\nStatus: Healthy\nBandit 2: 10/10 HP\nStatus: Healthy\nBandit 3: 10/10 HP\nStatus: Healthy\nBandit 4: 10/10 HP\nStatus: Healthy\n[/COMBAT]`;
+        setTrackerMemo(memo);
+        repository.commitComponent({
+            scope: 'global',
+            scopeId: 'current',
+            component: 'global-config',
+            expectedRevision: repository.getComponent('global', 'current', 'global-config').revision,
+            mutationId: crypto.randomUUID(),
+            operations: [{ type: 'set', path: 'combatBatchSize', value: 3 }],
+        });
+        const { job } = queueTurn('I stand ready.');
+        let trackerStep = 0;
+        let narratorStep = 0;
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'state-tracker') {
+                    trackerStep++;
+                    yield {
+                        type: 'delta',
+                        text: trackerStep === 1
+                            ? memo.replace('Bandit 2: 10/10 HP\nStatus: Healthy', 'Bandit 2: 0/10 HP\nStatus: Dead')
+                            : 'NO_CHANGES_DETECTED',
+                    };
+                    return;
+                }
+                narratorStep++;
+                yield {
+                    type: 'delta',
+                    text: narratorStep === 1
+                        ? '**⚔ Bandit 1**\n\nBandit 1 accidentally shoots Bandit 2 dead.\n\n**⚔ Bandit 3**\n\nBandit 3 panics.'
+                        : '**⚔ Bandit 4**\n\nBandit 4 raises a trembling crossbow.',
+                };
+            },
+        };
+        const res = await executeNarratorJob({ repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key' });
+        expect(narratorStep).toBe(2);
+        expect(trackerStep).toBe(2);
+        expect(res.variantId).toBeTruthy();
+    });
+
+    it('discards stale RollDiceBatch rolls from a rejected initiative attempt', async () => {
+        repository.commitComponent({
+            scope: 'global',
+            scopeId: 'current',
+            component: 'global-config',
+            expectedRevision: repository.getComponent('global', 'current', 'global-config').revision,
+            mutationId: crypto.randomUUID(),
+            operations: [{ type: 'set', path: 'initiativeMode', value: 'llm' }],
+        });
+        const { job } = queueTurn('We draw blades.');
+        let initStep = 0;
+        let narratorStep = 0;
+        const rolls = [1, 2, 3, 4];
+        let toolContent = '';
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'combat-initializer') {
+                    initStep++;
+                    if (initStep === 1) {
+                        yield {
+                            type: 'tool_call',
+                            id: 'rb-1',
+                            name: 'RollDiceBatch',
+                            arguments: JSON.stringify({ rolls: [{ who: 'Nimue Mortis', formula: '1d20' }, { who: 'Goblin Scout', formula: '1d20' }] }),
+                        };
+                        return;
+                    }
+                    if (initStep === 2) {
+                        // Missing Sera -> fails validation
+                        yield { type: 'delta', text: '[COMBAT]\nCOMBAT ROUND 1\nInitiative/Turn Order: Nimue Mortis (1) -> Goblin Scout (2)\nENEMIES:\nGoblin Scout: 12/12 HP\nAtt/def: Club (+2)\nStatus: Healthy\n[/COMBAT]' };
+                        return;
+                    }
+                    if (initStep === 3) {
+                        yield {
+                            type: 'tool_call',
+                            id: 'rb-2',
+                            name: 'RollDiceBatch',
+                            arguments: JSON.stringify({ rolls: [{ who: 'Nimue Mortis', formula: '1d20' }, { who: 'Goblin Scout', formula: '1d20' }] }),
+                        };
+                        return;
+                    }
+                    yield { type: 'delta', text: '[COMBAT]\nCOMBAT ROUND 1\nInitiative/Turn Order: Goblin Scout (4) -> Nimue Mortis (3) -> Sera (2)\nENEMIES:\nGoblin Scout: 12/12 HP\nAtt/def: Club (+2)\nStatus: Healthy\n[/COMBAT]' };
+                    return;
+                }
+                if (request.purpose === 'state-tracker') {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                    return;
+                }
+                narratorStep++;
+                if (narratorStep === 1) {
+                    yield {
+                        type: 'tool_call',
+                        id: 'sc-stale',
+                        name: START_COMBAT_TOOL_NAME,
+                        arguments: JSON.stringify({ enemies: ['Goblin Scout'], context: 'Stale roll test.' }),
+                    };
+                    return;
+                }
+                toolContent = request.messages.find(m => m.role === 'tool')?.content || '';
+                yield { type: 'delta', text: 'The goblin leaps out.' };
+            },
+        };
+        await executeNarratorJob({
+            repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key',
+            testHooks: { rollInitiativeDie: () => rolls.shift() },
+        });
+        expect(rolls).toEqual([]);
+        expect(toolContent).toContain('[3]');
+        expect(toolContent).toContain('[4]');
+        expect(toolContent).not.toContain('[1]');
+        expect(toolContent).not.toContain('[2]');
+    });
+
+    it('tags combat_slice_index on pre-slice-0 and later-slice interrupts', async () => {
+        repository.commitComponent({
+            scope: 'global',
+            scopeId: 'current',
+            component: 'global-config',
+            expectedRevision: repository.getComponent('global', 'current', 'global-config').revision,
+            mutationId: crypto.randomUUID(),
+            operations: [{ type: 'set', path: 'combatBatchSize', value: 1 }],
+        });
+        const { job } = queueTurn('We enter combat.');
+        let narratorStep = 0;
+        const provider = {
+            async *dispatch(request) {
+                if (request.purpose === 'combat-initializer') {
+                    yield { type: 'delta', text: VALID_INIT_RESPONSE };
+                    return;
+                }
+                if (request.purpose === 'party-recruitment') {
+                    const isTamsin = JSON.stringify(request.messages).includes('Tamsin');
+                    yield {
+                        type: 'delta',
+                        text: isTamsin
+                            ? '[PARTY]\nTamsin (Healer): 18/18 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +2\nSaves: Fort +2 | Ref +2 | Will +4\n[/PARTY]'
+                            : '[PARTY]\nLark (Scout): 20/20 HP\nLevel: 3 | XP: 900/2700\nCombat: BAB: +3\nSaves: Fort +2 | Ref +4 | Will +1\n[/PARTY]',
+                    };
+                    return;
+                }
+                if (request.purpose === 'state-tracker') {
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                    return;
+                }
+                narratorStep++;
+                if (narratorStep === 1) {
+                    yield { type: 'tool_call', id: 'jp-0', name: 'join_party', arguments: JSON.stringify({ name: 'Lark', outline: 'scout' }) };
+                    return;
+                }
+                if (narratorStep === 2) {
+                    yield { type: 'tool_call', id: 'sc-0', name: START_COMBAT_TOOL_NAME, arguments: JSON.stringify({ enemies: ['2 Goblin Raiders', '1 Goblin Archer'], allies: ['Sergeant Vey'], context: 'Bridge.' }) };
+                    return;
+                }
+                if (narratorStep === 3) {
+                    yield { type: 'delta', text: 'Raider One lunges.' };
+                    return;
+                }
+                if (narratorStep === 4) {
+                    yield { type: 'tool_call', id: 'jp-1', name: 'join_party', arguments: JSON.stringify({ name: 'Tamsin', outline: 'healer' }) };
+                    return;
+                }
+                yield { type: 'delta', text: 'Combat continues.' };
+            },
+        };
+        const rolls = [2, 1, 1, 20, 18, 15, 10, 12];
+        await executeNarratorJob({
+            repository, chats, lore, job, directories, provider, readSecret: () => 'fixture-key',
+            testHooks: { rollInitiativeDie: () => rolls.shift() },
+        });
+        const msgs = chats.getChat(chat.chatId).messages;
+        const larkMsg = msgs.find(m => m.extra?.tool_invocations?.some(i => i.id === 'jp-0'));
+        const tamsinMsg = msgs.find(m => m.extra?.tool_invocations?.some(i => i.id === 'jp-1'));
+        expect(larkMsg?.extra?.combat_slice_index).toBe(0);
+        expect(tamsinMsg?.extra?.combat_slice_index).toBe(1);
     });
 });
 
@@ -1263,6 +1549,54 @@ describe('combat-init banner and generation-activity', () => {
 
         syncCombatInitBannerFromRun(makeRun(), doc, { getActiveChatId: () => activeChatId });
         clearCombatInitBanner(doc);
+        expect(doc.querySelector('#rt-combat-init-banner')).toBeNull();
+    });
+
+    it('keeps the combat banner visible on the player turn while [COMBAT] is active and clears it when combat ends', async () => {
+        const { doc } = createBannerDomHarness();
+        const chatId = 'chat-combat-idle';
+        let memo = '[COMBAT]\nRound: 2\nOrder: Hero, Goblin\n[/COMBAT]';
+        const persistManual = vi.fn(async () => {});
+        const control = vi.fn(async () => {});
+        const run = {
+            id: 'run-combat-1',
+            chatId,
+            chatRevision: 3,
+            loadToken: 'tok-1',
+            status: 'finalized',
+            jobs: [{ id: 'job-1', kind: 'narrator', status: 'succeeded', attempts: 1 }],
+            activity: [],
+        };
+
+        const banner = syncCombatInitBannerFromRun(run, doc, {
+            getActiveChatId: () => chatId,
+            getTrackerMemo: () => memo,
+            getCombatManual: () => true,
+            persistManual,
+            control,
+        });
+        expect(banner).not.toBeNull();
+        expect(banner.getAttribute('data-combat-idle')).toBe('true');
+        expect(banner.getAttribute('aria-busy')).toBe('false');
+        expect(banner.querySelector('.rt-combat-init-spinner')?.hidden).toBe(true);
+        expect(banner.querySelector('.rt-batch-next')?.hidden).toBe(true);
+        expect(banner.querySelector('.rt-combat-init-text')?.textContent).toBe('⚔ Round 2 — Player’s turn');
+
+        const modeBtn = banner.querySelector('.rt-batch-mode');
+        expect(modeBtn?.textContent).toBe('Manual');
+        await modeBtn.onclick();
+        expect(persistManual).toHaveBeenCalledWith(chatId, false);
+        expect(control).not.toHaveBeenCalled();
+        expect(modeBtn.textContent).toBe('Auto');
+        expect(modeBtn.getAttribute('aria-pressed')).toBe('true');
+
+        memo = '[CHARACTER]\nHero: 20/20 HP\n[/CHARACTER]';
+        expect(syncActiveCombatBanner(doc, {
+            chatId,
+            getTrackerMemo: () => memo,
+            getCombatManual: () => false,
+            persistManual,
+        })).toBeNull();
         expect(doc.querySelector('#rt-combat-init-banner')).toBeNull();
     });
 });

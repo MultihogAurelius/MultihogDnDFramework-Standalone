@@ -172,7 +172,7 @@ describe('complete server-owned modeled-agent pipeline', () => {
         } finally { multihog.database.exec('ROLLBACK'); }
     });
 
-    function loreExecutorFixture() {
+    function loreExecutorFixture(narration) {
         commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
             { type: 'set', path: 'routerEnabled', value: true },
             { type: 'set', path: 'routerRunEvery', value: 1 },
@@ -180,12 +180,12 @@ describe('complete server-owned modeled-agent pipeline', () => {
         lore.replaceBook('Scoped NPCs', { entries: { 0: { uid: 0, comment: 'Sera', key: ['Sera'],
             content: 'Original lore.', extensions: { rpgCategory: 'NPC' } } } }, { scopeId: chat.chatId });
         const id = lore.catalog({ scopeId: chat.chatId })[0].id;
-        const { job } = claimLoreCompletion();
+        const { job } = claimLoreCompletion('lorebook-agent', narration);
         return { id, job, args: { repository: multihog, chats, lore, job, directories, readSecret: () => SECRET } };
     }
 
     function scheduledCleanupFixture({ count = 1, every = 2, threshold = false, enabled = true, frameworkEnabled = true,
-        paused = false, runEvery = 1 } = {}) {
+        paused = false, runEvery = 1, narration } = {}) {
         commit(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, [
             { type: 'set', path: 'enabled', value: frameworkEnabled },
             { type: 'set', path: 'routerEnabled', value: enabled },
@@ -199,13 +199,28 @@ describe('complete server-owned modeled-agent pipeline', () => {
             content: '[CORE]Species: Human[/CORE]\n[Day 1] A captain with a lengthy repeating chronicle.',
             extensions: { rpgCategory: 'NPC' } } } }, { scopeId: chat.chatId });
         const id = lore.catalog({ scopeId: chat.chatId })[0].id;
-        const queued = finalizedTurn();
+        const queued = finalizedTurn({}, narration);
         multihog.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded'
             WHERE run_id = ? AND kind NOT IN ('lorebook-agent', 'lorebook-cleanup', 'world-progression-recheck')`).run(queued.runId);
         const job = multihog.claimNextJob({ kinds: ['lorebook-agent'] });
         const args = { repository: multihog, chats, lore, directories, readSecret: () => SECRET };
         return { id, job, queued, args };
     }
+
+    test('automatic Lorebook history marks offered Narrator option text and overrides spatial gap-filling', async () => {
+        const { job, args } = loreExecutorFixture('Sera looks up.\n<choices>\n<button>Ring the Old Pilgrim Bell</button>\n<button>Leave</button>\n</choices>');
+        let request;
+        await executeLorebookAgentJob({ ...args, job, provider: { async *dispatch(input) {
+            request = input;
+            yield { type: 'tool_call', name: 'commit', arguments: '{}' };
+        } } });
+        const prompt = request.messages.map(message => String(message.content || '')).join('\n');
+        expect(prompt).toContain('OFFERED OPTION TEXT — not evidence of selection, observation, or completion; a later explicit Narrator outcome controls:');
+        expect(prompt).toContain('- Ring the Old Pilgrim Bell\n- Leave\nEND OFFERED OPTION TEXT');
+        expect(prompt).toContain('Do not create or update lore, EVENT, or QUEST records from them alone.');
+        expect(prompt).toContain('takes precedence over spatial, template, and category instructions');
+        expect(prompt).toContain('overrides spatial gap-filling and world-building instructions');
+    });
 
     test('combat suppresses automatic lore even when due', async () => {
         commit('tracker', [{ type: 'set', path: 'currentMemo', value: '[COMBAT]Round 2[/COMBAT]' }], 'active');
@@ -214,18 +229,26 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(multihog.getGenerationRun(queued.runId).jobs.find(row => row.id === job.id).output.skipped).toBe('combat');
     });
 
-    test('pending aftermath bypasses cadence and clears atomically on success', async () => {
-        const { job, args } = scheduledCleanupFixture({ runEvery: 99 });
+    test('pending aftermath bypasses cadence, marks offered options, and clears atomically on success', async () => {
+        const { job, args } = scheduledCleanupFixture({ runEvery: 99,
+            narration: 'Sera looks up.\n<choices><button>Ring the Old Pilgrim Bell</button></choices>' });
         commit('tracker', [{ type: 'set', path: 'currentMemo', value: '[COMBAT]Round 2[/COMBAT]' }], 'ambush');
         commit('tracker', [{ type: 'set', path: 'currentMemo', value: '' }], 'aftermath');
         const marker = multihog.getComponent('campaign', chat.chatId, 'tracker').value.combatAftermath;
         expect(marker).toBeTruthy();
-        const provider = { async *dispatch() { yield { type: 'tool_call', name: 'commit', arguments: '{}' }; } };
+        let request;
+        const provider = { async *dispatch(input) {
+            request = input;
+            yield { type: 'tool_call', name: 'commit', arguments: '{}' };
+        } };
         multihog.testHooks.beforeCommit = () => { throw new Error('interrupt sweep'); };
         await expect(executeLorebookAgentJob({ ...args, job, provider })).rejects.toThrow('interrupt sweep');
         delete multihog.testHooks.beforeCommit;
         expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.combatAftermath).toEqual(marker);
         await executeLorebookAgentJob({ ...args, job, provider });
+        const prompt = request.messages.map(message => String(message.content || '')).join('\n');
+        expect(prompt).toContain('OFFERED OPTION TEXT — not evidence of selection, observation, or completion; a later explicit Narrator outcome controls:');
+        expect(prompt).toContain('- Ring the Old Pilgrim Bell\nEND OFFERED OPTION TEXT');
         expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.combatAftermath).toBeNull();
     });
 
@@ -369,6 +392,51 @@ describe('complete server-owned modeled-agent pipeline', () => {
             expect(lore.readEntries([id])[0].renderedCore).toContain('Combat Profile: New stats.');
         }
         expect(lore.readEntries([id])[0].renderedCore).toContain('Species: Human');
+    });
+
+    test('narrated fire can append a chronicle and patch an inspected Overview, with a stale proposal rejected', async () => {
+        commit(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, [
+            { type: 'set', path: 'enabled', value: true },
+            { type: 'set', path: 'routerEnabled', value: true },
+            { type: 'set', path: 'routerRunEvery', value: 1 },
+        ], 'enable-overview-review');
+        lore.replaceBook('Places', { entries: {} }, { scopeId: chat.chatId });
+        const { created: [{ id }] } = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'old-ward', operations: [
+            { op: 'create', category: 'LOC', book: 'Places', label: 'Old Ward', extensions: { locationTier: 'T1', retain: true },
+                fields: { Overview: 'A crowded old ward.', Secrets: 'A hidden tunnel.' }, content: '[Day 1] Festival opened.' },
+        ] });
+        const foreign = lore.replaceBook('Other Places', { entries: { 0: { uid: 0, comment: 'Other Ward', fields: { Overview: 'Leave alone.' },
+            extensions: { rpgCategory: 'LOC', locationTier: 'T1' } } } }, { scopeId: 'foreign-scope' });
+        const foreignId = foreign.data.entries[0].extensions.multihogStableId;
+        const { job } = claimLoreCompletion('lorebook-agent', 'The fire has left the ward a roofless ruin.');
+        const args = { repository: multihog, chats, lore, job, directories, readSecret: () => SECRET };
+        const proposal = { id, field: 'Overview', content: 'A roofless ruin with a covered north stair.', reason: 'The fire destroyed the roofs.' };
+        const chronicle = '[Day 2] The fire destroyed the ward.';
+        const dispatch = (target, overview, editConcurrently = false) => ({ async *dispatch(input) {
+            if (input.messages.length === 2) {
+                expect(input.messages[1].content).toContain('roofless ruin');
+                yield { type: 'tool_call', name: 'read_entry', arguments: JSON.stringify({ id: target }) };
+                return;
+            }
+            expect(input.messages.at(-1).content).toContain(overview);
+            if (editConcurrently) lore.commitEntries({ scopeId: chat.chatId, mutationId: 'author-overview', operations: [
+                { op: 'setFields', id, patch: { Overview: 'A crowded old ward with a covered north stair.' } },
+            ] });
+            yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({
+                location_fields: [proposal], update: [{ id, content: chronicle }],
+            }) };
+        } });
+        await expect(executeLorebookAgentJob({ ...args, provider: dispatch(foreignId) }))
+            .rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
+        await expect(executeLorebookAgentJob({ ...args, provider: dispatch(id, 'A crowded old ward.', true) }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        expect(lore.readEntries([id])[0].entry.content).toBe('[Day 1] Festival opened.');
+        expect(lore.readEntries([id])[0].fields[0].value).toBe('A crowded old ward with a covered north stair.');
+        await executeLorebookAgentJob({ ...args, provider: dispatch(id, 'A crowded old ward with a covered north stair.') });
+        expect(lore.readEntries([id])[0]).toMatchObject({
+            fields: [{ key: 'Overview', value: proposal.content }, { key: 'Secrets', value: 'A hidden tunnel.' }],
+            entry: { content: '[Day 1] Festival opened.\n' + chronicle, extensions: { retain: true } },
+        });
     });
 
     test('automatic core updates honor custom Mutable toggles on NPC and PC sections', async () => {
@@ -1031,6 +1099,33 @@ describe('complete server-owned modeled-agent pipeline', () => {
         else expect(scheduler.mapEvolutionLastFiredBySite || {}).toEqual({});
     });
 
+    test('Evolution freezes the occupied room only on the exact site when two site names are similar', async () => {
+        for (const [index, site] of ['Red Keep', 'Red Keel'].entries()) {
+            lore.replaceBook(`Similar Atlas ${index}`, { entries: { 0: { uid: 0, comment: site, key: [site],
+                content: `[CORE]\n${site}\n[/CORE]\n[MAP]\n${JSON.stringify({ version: 3, site, kind: 'INTERIOR',
+                    areas: [{ id: 'hall', name: 'Entrance Hall', knowledge: 'KNOWN', geometry: ['Empty hall.'], connections: [] }], assets: [] })}\n[/MAP]`,
+                extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
+        }
+        commit('tracker', [{ type: 'set', path: 'currentMemo', value: '[TIME]\n06:00 AM, Day 2\n[/TIME]' }], 'evo-time');
+        const ids = lore.catalog({ scopeId: chat.chatId }).map(row => row.id);
+        commit('scheduler', [{ type: 'set', path: 'mapEvolutionLastFiredBySite',
+            value: Object.fromEntries(ids.map(id => [id, '06:00 AM, Day 1'])) }], 'evo-clocks');
+        commit('scheduler', [{ type: 'set', path: 'mapEvolutionNextDueBySite',
+            value: Object.fromEntries(ids.map(id => [id, 0])) }], 'evo-due-times');
+        const { job } = claimLoreCompletion('map-evolution', 'You stand in the hall.\n(Location: Red Keel, Entrance Hall)');
+        const prompts = [];
+        await executeMapEvolutionJob({
+            repository: multihog, chats, lore, job, directories, readSecret: () => SECRET,
+            provider: { async *dispatch(request) {
+                prompts.push(request.messages.at(-1).content);
+                yield { type: 'delta', text: JSON.stringify({ operation_id: 'similar-site-check', operations: [] }) };
+            } },
+        });
+        expect(prompts).toHaveLength(2);
+        expect(prompts.filter(prompt => prompt.includes('Party is not inside this site. No freeze.'))).toHaveLength(1);
+        expect(prompts.filter(prompt => prompt.includes('Party is not inside this site. No freeze.'))[0]).toContain('Red Keep');
+    });
+
     test('multi-site Evolution prepares all sites before atomically committing their maps and clocks', async () => {
         for (const [index, site] of ['Old Ward', 'River Ward'].entries()) {
             lore.replaceBook(`Atlas ${index}`, { entries: { 0: { uid: 0, comment: site, key: [site],
@@ -1078,6 +1173,68 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value.mapEvolutionLastFiredBySite)
             .toEqual(Object.fromEntries(lore.catalog({ scopeId: chat.chatId }).map(row => [row.id, '06:00 AM, Day 2'])));
         expect(multihog.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionNextDueBySite).toEqual({});
+    });
+
+    test('Map Evolution preserves null-brief hosting through its reconstructed setMap write', async () => {
+        const area = (id, name) => ({ id, name, knowledge: 'UNREVEALED', geometry: ['Cold stone.'], connections: [] });
+        const seeded = lore.commitEntries({
+            scopeId: chat.chatId,
+            mutationId: 'seed-hosted-evolution-identity',
+            operations: [{
+                op: 'create', book: 'Hosted Atlas', category: 'LOC', label: 'Oakhaven',
+                map: { document: { version: 3, site: 'Oakhaven', kind: 'SETTLEMENT',
+                    areas: [{ ...area('steps', 'Cathedral Approach'), knowledge: 'KNOWN' }],
+                    assets: [{ id: 'cathedral-gateway', kind: 'SUBDUNGEON', name: 'Cathedral Undercroft',
+                        location: 'steps', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Doors lead inside.' }] } },
+            }, {
+                op: 'create', book: 'Hosted Atlas', category: 'LOC', label: 'Cathedral Undercroft', parentId: '$created:0',
+                map: { document: { version: 3, site: 'Cathedral Undercroft', kind: 'INTERIOR',
+                    areas: [area('nave', 'Entrance Hall')],
+                    assets: [{ id: 'ossuary-gateway', kind: 'SUBDUNGEON', name: 'Buried Ossuary',
+                        location: 'nave', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Stairs lead down.' }] },
+                hosting: { hostEntryId: '$created:0', hostAreaId: 'steps' } },
+            }, {
+                op: 'create', book: 'Hosted Atlas', category: 'LOC', label: 'Buried Ossuary', parentId: '$created:1',
+                map: { document: { version: 3, site: 'Buried Ossuary', kind: 'INTERIOR',
+                    areas: [area('chamber', 'Censer Chamber')], assets: [] },
+                hosting: { hostEntryId: '$created:1', hostAreaId: 'nave' } },
+            }],
+        });
+        const [hostId, childId, grandchildId] = seeded.created.map(item => item.id);
+        const before = [childId, grandchildId].map(id => lore.getMap(id));
+        expect(before.map(map => map.document.hostBrief)).toEqual([null, null]);
+        expect(before.map(map => map.path)).toEqual([
+            'Oakhaven :: Cathedral Approach :: Cathedral Undercroft',
+            'Oakhaven :: Cathedral Approach :: Cathedral Undercroft :: Entrance Hall :: Buried Ossuary',
+        ]);
+        commit(MULTIHOG_COMPONENTS.TRACKER, [{ type: 'set', path: 'currentMemo',
+            value: '[TIME]\nCurrent Time: 06:00 AM, Day 2\n[/TIME]' }], 'hosted-evolution-time');
+        commit(MULTIHOG_COMPONENTS.SCHEDULER, [
+            { type: 'set', path: 'mapEvolutionLastFiredBySite', value: { [childId]: '06:00 AM, Day 1' } },
+            { type: 'set', path: 'mapEvolutionNextDueBySite', value: { [childId]: 0 } },
+        ], 'hosted-evolution-due');
+        const { job } = claimLoreCompletion('map-evolution');
+        await executeMapEvolutionJob({
+            repository: multihog, chats, lore, job, directories, readSecret: () => SECRET,
+            provider: { async *dispatch() {
+                yield { type: 'delta', text: JSON.stringify({
+                    operation_id: 'hosted-evolution-identity',
+                    operations: [{ op: 'SET_AREA', area_id: 'nave', geometry_append: ['A draft moves through the nave.'],
+                        evidence: 'EVOLVED', cause: 'The sealed doors rattled in the night wind.' }],
+                }) };
+            } },
+        });
+
+        const identity = map => ({
+            parentId: map.parentId, hostEntryId: map.hostEntryId, hostAreaId: map.hostAreaId,
+            path: map.path, siteRoot: map.siteRoot, site: map.document.site,
+            hostSite: map.document.hostSite, hostBrief: map.document.hostBrief,
+        });
+        const after = [childId, grandchildId].map(id => lore.getMap(id));
+        expect(after.map(identity)).toEqual(before.map(identity));
+        expect(after[0].document.areas.find(item => item.id === 'nave').geometry).toContain('A draft moves through the nave.');
+        expect(lore.getMap(hostId).hostEntryId).toBeNull();
+        expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).status).toBe('succeeded');
     });
 
     test('persists a due World report and a due off-screen map evolution', async () => {

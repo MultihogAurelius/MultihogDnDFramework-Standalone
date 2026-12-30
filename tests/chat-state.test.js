@@ -1,14 +1,21 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import express from 'express';
 
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { createDatabaseBackup, maintainRecoveryBases, maintainScheduledBackups } from '../src/app-state/backup.js';
-import { ChatLoadTokenError, ChatRevisionConflictError } from '../src/chat-state/errors.js';
+import { ChatLoadTokenError, ChatMutationReuseError, ChatRevisionConflictError } from '../src/chat-state/errors.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
+import { setConfigFilePath } from '../src/util.js';
+
+setConfigFilePath(path.resolve('../default/config.yaml'));
+const { initializeAppStateRoot, closeAppStateRepository } = await import('../src/app-state/registry.js');
+const { initializeChatStateRoot, closeChatStateRepository } = await import('../src/chat-state/registry.js');
+const { router: chatsRouter } = await import('../src/endpoints/chats.js');
 
 function makeDirectories() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-chat-state-'));
@@ -275,9 +282,31 @@ describe('SQLite chat authority', () => {
             chatId: created.chatId, expectedRevision: 1, loadToken: created.loadToken, mutationId: 'delete',
         });
         expect(deleted.deleted).toBe(true);
+        expect(deleted.loadToken).toBeTruthy();
+        expect(deleted.loadToken).toBe(repository.getChat(created.chatId, { includeDeleted: true }).loadToken);
         expect(fs.existsSync(projection)).toBe(false);
-        const restored = repository.restoreChat({ chatId: created.chatId, expectedRevision: 2, mutationId: 'restore' });
+        expect(() => repository.restoreChat({ chatId: created.chatId, expectedRevision: deleted.revision, mutationId: 'restore-no-token' }))
+            .toThrow(ChatLoadTokenError);
+        expect(() => repository.restoreChat({
+            chatId: created.chatId, expectedRevision: deleted.revision, loadToken: 'invalid-token', mutationId: 'restore-invalid',
+        })).toThrow(ChatLoadTokenError);
+        expect(() => repository.restoreChat({
+            chatId: created.chatId, expectedRevision: deleted.revision, loadToken: created.loadToken, mutationId: 'restore-stale-token',
+        })).toThrow(ChatLoadTokenError);
+        expect(() => repository.restoreChat({
+            chatId: created.chatId, expectedRevision: '2', loadToken: deleted.loadToken, mutationId: 'restore-bad-rev',
+        })).toThrow(expect.objectContaining({ code: 'REVISION_CONTRACT_REQUIRED' }));
+        expect(repository.getChat(created.chatId, { includeDeleted: true }).deletedAt).not.toBeNull();
+        expect(fs.existsSync(projection)).toBe(false);
+        const restoreRequest = {
+            chatId: created.chatId, expectedRevision: deleted.revision, loadToken: deleted.loadToken, mutationId: 'restore',
+        };
+        const restored = repository.restoreChat(restoreRequest);
         expect(restored.restored).toBe(true);
+        expect(repository.restoreChat(restoreRequest)).toMatchObject({ restored: true, revision: restored.revision });
+        expect(() => repository.restoreChat({
+            chatId: created.chatId, expectedRevision: restored.revision, loadToken: restored.loadToken, mutationId: 'restore',
+        })).toThrow(ChatMutationReuseError);
         expect(repository.getChat(created.chatId).messages[0].mes).toBe('First message');
         expect(fs.existsSync(projection)).toBe(true);
     });
@@ -395,5 +424,85 @@ describe('SQLite chat authority', () => {
         const coverage = date => JSON.parse(fs.readFileSync(path.join(directory, `user-state-daily-${date}.sqlite3.coverage.json`), 'utf8'));
         expect(coverage(firstDay).sequence).toBe(0);
         expect(coverage(nextDay).sequence).toBeGreaterThan(0);
+    });
+});
+
+describe('chat restore HTTP contract', () => {
+    let directories, repository, server, url;
+
+    beforeEach(async () => {
+        directories = makeDirectories();
+        initializeAppStateRoot(directories.root);
+        repository = initializeChatStateRoot(directories);
+        const app = express();
+        app.use(express.json());
+        app.use((request, _response, next) => {
+            request.user = { directories };
+            next();
+        });
+        app.use('/api/chats', chatsRouter);
+        server = await new Promise(resolve => {
+            const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+        });
+        url = `http://127.0.0.1:${server.address().port}/api/chats`;
+    });
+
+    afterEach(async () => {
+        server?.closeAllConnections();
+        if (server) await new Promise(resolve => server.close(resolve));
+        closeChatStateRepository(directories.root);
+        closeAppStateRepository(directories.root);
+        fs.rmSync(directories.root, { recursive: true, force: true });
+    });
+
+    async function post(endpoint, body) {
+        const response = await fetch(`${url}/${endpoint}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        return { status: response.status, body: await response.json() };
+    }
+
+    test('rejects missing, invalid, and stale load tokens and accepts the deleted-revision token', async () => {
+        const created = repository.createChat({
+            kind: 'character', ownerKey: 'sera', name: 'Restore HTTP',
+            messages: [{ name: 'Sera', mes: 'preserved' }],
+            mutationId: 'http-create',
+        });
+        const deleted = await post('delete', {
+            chatId: created.chatId,
+            expectedRevision: created.revision,
+            loadToken: created.loadToken,
+            mutationId: 'http-delete',
+        });
+        expect(deleted.status).toBe(200);
+        expect(deleted.body.loadToken).toBeTruthy();
+
+        expect(await post('restore', {
+            chatId: created.chatId, expectedRevision: deleted.body.revision, mutationId: 'http-restore-missing-token',
+        })).toMatchObject({ status: 428, body: { code: 'REVISION_CONTRACT_REQUIRED' } });
+        expect(await post('restore', {
+            chatId: created.chatId, loadToken: deleted.body.loadToken, mutationId: 'http-restore-missing-rev',
+        })).toMatchObject({ status: 428, body: { code: 'REVISION_CONTRACT_REQUIRED' } });
+        expect(await post('restore', {
+            chatId: created.chatId, expectedRevision: deleted.body.revision,
+            loadToken: 'invalid-token', mutationId: 'http-restore-invalid',
+        })).toMatchObject({ status: 428, body: { code: 'LOAD_TOKEN_REQUIRED' } });
+        expect(await post('restore', {
+            chatId: created.chatId, expectedRevision: deleted.body.revision,
+            loadToken: created.loadToken, mutationId: 'http-restore-stale',
+        })).toMatchObject({ status: 428, body: { code: 'LOAD_TOKEN_REQUIRED' } });
+        expect(repository.getChat(created.chatId, { includeDeleted: true }).deletedAt).not.toBeNull();
+
+        const restored = await post('restore', {
+            chatId: created.chatId,
+            expectedRevision: deleted.body.revision,
+            loadToken: deleted.body.loadToken,
+            mutationId: 'http-restore-valid',
+        });
+        expect(restored).toMatchObject({ status: 200, body: { restored: true, revision: 3 } });
+        expect(restored.body.loadToken).toBeTruthy();
+        expect(repository.getChat(created.chatId).messages[0].mes).toBe('preserved');
     });
 });

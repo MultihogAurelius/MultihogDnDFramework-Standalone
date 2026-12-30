@@ -61,6 +61,29 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         if (!write) writes.push(write = { component, expectedRevision: documents[component].revision, operations: [] });
         write.operations.push({ type: 'set', path, value });
     };
+    if (command.type === 'delay-journey') {
+        const { id, minutes, reason, expectedArrival } = command;
+        if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 525600 || typeof reason !== 'string'
+            || !reason.trim() || reason.length > 500) invalid('Enter a delay of up to a year and a short reason.');
+        const journeys = documents.map.value.mapEvolutionJourneys || [];
+        const journey = normalizeJourneysList(journeys).find(row => row.id === id);
+        if (!journey || journey.status !== 'in_transit' || journey.connectionKind !== 'route'
+            || journey.arrivesAtMinutes !== expectedArrival || !Number.isSafeInteger(current)
+            || current < journey.departedAtMinutes || current >= expectedArrival) {
+            invalid('The journey is no longer on this leg. Refresh before editing.', 'JOURNEY_CHANGED', 409);
+        }
+        // Start a slower leg at the current position. Never move a traveler backwards.
+        const elapsed = (current - journey.departedAtMinutes) / (expectedArrival - journey.departedAtMinutes);
+        const startProgress = journey.startProgress + (1 - journey.startProgress) * elapsed;
+        const arrivesAtMinutes = expectedArrival + minutes;
+        const arrivesAtLabel = formatCampaignTime(repository.database, chatId, arrivesAtMinutes);
+        const updated = { startProgress, departedAtMinutes: current, departedAtLabel: timeLabel,
+            travelMinutes: arrivesAtMinutes - current, arrivesAtMinutes, arrivesAtLabel,
+            handoff: { ...journey.handoff, observable: [journey.handoff.observable,
+                `Delayed ${minutes} minutes at ${timeLabel} — ${reason.trim()}`].filter(Boolean).join('\n').slice(-2000) } };
+        set('map', 'mapEvolutionJourneys', journeys.map(row => row.id === id ? { ...row, ...updated } : row));
+        return { componentWrites: writes, result: { id, arrivesAtMinutes, arrivesAtLabel } };
+    }
     if (['set-time', 'advance-time'].includes(command.type)) {
         let minutes;
         if (command.type === 'set-time') {
@@ -142,6 +165,17 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         if (Buffer.byteLength(serialized, 'utf8') > 1024 * 1024) invalid('The edited map exceeds the 1 MB limit.');
         const edited = parseEditableDungeonMapJson(serialized, siteRoot);
         if (!edited.ok) invalid(edited.errors.join(' '), 'MAP_DOCUMENT_INVALID');
+        const removed = new Set(existingDoc.areas.map(area => area.id));
+        for (const room of edited.document.areas) removed.delete(room.id);
+        for (const route of lore.getScopeState(scopeId).value.spatial?.routes || []) {
+            if ((route.from === siteId && removed.has(route.fromAreaId)) || (route.to === siteId && removed.has(route.toAreaId))) {
+                invalid(`Change the endpoint of ${route.name} on the world map before removing this room.`, 'ROUTE_ENDPOINT_IN_USE', 409);
+            }
+        }
+        if (normalizeJourneysList(state.mapEvolutionJourneys).some(row =>
+            row.status === 'in_transit' && row.toSiteId === siteId && removed.has(row.entryAreaId))) {
+            invalid('Wait for the incoming visitor before removing its destination.', 'JOURNEY_ENDPOINT_IN_USE', 409);
+        }
         for (const field of ['hostSite', 'hostBrief']) {
             if (String(command.document[field] || '').trim() !== String(existingDoc[field] || '').trim()) {
                 invalid('hostSite/hostBrief are runtime-owned and cannot be changed in the manual editor.', 'MAP_HOST_READ_ONLY');

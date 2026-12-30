@@ -100,7 +100,7 @@ export function buildNpcInstruction(majorWords = 225, minorWords = 135, ignoreLi
     const sectionsList = coreSections.map(s => s.name).join(', ');
     const sectionsTemplate = coreSections.map(s => `${s.name}: ${s.description || ''}`).join('\n');
     const creationGuidance = NPC_CREATION_GUIDANCE.split('\n')[0];
-    const npcFormat = agent ? `For new NPC records, use the exact field names below as keys in record.fields and write a string value for each field. Put fresh injuries, momentary actions, and significant scene events in separate timestamped lines in record.content.
+    const npcFormat = agent ? `For new NPC records, use the exact field names below as keys in record.fields and write a single plain string value for each field (never a JSON array; join bulleted lists such as Strengths or Flaws with \\n). Put fresh injuries, momentary actions, and significant scene events in separate timestamped lines in record.content.
 
 ${creationGuidance}
 

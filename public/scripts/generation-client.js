@@ -1,3 +1,4 @@
+import { getDistanceUnits } from './multihog/distance-units.js';
 import { generateUuid } from './multihog/uuid.js';
 import { getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from './chat-state-client.js';
 import { listGenerationProfiles } from './multihog/generation-profile-client.js';
@@ -48,6 +49,7 @@ export const AGENT_CONNECTION_BINDINGS = Object.freeze({
     'map-updater': ['mapRuntimeConnectionSource', 'mapRuntimeConnectionProfileId', 'mapRuntimeCompletionPresetId'],
     'map-evolution': ['mapEvolutionConnectionSource', 'mapEvolutionConnectionProfileId', 'mapEvolutionCompletionPresetId'],
     'world-progression': ['worldConnectionSource', 'worldConnectionProfileId', 'worldCompletionPresetId'],
+    'spatial-agent': ['spatialAgentConnectionSource', 'spatialAgentConnectionProfileId', 'spatialAgentCompletionPresetId'],
 });
 
 export function isTerminalGenerationStatus(status) {
@@ -901,6 +903,7 @@ export async function startServerGeneration({
             userMessage: { name, is_user: true, mes: String(text ?? ''), extra: { ...attachments, source } },
         }),
     };
+    if (getDistanceUnits() === 'imperial') body.mapDistanceMode = 'imperial';
     await flushNativeSettingsSource();
     callerSignal?.throwIfAborted();
     const queueSignal = callerSignal ? AbortSignal.any([signal, callerSignal]) : signal;

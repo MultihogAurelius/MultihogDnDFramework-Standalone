@@ -15,7 +15,8 @@ const WRITE_RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MEMO_HISTORY_RETENTION = 10;
 const MEMO_HISTORY_RETENTION_BYTES = 16 * 1024 * 1024;
 const APP_RECOVERY_TABLES = Object.freeze([
-    'documents', 'campaign_history', 'campaign_redo', 'history_blobs', 'write_receipts', 'user_commit_ledger',
+    'documents', 'campaign_history', 'campaign_redo', 'history_blobs', 'write_receipts',
+    'document_mutation_receipts', 'user_commit_ledger',
 ]);
 const LORE_SCOPE_STATE_KEYS = Object.freeze([
     'activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys', 'pinnedRouterKeys',
@@ -173,6 +174,7 @@ export class AppStateRepository {
         this.database.exec('PRAGMA wal_autocheckpoint = 256');
         this.database.exec('PRAGMA journal_size_limit = 33554432');
         this.#createPreMigrationBackupIfNeeded();
+        this.#createPreMigrationBackupIfNeeded('document-mutations');
         this.#migrateSchema();
         this.assertHealthy();
     }
@@ -192,6 +194,15 @@ export class AppStateRepository {
                 request_checksum TEXT NOT NULL, expected_revision INTEGER NOT NULL,
                 result_revision INTEGER NOT NULL, result_checksum TEXT NOT NULL, committed_at INTEGER NOT NULL,
                 PRIMARY KEY (document_type, document_key, mutation_id)
+            ) STRICT;
+            CREATE TABLE IF NOT EXISTS document_mutation_receipts (
+                mutation_id TEXT PRIMARY KEY,
+                document_type TEXT NOT NULL,
+                document_key TEXT NOT NULL,
+                request_checksum TEXT NOT NULL,
+                expected_revision INTEGER NOT NULL,
+                response_json TEXT NOT NULL CHECK (json_valid(response_json)),
+                committed_at INTEGER NOT NULL
             ) STRICT;
             CREATE TABLE IF NOT EXISTS history_blobs (
                 checksum TEXT PRIMARY KEY,
@@ -231,15 +242,21 @@ export class AppStateRepository {
         `);
     }
 
-    #createPreMigrationBackupIfNeeded() {
+    #createPreMigrationBackupIfNeeded(stage = 'stage-1b') {
         const metadataExists = this.database.prepare(`SELECT 1 FROM sqlite_master
             WHERE type = 'table' AND name = 'app_metadata'`).get();
         if (!metadataExists) return;
-        const version = Number(this.database.prepare(`SELECT value FROM app_metadata WHERE key = 'schema-version'`).get()?.value || 0);
-        if (version >= 2) return;
+        if (stage === 'document-mutations') {
+            const existing = this.database.prepare(`SELECT 1 FROM sqlite_master
+                WHERE type = 'table' AND name = 'document_mutation_receipts'`).get();
+            if (existing) return;
+        } else {
+            const version = Number(this.database.prepare('SELECT value FROM app_metadata WHERE key = \'schema-version\'').get()?.value || 0);
+            if (version >= 2) return;
+        }
         const directory = path.join(this.userRoot, 'backups', 'app-state');
         fs.mkdirSync(directory, { recursive: true });
-        const destination = path.join(directory, 'app-state-pre-stage-1b.sqlite3');
+        const destination = path.join(directory, `app-state-pre-${stage}.sqlite3`);
         if (fs.existsSync(destination)) return;
         this.database.exec('PRAGMA wal_checkpoint(FULL)');
         this.database.prepare('VACUUM INTO ?').run(destination);
@@ -396,6 +413,118 @@ export class AppStateRepository {
         }
     }
 
+    /**
+     * Commit a document operation whose server-generated key, value, and response
+     * are allocated only after the stable mutation receipt has been checked.
+     * The callback is synchronous and runs inside the same SQLite transaction.
+     */
+    commitDocumentPrepared({ type, mutationId, request, expectedRevision = 0, prepare }) {
+        if (!type || !mutationId || !request || typeof prepare !== 'function'
+            || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
+            throw new TypeError('A type, mutationId, stable request, expectedRevision, and prepare callback are required.');
+        }
+        const requestChecksum = checksumDocument(serializeDocument(request));
+        const recovery = getRegisteredRecoveryLog(this.userRoot);
+        recovery?.reconcileCommittedLedger(this.database);
+        const sequence = recovery?.reserveSequence();
+        this.database.exec('BEGIN IMMEDIATE');
+        const sessions = recovery ? APP_RECOVERY_TABLES.map(table => ({ table,
+            session: this.database.createSession({ table }) })) : [];
+        try {
+            const prior = this.database.prepare(`SELECT document_type, request_checksum, expected_revision, response_json
+                FROM document_mutation_receipts WHERE mutation_id = ?`).get(mutationId);
+            if (prior) {
+                if (prior.document_type !== type || prior.request_checksum !== requestChecksum
+                    || Number(prior.expected_revision) !== expectedRevision) throw new MutationReuseError();
+                if (recovery) {
+                    const ledger = this.database.prepare('SELECT sequence, result_checksum FROM user_commit_ledger WHERE mutation_id = ?').get(mutationId);
+                    if (ledger && !recovery.hasCommit(ledger.sequence, mutationId)) {
+                        recovery.commit(ledger.sequence, mutationId, ledger.result_checksum);
+                    }
+                }
+                this.database.exec('COMMIT');
+                return { ...JSON.parse(prior.response_json), idempotent: true };
+            }
+            const planned = prepare();
+            const plannedExpected = planned?.expectedRevision ?? expectedRevision;
+            if (planned?.noop) {
+                if (!Number.isInteger(planned.revision) || planned.revision < 1) {
+                    throw new TypeError('A no-op prepared operation needs the current document revision.');
+                }
+                const now = Date.now();
+                const base = { revision: planned.revision, checksum: planned.checksum || null, committedAt: now, idempotent: true };
+                const response = typeof planned.response === 'function'
+                    ? planned.response(base) : { ...(planned.response || {}), ...base };
+                response.idempotent = true;
+                this.database.prepare(`INSERT INTO document_mutation_receipts(mutation_id, document_type, document_key,
+                    request_checksum, expected_revision, response_json, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+                    .run(mutationId, type, planned.key, requestChecksum, plannedExpected, JSON.stringify(response), now);
+                this.database.exec('COMMIT');
+                return response;
+            }
+            if (!planned?.key || !Object.hasOwn(planned, 'value')
+                || !Number.isInteger(plannedExpected) || plannedExpected < 0) {
+                throw new TypeError('The prepared operation must provide a key, value, and non-negative expectedRevision.');
+            }
+            const sanitized = documentValueForStorage(type, planned.value);
+            const split = splitCampaignHistory(type, sanitized);
+            const payload = serializeDocument(split.value);
+            const payloadChecksum = checksumDocument(payload);
+            const current = this.database.prepare('SELECT revision FROM documents WHERE document_type = ? AND document_key = ?')
+                .get(type, planned.key);
+            const actualRevision = Number(current?.revision ?? 0);
+            if (actualRevision !== plannedExpected) throw new RevisionConflictError(plannedExpected, actualRevision);
+            const revision = actualRevision + 1;
+            const now = Date.now();
+            this.database.prepare(`INSERT INTO documents(document_type, document_key, revision, payload, checksum, mutation_id, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(document_type, document_key) DO UPDATE SET revision = excluded.revision,
+                    payload = excluded.payload, checksum = excluded.checksum, mutation_id = excluded.mutation_id,
+                    updated_at = excluded.updated_at`).run(type, planned.key, revision, payload, payloadChecksum, mutationId, now);
+            if (split.history) this.#replaceCampaignHistoryWithinTransaction(planned.key, split.history, now);
+            this.testHooks.afterDocumentWrite?.();
+            this.database.prepare(`INSERT INTO write_receipts(document_type, document_key, mutation_id, request_checksum,
+                expected_revision, result_revision, result_checksum, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+                .run(type, planned.key, mutationId, requestChecksum, plannedExpected, revision, payloadChecksum, now);
+            this.#pruneReceiptsWithinTransaction(now);
+            const base = { revision, checksum: payloadChecksum, committedAt: now, idempotent: false };
+            const response = typeof planned.response === 'function'
+                ? planned.response(base) : { ...(planned.response || {}), ...base };
+            if (!response || typeof response !== 'object' || Array.isArray(response)) {
+                throw new TypeError('The prepared operation response must be an object.');
+            }
+            response.idempotent = false;
+            const responseJson = JSON.stringify(response);
+            this.database.prepare(`INSERT INTO document_mutation_receipts(mutation_id, document_type, document_key,
+                request_checksum, expected_revision, response_json, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+                .run(mutationId, type, planned.key, requestChecksum, plannedExpected, responseJson, now);
+            this.database.prepare('DELETE FROM document_mutation_receipts WHERE committed_at < ?')
+                .run(now - WRITE_RECEIPT_MAX_AGE_MS);
+            this.database.prepare(`DELETE FROM document_mutation_receipts WHERE rowid NOT IN (
+                SELECT rowid FROM document_mutation_receipts ORDER BY committed_at DESC, rowid DESC LIMIT ?
+            )`).run(WRITE_RECEIPT_RETENTION);
+            const resultChecksum = checksumDocument(serializeDocument(response));
+            if (recovery) {
+                this.database.prepare(`INSERT INTO user_commit_ledger(sequence, mutation_id, domain, request_checksum,
+                    result_checksum, committed_at) VALUES (?, ?, 'app-state', ?, ?, ?)`)
+                    .run(sequence, mutationId, requestChecksum, resultChecksum, now);
+                const changesets = sessions.map(item => ({ table: item.table, data: item.session.changeset() }))
+                    .filter(item => item.data.length > 0);
+                recovery.prepare(sequence, mutationId, requestChecksum, changesets);
+            }
+            this.database.exec('COMMIT');
+            if (recovery) recovery.commit(sequence, mutationId, resultChecksum);
+            return response;
+        } catch (error) {
+            if (this.database.isTransaction) this.database.exec('ROLLBACK');
+            throw error;
+        } finally {
+            for (const item of sessions) {
+                try { item.session.close(); } catch { /* already closed */ }
+            }
+        }
+    }
+
     #replaceCampaignHistoryWithinTransaction(key, history, now) {
         this.database.prepare('DELETE FROM campaign_history WHERE campaign_key = ?').run(key);
         this.database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(key);
@@ -512,6 +641,71 @@ export class AppStateRepository {
         } catch (error) {
             this.database.exec('ROLLBACK');
             throw error;
+        }
+    }
+
+    /** Delete an arbitrary document type with the same revision and recovery contract as writes. */
+    deleteDocument({ type, key, expectedRevision, mutationId }) {
+        if (!type || !key || !mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
+            throw new TypeError('A type, key, mutationId, and non-negative expectedRevision are required.');
+        }
+        const requestChecksum = checksumDocument(serializeDocument({ action: 'delete', type, key, expectedRevision }));
+        const recovery = getRegisteredRecoveryLog(this.userRoot);
+        recovery?.reconcileCommittedLedger(this.database);
+        const sequence = recovery?.reserveSequence();
+        this.database.exec('BEGIN IMMEDIATE');
+        const sessions = recovery ? APP_RECOVERY_TABLES.map(table => ({ table,
+            session: this.database.createSession({ table }) })) : [];
+        try {
+            const prior = this.database.prepare(`SELECT request_checksum, expected_revision, result_revision, result_checksum, committed_at
+                FROM write_receipts WHERE document_type = ? AND document_key = ? AND mutation_id = ?`).get(type, key, mutationId);
+            if (prior) {
+                if (prior.request_checksum !== requestChecksum || Number(prior.expected_revision) !== expectedRevision) {
+                    throw new MutationReuseError();
+                }
+                if (recovery) {
+                    const ledger = this.database.prepare('SELECT sequence, result_checksum FROM user_commit_ledger WHERE mutation_id = ?').get(mutationId);
+                    if (ledger && !recovery.hasCommit(ledger.sequence, mutationId)) {
+                        recovery.commit(ledger.sequence, mutationId, ledger.result_checksum);
+                    }
+                }
+                this.database.exec('COMMIT');
+                return { deleted: true, revision: Number(prior.result_revision), checksum: prior.result_checksum,
+                    committedAt: Number(prior.committed_at), idempotent: true };
+            }
+            const current = this.database.prepare('SELECT revision FROM documents WHERE document_type = ? AND document_key = ?').get(type, key);
+            const actualRevision = Number(current?.revision ?? 0);
+            if (actualRevision !== expectedRevision) throw new RevisionConflictError(expectedRevision, actualRevision);
+            const now = Date.now();
+            if (!current) {
+                this.database.exec('COMMIT');
+                return { deleted: false, revision: 0, committedAt: now, idempotent: false };
+            }
+            this.database.prepare('DELETE FROM documents WHERE document_type = ? AND document_key = ?').run(type, key);
+            const response = { deleted: true, revision: actualRevision, committedAt: now, idempotent: false };
+            const resultChecksum = checksumDocument(serializeDocument(response));
+            this.database.prepare(`INSERT INTO write_receipts(document_type, document_key, mutation_id, request_checksum,
+                expected_revision, result_revision, result_checksum, committed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+                .run(type, key, mutationId, requestChecksum, expectedRevision, actualRevision, resultChecksum, now);
+            this.#pruneReceiptsWithinTransaction(now);
+            if (recovery) {
+                this.database.prepare(`INSERT INTO user_commit_ledger(sequence, mutation_id, domain, request_checksum,
+                    result_checksum, committed_at) VALUES (?, ?, 'app-state', ?, ?, ?)`)
+                    .run(sequence, mutationId, requestChecksum, resultChecksum, now);
+                const changesets = sessions.map(item => ({ table: item.table, data: item.session.changeset() }))
+                    .filter(item => item.data.length > 0);
+                recovery.prepare(sequence, mutationId, requestChecksum, changesets);
+            }
+            this.database.exec('COMMIT');
+            if (recovery) recovery.commit(sequence, mutationId, resultChecksum);
+            return { ...response, checksum: resultChecksum };
+        } catch (error) {
+            if (this.database.isTransaction) this.database.exec('ROLLBACK');
+            throw error;
+        } finally {
+            for (const item of sessions) {
+                try { item.session.close(); } catch { /* already closed */ }
+            }
         }
     }
 

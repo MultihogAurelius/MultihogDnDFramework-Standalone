@@ -15,6 +15,7 @@ import {
     partitionResolvedCombatants,
     stripResolvedCombatantsFromMemo,
 } from './src/state/combat-persistence.js';
+import { OFFERED_OPTIONS_HEADER, markCyoaChoiceBlocksUnchosen, neutralizeOfferedOptionMarkerLines, stripEvidencePayloads } from './src/state/present-now.js';
 
 
 // ── String utilities ──────────────────────────────────────────────────────────
@@ -405,7 +406,9 @@ export function mergeTrackerMemo(currentMemo, aiOutput, { modules = {}, combatDe
                 { debugMode },
             ));
         }
-        console.warn("[RPG Tracker] No valid [TAG]...[/TAG] blocks found in model output — treating as no-change. Output was:", aiOutput);
+        if (!/^\s*NO_CHANGES_DETECTED\s*$/i.test(aiOutput)) {
+            console.warn("[RPG Tracker] No valid [TAG]...[/TAG] blocks found in model output — treating as no-change. Output was:", aiOutput);
+        }
         return result(currentMemo);
     }
 
@@ -1389,9 +1392,11 @@ export function findNthUserMessageStartIdx(chat, n = 1) {
  * @param {number} startIdx
  * @param {boolean} [includeHidden=false]
  * @param {boolean} [fullIndexCoverage=false] When true (since-last-run), walk every chat slot in range and include all non-system narrative content — tool-call UI shells are still dropped.
+ * @param {object} [options]
+ * @param {boolean} [options.preserveUnchosenOptions=false] Mark Narrator-owned offers as unchosen options for map-agent evidence.
  * @returns {string}
  */
-export function formatAgentChatLogFromIndex(chat, startIdx, includeHidden = false, fullIndexCoverage = false) {
+export function formatAgentChatLogFromIndex(chat, startIdx, includeHidden = false, fullIndexCoverage = false, { preserveUnchosenOptions = false } = {}) {
     if (!chat?.length || startIdx >= chat.length) return '';
     const lines = [];
     for (let i = startIdx; i < chat.length; i++) {
@@ -1402,17 +1407,27 @@ export function formatAgentChatLogFromIndex(chat, startIdx, includeHidden = fals
 
         const raw = msg.mes || msg.content || '';
         const toolStripped = cleanToolCallMessage(raw);
+        // Opted-in evidence history never treats a tool payload as Narrator prose.
+        // Default callers retain their original fullIndexCoverage behavior.
+        if (preserveUnchosenOptions && toolStripped === null) continue;
+        const source = toolStripped ?? raw;
+        const safeSource = preserveUnchosenOptions && msg.is_user
+            ? neutralizeOfferedOptionMarkerLines(stripEvidencePayloads(source)) : source;
+        const evidenceRaw = preserveUnchosenOptions && !msg.is_user && toolStripped !== null
+            ? markCyoaChoiceBlocksUnchosen(safeSource) : safeSource;
         let content = '';
         if (toolStripped !== null) {
-            content = cleanMessageContent({ ...msg, mes: toolStripped, content: toolStripped });
+            content = cleanMessageContent({ ...msg, mes: evidenceRaw, content: evidenceRaw });
         } else if (fullIndexCoverage) {
-            content = cleanMessageContent({ ...msg, mes: raw, content: raw });
+            content = cleanMessageContent({ ...msg, mes: evidenceRaw, content: evidenceRaw });
         }
         if (!content) continue;
         if (content.startsWith('[Summary') || content.startsWith('(Summary') || content.includes('Summary of past events:')) continue;
 
         const name = msg.is_user ? 'Player' : (msg.name || 'Narrator');
-        lines.push(`${name}: ${content}`);
+        const rolePrefix = preserveUnchosenOptions && content.startsWith(OFFERED_OPTIONS_HEADER)
+            ? `${name}:\n` : `${name}: `;
+        lines.push(`${rolePrefix}${content}`);
     }
     return lines.join('\n\n');
 }

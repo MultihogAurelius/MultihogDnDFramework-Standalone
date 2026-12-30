@@ -2,7 +2,8 @@ import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { refreshPromptConfigurationViews } from '../../multihog/prompt-configuration-views.js';
 import { readCreatorPreferences, readCharacterCreationMemo, readCharacterCreationConfiguration } from '../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../multihog/character-creator-editor.js';
-import { CHARACTER_CREATION_GENRES, ensureCharacterSetupSession } from '../../multihog/character-setup-client.js';
+import { ensureCharacterSetupSession } from '../../multihog/character-setup-client.js';
+import { formatFriendlyWorldLabel, getSelectedSavedWorld, setSelectedSavedWorld } from '../../multihog/selected-world-state.js';
 import { refreshAgentManifestNow } from '../../multihog/agent-view-refresh.js';
 import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
 import { attachCardArtwork, createWorldImportControls, executeWorldImport } from '../../multihog/world-import-client.js';
@@ -12,7 +13,6 @@ import {
     buildWizardOpeningInstruction,
     commitAdventureEntityBatch,
     commitAdventureIntegrationBatch,
-    deleteAdventureWorldMap,
     estimateAdventureModelCalls,
     generateAdventureAutofill,
     generateAdventureEconomyAnchor,
@@ -25,12 +25,9 @@ import {
     planAdventureWorldRoutes,
     revealAdventureInitialWorld,
     readAdventureLoreEntries,
-    readAdventureWorldMap,
     readLiveNarratorConnectionInfo,
     resolveAdventureStageConnections,
 } from '../../multihog/adventure-wizard-client.js';
-import { mountWorldChart } from '../../multihog/world-chart.js';
-import { openWorldMap } from '../../multihog/world-map.js';
 import { getChatIdentity } from '../../chat-state-client.js';
 import { startOpeningNarrative } from '../../chat-submission-service.js';
 import { isServerGenerationFailureHandled } from '../../multihog/generation-failure.js';
@@ -39,7 +36,6 @@ import { refreshCalendarConfiguration } from '../../multihog/calendar-configurat
 import { readOnboardingDraft, patchOnboardingDraft, clearOnboardingDraft } from '../../multihog/onboarding-draft-state.js';
 import { syncEconomyAnchorView } from '../../multihog/economy-anchor-editor.js';
 import { readStateComponent, commitCampaignValues, flushStateSaves } from './src/state/sqlite-state-store.js';
-import { pickGenreCharacterName } from './src/state/character-names.js';
 import {
     buildInstantActionPromptSection,
     normalizeInstantActionInstructions,
@@ -47,8 +43,8 @@ import {
     resolveInstantActionStartingLevel,
 } from './src/state/instant-action-instructions.js';
 import { createAdventureWizardCoordinator } from './src/state/adventure-wizard-coordinator.js';
-import { ADVENTURE_DEFAULT_COUNTS, ADVENTURE_DEFAULT_WORLD_TIERS, ADVENTURE_WORLD_TIER_LIMITS } from './adventure-wizard-prompts.js';
-import { createNarratorOptionControl, readNarratorOptions, refreshNarratorOptionViews } from '../../multihog/narrator-options.js';
+import { applyWorldCreationLock, neutralizeWorldCreationInputs } from './src/state/world-creation-lock.js';
+import { ADVENTURE_DEFAULT_COUNTS } from './adventure-wizard-prompts.js';
 import {
     addPlayerCardToLorebookAgent,
     generatePersonaBio,
@@ -105,8 +101,36 @@ function populateArchetypeSelect(select, genre) {
 }
 
 function buildLiveCoordinator(rootEl, onStateChange) {
+    let adventureWorldLauncher = null;
     return createAdventureWizardCoordinator({
-        ensureSession: ({ genre, prepare }) => ensureCharacterSetupSession({ genre, prepare }),
+        ensureSession: ({ genre, prepare, expectedChatId }) => ensureCharacterSetupSession({ genre, prepare, expectedChatId }),
+        prepareLibraryWorld: async (world, signal) => {
+            const { characters, this_chid } = await import('../../../script.js');
+            let avatar = characters[this_chid]?.avatar || '';
+            if (!avatar) {
+                const { ensureDefaultNarratorCard } = await import('./src/ui/game-master-card.js');
+                avatar = await ensureDefaultNarratorCard(signal);
+            }
+            if (!avatar) throw new Error('Choose a Narrator before launching the adventure.');
+            let title = world.title;
+            if (!title) {
+                const { previewSavedWorld } = await import('../../multihog/world-library-client.js');
+                title = (await previewSavedWorld(world.worldId, world.revision, { signal })).package.title;
+            }
+            const { createAdventureWorldLauncher } = await import('../../multihog/adventure-world-launch.js');
+            adventureWorldLauncher ??= createAdventureWorldLauncher();
+            try {
+                const launched = await adventureWorldLauncher.launch({
+                    worldId: world.worldId, revision: world.revision, name: `${title} Adventure`,
+                    ownerKey: avatar.replace(/\.png$/i, ''), avatar, signal,
+                });
+                patchOnboardingDraft('adventureWizard', { chatId: launched.chatId, launchedChatId: '' });
+                return launched;
+            } catch (error) {
+                if (error?.launched?.chatId) patchOnboardingDraft('adventureWizard', { launchedChatId: error.launched.chatId });
+                throw error;
+            }
+        },
         flushState: () => flushStateSaves(),
         applyConfiguration: async () => {
             await refreshManagedMain();
@@ -128,7 +152,7 @@ function buildLiveCoordinator(rootEl, onStateChange) {
         readScopeState: () => inspectAdventureScopeState(),
         readLoreEntries: ids => readAdventureLoreEntries(ids),
         runWorldImport: async (input, { connectionSettings, targetChatId, stopSignal }) => {
-            const task = captureLorebookTask({ label: 'Create Adventure Import', notifyError: () => {} });
+            const task = captureLorebookTask({ label: 'Instant Action Advanced Import', notifyError: () => {} });
             return executeWorldImport(input, { task, connectionSettings, targetChatId, stopSignal });
         },
         generateEntityBatch: opts => generateAdventureEntityBatch(opts),
@@ -158,12 +182,9 @@ function buildLiveCoordinator(rootEl, onStateChange) {
                 'onboardingLevel', 'onboardingGearTier', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom',
             ]);
             const levelSel = character.level ?? prefs.onboardingLevel ?? '1';
-            const noLevel = levelSel === 'none';
-            const level = noLevel
-                ? null
-                : (character.randomLevel
-                    ? resolveInstantActionStartingLevel({ noLevel: false, randomLevel: true, random: secureRandom })
-                    : Math.max(1, Math.min(20, Number.parseInt(String(levelSel), 10) || 1)));
+            const level = resolveInstantActionStartingLevel({
+                noLevel: levelSel === 'none', level: levelSel, randomLevel: character.randomLevel, random: secureRandom,
+            });
             const gearTier = character.gearTier || prefs.onboardingGearTier || 'auto';
             const wordCount = resolveInstantActionPlayerCardWords(
                 character.personaWords || prefs.onboardingPersonaWords || '150',
@@ -227,7 +248,7 @@ function buildLiveCoordinator(rootEl, onStateChange) {
 }
 
 /**
- * Bind Create Adventure wizard controls inside the onboarding panel.
+ * Bind Instant Action Advanced wizard controls inside the onboarding panel.
  * Keeps temporary wizard state in memory for the current panel lifetime.
  * @param {HTMLElement} rootEl
  */
@@ -237,10 +258,13 @@ export function bindAdventureWizardEvents(rootEl) {
     if (!section || /** @type {any} */ (section)._awBound) return;
     /** @type {any} */ (section)._awBound = true;
 
-    const toggleBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-toggle'));
-    const bodyEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-body'));
-    const tabButtons = [...section.querySelectorAll('.rt-aw-tab-btn')];
-    const panes = [...section.querySelectorAll('.rt-aw-pane')];
+    const toggleBtn = rootEl.querySelector('#rt-onboarding-instant-toggle');
+    const review = section.querySelector('[data-aw-pane="review"]');
+    const campaignSettings = section.querySelector('#rt-campaign-world');
+    const fillScope = section.querySelector('#rt-fill-scope');
+    const goal = section.querySelector('#rt-instant-goal');
+    const modeButtons = section.querySelectorAll('[data-instant-mode]');
+    const selectedSection = () => fillScope?.value || 'character';
 
     // Auto-fill controls
     const fillMeBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-fill-me'));
@@ -255,27 +279,219 @@ export function bindAdventureWizardEvents(rootEl) {
     const startTimeInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-start-time'));
     const clockSegEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-clock-seg'));
 
+    const picker = rootEl.querySelector('#rt-aw-world') || section.querySelector('#rt-aw-world');
+    const createWorldBtn = rootEl.querySelector('#rt-aw-create-world') || section.querySelector('#rt-aw-create-world');
+    const clearWorldBtn = rootEl.querySelector('[data-world="clear"]') || section.querySelector('[data-world="clear"]');
+    const simulateWorldBtn = rootEl.querySelector('[data-world="simulate"]') || section.querySelector('[data-world="simulate"]');
+    const openWorldBtn = rootEl.querySelector('[data-world="open"]') || section.querySelector('[data-world="open"]');
+    const campaigns = new Map();
+    let worldSelection = null, worldListSerial = 0, worldListController = null, worldPreviewSerial = 0, worldPreviewController = null;
+    let worldPreviewHost = rootEl.querySelector('#rt-aw-world-preview') || section.querySelector('#rt-aw-world-preview');
+    if (picker && !worldPreviewHost) {
+        worldPreviewHost = document.createElement('div');
+        worldPreviewHost.id = 'rt-aw-world-preview';
+        worldPreviewHost.className = 'rt-aw-world-preview';
+        const worldChoice = section.querySelector('.rt-aw-world-choice');
+        (worldChoice || picker).insertAdjacentElement('afterend', worldPreviewHost);
+    }
+    function syncSharedWorldTarget() {
+        setSelectedSavedWorld(worldSelection);
+        if (clearWorldBtn) clearWorldBtn.hidden = !worldSelection;
+        if (openWorldBtn) openWorldBtn.hidden = !worldSelection;
+        for (const el of rootEl.querySelectorAll?.('[data-genre-picker]') || []) {
+            el.hidden = Boolean(worldSelection);
+            for (const control of el.querySelectorAll?.('button, select') || []) {
+                control.disabled = Boolean(worldSelection);
+            }
+        }
+        applyWorldCreationLock(rootEl, Boolean(worldSelection));
+        const qsBegin = rootEl.querySelector('#rt-quickstart-begin');
+        const qsRoll = rootEl.querySelector('#rt-quickstart-roll-name');
+        const hasQsGenre = Boolean(rootEl.querySelector('.rt-quickstart-genre-btn.is-selected'));
+        if (qsBegin && !qsBegin.classList.contains('is-busy')) qsBegin.disabled = !(worldSelection || hasQsGenre);
+        if (qsRoll && !qsRoll.classList.contains('is-busy')) qsRoll.disabled = !(worldSelection || hasQsGenre);
+        const label = worldSelection?.title || 'Saved world';
+        for (const el of rootEl.querySelectorAll?.('[data-world-target-echo]') || []) {
+            if (worldSelection) {
+                el.hidden = false;
+                el.textContent = el.dataset?.worldTargetEcho === 'adventure'
+                    ? `Using saved world: ${label} (genre follows the world)`
+                    : `Will launch in saved world: ${label} (genre follows the world)`;
+            } else if (el.dataset?.worldTargetEcho === 'adventure') {
+                el.hidden = false;
+                el.textContent = 'Using a fresh world · Set imports and starting time under Manage / Create → Fresh campaign settings.';
+            } else {
+                el.hidden = true;
+                el.textContent = '';
+            }
+        }
+        refreshMeta();
+    }
+    function paintWorldPreview(text = '') {
+        if (worldPreviewHost) worldPreviewHost.textContent = text;
+    }
+    async function selectWorldDraft() {
+        if (!picker || !section.isConnected) return;
+        const world = campaigns.get(picker.value) || null;
+        worldSelection = world ? { worldId: world.id, revision: Number(world.revision), title: world.title } : null;
+        syncSharedWorldTarget();
+        const requestedSelection = worldSelection;
+        const serial = ++worldPreviewSerial;
+        worldPreviewController?.abort();
+        const previewController = new AbortController();
+        worldPreviewController = previewController;
+        const isActive = () => section.isConnected && !previewController.signal.aborted;
+        if (!isActive()) return;
+        if (!world) {
+            paintWorldPreview('No saved world selected — options below start in a fresh world.');
+            saveWizardDraft();
+            return;
+        }
+        paintWorldPreview(`Loading ${world.title} (revision ${world.revision})…`);
+        try {
+            const { previewSavedWorld, isCurrentWorldPreview } = await import('../../multihog/world-library-client.js');
+            const result = await previewSavedWorld(world.id, world.revision, { signal: previewController.signal });
+            if (!isActive() || !isCurrentWorldPreview({ selection: requestedSelection, requestId: serial,
+                currentSelection: worldSelection, currentRequestId: worldPreviewSerial })) return;
+            const summary = result.package;
+            const locations = Array.isArray(summary.locations) ? summary.locations.length : 0;
+            const routes = Array.isArray(summary.geography?.routes) ? summary.geography.routes.length : 0;
+            paintWorldPreview(`${summary.title} · ${locations} locations · ${routes} routes — read-only preview until you launch or simulate.`);
+        } catch (error) {
+            if (isActive() && serial === worldPreviewSerial) paintWorldPreview(error.message);
+        }
+        if (!isActive()
+            || serial !== worldPreviewSerial
+            || (requestedSelection?.worldId || '') !== (worldSelection?.worldId || '')
+            || Number(requestedSelection?.revision || 0) !== Number(worldSelection?.revision || 0)) return;
+        saveWizardDraft();
+    }
+    async function populateWorlds() {
+        if (!picker || !section.isConnected) return;
+        const serial = ++worldListSerial;
+        const selectionSerial = worldPreviewSerial;
+        worldListController?.abort();
+        const controller = new AbortController();
+        worldListController = controller;
+        const isCurrent = () => serial === worldListSerial
+            && !controller.signal.aborted
+            && section.isConnected
+            && selectionSerial === worldPreviewSerial;
+        try {
+            const { listSavedWorlds } = await import('../../multihog/world-library-client.js');
+            const worlds = await listSavedWorlds({ signal: controller.signal });
+            if (!isCurrent()) return;
+            campaigns.clear();
+            picker.replaceChildren(new Option('None (fresh world)', ''));
+            for (const world of worlds) {
+                campaigns.set(world.id, world);
+                picker.add(new Option(formatFriendlyWorldLabel(world, worlds), world.id));
+            }
+            const preferred = getSelectedSavedWorld() || worldSelection;
+            if (preferred && campaigns.has(preferred.worldId)) {
+                const current = campaigns.get(preferred.worldId);
+                worldSelection = { worldId: current.id, revision: Number(current.revision), title: current.title };
+                picker.value = current.id;
+            } else {
+                worldSelection = null;
+                picker.value = '';
+            }
+            syncSharedWorldTarget();
+            paintWorldPreview(worldSelection ? `Selected “${worldSelection.title}”.` : 'No saved world selected — options below start in a fresh world.');
+            saveWizardDraft();
+        } catch (error) {
+            if (isCurrent()) toastr.error(error.message);
+        } finally {
+            if (worldListController === controller) worldListController = null;
+        }
+    }
+    function refreshWorlds() {
+        if (picker) void populateWorlds();
+    }
+    picker?.addEventListener('change', () => { void selectWorldDraft(); });
+    clearWorldBtn?.addEventListener('click', () => {
+        if (!picker) return;
+        picker.value = '';
+        void selectWorldDraft();
+    });
+    createWorldBtn?.addEventListener('click', async () => {
+        const { openWorldLibraryManager } = await import('../../multihog/world-library-manager.js');
+        await openWorldLibraryManager({
+            mode: 'manage', onChanged: refreshWorlds,
+            campaignSettings: worldSelection ? null : campaignSettings,
+        });
+        refreshWorlds();
+    });
+    simulateWorldBtn?.addEventListener('click', async () => {
+        if (simulateWorldBtn.disabled) return;
+        simulateWorldBtn.disabled = true;
+        try {
+            if (worldSelection?.worldId && Number.isInteger(worldSelection.revision) && worldSelection.revision > 0) {
+                const { openIndependentWorldSimulation } = await import('../../multihog/world-simulation-panel.js');
+                await openIndependentWorldSimulation({
+                    worldId: worldSelection.worldId,
+                    revision: worldSelection.revision,
+                    onChanged: refreshWorlds,
+                });
+            } else {
+                const { openWorldLibraryManager } = await import('../../multihog/world-library-manager.js');
+                await openWorldLibraryManager({ mode: 'simulate', onChanged: refreshWorlds });
+            }
+            refreshWorlds();
+        } catch (error) {
+            globalThis.toastr?.error(error.message, 'World Simulation');
+        } finally {
+            simulateWorldBtn.disabled = false;
+        }
+    });
+    let directWorldLauncher = null;
+    openWorldBtn?.addEventListener('click', async () => {
+        if (openWorldBtn.disabled || !worldSelection?.worldId || !Number.isInteger(worldSelection.revision) || worldSelection.revision < 1) return;
+        openWorldBtn.disabled = true;
+        try {
+            const { characters, this_chid } = await import('../../../script.js');
+            let avatar = characters[this_chid]?.avatar || '';
+            if (!avatar) {
+                const { ensureDefaultNarratorCard } = await import('./src/ui/game-master-card.js');
+                avatar = await ensureDefaultNarratorCard();
+            }
+            if (!avatar) throw new Error('Choose a Narrator before opening the world in chat.');
+            const { createAdventureWorldLauncher } = await import('../../multihog/adventure-world-launch.js');
+            directWorldLauncher ??= createAdventureWorldLauncher();
+            await directWorldLauncher.launch({
+                worldId: worldSelection.worldId,
+                revision: worldSelection.revision,
+                name: `${worldSelection.title} Adventure`,
+                ownerKey: avatar.replace(/\.png$/i, ''),
+                avatar,
+            });
+            // Switch to Lorebook Agent → Campaign Records and auto-expand Locations so imported sites are visible.
+            const agentTab = document.getElementById('rt-panel-mode-agent');
+            if (agentTab && !agentTab.classList.contains('rt-agent-view-mode-btn-active')) agentTab.click();
+            const recordsTab = document.getElementById('rt-agent-view-mode-records');
+            if (recordsTab && !recordsTab.classList.contains('rt-agent-view-mode-btn-active')) recordsTab.click();
+            const revealLocations = (remaining = 20) => {
+                const header = document.querySelector('.rt-agent-folder-hdr[data-group-key="stock:Locations"]');
+                if (header) {
+                    const icon = header.querySelector('.rt-mf-icon');
+                    if (icon && icon.textContent.trim() === '▶') header.click();
+                    header.scrollIntoView?.({ block: 'nearest' });
+                    return;
+                }
+                if (remaining > 0) setTimeout(() => revealLocations(remaining - 1), 100);
+            };
+            revealLocations();
+        } catch (error) {
+            if (error?.name !== 'AbortError') globalThis.toastr?.error(error.message, 'Open in Chat');
+        } finally {
+            openWorldBtn.disabled = false;
+        }
+    });
+
     // World controls
-    const genreButtons = [...section.querySelectorAll('.rt-aw-genre-btn')];
+    const genreButtons = [...section.querySelectorAll('.rt-quickstart-genre-btn')];
     const premiseInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-aw-premise'));
     const importHost = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-import-host'));
-    const locCountWrap = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-count-loc-wrap'));
-    const locCountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-loc'));
-    const t1CountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-t1'));
-    const t2PerT1Input = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-t2-per-t1'));
-    const locDelegatedNote = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-world-loc-delegated'));
-    const worldMapToggleCb = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-worldmap-toggle'));
-    const worldmapFieldsEl = /** @type {HTMLFieldSetElement|null} */ (section.querySelector('#rt-aw-worldmap-fields'));
-    const worldTierSummaryEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-world-tier-summary'));
-    const worldMapFlavorInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-aw-worldmap-flavor'));
-    const genWorldMapOnlyBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-generate-worldmap-only'));
-    const refreshWorldMapBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-refresh-worldmap-preview'));
-    const openWorldMapViewerBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-open-worldmap-viewer'));
-    const deleteWorldMapBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-delete-worldmap'));
-    const worldMapStatusEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-worldmap-status'));
-    const worldMapPreviewEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-worldmap-preview'));
-    let lastWorldMapSource = null;
-    let activeWorldMapStats = null;
     const facCountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-fac'));
     const npcCountInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-count-npc'));
     const worldInstructionsInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-aw-world-instructions'));
@@ -286,26 +502,21 @@ export function bindAdventureWizardEvents(rootEl) {
     const charFieldsEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-char-fields'));
     const guideWorldCb = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-guide-world'));
     const connectWorldCb = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-connect-world'));
-    const charNameInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-char-name'));
-    const rollNameBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-roll-name'));
+    const charNameInput = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-quickstart-name'));
+    const rollNameBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-quickstart-roll-name'));
     const charClassSelect = /** @type {HTMLSelectElement|null} */ (section.querySelector('#rt-aw-char-class'));
-    const charLevelSelect = /** @type {HTMLSelectElement|null} */ (section.querySelector('#rt-aw-char-level'));
-    const randomLevelCb = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-random-level'));
+    const charLevelSelect = /** @type {HTMLSelectElement|null} */ (section.querySelector('#rt-quickstart-level'));
+    const randomLevelCb = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-quickstart-random-level'));
     const gearTierSelect = /** @type {HTMLSelectElement|null} */ (section.querySelector('#rt-aw-gear-tier'));
-    const personaWordsSelect = /** @type {HTMLSelectElement|null} */ (section.querySelector('#rt-aw-persona-words'));
-    const personaWordsCustom = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-persona-words-custom'));
-    const charInstructionsInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-aw-char-instructions'));
+    const personaWordsSelect = /** @type {HTMLSelectElement|null} */ (section.querySelector('#rt-quickstart-persona-words'));
+    const personaWordsCustom = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-quickstart-persona-words-custom'));
+    const charInstructionsInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-quickstart-instructions'));
 
     // Adventure controls
     const startingCircumstancesInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-aw-starting-circumstances'));
     const openingInstructionsInput = /** @type {HTMLTextAreaElement|null} */ (section.querySelector('#rt-aw-opening-instructions'));
     const reviewModeCb = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-review-mode'));
 
-    // Generation Models controls
-    const worldModelSelect = /** @type {HTMLSelectElement|null} */ (section.querySelector('#rt-aw-model-world'));
-    const scenarioModelSelect = /** @type {HTMLSelectElement|null} */ (section.querySelector('#rt-aw-model-scenario'));
-    const refreshModelsBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-refresh-models'));
-    const modelsPreviewEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-models-preview'));
     const narratorWarningEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-narrator-warning'));
     const profileErrorEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-profile-error'));
 
@@ -324,22 +535,16 @@ export function bindAdventureWizardEvents(rootEl) {
     // Footer & status controls
     const callEstimateEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-call-estimate'));
     const elapsedEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-elapsed'));
-    const entityProgressEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-entity-progress'));
     const statusEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-status'));
     const generateBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-generate-play'));
-    const finishExistingMapBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-finish-existing-map'));
     const cancelBtn = /** @type {HTMLButtonElement|null} */ (section.querySelector('#rt-aw-cancel'));
 
-    let selectedGenre = section.querySelector('.rt-aw-genre-btn.is-selected')?.getAttribute('data-genre') || 'fantasy';
-    let activeTab = 'world';
-    let currentTab = 'world';
+    let selectedGenre = section.querySelector('.rt-quickstart-genre-btn.is-selected')?.getAttribute('data-genre') || 'fantasy';
     let countsTouchedByUser = false;
-    let savedWorldModel = '';
-    let savedScenarioModel = '';
     let prevHadImport = false;
     let profilesData = { all: [], selectable: [] };
     let profilesLoaded = false;
-    let profilesLoading = false;
+    let profilesLoading = null;
     let timerId = null;
     let latestResolvedConnections = null;
     let latestState = null;
@@ -350,7 +555,6 @@ export function bindAdventureWizardEvents(rootEl) {
     const autofillTextareas = {
         premise: premiseInput,
         worldInstructions: worldInstructionsInput,
-        worldMapFlavor: worldMapFlavorInput,
         charInstructions: charInstructionsInput,
         startingCircumstances: startingCircumstancesInput,
         openingInstructions: openingInstructionsInput,
@@ -358,7 +562,6 @@ export function bindAdventureWizardEvents(rootEl) {
     const PAGE_TEXTAREA_KEYS = {
         all: Object.keys(autofillTextareas),
         world: ['premise', 'worldInstructions'],
-        worldmap: ['worldMapFlavor'],
         character: ['charInstructions'],
         adventure: ['startingCircumstances', 'openingInstructions'],
     };
@@ -395,15 +598,9 @@ export function bindAdventureWizardEvents(rootEl) {
             onChange: () => {
                 const hasImport = importControls.hasSource();
                 if (hasImport && !prevHadImport && !countsTouchedByUser) {
-                    if (locCountInput) locCountInput.value = '0';
-                    if (t1CountInput) t1CountInput.value = '0';
-                    if (t2PerT1Input) t2PerT1Input.value = '0';
                     if (facCountInput) facCountInput.value = '0';
                     if (npcCountInput) npcCountInput.value = '0';
                 } else if (!hasImport && prevHadImport && !countsTouchedByUser) {
-                    if (locCountInput) locCountInput.value = String(ADVENTURE_DEFAULT_COUNTS.LOC);
-                    if (t1CountInput) t1CountInput.value = String(ADVENTURE_DEFAULT_WORLD_TIERS.T1);
-                    if (t2PerT1Input) t2PerT1Input.value = String(ADVENTURE_DEFAULT_WORLD_TIERS.T2_PER_T1);
                     if (facCountInput) facCountInput.value = String(ADVENTURE_DEFAULT_COUNTS.FAC);
                     if (npcCountInput) npcCountInput.value = String(ADVENTURE_DEFAULT_COUNTS.NPC);
                 }
@@ -414,34 +611,15 @@ export function bindAdventureWizardEvents(rootEl) {
         })
         : null;
 
-    function switchTab(name) {
-        currentTab = name;
-        if (['world', 'worldmap', 'character', 'adventure'].includes(name)) activeTab = name;
-        tabButtons.forEach(btn => {
-            const active = btn.getAttribute('data-aw-tab') === name;
-            btn.classList.toggle('is-active', active);
-            btn.setAttribute('aria-selected', String(active));
-        });
-        panes.forEach(pane => {
-            const active = pane.getAttribute('data-aw-pane') === name;
-            pane.style.display = active ? '' : 'none';
-        });
-        fitExpandedTextareas();
-    }
-
     function saveWizardDraft() {
         patchOnboardingDraft('adventureWizard', {
             chatId: getChatIdentity()?.chatId || '',
-            open: section.classList.contains('is-open'),
-            activeTab,
+            launchedChatId: readOnboardingDraft('adventureWizard')?.launchedChatId || '',
+            worldId: worldSelection?.worldId || '',
+            worldRevision: worldSelection?.revision || 0,
             autofillExpandedFields: [...expandedFields].join(','),
-            genre: selectedGenre,
             premise: premiseInput?.value || '',
             countsTouchedByUser,
-            countLoc: clampCount(locCountInput?.value),
-            countT1: clampT1Count(t1CountInput?.value),
-            countT2PerT1: clampT2PerT1Count(t2PerT1Input?.value),
-            worldMapFlavor: worldMapFlavorInput?.value || '',
             countFac: clampCount(facCountInput?.value),
             countNpc: clampCount(npcCountInput?.value),
             worldInstructions: worldInstructionsInput?.value || '',
@@ -449,100 +627,23 @@ export function bindAdventureWizardEvents(rootEl) {
             createCharacter: createCharCb ? Boolean(createCharCb.checked) : true,
             guideWorldWithCharacter: Boolean(guideWorldCb?.checked),
             connectToWorld: connectWorldCb ? Boolean(connectWorldCb.checked) : true,
-            charName: charNameInput?.value || '',
             charClass: charClassSelect?.value || '__random__',
             charLevel: charLevelSelect?.value || '1',
             randomLevel: Boolean(randomLevelCb?.checked),
             gearTier: gearTierSelect?.value || 'auto',
             personaWords: personaWordsSelect?.value || '150',
             personaWordsCustom: personaWordsCustom?.value || '',
-            charInstructions: charInstructionsInput?.value || '',
             startingCircumstances: startingCircumstancesInput?.value || '',
             openingInstructions: openingInstructionsInput?.value || '',
             reviewMode: Boolean(reviewModeCb?.checked),
-            worldModel: worldModelSelect?.value || savedWorldModel || 'agent:lorebook',
-            scenarioModel: scenarioModelSelect?.value || savedScenarioModel || 'same:world',
         });
     }
 
-    function clampT1Count(raw) {
-        const n = Number.parseInt(String(raw ?? '0'), 10);
-        if (!Number.isFinite(n)) return 0;
-        return Math.max(0, Math.min(ADVENTURE_WORLD_TIER_LIMITS.MAX_T1, n));
-    }
-
-    function clampT2PerT1Count(raw) {
-        const n = Number.parseInt(String(raw ?? '0'), 10);
-        if (!Number.isFinite(n)) return 0;
-        return Math.max(0, Math.min(ADVENTURE_WORLD_TIER_LIMITS.MAX_T2_PER_T1, n));
-    }
-
-    function isWorldMapsOn() {
-        try {
-            return readNarratorOptions()?.values?.world_maps === true;
-        } catch {
-            return false;
-        }
-    }
-
-    let worldMapOptionControl = null;
-    function getWorldMapOptionControl() {
-        if (!worldMapOptionControl?.isCurrent()) {
-            worldMapOptionControl = createNarratorOptionControl();
-        }
-        return worldMapOptionControl;
-    }
-
-    function hasExistingWorldMap() {
-        return Boolean(activeWorldMapStats && (activeWorldMapStats.t1 > 0 || activeWorldMapStats.t2 > 0));
-    }
-
-    function syncFinishExistingMapButton() {
-        if (!finishExistingMapBtn) return;
-        finishExistingMapBtn.style.display = isWorldMapsOn() && hasExistingWorldMap() ? '' : 'none';
-    }
-
-    function syncWorldTierControls() {
-        const worldMaps = isWorldMapsOn();
-        if (worldMapToggleCb) worldMapToggleCb.checked = worldMaps;
-        if (locCountWrap) locCountWrap.style.display = worldMaps ? 'none' : '';
-        if (locDelegatedNote) locDelegatedNote.style.display = worldMaps ? '' : 'none';
-        if (worldmapFieldsEl) {
-            worldmapFieldsEl.disabled = !worldMaps;
-            worldmapFieldsEl.classList.toggle('is-disabled', !worldMaps);
-        }
-        syncFinishExistingMapButton();
-        if (worldTierSummaryEl) {
-            const t1 = clampT1Count(t1CountInput?.value);
-            const t2Per = clampT2PerT1Count(t2PerT1Input?.value);
-            const t2Total = t1 * t2Per;
-            worldTierSummaryEl.textContent = `${t1} region${t1 === 1 ? '' : 's'}, ${t2Total} site${t2Total === 1 ? '' : 's'} (${t1 + t2Total} total locations)`;
-            worldTierSummaryEl.style.display = '';
-        }
-    }
-
     function readCounts() {
-        if (isWorldMapsOn()) {
-            const t1 = clampT1Count(t1CountInput?.value);
-            const t2Per = clampT2PerT1Count(t2PerT1Input?.value);
-            return {
-                LOC: Math.min(20, t1 + t1 * t2Per),
-                FAC: clampCount(facCountInput?.value),
-                NPC: clampCount(npcCountInput?.value),
-            };
-        }
         return {
-            LOC: clampCount(locCountInput?.value),
+            LOC: 0,
             FAC: clampCount(facCountInput?.value),
             NPC: clampCount(npcCountInput?.value),
-        };
-    }
-
-    function readWorldMapTierPlan() {
-        if (!isWorldMapsOn()) return null;
-        return {
-            t1Count: clampT1Count(t1CountInput?.value),
-            t2PerT1: clampT2PerT1Count(t2PerT1Input?.value),
         };
     }
 
@@ -554,51 +655,14 @@ export function bindAdventureWizardEvents(rootEl) {
         }
     }
 
-    function refreshModelSelectors() {
-        const selectable = profilesData.selectable || [];
-        const populate = (select, builtins, preferred = '') => {
-            if (!select) return;
-            const prev = select.value || preferred;
-            select.innerHTML = '';
-            for (const [value, label] of builtins) {
-                const opt = document.createElement('option');
-                opt.value = value;
-                opt.textContent = label;
-                select.appendChild(opt);
-            }
-            for (const profile of selectable) {
-                const opt = document.createElement('option');
-                opt.value = `profile:${profile.id}`;
-                const modelTag = profile.config?.model ? ` (${profile.config.model})` : '';
-                opt.textContent = `Profile: ${profile.name}${modelTag}`;
-                select.appendChild(opt);
-            }
-            if (prev && ![...select.options].some(o => o.value === prev)) {
-                const missing = document.createElement('option');
-                missing.value = prev;
-                missing.textContent = `Unavailable (${prev.replace(/^profile:/, '')})`;
-                select.appendChild(missing);
-            }
-            select.value = prev || builtins[0][0];
-        };
-
-        populate(worldModelSelect, [
-            ['agent:lorebook', 'Lorebook Agent (default)'],
-            ['agent:tracker', 'State Tracker'],
-            ['narrator', 'Narrator'],
-        ], savedWorldModel);
-        populate(scenarioModelSelect, [
-            ['same:world', 'Same as World Generation (default)'],
-            ['narrator', 'Narrator'],
-        ], savedScenarioModel);
-    }
-
     function refreshMeta() {
-        syncWorldTierControls();
-        const counts = readCounts();
-        const importInput = importControls?.hasSource() ? importControls.getValue() : null;
+        const { counts, importInput, includeEconomy } = neutralizeWorldCreationInputs({
+            worldSelected: Boolean(worldSelection),
+            counts: readCounts(),
+            importInput: importControls?.hasSource() ? importControls.getValue() : null,
+            includeEconomy: economyAnchorCb ? Boolean(economyAnchorCb.checked) : true,
+        });
         const includeCharacter = createCharCb ? Boolean(createCharCb.checked) : true;
-        const includeEconomy = economyAnchorCb ? Boolean(economyAnchorCb.checked) : true;
         const estimate = estimateAdventureModelCalls({ importInput, counts, includeEconomy, includeCharacter });
         if (callEstimateEl) {
             const approx = estimate.uncertain ? '~' : '';
@@ -608,8 +672,8 @@ export function bindAdventureWizardEvents(rootEl) {
 
         const totalEntities = counts.LOC + counts.FAC + counts.NPC;
         const resolved = resolveAdventureStageConnections({
-            worldChoice: worldModelSelect?.value || 'agent:lorebook',
-            scenarioChoice: scenarioModelSelect?.value || 'same:world',
+            worldChoice: 'agent:lorebook',
+            scenarioChoice: 'same:world',
             savedSettings: readSavedConnectionSettings(),
             profiles: profilesData.all || [],
             narrator: readLiveNarratorConnectionInfo(),
@@ -622,19 +686,6 @@ export function bindAdventureWizardEvents(rootEl) {
             },
         });
         latestResolvedConnections = resolved;
-
-        if (modelsPreviewEl) {
-            modelsPreviewEl.innerHTML = resolved.enabledList.map(stage => {
-                const statusClass = stage.available ? 'rt-aw-model-ok' : 'rt-aw-model-bad';
-                const modelText = stage.available
-                    ? `${escapeHtml(stage.profileName)} · ${escapeHtml(stage.model || 'default')}`
-                    : escapeHtml(stage.error || stage.profileName);
-                return `<div class="rt-aw-model-row ${statusClass}">
-                    <span class="rt-aw-model-stage">${escapeHtml(stage.label)}</span>
-                    <span class="rt-aw-model-value">${modelText}</span>
-                </div>`;
-            }).join('');
-        }
 
         if (narratorWarningEl) {
             if (resolved.sharedNarratorStages.length) {
@@ -660,14 +711,15 @@ export function bindAdventureWizardEvents(rootEl) {
         updateButtons(latestState || coordinator.getState());
     }
 
-    async function loadProfiles() {
-        if (profilesLoading) return;
-        profilesLoading = true;
-        if (refreshModelsBtn) refreshModelsBtn.disabled = true;
+    function loadProfiles() {
+        profilesLoading ??= fetchProfiles();
+        return profilesLoading;
+    }
+
+    async function fetchProfiles() {
         try {
             profilesData = await loadAdventureWizardProfiles();
             profilesLoaded = true;
-            refreshModelSelectors();
             refreshMeta();
         } catch (error) {
             if (profileErrorEl) {
@@ -675,20 +727,24 @@ export function bindAdventureWizardEvents(rootEl) {
                 profileErrorEl.style.display = '';
             }
         } finally {
-            profilesLoading = false;
-            if (refreshModelsBtn) refreshModelsBtn.disabled = false;
+            profilesLoading = null;
         }
     }
 
     function readWizardConfig() {
-        const counts = readCounts();
-        const importInput = importControls?.hasSource() ? importControls.getValue() : null;
+        const { counts, importInput, includeEconomy, premise, worldInstructions } = neutralizeWorldCreationInputs({
+            worldSelected: Boolean(worldSelection),
+            counts: readCounts(),
+            importInput: importControls?.hasSource() ? importControls.getValue() : null,
+            includeEconomy: economyAnchorCb ? Boolean(economyAnchorCb.checked) : true,
+            premise: premiseInput?.value?.trim() || '',
+            worldInstructions: worldInstructionsInput?.value?.trim() || '',
+        });
         const includeCharacter = createCharCb ? Boolean(createCharCb.checked) : true;
-        const includeEconomy = economyAnchorCb ? Boolean(economyAnchorCb.checked) : true;
         const totalEntities = counts.LOC + counts.FAC + counts.NPC;
         const resolved = latestResolvedConnections || resolveAdventureStageConnections({
-            worldChoice: worldModelSelect?.value || 'agent:lorebook',
-            scenarioChoice: scenarioModelSelect?.value || 'same:world',
+            worldChoice: 'agent:lorebook',
+            scenarioChoice: 'same:world',
             savedSettings: readSavedConnectionSettings(),
             profiles: profilesData.all || [],
             narrator: readLiveNarratorConnectionInfo(),
@@ -702,14 +758,15 @@ export function bindAdventureWizardEvents(rootEl) {
         });
         return {
             genre: selectedGenre,
-            premise: premiseInput?.value?.trim() || '',
-            worldInstructions: [worldInstructionsInput?.value?.trim(), worldMapFlavorInput?.value?.trim()].filter(Boolean).join('\n\n'),
+            libraryWorld: worldSelection ? { ...worldSelection } : null,
+            deferOpening: Boolean(worldSelection),
+            premise,
+            worldInstructions,
             importInput,
             counts,
-            ...(readWorldMapTierPlan() ? { worldMapTierPlan: readWorldMapTierPlan() } : {}),
             economyAnchor: includeEconomy,
             createCharacter: includeCharacter,
-            guideWorldWithCharacter: Boolean(guideWorldCb?.checked),
+            guideWorldWithCharacter: !worldSelection && Boolean(guideWorldCb?.checked),
             connectToWorld: connectWorldCb ? Boolean(connectWorldCb.checked) : true,
             character: {
                 nameVal: charNameInput?.value?.trim() || '',
@@ -747,21 +804,36 @@ export function bindAdventureWizardEvents(rootEl) {
     function updateButtons(s) {
         const running = Boolean(s?.running);
         const busy = running || autofillRunning;
+        const worldLocked = Boolean(s?.chatId);
+        for (const button of modeButtons) {
+            if (!button.classList.contains('is-busy')) button.disabled = busy || worldLocked;
+        }
+        if (goal) goal.disabled = busy || worldLocked;
+        const shared = section.querySelector('.rt-quickstart');
+        if (shared) shared.inert = busy;
+        if (picker) picker.disabled = busy || worldLocked;
+        if (createWorldBtn) createWorldBtn.disabled = busy || worldLocked;
         const canLaunch = Boolean(latestResolvedConnections?.canLaunch ?? true);
         const includeCharacter = createCharCb ? Boolean(createCharCb.checked) : true;
 
         if (generateBtn) {
-            generateBtn.disabled = busy || !canLaunch || Boolean(s?.openingDone);
+            generateBtn.hidden = Boolean(s?.phase?.startsWith('checkpoint-'));
+            generateBtn.disabled = busy || !canLaunch || Boolean(s?.openingDone) || generateBtn.hidden;
             generateBtn.textContent = !includeCharacter
-                ? '🗺️ Build World'
+                ? '🗺️ Prepare Adventure'
                 : (reviewModeCb?.checked ? '🗺️ Generate & Review' : '🗺️ Generate & Play');
         }
         if (fillMeBtn) fillMeBtn.disabled = busy || Boolean(s?.openingDone);
         if (fillMeInstructionsBtn) fillMeInstructionsBtn.disabled = busy || Boolean(s?.openingDone);
-        if (fillPageBtn) fillPageBtn.disabled = busy || Boolean(s?.openingDone) || currentTab === 'review';
+        if (fillScope) {
+            fillScope.disabled = busy || Boolean(s?.openingDone);
+            if (worldSelection && fillScope.value === 'world') fillScope.value = 'character';
+        }
+        const worldUnavailable = selectedSection() === 'world' && Boolean(worldSelection);
+        if (fillPageBtn) fillPageBtn.disabled = busy || Boolean(s?.openingDone) || worldUnavailable;
         if (resetAllBtn) resetAllBtn.disabled = busy || Boolean(s?.openingDone);
         if (autofillRunBtn) autofillRunBtn.disabled = busy || Boolean(s?.openingDone);
-        if (autofillRunPageBtn) autofillRunPageBtn.disabled = busy || Boolean(s?.openingDone) || currentTab === 'review';
+        if (autofillRunPageBtn) autofillRunPageBtn.disabled = busy || Boolean(s?.openingDone) || worldUnavailable;
         if (autofillCancelPromptBtn) autofillCancelPromptBtn.disabled = busy;
         if (autofillInstructionsInput) autofillInstructionsInput.disabled = busy;
         if (cancelBtn) {
@@ -796,13 +868,15 @@ export function bindAdventureWizardEvents(rootEl) {
                 return;
             }
             if (charFieldsEl?.contains(el)) {
-                /** @type {HTMLInputElement} */ (el).disabled = lockFields || !includeCharacter;
+                /** @type {HTMLInputElement} */ (el).disabled = lockFields || (!includeCharacter && goal?.value !== 'character');
                 return;
             }
             /** @type {HTMLInputElement} */ (el).disabled = lockFields;
         });
-        if (charFieldsEl) charFieldsEl.classList.toggle('is-disabled', !includeCharacter);
-        genreButtons.forEach(btn => { /** @type {HTMLButtonElement} */ (btn).disabled = lockFields; });
+        if (charFieldsEl) charFieldsEl.classList.toggle('is-disabled', !includeCharacter && goal?.value !== 'character');
+        genreButtons.forEach(btn => {
+            if (!btn.classList.contains('is-busy')) btn.disabled = lockFields || Boolean(worldSelection);
+        });
         if (lockFields) {
             section.querySelectorAll('#rt-aw-date-seg button, #rt-aw-clock-seg button').forEach(btn => {
                 /** @type {HTMLButtonElement} */ (btn).disabled = true;
@@ -810,10 +884,14 @@ export function bindAdventureWizardEvents(rootEl) {
         } else {
             refreshCalendarConfiguration();
         }
-        if (rollNameBtn) rollNameBtn.disabled = lockFields || !includeCharacter;
-        if (worldModelSelect) worldModelSelect.disabled = lockFields;
-        if (scenarioModelSelect) scenarioModelSelect.disabled = lockFields;
+        if (rollNameBtn && !rollNameBtn.classList.contains('is-busy')) {
+            rollNameBtn.disabled = lockFields || !(worldSelection || section.querySelector('.rt-quickstart-genre-btn.is-selected'));
+        }
         importControls?.setDisabled(lockFields);
+        // Re-apply the saved-world lock last: the loops above re-enable controls
+        // on every render, and world-creation fields stay taken away while a
+        // saved world is loaded.
+        applyWorldCreationLock(rootEl, Boolean(worldSelection));
     }
 
     function renderReview(s) {
@@ -872,29 +950,17 @@ export function bindAdventureWizardEvents(rootEl) {
         }
         updateElapsed(s);
 
-        if (entityProgressEl) {
-            const req = s.requestedCounts || readCounts();
-            const gen = s.generatedCounts || { LOC: 0, FAC: 0, NPC: 0 };
-            const parts = [];
-            if (activeWorldMapStats) {
-                parts.push(`World Map: ${activeWorldMapStats.t1} T1 · ${activeWorldMapStats.t2} T2 · ${activeWorldMapStats.routes} route${activeWorldMapStats.routes === 1 ? '' : 's'}`);
-            } else if (req.LOC > 0 || gen.LOC > 0) {
-                parts.push(`Locations ${gen.LOC}/${req.LOC}`);
-            }
-            if (req.FAC > 0 || gen.FAC > 0) parts.push(`Factions ${gen.FAC}/${req.FAC}`);
-            if (req.NPC > 0 || gen.NPC > 0) parts.push(`NPCs ${gen.NPC}/${req.NPC}`);
-            entityProgressEl.textContent = parts.length ? parts.join(' · ') : 'No additional entities requested';
-        }
-
         if (statusEl) {
-            statusEl.textContent = s.currentOperation || 'Configure your adventure and click Generate & Play.';
+            statusEl.textContent = s.currentOperation || '';
         }
 
         renderReview(s);
         updateButtons(s);
 
-        if (s.phase === 'checkpoint-scenario' || s.phase === 'checkpoint-character') {
-            switchTab('review');
+        if (review) {
+            const checkpoint = s.phase === 'checkpoint-scenario' || s.phase === 'checkpoint-character';
+            review.style.display = checkpoint || s.phase === 'failed' || s.importArtwork ? '' : 'none';
+            if (checkpoint) fitExpandedTextareas();
         }
     }
 
@@ -904,14 +970,15 @@ export function bindAdventureWizardEvents(rootEl) {
         if (!profilesLoaded) await loadProfiles();
         refreshMeta();
         if (!latestResolvedConnections?.canLaunch) {
-            toastr.error(latestResolvedConnections?.unavailableStages?.[0]?.error || 'Select an available generation profile before launching.', 'Create Adventure');
+            toastr.error(latestResolvedConnections?.unavailableStages?.[0]?.error || 'Select an available generation profile before launching.', 'Instant Action Advanced');
             return;
         }
-        if (importControls?.hasSource()) {
+        if (!worldSelection && importControls?.hasSource()) {
             const check = importControls.validate({ allowEmpty: false });
             if (!check.ok) {
-                switchTab('world');
-                toastr.error(check.error, 'Create Adventure');
+                if (campaignSettings) campaignSettings.open = true;
+                toastr.info('Check the import in Manage / Create → Fresh campaign settings.');
+                toastr.error(check.error, 'Instant Action Advanced');
                 return;
             }
         }
@@ -929,15 +996,15 @@ export function bindAdventureWizardEvents(rootEl) {
                 resetAllTextareaHeights();
                 if (outcome.worldOnly) {
                     view?.syncMemoView?.();
-                    toastr.success('World ready — create your character to begin.', 'Create Adventure');
+                    toastr.success('Adventure ready. Create your character to begin.', 'Instant Action Advanced');
                 } else {
-                    toastr.success(`Adventure ready: ${outcome.state?.character?.charName || 'Begin'}`, 'Create Adventure');
+                    toastr.success(`Adventure ready: ${outcome.state?.character?.charName || 'Begin'}`, 'Instant Action Advanced');
                 }
             } else if (outcome?.cancelled) {
-                toastr.info('Create Adventure cancelled. Committed lore was preserved.', 'Create Adventure');
+                toastr.info('Instant Action Advanced cancelled. Committed lore was preserved.', 'Instant Action Advanced');
             } else if (outcome?.failedStage) {
                 if (!isServerGenerationFailureHandled(outcome.error)) {
-                    toastr.error(`Stopped at ${outcome.failedStage.stage}: ${outcome.failedStage.message}`, 'Create Adventure', { timeOut: 8000 });
+                    toastr.error(`Stopped at ${outcome.failedStage.stage}: ${outcome.failedStage.message}`, 'Instant Action Advanced', { timeOut: 8000 });
                 }
             }
         } finally {
@@ -945,220 +1012,22 @@ export function bindAdventureWizardEvents(rootEl) {
         }
     }
 
-    // Toggle drawer
-    toggleBtn?.addEventListener('click', () => {
-        const open = section.classList.toggle('is-open');
-        toggleBtn.setAttribute('aria-expanded', String(open));
-        if (bodyEl) bodyEl.style.display = open ? '' : 'none';
-        if (open) {
-            refreshMeta();
-            fitExpandedTextareas();
-            if (isWorldMapsOn()) void refreshWorldMapPreview();
-            if (!profilesLoaded) void loadProfiles();
-        }
-        saveWizardDraft();
-    });
-
-    // Tabs
-    tabButtons.forEach(btn => {
-        btn.addEventListener('click', () => {
-            const tab = btn.getAttribute('data-aw-tab') || 'world';
-            switchTab(tab);
-            refreshMeta();
-            if (tab === 'worldmap' && isWorldMapsOn()) void refreshWorldMapPreview();
-            saveWizardDraft();
-        });
-    });
-
-    function activeWorldMapChatId() {
-        return latestState?.chatId || getChatIdentity()?.chatId || '';
-    }
-
-    async function refreshWorldMapPreview() {
-        if (!worldMapPreviewEl || !worldMapStatusEl) return;
-        const chatId = activeWorldMapChatId();
-        if (!chatId) {
-            lastWorldMapSource = null;
-            activeWorldMapStats = null;
-            worldMapPreviewEl.style.display = 'none';
-            worldMapPreviewEl.replaceChildren();
-            if (deleteWorldMapBtn) deleteWorldMapBtn.disabled = true;
-            if (openWorldMapViewerBtn) openWorldMapViewerBtn.disabled = true;
-            syncFinishExistingMapButton();
-            renderState(latestState || coordinator.getState());
-            worldMapStatusEl.textContent = 'Click "Generate World Map Only" to create a new world map and preview it here.';
-            return;
-        }
-        worldMapStatusEl.textContent = 'Loading world map preview…';
-        try {
-            const data = await readAdventureWorldMap({ chatId });
-            lastWorldMapSource = data.source || null;
-            if (!data.active) {
-                activeWorldMapStats = null;
-                worldMapPreviewEl.style.display = 'none';
-                worldMapPreviewEl.replaceChildren();
-                if (deleteWorldMapBtn) deleteWorldMapBtn.disabled = true;
-                syncFinishExistingMapButton();
-                renderState(latestState || coordinator.getState());
-                worldMapStatusEl.textContent = data.disabled
-                    ? 'World Maps is currently turned off in Components.'
-                    : 'No world map generated for this campaign yet.';
-                return;
-            }
-            worldMapPreviewEl.style.display = '';
-            mountWorldChart(worldMapPreviewEl, data, () => {});
-            if (deleteWorldMapBtn) deleteWorldMapBtn.disabled = false;
-            if (openWorldMapViewerBtn) openWorldMapViewerBtn.disabled = false;
-            const t1 = data.territories?.length || 0;
-            const t2 = data.sites?.length || 0;
-            const r = data.routes?.length || 0;
-            activeWorldMapStats = { t1, t2, routes: r };
-            syncFinishExistingMapButton();
-            renderState(latestState || coordinator.getState());
-            worldMapStatusEl.textContent = `Active world map: ${t1} region${t1 === 1 ? '' : 's'} · ${t2} site${t2 === 1 ? '' : 's'} · ${r} route${r === 1 ? '' : 's'}.`;
-        } catch (error) {
-            worldMapStatusEl.textContent = error.message || 'Could not load world map preview.';
-        }
-    }
-
-    genWorldMapOnlyBtn?.addEventListener('click', () => {
-        if (!isWorldMapsOn()) {
-            toastr.warning('Enable World Maps in Components first.', 'World Map');
-            return;
-        }
-        const t1 = clampT1Count(t1CountInput?.value);
-        const t2Per = clampT2PerT1Count(t2PerT1Input?.value);
-        const locTotal = Math.min(20, t1 + t1 * t2Per);
-        if (locTotal <= 0) {
-            toastr.warning('Set at least 1 Region (T1) before generating.', 'World Map');
-            return;
-        }
-        void runWithHold(async () => {
-            const origHtml = genWorldMapOnlyBtn.innerHTML;
-            genWorldMapOnlyBtn.disabled = true;
-            genWorldMapOnlyBtn.classList.add('is-busy');
-            genWorldMapOnlyBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Generating World Map…';
-            if (worldMapStatusEl) worldMapStatusEl.textContent = 'Generating world map regions, sites, and routes…';
-            try {
-                const base = readWizardConfig();
-                const flavor = worldMapFlavorInput?.value?.trim() || '';
-                const worldOnlyConfig = {
-                    ...base,
-                    counts: { LOC: locTotal, FAC: 0, NPC: 0 },
-                    worldMapTierPlan: { t1Count: t1, t2PerT1: t2Per },
-                    worldInstructions: flavor || base.worldInstructions,
-                    premise: base.premise || flavor,
-                    economyAnchor: false,
-                    createCharacter: false,
-                    reviewMode: false,
-                };
-                const outcome = await coordinator.runFull(worldOnlyConfig);
-                if (outcome?.completed) {
-                    switchTab('worldmap');
-                    await refreshWorldMapPreview();
-                }
-                return outcome;
-            } finally {
-                genWorldMapOnlyBtn.disabled = false;
-                genWorldMapOnlyBtn.classList.remove('is-busy');
-                genWorldMapOnlyBtn.innerHTML = origHtml;
-            }
-        });
-    });
-
-    refreshWorldMapBtn?.addEventListener('click', () => {
-        void refreshWorldMapPreview();
-    });
-
-    openWorldMapViewerBtn?.addEventListener('click', () => {
-        if (!lastWorldMapSource) {
-            toastr.warning('No active world map to open.', 'World Map');
-            return;
-        }
-        try {
-            openWorldMap({ initialTab: 'gm' });
-        } catch (error) {
-            toastr.error(error?.message || 'Could not open full world map viewer.', 'World Map');
-        }
-    });
-
-    deleteWorldMapBtn?.addEventListener('click', async () => {
-        const chatId = activeWorldMapChatId();
-        if (!chatId || !lastWorldMapSource) {
-            toastr.warning('No active world map to delete.', 'World Map');
-            return;
-        }
-        if (typeof globalThis.confirm === 'function' && !globalThis.confirm('Delete the current world map and its location lore entries so you can redo it?')) {
-            return;
-        }
-        if (worldMapStatusEl) worldMapStatusEl.textContent = 'Deleting world map…';
-        try {
-            await deleteAdventureWorldMap({ chatId, source: lastWorldMapSource, deleteLocations: true });
-            coordinator.resetWorldMapLocations?.();
-            lastWorldMapSource = null;
-            activeWorldMapStats = null;
-            if (worldMapPreviewEl) {
-                worldMapPreviewEl.style.display = 'none';
-                worldMapPreviewEl.replaceChildren();
-            }
-            if (deleteWorldMapBtn) deleteWorldMapBtn.disabled = true;
-            if (openWorldMapViewerBtn) openWorldMapViewerBtn.disabled = true;
-            syncFinishExistingMapButton();
-            renderState(latestState || coordinator.getState());
-            if (worldMapStatusEl) worldMapStatusEl.textContent = 'World map and its locations deleted. Adjust flavor/counts and click Generate World Map Only to redo.';
-            toastr.success('World map deleted.', 'World Map');
-        } catch (error) {
-            if (worldMapStatusEl) worldMapStatusEl.textContent = error.message || 'Could not delete world map.';
-            toastr.error(error.message || 'Could not delete world map.', 'World Map');
-        }
-    });
-
-    worldMapToggleCb?.addEventListener('change', async () => {
-        const enabled = Boolean(worldMapToggleCb.checked);
-        const control = getWorldMapOptionControl();
-        if (!control.isCurrent()) {
-            worldMapToggleCb.checked = isWorldMapsOn();
-            return;
-        }
-        worldMapToggleCb.disabled = true;
-        try {
-            const result = await control.set('world_maps', enabled);
-            if (result?.detached) return;
-            refreshNarratorOptionViews();
-            document.dispatchEvent(new CustomEvent('multihog:narrator-options-changed', {
-                detail: { key: 'world_maps', enabled },
-            }));
-            if (enabled && activeTab === 'worldmap') {
-                void refreshWorldMapPreview();
-            }
-        } catch (error) {
-            toastr.error(error?.message || 'Could not update World Maps.', 'World Maps');
-        } finally {
-            worldMapToggleCb.disabled = false;
-            syncWorldTierControls();
-        }
-    });
-
-    worldMapFlavorInput?.addEventListener('input', () => saveWizardDraft());
-
-    const onNarratorOptionsChanged = () => {
-        if (!section.isConnected) {
-            document.removeEventListener('multihog:narrator-options-changed', onNarratorOptionsChanged);
-            return;
-        }
+    // The shared drawer controller owns visibility and draft restoration.
+    const refreshAdvanced = () => {
         refreshMeta();
+        if (section.dataset?.mode !== 'advanced' || goal?.value === 'character') return;
+        fitExpandedTextareas();
+        if (!profilesLoaded) void loadProfiles();
     };
-    document.addEventListener('multihog:narrator-options-changed', onNarratorOptionsChanged);
+    toggleBtn?.addEventListener('click', refreshAdvanced);
+    for (const button of modeButtons) button.addEventListener('click', refreshAdvanced);
+    goal?.addEventListener('change', refreshAdvanced);
+    fillScope?.addEventListener('change', refreshMeta);
 
-    // Genre selection
+    // Quick Start handles the selection. Rebuild the genre-specific archetypes here.
     genreButtons.forEach(btn => {
         btn.addEventListener('click', () => {
             selectedGenre = btn.getAttribute('data-genre') || 'fantasy';
-            genreButtons.forEach(b => {
-                const isSel = b === btn;
-                b.classList.toggle('is-selected', isSel);
-                b.setAttribute('aria-pressed', String(isSel));
-            });
             populateArchetypeSelect(charClassSelect, selectedGenre);
             coordinator.noteUpstreamChange(readWizardConfig());
             saveWizardDraft();
@@ -1167,12 +1036,7 @@ export function bindAdventureWizardEvents(rootEl) {
 
     populateArchetypeSelect(charClassSelect, selectedGenre);
 
-    rollNameBtn?.addEventListener('click', () => {
-        if (charNameInput) charNameInput.value = pickGenreCharacterName(selectedGenre);
-        saveWizardDraft();
-    });
-
-    for (const input of [locCountInput, facCountInput, npcCountInput]) {
+    for (const input of [facCountInput, npcCountInput]) {
         input?.addEventListener('input', () => {
             countsTouchedByUser = true;
             refreshMeta();
@@ -1185,33 +1049,13 @@ export function bindAdventureWizardEvents(rootEl) {
             saveWizardDraft();
         });
     }
-    for (const [input, clampFn] of [[t1CountInput, clampT1Count], [t2PerT1Input, clampT2PerT1Count]]) {
-        input?.addEventListener('input', () => {
-            countsTouchedByUser = true;
-            refreshMeta();
-            saveWizardDraft();
-        });
-        input?.addEventListener('change', () => {
-            countsTouchedByUser = true;
-            input.value = String(clampFn(input.value));
-            refreshMeta();
-            saveWizardDraft();
-        });
-    }
-
-    personaWordsSelect?.addEventListener('change', () => {
-        if (personaWordsCustom) {
-            personaWordsCustom.style.display = personaWordsSelect.value === 'other' ? 'inline-block' : 'none';
-        }
-        saveWizardDraft();
-    });
 
     for (const field of [premiseInput, worldInstructionsInput, startingCircumstancesInput, openingInstructionsInput, charInstructionsInput, connectWorldCb, guideWorldCb]) {
         field?.addEventListener('input', () => { coordinator.noteUpstreamChange(readWizardConfig()); saveWizardDraft(); });
         field?.addEventListener('change', () => { coordinator.noteUpstreamChange(readWizardConfig()); saveWizardDraft(); });
     }
 
-    for (const field of [charNameInput, charClassSelect, charLevelSelect, randomLevelCb, gearTierSelect, personaWordsCustom]) {
+    for (const field of [charNameInput, charClassSelect, charLevelSelect, randomLevelCb, gearTierSelect, personaWordsSelect, personaWordsCustom]) {
         field?.addEventListener('input', saveWizardDraft);
         field?.addEventListener('change', saveWizardDraft);
     }
@@ -1226,9 +1070,6 @@ export function bindAdventureWizardEvents(rootEl) {
         saveWizardDraft();
     });
     reviewModeCb?.addEventListener('change', () => { updateButtons(latestState || coordinator.getState()); saveWizardDraft(); });
-    worldModelSelect?.addEventListener('change', () => { savedWorldModel = worldModelSelect.value; refreshMeta(); saveWizardDraft(); });
-    scenarioModelSelect?.addEventListener('change', () => { savedScenarioModel = scenarioModelSelect.value; refreshMeta(); saveWizardDraft(); });
-    refreshModelsBtn?.addEventListener('click', () => void loadProfiles());
 
     scenarioEditor?.addEventListener('input', () => {
         coordinator.updateScenarioDraft(scenarioEditor.value);
@@ -1236,28 +1077,6 @@ export function bindAdventureWizardEvents(rootEl) {
 
     generateBtn?.addEventListener('click', () => {
         void runWithHold(() => coordinator.runFull(readWizardConfig()));
-    });
-
-    finishExistingMapBtn?.addEventListener('click', () => {
-        void runWithHold(async () => {
-            const origHtml = finishExistingMapBtn.innerHTML;
-            finishExistingMapBtn.disabled = true;
-            finishExistingMapBtn.classList.add('is-busy');
-            finishExistingMapBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Finishing Adventure…';
-            try {
-                const base = readWizardConfig();
-                const resumeConfig = {
-                    ...base,
-                    counts: { ...base.counts, LOC: 0 },
-                };
-                delete resumeConfig.worldMapTierPlan;
-                return await coordinator.runFull(resumeConfig);
-            } finally {
-                finishExistingMapBtn.disabled = false;
-                finishExistingMapBtn.classList.remove('is-busy');
-                finishExistingMapBtn.innerHTML = origHtml;
-            }
-        });
     });
 
     continueCharBtn?.addEventListener('click', () => {
@@ -1303,17 +1122,16 @@ export function bindAdventureWizardEvents(rootEl) {
     }
 
     function readCurrentAutofillFields() {
-        return {
+        const worldFields = worldSelection ? {} : {
             genre: selectedGenre,
             startTime: startTimeInput?.value?.trim() || '',
             premise: premiseInput?.value?.trim() || '',
             worldInstructions: worldInstructionsInput?.value?.trim() || '',
-            countLoc: clampCount(locCountInput?.value),
             countFac: clampCount(facCountInput?.value),
             countNpc: clampCount(npcCountInput?.value),
-            countT1: clampT1Count(t1CountInput?.value),
-            countT2PerT1: clampT2PerT1Count(t2PerT1Input?.value),
-            worldMapFlavor: worldMapFlavorInput?.value?.trim() || '',
+        };
+        return {
+            ...worldFields,
             charName: charNameInput?.value?.trim() || '',
             charClass: charClassSelect?.value || '__random__',
             charLevel: charLevelSelect?.value || '',
@@ -1326,11 +1144,10 @@ export function bindAdventureWizardEvents(rootEl) {
     function applyAutofillResult(filled, { page = 'all' } = {}) {
         if (!filled || typeof filled !== 'object') return;
         const applyWorld = page === 'all' || page === 'world';
-        const applyWorldMap = page === 'all' || page === 'worldmap';
         const applyCharacter = page === 'all' || page === 'character';
         const applyAdventure = page === 'all' || page === 'adventure';
 
-        if (applyWorld && typeof filled.genre === 'string' && ['fantasy', 'realistic', 'scifi', 'horror'].includes(filled.genre)) {
+        if (applyWorld && !worldSelection && typeof filled.genre === 'string' && ['fantasy', 'realistic', 'scifi', 'horror'].includes(filled.genre)) {
             selectedGenre = filled.genre;
             genreButtons.forEach(b => {
                 const isSel = b.getAttribute('data-genre') === selectedGenre;
@@ -1339,26 +1156,19 @@ export function bindAdventureWizardEvents(rootEl) {
             });
             populateArchetypeSelect(charClassSelect, selectedGenre);
         }
-        if ((applyWorld || applyAdventure) && startTimeInput && !startTimeInput.disabled && filled.startTime) {
+        if (!worldSelection && (applyWorld || applyAdventure) && startTimeInput && !startTimeInput.disabled && filled.startTime) {
             const formatted = formatAutofillTime(filled.startTime);
             if (formatted) {
                 startTimeInput.value = formatted;
                 startTimeInput.dispatchEvent(new Event('input', { bubbles: true }));
             }
         }
-        if (applyWorld) {
+        if (applyWorld && !worldSelection) {
             if (premiseInput && typeof filled.premise === 'string') premiseInput.value = filled.premise;
             if (worldInstructionsInput && typeof filled.worldInstructions === 'string') worldInstructionsInput.value = filled.worldInstructions;
             countsTouchedByUser = true;
-            if (locCountInput && typeof filled.countLoc === 'number') locCountInput.value = String(clampCount(filled.countLoc));
             if (facCountInput && typeof filled.countFac === 'number') facCountInput.value = String(clampCount(filled.countFac));
             if (npcCountInput && typeof filled.countNpc === 'number') npcCountInput.value = String(clampCount(filled.countNpc));
-        }
-        if (applyWorldMap) {
-            countsTouchedByUser = true;
-            if (t1CountInput && typeof filled.countT1 === 'number') t1CountInput.value = String(clampT1Count(filled.countT1));
-            if (t2PerT1Input && typeof filled.countT2PerT1 === 'number') t2PerT1Input.value = String(clampT2PerT1Count(filled.countT2PerT1));
-            if (worldMapFlavorInput && typeof filled.worldMapFlavor === 'string') worldMapFlavorInput.value = filled.worldMapFlavor;
         }
         if (applyCharacter && createCharCb?.checked !== false) {
             if (charNameInput && typeof filled.charName === 'string') charNameInput.value = filled.charName;
@@ -1375,6 +1185,7 @@ export function bindAdventureWizardEvents(rootEl) {
             if (startingCircumstancesInput && typeof filled.startingCircumstances === 'string') startingCircumstancesInput.value = filled.startingCircumstances;
             if (openingInstructionsInput && typeof filled.openingInstructions === 'string') openingInstructionsInput.value = filled.openingInstructions;
         }
+        section.dispatchEvent?.(new Event('instant-setup'));
         for (const key of PAGE_TEXTAREA_KEYS[page] || PAGE_TEXTAREA_KEYS.all) {
             if (autofillTextareas[key]?.value) expandedFields.add(key);
         }
@@ -1386,6 +1197,7 @@ export function bindAdventureWizardEvents(rootEl) {
 
     function resetAllFields() {
         if (autofillRunning || latestState?.running) return;
+        if (coordinator.reset && !coordinator.reset()) return;
         selectedGenre = 'fantasy';
         genreButtons.forEach(b => {
             const isSel = b.getAttribute('data-genre') === selectedGenre;
@@ -1401,9 +1213,6 @@ export function bindAdventureWizardEvents(rootEl) {
         setAutofillPromptOpen(false);
         const hasImport = Boolean(importControls?.hasSource());
         countsTouchedByUser = false;
-        if (locCountInput) locCountInput.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_COUNTS.LOC);
-        if (t1CountInput) t1CountInput.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_WORLD_TIERS.T1);
-        if (t2PerT1Input) t2PerT1Input.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_WORLD_TIERS.T2_PER_T1);
         if (facCountInput) facCountInput.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_COUNTS.FAC);
         if (npcCountInput) npcCountInput.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_COUNTS.NPC);
         if (economyAnchorCb) economyAnchorCb.checked = true;
@@ -1426,22 +1235,24 @@ export function bindAdventureWizardEvents(rootEl) {
             personaWordsCustom.style.display = 'none';
         }
         resetAllTextareaHeights();
-        clearOnboardingDraft('adventureWizard');
+        section.dispatchEvent?.(new Event('instant-setup'));
+        syncSharedWorldTarget();
+        saveWizardDraft();
         coordinator.noteUpstreamChange(readWizardConfig());
         refreshMeta();
         renderReview(latestState || coordinator.getState());
         if (statusEl) statusEl.textContent = 'Adventure fields reset to defaults.';
-        toastr.info('Create Adventure fields reset to defaults.', 'Create Adventure');
+        toastr.info('Instant Action Advanced fields reset to defaults.', 'Instant Action Advanced');
     }
 
     async function runAutofill({ instructions = '', page = 'all', triggerBtn = fillMeBtn, closePrompt = page === 'all' } = {}) {
         if (autofillRunning || latestState?.running) return;
-        if (page === 'worldmap' && !isWorldMapsOn()) {
-            toastr.warning('Enable World Maps first to fill the World Map tab.', 'Fill This Page');
+        if (page === 'world' && worldSelection) {
+            toastr.warning('World-creation fields are taken away while a saved world is loaded. Fill the character or opening section, or clear the world to start fresh.', 'Fill Section');
             return;
         }
         if (page === 'character' && createCharCb && !createCharCb.checked) {
-            toastr.warning('Enable "Create character" first to fill the Character tab.', 'Fill This Page');
+            toastr.warning('Enable "Create character" first to fill the character section.', 'Fill Section');
             return;
         }
         if (!profilesLoaded) await loadProfiles();
@@ -1453,7 +1264,7 @@ export function bindAdventureWizardEvents(rootEl) {
         }
         const origHtml = triggerBtn?.innerHTML || '';
         const isPage = page !== 'all';
-        const actionLabel = isPage ? 'Fill This Page' : 'Fill for Me';
+        const actionLabel = isPage ? 'Fill Section' : 'Fill for Me';
         autofillRunning = true;
         autofillController = new AbortController();
         if (triggerBtn) {
@@ -1462,7 +1273,7 @@ export function bindAdventureWizardEvents(rootEl) {
         }
         if (statusEl) {
             statusEl.textContent = isPage
-                ? `Drafting this tab with ${worldStage.profileName}…`
+                ? `Drafting this section with ${worldStage.profileName}…`
                 : `Drafting adventure setup with ${worldStage.profileName}…`;
         }
         updateButtons(latestState || coordinator.getState());
@@ -1472,9 +1283,9 @@ export function bindAdventureWizardEvents(rootEl) {
                 instructions,
                 page,
                 ...(isPage ? { currentFields: readCurrentAutofillFields() } : {}),
-                worldMapsEnabled: isWorldMapsOn(),
+                worldMapsEnabled: false,
                 createCharacter: createCharCb ? Boolean(createCharCb.checked) : true,
-                hasImport: Boolean(importControls?.hasSource()),
+                hasImport: !worldSelection && Boolean(importControls?.hasSource()),
                 connectionSettings: worldStage.connectionSettings,
                 signal: autofillController.signal,
             });
@@ -1484,11 +1295,11 @@ export function bindAdventureWizardEvents(rootEl) {
             if (closePrompt) setAutofillPromptOpen(false);
             if (statusEl) {
                 statusEl.textContent = isPage
-                    ? 'Current tab filled — review or edit before launching.'
-                    : 'Adventure fields filled — review or edit any tab, then click Generate & Play.';
+                    ? 'Selected section filled — review or edit before launching.'
+                    : 'Adventure fields filled — review or edit the setup, then click Generate & Play.';
             }
             toastr.success(
-                isPage ? 'Tab fields drafted from your current setup.' : 'Adventure fields drafted. Review and edit before launching.',
+                isPage ? 'Section fields drafted from your current setup.' : 'Adventure fields drafted. Review and edit before launching.',
                 actionLabel,
             );
         } catch (error) {
@@ -1497,7 +1308,7 @@ export function bindAdventureWizardEvents(rootEl) {
                 toastr.info(`${actionLabel} cancelled.`, actionLabel);
             } else if (!isServerGenerationFailureHandled(error)) {
                 if (statusEl) statusEl.textContent = error?.message || `${actionLabel} failed.`;
-                toastr.error(error?.message || 'Could not auto-fill Create Adventure.', actionLabel);
+                toastr.error(error?.message || 'Could not auto-fill Instant Action Advanced.', actionLabel);
             }
         } finally {
             autofillRunning = false;
@@ -1520,10 +1331,10 @@ export function bindAdventureWizardEvents(rootEl) {
     });
 
     fillPageBtn?.addEventListener('click', () => {
-        if (!['world', 'worldmap', 'character', 'adventure'].includes(currentTab)) return;
+        if (!['world', 'character', 'adventure'].includes(selectedSection())) return;
         const promptOpen = autofillPromptEl?.style.display !== 'none';
         const instructions = promptOpen ? (autofillInstructionsInput?.value?.trim() || '') : '';
-        void runAutofill({ instructions, page: currentTab, triggerBtn: fillPageBtn });
+        void runAutofill({ instructions, page: selectedSection(), triggerBtn: fillPageBtn });
     });
 
     resetAllBtn?.addEventListener('click', () => {
@@ -1545,14 +1356,14 @@ export function bindAdventureWizardEvents(rootEl) {
     });
 
     autofillRunPageBtn?.addEventListener('click', () => {
-        if (!['world', 'worldmap', 'character', 'adventure'].includes(currentTab)) return;
+        if (!['world', 'character', 'adventure'].includes(selectedSection())) return;
         const text = autofillInstructionsInput?.value?.trim() || '';
         if (!text) {
-            toastr.warning('Enter instructions first, or use Fill This Page above.', 'Fill This Page');
+            toastr.warning('Enter instructions first, or use Fill Section above.', 'Fill Section');
             autofillInstructionsInput?.focus();
             return;
         }
-        void runAutofill({ instructions: text, page: currentTab, triggerBtn: autofillRunPageBtn, closePrompt: true });
+        void runAutofill({ instructions: text, page: selectedSection(), triggerBtn: autofillRunPageBtn, closePrompt: true });
     });
 
     autofillInstructionsInput?.addEventListener('keydown', event => {
@@ -1571,29 +1382,21 @@ export function bindAdventureWizardEvents(rootEl) {
     const rawSavedDraft = readOnboardingDraft('adventureWizard');
     const currentChatId = getChatIdentity()?.chatId || '';
     const savedDraft = rawSavedDraft && rawSavedDraft.chatId && rawSavedDraft.chatId !== currentChatId
+        && !rawSavedDraft.launchedChatId
         ? (clearOnboardingDraft('adventureWizard'), null)
         : rawSavedDraft;
     if (savedDraft) {
+        if (typeof savedDraft.worldId === 'string' && savedDraft.worldId
+            && Number.isInteger(savedDraft.worldRevision) && savedDraft.worldRevision > 0) {
+            worldSelection = { worldId: savedDraft.worldId, revision: savedDraft.worldRevision };
+        }
         if (typeof savedDraft.autofillExpandedFields === 'string' && savedDraft.autofillExpandedFields) {
             for (const key of savedDraft.autofillExpandedFields.split(',')) {
                 if (Object.hasOwn(autofillTextareas, key)) expandedFields.add(key);
             }
         }
-        if (typeof savedDraft.genre === 'string' && ['fantasy', 'realistic', 'scifi', 'horror'].includes(savedDraft.genre)) {
-            selectedGenre = savedDraft.genre;
-            genreButtons.forEach(b => {
-                const isSel = b.getAttribute('data-genre') === selectedGenre;
-                b.classList.toggle('is-selected', isSel);
-                b.setAttribute('aria-pressed', String(isSel));
-            });
-            populateArchetypeSelect(charClassSelect, selectedGenre);
-        }
         if (premiseInput && typeof savedDraft.premise === 'string') premiseInput.value = savedDraft.premise;
         if (typeof savedDraft.countsTouchedByUser === 'boolean') countsTouchedByUser = savedDraft.countsTouchedByUser;
-        if (locCountInput && typeof savedDraft.countLoc === 'number') locCountInput.value = String(clampCount(savedDraft.countLoc));
-        if (t1CountInput && typeof savedDraft.countT1 === 'number') t1CountInput.value = String(clampT1Count(savedDraft.countT1));
-        if (t2PerT1Input && typeof savedDraft.countT2PerT1 === 'number') t2PerT1Input.value = String(clampT2PerT1Count(savedDraft.countT2PerT1));
-        if (worldMapFlavorInput && typeof savedDraft.worldMapFlavor === 'string') worldMapFlavorInput.value = savedDraft.worldMapFlavor;
         if (facCountInput && typeof savedDraft.countFac === 'number') facCountInput.value = String(clampCount(savedDraft.countFac));
         if (npcCountInput && typeof savedDraft.countNpc === 'number') npcCountInput.value = String(clampCount(savedDraft.countNpc));
         if (worldInstructionsInput && typeof savedDraft.worldInstructions === 'string') worldInstructionsInput.value = savedDraft.worldInstructions;
@@ -1601,7 +1404,6 @@ export function bindAdventureWizardEvents(rootEl) {
         if (createCharCb && typeof savedDraft.createCharacter === 'boolean') createCharCb.checked = savedDraft.createCharacter;
         if (guideWorldCb) guideWorldCb.checked = savedDraft.guideWorldWithCharacter === true;
         if (connectWorldCb && typeof savedDraft.connectToWorld === 'boolean') connectWorldCb.checked = savedDraft.connectToWorld;
-        if (charNameInput && typeof savedDraft.charName === 'string') charNameInput.value = savedDraft.charName;
         if (charClassSelect && typeof savedDraft.charClass === 'string' && [...charClassSelect.options].some(o => o.value === savedDraft.charClass)) {
             charClassSelect.value = savedDraft.charClass;
         }
@@ -1621,25 +1423,16 @@ export function bindAdventureWizardEvents(rootEl) {
         if (personaWordsCustom && personaWordsSelect) {
             personaWordsCustom.style.display = personaWordsSelect.value === 'other' ? 'inline-block' : 'none';
         }
-        if (charInstructionsInput && typeof savedDraft.charInstructions === 'string') charInstructionsInput.value = savedDraft.charInstructions;
         if (startingCircumstancesInput && typeof savedDraft.startingCircumstances === 'string') startingCircumstancesInput.value = savedDraft.startingCircumstances;
         if (openingInstructionsInput && typeof savedDraft.openingInstructions === 'string') openingInstructionsInput.value = savedDraft.openingInstructions;
         if (reviewModeCb && typeof savedDraft.reviewMode === 'boolean') reviewModeCb.checked = savedDraft.reviewMode;
-        if (typeof savedDraft.worldModel === 'string') savedWorldModel = savedDraft.worldModel;
-        if (typeof savedDraft.scenarioModel === 'string') savedScenarioModel = savedDraft.scenarioModel;
-        if (typeof savedDraft.activeTab === 'string' && ['world', 'worldmap', 'character', 'adventure'].includes(savedDraft.activeTab)) {
-            switchTab(savedDraft.activeTab);
-        }
-        if (savedDraft.open === true) {
-            section.classList.add('is-open');
-            toggleBtn?.setAttribute('aria-expanded', 'true');
-            if (bodyEl) bodyEl.style.display = '';
-            fitExpandedTextareas();
-            if (!profilesLoaded) void loadProfiles();
-        }
     }
 
-    refreshModelSelectors();
+    if (section.classList.contains('is-open')) refreshAdvanced();
+    syncSharedWorldTarget();
+    if (rootEl.querySelector('#rt-world-bar')) {
+        refreshWorlds();
+    }
     refreshMeta();
     renderState(coordinator.getState());
 }

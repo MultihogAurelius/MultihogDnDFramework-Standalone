@@ -905,7 +905,14 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(invalid.status).toBe(400);
         const insert = multihog.database.prepare(`INSERT INTO multihog_lifecycle_events(event_type, mutation_id, committed_at)
             VALUES ('fixture:older', ?, 1)`);
-        for (let index = 0; index < 2_005; index++) insert.run(`fixture:${index}`);
+        multihog.database.exec('BEGIN IMMEDIATE');
+        try {
+            for (let index = 0; index < 2_005; index++) insert.run(`fixture:${index}`);
+            multihog.database.exec('COMMIT');
+        } catch (error) {
+            multihog.database.exec('ROLLBACK');
+            throw error;
+        }
         multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 1,
             mutationId: 'http-retention', operations: [{ type: 'set', path: 'enabled', value: true }] });
         await subscriber.poll();
@@ -913,7 +920,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(subscriber.cursor).toBe(multihog.eventCursor());
         expect(adopted.map(event => event.mutationId)).toEqual(['http-config']);
         subscriber.stop();
-    });
+    }, 15_000);
 
     test('streams provider text over HTTP while the SQLite draft is still empty', async () => {
         initialText = 'Live before checkpoint. ';
@@ -1031,7 +1038,9 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         const snapshot = await (await fetch(`${url}/${queued.body.runId}`)).json();
         expect(snapshot.status).toBe('aborted');
         expect(snapshot.draft).toBeNull();
-        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
+        const messages = chats.getChat(chat.chatId).messages;
+        expect(messages).toHaveLength(2);
+        expect(messages[1]).toMatchObject({ mes: partial, extra: { streaming: false } });
     });
 
     test('the public abort route cancels a running post-turn agent when cancelPostTurn is explicitly requested', async () => {

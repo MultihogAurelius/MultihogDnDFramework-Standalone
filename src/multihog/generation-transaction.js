@@ -13,14 +13,20 @@ const TABLES = Object.freeze([
     'multihog_narrator_tools',
     'multihog_provider_accounting',
     'multihog_utility_runs', 'multihog_image_jobs', 'multihog_image_media', 'multihog_components', 'multihog_message_variants',
+    'multihog_message_occupancy',
+    'multihog_migration_issues',
     'multihog_bench_timers', 'multihog_bench_returns', 'multihog_bench_departures',
     'multihog_visual_subjects', 'multihog_variant_selection', 'multihog_variant_slots',
     'multihog_stale_waivers', 'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_lifecycle_events',
+    'multihog_chat_rewind_redo',
     'chat_stream_drafts',
     'campaign_history', 'campaign_redo', 'history_blobs',
     'entries', 'entry_keywords', 'lorebooks', 'scope_state', 'scope_books', 'lore_change_sets', ...MAP_TABLES, ...ENTITY_FIELDS_TABLES,
     'mutation_receipts', 'projection_tombstones',
     'multihog_generation_receipts', 'user_commit_ledger',
+    'multihog_world_simulations', 'multihog_world_schedules', 'multihog_world_generation_runs',
+    'multihog_world_generation_jobs', 'multihog_world_evolution_history',
+    'multihog_chronicle_accounts',
 ]);
 const MAX_RECEIPTS = 1_000;
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1_000;

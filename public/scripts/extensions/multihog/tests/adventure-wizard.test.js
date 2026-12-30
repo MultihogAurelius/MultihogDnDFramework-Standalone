@@ -108,7 +108,8 @@ function makeHarness(overrides = {}) {
         }),
         commitEntities: vi.fn(async ({ entities: batch }) => {
             const created = batch.map(item => {
-                const row = { id: `${item.category}:${idSeq++}`, category: item.category, label: item.label, path: item.label, book: item.category };
+                const row = { id: `${item.category}:${idSeq++}`, category: item.category, label: item.label, path: item.label, book: item.category,
+                    keys: item.keys || [item.label], fields: item.fields || [], content: item.content || '' };
                 entries.push(row);
                 return row;
             });
@@ -299,7 +300,8 @@ describe('Create Adventure coordinator — pipeline paths, retries, checkpoints,
             commitEntities: vi.fn(async ({ entities: batch }) => {
                 commitCalls += 1;
                 const created = batch.map((item, i) => {
-                    const row = { id: `${item.category}:${100 + i}`, category: item.category, label: item.label, path: item.label, book: item.category };
+                    const row = { id: `${item.category}:${100 + i}`, category: item.category, label: item.label, path: item.label, book: item.category,
+                        keys: item.keys || [item.label], fields: item.fields || [], content: item.content || '' };
                     entriesRef.push(row);
                     return row;
                 });
@@ -322,6 +324,45 @@ describe('Create Adventure coordinator — pipeline paths, retries, checkpoints,
         // Reconciled from live catalog: did NOT replay commit or duplicate LOC entries!
         expect(commitCalls).toBe(1);
         expect(res.state.generatedCounts.LOC).toBe(2);
+    });
+
+    it('does not reconcile same-label rows with different durable content', async () => {
+        let commitCalls = 0;
+        let entriesRef;
+        let bumpRev;
+        const h = makeHarness({
+            commitEntities: vi.fn(async ({ entities: batch }) => {
+                commitCalls += 1;
+                const created = batch.map((item, i) => ({
+                    id: `${item.category}:${200 + i}`, category: item.category, label: item.label, path: item.label, book: item.category,
+                    keys: item.keys || [item.label], fields: item.fields || [], content: commitCalls === 1 ? 'unrelated concurrent content' : (item.content || ''),
+                }));
+                entriesRef.push(...created);
+                bumpRev();
+                if (commitCalls === 1) throw Object.assign(new Error('Network dropped after unrelated commit'), { status: 0 });
+                return { ok: true, created, scopeRevision: 2, bookRevisions: {} };
+            }),
+        });
+        entriesRef = h.entries;
+        bumpRev = () => h.bumpScopeRevision();
+        const res = await h.coordinator.runFull({ genre: 'fantasy', counts: { LOC: 2, FAC: 0, NPC: 0 } });
+        expect(commitCalls).toBe(2);
+        expect(res.completed).toBe(true);
+    });
+
+    it('does not treat an unrelated scope revision as integration success', async () => {
+        let commitCalls = 0;
+        const h = makeHarness({
+            commitIntegration: vi.fn(async ({ updates }) => {
+                commitCalls += 1;
+                h.bumpScopeRevision();
+                if (commitCalls === 1) throw Object.assign(new Error('Integration response lost'), { status: 0 });
+                return { ok: true, updatedIds: updates.map(update => update.id), scopeRevision: 2, bookRevisions: {} };
+            }),
+        });
+        const res = await h.coordinator.runFull({ genre: 'fantasy', counts: { LOC: 1, FAC: 0, NPC: 0 } });
+        expect(commitCalls).toBe(2);
+        expect(res.completed).toBe(true);
     });
 
     it('never automatically replays Stage 7 opening narration on failure', async () => {
@@ -898,7 +939,7 @@ describe('Create Adventure routing, call estimates, and world-context isolation'
         expect(h.deps.generateEntityBatch).toHaveBeenCalledTimes(4);
     });
 
-    it('exposes Fill for Me controls and enforces max 4 T1 regions and max 3 T2 sites per region in markup and constants', async () => {
+    it('keeps Fill for Me in adventure setup and moves the tier limits to Create a World', async () => {
         const { readFileSync } = await import('node:fs');
         const { ADVENTURE_WORLD_TIER_LIMITS } = await import('../adventure-wizard-prompts.js');
         expect(ADVENTURE_WORLD_TIER_LIMITS).toEqual({ MAX_T1: 4, MAX_T2_PER_T1: 3 });
@@ -917,7 +958,72 @@ describe('Create Adventure routing, call estimates, and world-context isolation'
         expect(renderer).toContain('Fill All for Me');
         expect(renderer).toContain('id="rt-aw-autofill-run-page"');
         expect(renderer.indexOf('id="rt-aw-autofill-run"')).toBeLessThan(renderer.indexOf('id="rt-aw-autofill-run-page"'));
-        expect(renderer).toMatch(/id="rt-aw-count-t1"[^>]*max="4"/);
-        expect(renderer).toMatch(/id="rt-aw-count-t2-per-t1"[^>]*max="3"/);
+        expect(renderer).toContain('id="rt-aw-world"');
+        expect(renderer).toContain('id="rt-aw-create-world"');
+        expect(renderer).not.toContain('data-aw-pane="worldmap"');
+        expect(renderer).not.toContain('id="rt-aw-count-loc"');
+        const creator = readFileSync(new URL('../../../multihog/world-packages.js', import.meta.url), 'utf8');
+        expect(creator).toMatch(/data-regions[^>]*max="4"/);
+        expect(creator).toMatch(/data-sites[^>]*max="3"/);
+    });
+});
+
+describe('saved-library adventure launch', () => {
+    it('installs once on explicit launch and leaves opening narration as a separate checkpoint', async () => {
+        const h = makeHarness({ prepareLibraryWorld: vi.fn(async () => {}) });
+        const config = { genre: 'fantasy', counts: { LOC: 0, FAC: 0, NPC: 0 },
+            libraryWorld: { worldId: 'world-a', revision: 2 }, deferOpening: true };
+        const launched = await h.coordinator.runFull(config);
+        expect(launched.paused).toBe(true);
+        expect(launched.state.phase).toBe('checkpoint-character');
+        expect(h.deps.prepareLibraryWorld).toHaveBeenCalledTimes(1);
+        expect(h.deps.startOpening).not.toHaveBeenCalled();
+        const opened = await h.coordinator.continueFromCheckpoint(config);
+        expect(opened.completed).toBe(true);
+        expect(h.deps.prepareLibraryWorld).toHaveBeenCalledTimes(1);
+        expect(h.deps.startOpening).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a session that does not match the launched world chat', async () => {
+        const h = makeHarness({
+            prepareLibraryWorld: vi.fn(async () => ({ chatId: 'world-chat' })),
+            ensureSession: vi.fn(async () => ({ chatId: 'other-chat', assertCurrent: vi.fn() })),
+        });
+        const result = await h.coordinator.runFull({ genre: 'fantasy', counts: { LOC: 0, FAC: 0, NPC: 0 },
+            libraryWorld: { worldId: 'world-a', revision: 2 }, deferOpening: true, createCharacter: false, economyAnchor: false });
+        expect(result.ok).toBe(false);
+        expect(result.error).toMatchObject({ code: 'CHAT_CHANGED' });
+        expect(h.deps.ensureSession).toHaveBeenCalledWith(expect.objectContaining({ expectedChatId: 'world-chat' }));
+        expect(h.deps.ensureInitialTime).not.toHaveBeenCalled();
+    });
+
+    it('does not start session setup when saved-world preparation is cancelled', async () => {
+        let releasePreparation;
+        const h = makeHarness({
+            prepareLibraryWorld: vi.fn(() => new Promise(resolve => { releasePreparation = resolve; })),
+        });
+        const running = h.coordinator.runFull({ genre: 'fantasy', counts: { LOC: 0, FAC: 0, NPC: 0 },
+            libraryWorld: { worldId: 'world-a', revision: 2 }, deferOpening: true });
+        await vi.waitFor(() => expect(h.deps.prepareLibraryWorld).toHaveBeenCalledTimes(1));
+        h.coordinator.cancel();
+        releasePreparation();
+        const result = await running;
+        expect(result.cancelled).toBe(true);
+        expect(h.deps.ensureSession).not.toHaveBeenCalled();
+    });
+
+    it('reset clears the installed chat, scope, session and checkpoint state', async () => {
+        const h = makeHarness({ prepareLibraryWorld: vi.fn(async () => {}) });
+        const config = { genre: 'fantasy', counts: { LOC: 0, FAC: 0, NPC: 0 },
+            libraryWorld: { worldId: 'world-a', revision: 2 }, deferOpening: true };
+        await h.coordinator.runFull(config);
+        expect(h.coordinator.getState()).toEqual(expect.objectContaining({ chatId: 'chat-1', scopeId: 'scope-1', phase: 'checkpoint-character' }));
+        expect(h.coordinator.reset()).toBe(true);
+        expect(h.coordinator.getState()).toEqual(expect.objectContaining({
+            chatId: null, scopeId: null, phase: 'idle', scenario: null, character: null, openingDone: false,
+        }));
+        await h.coordinator.runFull(config);
+        expect(h.deps.prepareLibraryWorld).toHaveBeenCalledTimes(2);
+        expect(h.deps.ensureSession).toHaveBeenCalledTimes(2);
     });
 });

@@ -64,5 +64,13 @@ test-results/
 Stage 1D refactor_redesign.md
 
 # Local dyno output artifacts.
+/.spatial-navigation-*/
+/docs/spatial-navigation-evidence/**
+!/docs/spatial-navigation-evidence/manifest.json
+!/docs/spatial-navigation-evidence/*/
+!/docs/spatial-navigation-evidence/**/run-meta.json
+!/docs/spatial-navigation-evidence/**/report.md
+/.balance-report-*/
+/docs/campaign-balance-evidence/**
 /or-cutters.json
 /.multihog-build-version.json

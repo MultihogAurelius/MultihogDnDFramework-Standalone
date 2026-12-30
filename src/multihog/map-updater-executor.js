@@ -1,5 +1,6 @@
 import { modelCorrection } from './model-correction.js';
 import { CAMPAIGN_DATE_PATTERN, normalizeCalendarDates } from '../../public/scripts/multihog/calendar-date.js';
+import { withWorldInstructions } from './world-instructions.js';
 import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
@@ -8,15 +9,17 @@ import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.j
 import {
     buildMappedSitesInjection,
     dungeonSiteRootsMatch,
-    extractFooterLocation,
     formatDungeonMapForUpdater,
-    getDungeonMessageText,
-    isOpenCountryLocation,
-    locationContainsSiteRoot,
     normalizeDungeonLabel,
     normalizeMapSiteKind,
     resolveBuildingPopulationTarget,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import {
+    readMessageOccupancy,
+    readPreviousChatOccupancy,
+    resolveCommittedLocation,
+    resolvePreviousSiteOccupancyLocation,
+} from './spatial-occupancy-store.js';
 import {
     DEFAULT_MAP_AGENT_CLASSIFIER_SYSTEM_PROMPT,
     MAP_AGENT_ACTIONS,
@@ -27,6 +30,7 @@ import {
     locationTitleBaseName,
     parseMapAgentClassification,
     resolveClassifierBuildingTarget,
+    unreviewedSiblingMap,
 } from '../../public/scripts/extensions/multihog/map-agent-classifier.js';
 import { normalizeMapAttachment, resolveHostedCreationContext } from '../../public/scripts/extensions/multihog/map-hosting-context.js';
 import { loadArchitectSites } from './map-architect-persist.js';
@@ -34,17 +38,18 @@ import { preparePostTurnAreaMap } from './map-architect-executor.js';
 import { synthesizePostTurnCreateBrief } from './map-architect-brief.js';
 import { hydrateMapCreationContext, resolveStageALocationLoreTree } from './map-agent-hydration.js';
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
-import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT } from '../../public/scripts/extensions/multihog/map-updater-prompt.js';
+import { DEFAULT_MAP_UPDATER_SYSTEM_PROMPT, MAP_UPDATER_STORY_SCOPE } from '../../public/scripts/extensions/multihog/map-updater-prompt.js';
 import { selectMapUpdaterSystemPrompt } from '../../public/scripts/extensions/multihog/map-updater-direct-prompt.js';
 import {
     BUILDING_POPULATION_MIN_LOOKBACK_TURNS,
-    extractPartyMemberNames,
+    extractPlayerBubbleNames,
     formatPartyRosterForMapUpdater,
     isPartyMemberAssetName,
     resolveMapUpdaterStoryWindow,
     validateBuildingPopulationTransaction,
     validatePartyMemberRemovalTransaction,
 } from '../../public/scripts/extensions/multihog/map-updater-lib.js';
+import { extractCharNameFromMemo } from '../../public/scripts/extensions/multihog/src/state/player-identity.js';
 import {
     extractCurrentTimeStr,
     formatAgentChatLogFromIndex,
@@ -60,6 +65,7 @@ export const MAP_UPDATER_LEASE_MS = 3 * 60 * 1000;
 export const MAX_AUTO_CREATE_ATTEMPTS = 3;
 const MAX_CORRECTION_ATTEMPTS = 1;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const EXIT_PASS_FORBIDDEN_OPERATIONS = new Set(['ADD_AREA', 'ADD_ASSET', 'SET_AREA', 'SET_CONNECTION']);
 const MAX_CREATION_FAILURE_RECORDS = 32;
 const MAX_CREATION_FAILURE_MESSAGE_CHARS = 600;
 const SAFE_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -150,23 +156,25 @@ function kindRule(kind) {
 
 function partyRosterSection(memo, { directPass = false } = {}) {
     const roster = formatPartyRosterForMapUpdater(memo);
-    if (!roster) return '';
+    const player = extractCharNameFromMemo(memo);
+    if (!roster && !player) return '';
+    const playerLine = player ? `Player character (from the memo [CHARACTER] sheet — never a map asset): ${player}\n` : '';
     if (directPass) {
         return `
-## PARTY NAMES (REFERENCE ONLY)
-Never ADD_ASSET these people. Do not perform unrelated PARTY cleanup unless the DIRECT INSTRUCTION asks for it.
-${roster}
+## PLAYER & PARTY NAMES (REFERENCE ONLY)
+Never ADD_ASSET the player character or any listed party member. Do not perform unrelated PARTY cleanup unless the DIRECT INSTRUCTION asks for it.
+${playerLine}${roster}
 `;
     }
     return `
-## PARTY (must not exist as assets)
-These names are the active party. Never ADD_ASSET them. If the CURRENT MAP already contains a matching CREATURE, REMOVE_ASSET that exact asset now: PARTY members travel in the player bubble and cannot remain durable map occupancy. This invariant applies to CREATURE only, not GROUP.
-${roster}
+## PLAYER & PARTY (must not exist as assets)
+Never ADD_ASSET the player character or any listed party member: they travel in the player bubble and cannot remain durable map occupancy. If the CURRENT MAP already contains a matching CREATURE, REMOVE_ASSET that exact asset now. This invariant applies to CREATURE only, not GROUP.
+${playerLine}${roster}
 `;
 }
 
 function rejectPartyMemberAssets(transaction, memo) {
-    const partyNames = extractPartyMemberNames(memo);
+    const partyNames = extractPlayerBubbleNames(memo);
     if (!partyNames.length || !transaction || typeof transaction !== 'object') return [];
     const ops = Array.isArray(transaction.operations) ? transaction.operations : [];
     return ops.flatMap((operation, index) => {
@@ -176,7 +184,7 @@ function rejectPartyMemberAssets(transaction, memo) {
         return [{
             code: 'PARTY_MEMBER_NOT_AN_ASSET',
             path: `operations[${index}].name`,
-            hint: `"${name}" is a [PARTY] member. Do not ADD_ASSET the player or party.`,
+            hint: `"${name}" is the player character or a [PARTY] member. Do not ADD_ASSET the player or party.`,
         }];
     });
 }
@@ -204,36 +212,21 @@ ${children}
 Resolve this lightweight, map-free interior now using the normal flat operations array. RECENT STORY was widened for this population pass so you can ground contents in what was established. ADD_ASSET only map-worthy CREATURE, GROUP, LOOT, HAZARD, TRAP, ALARM, BARRIER, or interactive/scavengable OBJECT contents — never ambient set dressing (tipped chairs, dusty booths, ordinary counters, general mess). New children must be ADD_ASSET with location equal to the exact BUILDING id/name; never SET_ASSET a brand-new invented asset_id. Keep the interior lean and interesting, not excessive (do not pack every house with enemies when the district is already crowded). Reconcile established SUSPECTED contents rather than duplicating them. ${intentPhase ? 'Every newly generated contained asset must be UNREVEALED; only later GM narration can make it KNOWN or SUSPECTED. Do not emit chronicles in this pre-narration pass.' : 'KNOWN requires observation in RECENT STORY; concealed additions are UNREVEALED; an unconfirmed rumor stays SUSPECTED; certain knowledge may be KNOWN.'} An established empty, closed, or abandoned building may add no contents. In every case, explicitly finish with SET_ASSET on the BUILDING using notEntered:false. Do not output noop, ADD_AREA, SUBDUNGEON, SUBINTERIOR, or CreateAreaMap.`;
 }
 
-function previousFooterForSite(chat, siteRoot) {
-    let skippedCurrentFooter = false;
-    for (let index = (Array.isArray(chat) ? chat.length : 0) - 1; index >= 0; index--) {
-        const message = chat[index];
-        if (message?.is_user || message?.is_system) continue;
-        const location = extractFooterLocation(getDungeonMessageText(message));
-        if (location && !skippedCurrentFooter) {
-            skippedCurrentFooter = true;
-            continue;
-        }
-        if (location && locationContainsSiteRoot(location, siteRoot)) return location;
-    }
-    return siteRoot;
-}
-
 function formatLocationSection(loaded, { exitPass = false, previousLocation = '', inspectorPass = false } = {}) {
     if (exitPass) {
         return `## SITE EXIT CLEANUP (MANDATORY REVIEW)
 Departed mapped site: ${loaded.context.siteRoot}
-Previous footer location: ${previousLocation || loaded.context.siteRoot}
-Current footer location: ${loaded.currentLocation || 'Unknown'}
-Review CREATURE assets who left with the party. Do not add assets on the destination map.`;
+Previous committed location: ${previousLocation || loaded.context.siteRoot}
+Current committed location: ${loaded.currentLocation || 'Unknown'}
+Review only existing assets on this departed map, especially CREATURE/GROUP assets who left with the party. Do not use ADD_AREA, ADD_ASSET, SET_AREA, or SET_CONNECTION here. Never create or restructure destination rooms, assets, areas, or connections in this pass; destination changes belong to the destination map's own pass. Use {"noop":true} when no existing departed-site asset changed.`;
     }
     if (inspectorPass) return `## INSPECTOR TARGET SITE
 ${loaded.context.siteRoot}
-The party is elsewhere. Use the footer only as context, not as evidence of arrival or building entry here.
-Current footer: ${loaded.currentLocation || 'Unknown'}`;
+The party is elsewhere. Use the current location only as context, not as evidence of arrival or building entry here.
+Current committed location: ${loaded.currentLocation || 'Unknown'}`;
     return `## CURRENT LOCATION
 ${loaded.currentLocation || 'Unknown'}
-Parsed from the narrator status footer.`;
+Authoritative committed occupancy.`;
 }
 
 function formatFailure(errors) {
@@ -246,8 +239,8 @@ function formatFailure(errors) {
 }
 
 export function currentTimeFrom(settings, recentStory) {
-    const timeRegex = new RegExp(String.raw`(\d{1,2}:\d{2}\s*(?:AM|PM)?,\s*${CAMPAIGN_DATE_PATTERN})`, 'i');
-    const narrativeTimeMatch = String(recentStory || '').match(timeRegex);
+    const timeRegex = new RegExp(String.raw`(\d{1,2}:\d{2}\s*(?:AM|PM)?,\s*${CAMPAIGN_DATE_PATTERN})`, 'gi');
+    const narrativeTimeMatch = [...String(recentStory || '').matchAll(timeRegex)].at(-1);
     const memoTimeMatch = settings.currentMemo?.match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
     const cleanMemoTime = memoTimeMatch ? extractCurrentTimeStr(memoTimeMatch[1]) : '';
     return narrativeTimeMatch ? normalizeCalendarDates(narrativeTimeMatch[1]) : cleanMemoTime;
@@ -256,7 +249,7 @@ export function currentTimeFrom(settings, recentStory) {
 function recentStoryContext(messages, settings, extra = {}) {
     if (extra.isManual && extra.lookback === 0 && !extra.minLookbackTurns) return '';
     const window = resolveMapUpdaterStoryWindow(messages, settings, extra);
-    return formatAgentChatLogFromIndex(messages, window.startIdx, !!settings.routerIncludeHidden, window.sinceLastRun);
+    return formatAgentChatLogFromIndex(messages, window.startIdx, !!settings.routerIncludeHidden, window.sinceLastRun, { preserveUnchosenOptions: true });
 }
 
 export function composeMapUpdaterUserPrompt(loaded, {
@@ -306,8 +299,23 @@ ${formatDungeonMapForUpdater(loaded.context.document, inspectorPass ? '' : loade
 ${formatBuildingPopulationBundle(populationTarget)}${text(hydratedContext) ? `\n\n## HYDRATED CAMPAIGN CONTEXT\n${text(hydratedContext)}` : ''}
 
 ## RECENT STORY
+${MAP_UPDATER_STORY_SCOPE}
 ${recentStory || '(No additional recent context.)'}
 Output only the required JSON object. Use {"noop":true} when no durable map fact or player observation changed.`;
+}
+
+function completeRejectedOperations(priorOutput, errors) {
+    if (priorOutput.length <= 1000) return '';
+    const parsed = parseMapArchitectResponse(priorOutput).value;
+    if (!parsed || !Array.isArray(parsed.operations)) return '';
+    const indexes = new Set();
+    for (const error of errors || []) {
+        const match = /^map\.operations\[(\d+)\]/.exec(String(error?.path || ''));
+        if (match) indexes.add(Number(match[1]));
+    }
+    const operations = [...indexes].sort((left, right) => left - right).flatMap(index =>
+        parsed.operations[index] === undefined ? [] : [{ index, operation: parsed.operations[index] }]);
+    return operations.length ? `\n\nCOMPLETE REJECTED OPERATIONS (untruncated)\n${JSON.stringify(operations, null, 2)}` : '';
 }
 
 function correctionPrompt(loaded, recentStory, priorOutput, errors, attempt, memo, currentTime, populationTarget, promptOpts) {
@@ -316,7 +324,7 @@ Return one complete corrected JSON object. Preserve the direct instruction's sco
 VALIDATION ERRORS
 ${formatFailure(errors)}
 PREVIOUS OUTPUT EXCERPT (up to 1000 characters)
-${priorOutput.slice(0, 1000)}
+${priorOutput.slice(0, 1000)}${completeRejectedOperations(priorOutput, errors)}
 ${composeMapUpdaterUserPrompt(loaded, { recentStory, memo, currentTime, ...promptOpts })}`;
     return `CORRECTION PASS ${attempt}
 Your previous map update was rejected. Return a complete corrected JSON object, not a patch.
@@ -325,7 +333,7 @@ VALIDATION ERRORS
 ${formatFailure(errors)}
 
 PREVIOUS OUTPUT EXCERPT (up to 1000 characters)
-${priorOutput.slice(0, 1000)}
+${priorOutput.slice(0, 1000)}${completeRejectedOperations(priorOutput, errors)}
 
 ${formatLocationSection(loaded, promptOpts)}
 ${partyRosterSection(memo)}
@@ -337,6 +345,7 @@ ${formatDungeonMapForUpdater(loaded.context.document, promptOpts.inspectorPass ?
 ${formatBuildingPopulationBundle(populationTarget)}${text(promptOpts?.hydratedContext) ? `\n\n## HYDRATED CAMPAIGN CONTEXT\n${text(promptOpts.hydratedContext)}` : ''}
 
 ## RECENT STORY
+${MAP_UPDATER_STORY_SCOPE}
 ${recentStory || '(No additional recent context.)'}
 Output only the corrected JSON object.`;
 }
@@ -385,6 +394,7 @@ async function runOccupancyPass({
     lore, job, run, provider, secrets, settings, messages,
     loadedContext, reportProgress, trigger = 'normal', deferWatermark = false, manual = null,
     forcedPopulationTarget = null, hydratedContext = '', hydratedHistory = '', signal,
+    database = null, scopeId = null,
 }) {
     if (loadedContext.skipped) return loadedContext;
     const loaded = { context: loadedContext, currentLocation: loadedContext.currentLocation };
@@ -400,11 +410,19 @@ async function runOccupancyPass({
         minLookbackTurns: populationTarget ? BUILDING_POPULATION_MIN_LOOKBACK_TURNS : null,
     });
     const currentTime = currentTimeFrom(settings, recentStory);
+    const previousLocation = exitPass
+        ? (resolvePreviousSiteOccupancyLocation(database, {
+            chatId: run.chatId,
+            scopeId: scopeId || settings.lorebookScopeId || run.chatId,
+            siteId: loadedContext.entryId,
+            excludeMessageId: run.assistantMessageId || null,
+        }) || loadedContext.siteRoot)
+        : '';
     const promptOpts = {
         exitPass,
         instruction, inspectorPass,
         hydratedContext,
-        previousLocation: exitPass ? previousFooterForSite(messages, loadedContext.siteRoot) : '',
+        previousLocation,
     };
     const systemPrompt = selectMapUpdaterSystemPrompt(instruction, settings.mapUpdaterSystemPrompt || DEFAULT_MAP_UPDATER_SYSTEM_PROMPT);
     let prompt = composeMapUpdaterUserPrompt(loaded, {
@@ -422,7 +440,8 @@ async function runOccupancyPass({
             purpose: MAP_UPDATER_JOB_KIND, runId: run.id, jobId: job.id,
             profile, secrets, signal, messages: [
                 { role: 'system', content: systemPrompt },
-                { role: 'user', content: settings.useDdMmYyFormat ? normalizeCalendarDates(prompt) : prompt },
+                { role: 'user', content: withWorldInstructions(settings.useDdMmYyFormat ? normalizeCalendarDates(prompt) : prompt,
+                    settings, loadedContext.entryId, 'updater') },
             ],
         });
         const parsed = parseMapArchitectResponse(lastOutput);
@@ -437,7 +456,15 @@ async function runOccupancyPass({
         const partyIssues = rejectPartyMemberAssets(parsed.value, memo);
         const partyRemovalIssues = instruction ? [] : validatePartyMemberRemovalTransaction(parsed.value, loadedContext.document, memo);
         const populationIssues = validateBuildingPopulationTransaction(parsed.value, populationTarget);
-        lastIssues = [...partyIssues, ...partyRemovalIssues, ...populationIssues];
+        const exitIssues = exitPass && Array.isArray(parsed.value.operations)
+            ? parsed.value.operations.flatMap((operation, index) => {
+                const op = text(operation?.op).toUpperCase();
+                return EXIT_PASS_FORBIDDEN_OPERATIONS.has(op) ? [{
+                    code: 'EXIT_PASS_OPERATION_FORBIDDEN', path: `map.operations[${index}].op`, received: op,
+                    hint: 'Site exit cleanup updates existing assets only. Do not add or restructure rooms, assets, areas, or connections on the departed map; destination changes belong to the destination map pass.',
+                }] : [];
+            }) : [];
+        lastIssues = [...partyIssues, ...partyRemovalIssues, ...populationIssues, ...exitIssues];
         if (lastIssues.length) {
             if (attempt < MAX_CORRECTION_ATTEMPTS) {
                 prompt = correctionPrompt(loaded, recentStory, lastOutput, lastIssues, attempt + 1, memo, currentTime, populationTarget, promptOpts);
@@ -463,6 +490,7 @@ async function runOccupancyPass({
             transaction: parsed.value,
             currentTime,
             observationAllowed: !instruction && !inspectorPass && populationTarget?.phase !== 'intent',
+            protectHostGateway: !manual,
             scopeId: String(settings.lorebookScopeId || run.chatId),
         });
         if (!committed.ok) {
@@ -586,7 +614,7 @@ export async function executeMapUpdaterJob({
     try {
         if (manualTargeted) {
             const result = await runOccupancyPass({ lore, job, run: agentRun, provider, secrets, settings, messages,
-                loadedContext: currentContext, manual, reportProgress, signal });
+                loadedContext: currentContext, manual, reportProgress, signal, database: repository.database, scopeId });
             const operations = result.loreOperations || [];
             if (operations.length) reportProgress('updater-save');
             return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
@@ -600,11 +628,29 @@ export async function executeMapUpdaterJob({
         }
 
         // Step 1: Stage A — Classify the finished turn with targeted LOC lore tree (no Stage B hydration).
+        const assistantOccupancy = run.assistantMessageId
+            ? readMessageOccupancy(repository.database, { messageId: run.assistantMessageId })
+            : null;
+        const currentLoc = resolveCommittedLocation(repository.database, {
+            chatId: run.chatId,
+            scopeId,
+            ...(assistantOccupancy ? { occupancy: assistantOccupancy } : {}),
+        });
+        const previousOccupancy = readPreviousChatOccupancy(repository.database, run.chatId, {
+            beforeMessageId: run.assistantMessageId || null,
+        });
+        const previousLoc = resolveCommittedLocation(repository.database, {
+            chatId: run.chatId,
+            scopeId,
+            occupancy: previousOccupancy,
+        });
         const turnInfo = extractTurnFootersAndMessages(messages, {
             userMessageId: run.userMessageId,
             assistantMessageId: run.assistantMessageId,
+            currentLocation: currentLoc.locationText,
+            previousLocation: previousLoc.locationText,
         });
-        const openCountryFooter = isOpenCountryLocation(turnInfo.currentFooter);
+        const openCountryFooter = currentLoc.isOpenCountry;
         if (!manual && openCountryFooter && !pendingExitRoot) {
             return completeSkip(repository, job, 'open_country_no_map');
         }
@@ -660,6 +706,19 @@ export async function executeMapUpdaterJob({
                 ],
             });
             classification = parseMapAgentClassification(classifierRaw);
+            if (!manual && !combatActive && !openCountryFooter && classification.action === MAP_AGENT_ACTIONS.CREATE_MAP) {
+                const parent = classification.create.attachTo?.site;
+                const hostId = parent
+                    ? Object.values(loadedSites.sites).find(site => dungeonSiteRootsMatch(site.siteRoot, parent))?.entryId
+                    : currentContext.entryId;
+                const sibling = unreviewedSiblingMap(loadedSites.sites, hostId || currentContext.entryId, classification);
+                if (sibling) {
+                    const error = `Compare "${classification.create.site}" against "${sibling.siteRoot}". A changed title or approach does not establish a separate place. Return NO_OP if uncertain or the same place. Otherwise include top-level distinctFrom with site (exact existing path) and evidence (established physical distinction). Use an array for multiple matches.`;
+                    classification = attempt < MAX_CORRECTION_ATTEMPTS
+                        ? { ok: false, error }
+                        : { ok: true, action: MAP_AGENT_ACTIONS.NO_OP, reason: `Unresolved possible duplicate of ${sibling.siteRoot}.` };
+                }
+            }
             if (classification.ok) break;
             if (attempt < MAX_CORRECTION_ATTEMPTS) reportProgress('updater-correction');
         }
@@ -1061,6 +1120,8 @@ export async function executeMapUpdaterJob({
                 messages,
                 scopeId,
                 action: MAP_AGENT_ACTIONS.FILL_BUILDING,
+                includeHidden: Boolean(settings.routerIncludeHidden),
+                preserveUnchosenOptions: true,
                 targetSite: forcedPopulationTarget?.building?.name
                     || forcedPopulationTarget?.untrackedName
                     || classification.building,
@@ -1078,6 +1139,7 @@ export async function executeMapUpdaterJob({
             exitResult = await runOccupancyPass({
                 lore, job, run: agentRun, provider, secrets, settings, messages,
                 loadedContext: exitContext, trigger: 'site_exit', deferWatermark: true, reportProgress, signal,
+                database: repository.database, scopeId,
             });
             mapOps.push({ type: 'set', path: 'mapUpdaterPendingExitRoot', value: '' });
             if (targetRoot) mapOps.push({ type: 'set', path: 'mapUpdaterLastSiteRoot', value: targetRoot });
@@ -1090,7 +1152,7 @@ export async function executeMapUpdaterJob({
             loadedContext: targetContext, reportProgress, forcedPopulationTarget,
             hydratedContext: hydratedBuildingDossier?.formattedReferenceContext || '',
             hydratedHistory: hydratedBuildingDossier?.recentHistory || '',
-            signal,
+            signal, database: repository.database, scopeId,
         });
         if (occupancy.siteRoot) mapOps.push({ type: 'set', path: 'mapUpdaterLastSiteRoot', value: occupancy.siteRoot });
 

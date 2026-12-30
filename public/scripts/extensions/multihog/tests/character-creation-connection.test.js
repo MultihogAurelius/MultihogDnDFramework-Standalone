@@ -19,7 +19,7 @@ describe('shared Character Creation connection', () => {
         const settingsHtml = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
 
         expect(html).toContain('Character Creation Connection');
-        expect(html).toContain('Shared by Character Creator, Instant Action, and Other Ways to Begin');
+        expect(html).toContain('Shared by Character Creator and Instant Action');
         expect(html).toContain('rt-open-character-creation-connection-settings');
         expect(html).toContain('Connections &amp; Models');
         [
@@ -66,7 +66,7 @@ describe('shared Character Creation connection', () => {
         expect(source).not.toContain('connectionManager');
     });
 
-    it('routes Character Creator, Instant Action, and Other Ways through the shared overlay', () => {
+    it('routes Character Creator and Instant Action through the shared overlay', () => {
         const creator = readFileSync(new URL('../character-creator.js', import.meta.url), 'utf8');
         const cards = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
         const actions = readFileSync(new URL('../../../multihog/tracker-actions.js', import.meta.url), 'utf8');

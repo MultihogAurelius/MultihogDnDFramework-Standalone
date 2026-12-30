@@ -53,24 +53,23 @@ describe('genre character-name pools', () => {
         expect(rendererSource).toContain('id="rt-quickstart-name" placeholder="Optional — enter, roll, or let AI choose"');
         expect(rendererSource).toContain('id="rt-quickstart-roll-name"');
         expect(rendererSource).toContain('id="rt-quickstart-begin"');
-        expect(quickStartSource).toMatch(/selectedName = pickGenreCharacterName\(selectedGenre\)/);
+        expect(quickStartSource).toMatch(/const effectiveGenre = selectedGenre \|\| \(getSelectedSavedWorld\(\) \? 'fantasy' : ''\)/);
+        expect(quickStartSource).toMatch(/selectedName = pickGenreCharacterName\(effectiveGenre\)/);
         expect(quickStartSource).toMatch(/selectedName = nameInput\.value\.trim\(\)/);
-        expect(quickStartSource).toMatch(/runQuickStart\(selectedGenre, rootEl, selectedName, instructionsInput\?\.value \|\| '', persistQuickStartOptions\)/);
+        expect(quickStartSource).toMatch(/runQuickStart\(effectiveGenre, rootEl, selectedName, instructionsInput\?\.value \|\| '', persistQuickStartOptions\)/);
         expect(quickStartSource).toMatch(/const nameVal = String\(selectedName \|\| ''\)\.trim\(\)/);
         expect(quickStartSource).not.toContain('Roll a character name before starting.');
-        expect(quickStartSource).toMatch(/if \(!selectedGenre\) return;/);
-        expect(quickStartSource).not.toMatch(/if \(!selectedGenre \|\| !selectedName\) return;/);
+        expect(quickStartSource).toMatch(/if \(!effectiveGenre\) return;/);
+        expect(quickStartSource).not.toMatch(/if \(!effectiveGenre \|\| !selectedName\) return;/);
         expect(quickStartSource).toMatch(/generateQuickStartCharacter\(\{[\s\S]*?\bnameVal,/);
         expect(creatorSource).toMatch(/buildCharacterGenerationPrompt\(\{\s*nameVal: opts\.nameVal,/);
     });
 
-    it('lets Other Ways reroll by selected genre and reuse the accepted name', () => {
-        const cardEventsSource = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
-
-        expect(cardEventsSource).toMatch(/selectedOnboardingName = pickGenreCharacterName\(genre\)/);
-        expect(cardEventsSource).toMatch(/selectedOnboardingName = onboardingRolledName\.value\.trim\(\)/);
-        expect(cardEventsSource).toMatch(/const selectedName = selectedOnboardingName/);
-        expect(cardEventsSource).toContain('onGenreChanged: clearOnboardingName');
-        expect(cardEventsSource).toContain('Roll a character name before generating.');
+    it('uses the same entered or rolled name for both Advanced launch paths', () => {
+        for (const file of ['../src/ui/panel/card-events.js', '../adventure-wizard.js']) {
+            const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+            expect(source).toContain('#rt-quickstart-name');
+            expect(source).not.toContain('pickGenreCharacterName(');
+        }
     });
 });

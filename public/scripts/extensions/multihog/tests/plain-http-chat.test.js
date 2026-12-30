@@ -17,7 +17,11 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-it('creates a SQLite chat and uses its load token to start generation over plain HTTP', async () => {
+it.each([
+    ['metric', undefined],
+    ['imperial', 'imperial'],
+])('queues a %s Narrator request with the SQLite chat load token over plain HTTP', async (units, requestedMode) => {
+    vi.stubGlobal('localStorage', { getItem: vi.fn().mockReturnValue(units) });
     vi.stubGlobal('crypto', plainHttpCrypto);
     const fetchImpl = vi.fn(async (url, init) => {
         const request = JSON.parse(init.body);
@@ -26,6 +30,7 @@ it('creates a SQLite chat and uses its load token to start generation over plain
             return Response.json({ chatId: request.chatId, name: request.name, revision: 1, loadToken: 'created-token' });
         }
         expect(url).toBe('/api/generation/start');
+        expect(request.mapDistanceMode).toBe(requestedMode);
         expect(request).toMatchObject({ chatId: getChatIdentity().chatId, loadToken: 'created-token', expectedRevision: 1, mutationId: uuidV4 });
         return Response.json({ runId: 'run', chatId: request.chatId, revision: 2, loadToken: 'created-token' });
     });

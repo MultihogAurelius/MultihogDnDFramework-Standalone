@@ -6,6 +6,7 @@ import { DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT, selectMapUpdaterSystemPrompt 
 import { validateBuildingPopulationTransaction, validatePartyMemberRemovalTransaction } from '../map-updater-lib.js';
 import {
     extractPartyMemberNames,
+    extractPlayerBubbleNames,
     formatPartyRosterForMapUpdater,
     isPartyMemberAssetName,
     partyNameFromHeader,
@@ -96,6 +97,15 @@ describe('Map Updater', () => {
         expect(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT).not.toContain('Streetscape observation');
         expect(selectMapUpdaterSystemPrompt('Remove the chair.', 'NORMAL')).toBe(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT);
         expect(selectMapUpdaterSystemPrompt('   ', 'NORMAL')).toBe('NORMAL');
+    });
+
+    it('documents generated area IDs and flat connection contracts in normal and direct prompts', () => {
+        for (const prompt of [DEFAULT_MAP_UPDATER_SYSTEM_PROMPT, DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT]) {
+            expect(prompt).toContain('ADD_AREA uses name, knowledge, geometry (string[]), and connections (string[] of exact existing area IDs).');
+            expect(prompt).toContain('never supply id, kind, detail, or connection objects');
+            expect(prompt).toContain('reciprocal OPEN routes with empty detail');
+            expect(prompt).toContain('SET_CONNECTION with required from, to, state, and cause');
+        }
     });
 
     it('requires every PARTY-matching CREATURE to be removed while leaving residents and GROUPs alone', () => {
@@ -213,7 +223,33 @@ describe('Map Updater', () => {
         expect(resolveCurrentMapPlacement(result.document, footer).area).toMatchObject({
             name: 'Low-Water Shingle', knowledge: 'VISITED', connections: [expect.objectContaining({ to: 'landing-track' })],
         });
+        const added = result.document.areas.find(area => area.name === 'Low-Water Shingle');
+        expect(added.connections).toEqual([{ to: 'landing-track', state: 'OPEN', detail: '' }]);
+        expect(result.document.areas.find(area => area.id === 'landing-track').connections)
+            .toEqual([{ to: added.id, state: 'OPEN', detail: '' }]);
         expect(formatDungeonMapForUpdater(result.document, footer)).not.toContain('UNMAPPED CURRENT LOCATION');
+    });
+
+    it.each([
+        ['an object entry', [{ to: 'landing-track', state: 'OPEN' }], 'map.operations[0].connections[0]', { to: 'landing-track', state: 'OPEN' }],
+        ['a non-array value', 'landing-track', 'map.operations[0].connections', 'landing-track'],
+        ['a blank entry', ['   '], 'map.operations[0].connections[0]', '   '],
+    ])('rejects %s in ADD_AREA connections without writing a partial area', (_label, connections, path, received) => {
+        const map = {
+            version: 3, site: 'Rillhook', kind: 'SETTLEMENT', assets: [],
+            areas: [{ id: 'landing-track', name: 'Landing Track', knowledge: 'VISITED', geometry: [], connections: [] }],
+        };
+        const result = applyDungeonMapTransaction(map, { operation_id: 'invalid-connections', operations: [{
+            op: 'ADD_AREA', name: 'Low-Water Shingle', knowledge: 'VISITED', geometry: [], connections,
+            evidence: 'CONFIRMED', cause: 'The party reached the shore.',
+        }] });
+        expect(result.ok).toBe(false);
+        expect(result.errors).toContainEqual(expect.objectContaining({
+            code: 'INVALID_FIELD', path, received,
+            hint: 'Use exact existing area ID strings, e.g. ["nave"]; do not use objects. Set non-OPEN state or detail with SET_CONNECTION.',
+        }));
+        expect(result.document).toBeUndefined();
+        expect(map.areas).toHaveLength(1);
     });
 
     it('flags a settlement building in CURRENT LOCATION that is not yet a BUILDING asset', () => {
@@ -329,6 +365,8 @@ describe('Map Updater', () => {
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('The Lorebook Agent stores all lore and story state separately');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('replace stale occupancy state rather than appending turn-by-turn history');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('SET_ASSET never accepts location');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Rooms are areas, not assets. Use SET_AREA with the exact area_id for room knowledge: UNREVEALED, DISCOVERED (seen or reliably reported, not entered), or VISITED (entered).');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Never use SET_ASSET for an area ID; SUSPECTED and KNOWN are asset knowledge values, not area knowledge values.');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('MOVE_ASSET uses to (required) and from (optional current direct area or container) — never location');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('"op":"MOVE_ASSET"');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('gateways may exist on SETTLEMENT, DUNGEON, or INTERIOR maps');
@@ -340,8 +378,8 @@ describe('Map Updater', () => {
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('"op":"REMOVE_ASSET"');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('"area_id":"shrine-quarter"');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Never write {"type":"ADD_ASSET","asset":{...}}');
-        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Never ADD_ASSET the player or anyone listed in the supplied [PARTY] names');
-        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('If an existing CREATURE asset matches a supplied [PARTY] name, REMOVE_ASSET');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Never ADD_ASSET the player character or anyone listed in the supplied PLAYER & PARTY roster');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('If an existing CREATURE asset matches the player character or a supplied [PARTY] name, REMOVE_ASSET');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Never ADD_ASSET six identical ghouls');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('TIME MECHANICS');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('set duration to ""');
@@ -411,5 +449,57 @@ Status: Healthy
         expect(isPartyMemberAssetName('Seraphina', ['Seraphina', 'Kael'])).toBe(true);
         expect(isPartyMemberAssetName('Seraphina Nightshade', ['Seraphina'])).toBe(true);
         expect(isPartyMemberAssetName('Odran', ['Seraphina'])).toBe(false);
+    });
+
+    it('protects the [CHARACTER] player alongside [PARTY] names in every memo shape', () => {
+        const playerOnly = '[CHARACTER]\nRambo (Rim Marine): 23/23 HP\nStatus: Healthy\n[/CHARACTER]';
+        expect(extractPlayerBubbleNames(playerOnly)).toEqual(['Rambo']);
+
+        const both = '[CHARACTER]\nRambo (Rim Marine): 23/23 HP\nStatus: Healthy\n[/CHARACTER]\n'
+            + '[PARTY]\nSeraphina: 42/42 HP\nStatus: Healthy\n[/PARTY]';
+        // [PARTY] present: extractPartyMemberNames reads only [PARTY], so the
+        // player must come from the [CHARACTER] sheet explicitly.
+        expect(extractPartyMemberNames(both)).toEqual(['Seraphina']);
+        expect(extractPlayerBubbleNames(both)).toEqual(['Seraphina', 'Rambo']);
+
+        const playerAlsoListed = '[CHARACTER]\nRambo (Rim Marine): 23/23 HP\n[/CHARACTER]\n'
+            + '[PARTY]\nRambo: 23/23 HP\nStatus: Healthy\n[/PARTY]';
+        expect(extractPlayerBubbleNames(playerAlsoListed)).toEqual(['Rambo']);
+
+        const combatOnly = '[COMBAT]\nCOMBAT ROUND 1\nENEMIES:\nArchbishop Lazarus: 96/96 HP\nStatus: Healthy\n[/COMBAT]';
+        expect(extractPlayerBubbleNames(combatOnly)).toEqual([]);
+
+        const playerWithCombat = '[CHARACTER]\nRambo (Rim Marine): 23/23 HP\nStatus: Healthy\n[/CHARACTER]\n' + combatOnly;
+        expect(extractPlayerBubbleNames(playerWithCombat)).toEqual(['Rambo']);
+
+        expect(extractPlayerBubbleNames('')).toEqual([]);
+    });
+
+    it('requires the [CHARACTER] player CREATURE to be removed like a [PARTY] member', () => {
+        const map = {
+            assets: [
+                { id: 'rambo', kind: 'CREATURE', name: 'Rambo' },
+                { id: 'resident', kind: 'CREATURE', name: 'Odran' },
+                { id: 'rambo-patrol', kind: 'GROUP', name: 'Rambo Patrol' },
+            ],
+        };
+        const memo = '[CHARACTER]\nRambo (Rim Marine): 23/23 HP\nStatus: Healthy\n[/CHARACTER]\n'
+            + '[PARTY]\nSeraphina: 42/42 HP\nStatus: Healthy\n[/PARTY]';
+
+        const issues = validatePartyMemberRemovalTransaction({ noop: true }, map, memo);
+        expect(issues).toHaveLength(1);
+        expect(issues[0].code).toBe('PARTY_CREATURE_MUST_BE_REMOVED');
+        expect(issues[0].hint).toContain('rambo');
+        expect(issues[0].hint).toContain('player character');
+
+        expect(validatePartyMemberRemovalTransaction({
+            operations: [{ op: 'REMOVE_ASSET', asset_id: 'rambo' }],
+        }, map, memo)).toEqual([]);
+    });
+
+    it('tells the model the player character comes from the [CHARACTER] sheet', () => {
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain("[CHARACTER] sheet");
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('player character or a supplied [PARTY] name');
+        expect(DEFAULT_MAP_UPDATER_DIRECT_SYSTEM_PROMPT).toContain("[CHARACTER] sheet");
     });
 });

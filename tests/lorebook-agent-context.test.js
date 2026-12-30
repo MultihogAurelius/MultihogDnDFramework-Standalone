@@ -2,6 +2,7 @@ import { describe, expect, jest, test } from '@jest/globals';
 import { composeLorebookAgentContext, lorebookVisibleContent, scopedActiveLoreIds,
     searchLorebookVisibleBodies, visibleLorebookCatalog } from '../src/multihog/lorebook-agent-context.js';
 import { buildKeyringText } from '../public/scripts/extensions/multihog/src/state/lorebook-keyring.js';
+import { locationReviewTargets, prepareLocationOverviews } from '../src/multihog/location-overview.js';
 
 const catalog = [
     { id: 'NPC:1', category: 'NPC', label: 'Sera', keys: ['Captain Venn'], book: 'People' },
@@ -18,6 +19,38 @@ function repository(content = {}) {
 }
 
 describe('committed Lorebook Agent context', () => {
+    test('a changed building can target a nested locality without guessing among duplicate names', () => {
+        const locations = [
+            { id: 'LOC:1', tier: 'T1', label: 'Karrow Vale' },
+            { id: 'LOC:2', tier: 'T2', label: 'Karrow Ford', parentId: 'LOC:1', hasMap: true },
+            { id: 'LOC:3', tier: 'T3', label: 'East District', parentId: 'LOC:2' },
+            { id: 'LOC:4', tier: 'T3', label: 'Lantern Inn', parentId: 'LOC:3' },
+            { id: 'LOC:5', tier: 'T3', label: 'Gatehouse', parentId: 'LOC:3' },
+            { id: 'LOC:6', tier: 'T3', label: 'Gatehouse', parentId: 'LOC:2' },
+        ].map(row => ({ ...row, category: 'LOC' }));
+        const change = { id: 'LOC:2', areas: [{ id: 'gatehouse', name: 'Gatehouse' }], buildings: ['Lantern Inn'] };
+        expect(locationReviewTargets(locations, [change], [])).toEqual(['LOC:2', 'LOC:1', 'LOC:4', 'LOC:3']);
+        expect(locationReviewTargets(locations, [change], [{ id: 'LOC:6', hostEntryId: 'LOC:2', hostAreaId: 'gatehouse' }]))
+            .toEqual(['LOC:2', 'LOC:1', 'LOC:6', 'LOC:4', 'LOC:3']);
+    });
+    test('permanent location edits require an inspected, revision-bound Overview and reject conflicting or protected text', () => {
+        const row = { id: 'LOC:2', category: 'LOC', tier: 'T3', revision: 5,
+            fields: [{ key: 'overview', value: 'A busy taproom.' }, { key: 'Secrets', value: 'Hidden cellar.' }] };
+        const inspected = new Map([[row.id, row]]);
+        const source = { kind: 'lorebook-pass', jobId: 'fire' };
+        const item = { id: row.id, field: 'Overview', content: 'A roofless stone shell.', reason: 'The fire destroyed the roof.' };
+        const prepare = (items, args = {}) => prepareLocationOverviews({ items, inspected, source, args });
+        expect(prepare([item, item])).toEqual([{ op: 'setFields', id: row.id, patch: { overview: item.content },
+            overviewReview: { expectedRevision: 5, reason: item.reason, source } }]);
+        expect(prepare([{ ...item, content: 'A busy taproom.' }])).toEqual([]);
+        expect(prepare([{ ...item, content: 'A ruined inn: only the cellar is intact.' }])).toHaveLength(1);
+        for (const edit of [{ ...item, id: 'LOC:99' }, { ...item, field: 'Secrets' }, { ...item, content: '[MAP]{}[/MAP]' },
+            { ...item, content: 'A ruin. Secrets: new treasure' }, { ...item, content: '[Day 2] A ruin.' }]) {
+            expect(() => prepare([edit])).toThrow(expect.objectContaining({ code: 'LOREBOOK_AGENT_INVALID_ACTION' }));
+        }
+        expect(() => prepare([item, { ...item, content: 'A rebuilt inn.' }])).toThrow(/Conflicting Overview/);
+        expect(() => prepare([item], { delete_ids: [row.id] })).toThrow(/cannot share a target/);
+    });
     test('mixed books and misleading suffixes never hide ordinary canon or reveal seeds', () => {
         const ordinary = { id: 'NPC:5', book: 'World_Skeleton', label: 'Real captain', category: 'NPC', keys: ['Captain'] };
         const visible = visibleLorebookCatalog([...catalog, ordinary]);
@@ -154,11 +187,13 @@ describe('committed Lorebook Agent context', () => {
         const scope = { activeRouterKeys: ['NPC:1', 'LOC:11'], keywordActivatedKeys: ['LOC:12'] };
         const settings = { enabled: true, syspromptModules: { world_maps: worldMaps } };
         const messages = [{ is_user: false, mes: 'You enter the inn.\n\n(Location: Ashvale, Millbrook, Old Inn)' }];
-        return { treeCatalog, result: composeLorebookAgentContext({ lore, catalog: treeCatalog, scope, settings, messages }) };
+        return { lore, treeCatalog, result: composeLorebookAgentContext({ lore, catalog: treeCatalog, scope, settings, messages }) };
     };
 
     test('current spatial ancestry is auto-active and exempt from the slot cap when World Maps is enabled', () => {
-        const { treeCatalog, result } = runAncestryCase(true);
+        const { lore, treeCatalog, result } = runAncestryCase(true);
+        expect(lore.readEntries).toHaveBeenCalledTimes(1);
+        expect(lore.readEntries).toHaveBeenCalledWith(['NPC:1', 'LOC:11', 'LOC:12', 'LOC:10']);
         expect(result.occupiedIds).toEqual(['LOC:12', 'LOC:11', 'LOC:10']);
         expect(result.activeIds).toEqual(['NPC:1', 'LOC:11', 'LOC:12', 'LOC:10']);
         expect(result.unpinnedCount).toBe(1);

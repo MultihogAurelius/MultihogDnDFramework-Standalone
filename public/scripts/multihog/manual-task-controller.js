@@ -30,7 +30,7 @@ export function createManualTaskController({ session, submitTask, label, kind = 
             const profile = await resolveProfile(settings);
             if (detached()) return detachedResult();
             if (stopSignal?.aborted) return { status: 'aborted' };
-            const agentProfileIds = typeof resolveAgentProfiles === 'function' ? await resolveAgentProfiles() : null;
+            const agentProfileIds = typeof resolveAgentProfiles === 'function' ? await resolveAgentProfiles(intent) : null;
             if (detached()) return detachedResult();
             if (stopSignal?.aborted) return { status: 'aborted' };
             const result = await submitTask({
@@ -39,7 +39,8 @@ export function createManualTaskController({ session, submitTask, label, kind = 
                 expectedProfileRevision: profile.revision,
                 ...(agentProfileIds && Object.keys(agentProfileIds).length ? { agentProfileIds } : {}),
             });
-            if (!detached() && result.status === 'finalized') await refresh(identity.chatId);
+            const timeCommitted = kind === 'map-evolution' && result.jobs?.some(job => job.kind === kind && job.output?.timeLabel);
+            if (!detached() && (result.status === 'finalized' || timeCommitted)) await refresh(identity.chatId);
             return result;
         },
         stop() { return isRunning() ? session.act('stop') : Promise.resolve(false); },

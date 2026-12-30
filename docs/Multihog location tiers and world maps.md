@@ -1,5 +1,13 @@
 Give each place a stable role in the world. The Lorebook Agent can place one site at a time while the server keeps the whole map consistent, without forcing geography into the prose.
 
+# Shipped distance presentation
+
+The World Map selector is browser-local. The generation client captures Imperial when it queues a Narrator request. The server carries the selection into that run’s prompt snapshot, including retries. Requests without a selection use Metric. Map authoring and autonomous world progression continue to use their existing unit contracts.
+
+The shared spatial presentation helper in `public/scripts/multihog/spatial-presentation.js` formats the already-filtered Narrator scene and the Narrator’s survey and travel tool results. Imperial uses miles for roads, radii and travel progress, feet for direct offsets under 0.1 mile, and miles per hour for pace. Distances carry explicit units with up to six significant digits. Coordinates, routes, travel state and stored tool results remain canonical. Unit-aware geography inputs still accept km, m, mi and ft. The travel tool’s speed_kmh and distance_km inputs use kilometers.
+
+Verify both modes with the same scene in `tests/prompt-library-server-assembly.test.js`, and run the spatial world and party travel suites for canonical state and visibility checks.
+
 # In scope
 
 ## 1. Lorebook Agent and location tiers

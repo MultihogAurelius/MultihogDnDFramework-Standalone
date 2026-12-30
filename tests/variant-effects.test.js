@@ -1217,6 +1217,7 @@ describe('variant-owned derived state', () => {
             mutationId: 'map-redo-redo-1',
         });
         expect(redone.messages).toHaveLength(1);
+        expect(redone.messages[0].message_id).toBe(turn2Msg.message_id);
         expect(redone.loreChanged).toBe(true);
         const restored = readEntrySnapshot(chats.database, createdId);
         expect(restored).not.toBeNull();
@@ -1289,6 +1290,7 @@ describe('variant-owned derived state', () => {
             mutationId: 'redo-after-detach-rewind',
         });
         expect(redone.messages).toHaveLength(2);
+        expect(redone.messages.map(m => m.message_id)).toEqual(chats.getChat(chat.chatId).messages.map(m => m.message_id));
         const schedulerAfterRedo = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value;
         expect(schedulerAfterRedo.mapEvolutionLastFiredBySite).toEqual({ [created]: '02:00 AM, Day 1' });
         expect(schedulerAfterRedo.mapEvolutionLastSiteId).toBe(created);
@@ -1414,5 +1416,367 @@ describe('variant-owned derived state', () => {
         expect(scheduler.worldProgressionLastFiredAtMinutes).toBeUndefined();
         expect(scheduler.worldProgressionLastFiredPeriodLabel).toBeUndefined();
         expect(scheduler.worldProgressionLocationLastAdvanced).toBeUndefined();
+    });
+
+    test('redo preserves immutable message UUIDs across routine snapshot save and subsequent rewind (Issue 1)', () => {
+        let rev = chat.revision;
+        let token = chat.loadToken;
+        let trackerRev = 0;
+        const turnIds = [];
+        for (let i = 0; i < 24; i++) {
+            const appended = chats.commitChat({
+                chatId: chat.chatId, expectedRevision: rev, loadToken: token,
+                mutationId: `uuid-turn-${i}`,
+                operations: [
+                    { type: 'message.append', payload: { name: 'Player', is_user: true, mes: `Action ${i}` } },
+                    { type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: `Reply ${i}` } },
+                ],
+            });
+            rev = appended.revision;
+            token = appended.loadToken;
+            const msgs = chats.getChat(chat.chatId).messages;
+            const assistantMsg = msgs.at(-1);
+            turnIds.push(msgs.at(-2).message_id, assistantMsg.message_id);
+            const variantId = chats.listMessageVariants({ chatId: chat.chatId, messageId: assistantMsg.message_id }).selectedVariantId;
+            trackerRev = commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', `memo-${i}`, {
+                variantId, mutationId: `uuid-memo-${i}`, revision: trackerRev,
+            }).revision;
+        }
+        expect(turnIds).toHaveLength(48);
+
+        // Rewind all 48 messages in one step and redo them — every message keeps its UUID.
+        const rewoundAll = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: rev, loadToken: token,
+            mutationId: 'uuid-rewind-all',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        });
+        const redoneAll = chats.redoLastRewind({
+            chatId: chat.chatId, expectedRevision: rewoundAll.revision, loadToken: rewoundAll.loadToken,
+            mutationId: 'uuid-redo-all',
+        });
+        expect(redoneAll.messages).toHaveLength(48);
+        expect(redoneAll.messages.map(m => m.message_id)).toEqual(turnIds);
+
+        // Routine snapshot save using the redo response messages preserves IDs, variants, and effects.
+        const routineSave = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: redoneAll.revision, loadToken: redoneAll.loadToken,
+            mutationId: 'uuid-routine-save',
+            operations: [{ type: 'snapshot.replace', messages: redoneAll.messages }],
+        });
+        expect(chats.database.prepare('SELECT count(*) AS n FROM multihog_variant_effect_sets WHERE chat_id = ?').get(chat.chatId).n).toBe(24);
+
+        // Second rewind of the latest turn restores memo-22 (not memo-23).
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: routineSave.revision, loadToken: routineSave.loadToken,
+            mutationId: 'uuid-rewind-last',
+            operations: [{ type: 'snapshot.replace', messages: redoneAll.messages.slice(0, 46) }],
+        });
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).toBe('memo-22');
+        expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+        expect(chats.database.prepare('PRAGMA quick_check').all()).toEqual([{ quick_check: 'ok' }]);
+    });
+
+    test('40 consecutive deletions and redos preserve all messages, UUIDs, effects, and tracker state without a 10-entry cutoff (Issue 2)', () => {
+        let rev = chat.revision;
+        let token = chat.loadToken;
+        let trackerRev = 0;
+        const originalIds = [];
+        for (let i = 0; i < 40; i++) {
+            const appended = chats.commitChat({
+                chatId: chat.chatId, expectedRevision: rev, loadToken: token,
+                mutationId: `depth-append-${i}`,
+                operations: [{ type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: `Turn ${i}` } }],
+            });
+            rev = appended.revision;
+            token = appended.loadToken;
+            const msg = chats.getChat(chat.chatId).messages.at(-1);
+            originalIds.push(msg.message_id);
+            const variantId = chats.listMessageVariants({ chatId: chat.chatId, messageId: msg.message_id }).selectedVariantId;
+            trackerRev = commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', `memo-${i}`, {
+                variantId, mutationId: `depth-memo-${i}`, revision: trackerRev,
+            }).revision;
+        }
+
+        for (let remaining = 39; remaining >= 0; remaining--) {
+            const current = chats.getChat(chat.chatId).messages;
+            const rewound = chats.commitChat({
+                chatId: chat.chatId, expectedRevision: rev, loadToken: token,
+                mutationId: `depth-rewind-${remaining}`,
+                operations: [{ type: 'snapshot.replace', messages: current.slice(0, remaining), allowClear: remaining === 0 }],
+            });
+            rev = rewound.revision;
+            token = rewound.loadToken;
+            expect(rewound.redoCount).toBe(40 - remaining);
+        }
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(0);
+        expect(chats.getChat(chat.chatId).redoCount).toBe(40);
+
+        for (let i = 0; i < 40; i++) {
+            const redone = chats.redoLastRewind({
+                chatId: chat.chatId, expectedRevision: rev, loadToken: token,
+                mutationId: `depth-redo-${i}`,
+            });
+            rev = redone.revision;
+            token = redone.loadToken;
+            expect(redone.messages).toHaveLength(1);
+            expect(redone.messages[0].message_id).toBe(originalIds[i]);
+            expect(redone.redoCount).toBe(39 - i);
+        }
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(40);
+        expect(chats.getChat(chat.chatId).messages.map(m => m.message_id)).toEqual(originalIds);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).toBe('memo-39');
+        expect(chats.database.prepare('SELECT count(*) AS n FROM multihog_variant_effect_sets WHERE chat_id = ?').get(chat.chatId).n).toBe(40);
+        expect(chats.database.prepare('SELECT count(*) AS n FROM multihog_message_variants WHERE chat_id = ?').get(chat.chatId).n).toBe(40);
+        expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+        expect(chats.database.prepare('PRAGMA quick_check').all()).toEqual([{ quick_check: 'ok' }]);
+    });
+
+    test('zero-effect chats still capture and restore server redo snapshots (Issue 2)', () => {
+        const added = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'no-effect-add',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Plain line' } }],
+        });
+        const originalId = chats.getChat(chat.chatId).messages[0].message_id;
+        const rewound = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: added.revision, loadToken: added.loadToken,
+            mutationId: 'no-effect-rewind',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        });
+        expect(rewound.redoCount).toBe(1);
+        const redone = chats.redoLastRewind({
+            chatId: chat.chatId, expectedRevision: rewound.revision, loadToken: rewound.loadToken,
+            mutationId: 'no-effect-redo',
+        });
+        expect(redone.redoCount).toBe(0);
+        expect(redone.messages).toHaveLength(1);
+        expect(redone.messages[0].message_id).toBe(originalId);
+    });
+
+    test('rewind fails closed when an effect row is missing for a variant with has_effects=1, while effect-free messages still rewind (Issue 3A)', () => {
+        const added = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'corrupt-add',
+            operations: [
+                { type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Effect-free' } },
+                { type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Turn 1' } },
+                { type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Turn 2' } },
+            ],
+        });
+        const [m0, m1, m2] = chats.getChat(chat.chatId).messages;
+        const v1 = chats.listMessageVariants({ chatId: chat.chatId, messageId: m1.message_id }).selectedVariantId;
+        const v2 = chats.listMessageVariants({ chatId: chat.chatId, messageId: m2.message_id }).selectedVariantId;
+        let trackerRev = commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'memo-1', {
+            variantId: v1, mutationId: 'corrupt-m1', revision: 0,
+        }).revision;
+        commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'memo-2', {
+            variantId: v2, mutationId: 'corrupt-m2', revision: trackerRev,
+        });
+
+        // Simulate missing row corruption on v2.
+        chats.database.prepare('DELETE FROM multihog_variant_effect_sets WHERE variant_id = ?').run(v2);
+        expect(() => chats.commitChat({
+            chatId: chat.chatId, expectedRevision: added.revision, loadToken: added.loadToken,
+            mutationId: 'corrupt-rewind',
+            operations: [{ type: 'snapshot.replace', messages: [m0, m1] }],
+        })).toThrow(expect.objectContaining({ code: 'VARIANT_EFFECTS_MISSING', status: 409 }));
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(3);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).toBe('memo-2');
+
+        // Also test legitimate effect-free assistant message rewinds cleanly.
+        const fresh = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'EffectFree', messages: [], mutationId: 'ef-create' });
+        const efAdd = chats.commitChat({
+            chatId: fresh.chatId, expectedRevision: fresh.revision, loadToken: fresh.loadToken,
+            mutationId: 'ef-add',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'No effect' } }],
+        });
+        chats.commitChat({
+            chatId: fresh.chatId, expectedRevision: efAdd.revision, loadToken: efAdd.loadToken,
+            mutationId: 'ef-rewind',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        });
+        expect(chats.getChat(fresh.chatId).messages).toEqual([]);
+    });
+
+    test('effect writers reject user, plain system, and tool-intermediary variants while allowing level-up system messages; hidden message effects still rewind (Issue 3B)', () => {
+        const added = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'roles-add',
+            operations: [
+                { type: 'message.append', payload: { name: 'Player', is_user: true, mes: 'Hi' } },
+                { type: 'message.append', payload: { name: 'System', is_system: true, mes: 'Note' } },
+                { type: 'message.append', payload: { name: 'Tool', is_user: false, mes: 'Call', extra: { is_tool_intermediary: true } } },
+                { type: 'message.append', payload: { name: 'LevelUp', is_system: true, mes: 'Ding', extra: { multihogLevelUp: true } } },
+                { type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Reply' } },
+            ],
+        });
+        const [userMsg, sysMsg, toolMsg, lvlMsg, narratorMsg] = chats.getChat(chat.chatId).messages;
+        for (const [label, msg] of [['user', userMsg], ['system', sysMsg], ['tool', toolMsg]]) {
+            const variantId = chats.listMessageVariants({ chatId: chat.chatId, messageId: msg.message_id }).selectedVariantId;
+            expect(() => commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', `bad-${label}`, {
+                variantId, mutationId: `bad-comp-${label}`, revision: 0,
+            })).toThrow(expect.objectContaining({ code: 'VARIANT_TARGET_CONFLICT', status: 409 }));
+            expect(() => lorebooks.commitEntries({
+                scopeId: chat.chatId, chatId: chat.chatId, variantId,
+                mutationId: `bad-lore-${label}`,
+                operations: [{ op: 'create', book: 'Test', category: 'NPC', label: `Bad-${label}`, content: 'x' }],
+            })).toThrow(expect.objectContaining({ code: 'VARIANT_TARGET_CONFLICT', status: 409 }));
+        }
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).toBeUndefined();
+
+        // Level-up system message remains eligible.
+        const lvlVariant = chats.listMessageVariants({ chatId: chat.chatId, messageId: lvlMsg.message_id }).selectedVariantId;
+        const lvlWrite = commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'memo-lvl', {
+            variantId: lvlVariant, mutationId: 'ok-lvl', revision: 0,
+        });
+
+        // Narrator message gains effect, is later hidden as is_system=true, and rewind must still revert its effect.
+        const narVariant = chats.listMessageVariants({ chatId: chat.chatId, messageId: narratorMsg.message_id }).selectedVariantId;
+        commitField(MULTIHOG_COMPONENTS.TRACKER, 'currentMemo', 'memo-nar', {
+            variantId: narVariant, mutationId: 'ok-nar', revision: lvlWrite.revision,
+        });
+        const hidden = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: added.revision, loadToken: added.loadToken,
+            mutationId: 'hide-narrator',
+            operations: [{ type: 'message.replace', messageId: narratorMsg.message_id, payload: { ...narratorMsg, is_system: true } }],
+        });
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: hidden.revision, loadToken: hidden.loadToken,
+            mutationId: 'rewind-hidden-narrator',
+            operations: [{ type: 'snapshot.replace', messages: [userMsg, sysMsg, toolMsg, lvlMsg] }],
+        });
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).toBe('memo-lvl');
+    });
+
+    test('redo faithfully restores chat metadata captured before rewind (Issue 4)', () => {
+        const seeded = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'meta-seed',
+            operations: [
+                { type: 'metadata.patch', patch: { note: 'original' } },
+                { type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Turn 1' } },
+            ],
+        });
+        const rewound = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: seeded.revision, loadToken: seeded.loadToken,
+            mutationId: 'meta-rewind',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true, metadata: { note: 'changed-during-rewind' } }],
+        });
+        expect(chats.getChat(chat.chatId).metadata.note).toBe('changed-during-rewind');
+
+        const patched = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: rewound.revision, loadToken: rewound.loadToken,
+            mutationId: 'meta-after-rewind',
+            operations: [{ type: 'metadata.patch', patch: { note: 'changed-after-rewind', extra: true } }],
+        });
+        expect(chats.getChat(chat.chatId).metadata.note).toBe('changed-after-rewind');
+
+        const redone = chats.redoLastRewind({
+            chatId: chat.chatId, expectedRevision: patched.revision, loadToken: patched.loadToken,
+            mutationId: 'meta-redo',
+        });
+        expect(redone.metadata.note).toBe('original');
+        expect(redone.metadata.extra).toBeUndefined();
+        expect(chats.getChat(chat.chatId).metadata.note).toBe('original');
+        expect(chats.getChat(chat.chatId).metadata.extra).toBeUndefined();
+    });
+
+    test('snapshot append invalidates stale redo rows and colliding redo rows fail cleanly with CHAT_REDO_CONFLICT (Issue 5)', () => {
+        const seeded = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'stale-seed',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Turn 1' } }],
+        });
+        const rewound = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: seeded.revision, loadToken: seeded.loadToken,
+            mutationId: 'stale-rewind',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        });
+        expect(rewound.redoCount).toBe(1);
+
+        // Appending a new message via snapshot.replace invalidates redo rows.
+        const appended = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: rewound.revision, loadToken: rewound.loadToken,
+            mutationId: 'stale-append-snapshot',
+            operations: [{ type: 'snapshot.replace', messages: [{ message_id: crypto.randomUUID(), name: 'Narrator', is_user: false, mes: 'New branch' }] }],
+        });
+        expect(appended.redoCount).toBe(0);
+        expect(() => chats.redoLastRewind({
+            chatId: chat.chatId, expectedRevision: appended.revision, loadToken: appended.loadToken,
+            mutationId: 'stale-redo-empty',
+        })).toThrow(expect.objectContaining({ code: 'CHAT_REDO_EMPTY', status: 404 }));
+
+        // Even if a stale redo row is injected directly with a colliding ordinal, redo throws CHAT_REDO_CONFLICT instead of ERR_SQLITE_ERROR.
+        const colliding = chats.getChat(chat.chatId).messages[0];
+        chats.database.prepare(`INSERT INTO multihog_chat_rewind_redo(chat_id, base_revision, messages_json, effects_json, metadata_json, created_at)
+            VALUES (?, ?, ?, '[]', '{}', ?)`).run(
+            chat.chatId,
+            appended.revision,
+            JSON.stringify({
+                messages: [{
+                    message_id: crypto.randomUUID(),
+                    ordinal: 0,
+                    payload_json: JSON.stringify({ name: 'Narrator', mes: 'Stale' }),
+                    payload_checksum: crypto.createHash('sha256').update('{"name":"Narrator","mes":"Stale"}').digest('hex'),
+                    search_text: 'Stale',
+                    speaker: 'Narrator',
+                    revision: 1,
+                    created_at: Date.now(),
+                    updated_at: Date.now(),
+                }],
+                variants: [],
+                selections: [],
+                slots: [],
+            }),
+            Date.now(),
+        );
+        expect(() => chats.redoLastRewind({
+            chatId: chat.chatId, expectedRevision: appended.revision, loadToken: appended.loadToken,
+            mutationId: 'stale-redo-conflict',
+        })).toThrow(expect.objectContaining({ code: 'CHAT_REDO_CONFLICT', status: 409 }));
+        expect(chats.getChat(chat.chatId).messages).toEqual([colliding]);
+
+        // queueGeneration also invalidates pending redo snapshots.
+        const queuedChat = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'QueueRedo', messages: [], mutationId: 'qr-create' });
+        const qrAdd = chats.commitChat({
+            chatId: queuedChat.chatId, expectedRevision: queuedChat.revision, loadToken: queuedChat.loadToken,
+            mutationId: 'qr-add',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'Old' } }],
+        });
+        const qrRewind = chats.commitChat({
+            chatId: queuedChat.chatId, expectedRevision: qrAdd.revision, loadToken: qrAdd.loadToken,
+            mutationId: 'qr-rewind',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        });
+        expect(qrRewind.redoCount).toBe(1);
+        const queued = chats.queueGeneration({
+            chatId: queuedChat.chatId, expectedRevision: qrRewind.revision, loadToken: qrRewind.loadToken,
+            mutationId: 'qr-queue', userMessage: { name: 'Player', is_user: true, mes: 'Forward' },
+        });
+        expect(queued.redoCount).toBe(0);
+    });
+
+    test('scenario baseline protection rejects clearing or deleting the opening message even with zero effect rows (Issue 6)', () => {
+        const scenarioChat = chats.createChat({
+            kind: 'character', ownerKey: 'sera', name: 'ScenarioGuard',
+            metadata: { multihogScenario: { title: 'Gate', context: 'Opening.' } },
+            messages: [{ name: 'Narrator', is_user: false, mes: 'Opening scene.' }],
+            mutationId: 'sg-create',
+        });
+        const [opening] = chats.getChat(scenarioChat.chatId).messages;
+        expect(chats.database.prepare('SELECT count(*) AS n FROM multihog_variant_effect_sets WHERE chat_id = ?').get(scenarioChat.chatId).n).toBe(0);
+
+        for (const [label, operations] of [
+            ['messages.clear', [{ type: 'messages.clear', confirm: 'CLEAR_CHAT' }]],
+            ['snapshot.replace-empty', [{ type: 'snapshot.replace', messages: [], allowClear: true }]],
+            ['message.delete-opening', [{ type: 'message.delete', messageId: opening.message_id }]],
+        ]) {
+            expect(() => chats.commitChat({
+                chatId: scenarioChat.chatId, expectedRevision: scenarioChat.revision, loadToken: scenarioChat.loadToken,
+                mutationId: `sg-${label}`,
+                operations,
+            })).toThrow(expect.objectContaining({ code: 'BASELINE_PROTECTED', status: 409 }));
+        }
+        expect(chats.getChat(scenarioChat.chatId).messages).toHaveLength(1);
     });
 });

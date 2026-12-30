@@ -35,11 +35,12 @@ test('public accounting drops prompt text, secret-bearing metadata and unrecogni
         contributions: [
             { index: 0, kind: 'managed-main', utf16Units: 9, utf8Bytes: 9, textTokens: 3, content: 'sk-secret' },
             { index: 1, kind: 'sk-secret', utf16Units: 1, utf8Bytes: 1, textTokens: 1 },
+            { index: 2, kind: 'map-footer-reminder', utf16Units: 8, utf8Bytes: 8, textTokens: 2 },
         ],
         messages: [{ role: 'sk-secret', content: 'sk-secret' }],
         apiKey: 'sk-secret', contributionTextTokens: 4, messageTextTokens: 5, messageUtf8Bytes: 10,
     });
-    expect(publicValue.contributions).toHaveLength(1);
+    expect(publicValue.contributions.map(row => row.kind)).toEqual(['managed-main', 'map-footer-reminder']);
     expect(publicValue.messageTextTokens).toBe(5);
     expect(JSON.stringify(publicValue)).not.toContain('sk-secret');
     expect(publicPromptAccounting({ version: 2 })).toBeNull();

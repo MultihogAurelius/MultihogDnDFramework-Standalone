@@ -41,6 +41,23 @@ describe('SQLite chat metadata saves', () => {
         expect(getChatIdentity().revision).toBe(3);
     });
 
+    it('rejects an older queued message snapshot instead of rebasing it onto a newer revision', async () => {
+        let acknowledgeFirst;
+        fetch.mockImplementationOnce(() => new Promise(resolve => { acknowledgeFirst = resolve; }));
+        fetch.mockImplementationOnce(async (_url, options) => {
+            const body = JSON.parse(options.body);
+            return { ok: true, json: async () => ({ chatId: body.chatId, revision: body.expectedRevision + 1, loadToken: `token-${body.expectedRevision + 1}` }) };
+        });
+        const newer = saveSqliteChatSnapshot({ messages: [{ message_id: 'new-message', mes: 'new' }], metadata: {} });
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+        const older = saveSqliteChatSnapshot({ messages: [{ message_id: 'old-message', mes: 'old' }], metadata: {} });
+        const olderRejection = expect(older).rejects.toMatchObject({ code: 'REVISION_CONFLICT', status: 409 });
+        acknowledgeFirst({ ok: true, json: async () => ({ chatId: 'chat-a', revision: 2, loadToken: 'token-2' }) });
+        await newer;
+        await olderRejection;
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
     it('never redirects queued metadata into another chat or restores old identity after navigation', async () => {
         let respond;
         fetch.mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));

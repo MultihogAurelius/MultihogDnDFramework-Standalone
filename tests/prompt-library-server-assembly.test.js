@@ -16,6 +16,30 @@ import { buildCompanionPayload } from '../src/multihog/companion-context.js';
 import { creationRequest } from '../public/scripts/multihog/creation-prompts.js';
 import { resolvePromptSettings } from '../public/scripts/multihog/managed-main.js';
 
+test('Narrator map context presents the same world in metric or imperial units', () => {
+    const spatialScene = {
+        distanceUnit: 'km',
+        nearbyKm: [['Mill', 'E', 0.1]],
+        territories: [{ label: 'March', radiusKm: 16.09344 }],
+        roads: [['High Road', 'Keep', 3.218688]],
+        onward: [['North Road', 'Keep', 'Pass', 1.609344]],
+        travel: { coveredKm: 1.609344, remainingKm: 3.218688, speedKmh: 4.828032 },
+    };
+    const canonical = structuredClone(spatialScene);
+    const prompt = mode => composeNarratorMessages({ spatialScene, mapDistanceMode: mode }).map(m => m.content).join('\n');
+    expect(prompt('metric')).toContain(JSON.stringify(canonical));
+    const imperial = prompt('imperial');
+    expect(imperial).toContain('"distanceUnit":"mi"');
+    expect(imperial).toContain('"nearby":[["Mill","E",{"value":328.084,"unit":"ft"}]]');
+    expect(imperial).toContain('"radius":{"value":10,"unit":"mi"}');
+    expect(imperial).toContain('["High Road","Keep",{"value":2,"unit":"mi"}]');
+    expect(imperial).toContain('["North Road","Keep","Pass",{"value":1,"unit":"mi"}]');
+    expect(imperial).toContain('"coveredDistance":{"value":1,"unit":"mi"}');
+    expect(imperial).toContain('"speed":{"value":3,"unit":"mph"}');
+    expect(imperial).not.toMatch(/"nearbyKm"|"coveredKm"|"remainingKm"|"speedKmh"/);
+    expect(spatialScene).toEqual(canonical);
+});
+
 for (const spatial of [true, false]) {
     const spatialScene = spatial ? { roads: [] } : undefined;
     test(`temporary lore uses the same dating rules with spatial mode ${spatial}`, () => {

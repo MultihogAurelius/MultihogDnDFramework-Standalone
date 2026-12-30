@@ -369,4 +369,34 @@ describe('combat-slice-gate', () => {
         gate.beginRun('run-next-2', { chatId: 'chat-1' });
         expect(gate.getDisplayTrackerOverride('chat-1')).toBeNull();
     });
+
+    it('reveals tagged initial and later interrupts in slice order on fast finalized deliveries', () => {
+        const gate = createCombatSliceGate();
+        gate.beginRun('run-tagged', { chatId: 'chat-1' });
+        const s0 = 'Ally strikes.';
+        const s1 = 'Goblin counters.';
+        const fullMes = `${s0}\n\n${s1}`;
+        const slices = [
+            { index: 0, start: 0, end: s0.length, label: 'Round 1 — Ally’s turn' },
+            { index: 1, start: s0.length + 2, end: fullMes.length, label: 'Round 1 — Goblin’s turn' },
+        ];
+        const finalizedRun = makeRun({
+            id: 'run-tagged',
+            status: 'finalized',
+            selectedVariantId: 'var-1',
+            assistantMessage: { payload: { mes: fullMes } },
+            outputSlices: slices,
+            outputBatchSize: 1,
+            interruptMessages: [
+                { message_id: 'int-start', extra: { is_tool_intermediary: true, combat_slice_index: 0 } },
+                { message_id: 'int-later', extra: { is_tool_intermediary: true, combat_slice_index: 1 } },
+            ],
+        });
+
+        gate.observeRun(finalizedRun, { renderMessage: true });
+        expect(gate.gateRunForDisplay(finalizedRun).interruptMessages.map(m => m.message_id)).toEqual(['int-start']);
+
+        gate.advanceSlice();
+        expect(gate.gateRunForDisplay(finalizedRun).interruptMessages.map(m => m.message_id)).toEqual(['int-start', 'int-later']);
+    });
 });

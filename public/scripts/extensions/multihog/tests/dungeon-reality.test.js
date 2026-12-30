@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SALT_BELOW } from '../../../multihog/world-package.js';
 import {
     applyDungeonMapTransaction,
     buildDungeonRealityInjection,
@@ -20,6 +21,7 @@ import {
     findLatestDungeonLocation,
     findStaleAreaPhraseInDetail,
     formatDungeonMapForNarrator,
+    projectDungeonMapForPlayer,
     formatDungeonMapForPlayer,
     formatDungeonMapForUpdater,
     formatDungeonMapForEvolution,
@@ -45,6 +47,7 @@ import {
     parseDungeonDeltaBlock,
     reconcileDungeonMapAreaKnowledge,
     reconcileAssetAreaKnowledge,
+    inspectMappedRoomFooter,
     resolveActiveDungeonSite,
     resolveCurrentMapPlacement,
     resolveAssetEffectiveArea,
@@ -171,6 +174,7 @@ describe('Map Architect validation', () => {
         });
         expect(result.valid).toBe(true);
         expect(result.document.areas).toHaveLength(2);
+        expect(result.document.entranceAreaId).toBe('cellar-landing');
         expect(result.document.threat).toBe('HIGH');
     });
 
@@ -659,6 +663,65 @@ function assistant(mes, extra = {}) {
 }
 
 describe('Dungeon Reality persistence', () => {
+    it('requires physical cargo to credit tracked stock and allows consumption or local production', () => {
+        const document = SALT_BELOW.sites.find(site => site.id === 'hamlet').map;
+        const stock = result => result.document.assets.find(asset => asset.id === 'camping-supplies');
+        const apply = (operation, map = document, options = {}) => applyDungeonMapTransaction(map, {
+            operation_id: 'winter-stock',
+            operations: [{ evidence: 'EVOLVED', cause: 'Mara accounts for the provisions.', ...operation }],
+        }, { transitContext: { inboundStock: [{ kind: 'OBJECT', name: 'Camping supplies' }] }, ...options });
+        const count = { op: 'SET_ASSET', asset_id: 'camping-supplies' };
+        expect(apply({ ...count, count: 26 })).toMatchObject({ ok: false, errors: [{ code: 'TRACKED_STOCK_CREDIT' }] });
+        expect(apply({ op: 'ADD_ASSET', name: 'Camping supplies', kind: 'OBJECT', state: 'INTACT',
+            location: 'provisioner', knowledge: 'UNREVEALED', count: 20, distinct_from: ['camping-supplies'],
+        })).toMatchObject({ ok: false, errors: [{ code: 'TRACKED_STOCK_CREDIT' }] });
+        for (const change of [{ count: 10 }, { count: 10, actor: 'hound' }, { state: 'EXHAUSTED' },
+            { evidence: 'CONFIRMED', count: 10 }]) {
+            expect(apply({ ...count, ...change }, document, { transitContext: {} })).toMatchObject({
+                ok: false, errors: [{ code: 'INVALID_STOCK_DEBIT' }],
+            });
+        }
+        expect(formatDungeonMapForUpdater(document)).toContain('partyReserve=true');
+        expect(formatDungeonMapForEvolution(document)).toContain('partyReserve=true');
+        for (const change of [{ op: 'REMOVE_ASSET' }, { op: 'MOVE_ASSET', to: 'square' },
+            { op: 'TRANSFER_STOCK', to: 'shipment', expected_count: 12, quantity: 2 }]) {
+            expect(apply({ ...count, ...change })).toMatchObject({
+                ok: false, errors: [{ code: 'INVALID_STOCK_DEBIT' }],
+            });
+        }
+        const reveal = { ...count, evidence: 'CONFIRMED', knowledge: 'KNOWN' };
+        const playerStock = result => projectDungeonMapForPlayer(result.document).assets.find(row => row.id === count.asset_id);
+        expect(playerStock(apply(reveal))).not.toHaveProperty('count');
+        expect(playerStock(apply({ ...reveal, count: 12 })).count).toBe(12);
+        const producer = document.assets.find(asset => asset.name === 'Mara Venn').id;
+        expect(apply({ ...count, count: 10, actor: producer, cause: 'Mara used two bundles.' })).toMatchObject({
+            ok: false, errors: [{ code: 'INVALID_STOCK_DEBIT' }],
+        });
+        const ordinary = structuredClone(document);
+        delete stock({ document: ordinary }).partyReserve;
+        expect(stock(apply({ ...count, count: 10 }, ordinary)).count).toBe(10);
+        expect(stock(apply({ ...count, count: 14, local_producer: producer,
+            cause: 'Mara assembled two bundles from oil, bandages and dry fuel.' })).count).toBe(14);
+        expect(apply({ ...count, count: 14, local_producer: 'hound' })).toMatchObject({
+            ok: false, errors: [{ code: 'INVALID_LOCAL_PRODUCTION' }],
+        });
+        const transfer = { op: 'TRANSFER_STOCK', asset_id: 'shipment', to: 'camping-supplies', quantity: 20, expected_count: 20 };
+        expect(apply(transfer)).toMatchObject({ ok: false, errors: [{ code: 'INVALID_STOCK' }] });
+        const arrived = structuredClone(document);
+        arrived.assets.push({ ...stock({ document }), id: 'shipment', partyReserve: false, count: 20, location: 'gatehouse' });
+        expect(apply(transfer, arrived)).toMatchObject({ ok: false, errors: [{ code: 'INVALID_STOCK_DESTINATION' }] });
+        arrived.assets.at(-1).location = 'provisioner';
+        expect(apply(transfer, arrived, { frozenAreaIds: ['provisioner'] })).toMatchObject({
+            ok: false, errors: [{ code: 'PLAYER_BUBBLE_FROZEN' }],
+        });
+        const delivered = apply(transfer, arrived);
+        expect(stock(delivered).count).toBe(32);
+        expect(delivered.document.assets.at(-1)).toMatchObject({ id: 'shipment', state: 'EXHAUSTED' });
+        expect(apply(transfer, delivered.document)).toMatchObject({ ok: false, errors: [{ code: 'INVALID_STOCK' }] });
+        expect(apply({ ...count, count: 52 }, delivered.document)).toMatchObject({
+            ok: false, errors: [{ code: 'TRACKED_STOCK_CREDIT' }],
+        });
+    });
     it('extracts hidden blocks and binds them to the footer site root', () => {
         const text = `<div hidden>
 Dungeon Site: Crypt of Whispers
@@ -1301,7 +1364,9 @@ Area: Ossuary Behind Rotten Tapestry
         const schema = buildDungeonMapCommitSchema();
         expect(schema.additionalProperties).toBe(false);
         expect(schema.required).toEqual(['operation_id', 'operations']);
-        expect(schema.properties.operations.items.oneOf).toHaveLength(7);
+        const operations = schema.properties.operations.items.oneOf;
+        expect(operations.map(item => item.properties.op.enum[0])).toContain('TRANSFER_STOCK');
+        expect(operations).toHaveLength(8);
         expect(schema.properties.operations.items.oneOf.every(item => item.additionalProperties === false)).toBe(true);
         expect(schema.description).toContain('Do not include transient combat poses');
         const setAsset = schema.properties.operations.items.oneOf.find(item => item.properties.op.enum.includes('SET_ASSET'));
@@ -1309,6 +1374,17 @@ Area: Ossuary Behind Rotten Tapestry
         expect(setAsset.properties.actor).toBeDefined();
         expect(setAsset.properties.count).toMatchObject({ type: 'integer', minimum: 1, maximum: 99 });
         expect(setAsset.properties.detail.description).toContain('Never HP, targeting, mid-round poses');
+        const addArea = operations.find(item => item.properties.op.enum.includes('ADD_AREA'));
+        expect(addArea.properties).not.toHaveProperty('id');
+        expect(addArea.properties).not.toHaveProperty('kind');
+        expect(addArea.properties).not.toHaveProperty('detail');
+        expect(addArea.properties.geometry.description).toContain('string[]');
+        expect(addArea.properties.connections.description).toContain('exact existing area ID strings');
+        expect(addArea.properties.connections.description).toContain('never objects');
+        const setConnection = operations.find(item => item.properties.op.enum.includes('SET_CONNECTION'));
+        expect(setConnection.required).toEqual(expect.arrayContaining(['from', 'to', 'state', 'cause']));
+        expect(setConnection.properties.from.description).toContain('area ID');
+        expect(setConnection.properties.to.description).toContain('area ID');
         expect(schema.properties.chronicles.description).toContain('Not turn-by-turn combat choreography');
     });
 
@@ -1647,6 +1723,14 @@ The last guard falls and a loose stone reveals a niche.
         expect(resolveActiveDungeonSite(state, 'Blackwater, South Ward, Residential House, Entry')?.siteRoot)
             .toBe('Blackwater :: South Ward :: Residential House');
         expect(resolveActiveDungeonSite(state, 'Ashford, North Residential Streets')?.siteRoot).toBe('Ashford');
+        expect(resolveActiveDungeonSite(state, 'Ashford, Residential House')?.siteRoot)
+            .toBe('Ashford :: North Residential Streets :: Residential House');
+        expect(resolveActiveDungeonSite(state, 'Residential House')).toBeNull();
+
+        const host = { siteRoot: 'Ashford', document: { areas: [{ name: 'North' }, { name: 'South' }] } };
+        const ambiguous = { sites: { host, north: { siteRoot: 'Ashford :: North :: House' }, south: { siteRoot: 'Ashford :: South :: House' } } };
+        expect(resolveActiveDungeonSite(ambiguous, 'Ashford, House')).toBe(host);
+        expect(resolveActiveDungeonSite(ambiguous, 'Ashford, South, House')).toBe(ambiguous.sites.south);
     });
 
     it('authorizes settlement creation only when absorption includes the active standalone peer', () => {
@@ -1919,6 +2003,38 @@ The last guard falls and a loose stone reveals a niche.
             'Ashford, North Residential Streets, Residential House, <Exact Current Map Area>',
         );
         expect(legacyIncompleteFooter).toContain('FOOTER CORRECTION REQUIRED');
+    });
+
+    it('canonicalizes unique settlement spelling drift without validating area occupancy', () => {
+        const document = {
+            version: 3, site: 'Rustport', kind: 'SETTLEMENT', assets: [],
+            areas: [{ id: 'north', name: 'North Ward' }, { id: 'pilgrims', name: 'Pilgrims’ Landing' }],
+        };
+        const settlement = { siteRoot: 'Rustport', document, mapChunks: [JSON.stringify(document)] };
+        const drifted = inspectMappedRoomFooter({ settlement }, '(Location: Rustport, Pilgrims\' Landing)');
+        expect(drifted.decision).toBe('canonicalized');
+        expect(drifted.repair).toMatchObject({ path: ['Rustport'], namedRoom: 'Pilgrims’ Landing' });
+        for (const location of ['Rustport, Pilgrims’ Landing', 'Rustport, North Ward', 'Rustport, Missing Ward']) {
+            const inspection = inspectMappedRoomFooter({ settlement }, `(Location: ${location})`);
+            expect(inspection.decision).toBe('outside-room-scope');
+            expect(inspection.repair).toBeUndefined();
+        }
+    });
+
+    it('rejects ambiguous hosted child sites during footer inspection', () => {
+        const site = (siteRoot, kind, areas, extra = {}) => ({
+            siteRoot,
+            mapChunks: [JSON.stringify({
+                version: 3, site: siteRoot, kind, assets: [],
+                areas: areas.map((name, index) => ({ id: 'area-' + index, name })),
+                ...extra,
+            })],
+        });
+        const ashford = site('Ashford', 'DUNGEON', ['North', 'South']);
+        const north = site('Ashford :: North :: House', 'INTERIOR', ['Hall'], { hostSite: 'Ashford' });
+        const south = site('Ashford :: South :: House', 'INTERIOR', ['Hall'], { hostSite: 'Ashford' });
+        const ambiguous = { ashford, north, south };
+        expect(inspectMappedRoomFooter(ambiguous, '(Location: Ashford, House)').decision).toBe('ambiguous-site');
     });
 
     it('highlights new structured settlement interiors and legacy OBJECT buildings without migration', () => {

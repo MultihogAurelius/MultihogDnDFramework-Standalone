@@ -259,6 +259,10 @@ Supported operations are:
 
 The extension generates stable IDs for new areas/assets. `ADD_ASSET` performs duplicate detection; the agent must use an existing asset or explicitly identify candidates from which the new entity is distinct.
 
+For `ADD_AREA`, the model supplies `name`, `knowledge`, `geometry` as a string array, and `connections` as a string array of exact existing area IDs. Common evidence, observed, cause, actor and thread-status fields remain allowed. It must not supply `id`, `kind`, `detail` or connection objects. Valid connections create reciprocal `OPEN` routes with empty detail. Non-OPEN state or route detail uses a flat `SET_CONNECTION` with required `from`, `to`, `state` and `cause`. Normal and direct prompts share this contract, and the strict schema describes the same shapes. Non-array, non-string and blank connection entries are rejected at their exact operation path before ID allocation or area insertion.
+
+The Updater's authoritative current time is the last recognizable timestamp in the recent narrative, with the memo time as fallback. An earlier timestamp elsewhere in the story must not override the latest scene time.
+
 `chronicles` are optional and contain only player-observable history. A chronicle makes its area `VISITED`; an asset reported by it should be made `KNOWN` in the corresponding operation. Off-screen movement changes `[MAP]` without leaking into a child Location. If an observed area's child entry does not exist, it is created in the same transaction.
 
 The root map and every included child chronicle are changed in one Locations-lorebook save. Both persist or neither does. Operation IDs make successful retries idempotent.
@@ -295,7 +299,27 @@ Example rejection:
 }
 ```
 
-Malformed native tool JSON, invalid Basic Mode JSON, schema errors, and semantic errors all produce a corrective nudge. The agent gets up to two correction retries. A rejected commit writes nothing. If the active site changed during generation, the transaction is rejected without retry.
+Malformed native tool JSON, invalid Basic Mode JSON, schema errors, and semantic errors all produce a corrective nudge. The agent gets up to two correction retries. A rejected commit writes nothing. If the active site changed during generation, the transaction is rejected without retry. When Map Updater correction feedback exceeds 1,000 characters and identifies `map.operations[n]` errors, the server appends the complete JSON for only those rejected operations under `COMPLETE REJECTED OPERATIONS (untruncated)`; normal and direct correction prompts use the same feedback, and the Updater's one-correction limit and atomic rollback remain unchanged.
+
+### Hosted gateway scope
+
+A hosted child's direct host gateway belongs to the host map, not to the child's room graph. Automatic Map Updater passes therefore opt into `protectHostGateway`; `prepareDungeonMapTransaction` resolves the current `hostEntryId` and `hostAreaId`, then rejects a conflicting `ADD_AREA` as `HOST_GATEWAY_AREA_CONFLICT` at `map.operations[n].name` before applying any operation. Shared Evolution, evolution-sandbox, and authoritative manual callers keep the default `false`. Operation-ID idempotency runs first, so replaying an already committed legacy transaction remains idempotent and the guard performs no retroactive map cleanup.
+
+The conflict predicate accepts only the full gateway label using segment-aware identity comparison. It does not turn arbitrary aliases or suffixes into accepted identities, and distinct interior names remain valid. Normal and correction Updater prompts repeat the same story-scope boundary: earlier story may establish catch-up facts inside the current child, but direct-host, gateway, exterior, and pre-entry geometry belongs to the host.
+
+Mapped-site prompt projections filter only verified direct-host gateway collisions; they do not rewrite stored maps. A hosted footer reminder includes the canonical host exit path and instructs the Narrator to end there, drop the child title, and never append the gateway as a child room. A child footer whose entire suffix collides with that direct gateway returns `host-gateway-conflict`; the Narrator executor fails closed with `NARRATOR_LOCATION_INVALID`, retains the draft, and blocks dependent calls.
+
+### Evolution thread and tool contracts
+
+Evolution thread briefings retain both operation and subject, for example `OPEN SET_AREA nave`, instead of hiding the operation whenever a subject ID exists. Legacy subject-only rows and compressed digest formats remain supported. The default prompt includes separate asset and area closure examples; an area closure uses `SET_AREA` with exact `area_id`, `geometry_append:[]`, and `thread_status:"resolved"`, leaving geometry unchanged. Empty geometry append remains a valid closure, not a noop.
+
+`RESOLVE_CLASH_TOOL` advertises `minItems:1` and `maxItems:MAX_CLASH_BATCH_SIZE` (6). The authoritative server still rejects empty and oversized batches, and the executor still returns that rejection as a tool result inside the same correction loop. A regression replays the reproduced `ASSET_NOT_FOUND` → one outer correction → empty-clash tool error → valid area closure plus asset creation sequence. It verifies exactly three provider dispatches, no partial map/component write, no second correction or scheduled retry, `attempts:1`, `nextAttemptAt:null`, and one atomic final commit.
+
+### Offered options in agent history
+
+Map Updater, Map Evolution, and Lorebook Agent automatic/aftermath/manual-direct/full-audit history opt into bounded `OFFERED OPTION TEXT` blocks. The neutral header and `END OFFERED OPTION TEXT` sentinel do not assert that historically selected options were never chosen; a later explicit Narrator outcome controls. An isolated scanner and mode-aware container stack handle complete, escaped, bare-button, and nested CYOA-div offers, quoted `>`, exact class tokens, and encoded literals in balanced labels. Unbalanced, crossed, stray-closing, or ambiguous option-like markup withholds the opted-in message; balanced ordinary `<div>` narrative remains available. Legacy Present Now stripping, Scene Archive, and default history formatting are unchanged. Tool payloads are detected before marking and dropped only for opted-in callers; new and legacy source sentinels are neutralized case-insensitively. FILL_BUILDING hydration filters hidden/summary messages and omits oversized marked entries atomically.
+
+The strict shared rule says chat-history options, intents, attempts, and conditional plans are not completed actions or observations and cannot alone justify `ADD_ASSET`, `KNOWN`, `observed:true`, a causal thread, or new/updated lore, EVENT, or QUEST records. Story-derived updates require explicit play and a Narrator-established outcome, while completed earlier facts may support catch-up. Map-specific exceptions are narrow: pre-narration Updater bundles authorize only hidden `UNREVEALED` target contents, direct instructions authorize only their actual request, and independent Evolution uses only `EVOLVED` causes from map/time/state. Lorebook’s rule explicitly overrides spatial gap-filling and world-building. Offline regressions are green; live durable-record restraint still requires semantic campaigns.
 
 ## Narrator injection
 

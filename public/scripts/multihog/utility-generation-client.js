@@ -145,6 +145,7 @@ export async function waitForUtilityGeneration(runId, {
 
 export async function runUtilityGeneration(options = {}) {
     const started = await startUtilityGeneration(options);
+    if (started.status === 'succeeded' && started.output) return started;
     let abortRequested = false;
     const abort = () => {
         if (abortRequested) return;

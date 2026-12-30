@@ -10,6 +10,7 @@ import {
     buildJourneyFromDeparture,
     dueJourneysAt,
     formatOutgoingRoutesForEvolution,
+    normalizeJourney,
     stripPrivateMarkers,
     summarizeGatewayBoundary,
 } from '../map-transit-lib.js';
@@ -82,6 +83,33 @@ describe('map-transit-lib & DEPART_ASSET', () => {
         expect(doc.assets[0].entity_id).toBe('ent-fixed-1');
     });
 
+    it('preserves journey passengers, delays, pending metadata, and exactly-once passenger arrival', () => {
+        const raw = {
+            id: 'journey-passengers', status: 'in_transit', fromSiteId: 'LOC:1', toSiteId: 'LOC:2', entityId: 'carrier-entity',
+            departedAtMinutes: 0, travelMinutes: 60, arrivesAtMinutes: 60, entryAreaId: 'square',
+            payload: {
+                carrier: { id: 'carrier', entity_id: 'carrier-entity', kind: 'GROUP', name: 'Caravan', location: 'stronghold-gate' },
+                cargo: [],
+                passengers: [{ id: 'passenger', entity_id: 'passenger-entity', kind: 'CREATURE', name: 'Passenger', location: 'carrier' }],
+                customManifest: { preserved: true },
+            },
+            delayMinutes: 45,
+            pending: { customField: { keep: 'verbatim' } },
+        };
+        const normalized = normalizeJourney(raw);
+        expect(normalized.payload.passengers).toEqual(raw.payload.passengers);
+        expect(normalized.payload.customManifest).toEqual({ preserved: true });
+        expect(normalized.delayMinutes).toBe(45);
+        expect(normalized.pending).toEqual(raw.pending);
+        const landed = applyJourneyArrivalToDocument(villageDoc(), normalized, { currentTime: 'Day 1, 09:00' });
+        expect(landed.ok).toBe(true);
+        expect(landed.document.assets.filter(asset => asset.entity_id === 'passenger-entity')).toHaveLength(1);
+        expect(landed.document.assets.find(asset => asset.entity_id === 'passenger-entity').location).toBe('square');
+        const retry = applyJourneyArrivalToDocument(landed.document, normalized, { currentTime: 'Day 1, 09:00' });
+        expect(retry.alreadyApplied).toBe(true);
+        expect(retry.document.assets.filter(asset => asset.entity_id === 'passenger-entity')).toHaveLength(1);
+    });
+
     it('departs a GROUP with recursively contained cargo and assigns entity_id', () => {
         const res = applyDungeonMapTransaction(strongholdDoc(), {
             operation_id: 'evo-depart-1',
@@ -127,6 +155,8 @@ describe('map-transit-lib & DEPART_ASSET', () => {
 
         expect(applyDungeonMapTransaction(doc, makeTx({ route_id: 'missing-route' }), { transitContext: baseTransit() }).errors[0].code)
             .toBe('INVALID_ROUTE');
+        expect(applyDungeonMapTransaction(doc, makeTx({ to_site: 'Village' }), { transitContext: baseTransit() }).errors[0])
+            .toMatchObject({ code: 'INVALID_ROUTE_DESTINATION', path: 'map.operations[0].to_site', hint: expect.stringContaining('"LOC:2"') });
         expect(applyDungeonMapTransaction(doc, makeTx(), { transitContext: baseTransit({ mappedSiteIds: new Set(['LOC:1']) }) }).errors[0].code)
             .toBe('UNSUPPORTED_TRANSIT_DESTINATION');
         expect(applyDungeonMapTransaction(doc, makeTx({ travel_minutes: 0 }), { transitContext: baseTransit() }).errors[0].code)
@@ -404,5 +434,28 @@ describe('map-transit-lib & DEPART_ASSET', () => {
                 cause: 'Too fast.', purpose: 'Test.',
             }],
         }, { transitContext: baseTransit() }).errors[0].code).toBe('INVALID_TRAVEL_MINUTES');
+    });
+
+    it('fails cleanly without throwing or dropping cargo when journey payload cargo or passengers are malformed', () => {
+        const dest = villageDoc();
+        const base = payload => ({
+            id: 'j-malformed', status: 'in_transit', fromSiteId: 'LOC:1', toSiteId: 'LOC:2',
+            connectionKind: 'route', routeId: ROUTE.id, departedAtMinutes: 480, travelMinutes: 60, arrivesAtMinutes: 540,
+            entityId: 'ent-malformed',
+            payload: {
+                carrier: { id: 'caravan', entity_id: 'ent-malformed', kind: 'GROUP', name: 'Caravan', location: 'square', state: 'ACTIVE', count: 2 },
+                ...payload,
+            },
+        });
+        for (const payload of [
+            { cargo: [null] },
+            { cargo: { id: 'crate', kind: 'OBJECT', name: 'Crate' } },
+            { passengers: [null] },
+            { passengers: { id: 'p1', name: 'Guest' } },
+        ]) {
+            const result = applyJourneyArrivalToDocument(dest, base(payload), { currentTime: 'Day 1, 09:00' });
+            expect(result.ok).toBe(false);
+            expect(result.error).toBeTruthy();
+        }
     });
 });

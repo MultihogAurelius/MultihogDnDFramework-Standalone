@@ -261,7 +261,7 @@ describe('post-turn Map Agent architecture', () => {
             profileId: profile.id,
         });
         const coordinator = new GenerationCoordinator(multihog, {
-            chats, lore, directories, readSecret, provider, tools: extras.tools,
+            chats, lore, directories, readSecret, provider, tools: extras.tools, testHooks: extras.testHooks,
         });
         return { queued, done: coordinator.waitForIdle() };
     }
@@ -515,6 +515,12 @@ describe('post-turn Map Agent architecture', () => {
             async *dispatch(request) {
                 if (request.purpose === 'narrator') {
                     yield { type: 'delta', text: 'Rumors say smuggled powder kegs sit inside the Rusty Mug Tavern as the Watch Patrol marches into Market Square.\n\n*(Location: Riverton, Market Square)*' };
+                } else if (request.purpose === 'narrator:spatial') {
+                    const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
+                    const graph = JSON.parse(graphText);
+                    const site = graph.sites?.find(s => /Riverton/i.test(s.siteRoot || s.label));
+                    const area = site?.areas?.find(a => a.id === 'market-square');
+                    yield { type: 'delta', text: JSON.stringify({ verdict: 'move', siteId: site.siteId, areaId: area.id, crossedGateways: [], unmappedLabel: null, supportingPassage: 'Watch Patrol marches into Market Square.', reason: 'In Market Square.' }) };
                 } else if (request.purpose === 'map-updater:classify') {
                     yield { type: 'delta', text: JSON.stringify({ action: 'UPDATE_EXISTING', site: 'Riverton', reason: 'Patrol moved and tavern rumor established.' }) };
                 } else if (request.purpose === 'map-updater') {
@@ -754,6 +760,220 @@ describe('post-turn Map Agent architecture', () => {
         });
     });
 
+    it.each([
+        ['Gate Landing', 0, true],
+        ['', 1, true],
+        ['Imaginary Room', 2, true],
+        ['Invalid', 2, false],
+    ])('validates the room before committing a turn ending in "%s"', async (room, calls, success) => {
+        const global = multihog.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+        multihog.commitComponent({
+            scope: 'global', scopeId: 'current', component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
+            expectedRevision: global.revision, mutationId: 'use-default-power',
+            operations: [{ type: 'delete', path: 'enabled' }],
+        });
+        const map = { ...makeDungeonTopology(), assets: [] };
+        lore.replaceBook('Locations', { entries: { 0: {
+            uid: 0, comment: map.site, key: [map.site], extensions: { rpgCategory: 'LOC' },
+            content: `[CORE]Site.[/CORE]\n[MAP]\n${JSON.stringify(map)}\n[/MAP]`,
+        } } }, { scopeId: chat.chatId });
+        const narration = location => `Earlier scene. ${'x'.repeat(1800)}\nYou stand on the landing.\n<choices>1. Look around.</choices>\n***(Status: 85/85 HP) | (XP: 48,000/64,000) | (Location: ${location})***\n***Level 9 | 08:27 AM, Day 1***`;
+        const original = narration([map.site, room].filter(Boolean).join(', '));
+        const requests = [];
+        const validation = [];
+        let reconcileCalls = 0;
+        const provider = {
+            async* dispatch(request) {
+                requests.push(request);
+                let text = 'NO_CHANGES_DETECTED';
+                if (request.purpose === 'narrator') text = original;
+                if (request.purpose === 'narrator:spatial') {
+                    const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
+                    const graph = JSON.parse(graphText);
+                    const site = graph.sites?.[0];
+                    text = JSON.stringify({
+                        verdict: calls ? 'insufficient_evidence' : 'move',
+                        siteId: calls ? null : site.siteId,
+                        areaId: calls ? null : 'gate-landing',
+                        crossedGateways: [],
+                        unmappedLabel: null,
+                        supportingPassage: calls ? '' : 'You stand on the landing.',
+                        reason: calls ? 'Room mismatch.' : 'On Gate Landing.',
+                    });
+                }
+                if (request.purpose === 'narrator:spatial-reconcile') {
+                    reconcileCalls++;
+                    const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
+                    const graph = JSON.parse(graphText);
+                    const site = graph.sites?.[0];
+                    text = success && reconcileCalls === calls
+                        ? JSON.stringify({ kind: 'mapped', siteId: site.siteId, areaId: 'gate-landing', crossedGateways: [], unmappedLabel: null, supportingPassage: 'You stand on the landing.', reason: 'Resolved Gate Landing.' })
+                        : 'Changed prose (Location: Ashen Cistern, Outer Hall)';
+                }
+                if (request.purpose === 'map-updater:classify') text = '{"action":"NO_OP"}';
+                yield { type: 'delta', text };
+                yield { type: 'done', finishReason: 'stop' };
+            },
+        };
+        const { queued, done } = runTurnWithProvider('Look around.', provider, {
+            testHooks: { onLocationValidation: event => validation.push(event) },
+        });
+        await done;
+        expect(requests.filter(r => r.purpose === 'narrator')).toHaveLength(1);
+        expect(requests.filter(r => r.purpose === 'narrator:location')).toHaveLength(0);
+        expect(blob(requests.find(r => r.purpose === 'narrator'))).toContain('[MAPPED_SITES');
+        expect(reconcileCalls).toBe(calls);
+        for (const request of requests.filter(r => r.purpose === 'narrator:spatial-reconcile')) {
+            expect(request.tools).toEqual([]);
+            expect(blob(request)).toContain('Gate Landing');
+            expect(blob(request)).toContain('You stand on the landing.');
+            expect(blob(request)).not.toMatch(/<choices>|Status:|XP:|MAPPED_SITES|TRACKER STATE/);
+        }
+        const stored = chats.getChat(chat.chatId);
+        if (success) {
+            expect(stored.messages.at(-1).mes).toBe(narration('Ashen Cistern, Gate Landing'));
+            expect(blob(requests.find(r => r.purpose === 'state-tracker'))).toContain('Ashen Cistern, Gate Landing');
+        } else {
+            const run = multihog.getGenerationRun(queued.runId);
+            expect(run.jobs.find(job => job.kind === 'narrator')).toMatchObject({ status: 'failed', attempts: 1, error: { code: 'NARRATOR_LOCATION_INVALID' } });
+            expect(stored.drafts.find(row => row.draftId === run.draftId).payload.mes).toBe(original);
+            expect(stored.messages.at(-1).is_user).toBe(true);
+            expect(requests.some(r => r.purpose.startsWith('map-updater'))).toBe(false);
+        }
+    });
+
+    it.each([
+        { kind: 'DUNGEON', makeMap: () => makeDungeonTopology(), location: 'Ashen Cistern, Gate Landing' },
+        { kind: 'INTERIOR', makeMap: () => makeInteriorTopology(), location: 'Clockwork Workshop, Shop Floor' },
+        { kind: 'SETTLEMENT', makeMap: () => makeSettlementTopology(), location: 'Riverton, Market Square' },
+    ])('retains a footerless draft when committed history places the party inside a mapped $kind', async ({ makeMap, location }) => {
+        const map = { ...makeMap(), assets: [] };
+        lore.replaceBook('Locations', { entries: { 0: {
+            uid: 0, comment: map.site, key: [map.site], extensions: { rpgCategory: 'LOC' },
+            content: `[CORE]Site.[/CORE]\n[MAP]\n${JSON.stringify(map)}\n[/MAP]`,
+        } } }, { scopeId: chat.chatId });
+        const current = chats.getChat(chat.chatId);
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: current.revision, loadToken: current.loadToken, mutationId: 'room-history',
+            operations: [{ type: 'message.append', payload: { is_user: false, mes: `(Location: ${location})` } }],
+        });
+        const original = 'You listen briefly at the gate.';
+        const mapDocuments = () => lore.listMaps({ scopeId: chat.chatId }).map(site => ({ entryId: site.entryId, document: site.document }));
+        const loreContent = () => lore.catalog({ scopeId: chat.chatId }).map(entry => ({
+            id: entry.id, label: entry.label, entry: entry.entry, fields: entry.fields,
+        }));
+        const trackerValue = () => multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value;
+        const before = { maps: mapDocuments(), lore: loreContent(), tracker: trackerValue() };
+        const requests = [];
+        const { queued, done } = runTurnWithProvider('I pause to listen.', { async* dispatch(request) {
+            requests.push(request.purpose);
+            yield { type: 'delta', text: request.purpose === 'narrator' ? original : 'NO_CHANGES_DETECTED' };
+            yield { type: 'done', finishReason: 'stop' };
+        } });
+        await done;
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.assistantMessage).toBeNull();
+        expect(run.jobs.find(job => job.kind === 'narrator')).toMatchObject({
+            status: 'failed', attempts: 1, error: { code: 'NARRATOR_LOCATION_INVALID' },
+        });
+        expect(run.draft.payload.mes).toBe(original);
+        expect(requests).toEqual(['narrator']);
+        expect(mapDocuments()).toEqual(before.maps);
+        expect(loreContent()).toEqual(before.lore);
+        expect(trackerValue()).toEqual(before.tracker);
+    });
+
+    it('retains a draft when a hosted child footer appends its full direct gateway', async () => {
+        const gatewayName = 'Old Ecclesiastical Quarter and the Pilgrims’ Landing';
+        const host = { version: 3, site: 'Red Keep', kind: 'SETTLEMENT', areas: [
+            { id: 'steps', name: gatewayName, knowledge: 'KNOWN', geometry: ['Stone steps.'], connections: [] },
+        ], assets: [] };
+        const child = { version: 3, site: `Red Keep :: ${gatewayName} :: Archives`, kind: 'INTERIOR',
+            hostSite: 'Red Keep', hostBrief: 'Above the steps.', areas: [
+                { id: 'nave', name: 'Entrance Hall', knowledge: 'VISITED', geometry: [], connections: [] },
+                { id: 'pilgrims-landing', name: 'Pilgrims\' Landing', knowledge: 'VISITED', geometry: [], connections: [] },
+            ], assets: [] };
+        const entries = [host, child].map((map, uid) => ({
+            uid, comment: map.site, key: [map.site], extensions: { rpgCategory: 'LOC' },
+            content: `[CORE]Site.[/CORE]\n[MAP]\n${JSON.stringify(map)}\n[/MAP]`,
+        }));
+        lore.replaceBook('Locations', { entries: { ...entries } }, { scopeId: chat.chatId });
+        const current = chats.getChat(chat.chatId);
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: current.revision, loadToken: current.loadToken,
+            mutationId: 'hosted-gateway-history',
+            operations: [{ type: 'message.append', payload: { is_user: false,
+                mes: `(Location: Red Keep, ${gatewayName}, Archives, Entrance Hall)` } }],
+        });
+        const original = `You step onto the landing.\n\n(Location: Red Keep, ${gatewayName}, Archives, ${gatewayName})`;
+        const requests = [];
+        const validation = [];
+        const before = lore.listMaps({ scopeId: chat.chatId }).map(site => site.document);
+        expect(before).toHaveLength(2);
+        const { queued, done } = runTurnWithProvider('Leave the archives.', { async* dispatch(request) {
+            requests.push(request.purpose);
+            yield { type: 'delta', text: request.purpose === 'narrator' ? original : 'NO_CHANGES_DETECTED' };
+            yield { type: 'done', finishReason: 'stop' };
+        } }, { testHooks: { onLocationValidation: event => validation.push(event) } });
+        await done;
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(validation[0].decision).toBe('host-gateway-conflict');
+        expect(requests).toEqual(['narrator']);
+        expect(run.assistantMessage).toBeNull();
+        expect(run.jobs.find(job => job.kind === 'narrator')).toMatchObject({
+            status: 'failed', attempts: 1, error: { code: 'NARRATOR_LOCATION_INVALID' },
+        });
+        expect(run.draft.payload.mes).toBe(original);
+        expect(lore.listMaps({ scopeId: chat.chatId }).map(site => site.document)).toEqual(before);
+    });
+
+    it.each([false, true])('reviews similarly named hosted dungeons before creation (separate=%s)', async separate => {
+        const title = 'Depth 1 — Cathedral & Catacombs';
+        const root = 'Tristram :: Cathedral Approach :: ' + title;
+        const town = makeSettlementTopology('Tristram');
+        town.areas[0].name = 'Cathedral Approach';
+        town.areas[1].name = 'Cathedral Grounds';
+        town.assets = [{ id: 'gateway', name: title, kind: 'SUBDUNGEON', location: 'market-square', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'The nave.' }];
+        const cathedral = { ...makeDungeonTopology(root, 'Desecrated Nave'), hostSite: 'Tristram', hostBrief: 'Above the steps.', assets: [] };
+        const entries = [town, cathedral].map((map, uid) => ({
+            uid, comment: map.site, key: [map.site], extensions: { rpgCategory: 'LOC' },
+            content: `[CORE]Site.[/CORE]\n[MAP]\n${JSON.stringify(map)}\n[/MAP]`,
+        }));
+        lore.replaceBook('Locations', { entries: { ...entries } }, { scopeId: chat.chatId });
+        const site = separate ? 'Eastern Cathedral' : 'Blackened Cathedral';
+        const evidence = 'Both cathedrals stand on opposite banks of the river.';
+        const attempts = [];
+        const provider = {
+            async* dispatch(request) {
+                let text = 'NO_CHANGES_DETECTED';
+                if (request.purpose === 'narrator') {
+                    text = `${separate ? evidence : 'You enter the nave.'}\n\n*(Location: Tristram, Cathedral Grounds, ${site})*`;
+                } else if (request.purpose === 'map-updater:classify') {
+                    attempts.push(blob(request));
+                    text = JSON.stringify({
+                        action: 'CREATE_MAP', site, kind: 'DUNGEON', scale: 'SMALL', entrance: 'Gate Landing',
+                        prompt: 'Map the cathedral.', brief_description: 'A cathedral.',
+                        attachTo: { site: 'Tristram', cell: 'Cathedral Grounds' },
+                        ...(separate && attempts.length > 1 ? { distinctFrom: { site: root, evidence } } : {}),
+                    });
+                } else if (request.purpose === 'map-architect:topology') {
+                    text = JSON.stringify(makeDungeonTopology(site));
+                } else if (request.purpose === 'map-architect:placement') {
+                    text = JSON.stringify({ assets: [] });
+                }
+                yield { type: 'delta', text };
+                yield { type: 'done', finishReason: 'stop' };
+            },
+        };
+        const { queued, done } = runTurnWithProvider('Enter the cathedral.', provider);
+        await done;
+        expect(attempts).toHaveLength(2);
+        expect(attempts[1]).toContain('distinctFrom');
+        const output = multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'map-updater').output;
+        expect(output, JSON.stringify(output)).toMatchObject({ ok: true, changed: separate, action: separate ? 'CREATE_MAP' : 'NO_OP' });
+        expect(lore.listMaps({ scopeId: chat.chatId })).toHaveLength(separate ? 3 : 2);
+    });
+
     it('prevents duplicate map creation when the site already exists in MAPPED_SITES despite casing/article drift', async () => {
         const cistern = makeDungeonTopology('Ashen Cistern', 'Gate Landing');
         lore.replaceBook('Locations', {
@@ -781,6 +1001,11 @@ describe('post-turn Map Agent architecture', () => {
                 capture.requests.push(request);
                 if (request.purpose === 'narrator') {
                     yield { type: 'delta', text: 'You step into the cistern.\n\n*(Location: the ashen cistern, Gate Landing)*' };
+                } else if (request.purpose === 'narrator:spatial') {
+                    const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
+                    const graph = JSON.parse(graphText);
+                    const site = graph.sites?.[0];
+                    yield { type: 'delta', text: JSON.stringify({ verdict: 'move', siteId: site.siteId, areaId: 'gate-landing', crossedGateways: [], unmappedLabel: null, supportingPassage: 'You step into the cistern.', reason: 'Entered cistern.' }) };
                 } else if (request.purpose === 'map-updater:classify') {
                     yield {
                         type: 'delta',

@@ -185,6 +185,7 @@ import {
     createSqliteChatMetadataPatch,
     failChatLoad,
     getChatIdentity,
+    getChatRedoCount,
     getChatViewSignal,
     invalidateChatView,
     reconcileChatOutbox,
@@ -193,6 +194,7 @@ import {
     redoSqliteChatRewind,
     saveSqliteChatMetadata,
     selectSqliteChat,
+    setChatRedoCount,
     setLoadedChatIdentity,
 } from './scripts/chat-state-client.js';
 
@@ -282,7 +284,7 @@ import { event_types, eventSource } from './scripts/events.js';
 import { initAccessibility } from './scripts/a11y.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
-import { registerUserMessageSubmitter, registerQueuedGenerationObserver, registerOpeningNarrativeStarter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController, registerUpdaterTaskController, registerWorldTaskController, registerArchitectTaskController } from './scripts/chat-submission-service.js';
+import { registerUserMessageSubmitter, registerQueuedGenerationObserver, registerTurnProfileResolver, isSpectatorScrollPaused, registerOpeningNarrativeStarter, registerTrackerTaskController, registerEvolutionTaskController, registerLorebookTaskController, registerUpdaterTaskController, registerWorldTaskController, registerArchitectTaskController } from './scripts/chat-submission-service.js';
 import {
     applyRunSnapshotToMessages,
     canStartServerGeneration,
@@ -293,10 +295,11 @@ import {
 } from './scripts/generation-client.js';
 import { resolveNativeUtilityProfile } from './scripts/native-generation-profile.js';
 import { createGenerationSession } from './scripts/multihog/generation-session.js';
+import { getDistanceUnits } from './scripts/multihog/distance-units.js';
 import { createGenerationDraftDisplay } from './scripts/multihog/generation-draft-display.js';
 import { multihogFetchJson } from './scripts/multihog/api-fetch.js';
 import { getSharedCombatSliceGate } from './scripts/multihog/combat-slice-gate.js';
-import { clearCombatInitBanner, registerCombatVisibleLengthReader, syncCombatInitBannerFromRun } from './scripts/multihog/combat-init-banner.js';
+import { registerCombatVisibleLengthReader, syncCombatInitBannerFromRun } from './scripts/multihog/combat-init-banner.js';
 import { onStateViewsChanged, readStateComponent } from './scripts/extensions/multihog/src/state/sqlite-state-store.js';
 import { createTrackerTaskController } from './scripts/multihog/tracker-task-controller.js';
 import { createManualTaskController } from './scripts/multihog/manual-task-controller.js';
@@ -1038,7 +1041,8 @@ export function resultCheckStatus() {
  * @param {boolean} [options.switchMenu=true] Whether to switch the right menu to the character edit menu if the character is already selected.
  * @returns {Promise<void>} A promise that resolves when the character is switched.
  */
-export async function selectCharacterById(id, { switchMenu = true } = {}) {
+export async function selectCharacterById(id, { switchMenu = true, signal } = {}) {
+    signal?.throwIfAborted();
     if (characters[id] === undefined) {
         return;
     }
@@ -1055,14 +1059,17 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
     if (selected_group || String(this_chid) !== String(id)) {
         //if clicked on a different character from what was currently selected
         if (!is_send_press) {
+            signal?.throwIfAborted();
             setCharacterId(undefined);
             setCharacterName('');
             resetSelectedGroup();
             await clearChat({ clearData: true });
+            signal?.throwIfAborted();
             cancelTtsPlay();
             this_edit_mes_id = undefined;
             selected_button = 'character_edit';
             setCharacterId(id);
+            setActiveCharacter(characters[id].avatar);
             chat_metadata = {};
             await loadOrCreateCharacterChat();
         }
@@ -1697,6 +1704,15 @@ export function cancelDebouncedChatSave() {
  * @param {boolean} [options.clearData=false] Optionally clear the chat array's contents.
  */
 export async function clearChat({ clearData = false } = {}) {
+    if (clearData && (pendingChatSave || pendingMetadataSave)) {
+        const pendingChatIds = new Set([pendingChatSave, pendingMetadataSave].filter(Boolean).map(item => item.chatId));
+        await flushPendingChatSaves();
+        const current = getChatIdentity();
+        if (pendingChatSave || pendingMetadataSave || current.state !== 'loaded'
+            || [...pendingChatIds].some(chatId => current.chatId !== chatId)) {
+            throw new Error('The current chat has unsaved changes. Wait for the save to finish or review the conflict before changing chats.');
+        }
+    }
     invalidateChatView();
     cancelDebouncedChatSave();
     cancelDebouncedMetadataSave();
@@ -1792,6 +1808,7 @@ async function deleteChatRange(firstDeletedIndex, signal, lastDeletedIndex = cha
     updateViewMessageIds(firstDeletedIndex <= minId ? firstDeletedIndex : null);
     if (lastDeletedIndex === originalLength - 1) chatElement.scrollTop(chatElement[0].scrollHeight);
     saveTokenCache();
+    syncRedoLastMessageButton();
 
     try {
         if (!isTemporary) await refreshFirstPartyCampaign(identity.chatId);
@@ -2070,12 +2087,14 @@ const generationDraftDisplay = createGenerationDraftDisplay({
         speed: Number(power_user.smooth_streaming_speed ?? 40),
         noThink: Boolean(power_user.smooth_streaming_no_think),
     }),
+    isHeld: () => document.documentElement.classList.contains('rt-pilot-smooth-streaming'),
     onSmoothStreamingChange: syncSmoothStreamingPlaceholder,
     onPauseChange: syncSmoothStreamingPaused,
     onSkipChange: (skipped) => {
         document.documentElement.classList.toggle('rt-smooth-streaming-skipped', Boolean(skipped));
     },
 });
+document.addEventListener('rt_pilot_smooth_done', () => generationDraftDisplay.resumeHeld());
 registerCombatVisibleLengthReader(() => generationDraftDisplay.getVisibleLength());
 document.addEventListener('keydown', (event) => {
     const smoothActive = generationDraftDisplay.isSmoothStreaming();
@@ -2092,6 +2111,9 @@ document.addEventListener('keydown', (event) => {
         if (target.closest('button, a, summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="slider"]')) return;
     }
     if (isR) {
+        if (document.documentElement.classList.contains('rt-pilot-smooth-streaming')) {
+            document.dispatchEvent(new CustomEvent('rt_pilot_smooth_skip'));
+        }
         if (smoothActive) {
             if (generationDraftDisplay.skip()) event.preventDefault();
         } else if (replayLastSmoothStream()) {
@@ -2117,6 +2139,9 @@ document.addEventListener('input', (event) => {
         generationDraftDisplay.refreshSettings();
     } else if (target.id === 'smooth_streaming') {
         power_user.smooth_streaming = Boolean(target.checked);
+        if (!power_user.smooth_streaming) {
+            document.dispatchEvent(new CustomEvent('rt_pilot_smooth_skip'));
+        }
         generationDraftDisplay.refreshSettings();
         syncComposerPlaceholder();
         if (!power_user.smooth_streaming) {
@@ -2163,6 +2188,7 @@ async function resolveTurnNarrator(multihogSettings) {
 
 const deletedMessageRedoStacks = new Map();
 const MAX_REDO_STACK_PER_CHAT = 20;
+const TEMP_REDO_KEY = '__temporary__';
 
 function getRedoStack(chatId) {
     if (!chatId) return [];
@@ -2175,15 +2201,23 @@ function getRedoStack(chatId) {
 }
 
 function clearRedoStackForChat(chatId) {
-    if (chatId) deletedMessageRedoStacks.delete(chatId);
+    deletedMessageRedoStacks.delete(TEMP_REDO_KEY);
+    if (chatId) {
+        deletedMessageRedoStacks.delete(chatId);
+        setChatRedoCount(chatId, 0);
+    }
     syncRedoLastMessageButton();
 }
 
 function syncRedoLastMessageButton() {
     const btn = document.getElementById('redo_last_message_btn');
     if (!btn) return;
-    const chatId = getChatIdentity().chatId;
-    const stack = chatId ? deletedMessageRedoStacks.get(chatId) : null;
+    const identity = getChatIdentity();
+    if (identity.state === 'loaded' && identity.chatId) {
+        btn.disabled = getChatRedoCount(identity.chatId) <= 0 || isGenerating();
+        return;
+    }
+    const stack = deletedMessageRedoStacks.get(TEMP_REDO_KEY);
     btn.disabled = !stack?.length || isGenerating();
 }
 
@@ -2322,7 +2356,16 @@ function renderAssistantSnapshot(incomingRun, { livePreview = false, forceCommit
                 addOneMessage(chat[targetIndex], { ...targetRender, forceId: targetIndex });
             }
             finishCommittedRenderAt(targetIndex, targetRun);
-            if (combatSliceGate.markFinalReleased(targetRun.id)) clearCombatInitBanner();
+            if (combatSliceGate.markFinalReleased(targetRun.id)) {
+                syncCombatInitBannerFromRun(targetRun, document, {
+                    getCombatManual: chatId => {
+                        try { return readStateComponent('campaign-config', { chatId, fields: ['combatManual'] }).value.combatManual; } catch { return undefined; }
+                    },
+                    getTrackerMemo: chatId => {
+                        try { return readStateComponent('tracker', { chatId, fields: ['currentMemo'] }).value.currentMemo; } catch { return ''; }
+                    },
+                });
+            }
         };
         if (!targetRun.selectedVariantId) {
             commit();
@@ -2392,7 +2435,14 @@ combatSliceGate.subscribe(({ reason, view }) => {
     document.dispatchEvent(new CustomEvent('rt_combat_reveal_sync', { detail: { reason, view } }));
     if (['advance', 'mode', 'flush'].includes(reason) && view?.messageRun) {
         renderAssistantSnapshot(view.messageRun, { livePreview: true, forceCommit: reason === 'flush' });
-        syncCombatInitBannerFromRun(view.run || view.messageRun);
+        syncCombatInitBannerFromRun(view.run || view.messageRun, document, {
+            getCombatManual: chatId => {
+                try { return readStateComponent('campaign-config', { chatId, fields: ['combatManual'] }).value.combatManual; } catch { return undefined; }
+            },
+            getTrackerMemo: chatId => {
+                try { return readStateComponent('tracker', { chatId, fields: ['currentMemo'] }).value.currentMemo; } catch { return ''; }
+            },
+        });
     }
 });
 const generationSession = createGenerationSession({
@@ -2573,7 +2623,7 @@ function openStartingOption(selector) {
     }
     if (control.getAttribute('aria-expanded') === 'false') control.click();
     else if (!control.hasAttribute('aria-expanded')) control.click();
-    const drawer = control.closest('.rt-onboarding-drawer, .rt-adventure-wizard') ?? control;
+    const drawer = control.closest('.rt-onboarding-drawer') ?? control;
     drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     drawer.classList.add('rt-drawer-flash');
     setTimeout(() => drawer.classList.remove('rt-drawer-flash'), 1300);
@@ -2705,18 +2755,12 @@ function renderChatStartControls(signal) {
         return [
             $('<h3>', { class: 'rt-getstarted-title' }).text(t`🧭 To get started, you have various options`),
             $('<ol>', { class: 'rt-getstarted-list' }).append(...[
-                ['🗺️', t`Create Adventure`, t`Most powerful`,
-                    t`Creates an initial world and optionally also your character. Creates Multihog lore entries in Lorebook Agent, then connects these together narratively, and finally creates an initial chat message using the created lore.`,
-                    t`📜 Can also connect your character card (PC Card) background to the world it creates.`, '#rt-aw-toggle'],
-                ['⚡', t`Instant Action`, t`Simplest`,
-                    t`The simplest option if you don't want to also create a world.`,
-                    t`🎲 Simply choose a genre, roll a name, and optionally give a starting premise.`, '#rt-onboarding-instant-toggle'],
+                ['⚡', t`Instant Action`, t`Simple or Advanced`,
+                    t`Jump into the selected world or start fresh.`,
+                    t`Pick a level and start quickly, or switch to Advanced to customize your character and opening.`, '#rt-onboarding-instant-toggle'],
                 ['🎭', t`Character Creator`, t`Granular control`,
                     t`Allows granular control over your character.`,
-                    t`🔗 Can be combined with Create Adventure, using CA to create your world, and only afterward creating your character through the Character Creator.`, '.rt-onboarding-hero-btn'],
-                ['✦', t`Other Ways to Begin`, t`Middle ground`,
-                    t`Another way to create a character.`,
-                    t`⚖️ Less detailed than the Character Creator proper, but more than Instant Action.`, '#rt-onboarding-drawer-toggle'],
+                    t`Build your character for the world selected above.`, '.rt-onboarding-hero-btn'],
             ].map(([icon, name, badge, main, extra, target], index) => $('<li>', { class: 'rt-getstarted-card' }).append(
                 $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text(icon),
                 $('<div>', { class: 'rt-getstarted-body' }).append(
@@ -2732,7 +2776,7 @@ function renderChatStartControls(signal) {
                 ),
             ))),
             $('<p>', { class: 'rt-getstarted-scenario-note' }).text(
-                t`💡 The scenario options below are an optional alternative for Create Adventure. They don't create any lore entries, just an initial chat message.`,
+                t`💡 The scenario options below are another way to begin. They don't create any lore entries, just an initial chat message.`,
             ),
             $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(choose, start),
             $('<p>', { class: 'rt-getstarted-scenario-note rt-getstarted-help-note' }).append(
@@ -2993,8 +3037,34 @@ registerOpeningNarrativeStarter(async ({ instruction, source, signal, targetChat
 registerQueuedGenerationObserver(async ({ chatId }) => {
     if (getChatIdentity().state !== 'loaded' || getChatIdentity().chatId !== chatId) return;
     // Reload acknowledged user/Companion state, then attach the normal foreground viewer.
-    // The Companion already queued the Narrator transactionally; do not submit again.
+    // The Companion/Spectator already queued the Narrator transactionally; do not submit again.
+    const preserveScroll = isSpectatorScrollPaused();
+    const savedScrollTop = preserveScroll ? chatElement.scrollTop() : null;
     await reloadCurrentChat();
+    if (preserveScroll && savedScrollTop !== null && chatElement[0]) {
+        chatElement.scrollTop(savedScrollTop);
+    }
+});
+
+registerTurnProfileResolver(async () => {
+    const multihogSettings = await readFirstPartyGenerationConfiguration();
+    const { profileId, presetsByName } = await resolveTurnNarrator(multihogSettings);
+    const agentProfileIds = await syncAgentGenerationProfiles({
+        settings: multihogSettings,
+        connection: {
+            mainApi: main_api,
+            chatCompletionSettings: oai_settings,
+            model: main_api === 'openai' ? getChatCompletionModel() : '',
+        },
+        presetsByName,
+        headers: getRequestHeaders(),
+    });
+    return {
+        profileId,
+        agentProfileIds,
+        mapDistanceMode: getDistanceUnits(),
+        combatPrefetch: Boolean(power_user.smooth_streaming),
+    };
 });
 
 registerTrackerTaskController(createTrackerTaskController({
@@ -3008,6 +3078,12 @@ registerEvolutionTaskController(createManualTaskController({
     flush: flushFirstPartyMultihogState,
     readConnection: () => readFirstPartyAgentConnection('map-evolution'),
     resolveProfile: settings => resolveNativeUtilityProfile({ settings, profileKey: 'manual-map-evolution' }),
+    resolveAgentProfiles: async intent => {
+        if (!intent.simulation?.worldReport) return null;
+        const settings = await readFirstPartyAgentConnection('world-progression');
+        const profile = await resolveNativeUtilityProfile({ settings, profileKey: 'manual-world-progression' });
+        return { 'world-progression': profile.id };
+    },
     refresh: refreshFirstPartyCampaign,
 }));
 
@@ -3959,6 +4035,20 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
 
     setMessageAvatar(messageElement.find('.avatar')[0], avatarImg);
     messageElement.find('.ch_name .name_text').text(mes.name);
+    const isSpectatorAuthored = Boolean(mes.is_user && mes.extra?.spectator?.authoredBy === 'spectator');
+    messageElement.attr('data-spectator-authored', isSpectatorAuthored ? 'true' : null);
+    messageElement.find('.rt-spectator-badge').remove();
+    if (isSpectatorAuthored) {
+        const presetLabel = mes.extra.spectator.preset === 'competitive' ? 'Competitive' : 'Roleplay';
+        const badge = document.createElement('span');
+        badge.className = 'rt-spectator-badge';
+        badge.title = `Agent-authored (${presetLabel} Mode)`;
+        const icon = document.createElement('i');
+        icon.className = 'fa-solid fa-eye';
+        icon.setAttribute('aria-hidden', 'true');
+        badge.append(icon, document.createTextNode(' Pilot'));
+        messageElement.find('.ch_name .name_text').after(badge);
+    }
     messageElement.find('.timestamp').text(timestamp).attr('title', `${mes.extra?.api ? mes.extra.api + ' - ' : ''}${mes.extra?.model ?? ''}`);
     messageElement.find('.mesIDDisplay').text(`#${messageId}`);
     tokenCount && messageElement.find('.tokenCounterDisplay').text(`${tokenCount}t`);
@@ -4074,7 +4164,7 @@ let requestId = null;
  * @param {boolean} [options.force] If true, scrolls even when auto-scroll is disabled
  */
 export function scrollChatToBottom({ waitForFrame, force = false } = {}) {
-    if (!force && !power_user.auto_scroll_chat_to_bottom) {
+    if (!force && (isSpectatorScrollPaused() || !power_user.auto_scroll_chat_to_bottom)) {
         return;
     }
 
@@ -7760,19 +7850,33 @@ export async function unshallowCharacter(characterId) {
     await getOneCharacter(avatar);
 }
 
-export async function getChat() {
+export async function getChat({ signal, viewSignal: suppliedViewSignal } = {}) {
+    signal?.throwIfAborted();
     const requestedName = characters[this_chid]?.chat || '';
     const priorIdentity = getChatIdentity();
     const requestedId = priorIdentity.name === requestedName ? priorIdentity.chatId : '';
-    beginChatLoad(requestedName, requestedId);
+    if (!suppliedViewSignal) beginChatLoad(requestedName, requestedId);
+    let viewSignal = suppliedViewSignal || getChatViewSignal();
+    const isStale = () => viewSignal.aborted || getChatViewSignal() !== viewSignal || Boolean(signal?.aborted);
+    const assertCurrent = () => {
+        signal?.throwIfAborted();
+        if (viewSignal.aborted || getChatViewSignal() !== viewSignal) {
+            throw Object.assign(new Error('The chat view changed during loading.'), { name: 'AbortError', code: 'ABORTED' });
+        }
+    };
+    assertCurrent();
     try {
         await unshallowCharacter(this_chid);
+        assertCurrent();
         await appStateClient.guardChatChange(requestedId || requestedName);
+        assertCurrent();
 
+        const signals = [viewSignal, ...(signal ? [signal] : [])];
         const response = await fetch('/api/chats/get', {
             method: 'POST',
             headers: getRequestHeaders(),
             cache: 'no-cache',
+            signal: signals.length === 1 ? signals[0] : AbortSignal.any(signals),
             body: JSON.stringify({
                 ch_name: characters[this_chid].name,
                 file_name: characters[this_chid].chat,
@@ -7780,15 +7884,18 @@ export async function getChat() {
                 chatId: requestedId || undefined,
             }),
         });
+        assertCurrent();
 
         if (!response.ok) {
             const detail = await response.json().catch(() => ({}));
+            assertCurrent();
             const error = new Error(detail.error || 'Chat could not be loaded');
             error.code = detail.code;
             throw error;
         }
 
         const data = await response.json();
+        assertCurrent();
         if (Array.isArray(data) && data.length > 0) {
             /** @type {ChatHeader} */
             const chatHeader = data.shift();
@@ -7806,25 +7913,39 @@ export async function getChat() {
             name: storage.name || requestedName,
             revision: Number(response.headers.get('X-Chat-Revision') || storage.revision),
             loadToken: response.headers.get('X-Chat-Load-Token'),
+            redoCount: Number(response.headers.get('X-Chat-Redo-Count') ?? storage.redoCount ?? 0),
         });
+        syncRedoLastMessageButton();
+        // setLoadedChatIdentity may establish a replacement view for a canonical ID.
+        viewSignal = getChatViewSignal();
         await selectSqliteChat({ headers: getRequestHeaders() });
+        assertCurrent();
         await getChatResult();
+        assertCurrent();
         eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid],
             chatId: getCurrentChatId(), name: getCurrentChatName(), revision: getChatIdentity().revision } });
 
         // Focus on the textarea if not already focused on a visible text input
         delay(debounce_timeout.short).then(() => {
+            if (isStale()) return;
             if ($(document.activeElement).is('input:visible, textarea:visible')) {
                 return;
             }
             $('#send_textarea').trigger('click').trigger('focus');
         });
+        assertCurrent();
+        return viewSignal;
     } catch (error) {
+        if (isStale()) {
+            if (signal) throw error;
+            return;
+        }
         failChatLoad(error);
         chat.splice(0, chat.length);
         chat_metadata = {};
         console.error('Chat load failed; no save will be attempted.', error);
         toastr.error(t`The chat could not be loaded. Nothing was written.`, t`Chat Load Failed`);
+        if (suppliedViewSignal) throw error;
     }
 }
 
@@ -7870,6 +7991,7 @@ export async function createNarratorCampaign(avatar, signal, title) {
     this_edit_mes_id = undefined;
     selected_button = 'character_edit';
     setCharacterId(narratorIndex);
+    setActiveCharacter(avatar);
     characters[narratorIndex].chat = created.name;
     chat_metadata = { multihogProgression: created.multihogProgression };
     setLoadedChatIdentity(created);
@@ -7988,16 +8110,44 @@ function getFirstMessage() {
     return message;
 }
 
-export async function openCharacterChat(file_name, chatId = '') {
+export async function openCharacterChat(file_name, chatId = '', { signal } = {}) {
+    const characterId = this_chid;
+    const parentViewSignal = getChatViewSignal();
+    const assertParent = () => {
+        signal?.throwIfAborted();
+        if (this_chid !== characterId || parentViewSignal.aborted || getChatViewSignal() !== parentViewSignal) {
+            throw Object.assign(new Error('The chat view changed before opening.'), { name: 'AbortError', code: 'ABORTED' });
+        }
+    };
+    assertParent();
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
+    assertParent();
     await appStateClient.guardChatChange(chatId || file_name);
+    assertParent();
     await clearChat({ clearData: true });
-    characters[this_chid].chat = file_name;
+    signal?.throwIfAborted();
+    const clearedView = getChatViewSignal();
+    if (this_chid !== characterId || clearedView.aborted || getChatViewSignal() !== clearedView) {
+        throw Object.assign(new Error('The chat view changed while clearing.'), { name: 'AbortError', code: 'ABORTED' });
+    }
+    characters[characterId].chat = file_name;
     chat_metadata = {};
     beginChatLoad(file_name, chatId);
-    await getChat();
+    let viewSignal = getChatViewSignal();
+    const assertView = () => {
+        signal?.throwIfAborted();
+        if (this_chid !== characterId || viewSignal.aborted || getChatViewSignal() !== viewSignal) {
+            throw Object.assign(new Error('The chat view changed during opening.'), { name: 'AbortError', code: 'ABORTED' });
+        }
+    };
+    assertView();
+    const loadedViewSignal = await getChat({ signal, viewSignal });
+    if (loadedViewSignal) viewSignal = loadedViewSignal;
+    assertView();
     $('#selected_chat_pole').val(file_name);
     await createOrEditCharacter();
+    assertView();
+    return getChatIdentity();
 }
 
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////
@@ -11030,7 +11180,8 @@ jQuery(async function () {
         if (!chat.length || isGenerating() || this.disabled) return;
         this.disabled = true;
         try {
-            const chatId = getChatIdentity().chatId;
+            const identity = getChatIdentity();
+            const isTemporary = identity.state === 'unloaded' && this_chid === undefined && !selected_group && name2 === neutralCharacterName;
             const lastIndex = chat.length - 1;
             let startIndex = getMessageDeletionStartId(lastIndex, true);
             const inStoryMode = chatElement[0]?.classList.contains('rt-story');
@@ -11044,74 +11195,79 @@ jQuery(async function () {
                 toastr.info(t`The initial adventure or character creation cannot be undone.`);
                 return;
             }
-            const deletedSlice = chat.slice(startIndex, lastIndex + 1).map(msg => structuredClone(msg));
+            const deletedSlice = isTemporary ? chat.slice(startIndex, lastIndex + 1).map(msg => structuredClone(msg)) : [];
             await deleteChatFrom(startIndex);
-            if (chatId && deletedSlice.length && chat.length === startIndex && getChatIdentity().chatId === chatId) {
-                const stack = getRedoStack(chatId);
+            if (isTemporary && deletedSlice.length && chat.length === startIndex) {
+                const stack = getRedoStack(TEMP_REDO_KEY);
                 stack.push(deletedSlice);
                 if (stack.length > MAX_REDO_STACK_PER_CHAT) stack.shift();
-                syncRedoLastMessageButton();
             }
+            syncRedoLastMessageButton();
         } finally {
             this.disabled = false;
         }
     });
 
     $('#redo_last_message_btn').on('click', async function () {
-        const chatId = getChatIdentity().chatId;
-        const stack = chatId ? deletedMessageRedoStacks.get(chatId) : null;
-        if (!chatId || !stack?.length || isGenerating() || this.disabled) return;
-        const slice = stack.pop();
+        const identity = getChatIdentity();
+        const chatId = identity.chatId;
+        const isTemporary = identity.state === 'unloaded' && this_chid === undefined && !selected_group && name2 === neutralCharacterName;
+        if (isGenerating() || this.disabled) return;
+        if (isTemporary) {
+            const stack = deletedMessageRedoStacks.get(TEMP_REDO_KEY);
+            if (!stack?.length) return;
+            const slice = stack.pop();
+            this.disabled = true;
+            try {
+                for (const msg of slice) {
+                    const restored = structuredClone(msg);
+                    chat.push(restored);
+                    addOneMessage(restored);
+                }
+                syncLevelUpTranscript(document, chat);
+                await eventSource.emit(event_types.MESSAGE_RECEIVED, chat.length - 1);
+                scrollChatToBottom();
+            } catch (error) {
+                stack.push(slice);
+                console.error('Could not restore deleted chat messages.', error);
+                toastr.error(error.message || t`Could not restore deleted messages.`, t`Messages not restored`);
+            } finally {
+                syncRedoLastMessageButton();
+            }
+            return;
+        }
+        if (identity.state !== 'loaded' || !chatId || getChatRedoCount(chatId) <= 0) return;
         this.disabled = true;
         const signal = getChatViewSignal();
-        const isTemporary = getChatIdentity().state === 'unloaded' && this_chid === undefined && !selected_group && name2 === neutralCharacterName;
         try {
             await waitUntilCondition(() => !isChatSaving, DEFAULT_SAVE_EDIT_TIMEOUT, 100);
-            if (signal.aborted || getChatIdentity().chatId !== chatId) {
-                stack.push(slice);
-                return;
-            }
+            if (signal.aborted || getChatIdentity().chatId !== chatId) return;
             if (activeServerRunId) {
                 throw new Error(t`Wait for the active generation to finish before restoring messages.`);
             }
-            const nextMessages = [...chat, ...slice.map(msg => structuredClone(msg))];
-            let restoredMessages = slice;
-            if (!isTemporary) {
-                isChatSaving = true;
-                try {
-                    try {
-                        const redone = await redoSqliteChatRewind({
-                            headers: getRequestHeaders(),
-                            signal,
-                        });
-                        if (Array.isArray(redone?.messages) && redone.messages.length) {
-                            restoredMessages = redone.messages;
-                        }
-                    } catch (error) {
-                        if (error?.code !== 'CHAT_REDO_EMPTY') throw error;
-                        await saveSqliteChatSnapshot({
-                            messages: nextMessages,
-                            metadata: { ...chat_metadata },
-                            headers: getRequestHeaders(),
-                            signal,
-                        });
-                    }
-                } finally {
-                    isChatSaving = false;
-                }
+            let redone;
+            isChatSaving = true;
+            try {
+                redone = await redoSqliteChatRewind({
+                    headers: getRequestHeaders(),
+                    signal,
+                });
+            } finally {
+                isChatSaving = false;
             }
-            if (signal.aborted || getChatIdentity().chatId !== chatId) {
-                stack.push(slice);
-                return;
-            }
+            if (signal.aborted || getChatIdentity().chatId !== chatId) return;
+            const restoredMessages = Array.isArray(redone?.messages) ? redone.messages : [];
             for (const msg of restoredMessages) {
                 const restored = structuredClone(msg);
                 chat.push(restored);
                 addOneMessage(restored);
             }
+            if (redone?.metadata && typeof redone.metadata === 'object' && !Array.isArray(redone.metadata)) {
+                chat_metadata = structuredClone(redone.metadata);
+            }
             syncLevelUpTranscript(document, chat);
             try {
-                if (!isTemporary) await refreshFirstPartyCampaign(chatId);
+                await refreshFirstPartyCampaign(chatId);
             } catch (error) {
                 console.warn('The messages were restored, but Multihog could not refresh its panels.', error);
                 if (!signal.aborted) toastr.warning(t`The messages were restored, but the campaign panel could not refresh. Reload the chat.`, t`Campaign refresh`);
@@ -11119,7 +11275,7 @@ jQuery(async function () {
             await eventSource.emit(event_types.MESSAGE_RECEIVED, chat.length - 1);
             scrollChatToBottom();
         } catch (error) {
-            stack.push(slice);
+            if (error?.code === 'CHAT_REDO_EMPTY') setChatRedoCount(chatId, 0);
             if (!signal.aborted) {
                 console.error('Could not restore deleted chat messages.', error);
                 toastr.error(error.message || t`Could not restore deleted messages.`, t`Messages not restored`);

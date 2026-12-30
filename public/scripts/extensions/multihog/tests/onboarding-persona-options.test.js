@@ -30,8 +30,8 @@ describe('onboarding Player Card options', () => {
     it('requires a name for Create Character and omits the legacy card importer', () => {
         const html = renderMemoAsCards('', null, {});
 
-        expect(html).toContain('id="rt-onboarding-rolled-name" placeholder="Roll or enter a name"');
-        expect(html).toContain('id="rt-onboarding-roll-name"');
+        expect(html).toContain('id="rt-quickstart-name" placeholder="Optional — enter, roll, or let AI choose"');
+        expect(html).toContain('id="rt-quickstart-roll-name"');
         expect(html.match(/data-archetype="custom" data-name-required="true" disabled/g)).toHaveLength(1);
         expect(html).toContain('title="Roll or enter a character name first">Create Character</button>');
         expect(html).not.toMatch(/data-archetype="persona">/);
@@ -145,10 +145,23 @@ describe('onboarding Player Card options', () => {
         expect(html).toContain('class="rt-bmc-btn"');
     });
 
-    it('renders Create Adventure without "(including character)", with World tab Time & Date controls and optional character toggle', () => {
+    it('groups custom setup under Instant Action and keeps fresh campaign controls available to Worlds', () => {
         const html = renderMemoAsCards('', null, {});
 
-        expect(html).toContain('<span class="rt-aw-title">🗺️ Create Adventure</span>');
+        expect(html).not.toContain('Create Adventure');
+        expect(html).not.toContain('Other Ways to Begin');
+        expect(html).toContain('data-instant-mode="simple" aria-pressed="true"');
+        expect(html).toContain('data-instant-mode="advanced" aria-pressed="false"');
+        expect(html.match(/id="rt-quickstart-level"/g)).toHaveLength(1);
+        expect(html.match(/id="rt-quickstart-name"/g)).toHaveLength(1);
+        expect(html).not.toContain('rt-onboarding-custom-instructions');
+        expect(html).not.toContain('data-aw-tab=');
+        expect(html).not.toContain('rt-aw-entity-progress');
+        expect(html).toContain('id="rt-campaign-world"');
+        const other = html.slice(html.indexOf('id="rt-onboarding-instant-body"'), html.indexOf('id="rt-char-roll-panel"'));
+        for (const id of ['char-class', 'gear-tier', 'starting-circumstances', 'review-mode', 'generate-play']) {
+            expect(other).toContain(`id="rt-aw-${id}"`);
+        }
         expect(html).not.toContain('(including character)');
         expect(html).toContain('id="rt-aw-date-seg"');
         expect(html).toContain('id="rt-aw-start-date"');

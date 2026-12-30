@@ -11,7 +11,7 @@ OUTPUT CONTRACT
 
 LOCAL EVOLUTION
 - Use EVOLUTION TIME WINDOW and ACCUMULATED EVOLUTION BACKLOG. Scale change to the actual elapsed time. Accumulated quiet time can explain a change now. New action must fit the latest window and the actor's schedule.
-- Start new events from ordinary activities. A choice, discovery, opportunity or setback can change the site even on the first day. Record concrete effects on changed subjects and omit uneventful routine.
+- Start new events from ordinary activities. An adjudicated event (never an unselected option or player intent), discovery, opportunity or setback can change the site even on the first day. Record concrete effects on changed subjects and omit uneventful routine.
 - Co-located groups may cooperate, bargain, share downtime, or fight according to their current situation. Allow in-place projects, consequential shift rotations, reinforcements, new occupants, tools, and defenses. Arrivals need plausible access.
 - On ADD_ASSET, individual CREATUREs may have "is_champion":true. Champions are standout individuals whose experience, deeds, training or nature make them unusually likely to survive a lethal defeat. Accomplished mortals qualify just as readily as supernatural beings. Ground the distinction in concrete facts about the individual. A name, title or species alone does not qualify. Omit otherwise.
 - Honor individual casualty assignments. A critical save preserves the loser, not the objective. Never substitute another casualty. The server applies the wound and combat penalty. Describe the impairment and consequences in world terms. Do not double-penalize quality or invent a new state.
@@ -34,6 +34,9 @@ OPERATIONS
 - A named individual is CREATURE. A patrol, garrison, swarm, or unnamed band is ONE GROUP with count (2-99 at creation). Update count for attrition or reinforcement. Use DEAD/DESTROYED when none remain. Never use count 0.
 - ADD_ASSET uses location, detail, and origin MAP_EVOLUTION. New assets are UNREVEALED unless the party already knows them. Never use ADD_ASSET to spawn arrivals, scouts, reinforcements, or a main body from a MAPPED site listed in OUTGOING ROUTES — real travelers from mapped sites arrive automatically via transit. Only unmapped/off-world arrivals may be added locally.
 - Ordinary settlement structures are BUILDING and props are OBJECT. BUILDING may contain CREATURE/GROUP/OBJECT/LOOT/HAZARD/TRAP. CREATURE/GROUP may carry OBJECT/LOOT.
+- To deliver counted OBJECT or LOOT stock, move the carrier to the receiving room first. TRANSFER_STOCK uses asset_id (cargo), expected_count (current cargo count), quantity, to (matching stock asset ID in that room), evidence EVOLVED and cause. Both stacks must have identical names and kinds. Maximum 99 per stack. Never also SET_ASSET count for that transfer. Never credit cargo still in transit.
+- Stock marked partyReserve is reserved for the party. Never move, rename, consume, destroy or redistribute it. Deliveries may replenish it.
+- Consult INBOUND TRANSIT before resolving scheduled deliveries. A schedule is an expectation. For independent local production of the same goods, use SET_ASSET count with local_producer (the exact ID of a living producer in the stock's room) and state how the goods were made from available resources.
 - Adding a child to a BUILDING with notEntered=true requires SET_ASSET notEntered:false in the same transaction. An intentionally empty building may also be cleared.
 - Keep established player-visible clues before [PRIVATE] and hidden checks/mechanisms after it in detail. Add newly revealed clues before the marker without moving the precommitted DCs. Preserve established DCs and mechanisms in asset and connection detail unless underlying conditions change. Omit detail for state-only changes. When rewriting it, retain unaffected facts.
 - Keep asset detail to present physical state, active posture/injuries, and [PRIVATE] mechanics; put past history in cause rather than growing multi-day paragraphs inside detail. For movable assets, prefer location-neutral wording in detail since the map already tracks location.
@@ -54,6 +57,9 @@ In-place crisis work with a lasting injury:
 
 Close a finished observation on the same asset:
 {"operation_id":"evo-close-inspection","operations":[{"op":"SET_ASSET","evidence":"EVOLVED","asset_id":"marker","cause":"The inspection ended with no unresolved question.","thread_status":"resolved"}]}
+
+Close a finished observation on the same area without changing geometry:
+{"operation_id":"evo-close-area-inspection","operations":[{"op":"SET_AREA","evidence":"EVOLVED","area_id":"gate","geometry_append":[],"cause":"The inspection ended with no unresolved question.","thread_status":"resolved"}]}
 
 No time elapsed, no due changes or closures, and all occupants frozen:
 {"noop":true}

@@ -10,8 +10,9 @@ import { COMPANION_CONTRACT } from './companion-run.js';
 import { isCyoaEnabled, isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { cleanToolCallMessage, memoForGmContext } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { readStoredMap } from '../lorebooks/map-store.js';
-import { findLatestDungeonLocation, formatDungeonMapForPlayer,
+import { formatDungeonMapForPlayer,
     locationContainsSiteRoot, normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 
 const documentation = new URL('../../public/scripts/extensions/multihog/docs/multihogDnDdoc.md', import.meta.url);
 const checksum = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -114,13 +115,20 @@ export function buildCompanionPayload(intent, values, _main, { database, scope =
         return visible ? `### ${entry.public_id} | ${entry.label}\n${visible}` : '';
     }).filter(Boolean).join('\n\n');
 
-    const location = findLatestDungeonLocation(messages);
+    const committedLoc = resolveCommittedLocation(database, { chatId, scopeId });
+    const location = committedLoc.locationText;
     const maps = preferences.injectMap === false ? [] : entries.flatMap(entry => {
         const stored = readStoredMap(database, entry.row_id);
         const document = stored?.document;
         if (!document) return [];
         const root = document.site || entry.label;
-        return location && locationContainsSiteRoot(location, root) ? [{ entry, document, root }] : [];
+        if (committedLoc.kind === 'mapped' && committedLoc.siteId) {
+            return entry.public_id === committedLoc.siteId ? [{ entry, document, root }] : [];
+        }
+        if (committedLoc.kind === 'unmapped' && location) {
+            return locationContainsSiteRoot(location, root) ? [{ entry, document, root }] : [];
+        }
+        return [];
     }).sort((a, b) => normalizeDungeonLabel(b.root).length - normalizeDungeonLabel(a.root).length);
     if (maps[0] && maps.slice(1).some(map => normalizeDungeonLabel(map.root) === normalizeDungeonLabel(maps[0].root))) {
         throw new MultihogStateError('More than one scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);

@@ -98,13 +98,28 @@ export async function buildImmersionSceneState() {
     const assertCurrent = captureVisualScan();
     if (!assertCurrent) throw Object.assign(new Error('No campaign is loaded for Scene View.'), { code: 'CAMPAIGN_NOT_LOADED' });
 
-    const rawLocationText = getCurrentLocationText(s.currentMemo);
+    let campaignMaps = null;
+    try {
+        campaignMaps = await readCampaignMaps();
+        assertCurrent();
+    } catch (err) {
+        console.error('[RPG Tracker] campaign maps read failed:', err);
+    }
+    const serverOccupancyProvided = campaignMaps !== null
+        && (Object.hasOwn(campaignMaps, 'occupancy') || Object.hasOwn(campaignMaps, 'currentLocation'));
+    const serverOccupancy = campaignMaps?.occupancy || null;
+    const rawLocationText = serverOccupancyProvided
+        ? String(campaignMaps.currentLocation || '')
+        : getCurrentLocationText(s.currentMemo);
+    const locationSource = serverOccupancyProvided ? 'server-occupancy' : 'legacy-footer';
     const { resolvedPath, locationId, locationContent, entries } = await readSceneLocation(rawLocationText);
     assertCurrent();
 
     const storagePath = resolvedPath || (rawLocationText ? normalizeLocationPath(rawLocationText) : '');
 
-    const openCountry = isOpenCountryLocation(rawLocationText);
+    const openCountry = serverOccupancyProvided && serverOccupancy
+        ? Boolean(serverOccupancy.isOpenCountry)
+        : isOpenCountryLocation(rawLocationText);
     const displayRawLocation = formatLocationFooterForDisplay(rawLocationText);
     const locationImage = locationId
         ? resolveLocationImageWithMeta(storagePath, locationId).src
@@ -123,9 +138,16 @@ export async function buildImmersionSceneState() {
             if (overlay) {
                 dungeonMap = resolveDungeonMapFromHistorySnapshot(overlay, rawLocationText || resolvedPath);
             } else {
-                const { sites } = await readCampaignMaps();
+                const sites = campaignMaps?.sites || (await readCampaignMaps()).sites || [];
                 assertCurrent();
-                const active = pickActiveSiteForLocation(sites || [], resolvedPath || rawLocationText);
+                let active = null;
+                if (serverOccupancy?.kind === 'mapped' && serverOccupancy.siteId) {
+                    active = sites.find(site => site?.entryId === serverOccupancy.siteId) || null;
+                } else if (serverOccupancy && (serverOccupancy.isOpenCountry || serverOccupancy.isUncertain)) {
+                    active = null;
+                } else {
+                    active = pickActiveSiteForLocation(sites, resolvedPath || rawLocationText);
+                }
                 dungeonMap = active?.document
                     ? {
                         siteRoot: active.siteRoot || active.document.site,
@@ -133,7 +155,9 @@ export async function buildImmersionSceneState() {
                         entryId: active.entryId || '',
                         bookName: active.book || '',
                     }
-                    : resolveDungeonMapForLocation(entries, resolvedPath || rawLocationText);
+                    : (serverOccupancy && (serverOccupancy.isOpenCountry || serverOccupancy.isUncertain)
+                        ? null
+                        : resolveDungeonMapForLocation(entries, resolvedPath || rawLocationText));
             }
         } catch (err) {
             console.error('[RPG Tracker] dungeon map scene resolve failed:', err);
@@ -143,6 +167,7 @@ export async function buildImmersionSceneState() {
     return {
         assertCurrent,
         rawLocationText,
+        locationSource,
         displayRawLocation,
         openCountry,
         resolvedPath,

@@ -967,16 +967,12 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-tag 
     border-color: rgba(110, 80, 180, 0.28);
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-tab-btn,
-.rpg-tracker-panel.rt-theme-light .rt-aw-genre-btn,
 .rpg-tracker-panel.rt-theme-light .rt-aw-btn {
     background: rgba(120, 80, 220, 0.12);
     border-color: rgba(110, 80, 180, 0.42);
     color: #2f2050;
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-tab-btn.is-active,
-.rpg-tracker-panel.rt-theme-light .rt-aw-genre-btn.is-selected,
 .rpg-tracker-panel.rt-theme-light .rt-aw-btn-primary {
     background: rgba(120, 80, 220, 0.26);
     border-color: rgba(100, 68, 175, 0.72);
@@ -989,11 +985,7 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-tag 
     color: #6b1414;
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-tab-btn:hover:not(:disabled),
-.rpg-tracker-panel.rt-theme-light .rt-aw-genre-btn:hover:not(:disabled),
 .rpg-tracker-panel.rt-theme-light .rt-aw-btn:hover:not(:disabled),
-.rpg-tracker-panel.rt-theme-light .rt-aw-tab-btn:focus-visible,
-.rpg-tracker-panel.rt-theme-light .rt-aw-genre-btn:focus-visible,
 .rpg-tracker-panel.rt-theme-light .rt-aw-btn:focus-visible {
     background: rgba(120, 80, 220, 0.22);
     border-color: rgba(100, 68, 175, 0.72);
@@ -1001,40 +993,43 @@ body.rt-theme-light-active #chat .mes_text .rt-cyoa-choices button .rt-cyoa-tag 
     outline: none;
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview {
+.rpg-tracker-panel.rt-theme-light .rt-aw-world-choice .rt-aw-btn { color: #754609; }
+.rpg-tracker-panel.rt-theme-light .rt-aw-world-choice .rt-aw-btn:is(:hover, :focus-visible) { background: rgba(130, 88, 190, 0.18); border-color: currentColor; }
+
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview {
     background: #eef4f3;
     border-color: rgba(110, 90, 160, 0.3);
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools :is(button, select),
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section button {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools :is(button, select),
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-atlas section button {
     background: rgba(120, 80, 220, 0.12);
     color: #2f2050;
     border-color: rgba(110, 80, 180, 0.42);
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools :is(button, select):hover,
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools :is(button, select):focus-visible,
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section button:hover,
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section button:focus-visible {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools :is(button, select):hover,
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools :is(button, select):focus-visible,
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-atlas section button:hover,
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-atlas section button:focus-visible {
     background: rgba(120, 80, 220, 0.22);
     border-color: rgba(110, 80, 180, 0.72);
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools select {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools select {
     color-scheme: light;
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools select option {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools select option {
     background: #ffffff;
     color: #2f2050;
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-tools label {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-tools label {
     color: #2f2050;
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-aw-worldmap-preview .mh-atlas section p {
+body.rt-theme-light-active .rt-world-package .rt-aw-worldmap-preview .mh-atlas section p {
     background: rgba(255, 255, 255, 0.65);
     border-color: rgba(110, 90, 160, 0.22);
     color: #222e30;
@@ -1294,4 +1289,318 @@ body.rt-theme-light-active .rt-no-chat-btn-primary:focus-visible,
 .rpg-tracker-panel.rt-theme-light .rt-no-chat-btn-primary:focus-visible {
     border-color: rgba(37, 99, 235, 0.6);
     background: rgba(37, 99, 235, 0.2);
+}
+
+body.rt-theme-light-active .rt-dungeon-map-popup .rt-dungeon-graph-node[aria-pressed]:focus-visible > rect {
+    stroke: #075985;
+}
+body.rt-theme-light-active .rt-dungeon-map-popup .rt-studio-proposed-room > rect {
+    stroke: #814900;
+}
+body.rt-theme-light-active .rt-world-bar {
+    background: rgba(14, 116, 144, 0.05);
+    border-color: rgba(3, 105, 161, 0.26);
+}
+body.rt-theme-light-active .rt-world-bar button[data-world="create"] {
+    color: #814900;
+    border-color: rgba(120, 75, 10, 0.34);
+    background: rgba(180, 110, 30, 0.10);
+}
+body.rt-theme-light-active .rt-world-bar button[data-world="create"]:enabled:is(:hover, :focus-visible) {
+    border-color: rgba(120, 75, 10, 0.62);
+    background: rgba(180, 110, 30, 0.18);
+}
+body.rt-theme-light-active .rt-world-target-echo {
+    border-color: rgba(3, 105, 161, 0.28);
+    background: rgba(14, 116, 144, 0.08);
+    color: #075985;
+}
+body.rt-theme-light-active .rt-map-entrance { fill: #814900; }
+body.rt-theme-light-active .rt-studio-entrance strong,
+body.rt-theme-light-active .rt-map-studio button[data-action="entrance"] { color: #814900; }
+body.rt-theme-light-active .rt-world-package [data-review] { border-left-color: #167072; }
+body.rt-theme-light-active .rt-world-simulation button[data-action="stop"] { color: #8d2929; }
+body.rt-theme-light-active .rt-npc-manager-btn.rt-open-world-simulation,
+.rpg-tracker-panel.rt-theme-light .rt-npc-manager-btn.rt-open-world-simulation { color: #075985; }
+body.rt-theme-light-active .rt-world-simulation [data-chart].mh-world {
+    background: var(--studio-field);
+    color: var(--studio-ink);
+    color-scheme: light;
+    border-color: var(--studio-line);
+}
+body.rt-theme-light-active .rt-map-studio {
+    --studio-ink: #075985;
+    --studio-fill: rgba(14, 116, 144, 0.08);
+    --studio-line: rgba(3, 105, 161, 0.28);
+    --studio-hover: rgba(14, 116, 144, 0.18);
+    --studio-field: rgba(255, 255, 255, 0.75);
+}
+body.rt-theme-light-active .rt-world-simulation button[data-action="commit-map"],
+body.rt-theme-light-active .rt-map-studio button[data-action="save"] {
+    color: #115e59;
+    background: rgba(13, 148, 136, 0.16);
+}
+body.rt-theme-light-active .rt-map-studio button:is([data-action="unlink"], [data-action="remove"]) {
+    color: #991b1b;
+}
+body.rt-theme-light-active .rt-dungeon-map-view-btn.rt-world-guidance { background: rgba(14, 116, 144, 0.12); color: #115c74; }
+body.rt-theme-light-active .rt-dungeon-map-view-btn:is(:hover, :focus-visible):enabled,
+body.rt-theme-light-active .rt-dungeon-map-view-btn-active {
+    background: rgba(14, 116, 144, 0.14);
+    color: #075985;
+}
+
+body.rt-theme-light-active .rt-world-package button[data-action="reset"] { color: #92400e; background: rgba(180, 110, 30, 0.12); }
+body.rt-theme-light-active .rt-world-package button[data-action="reset"]:enabled:is(:hover, :focus-visible) { background: var(--studio-hover); border-color: currentColor; }
+body.rt-theme-light-active .rt-world-package button[data-action="generate"] { color: #115e59; background: rgba(13, 148, 136, 0.16); }
+body.rt-theme-light-active .rt-world-package button[data-action="generate"]:enabled:is(:hover, :focus-visible) { background: var(--studio-hover); border-color: currentColor; }
+
+body.rt-theme-light-active .rt-world-library-manager :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    background: rgba(255, 255, 255, 0.82);
+    border-color: rgba(3, 105, 161, 0.28);
+    color: #1f2937;
+}
+body.rt-theme-light-active .rt-world-library-button {
+    border-color: rgba(120, 75, 10, .38);
+    background: rgba(180, 110, 30, .10);
+    color: #573008;
+}
+body.rt-theme-light-active .rt-world-library-button:is(:hover, :focus-visible):not(:disabled) {
+    border-color: rgba(120, 75, 10, .65);
+    background: rgba(180, 110, 30, .18);
+}
+body.rt-theme-light-active .rt-world-library-button.is-primary,
+body.rt-theme-light-active .rt-map-studio button.is-primary {
+    color: #115e59;
+    border-color: rgba(13, 148, 136, .48);
+    background: rgba(13, 148, 136, .16);
+}
+body.rt-theme-light-active .rt-world-library-button.is-primary:is(:hover, :focus-visible):not(:disabled),
+body.rt-theme-light-active .rt-map-studio button.is-primary:is(:hover, :focus-visible):not(:disabled) {
+    border-color: rgba(13, 148, 136, .75);
+    background: rgba(13, 148, 136, .26);
+}
+body.rt-theme-light-active .rt-world-library-button.is-danger,
+body.rt-theme-light-active .rt-map-studio button.is-danger {
+    color: #991b1b;
+    border-color: rgba(185, 28, 28, .38);
+    background: rgba(220, 38, 38, .10);
+}
+body.rt-theme-light-active .rt-world-library-button.is-danger:is(:hover, :focus-visible):not(:disabled),
+body.rt-theme-light-active .rt-map-studio button.is-danger:is(:hover, :focus-visible):not(:disabled) {
+    border-color: rgba(185, 28, 28, .68);
+    background: rgba(220, 38, 38, .18);
+}
+body.rt-theme-light-active .rt-world-library-button.is-active {
+    border-color: rgba(3, 105, 161, .55);
+    background: rgba(14, 116, 144, .18);
+    color: #075985;
+}
+body.rt-theme-light-active .rt-world-library-row { border-color: rgba(70, 45, 15, .18); background: rgba(70, 45, 15, .035); }
+body.rt-theme-light-active .rt-world-library-active-sim { border-color: rgba(13, 148, 136, .42); background: rgba(13, 148, 136, .08); }
+body.rt-theme-light-active .rt-world-library-empty { border-color: rgba(70, 45, 15, .28); background: rgba(70, 45, 15, .03); }
+body.rt-theme-light-active .rt-world-library-label { background: rgba(70, 45, 15, .08); }
+body.rt-theme-light-active .rt-world-library-chart.mh-world,
+body.rt-theme-light-active .rt-sim-preview-chart.mh-world {
+    background: rgba(255, 255, 255, 0.72);
+    border-color: rgba(3, 105, 161, 0.25);
+    color-scheme: light;
+}
+body.rt-theme-light-active .rt-world-prompt-status { color: #814900; }
+body.rt-theme-light-active .rt-independent-simulation [data-runtime] { background: rgba(70, 45, 15, .045); }
+body.rt-theme-light-active :is(.rt-independent-simulation [data-runtime], .rt-sim-writing) {
+    --rt-sim-activity-color: #0f766e;
+}
+body.rt-theme-light-active .rt-sim-chronicle-item {
+    border-color: rgba(70, 45, 15, .16);
+    background: rgba(255, 255, 255, .52);
+}
+body.rt-theme-light-active .rt-entity-history-list {
+    border-color: rgba(70, 45, 15, .16);
+    background: rgba(255, 255, 255, .52);
+}
+body.rt-theme-light-active .rt-sim-chronicle-group .is-cited { border-color: #0f766e; }
+body.rt-theme-light-active .rt-chronicle-auto input[type="checkbox"],
+body.rt-theme-light-active .rt-entity-choices input[type="checkbox"] { accent-color: #0f766e; }
+body.rt-theme-light-active .rt-sim-chronicle-evidence { border-color: rgba(3, 105, 161, .35); }
+body.rt-theme-light-active .rt-sim-badge {
+    border-color: rgba(3, 105, 161, .35);
+    background: rgba(14, 116, 144, .12);
+    color: #075985;
+}
+body.rt-theme-light-active .rt-sim-mode-toggle {
+    border-color: rgba(3, 105, 161, .28);
+    background: rgba(255, 255, 255, .65);
+}
+body.rt-theme-light-active .rt-sim-mode-toggle button.is-active,
+body.rt-theme-light-active .rt-sim-mode-toggle button[aria-pressed="true"] {
+    border-color: rgba(3, 105, 161, .48);
+    background: rgba(14, 116, 144, .18);
+    color: #075985;
+}
+body.rt-theme-light-active .rt-sim-preset-btn,
+body.rt-theme-light-active .rt-world-library-manager .rt-sim-preset-btn {
+    border-color: rgba(3, 105, 161, .32);
+    background: rgba(14, 116, 144, .09);
+    color: #075985;
+}
+body.rt-theme-light-active .rt-sim-preset-btn.is-active,
+body.rt-theme-light-active .rt-sim-preset-btn[aria-pressed="true"] {
+    border-color: rgba(13, 148, 136, .62);
+    background: rgba(13, 148, 136, .18);
+    color: #115e59;
+}
+body.rt-theme-light-active .rt-sim-selected-site {
+    border-color: rgba(3, 105, 161, .24);
+    background: rgba(14, 116, 144, .07);
+}
+body.rt-theme-light-active .rt-sim-start-card {
+    border-color: rgba(13, 148, 136, .36);
+    background: rgba(13, 148, 136, .08);
+}
+body.rt-theme-light-active .rt-sim-replay {
+    border-color: rgba(15, 85, 110, .35);
+}
+body.rt-theme-light-active .rt-sim-replay-stops [aria-current="true"] { background: rgba(13, 148, 136, .24); }
+body.rt-theme-light-active .rt-sim-replay-caption {
+    border-color: rgba(15, 85, 110, .30);
+    background: rgba(14, 116, 144, .07);
+}
+body.rt-theme-light-active .mh-replay-cue-dot { fill: #e0f6ff; stroke: #165367; }
+body.rt-theme-light-active .mh-replay-cue[data-prominence="high"] .mh-replay-cue-dot { stroke: #854d0e; }
+body.rt-theme-light-active .mh-replay-cue text { fill: #143b48; }
+body.rt-theme-light-active .mh-replay-cue-ring { stroke: #165367; }
+body.rt-theme-light-active .rt-sim-journey-item {
+    border-color: rgba(120, 75, 10, .35);
+    background: rgba(180, 110, 30, .10);
+    color: #573008;
+}
+body.rt-theme-light-active .rt-sim-regional-report {
+    border-left-color: rgba(3, 105, 161, .52);
+    background: rgba(14, 116, 144, .07);
+}
+
+/* ── Spectator Mode (Light Theme) ───────────────────────────────────────── */
+body.rt-theme-light-active #spectator-mode-toggle.is-spectating {
+    color: #0f766e;
+}
+body.rt-theme-light-active .rt-spectator-strip {
+    border-color: rgba(15, 118, 110, 0.34);
+    background: rgba(255, 255, 255, 0.94);
+    color: #0f172a;
+}
+body.rt-theme-light-active .rt-spectator-pill {
+    border-color: rgba(15, 23, 42, 0.18);
+    background: rgba(15, 23, 42, 0.06);
+    color: #0f172a;
+}
+body.rt-theme-light-active .rt-spectator-pill-preset[data-preset="competitive"] {
+    border-color: rgba(180, 83, 9, 0.38);
+    background: rgba(245, 158, 11, 0.16);
+    color: #78350f;
+}
+body.rt-theme-light-active .rt-spectator-pill-preset[data-preset="roleplay"] {
+    border-color: rgba(15, 118, 110, 0.38);
+    background: rgba(20, 184, 166, 0.14);
+    color: #115e59;
+}
+body.rt-theme-light-active .rt-spectator-phase[data-phase="pilot-deciding"],
+body.rt-theme-light-active .rt-spectator-phase[data-phase="narrator-responding"],
+body.rt-theme-light-active .rt-spectator-phase[data-phase="world-updating"],
+body.rt-theme-light-active .rt-spectator-phase[data-phase="finishing-turn"] {
+    color: #0f766e;
+}
+body.rt-theme-light-active .rt-spectator-btn {
+    border-color: rgba(15, 23, 42, 0.2);
+    background: rgba(15, 23, 42, 0.05);
+    color: #0f172a;
+}
+body.rt-theme-light-active .rt-spectator-btn:hover:enabled,
+body.rt-theme-light-active .rt-spectator-btn:focus-visible:enabled {
+    background: rgba(15, 23, 42, 0.11);
+    border-color: rgba(15, 23, 42, 0.34);
+}
+body.rt-theme-light-active .rt-spectator-btn-primary {
+    border-color: rgba(15, 118, 110, 0.48);
+    background: rgba(13, 148, 136, 0.14);
+    color: #115e59;
+}
+body.rt-theme-light-active .rt-spectator-btn-primary:hover:enabled,
+body.rt-theme-light-active .rt-spectator-btn-primary:focus-visible:enabled {
+    background: rgba(13, 148, 136, 0.24);
+    border-color: rgba(15, 118, 110, 0.7);
+}
+body.rt-theme-light-active .rt-spectator-btn-accent {
+    border-color: rgba(3, 105, 161, 0.42);
+    background: rgba(14, 165, 233, 0.12);
+    color: #075985;
+}
+body.rt-theme-light-active .rt-spectator-btn-accent:hover:enabled,
+body.rt-theme-light-active .rt-spectator-btn-accent:focus-visible:enabled {
+    background: rgba(14, 165, 233, 0.22);
+    border-color: rgba(3, 105, 161, 0.68);
+}
+body.rt-theme-light-active .rt-spectator-btn-danger {
+    border-color: rgba(185, 28, 28, 0.4);
+    background: rgba(239, 68, 68, 0.1);
+    color: #991b1b;
+}
+body.rt-theme-light-active .rt-spectator-btn-danger:hover:enabled,
+body.rt-theme-light-active .rt-spectator-btn-danger:focus-visible:enabled {
+    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(185, 28, 28, 0.68);
+}
+body.rt-theme-light-active .rt-spectator-pilot-stream {
+    border-color: rgba(15, 118, 110, 0.28);
+    background: rgba(204, 251, 241, 0.65);
+    color: #0f766e;
+}
+body.rt-theme-light-active .rt-spectator-error {
+    border-color: rgba(185, 28, 28, 0.42);
+    background: rgba(254, 226, 226, 0.9);
+    color: #7f1d1d;
+}
+body.rt-theme-light-active .rt-spectator-drawer {
+    border-top-color: rgba(15, 23, 42, 0.12);
+}
+body.rt-theme-light-active .rt-spectator-advance-toggle,
+body.rt-theme-light-active .rt-spectator-mode-toggle {
+    border-color: rgba(15, 23, 42, 0.18);
+    background: rgba(15, 23, 42, 0.06);
+}
+body.rt-theme-light-active .rt-spectator-mode-btn.is-active {
+    border-color: rgba(15, 118, 110, 0.62);
+    background: rgba(13, 148, 136, 0.18);
+    color: #115e59;
+}
+body.rt-theme-light-active .rt-spectator-input,
+body.rt-theme-light-active .rt-spectator-textarea {
+    border-color: rgba(15, 23, 42, 0.22);
+    background: #ffffff;
+    color: #0f172a;
+}
+body.rt-theme-light-active .rt-spectator-badge {
+    border-color: rgba(15, 118, 110, 0.4);
+    background: rgba(13, 148, 136, 0.12);
+    color: #115e59;
+}
+body.rt-theme-light-active #chat .rt-story-action-pilot {
+    color: #0f766e;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-instant-mode button {
+    color: #135a4a;
+    border-color: rgba(17, 119, 90, 0.42);
+    background: rgba(17, 119, 90, 0.08);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-instant-mode button[aria-pressed="true"] {
+    color: #073f31;
+    background: rgba(17, 119, 90, 0.2);
+    border-color: #11775a;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-instant-mode button:is(:hover, :focus-visible):not(:disabled) {
+    background: rgba(17, 119, 90, 0.3);
+    border-color: currentColor;
 }

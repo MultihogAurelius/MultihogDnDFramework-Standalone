@@ -34,12 +34,14 @@ export function rebuildProfile(database, chatId) {
 
 /** Reverse deleted turns from newest to oldest in the chat commit's transaction. */
 export function rewindDerivedTimeline(database, { chatId, ordinal, now, deletion, conflicts: sharedConflicts }) {
-    const selected = database.prepare(`SELECT s.variant_id, m.message_id FROM chat_messages m
+    const selected = database.prepare(`SELECT s.variant_id, m.message_id, v.has_effects, e.variant_id AS effect_id
+        FROM chat_messages m
         JOIN multihog_variant_selection s ON s.message_id = m.message_id
-        WHERE m.chat_id = ? AND m.ordinal >= ? AND coalesce(json_extract(m.payload_json, '$.is_user'), 0) = 0
-        AND (coalesce(json_extract(m.payload_json, '$.is_system'), 0) = 0
-            OR json_extract(m.payload_json, '$.extra.multihogLevelUp') = 1)
-        AND coalesce(json_extract(m.payload_json, '$.extra.is_tool_intermediary'), 0) = 0 ORDER BY m.ordinal DESC`).all(chatId, ordinal);
+        JOIN multihog_message_variants v ON v.id = s.variant_id
+        LEFT JOIN multihog_variant_effect_sets e ON e.variant_id = s.variant_id
+        WHERE m.chat_id = ? AND m.ordinal >= ?
+        AND (v.has_effects = 1 OR e.variant_id IS NOT NULL)
+        ORDER BY m.ordinal DESC`).all(chatId, ordinal);
     const result = { componentRevisions: {}, loreChanged: false };
     // Collect conflicts in the same transaction as the proposed rewind. Throwing
     // rolls the entire preview back. A retry must reproduce the reviewed values.
@@ -57,6 +59,9 @@ export function rewindDerivedTimeline(database, { chatId, ordinal, now, deletion
                 chatId, outgoingVariantId: row.variant_id, incomingVariantId: null, allowAlreadyReverted: true, preservePortraits: true, now, review,
             });
         } catch (error) {
+            if (error.code === 'VARIANT_EFFECTS_MISSING') {
+                throw new ChatStateError(error.message, error.code, error.status, { ...error.details, messageId: row.message_id });
+            }
             if (error.code !== 'VARIANT_EFFECT_CONFLICT') throw error;
             const { entryId, component, path, pinned } = error.details || {};
             const field = entryId ? `lore entry ${entryId}` : [component, path].filter(Boolean).join('.');
@@ -82,9 +87,11 @@ export function rewindDerivedTimeline(database, { chatId, ordinal, now, deletion
     database.prepare(`UPDATE multihog_variant_effect_sets SET invalidated_at = ?, updated_at = ? WHERE variant_id IN (
         SELECT v.id FROM multihog_message_variants v JOIN chat_messages m ON m.message_id = v.message_id
         WHERE m.chat_id = ? AND m.ordinal >= ?)`).run(now, now, chatId, ordinal);
-    database.prepare('DELETE FROM campaign_history WHERE campaign_key = ?').run(chatId);
-    database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(chatId);
-    pruneHistoryWithinTransaction(database, HISTORY_RETENTION_BYTES);
+    if (selected.length > 0 && database.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'campaign_history\'').get()) {
+        database.prepare('DELETE FROM campaign_history WHERE campaign_key = ?').run(chatId);
+        database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(chatId);
+        pruneHistoryWithinTransaction(database, HISTORY_RETENTION_BYTES);
+    }
     return result;
 }
 

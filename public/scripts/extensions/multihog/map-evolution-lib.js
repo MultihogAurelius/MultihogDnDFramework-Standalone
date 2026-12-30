@@ -3,7 +3,7 @@ import { normalizeCalendarDates } from '../../multihog/calendar-date.js';
  * Pure Map Evolution helpers: scheduled site selection, digest, player bubble, interval due.
  * Kept out of map-evolution.js so filters stay testable without the LLM pass / router.
  */
-import { dungeonSiteRootsMatch, normalizeDungeonLabel, pickActiveSiteForLocation, resolveCurrentMapPlacement } from './dungeon-reality.js';
+import { normalizeDungeonLabel, pickActiveSiteForLocation, resolveCurrentMapPlacement } from './dungeon-reality.js';
 import { findNthUserMessageStartIdx, formatAgentChatLogFromIndex, parseInWorldTime } from './memo-processor.js';
 
 export const DEFAULT_MAP_EVOLUTION_LOOKBACK = 20;
@@ -43,6 +43,7 @@ export function formatMapEvolutionRecentStory(chat, settings, lookback = null) {
         findNthUserMessageStartIdx(messages, turns),
         !!settings?.routerIncludeHidden,
         false,
+        { preserveUnchosenOptions: true },
     );
 }
 
@@ -111,6 +112,7 @@ export function summarizeEvolutionDigest(siteRoot, transaction) {
         const why = summarizeOperationCause(operation);
         if (op === 'MOVE_ASSET') return `${operation.asset_id} moved to ${operation.to}${why}`;
         if (op === 'ADD_ASSET') return `added ${operation.name} in ${operation.location}${why}`;
+        if (op === 'TRANSFER_STOCK') return `${operation.asset_id} ×${operation.quantity} → ${operation.to}${why}`;
         if (op === 'SET_ASSET') return `${operation.asset_id} ${operation.state || 'updated'}${why}`;
         if (op === 'REMOVE_ASSET') return `${operation.asset_id} removed from map${why}`;
         if (op === 'DEPART_ASSET') return `${operation.asset_id} departed toward ${operation.to_site}${why}`;
@@ -144,7 +146,7 @@ export function annotateEvolutionSitePresence(sites, currentLocation) {
         currentRoot,
         sites: rows.map(site => ({
             ...site,
-            current: dungeonSiteRootsMatch(site.siteRoot, currentRoot),
+            current: site === active,
         })),
     };
 }
@@ -328,6 +330,12 @@ export function evolutionAttentionHint(backlog, threads) {
 }
 
 const MAX_DEBUG_ROLLS = 30;
+export const MAX_EVOLUTION_AT_CHARS = 120;
+
+function normalizeEvolutionAt(value, fallback = 'Unknown') {
+    const cleaned = String(value || '').replace(/\s+/g, ' ').trim().slice(0, MAX_EVOLUTION_AT_CHARS).trim();
+    return cleaned || fallback;
+}
 
 function normalizeEvolutionBacklogEntry(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -344,7 +352,7 @@ function normalizeEvolutionBacklogEntry(value) {
     return {
         kind,
         ...(rolls.length && { rolls }),
-        at: String(value.at || '').trim() || 'Unknown',
+        at: normalizeEvolutionAt(value.at, 'Unknown'),
         elapsedMinutes: Number.isFinite(elapsedValue) && elapsedValue >= 0 ? Math.floor(elapsedValue) : -1,
         passes: Math.max(1, Math.min(1000000, Math.floor(Number.isFinite(passesValue) ? passesValue : 1))),
         operationId: kind === 'commit' ? String(value.operationId || '').trim().slice(0, 120) : '',
@@ -725,7 +733,7 @@ export function normalizeEvolutionThread(value) {
     if (!cause) return null;
     return {
         id: String(value.id || '').trim().slice(0, 160),
-        at: String(value.at || '').trim() || 'Unknown',
+        at: normalizeEvolutionAt(value.at, 'Unknown'),
         status: normalizeThreadStatus(value.status),
         op: String(value.op || '').trim().slice(0, 40),
         subjectId: String(value.subjectId || value.subject_id || '').trim().slice(0, 120),
@@ -842,7 +850,8 @@ export function formatEvolutionThreadLine(entry) {
     }
     const status = String(entry?.status || 'open').toUpperCase();
     const actor = entry?.actor ? ` by ${entry.actor}` : '';
-    return `- ${entry?.at || 'Unknown'} — ${status} ${entry?.subjectId || entry?.op || 'event'}${actor}: ${entry?.cause || ''}`;
+    const label = [String(entry?.op || '').trim(), String(entry?.subjectId || '').trim()].filter(Boolean).join(' ') || 'event';
+    return `- ${entry?.at || 'Unknown'} — ${status} ${label}${actor}: ${entry?.cause || ''}`;
 }
 
 export function storedEvolutionThreads(threadsBySite, siteRoot) {
@@ -1182,7 +1191,7 @@ export function applyLayeredThreadDigests(threadsBySite, siteRoot, {
     const buildDigest = (digest, index, layer) => {
         const summary = String(digest?.summary || digest?.cause || '').trim();
         if (!summary) return null;
-        const at = String(digest?.at || digest?.span || '').trim() || 'Compressed history';
+        const at = normalizeEvolutionAt(digest?.at || digest?.span, 'Compressed history');
         return normalizeEvolutionThread({
             id: String(digest?.id || `digest:l${layer}:${index}:${at}`).trim().slice(0, 160),
             at,
@@ -1220,7 +1229,7 @@ export function applyCompressedThreadDigests(threadsBySite, siteRoot, digests) {
     const digestEntries = (Array.isArray(digests) ? digests : []).map((digest, index) => {
         const summary = String(digest?.summary || digest?.cause || '').trim();
         if (!summary) return null;
-        const at = String(digest?.at || digest?.span || '').trim() || 'Compressed history';
+        const at = normalizeEvolutionAt(digest?.at || digest?.span, 'Compressed history');
         return normalizeEvolutionThread({
             id: String(digest?.id || `digest:${index}:${at}`).trim().slice(0, 160),
             at,

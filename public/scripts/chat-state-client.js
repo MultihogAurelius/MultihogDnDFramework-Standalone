@@ -7,6 +7,20 @@ const OUTBOX_STORE = 'pending-mutations';
 let current = { chatId: '', name: '', revision: 0, loadToken: '', state: 'unloaded', conflict: null };
 let chatView = new AbortController();
 const queues = new Map();
+const redoCounts = new Map();
+
+export function getChatRedoCount(chatId) {
+    if (!chatId) return 0;
+    return Math.max(0, Number(redoCounts.get(String(chatId)) || 0));
+}
+
+export function setChatRedoCount(chatId, count) {
+    if (!chatId) return 0;
+    const normalized = Number.isSafeInteger(Number(count)) && Number(count) > 0 ? Number(count) : 0;
+    if (normalized > 0) redoCounts.set(String(chatId), normalized);
+    else redoCounts.delete(String(chatId));
+    return normalized;
+}
 
 /** Cancels UI observers, never the durable jobs belonging to this chat. Not a stored identity. */
 function replaceChatView() {
@@ -109,6 +123,7 @@ export function beginChatLoad(name = '', chatId = '') {
 
 export function failChatLoad(error) {
     replaceChatView();
+    if (current.chatId) redoCounts.delete(current.chatId);
     current = { ...current, state: 'failed', conflict: error || null, revision: 0, loadToken: '' };
 }
 
@@ -122,11 +137,15 @@ export function setLoadedChatIdentity(identity) {
         state: 'loaded',
         conflict: null,
     };
+    if (current.chatId && Number.isSafeInteger(identity?.redoCount)) {
+        setChatRedoCount(current.chatId, identity.redoCount);
+    }
     return getChatIdentity();
 }
 
 export function clearChatIdentity() {
     replaceChatView();
+    if (current.chatId) redoCounts.delete(current.chatId);
     current = { chatId: '', name: '', revision: 0, loadToken: '', state: 'unloaded', conflict: null };
 }
 
@@ -149,11 +168,12 @@ export function omitStreamingPlaceholders(messages) {
     });
 }
 
-export async function createSqliteChat({ kind, ownerKey, name, metadata, messages, headers, activate = true,
+export async function createSqliteChat({ kind, ownerKey, name, metadata, messages, headers, activate = true, world,
     chatId = generateUuid(), mutationId = generateUuid(), signal, preferenceSource }) {
     await flushStateSaves();
     signal?.throwIfAborted();
-    const body = { chatId, kind, ownerKey, name, metadata, messages: ensureStableMessageIds(messages), mutationId, preferenceSource };
+    const body = { chatId, kind, ownerKey, name, metadata, messages: ensureStableMessageIds(messages), mutationId, preferenceSource,
+        ...(world ? { world } : {}) };
     await outboxWrite({ mutationId, url: '/api/chats/create', body, chatId, createdAt: Date.now() });
     const result = await post('/api/chats/create', body, headers);
     if (result.chatId !== chatId || typeof result.name !== 'string' || !Number.isSafeInteger(result.revision) || result.revision < 1
@@ -163,18 +183,21 @@ export async function createSqliteChat({ kind, ownerKey, name, metadata, message
     return result;
 }
 
-export async function branchSqliteChat({ name, throughMessageId, branchMessagePayload, headers, identity = getChatIdentity() }) {
+export async function branchSqliteChat({ name, throughMessageId, branchMessagePayload, headers, identity = getChatIdentity(), simulationCopy = false }) {
     if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {
         throw new Error('A successfully loaded source chat is required to create a branch.');
     }
     const mutationId = generateUuid();
     const targetChatId = generateUuid();
-    const variants = await post('/api/chats/variants/list', { chatId: identity.chatId, messageId: throughMessageId }, headers);
-    const throughVariantId = Number.isSafeInteger(branchMessagePayload?.swipe_id)
-        ? variants.variants.find(variant => variant.swipeId === branchMessagePayload.swipe_id)?.variantId : variants.selectedVariantId;
-    if (!throughVariantId) throw new Error('The requested branch swipe is no longer available. Reload before branching.');
+    let throughVariantId;
+    if (!simulationCopy) {
+        const variants = await post('/api/chats/variants/list', { chatId: identity.chatId, messageId: throughMessageId }, headers);
+        throughVariantId = Number.isSafeInteger(branchMessagePayload?.swipe_id)
+            ? variants.variants.find(variant => variant.swipeId === branchMessagePayload.swipe_id)?.variantId : variants.selectedVariantId;
+        if (!throughVariantId) throw new Error('The requested branch swipe is no longer available. Reload before branching.');
+    }
     const body = { sourceChatId: identity.chatId, targetChatId, name, throughMessageId, throughVariantId, branchMessagePayload,
-        expectedRevision: identity.revision, loadToken: identity.loadToken, mutationId };
+        expectedRevision: identity.revision, loadToken: identity.loadToken, mutationId, ...(simulationCopy && { simulationCopy }) };
     await outboxWrite({ mutationId, url: '/api/chats/branch', body, chatId: identity.chatId, createdAt: Date.now() });
     const result = await post('/api/chats/branch', body, headers);
     await outboxDelete(mutationId);
@@ -268,7 +291,7 @@ export async function saveSqliteChatMetadata({ metadata, headers, identity = get
 }
 
 export async function saveSqliteChatSnapshot({ messages, metadata, headers, allowClear = false, signal = getChatViewSignal(), reviewRewind }) {
-    const identity = getChatIdentity();
+    const identity = { ...getChatIdentity() };
     if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {
         const error = new Error('Chat save rejected because no successfully loaded SQLite revision is active.');
         error.code = 'LOAD_TOKEN_REQUIRED';
@@ -278,30 +301,44 @@ export async function saveSqliteChatSnapshot({ messages, metadata, headers, allo
     const snapshotMessages = JSON.parse(JSON.stringify(omitStreamingPlaceholders(messages)));
     const snapshotMetadata = metadata === undefined ? undefined : JSON.parse(JSON.stringify(metadata));
     return enqueue(identity.chatId, async () => {
-        const live = getChatIdentity();
-        if (signal.aborted || live.chatId !== identity.chatId || live.state !== 'loaded') {
-            throw new Error('The active chat changed before its save began.');
-        }
+        const assertCurrent = () => {
+            const live = getChatIdentity();
+            if (signal.aborted || live.chatId !== identity.chatId || live.state !== 'loaded') {
+                throw new Error('The active chat changed before its save began.');
+            }
+            if (live.revision !== identity.revision || live.loadToken !== identity.loadToken) {
+                throw Object.assign(new Error('Reload the changed chat before applying this captured snapshot.'), {
+                    code: 'REVISION_CONFLICT', status: 409,
+                });
+            }
+        };
+        assertCurrent();
         const header = { chat_metadata: snapshotMetadata, user_name: 'unused', character_name: 'unused' };
         async function sendSnapshot(keepRewindConflicts) {
+            assertCurrent();
             const mutationId = generateUuid();
             const body = {
                 keepRewindConflicts,
-                chatId: live.chatId,
-                expectedRevision: live.revision,
-                loadToken: live.loadToken,
+                chatId: identity.chatId,
+                expectedRevision: identity.revision,
+                loadToken: identity.loadToken,
                 mutationId,
                 chat: [header, ...snapshotMessages],
                 clearConfirmation: allowClear ? 'CLEAR_CHAT' : undefined,
             };
-            await outboxWrite({ mutationId, url: '/api/chats/save', body, chatId: live.chatId, createdAt: Date.now() });
+            await outboxWrite({ mutationId, url: '/api/chats/save', body, chatId: identity.chatId, createdAt: Date.now() });
+            assertCurrent();
             try {
                 const result = await post('/api/chats/save', body, headers);
-                if (result.chatId !== live.chatId || result.revision !== live.revision + 1 || typeof result.loadToken !== 'string' || !result.loadToken) {
+                if (result.chatId !== identity.chatId || result.revision !== identity.revision + 1 || typeof result.loadToken !== 'string' || !result.loadToken) {
                     throw new Error('Invalid chat save acknowledgement. Reload before editing.');
                 }
                 await outboxDelete(mutationId);
-                if (!signal.aborted && current.chatId === live.chatId && current.state === 'loaded') setLoadedChatIdentity({ ...live, ...result });
+                const active = getChatIdentity();
+                if (!signal.aborted && active.chatId === identity.chatId && active.state === 'loaded'
+                    && active.revision === identity.revision && active.loadToken === identity.loadToken) {
+                    setLoadedChatIdentity({ ...identity, ...result });
+                }
                 return result;
             } catch (error) {
                 if (error.status === 409 && error.code === 'CHAT_REWIND_CONFLICT') {
@@ -311,12 +348,13 @@ export async function saveSqliteChatSnapshot({ messages, metadata, headers, allo
                     if (!keepRewindConflicts && reviewRewind && token && fields?.length && !signal.aborted) {
                         if (!await reviewRewind(fields)) return { cancelled: true };
                         const active = getChatIdentity();
-                        if (signal.aborted || active.state !== 'loaded' || active.chatId !== live.chatId || active.revision !== live.revision) {
+                        if (signal.aborted || active.state !== 'loaded' || active.chatId !== identity.chatId
+                            || active.revision !== identity.revision || active.loadToken !== identity.loadToken) {
                             throw new Error('The active chat changed during rewind review.');
                         }
                         return sendSnapshot(token);
                     }
-                } else if (error.status === 409 && !signal.aborted && current.chatId === live.chatId) {
+                } else if (error.status === 409 && !signal.aborted && current.chatId === identity.chatId) {
                     current = { ...current, state: 'conflict', conflict: error };
                 }
                 throw error;
@@ -344,7 +382,17 @@ export async function redoSqliteChatRewind({ headers, signal = getChatViewSignal
             loadToken: live.loadToken,
             mutationId,
         };
-        const result = await post('/api/chats/redo-rewind', body, headers);
+        let result;
+        try {
+            result = await post('/api/chats/redo-rewind', body, headers);
+        } catch (error) {
+            if (error?.code === 'CHAT_REDO_EMPTY') setChatRedoCount(live.chatId, 0);
+            throw error;
+        }
+        if (result.chatId !== live.chatId || result.revision !== live.revision + 1
+            || typeof result.loadToken !== 'string' || !result.loadToken) {
+            throw new Error('Invalid chat redo acknowledgement. Reload before editing.');
+        }
         if (current.chatId === live.chatId && current.state === 'loaded') {
             setLoadedChatIdentity({ ...live, ...result });
         }

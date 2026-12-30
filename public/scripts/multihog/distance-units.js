@@ -1,4 +1,4 @@
-/** Approved UI-only display preference for World Map distance units. Internal storage is always km. */
+/** Browser preference for World Map display and Narrator distance presentation. Internal storage is always km. */
 export const DISTANCE_UNITS_KEY = 'multihog.distanceUnits';
 const KM_PER_MILE = 1.609344;
 

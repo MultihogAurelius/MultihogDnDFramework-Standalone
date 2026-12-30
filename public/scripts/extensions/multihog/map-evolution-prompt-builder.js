@@ -2,6 +2,7 @@
 import { formatDungeonMapForEvolution, normalizeMapSiteKind } from './dungeon-reality.js';
 import { formatClashReceiptsForCorrection } from './map-clash-lib.js';
 import { evolutionAttentionHint, evolutionClockLandmarks, formatEvolutionThreadLine, formatEvolutionElapsedMinutes, stripEvolutionDigestSitePrefix } from './map-evolution-lib.js';
+import { OFFERED_OPTIONS_EVIDENCE_RULE } from './src/state/present-now.js';
 
 export const EVOLUTION_AUTHORITY_CONTRACT = `AUTONOMOUS EVOLUTION RULES
 Apply these rules if earlier wording or examples conflict.
@@ -126,7 +127,7 @@ function triggerHeadline(trigger) {
 function formatDirectInstructionBlock(directInstruction) {
     const text = String(directInstruction || '').trim();
     if (!text) return '';
-    return `\n## DIRECT INSTRUCTION (THIS PASS ONLY)\nFollow this user instruction for this evolution pass. It does not override JSON output rules or the durable-only contract.\n${text}\n`;
+    return `\n## DIRECT INSTRUCTION (THIS PASS ONLY)\nFollow this user instruction for this evolution pass. It does not override JSON output rules or the durable-only contract. The actual top-level instruction authorizes only the specific change it explicitly requests; it does not reclassify other RECENT STORY options or intents.\n${text}\n`;
 }
 
 function evolutionDetailPolicy(partyIsHere, onSitePreset) {
@@ -138,10 +139,24 @@ Outside the frozen area, prioritize material developments the party could discov
 function formatRecentStoryBlock(recentStory) {
     return `## RECENT STORY
 ${recentStory || '(None — lookback is 0 or chat is empty.)'}
+${OFFERED_OPTIONS_EVIDENCE_RULE}
+Independent off-screen simulation is limited to EVOLVED causes derived from map, time, and established state; never use an offered option or player intent as the cause or as player knowledge.
 This block may be empty. When present, it is global recent play — not pre-filtered to this site. Apply only facts that belong to THIS map: occupants who left, went elsewhere, joined the party away from here, died off-map, or other contradictions with CURRENT MAP. Ignore unrelated events on other maps. Map Updater runs only on the party's current map; Map Evolution runs on every due map and must reconcile stale ACTIVE occupancy when play says someone is gone. Do not restage events in the frozen bubble. When empty, evolve from the map, time window, backlog, threads, and World Reports only.`;
 }
 
-export function initialUserPrompt({ site, trigger, worldReports, digest, bubble, currentLocation, partyIsHere, onSitePreset = 'dynamic', timeWindow, backlog, threads, directInstruction = '', recentStory = '', curveball, outgoingRoutes = '' }) {
+function formatInboundJourneys(journeys) {
+    const lines = journeys.map(({ source, status, time, stock }) => {
+        const cargo = stock.map(item => `${item.name} ×${item.count}`).join(', ');
+        if (status === 'in_transit') return `- IN TRANSIT from ${source}; current ETA ${time}${cargo ? `; in carrier custody: ${cargo}` : ''}.`;
+        if (status === 'destroyed') return `- LOST en route from ${source}${cargo ? `; tracked cargo: ${cargo}` : ''}.`;
+        return `- ARRIVED from ${source} at ${time}${cargo ? `; cargo at landing: ${cargo}` : ''}. Consult the current map for remaining cargo and custody.`;
+    });
+    return `## INBOUND TRANSIT (AUTHORITATIVE)
+${lines.join('\n') || '(No inbound journeys in the retained record.)'}
+Standing schedules, expected shipments and reports do not establish arrivals. Never invent prior deliveries from mapped sites to fill a long window. A landed shipment is still in the carrier's custody until moved or transferred. For counted cargo, only TRANSFER_STOCK can credit a matching resident stockpile. Keep local consumption and independent production separate from deliveries. Use SET_ASSET with local_producer (an existing co-located creature or group ID) and a concrete cause only for goods actually made here from available materials in this window.`;
+}
+
+export function initialUserPrompt({ site, trigger, worldReports, digest, bubble, currentLocation, partyIsHere, authorOnly = false, onSitePreset = 'dynamic', timeWindow, backlog, threads, directInstruction = '', recentStory = '', curveball, outgoingRoutes = '', inboundJourneys = [] }) {
     const kind = normalizeMapSiteKind(site.document?.kind);
     const bubbleLine = bubble.area
         ? `${bubble.area.id} (${bubble.area.name})${bubble.combatActive ? ' — combat is active' : ''}`
@@ -155,17 +170,14 @@ export function initialUserPrompt({ site, trigger, worldReports, digest, bubble,
 Exact site root: ${site.siteRoot}
 Kind: ${kind}
 
-## PLAYER BUBBLE (FROZEN)
-${partyIsHere ? bubbleLine : '(Party is not inside this site. No freeze.)'}
-Do not MOVE, ADD, SET, or REMOVE assets in the frozen area. Do not SET_CONNECTION or SET_AREA on it.
-
-## CURRENT LOCATION
-${currentLocation || 'Unknown'}
+${authorOnly ? '## AUTHOR MODE\nNo player, party, current location, combat bubble, or recent chat is present in this simulation.' : `## PLAYER BUBBLE (FROZEN)\n${partyIsHere ? bubbleLine : '(Party is not inside this site. No freeze.)'}\nDo not MOVE, ADD, SET, or REMOVE assets in the frozen area. Do not SET_CONNECTION or SET_AREA on it.\n\n## CURRENT LOCATION\n${currentLocation || 'Unknown'}`}
 
 ## CURRENT MAP
-${formatDungeonMapForEvolution(site.document, partyIsHere ? currentLocation : '')}
+${formatDungeonMapForEvolution(site.document, authorOnly ? '' : partyIsHere ? currentLocation : '')}
 
-${formatRecentStoryBlock(recentStory)}
+${formatInboundJourneys(inboundJourneys)}
+
+${authorOnly ? '' : formatRecentStoryBlock(recentStory)}
 ${formatDirectInstructionBlock(instruction)}
 Output only the required JSON object. Apply only the direct instruction. Prefer {"noop":true} when the instruction cannot be applied safely.`;
     }
@@ -195,17 +207,14 @@ ${formatEvolutionThreads(threads || { open: [], entries: [] })}
 
 Skip live threads whose actors are dormant. Close completed observations and spent threads on the same subject with thread_status "resolved". A [PRIVATE INTENT: ...] tag on an arrival thread is known only to the arriving group, never to local defenders unless observed.
 
-## PLAYER BUBBLE (FROZEN)
-${partyIsHere ? bubbleLine : '(Party is not inside this site. No freeze.)'}
-Do not MOVE, ADD, SET, or REMOVE assets in the frozen area. Do not SET_CONNECTION or SET_AREA on it.
-
-## CURRENT LOCATION
-${currentLocation || 'Unknown'}
+${authorOnly ? '## AUTHOR MODE\nNo player, party, current location, combat bubble, or recent chat is present in this simulation.' : `## PLAYER BUBBLE (FROZEN)\n${partyIsHere ? bubbleLine : '(Party is not inside this site. No freeze.)'}\nDo not MOVE, ADD, SET, or REMOVE assets in the frozen area. Do not SET_CONNECTION or SET_AREA on it.\n\n## CURRENT LOCATION\n${currentLocation || 'Unknown'}`}
 
 ## CURRENT MAP
-${formatDungeonMapForEvolution(site.document, partyIsHere ? currentLocation : '')}
+${formatDungeonMapForEvolution(site.document, authorOnly ? '' : partyIsHere ? currentLocation : '')}
 
-${formatRecentStoryBlock(recentStory)}
+${formatInboundJourneys(inboundJourneys)}
+
+${authorOnly ? '' : formatRecentStoryBlock(recentStory)}
 ${outgoingRoutes ? `
 ## OUTGOING ROUTES
 ${outgoingRoutes}

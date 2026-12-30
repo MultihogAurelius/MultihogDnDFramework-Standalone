@@ -72,12 +72,13 @@ describe('actionable generation status region', () => {
         renderGenerationStatus(container, mapStatus, action);
         expect(container.hidden).toBe(true);
         expect(listeners.has('rt_smooth_streaming_sync')).toBe(true);
+        expect(listeners.has('rt_combat_reveal_sync')).toBe(true);
 
         // Newer status updates while still streaming replace the deferred snapshot.
         const batch2 = { ...mapStatus, text: 'Map Architect · Populating the map (Batch 2 of 3)…' };
         renderGenerationStatus(container, batch2, action);
         expect(container.hidden).toBe(true);
-        expect(document.addEventListener).toHaveBeenCalledTimes(1);
+        expect(document.addEventListener).toHaveBeenCalledTimes(2);
 
         // Once Smooth Streaming finishes, the latest map banner reveals itself and detaches.
         htmlClasses.delete('rt-smooth-streaming');
@@ -85,7 +86,7 @@ describe('actionable generation status region', () => {
         expect(container.hidden).toBe(false);
         expect(container.dataset.theme).toBe('map-architect');
         expect(container.children[2].textContent).toBe('Map Architect · Populating the map (Batch 2 of 3)…');
-        expect(document.removeEventListener).toHaveBeenCalledTimes(1);
+        expect(document.removeEventListener).toHaveBeenCalledTimes(2);
 
         // Outside Story Mode, the banner shows immediately even while Smooth Streaming is active.
         htmlClasses.add('rt-smooth-streaming');

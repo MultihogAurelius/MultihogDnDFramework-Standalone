@@ -1,16 +1,16 @@
 import { createHash } from 'node:crypto';
 import { selectEvolutionCurveball } from '../../public/scripts/extensions/multihog/map-evolution-curveballs.js';
+import { withWorldInstructions } from './world-instructions.js';
 import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS, campaignComponentForKey } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
-    findLatestDungeonLocation,
-    isOpenCountryLocation,
     normalizeDungeonLabel,
     normalizeMapSiteKind,
     pickActiveSiteForLocation,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
 import {
     appendEvolutionBacklogEntry,
@@ -32,6 +32,7 @@ import { selectMapEvolutionSystemPrompt } from '../../public/scripts/extensions/
 import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { prepareDungeonMapTransaction } from './dungeon-map-context.js';
 import { MultihogStateError } from './errors.js';
+import { assertIndependentInputRevisions } from './world-input-revisions.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
 import { initialUserPrompt, correctionPrompt, EVOLUTION_AUTHORITY_CONTRACT } from '../../public/scripts/extensions/multihog/map-evolution-prompt-builder.js';
@@ -39,6 +40,7 @@ import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.j
 import { scopedEvolutionReports, pendingEvolutionReports, stampEvolutionReports, compressEvolutionThreads } from './evolution-memory.js';
 import { locationRows } from '../lorebooks/spatial-world.js';
 import { formatCampaignTime } from './campaign-time.js';
+import { collectSimulationTransit } from './simulation-activity.js';
 import { secureRollDie } from '../../public/scripts/multihog/dice-engine.js';
 import {
     MAX_CLASH_TOOL_ROUNDS,
@@ -68,6 +70,7 @@ import {
     dueJourneysAt,
     formatOutgoingRoutesForEvolution,
     normalizeJourneysList,
+    countedJourneyStock,
 } from '../../public/scripts/extensions/multihog/map-transit-lib.js';
 
 export const MAP_EVOLUTION_JOB_KIND = 'map-evolution';
@@ -85,8 +88,52 @@ function runtimeSettings(repository, run) {
     ]);
 }
 
-function complete(repository, job, output, componentWrites = [], loreWrite = null, loreRepository = null) {
-    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output, componentWrites, loreWrite, loreRepository });
+function complete(repository, job, output, componentWrites = [], loreWrite = null, loreRepository = null, simulationTransit = null, loreChecks = null) {
+    return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken, output, componentWrites, loreWrite, loreRepository, simulationTransit, loreChecks });
+}
+
+function summarizeClashReconciliation(clashReceipts, clashAdjustments) {
+    const summaries = (Array.isArray(clashReceipts) ? clashReceipts : [])
+        .map(receipt => String(receipt?.summary || '').trim())
+        .filter(Boolean);
+    if (summaries.length) return summaries.join('; ');
+    return (Array.isArray(clashAdjustments) ? clashAdjustments : [])
+        .map(adj => (adj.action === 'marked_dead' || adj.action === 'blocked_ghost_departure'
+            ? `${adj.assetId} DEAD (clash casualties)`
+            : `${adj.assetId} ${adj.action} (${adj.fromCount ?? '?'}→${adj.toCount ?? '?'})`))
+        .join('; ');
+}
+
+function threadsFromClashAdjustments(clashReceipts, clashAdjustments, existingThreads, { at, jobId }) {
+    const covered = new Set((Array.isArray(existingThreads) ? existingThreads : [])
+        .map(thread => thread?.subjectId)
+        .filter(Boolean));
+    const receipts = Array.isArray(clashReceipts) ? clashReceipts : [];
+    const threads = [];
+    for (const [index, adj] of (Array.isArray(clashAdjustments) ? clashAdjustments : []).entries()) {
+        if (!adj?.assetId || covered.has(adj.assetId)) continue;
+        const receipt = receipts.find(item =>
+            item?.attacker?.asset_ids?.includes(adj.assetId)
+            || item?.defender?.asset_ids?.includes(adj.assetId));
+        const onAttacker = Boolean(receipt?.attacker?.asset_ids?.includes(adj.assetId));
+        const opposingActor = (onAttacker ? receipt?.defender?.asset_ids?.[0] : receipt?.attacker?.asset_ids?.[0]) || 'combat';
+        const killed = adj.action === 'marked_dead' || adj.action === 'blocked_ghost_departure';
+        const cause = String(receipt?.summary || (killed ? 'Wiped out in combat.' : 'Clash casualties reconciled.')).trim();
+        threads.push({
+            id: `${receipt?.clash_id || `clash:${jobId}`}:${adj.assetId}:${index}`,
+            at,
+            status: killed ? 'resolved' : 'open',
+            op: 'SET_ASSET',
+            subjectId: adj.assetId,
+            actor: opposingActor,
+            cause,
+            summary: killed
+                ? `${adj.assetId} DEAD by ${opposingActor}: ${cause}`
+                : `SET_ASSET ${adj.assetId} by ${opposingActor}: ${cause}`,
+        });
+        covered.add(adj.assetId);
+    }
+    return threads;
 }
 
 function skipFrozenOperations(transaction, errors) {
@@ -218,24 +265,24 @@ function appendToolExchange(messages, assistantText, toolCalls, toolResults) {
     ];
 }
 
-function promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, reports, digest, trigger, { outgoingRoutes = '', documentOverride = null } = {}) {
+function promptFor(site, settings, messages, currentLocation, currentTime, lastLabel, manual, reports, digest, trigger, { outgoingRoutes = '', inboundJourneys = [], documentOverride = null, authorOnly = false, partyIsHere = false } = {}) {
     const activeDoc = documentOverride || site.document;
     const activeSite = documentOverride ? { ...site, document: documentOverride } : site;
-    const partyIsHere = normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(
-        pickActiveSiteForLocation([activeSite], currentLocation)?.siteRoot);
     const bubble = partyIsHere ? resolvePlayerBubble(activeDoc, currentLocation, {
         combatActive: isCombatMemoActive(settings.currentMemo),
     }) : { frozenAreaIds: [], combatActive: false, area: null };
     const timeWindow = describeEvolutionTimeWindow(lastLabel, currentTime);
     return { bubble, options: {
         site: activeSite, trigger: manual ? 'manual' : trigger, worldReports: reports, digest,
-        bubble, currentLocation, partyIsHere,
+        bubble, currentLocation, partyIsHere, authorOnly,
         onSitePreset: settings.mapEvolutionOnSitePreset === 'standard' ? 'standard' : 'dynamic',
-        timeWindow, backlog: describeEvolutionBacklog(settings.mapEvolutionBacklogBySite, site.entryId, timeWindow.elapsedMinutes),
-        threads: describeEvolutionThreads(settings.mapEvolutionThreadsBySite, site.entryId),
+        timeWindow, backlog: authorOnly ? { entries: [], representedElapsed: 'Unknown', quietMinutes: 0, quietElapsed: 'Unknown', truncated: false }
+            : describeEvolutionBacklog(settings.mapEvolutionBacklogBySite, site.entryId, timeWindow.elapsedMinutes),
+        threads: authorOnly ? { entries: [], open: [], truncated: false } : describeEvolutionThreads(settings.mapEvolutionThreadsBySite, site.entryId),
         directInstruction: manual?.instruction || '',
-        recentStory: formatMapEvolutionRecentStory(messages, settings, manual?.lookback),
+        recentStory: authorOnly ? '' : formatMapEvolutionRecentStory(messages, settings, manual?.lookback),
         outgoingRoutes,
+        inboundJourneys,
     } };
 }
 
@@ -244,13 +291,19 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const rollEnRouteDie = typeof testHooks?.rollEnRouteDie === 'function' ? testHooks.rollEnRouteDie : secureRollDie;
     const rollClashDie = typeof testHooks?.rollClashDie === 'function' ? testHooks.rollClashDie : secureRollDie;
     const run = getJobGenerationRun(repository, job);
+    assertIndependentInputRevisions(repository, run, job);
     const sealed = run.jobs.find(row => row.id === job.id)?.payload?.evolutionResults || {};
     const seal = (key, result) => repository.sealEvolutionResult({ jobId: job.id, leaseToken: job.leaseToken, key, result });
-    const manual = run.mode === 'manual' && run.promptSnapshot?.agentKind === MAP_EVOLUTION_JOB_KIND
+    const plan = run.mode === 'manual' && run.promptSnapshot?.agentKind === MAP_EVOLUTION_JOB_KIND
         ? run.promptSnapshot.manualEvolution : null;
+    // An event is context for ordinary elapsed time, not a direct command. Keep
+    // transit, report consumption, curveballs, and clash adjudication active.
+    const manual = plan?.simulation ? { ...plan, instruction: '' } : plan;
+    const scheduled = Boolean(plan?.scheduled);
+    const requestedSiteIds = scheduled ? plan?.scheduledSiteIds : plan?.siteIds;
     const settings = runtimeSettings(repository, run);
     const documents = Object.fromEntries([MULTIHOG_COMPONENTS.MAP, MULTIHOG_COMPONENTS.SCHEDULER, MULTIHOG_COMPONENTS.TRACKER]
-        .map(component => [component, repository.getComponent('campaign', run.chatId, component)]));
+        .map(component => [component, repository.getComponent('campaign', run.worldId || run.chatId, component)]));
     if (manual?.timeAdvance) {
         if (documents.tracker.revision !== manual.timeAdvance.expectedRevision) {
             throw new MultihogStateError('Campaign time changed after simulation was queued.', 'REVISION_CONFLICT', 409);
@@ -266,48 +319,79 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         else stateOperations.push({ type: 'set', path, value });
     };
     const expectedBookRevisions = {};
-    if (!manual && (settings.mapEvolutionEnabled === false || settings.routerEnabled === false)) {
+    if ((!manual || scheduled) && (settings.mapEvolutionEnabled === false || settings.routerEnabled === false)) {
         return complete(repository, job, { changed: false, skipped: 'disabled' });
     }
+    if (manual?.simulation?.worldReport && !manual.siteIds.length) {
+        return complete(repository, job, { changed: false, sites: [], timeLabel: manual.timeAdvance.timeLabel },
+            [{ component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: manual.timeAdvance.expectedRevision,
+                operations: [{ type: 'set', path: 'currentMemo', value: manual.timeAdvance.memo }] }]);
+    }
     if (!isLocationMappingEnabled(settings)) {
+        if (manual?.simulation) throw new MultihogStateError('Enable location mapping to simulate mapped sites.', 'LOCATION_MAPPING_OFF', 409);
         return complete(repository, job, { changed: false, skipped: 'location_mapping_off' });
     }
     if (!lore) throw new MultihogStateError('Lorebook repository is unavailable.', 'LOREBOOK_REPOSITORY_UNAVAILABLE', 503);
-    const scopeId = String(settings.lorebookScopeId || run.chatId);
+    const worldMode = Boolean(run.worldId);
+    const scopeId = String(settings.lorebookScopeId || run.worldId || run.chatId);
     if (manual && manual.scopeId !== scopeId) throw new MultihogStateError('The queued map scope is unavailable.', 'MAP_SCOPE_CONFLICT', 409);
     const sites = mappedSites(lore, scopeId);
     if (manual && manual.siteIds.some(id => !sites.some(site => site.entryId === id))) {
         throw new MultihogStateError('A queued map was deleted or moved outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
     }
-    if (!sites.length) return complete(repository, job, { changed: false, skipped: 'no_maps' });
+    if (!sites.length) {
+        const writes = manual?.timeAdvance ? [{
+            component: MULTIHOG_COMPONENTS.TRACKER,
+            expectedRevision: manual.timeAdvance.expectedRevision,
+            operations: [{ type: 'set', path: 'currentMemo', value: manual.timeAdvance.memo }],
+        }] : [];
+        return complete(repository, job, { changed: writes.length > 0, skipped: 'no_maps',
+            ...(manual?.timeAdvance ? { timeLabel: manual.timeAdvance.timeLabel } : {}) }, writes);
+    }
     const sitesById = new Map(sites.map(site => [site.entryId, site]));
     const mappedSiteIds = new Set(sites.map(site => site.entryId));
     const scopeState = lore.getScopeState(scopeId);
+    const loreChecks = {
+        expectedScopeRevision: scopeState.revision,
+        expectedBookRevisions: Object.fromEntries(sites.map(site => [site.bookName, site.bookRevision])),
+    };
     const world = scopeState?.value?.spatial || null;
     const worldRoutes = Array.isArray(world?.routes) ? world.routes : [];
     const worldSites = world?.sites || {};
     const hasGateways = sites.some(site => site.hostEntryId && mappedSiteIds.has(site.hostEntryId));
     const locRows = (worldRoutes.length || hasGateways) ? locationRows(repository.database, scopeId) : [];
-    const messages = chats.getChat(run.chatId).messages || [];
-    const currentLocation = findLatestDungeonLocation(messages);
+    const messages = worldMode ? [] : (chats?.getChat(run.chatId).messages || []);
+    const committedLoc = worldMode ? null : resolveCommittedLocation(repository.database, { chatId: run.chatId, scopeId });
+    const currentLocation = worldMode ? '' : (committedLoc?.locationText || '');
     const currentTime = memoTime(settings);
     const currentMinutes = parseInWorldTime(currentTime);
     if (!currentTime || !Number.isFinite(currentMinutes)) {
         if (manual) throw new MultihogStateError('Set a valid campaign time before running Map Evolution.', 'MAP_TIME_REQUIRED', 409);
         return complete(repository, job, { changed: false, skipped: 'time-unavailable' });
     }
-    const currentRoot = pickActiveSiteForLocation(sites, currentLocation)?.siteRoot || '';
+    const occupiedSite = worldMode ? null
+        : committedLoc?.kind === 'mapped'
+            ? (sitesById.get(committedLoc.siteId) || null)
+            : (committedLoc?.kind === 'unmapped' && currentLocation ? pickActiveSiteForLocation(sites, currentLocation) : null);
+    const currentRoot = occupiedSite?.siteRoot || '';
+    const currentSiteId = occupiedSite?.entryId || '';
     let fired = asObject(settings.mapEvolutionLastFiredBySite);
     const nextDue = { ...asObject(settings.mapEvolutionNextDueBySite) };
     let journeys = normalizeJourneysList(settings.mapEvolutionJourneys);
-    const travel = documents.tracker.value.partyTravel;
-    const heldId = travel?.scopeId === scopeId && travel.contact && isOpenCountryLocation(currentLocation)
+    const startLabel = manual?.timeAdvance ? memoTime(documents.tracker.value) : '';
+    const transit = manual?.timeAdvance ? collectSimulationTransit({
+        start: parseInWorldTime(startLabel), end: currentMinutes, startLabel, endLabel: currentTime, world, journeys,
+        labels: new Map([...locRows.map(row => [row.id, row.label]), ...sites.map(row => [row.entryId, row.siteRoot])]),
+    }) : null;
+    const travel = worldMode ? null : documents.tracker.value.partyTravel;
+    const heldId = travel?.scopeId === scopeId && travel.contact && Boolean(committedLoc?.isOpenCountry)
         ? travel.contact.journeyId : null;
     let journeysChanged = false;
     // Keep progress fixed while the party parleys. Rebase once per elapsed
     // interval so resuming later does not teleport the carrier to its destination.
     const held = heldId && journeys.find(j => j.id === heldId && j.status === 'in_transit');
     if (held) {
+        transit?.hold(held, travel.contact.at);
         const at = Math.max(travel.contact.at, held.departedAtMinutes);
         const remaining = held.arrivesAtMinutes - at;
         if (currentMinutes > at && remaining > 0) {
@@ -317,7 +401,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             held.departedAtLabel = currentTime;
             held.travelMinutes = remaining;
             held.arrivesAtMinutes = currentMinutes + remaining;
-            held.arrivesAtLabel = formatCampaignTime(repository.database, run.chatId, held.arrivesAtMinutes);
+            held.arrivesAtLabel = formatCampaignTime(repository.database, run.worldId || run.chatId, held.arrivesAtMinutes);
             journeysChanged = true;
         }
     }
@@ -364,32 +448,36 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 ...journey,
                 status: 'arrived',
                 arrivalOperationId: arrival.arrivalOperationId,
+                stockManifest: countedJourneyStock(journey.payload?.cargo),
                 payload: null,
             };
             journeys = journeys.map(item => item.id === journey.id ? nextJourney : item);
             journeysChanged = true;
             if (journey.arrivesAtMinutes > maxArrivalMinutes) {
                 maxArrivalMinutes = journey.arrivesAtMinutes;
-                maxArrivalLabel = journey.arrivesAtLabel || formatCampaignTime(repository.database, run.chatId, journey.arrivesAtMinutes);
+                maxArrivalLabel = journey.arrivesAtLabel || formatCampaignTime(repository.database, run.worldId || run.chatId, journey.arrivesAtMinutes);
             }
             if (!arrival.alreadyApplied) {
+                transit?.arrive(journey, arrival);
                 doc = arrival.document;
                 recordSiteDoc(site, doc, [{ id: arrival.arrivalOperationId, signature: arrival.arrivalOperationId }]);
-                if (arrival.thread) {
-                    settings.mapEvolutionThreadsBySite = appendEvolutionThreads(
-                        settings.mapEvolutionThreadsBySite, site.entryId, [arrival.thread],
+                if (!worldMode) {
+                    if (arrival.thread) {
+                        settings.mapEvolutionThreadsBySite = appendEvolutionThreads(
+                            settings.mapEvolutionThreadsBySite, site.entryId, [arrival.thread],
+                        );
+                    }
+                    const summary = arrival.thread?.summary || `ARRIVE_ASSET ${arrival.localCarrierId} at ${arrival.resolvedAreaId}`;
+                    settings.mapEvolutionBacklogBySite = appendEvolutionBacklogEntry(
+                        settings.mapEvolutionBacklogBySite, site.entryId, {
+                            kind: 'commit',
+                            at: maxArrivalLabel || currentTime,
+                            elapsedMinutes: -1,
+                            operationId: arrival.arrivalOperationId,
+                            summary,
+                        },
                     );
                 }
-                const summary = arrival.thread?.summary || `ARRIVE_ASSET ${arrival.localCarrierId} at ${arrival.resolvedAreaId}`;
-                settings.mapEvolutionBacklogBySite = appendEvolutionBacklogEntry(
-                    settings.mapEvolutionBacklogBySite, site.entryId, {
-                        kind: 'commit',
-                        at: maxArrivalLabel || currentTime,
-                        elapsedMinutes: -1,
-                        operationId: arrival.arrivalOperationId,
-                        summary,
-                    },
-                );
                 landedArrivals.push({
                     journeyId: journey.id,
                     fromSiteId: journey.fromSiteId,
@@ -408,12 +496,13 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         }
         arrivedSiteIds.add(site.entryId);
     };
-    const intervalHoursFor = evolutionIntervalHoursForSettings(settings, pickActiveSiteForLocation(sites, currentLocation)?.entryId || '');
-    const selection = manual ? { baseline: [], due: sites.filter(site => manual.siteIds.includes(site.entryId)) } : pickSitesForEvolutionTick(sites, {
+    const intervalHoursFor = evolutionIntervalHoursForSettings(settings, currentSiteId);
+    if (worldMode && !scheduled) settings.mapEvolutionTickScope = 'all';
+    const selection = manual && !scheduled ? { baseline: [], due: sites.filter(site => manual.siteIds.includes(site.entryId)) } : pickSitesForEvolutionTick(sites, {
         scope: settings.mapEvolutionTickScope,
         count: settings.mapEvolutionTickCount,
         randomize: settings.mapEvolutionTickRandomize !== false,
-        selectedSiteIds: settings.mapEvolutionSelectedSiteIds,
+        selectedSiteIds: scheduled && Array.isArray(requestedSiteIds) ? requestedSiteIds : settings.mapEvolutionSelectedSiteIds,
         currentRoot,
         currentMinutes,
         intervalHoursFor,
@@ -423,14 +512,13 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     });
     // The same required job owns departure and interval work. Failure cannot consume
     // the departure marker, and names/renames are never the remembered identity.
-    const currentSiteId = pickActiveSiteForLocation(sites, currentLocation)?.entryId || '';
-    const departure = !manual && settings.mapEvolutionLastSiteId && settings.mapEvolutionLastSiteId !== currentSiteId
+    const departure = !manual && !worldMode && settings.mapEvolutionLastSiteId && settings.mapEvolutionLastSiteId !== currentSiteId
         ? sites.find(site => site.entryId === settings.mapEvolutionLastSiteId) : null;
     const exitSite = departure && lastMinutes(fired, departure.entryId) !== currentMinutes ? departure : null;
     if (!manual) {
         if (exitSite && !selection.due.some(site => site.entryId === exitSite.entryId)) selection.due.unshift(exitSite);
         selection.baseline = selection.baseline.filter(site => !selection.due.some(due => due.entryId === site.entryId));
-        if (settings.mapEvolutionLastSiteId !== currentSiteId) {
+        if (!worldMode && settings.mapEvolutionLastSiteId !== currentSiteId) {
             setStateOp('mapEvolutionLastSiteId', currentSiteId);
         }
     }
@@ -542,7 +630,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     };
     // Phase 0.5: Resolve mid-transit overland crossings chronologically before landing due arrivals.
     if (!manual?.instruction && worldRoutes.length) {
-        const allowedSiteIds = manual?.siteIds?.length ? new Set(manual.siteIds) : null;
+        const allowedSiteIds = requestedSiteIds?.length ? new Set(requestedSiteIds) : null;
         const siteLabels = {};
         for (const row of locRows) {
             if (row?.id && row?.label) siteLabels[row.id] = row.label;
@@ -558,7 +646,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             const passKey = `road:${crossing.pairKey}`;
             const rollKey = `encounter:${crossing.pairKey}`;
             const roll = sealed[rollKey] ?? seal(rollKey, rollEnRouteDie(100));
-            const atLabel = formatCampaignTime(repository.database, run.chatId, crossing.atMinutes);
+            const atLabel = formatCampaignTime(repository.database, run.worldId || run.chatId, crossing.atMinutes);
             const baseRecord = {
                 pairKey: crossing.pairKey,
                 routeId: crossing.routeId,
@@ -591,7 +679,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     const raw = await runResolveClashLoop({
                         request,
                         systemContent: DEFAULT_MAP_ENROUTE_SYSTEM_PROMPT,
-                        userPrompt,
+                        userPrompt: withWorldInstructions(userPrompt, settings),
                         tools: [RESOLVE_CLASH_TOOL],
                         clashDocument: roadside.document,
                         passKey, atMinutes: crossing.atMinutes,
@@ -608,7 +696,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                             roadside,
                             siteLabels,
                             atLabel,
-                            formatTime: mins => formatCampaignTime(repository.database, run.chatId, mins),
+                            formatTime: mins => formatCampaignTime(repository.database, run.worldId || run.chatId, mins),
                         })
                         : { ok: false, errors: [{ code: 'INVALID_ENROUTE_RESPONSE', path: '$', hint: parsed.error || 'Invalid JSON.' }] };
                     if (applied.ok) break;
@@ -643,6 +731,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 if (item.id === applied.journeyB.id) return applied.journeyB;
                 return item;
             });
+            transit?.meet(crossing, applied, atLabel);
             journeysChanged = true;
             encounterResults.push({
                 status: 'met',
@@ -669,7 +758,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         }
     }
     // Phase 1: Land due arrivals deterministically (no pre-arrival LLM pass).
-    const dueArrivals = dueJourneysAt(journeys, currentMinutes, manual ? { siteIds: manual.siteIds } : {})
+    const dueArrivals = dueJourneysAt(journeys, currentMinutes, manual ? { siteIds: requestedSiteIds || undefined } : {})
         .filter(journey => journey.id !== heldId && sitesById.has(journey.toSiteId));
     const arrivalsBySite = new Map();
     for (const journey of dueArrivals) {
@@ -709,7 +798,13 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const buildLoreWrite = () => {
         const ops = [];
         for (const [entryId, document] of pendingDocsBySite.entries()) {
-            ops.push({ op: 'setMap', id: entryId, document, operationIds: pendingOpsBySite.get(entryId) || [] });
+            const site = sitesById.get(entryId);
+            ops.push({ op: 'setMap', id: entryId, document, operationIds: pendingOpsBySite.get(entryId) || [],
+                // Normalization can drop hostSite when the stored host brief is null.
+                ...(site?.hostEntryId != null ? { hosting: {
+                    hostEntryId: site.hostEntryId,
+                    hostAreaId: site.hostAreaId,
+                } } : {}) });
         }
         return ops.length ? {
             operations: ops,
@@ -721,8 +816,10 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         if (!journeysChanged) return;
         setStateOp('mapEvolutionJourneys', journeys);
         setStateOp('mapEvolutionLastFiredBySite', fired);
-        setStateOp('mapEvolutionBacklogBySite', settings.mapEvolutionBacklogBySite || {});
-        setStateOp('mapEvolutionThreadsBySite', settings.mapEvolutionThreadsBySite || {});
+        if (!worldMode) {
+            setStateOp('mapEvolutionBacklogBySite', settings.mapEvolutionBacklogBySite || {});
+            setStateOp('mapEvolutionThreadsBySite', settings.mapEvolutionThreadsBySite || {});
+        }
     };
     if (!selection.due.length) {
         if (journeysChanged) {
@@ -740,14 +837,14 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 sites: [],
                 ...(manual?.timeAdvance ? { timeLabel: manual.timeAdvance.timeLabel } : {}),
                 baselinedSites: selection.baseline.map(site => site.siteRoot),
-            }, writes, buildLoreWrite(), lore);
+            }, writes, buildLoreWrite(), lore, transit?.finish(pendingDocsBySite.keys()), loreChecks);
         }
         return complete(repository, job, { changed: false, skipped: selection.baseline.length ? 'baseline' : 'not_due',
-            baselinedSites: selection.baseline.map(site => site.siteRoot) }, mapStateWrites(documents, stateOperations));
+            baselinedSites: selection.baseline.map(site => site.siteRoot) }, mapStateWrites(documents, stateOperations), null, null, null, loreChecks);
     }
     const { profile, secrets } = ensureProviderContext();
     const results = [];
-    const reports = scopedEvolutionReports(lore, scopeId);
+    const reports = worldMode ? [] : scopedEvolutionReports(lore, scopeId);
     const digest = [];
     const runSitePass = async (site, { windowEndTime, windowEndMinutes, trigger, pressures }) => {
         const key = site.entryId;
@@ -765,15 +862,27 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             mappedSiteIds,
             readEntryCore,
         });
+        const inbound = journeys.filter(journey => journey.toSiteId === key);
+        const inboundJourneys = inbound
+            .filter(journey => journey.status === 'in_transit' || journey.arrivesAtMinutes <= windowEndMinutes)
+            .map(journey => ({
+                source: sitesById.get(journey.fromSiteId)?.siteRoot || journey.fromSiteId,
+                status: journey.status,
+                time: journey.arrivesAtLabel || formatCampaignTime(repository.database, run.worldId || run.chatId, journey.arrivesAtMinutes),
+                stock: journey.status === 'in_transit' ? countedJourneyStock(journey.payload?.cargo) : journey.stockManifest || [],
+            }));
         const prompt = promptFor(site, settings, messages, currentLocation, windowEndTime, lastLabel, manual, pressures, digest.join('\n'), trigger, {
             outgoingRoutes,
+            inboundJourneys,
             documentOverride: docOverride,
+            authorOnly: worldMode,
+            partyIsHere: currentSiteId === site.entryId,
         });
         // A retry of this generation must see the same opportunity, even after a worker restart.
         const elapsed = prompt.options.timeWindow.elapsedMinutes;
         const seed = createHash('sha256').update(JSON.stringify([run.id, key, windowEndMinutes])).digest();
         const curveball = manual?.instruction ? null : selectEvolutionCurveball(elapsed,
-            seed.readUInt32BE(0) / 2 ** 32, seed.readUInt32BE(4) / 2 ** 32, settings.mapEvolutionCurveballs);
+            seed.readUInt32BE(0) / 2 ** 32, seed.readUInt32BE(4) / 2 ** 32, manual?.simulation?.curveballs ?? settings.mapEvolutionCurveballs);
         prompt.options.curveball = curveball;
         const request = { purpose: MAP_EVOLUTION_JOB_KIND, runId: run.id, jobId: job.id, profile, secrets };
         let userPrompt = `EVOLVE THIS MAP\n${initialUserPrompt(prompt.options)}`;
@@ -786,24 +895,29 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             gateways,
             mappedSiteIds,
             activeJourneyEntityIds,
+            inboundStock: inboundJourneys.flatMap(journey => journey.stock),
         };
         const clashReceipts = [];
         const clashCache = new Map();
         const activeDocument = docOverride || site.document;
-        const tools = manual?.instruction ? undefined : [RESOLVE_CLASH_TOOL];
-        const systemContent = selectMapEvolutionSystemPrompt(manual?.instruction,
+        const event = manual?.simulation && plan.instruction && windowEndMinutes === currentMinutes
+            ? `\n\nWORLD EVENT THIS INTERVAL\n${plan.instruction}` : '';
+        const rejections = [];
+        const tools = manual?.instruction || worldMode ? undefined : [RESOLVE_CLASH_TOOL];
+        const baseSystemContent = selectMapEvolutionSystemPrompt(manual?.instruction,
             [
                 settings.mapEvolutionSystemPrompt || DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT,
                 settings.mapEvolutionAuthorityContractPrompt === undefined
                     ? EVOLUTION_AUTHORITY_CONTRACT
                     : String(settings.mapEvolutionAuthorityContractPrompt || '').trim(),
             ].filter(Boolean).join('\n\n'));
+        const systemContent = worldMode ? `${baseSystemContent}\n\nAUTHOR-ONLY WORLD SIMULATION: There is no player, party, current location, combat bubble, or chat history. Do not create player or party assets, do not use player chronicles, and evolve only world-owned map state.` : baseSystemContent;
         for (let attempt = 0; attempt < 3; attempt++) {
             skippedFrozen = [];
             const raw = await runResolveClashLoop({
                 request,
                 systemContent,
-                userPrompt,
+                userPrompt: withWorldInstructions(userPrompt + event, settings, site.entryId, 'evolution'),
                 tools,
                 clashDocument: activeDocument,
                 passKey: `site:${key}:${windowEndMinutes}`, atMinutes: windowEndMinutes,
@@ -825,6 +939,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                         evolutionDay: Math.floor(windowEndMinutes / 1440) + 1,
                         frozenAreaIds: prompt.bubble.frozenAreaIds,
                         observationAllowed: false,
+                        authorOnly: worldMode,
                         transitContext,
                         documentOverride: docOverride,
                     });
@@ -846,6 +961,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                             evolutionDay: Math.floor(windowEndMinutes / 1440) + 1,
                             frozenAreaIds: prompt.bubble.frozenAreaIds,
                             observationAllowed: false,
+                            authorOnly: worldMode,
                             transitContext,
                             documentOverride: docOverride,
                         });
@@ -867,13 +983,15 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             }
             if (committed.ok) break;
             const error = committed.errors?.[0];
+            if (manual?.simulation) rejections.push({ attempt: attempt + 1, code: error?.code, path: error?.path,
+                hint: String(error?.hint || '').slice(0, 512) });
             const exhausted = committed.retryable === false || attempt === 2;
             console.warn('[Multihog] Map Evolution validation rejected', {
                 jobId: job.id, attempt: attempt + 1, correcting: !exhausted,
                 errors: committed.errors?.map(({ code, path, field, frozenAreaId }) => ({ code, path, field, frozenAreaId })),
             });
             if (exhausted) throw new MultihogStateError(error?.hint || 'Map Evolution transaction was rejected.',
-                error?.code || 'MAP_EVOLUTION_COMMIT_FAILED', 502, committed.errors);
+                error?.code || 'MAP_EVOLUTION_COMMIT_FAILED', error?.code === 'REVISION_CONFLICT' ? 409 : 502, committed.errors);
             userPrompt = correctionPrompt({ ...prompt.options, priorOutput: raw, errors: committed.errors, attempt: attempt + 1, clashReceipts });
             repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });
         }
@@ -899,7 +1017,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         if (finalDepartures.length && !committed.alreadyApplied) {
             const newJourneys = finalDepartures.map(dep => {
                 const arrivesAtMinutes = windowEndMinutes + dep.travelMinutes;
-                const arrivesAtLabel = formatCampaignTime(repository.database, run.chatId, arrivesAtMinutes);
+                const arrivesAtLabel = formatCampaignTime(repository.database, run.worldId || run.chatId, arrivesAtMinutes);
                 return buildJourneyFromDeparture(dep, {
                     operationId: committed.operationId,
                     departedAtMinutes: windowEndMinutes,
@@ -910,12 +1028,15 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     routeName: dep.routeName,
                 });
             });
-            for (const journey of newJourneys) {
+            const priorJourneyIds = new Set(journeys.map(prior => prior.id));
+            journeys = appendJourneys(journeys, newJourneys);
+            for (const journey of journeys) {
+                if (priorJourneyIds.has(journey.id)) continue;
+                transit?.depart(journey);
                 if (journey.connectionKind === 'gateway' && journey.arrivesAtMinutes <= windowEndMinutes) {
                     newGatewayJourneyIds.add(journey.id);
                 }
             }
-            journeys = appendJourneys(journeys, newJourneys);
             journeysChanged = true;
         }
         fired = stampEvolutionLastFired(fired, [site.entryId], windowEndTime);
@@ -923,21 +1044,34 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             delete nextDue[key];
             setStateOp('mapEvolutionNextDueBySite', { ...nextDue });
         }
-        const backlog = appendEvolutionBacklogEntry(settings.mapEvolutionBacklogBySite, site.entryId, {
-            kind: isEvolutionNoop(transaction) ? 'quiet' : 'commit', at: windowEndTime,
+        const noopTransaction = isEvolutionNoop(transaction);
+        const clashChanged = clashAdjustments.length > 0;
+        const siteChanged = (!noopTransaction && !committed.alreadyApplied) || clashChanged;
+        const txDigest = summarizeEvolutionDigest(site.siteRoot, transaction);
+        const siteDigest = txDigest || (clashChanged ? summarizeClashReconciliation(clashReceipts, clashAdjustments) : '');
+        const backlog = worldMode ? settings.mapEvolutionBacklogBySite : appendEvolutionBacklogEntry(settings.mapEvolutionBacklogBySite, site.entryId, {
+            kind: (!noopTransaction || clashChanged) ? 'commit' : 'quiet', at: windowEndTime,
             elapsedMinutes: elapsed, operationId: committed.operationId || '',
             ...(curveball && { rolls: [{ at: windowEndTime, ...curveball }] }),
-            summary: summarizeEvolutionDigest(site.siteRoot, transaction)
-                || 'No material map change was committed.',
+            summary: siteDigest
+                || (clashChanged ? 'Authoritative clash casualties committed.' : 'No material map change was committed.'),
         });
-        settings.mapEvolutionBacklogBySite = backlog;
-        const siteDigest = summarizeEvolutionDigest(site.siteRoot, transaction);
+        if (!worldMode) settings.mapEvolutionBacklogBySite = backlog;
         if (siteDigest) digest.push(siteDigest);
-        if (!isEvolutionNoop(transaction) && !committed.alreadyApplied) {
-            settings.mapEvolutionThreadsBySite = appendEvolutionThreads(settings.mapEvolutionThreadsBySite, site.entryId,
-                threadsFromMapTransaction(transaction, { at: windowEndTime, createdAssets: committed.createdAssets || [] }));
+        if ((!worldMode || transit) && siteChanged) {
+            const txThreads = (!noopTransaction && !committed.alreadyApplied)
+                ? threadsFromMapTransaction(transaction, { at: windowEndTime, createdAssets: committed.createdAssets || [] })
+                : [];
+            const clashThreads = clashChanged
+                ? threadsFromClashAdjustments(clashReceipts, clashAdjustments, txThreads, { at: windowEndTime, jobId: job.id })
+                : [];
+            const threads = [...txThreads, ...clashThreads];
+            if (threads.length) {
+                if (!worldMode) settings.mapEvolutionThreadsBySite = appendEvolutionThreads(settings.mapEvolutionThreadsBySite, site.entryId, threads);
+                transit?.explain(site.entryId, threads, activeDocument);
+            }
         }
-        const compressed = await compressEvolutionThreads({
+        const compressed = worldMode ? null : await compressEvolutionThreads({
             settings,
             siteRoot: site.siteRoot,
             siteId: site.entryId,
@@ -948,18 +1082,24 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         });
         if (compressed?.threadsBySite) settings.mapEvolutionThreadsBySite = compressed.threadsBySite;
         if (compressed?.document) recordSiteDoc(site, compressed.document);
-        settings.mapEvolutionWorldReportApplications = stampEvolutionReports(settings, site.entryId, rawOutcomes, pressures,
-            { noop: isEvolutionNoop(transaction), digest: siteDigest, currentTime: windowEndTime });
+        if (!worldMode) {
+            settings.mapEvolutionWorldReportApplications = stampEvolutionReports(settings, site.entryId, rawOutcomes, pressures,
+                { noop: !siteChanged, digest: siteDigest, currentTime: windowEndTime });
+        }
         setStateOp('mapEvolutionLastFiredBySite', fired);
-        setStateOp('mapEvolutionBacklogBySite', backlog);
-        setStateOp('mapEvolutionThreadsBySite', settings.mapEvolutionThreadsBySite || {});
-        setStateOp('mapEvolutionWorldReportApplications', settings.mapEvolutionWorldReportApplications);
+        if (!worldMode) {
+            setStateOp('mapEvolutionBacklogBySite', backlog);
+            setStateOp('mapEvolutionThreadsBySite', settings.mapEvolutionThreadsBySite || {});
+            setStateOp('mapEvolutionWorldReportApplications', settings.mapEvolutionWorldReportApplications);
+        }
         if (journeysChanged) {
             setStateOp('mapEvolutionJourneys', journeys);
         }
         repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });
         results.push({ siteRoot: site.siteRoot, entryId: site.entryId, trigger: manual ? 'manual' : trigger,
-            changed: !isEvolutionNoop(transaction) && !committed.alreadyApplied,
+            ...(manual?.simulation && { rejections, attempts: rejections.length + 1, elapsedMinutes: elapsed,
+                curveball: curveball?.category || null }),
+            changed: siteChanged,
             operationId: committed.operationId || null,
             departed: finalDepartures.length,
             ...(compressed?.compactedAssetIds?.length ? { compactedAssets: compressed.compactedAssetIds.length } : {}),
@@ -979,7 +1119,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     try {
         for (const site of selection.due) {
             const key = site.entryId;
-            const pressures = manual?.instruction ? [] : pendingEvolutionReports(reports, settings, site, sites);
+            const pressures = manual?.instruction || worldMode ? [] : pendingEvolutionReports(reports, settings, site, sites);
             const trigger = site.entryId === exitSite?.entryId ? 'site_exit' : 'interval';
             const steps = intermediateStepsBySite.get(key);
             if (steps && steps.length) {
@@ -990,7 +1130,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                     if (nextAt > step.atMinutes) {
                         const endLabel = nextAt === currentMinutes
                             ? currentTime
-                            : formatCampaignTime(repository.database, run.chatId, nextAt);
+                            : formatCampaignTime(repository.database, run.worldId || run.chatId, nextAt);
                         await runSitePass(site, {
                             windowEndTime: endLabel,
                             windowEndMinutes: nextAt,
@@ -1038,5 +1178,5 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
         sites: results,
         ...(manual?.timeAdvance ? { timeLabel: manual.timeAdvance.timeLabel } : {}),
         baselinedSites: selection.baseline.map(site => site.siteRoot),
-    }, writes, buildLoreWrite(), lore);
+    }, writes, buildLoreWrite(), lore, transit?.finish(pendingDocsBySite.keys()), loreChecks);
 }

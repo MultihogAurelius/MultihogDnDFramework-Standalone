@@ -51,6 +51,55 @@ function sendLorebookError(response, error) {
 
 export const router = express.Router();
 
+const PUBLIC_ENTRY_ID = /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/;
+
+router.use((request, response, next) => {
+    try {
+        const body = request.body || {};
+        const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
+        const worldScope = scopeId => {
+            const id = String(scopeId || '');
+            const hasChats = repository.database.prepare(`SELECT 1 FROM sqlite_master
+                WHERE type='table' AND name='chats'`).get();
+            if (!id || (hasChats && repository.database.prepare('SELECT 1 FROM chats WHERE id = ?').get(id))) return false;
+            const available = repository.database.prepare(`SELECT 1 FROM sqlite_master
+                WHERE type='table' AND name='multihog_world_simulations'`).get();
+            return Boolean(available && repository.database.prepare('SELECT 1 FROM multihog_world_simulations WHERE id = ?').get(id));
+        };
+        const candidates = [], seen = new Set();
+        const visit = (value, key = '') => {
+            if (typeof value === 'string') {
+                if ((key === 'scopeId' || key === 'chatId' || PUBLIC_ENTRY_ID.test(value)) && !seen.has(value)) {
+                    seen.add(value);
+                    candidates.push({ value, scope: key === 'scopeId' || key === 'chatId' });
+                }
+            } else if (Array.isArray(value)) {
+                for (const item of value) visit(item, key);
+            } else if (value && typeof value === 'object') {
+                for (const [childKey, item] of Object.entries(value)) visit(item, childKey);
+            }
+        };
+        visit(body);
+        for (const candidate of candidates) {
+            if (candidate.scope && worldScope(candidate.value)) {
+                return response.status(409).json({ error: 'Independent world scopes require their world-owned writers.',
+                    code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' });
+            }
+            if (!candidate.scope) {
+                const rows = repository.database.prepare(`SELECT s.scope_id FROM entries e
+                    JOIN scope_books s ON s.lorebook_id=e.lorebook_id WHERE e.public_id=? COLLATE NOCASE`).all(candidate.value);
+                if (rows.some(row => worldScope(row.scope_id))) {
+                    return response.status(409).json({ error: 'Independent world entries require their world-owned writers.',
+                        code: 'WORLD_SCOPE_OWNERSHIP_REQUIRED' });
+                }
+            }
+        }
+        return next();
+    } catch (error) {
+        return sendLorebookError(response, error);
+    }
+});
+
 router.post('/list', async (request, response) => {
     try {
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);

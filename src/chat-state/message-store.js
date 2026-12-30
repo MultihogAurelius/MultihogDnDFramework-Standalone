@@ -3,6 +3,10 @@ import crypto from 'node:crypto';
 import { ChatStateError } from './errors.js';
 import { applyVariantDerivedState, inheritVariantEffect, resetVariantEffectForRebuild } from '../multihog/variant-effects.js';
 import { inheritBenchVariantLinks } from '../multihog/bench-timers.js';
+import { inheritMessageOccupancy, resolveScopeIdForChat, writeMessageOccupancy } from '../multihog/spatial-occupancy-store.js';
+import { resolveLegacyFooterToOccupancy } from '../multihog/spatial-occupancy-migration.js';
+import { extractFooterLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { SPATIAL_OCCUPANCY_VERSION } from '../../public/scripts/multihog/spatial-occupancy.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -23,7 +27,38 @@ export function messageSearchText(payload) {
         .filter(value => typeof value === 'string').join('\n');
 }
 
-export function insertMessage(database, chatId, messageId, ordinal, payload, now = Date.now()) {
+function seedOccupancyForFooter(database, { chatId, messageId, variantId, footerText, source, reconciliation, now }) {
+    if (!footerText || !variantId) return;
+    const scopeId = resolveScopeIdForChat(database, chatId);
+    const resolved = resolveLegacyFooterToOccupancy(database, {
+        scopeId,
+        footerText,
+        source,
+        reconciliation,
+    });
+    if (resolved.status === 'resolved') {
+        writeMessageOccupancy(database, { chatId, messageId, variantId, occupancy: resolved.occupancy, now });
+    } else if (resolved.status === 'ambiguous') {
+        writeMessageOccupancy(database, {
+            chatId,
+            messageId,
+            variantId,
+            occupancy: {
+                version: SPATIAL_OCCUPANCY_VERSION,
+                kind: 'uncertain',
+                siteId: null,
+                areaId: null,
+                reason: `${source}-ambiguous:${resolved.issueCode}`,
+                priorOccupancy: null,
+                source,
+                reconciliation: `${source}-ambiguous`,
+            },
+            now,
+        });
+    }
+}
+
+export function insertMessage(database, chatId, messageId, ordinal, payload, now = Date.now(), options = {}) {
     const clean = { ...payload };
     delete clean.message_id;
     const serialized = json(clean);
@@ -31,7 +66,21 @@ export function insertMessage(database, chatId, messageId, ordinal, payload, now
         search_text, speaker, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
         .run(messageId, chatId, ordinal, serialized, checksum(serialized), messageSearchText(clean),
             String(clean.name || ''), now, now);
-    insertVariant(database, chatId, messageId, serialized, now);
+    const variantId = insertVariant(database, chatId, messageId, serialized, now);
+    if (!options?.skipAutoOccupancy && !clean.is_user && !clean.is_system) {
+        const footerText = extractFooterLocation(clean.mes || clean.content || '');
+        if (footerText) {
+            seedOccupancyForFooter(database, {
+                chatId,
+                messageId,
+                variantId,
+                footerText,
+                source: 'message_seed',
+                reconciliation: 'seeded',
+                now,
+            });
+        }
+    }
 }
 
 function insertVariant(database, chatId, messageId, serializedPayload, now = Date.now(), { sourceRunId = null, inheritEffects = true } = {}) {
@@ -74,6 +123,7 @@ function insertVariant(database, chatId, messageId, serializedPayload, now = Dat
         resetVariantEffectForRebuild(database, { variantId, chatId, now });
     } else if (previousVariantId && previousVariantId !== variantId) {
         inheritVariantEffect(database, { fromVariantId: previousVariantId, toVariantId: variantId, chatId, now });
+        inheritMessageOccupancy(database, { messageId, fromVariantId: previousVariantId, toVariantId: variantId, now });
         if (!existing) inheritBenchVariantLinks(database, previousVariantId, variantId);
     }
     return variantId;
@@ -83,6 +133,9 @@ export function replaceMessage(database, chatId, messageId, payload, now, option
     const clean = { ...payload };
     delete clean.message_id;
     const serialized = json(clean);
+    const previousRow = (!options && !clean.is_user && !clean.is_system)
+        ? database.prepare('SELECT payload_json FROM chat_messages WHERE chat_id = ? AND message_id = ?').get(chatId, messageId)
+        : null;
     const result = database.prepare(`UPDATE chat_messages SET payload_json = ?, payload_checksum = ?,
         search_text = ?, speaker = ?, revision = revision + 1, updated_at = ?
         WHERE chat_id = ? AND message_id = ?`)
@@ -90,11 +143,25 @@ export function replaceMessage(database, chatId, messageId, payload, now, option
     if (!result.changes) throw new ChatStateError(`Message not found: ${messageId}`, 'MESSAGE_NOT_FOUND', 404);
     const variantId = insertVariant(database, chatId, messageId, serialized, now, options);
     if (!options && !clean.is_user && !clean.is_system) {
+        const previousPayload = previousRow ? parse(previousRow.payload_json, {}) : {};
+        const prevFooter = extractFooterLocation(previousPayload?.mes || previousPayload?.content || '');
+        const nextFooter = extractFooterLocation(clean.mes || clean.content || '');
+        if (nextFooter && nextFooter !== prevFooter) {
+            seedOccupancyForFooter(database, {
+                chatId,
+                messageId,
+                variantId,
+                footerText: nextFooter,
+                source: 'manual_edit',
+                reconciliation: 'manual-edit',
+                now,
+            });
+        }
         commitAwards(database, { chatId, messageId, variantId, edit: true, mutationId: crypto.randomUUID(), now });
     }
 }
 
-export function commitNarratorMessage(database, { runId, chat, messageId, mode, payload, interrupts, now }) {
+export function commitNarratorMessage(database, { runId, chat, messageId, mode, payload, interrupts, now, skipAutoOccupancy = true }) {
     const existingAssistant = database.prepare('SELECT message_id, ordinal, payload_json FROM chat_messages WHERE message_id = ? AND chat_id = ?')
         .get(messageId, chat.id);
     if (['swipe', 'continue'].includes(mode) && !existingAssistant) {
@@ -118,7 +185,7 @@ export function commitNarratorMessage(database, { runId, chat, messageId, mode, 
             for (const row of trailing) bump.run(Number(row.ordinal) + interrupts.length, chat.id, row.message_id);
             for (const [offset, msg] of interrupts.entries()) {
                 const msgId = UUID_PATTERN.test(msg?.message_id) ? msg.message_id : crypto.randomUUID();
-                insertMessage(database, chat.id, msgId, existingOrdinal + offset, msg, now);
+                insertMessage(database, chat.id, msgId, existingOrdinal + offset, msg, now, { skipAutoOccupancy: true });
             }
         }
         let committedPayload = payload;
@@ -144,12 +211,26 @@ export function commitNarratorMessage(database, { runId, chat, messageId, mode, 
             FROM chat_messages WHERE chat_id = ?`).get(chat.id).ordinal);
         for (const msg of interrupts) {
             const msgId = UUID_PATTERN.test(msg?.message_id) ? msg.message_id : crypto.randomUUID();
-            insertMessage(database, chat.id, msgId, ordinal++, msg, now);
+            insertMessage(database, chat.id, msgId, ordinal++, msg, now, { skipAutoOccupancy: true });
         }
-        insertMessage(database, chat.id, messageId, ordinal, payload, now);
+        insertMessage(database, chat.id, messageId, ordinal, payload, now, { skipAutoOccupancy });
     }
     const selected = database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
         .get(messageId);
+    if (existingAssistant && !skipAutoOccupancy && !payload?.is_user && !payload?.is_system) {
+        const footerText = extractFooterLocation(payload?.mes || payload?.content || '');
+        if (footerText) {
+            seedOccupancyForFooter(database, {
+                chatId: chat.id,
+                messageId,
+                variantId: selected.variant_id,
+                footerText,
+                source: 'message_seed',
+                reconciliation: 'seeded',
+                now,
+            });
+        }
+    }
     database.prepare('UPDATE multihog_message_variants SET source_run_id = ? WHERE id = ?')
         .run(runId, selected.variant_id);
     return { variantId: selected.variant_id, derived };

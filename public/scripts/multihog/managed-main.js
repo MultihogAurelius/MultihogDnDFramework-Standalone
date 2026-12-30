@@ -1,7 +1,7 @@
 import { RT_PROMPTS } from '../extensions/multihog/constants.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
 import { applyChatSetup } from '../extensions/multihog/src/state/chat-setup.js';
-import { findActiveUnlockedBaseOverride, isBaseSectionEnabled } from '../extensions/multihog/src/state/section-enabled.js';
+import { findActiveUnlockedBaseOverride, isBaseSectionEnabled, isEffectiveSectionEnabled } from '../extensions/multihog/src/state/section-enabled.js';
 import { extractTopLevelSections, isBlankSectionContent, normalizeSectionOrder, transformBaseSectionContent } from './prompt-sections.js';
 import { buildModulesInstructionText } from './module-prompt.js';
 import { applyBenchPromptRules, benchTriggerMode } from './bench-contract.js';
@@ -86,6 +86,12 @@ export function buildManagedMainPrompt(rawText, values = {}) {
     if (!settings.rngEnabled) {
         content = content.replace(/.*RollTheDice(?:D100)?.*\n?/gi, '')
             .replace(/.*\[RNG_QUEUE(?:_d100)?\s+v[\d.]+[^\]]*\].*\n?/gi, '');
+    }
+    if (!isEffectiveSectionEnabled('CYOA_mode', settings)) {
+        content = content
+            .replace(/,\s*or outputting `<choices>` \/ CYOA options\./gi, '.')
+            .replace(/,\s*then present updated CYOA options for \{\{user\}\}'s turn\./gi, '.')
+            .replace(/\s+after any <\/choices>/gi, '');
     }
     return applyBenchPromptRules(content.replace(/\n{3,}/g, '\n\n'), benchTriggerMode(settings));
 }

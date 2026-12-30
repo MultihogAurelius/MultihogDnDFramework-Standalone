@@ -137,6 +137,8 @@ export const RESOLVE_CLASH_TOOL = Object.freeze({
                 clashes: {
                     type: 'array',
                     description: 'List of 1 to 6 simultaneous clashes to resolve in one round-trip.',
+                    minItems: 1,
+                    maxItems: MAX_CLASH_BATCH_SIZE,
                     items: CLASH_ITEM_SCHEMA,
                 },
             },

@@ -255,11 +255,18 @@
                                     <input id="rpg_tracker_debug_bench_eta" type="checkbox" />
                                     <span>Show actual bench return times</span>
                                 </label>
-                                <label class="checkbox_label">
-                                    <input id="rpg_tracker_verbose_logging" type="checkbox" />
-                                    <span>Verbose Logging (per chat)</span>
-                                    <i class="fa-solid fa-circle-question interactable" title="Durably log all LLM prompts and responses (every agent) to the campaign database for post-audit. Bounded to 16 MB, oldest-first pruning. Off by default."></i>
-                                </label>
+                                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:12px;">
+                                    <label class="checkbox_label">
+                                        <input id="rpg_tracker_verbose_logging" type="checkbox" />
+                                        <span>Verbose Logging (per chat)</span>
+                                        <i class="fa-solid fa-circle-question interactable" title="Durably log all LLM prompts and responses (every agent) to the campaign database for post-audit. Bounded to 16 MB, oldest-first pruning. Off by default."></i>
+                                    </label>
+                                    <label class="checkbox_label">
+                                        <input id="rpg_tracker_verbose_logging_always" type="checkbox" />
+                                        <span>Always</span>
+                                        <i class="fa-solid fa-circle-question interactable" title="Keep Verbose Logging enabled globally across all chats."></i>
+                                    </label>
+                                </div>
                                 <div class="rt-settings-action-row">
                                     <small>Inspect retained Narrator prompts and replies.</small>
                                     <button id="rpg_tracker_debug_button" type="button" class="menu_button rt-settings-action-button"><i class="fa-solid fa-bug" aria-hidden="true"></i> Multihog Context Debugger</button>
@@ -323,8 +330,53 @@
                             <span>Persistent Local Maps</span>
                         </h3>
                         <div id="rpg_connection_slot_map_architect" class="rt-connection-drawer-slot"></div>
+                        <div id="rpg_connection_slot_chronicle" class="rt-connection-drawer-slot">
+                            <div class="inline-drawer rt-central-connection-drawer" data-connection-key="chronicle">
+                                <div class="inline-drawer-toggle inline-drawer-header rt-centered-drawer-header rt-central-connection-header">
+                                    <b>Visualization Agent: Chronicle</b>
+                                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
+                                </div>
+                                <div class="inline-drawer-content">
+                                    <div class="flex-container flexFlowColumn gap-1">
+                                        <label for="rpg_chronicle_connection_source">Connection Source</label>
+                                        <select id="rpg_chronicle_connection_source" class="text_pole">
+                                            <option value="default">Main API</option>
+                                            <option value="profile">Saved SQLite profile</option>
+                                        </select>
+                                        <div id="rpg_chronicle_profile_group" style="display:none;">
+                                            <select id="rpg_chronicle_connection_profile" class="text_pole" aria-label="Saved SQLite profile"></select>
+                                        </div>
+                                        <label for="rpg_chronicle_completion_preset">Preset</label>
+                                        <select id="rpg_chronicle_completion_preset" class="text_pole"></select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                         <div id="rpg_connection_slot_map_runtime" class="rt-connection-drawer-slot"></div>
                         <div id="rpg_connection_slot_map_evolution" class="rt-connection-drawer-slot"></div>
+                        <div id="rpg_connection_slot_spatial_agent" class="rt-connection-drawer-slot">
+                            <div class="inline-drawer rt-central-connection-drawer" data-connection-key="spatial_agent">
+                                <div class="inline-drawer-toggle inline-drawer-header rt-centered-drawer-header rt-central-connection-header">
+                                    <b>Spatial Agent</b>
+                                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
+                                </div>
+                                <div class="inline-drawer-content">
+                                    <div class="flex-container flexFlowColumn gap-1">
+                                        <div style="font-size: 0.75em; opacity: 0.6; line-height: 1.35; margin-bottom: 4px;">Runs post-narration spatial occupancy verification and conflict adjudication separately from the Narrator.</div>
+                                        <label for="rpg_spatial_agent_connection_source">Connection Source</label>
+                                        <select id="rpg_spatial_agent_connection_source" class="text_pole">
+                                            <option value="default">Main API</option>
+                                            <option value="profile">Saved SQLite profile</option>
+                                        </select>
+                                        <div id="rpg_spatial_agent_profile_group" style="display:none;">
+                                            <select id="rpg_spatial_agent_connection_profile" class="text_pole" aria-label="Saved SQLite profile"></select>
+                                        </div>
+                                        <label for="rpg_spatial_agent_completion_preset">Preset</label>
+                                        <select id="rpg_spatial_agent_completion_preset" class="text_pole"></select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </section>
 
                     <section class="rt-connection-category" data-connection-category="characters" aria-labelledby="rpg_connection_cat_characters">
@@ -341,7 +393,7 @@
                                 </div>
                                 <div class="inline-drawer-content">
                                     <div class="flex-container flexFlowColumn gap-1">
-                                        <div style="font-size: 0.75em; opacity: 0.6; line-height: 1.35; margin-bottom: 4px;">Shared by Character Creator, Party Recruitment, Level-Up Agent, Instant Action, and Other Ways to Begin.</div>
+                                        <div style="font-size: 0.75em; opacity: 0.6; line-height: 1.35; margin-bottom: 4px;">Shared by Character Creator, Party Recruitment, Level-Up Agent, Instant Action, and Instant Action Advanced.</div>
                                         <label style="font-size: 0.8em;">Connection Source</label>
                                         <select id="rt-character-creation-connection-source" class="text_pole" style="font-size: 0.8em;">
                                             <option value="default">Main API</option>
@@ -367,6 +419,29 @@
                             <span>Companion &amp; Tools</span>
                         </h3>
                         <div id="rpg_connection_slot_adventure_companion" class="rt-connection-drawer-slot"></div>
+                        <div id="rpg_connection_slot_spectator_pilot" class="rt-connection-drawer-slot">
+                            <div class="inline-drawer rt-central-connection-drawer" data-connection-key="spectator_pilot">
+                                <div class="inline-drawer-toggle inline-drawer-header rt-centered-drawer-header rt-central-connection-header">
+                                    <b>Spectator Pilot</b>
+                                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
+                                </div>
+                                <div class="inline-drawer-content">
+                                    <div class="flex-container flexFlowColumn gap-1">
+                                        <div style="font-size: 0.75em; opacity: 0.6; line-height: 1.35; margin-bottom: 4px;">Chooses player actions in Spectator Mode using only player-visible context.</div>
+                                        <label for="rpg_spectator_pilot_connection_source">Connection Source</label>
+                                        <select id="rpg_spectator_pilot_connection_source" class="text_pole">
+                                            <option value="default">Main API</option>
+                                            <option value="profile">Saved SQLite profile</option>
+                                        </select>
+                                        <div id="rpg_spectator_pilot_profile_group" style="display:none;">
+                                            <select id="rpg_spectator_pilot_connection_profile" class="text_pole" aria-label="Saved SQLite profile"></select>
+                                        </div>
+                                        <label for="rpg_spectator_pilot_completion_preset">Preset</label>
+                                        <select id="rpg_spectator_pilot_completion_preset" class="text_pole"></select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                         <div id="rpg_connection_slot_game_system_wizard" class="rt-connection-drawer-slot"></div>
                     </section>
 
@@ -2229,12 +2304,12 @@
             <div class="inline-drawer">
                 <div class="inline-drawer-toggle inline-drawer-header">
                     <i class="fa-solid fa-wand-magic-sparkles" style="margin-right: 8px; opacity: 0.7;"></i>
-                    <b>Create Adventure Wizard Prompts</b>
+                    <b>Campaign Setup Prompts</b>
                     <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
                 </div>
                 <div class="inline-drawer-content">
                     <div class="flex-container flexFlowColumn gap-1">
-                        <div style="font-size: 0.8em; opacity: 0.72; line-height: 1.4;">Customize the server-owned prompt templates used by the Create Adventure wizard for entity generation, world integration, and initial scenario generation.</div>
+                        <div style="font-size: 0.8em; opacity: 0.72; line-height: 1.4;">Customize the server-owned prompt templates used by Instant Action Advanced for entity generation, world integration, and initial scenario generation.</div>
 
                         <div style="display:flex; align-items:center; gap:6px; margin-top: 6px; margin-bottom: 2px;">
                             <label for="rpg_adventure_entity_system_prompt" style="font-size: 0.85em; font-weight: bold; flex:1; margin:0;">Entity Generation Prompt</label>
@@ -2261,7 +2336,7 @@
                         <textarea id="rpg_adventure_scenario_system_prompt" class="text_pole" rows="7" style="width:100%; font-size:0.78em; font-family:monospace; resize:vertical; background:rgba(0,0,0,0.3); color:var(--SmartThemeBodyColor); border:1px solid rgba(255,255,255,0.1); border-radius:4px; padding:6px; box-sizing:border-box;" placeholder="System prompt for generating the initial scenario…"></textarea>
                     </div>
                 </div>
-            </div><!-- /.inline-drawer (Create Adventure Wizard Prompts) -->
+            </div><!-- /.inline-drawer (Campaign Setup Prompts) -->
 
             <!-- SUB-DRAWER: ADVENTURE COMPANION -->
             <div class="inline-drawer">

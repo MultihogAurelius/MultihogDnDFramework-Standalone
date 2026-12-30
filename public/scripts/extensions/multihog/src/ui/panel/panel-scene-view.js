@@ -170,7 +170,7 @@ export function createSceneViewController({
                 if (campaignId !== readCampaignId() || agentPanel !== readPanel()) return;
                 const current = readSceneViewState();
                 if (current.enabled && current.locationImages && current.portraitAutoApplyLocationBackground
-                    && scene.rawLocationText === getCurrentLocationText(current.currentMemo)) {
+                    && (scene.locationSource === 'server-occupancy' || scene.rawLocationText === getCurrentLocationText(current.currentMemo))) {
                     setChatBackground(scene.locationImage || '');
                 } else {
                     setChatBackground('');

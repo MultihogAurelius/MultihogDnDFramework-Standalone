@@ -61,6 +61,13 @@ export async function setCampaignTimeLabel(timeLabel) {
     catch (error) { return { ok: false, error: error.message }; }
 }
 
+export async function delayJourney(id, minutes, reason) {
+    const { value } = readStateComponent('map', { fields: ['mapEvolutionJourneys'] });
+    const journey = value.mapEvolutionJourneys?.find(row => row.id === id);
+    if (!journey) throw new Error('Refresh the journey list.');
+    return commitEvolutionSandboxCommand({ type: 'delay-journey', id, minutes, reason, expectedArrival: journey.arrivesAtMinutes });
+}
+
 export async function advanceCampaignTime(deltaMinutes) {
     const delta = Math.floor(Number(deltaMinutes) || 0);
     if (!Number.isFinite(delta) || delta === 0) {

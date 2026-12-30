@@ -3,6 +3,8 @@ import { buildGenerationProfileDraft } from '../../public/scripts/generation-cli
 import { MultihogStateError, MultihogRevisionConflictError } from './errors.js';
 import { credentialConfigPaths } from '../../public/scripts/multihog/configuration-policy.js';
 
+export const NATIVE_WORLD_PROFILE_ID = '__native__';
+
 /** Read only an acknowledged native configuration; never return its unrelated settings. */
 export function readNativeGenerationProfile(repository, { expectedRevision } = {}) {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {

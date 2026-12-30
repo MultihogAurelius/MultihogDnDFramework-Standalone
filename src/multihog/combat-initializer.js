@@ -1,6 +1,8 @@
 import { isCombatMemoActive } from '../../public/scripts/multihog/combat-state.js';
+import { isCyoaEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
     assembleCanonicalCombatBlock,
+    buildStartCombatDirective,
     extractCombatBlock,
     formatLlmStartCombatToolResult,
     formatStartCombatToolResult,
@@ -205,9 +207,9 @@ async function initializeCast(context, args, settings, liveMemo, partyNames, occ
     let attemptMessages = [...baseMessages];
     let validated = null;
     let lastError = 'Combat Initializer did not return a valid [COMBAT] block.';
-    const batchRolls = [];
 
     for (let attempt = 0; attempt <= 1; attempt++) {
+        const batchRolls = [];
         signal?.throwIfAborted();
         if (job?.id && job?.leaseToken) {
             repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: COMBAT_INIT_LEASE_MS });
@@ -330,7 +332,7 @@ async function initializeCast(context, args, settings, liveMemo, partyNames, occ
         }
         lastError = check.error;
         if (attempt === 0) {
-            attemptMessages = [...loopMessages, ...modelCorrection({ message: check.error })];
+            attemptMessages = [...baseMessages, ...modelCorrection({ message: check.error })];
         }
     }
 
@@ -500,15 +502,18 @@ export async function executeStartCombatTool(rawArgs, context = {}) {
         orderLine: initiative.orderLine,
         round: 1,
     });
+    const startDirective = buildStartCombatDirective({ cyoaEnabled: isCyoaEnabled(settings) });
     const formattedResult = mode === 'llm'
         ? formatLlmStartCombatToolResult({
             combatBlock,
             entries: initiative.entries,
             batchRolls: validated.batchRolls,
+            directive: startDirective,
         })
         : formatStartCombatToolResult({
             combatBlock,
             entries: initiative.entries,
+            directive: startDirective,
         });
 
     const memoPolicy = {

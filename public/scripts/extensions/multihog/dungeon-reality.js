@@ -11,7 +11,7 @@ import { getEntryReference } from './src/state/lorebook-identifiers.js';
 // Some models incorrectly emit `</div hidden>`. Accept that legacy/malformed
 // closing tag so an otherwise valid hidden map is not silently lost.
 const DIV_RE = /<div\b([^>]*)>([\s\S]*?)<\/div(?:\s+hidden)?>/gi;
-const LOCATION_RE = /\(Location:\s*([^)]+)\)/gi;
+const LOCATION_RE = /\(Location:\s*((?:[^()]|\([^()]*\))+)\)/gi;
 const SITE_MARKER_RE = /^\s*(?:Dungeon\s+)?Site(?:\s+Root)?\s*:\s*(.+?)\s*$/im;
 const DELTA_LINE_RE = /^\s*(mutation|addition)\s*:\s*(.+?)\s*\|\s*(.+?)\s*$/i;
 const LEADING_ARTICLE_RE = /^(?:the|a|an)\s+/;
@@ -36,6 +36,7 @@ function hasDungeonMapAttribute(attributes) {
 export const DUNGEON_MAP_EXTENSION_KEY = 'multihogDungeonMap';
 export const DUNGEON_MAP_OPERATION_IDS_KEY = 'multihogDungeonMapOperationIds';
 import { generateUuid } from '../../multihog/uuid.js';
+import { HOSTED_THRESHOLD_GUIDANCE, MAPPED_FOOTER_GUIDANCE } from '../../multihog/spatial-prompts.js';
 export const DUNGEON_MAP_FORMAT_VERSION = 3;
 const MAP_SECTION_RE = /\[MAP\]([\s\S]*?)\[\/MAP\]/i;
 
@@ -75,8 +76,8 @@ const ASSET_STATE_ALIASES = {
 const OFF_OCCUPANCY_STATES = ['LEFT', 'REMOVED'];
 const CONNECTION_STATES = ['OPEN', 'CLOSED', 'LOCKED', 'BLOCKED', 'DESTROYED', 'UNKNOWN'];
 const MAP_EVIDENCE = ['CONFIRMED', 'IMPLIED', 'AUTONOMOUS', 'EVOLVED'];
-const MAP_OPERATIONS = ['ADD_AREA', 'SET_AREA', 'ADD_ASSET', 'MOVE_ASSET', 'SET_ASSET', 'REMOVE_ASSET', 'SET_CONNECTION', 'DEPART_ASSET'];
-const EVOLVED_OPERATIONS = ['ADD_ASSET', 'MOVE_ASSET', 'SET_ASSET', 'REMOVE_ASSET', 'SET_CONNECTION', 'SET_AREA', 'DEPART_ASSET'];
+const EVOLVED_OPERATIONS = ['ADD_ASSET', 'MOVE_ASSET', 'SET_ASSET', 'REMOVE_ASSET', 'SET_CONNECTION', 'SET_AREA', 'DEPART_ASSET', 'TRANSFER_STOCK'];
+const MAP_OPERATIONS = ['ADD_AREA', ...EVOLVED_OPERATIONS];
 const MAP_THREAD_STATUSES = ['open', 'resolved', 'transformed'];
 const KILL_STATES = ['DEAD', 'DESTROYED'];
 const CAUSAL_OPERATION_FIELDS = ['cause', 'actor', 'thread_status'];
@@ -228,7 +229,7 @@ function mapSlug(value, fallback = 'item') {
     return slug || fallback;
 }
 
-function allocateMapId(existingIds, label, fallback) {
+export function allocateMapId(existingIds, label, fallback) {
     const base = mapSlug(label, fallback);
     let id = base;
     let suffix = 2;
@@ -561,12 +562,16 @@ export function normalizeDungeonMapDocument(raw, siteFallback = '') {
             id,
             kind: enumValue(coerceAssetKind(asset?.kind), ASSET_KINDS, 'OTHER'),
             name,
-            location: state === 'REMOVED' && asset?.location == null ? null : String(asset?.location || '').trim(),
+            // An explicit null is authoritative: the asset is unplaced. Never
+            // invent the first room as a destination during a fidelity restore.
+            location: Object.hasOwn(asset || {}, 'location') && asset.location == null
+                ? null : String(asset?.location || '').trim(),
             state,
             knowledge: enumValue(asset?.knowledge, ASSET_KNOWLEDGE, 'UNREVEALED'),
             detail: String(asset?.detail || asset?.description || '').trim(),
             origin: String(asset?.origin || 'INITIAL_MAP').trim(),
         };
+        if (asset?.partyReserve === true && ['OBJECT', 'LOOT'].includes(normalized.kind)) normalized.partyReserve = true;
         if (normalized.kind === 'BUILDING') normalized.notEntered = asset?.notEntered !== false;
         const lastLocation = String(asset?.last_location || '').trim();
         if (lastLocation) normalized.last_location = lastLocation;
@@ -604,7 +609,15 @@ export function normalizeDungeonMapDocument(raw, siteFallback = '') {
     }
     const threat = normalizeMapSiteThreat(raw.threat, '');
     const document = { version: DUNGEON_MAP_FORMAT_VERSION, site, kind: normalizeMapSiteKind(raw.kind), areas, assets };
+    if (typeof raw.entranceAreaId === 'string' && raw.entranceAreaId) document.entranceAreaId = raw.entranceAreaId;
     if (threat) document.threat = threat;
+    if (raw.roomPositions) {
+        const positions = areas.flatMap(({ id }) => {
+            const point = raw.roomPositions[id];
+            return validRoomPosition(point) ? [[id, { x: point.x, y: point.y }]] : [];
+        });
+        if (positions.length) document.roomPositions = Object.fromEntries(positions);
+    }
     const hostSite = String(raw.hostSite || '').trim();
     const hostBrief = String(raw.hostBrief || '').trim();
     if (hostSite && hostBrief) {
@@ -618,6 +631,9 @@ export function normalizeDungeonMapDocument(raw, siteFallback = '') {
                 .map(row => ({ id: row.id, record: clone(row.record),
                     ...(Number.isSafeInteger(row.ordinal) && row.ordinal >= 0 ? { ordinal: row.ordinal } : {}) })),
         ]));
+        if (Array.isArray(raw.playerMemory.areaOrder)) {
+            document.playerMemory.areaOrder = raw.playerMemory.areaOrder.filter(id => typeof id === 'string');
+        }
     }
     reconcileAssetAreaKnowledge(document);
     return document;
@@ -940,6 +956,9 @@ export function validateDungeonMapArchitecture(raw, { site = '', entrance = '', 
 
     const document = errors.length === 0 ? normalizeDungeonMapDocument(raw, site || rawSite) : null;
     if (document && site) document.site = String(site).trim();
+    // The Architect explicitly designates and validates the first area as the entrance.
+    // Persist that identity before subsequent edits can reorder the map.
+    if (document) document.entranceAreaId = document.areas[0].id;
     if (document) document.kind = resolvedKind;
     if (document) {
         document.threat = normalizeMapSiteThreat(
@@ -1039,6 +1058,13 @@ export function parseEditableDungeonMapJson(text, siteRoot = '') {
         }
     }
     const document = normalizeDungeonMapDocument(parsed, site || rawSite);
+    if (Object.hasOwn(parsed, 'roomPositions')) {
+        const positions = parsed.roomPositions;
+        if (!positions || typeof positions !== 'object' || Array.isArray(positions)
+            || Object.keys(positions).some(id => !Object.hasOwn(document.roomPositions || {}, id))) {
+            return { ok: false, errors: ['Room positions require existing area IDs and valid integer coordinates.'], document: null };
+        }
+    }
     if (!Array.isArray(document.areas) || !document.areas.length) {
         return { ok: false, errors: ['Map must include at least one area.'], document: null };
     }
@@ -1216,8 +1242,13 @@ function overlayObservedRows(rows, overrides = []) {
 }
 
 function observedRows(map) {
+    const areas = overlayObservedRows(map.areas, map.playerMemory?.areas);
+    if (map.playerMemory?.areaOrder) {
+        const order = new Map(map.playerMemory.areaOrder.map((id, index) => [id, index]));
+        areas.sort((a, b) => (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size));
+    }
     return {
-        areas: overlayObservedRows(map.areas, map.playerMemory?.areas),
+        areas,
         assets: overlayObservedRows(map.assets, map.playerMemory?.assets),
     };
 }
@@ -1226,7 +1257,16 @@ export function projectDungeonMapForPlayer(document) {
     const map = normalizeDungeonMapDocument(document, document?.site);
     const projected = { ...map, ...observedRows(map) };
     delete projected.playerMemory;
+    delete projected.roomPositions;
+    delete projected.entranceAreaId;
     return normalizeDungeonMapDocument(projected, projected.site);
+}
+
+export const MAX_ROOM_COORDINATE = 32768;
+
+function validRoomPosition(point) {
+    return point && typeof point === 'object' && !Array.isArray(point) && Object.keys(point).length === 2
+        && [point.x, point.y].every(value => Number.isInteger(value) && value >= 0 && value <= MAX_ROOM_COORDINATE);
 }
 
 const sameObservedValue = (left, right) => JSON.stringify(left) === JSON.stringify(right);
@@ -1248,7 +1288,12 @@ function storeObservedDifferences(map, observed) {
             .map(id => ({ id, record: clone(known.get(id) || null),
                 ...(!actual.has(id) ? { ordinal: order.get(id) } : {}) }));
     }
-    if (memory.areas.length || memory.assets.length) map.playerMemory = memory;
+    // A private entrance edit reorders live rows. Keep remembered lists and fog layout stable.
+    const projected = overlayObservedRows(map.areas, memory.areas);
+    if (projected.some((row, index) => row.id !== observed.areas[index]?.id)) {
+        memory.areaOrder = observed.areas.map(row => row.id);
+    }
+    if (memory.areas.length || memory.assets.length || memory.areaOrder) map.playerMemory = memory;
     else delete map.playerMemory;
 }
 
@@ -1293,8 +1338,15 @@ function mergeObservedOperation(observed, before, after, operation) {
                     : { id, name, knowledge, kind, location, state, origin, detail: '' });
             }
             const known = memory.get(id);
+            const stock = key === 'assets' && ['OBJECT', 'LOOT'].includes(next.kind);
+            if (stock && known.knowledge !== 'KNOWN') delete known.count;
             for (const field of new Set([...Object.keys(old), ...Object.keys(next)])) {
                 if (field === 'connections' || field === 'geometry') continue;
+                // Seeing a sale establishes the quantity bought, not the balance on the shelf.
+                if (stock && field === 'count' && operation.op === 'TRANSFER_STOCK') {
+                    delete known.count;
+                    continue;
+                }
                 const explicit = explicitlyTargeted && ((field !== 'cause' && Object.hasOwn(operation, field)) || (field === 'location' && operation.op === 'MOVE_ASSET'));
                 if (!explicit && sameObservedValue(old[field], next[field])) continue;
                 if (Object.hasOwn(next, field)) known[field] = clone(next[field]);
@@ -1562,14 +1614,12 @@ export function parseDungeonDeltaBlock(block) {
 
 /** Extract the last status-footer location from a narrator message. */
 export function extractFooterLocation(text) {
-    const source = String(text || '');
-    LOCATION_RE.lastIndex = 0;
-    let location = '';
-    let match;
-    while ((match = LOCATION_RE.exec(source)) !== null) {
-        location = String(match[1] || '').trim();
-    }
-    return location;
+    return findFooterLocationField(text)?.location || '';
+}
+
+export function findFooterLocationField(text) {
+    const match = Array.from(String(text || '').matchAll(LOCATION_RE)).at(-1);
+    return match && { location: match[1].trim(), start: match.index, end: match.index + match[0].length };
 }
 
 export const OPEN_COUNTRY_MARKER = '[OPEN]';
@@ -1863,8 +1913,10 @@ function locationPathMatchScore(location, siteRoot) {
     for (let start = 0; start <= locationSegments.length - siteSegments.length; start++) {
         const matches = siteSegments.every((segment, offset) => dungeonSiteRootsMatch(locationSegments[start + offset], segment));
         if (!matches) continue;
-        const score = { depth: siteSegments.length, endIndex: start + siteSegments.length - 1 };
-        if (!best || score.depth > best.depth || (score.depth === best.depth && score.endIndex > best.endIndex)) best = score;
+        const exact = siteSegments.every((segment, offset) =>
+            normalizeDungeonLabel(locationSegments[start + offset]) === normalizeDungeonLabel(segment));
+        const score = { depth: siteSegments.length, endIndex: start + siteSegments.length - 1, exact };
+        if (preferredLocationMatch(score, best)) best = score;
     }
     const rawSiteRoot = String(siteRoot || '');
     if (!best && !rawSiteRoot.includes('::') && rawSiteRoot.includes(',') && siteSegments.length === 2) {
@@ -1872,12 +1924,18 @@ function locationPathMatchScore(location, siteRoot) {
         if (normalizeDungeonLabel(baseName).length >= 3) {
             for (let start = 0; start < locationSegments.length; start++) {
                 if (!dungeonSiteRootsMatch(locationSegments[start], baseName)) continue;
-                const score = { depth: 1, endIndex: start };
-                if (!best || score.endIndex > best.endIndex) best = score;
+                const score = { depth: 1, endIndex: start, exact: normalizeDungeonLabel(locationSegments[start]) === normalizeDungeonLabel(baseName) };
+                if (preferredLocationMatch(score, best)) best = score;
             }
         }
     }
     return best;
+}
+
+function preferredLocationMatch(score, best) {
+    if (!best || score.depth !== best.depth) return !best || score.depth > best.depth;
+    if (score.exact !== best.exact) return score.exact;
+    return score.endIndex > best.endIndex;
 }
 
 /** True when a footer/lore hierarchy contains this complete mapped-site path. */
@@ -1922,6 +1980,14 @@ export function dungeonLabelsMatch(left, right) {
     if (shorter.length < 8 || !longer.startsWith(shorter)) return false;
     const next = longer[shorter.length];
     return next === ' ' || (next === 's' && longer.length === shorter.length + 1);
+}
+
+/** A shared suffix alone cannot establish that two rooms are the same place. */
+export function dungeonLabelConflictMatch(candidate, gateway) {
+    const expected = splitLocationSegments(gateway);
+    const actual = Array.isArray(candidate) ? candidate : splitLocationSegments(candidate);
+    return expected.length > 0 && expected.length === actual.length
+        && expected.every((part, index) => dungeonLabelIdentitiesMatch(actual[index], part));
 }
 
 /**
@@ -2167,7 +2233,11 @@ function resolveMapAsset(document, ref) {
     const normalized = normalizeDungeonLabel(received);
     const exactNames = document.assets.filter(asset => normalizeDungeonLabel(asset.name) === normalized);
     if (exactNames.length === 1) return { asset: exactNames[0], candidates: exactNames };
-    return { asset: null, candidates: exactNames };
+    const normalizedIds = normalized
+        ? document.assets.filter(asset => normalizeDungeonLabel(asset.id) === normalized)
+        : [];
+    if (normalizedIds.length === 1) return { asset: normalizedIds[0], candidates: normalizedIds };
+    return { asset: null, candidates: [...exactNames, ...normalizedIds] };
 }
 
 export function canAssetKindBeContainedBy(childKind, parentKind) {
@@ -2276,7 +2346,8 @@ function validateOperationShape(operation, index, errors) {
         SET_AREA: ['area_id', 'knowledge', 'geometry_append', 'geometry_replace'],
         ADD_ASSET: ['is_champion', 'name', 'kind', 'location', 'state', 'knowledge', 'detail', 'origin', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'distinct_from'],
         MOVE_ASSET: ['asset_id', 'to', 'from', 'state', 'knowledge', 'detail'],
-        SET_ASSET: ['recover_critical', 'asset_id', 'name', 'state', 'knowledge', 'detail', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'notEntered'],
+        TRANSFER_STOCK: ['asset_id', 'to', 'quantity', 'expected_count'],
+        SET_ASSET: ['recover_critical', 'asset_id', 'name', 'state', 'knowledge', 'detail', 'behavior', 'route', 'faction', 'owner', 'duration', 'count', 'notEntered', 'local_producer'],
         REMOVE_ASSET: ['asset_id', 'knowledge', 'detail'],
         SET_CONNECTION: ['from', 'to', 'state', 'detail', 'bidirectional'],
         DEPART_ASSET: ['asset_id', 'route_id', 'to_site', 'travel_minutes', 'purpose', 'travel_posture'],
@@ -2304,14 +2375,21 @@ function addOrUpdateConnection(area, to, state, detail) {
     }
 }
 
+function authorOnlyPartyAsset(asset) {
+    return Boolean(asset && (asset.id === 'party' || asset.entity_id === 'party' || asset.entityId === 'party'
+        || String(asset.kind || '').toUpperCase() === 'PARTY' || asset.player === true || asset.isPlayer === true
+        || asset.partyId != null || asset.playerId != null || asset.playerCharacter != null || asset.protagonist != null));
+}
+
 /**
  * Validate and apply a Lorebook Agent map transaction to a cloned document.
  * No caller-owned object is changed when validation fails.
  * @param {object} document
  * @param {object} transaction
- * @param {{ frozenAreaIds?: string[], currentTime?: string, observationAllowed?: boolean }} [options]
+ * @param {{ frozenAreaIds?: string[], currentTime?: string, observationAllowed?: boolean, authorOnly?: boolean }} [options]
  */
 export function applyDungeonMapTransaction(document, transaction, options = {}) {
+    const authorOnly = options?.authorOnly === true;
     const frozenAreaIds = Array.isArray(options?.frozenAreaIds) ? options.frozenAreaIds : [];
     const currentTime = String(options?.currentTime || '').trim();
     const current = normalizeDungeonMapDocument(clone(document), document?.site);
@@ -2334,10 +2412,17 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
     if (transaction.chronicles != null && !Array.isArray(transaction.chronicles)) {
         errors.push(mapError('INVALID_CHRONICLES', 'map.chronicles', transaction.chronicles, 'Chronicles must be an array. Omit it for unobserved off-screen changes.'));
     }
+    if (authorOnly && Array.isArray(transaction.chronicles) && transaction.chronicles.length) {
+        errors.push(mapError('WORLD_PLAYER_STATE_UNSUPPORTED', 'map.chronicles', transaction.chronicles,
+            'Independent world simulation has no player and cannot create player-observable chronicles.'));
+    }
     if (errors.length) return { ok: false, retryable: true, errors };
 
     const working = clone(current);
     delete working.playerMemory;
+    const stockKey = (kind, name) => `${kind}: ${normalizeDungeonLabel(name)}`;
+    const inboundStock = new Set((options.transitContext?.inboundStock || []).map(({ kind, name }) => stockKey(kind, name)));
+    const trackedStockIds = new Set(current.assets.filter(asset => inboundStock.has(stockKey(asset.kind, asset.name))).map(asset => asset.id));
     const createdAssets = [];
     const createdAreas = [];
     const departures = [];
@@ -2361,6 +2446,19 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
         const shape = validateOperationShape(operation, index, errors);
         if (!shape) continue;
         const { op, evidence, path } = shape;
+        if (authorOnly) {
+            const partyReference = ['to', 'from', 'location', 'asset_id', 'area_id', 'to_site']
+                .some(field => operation[field] === '$party')
+                || operation.partyReserve === true || operation.player === true || operation.isPlayer === true
+                || operation.partyId != null || operation.playerId != null || operation.playerCharacter != null;
+            const knowledgeViolation = operation.knowledge != null
+                && (op === 'SET_AREA' || operation.knowledge !== 'UNREVEALED');
+            if (partyReference || operation.observed === true || knowledgeViolation) {
+                errors.push(mapError('WORLD_PLAYER_STATE_UNSUPPORTED', path, operation,
+                    'Independent world simulation can change only world-owned state, never player, party, observation, or discovery state.'));
+                continue;
+            }
+        }
         // Evolution/autonomous reactions never disclose themselves. Explicit
         // false handles backstage narrator facts; old CONFIRMED ops stay compatible.
         if (options.observationAllowed !== false && evidence !== 'EVOLVED' && evidence !== 'AUTONOMOUS'
@@ -2384,6 +2482,55 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             continue;
         }
 
+        if (op === 'TRANSFER_STOCK') {
+            const source = working.assets.find(row => row.id === operation.asset_id);
+            const target = working.assets.find(row => row.id === operation.to);
+            const party = operation.to === '$party';
+            if (authorOnly && (party || source?.partyReserve || authorOnlyPartyAsset(source))) {
+                errors.push(mapError('WORLD_PLAYER_STATE_UNSUPPORTED', path, operation,
+                    'Independent world simulation cannot transfer party-reserved stock or player assets.'));
+                continue;
+            }
+            const quantity = operation.quantity;
+            const available = row => ['OBJECT', 'LOOT'].includes(row?.kind) && ['ACTIVE', 'INTACT', 'AVAILABLE'].includes(row.state)
+                && Number.isInteger(row.count);
+            if (!available(source) || source.count !== operation.expected_count
+                || !Number.isSafeInteger(quantity) || quantity <= 0 || quantity > source.count) {
+                errors.push(mapError('INVALID_STOCK', path, operation, 'Use an available counted OBJECT or LOOT, its exact expected_count and a positive quantity no greater than stock.'));
+                continue;
+            }
+            if (source.partyReserve && !party) {
+                errors.push(mapError('INVALID_STOCK_DEBIT', path, operation, 'This scenario reserves this stock for the party.'));
+                continue;
+            }
+            if (party) {
+                if (evidence !== 'CONFIRMED' || options.observationAllowed === false || operation.observed === false) {
+                    errors.push(mapError('UNCONFIRMED_TRANSFER', path, operation, 'Only a confirmed, observed transfer may supply the party.'));
+                    continue;
+                }
+            } else {
+                const empty = target?.state === 'EXHAUSTED' && target.count == null;
+                if (source === target || (!available(target) && !empty) || target.kind !== source.kind
+                    || normalizeDungeonLabel(target.name) !== normalizeDungeonLabel(source.name)
+                    || !resolveAssetEffectiveArea(working, source)
+                    || resolveAssetEffectiveArea(working, source)?.id !== resolveAssetEffectiveArea(working, target)?.id
+                    || (target.count || 0) + quantity > MAX_ASSET_COUNT) {
+                    errors.push(mapError('INVALID_STOCK_DESTINATION', path, operation, 'Use a distinct matching stock asset in the same room with space for the entire transfer.'));
+                    continue;
+                }
+                target.count = (target.count || 0) + quantity;
+                if (empty) target.state = 'AVAILABLE';
+                stampCausalFields(target, operation, path, errors, currentTime);
+            }
+            source.count -= quantity;
+            if (!source.count) {
+                delete source.count;
+                source.state = 'EXHAUSTED';
+            }
+            stampCausalFields(source, operation, path, errors, currentTime);
+            continue;
+        }
+
         if (op === 'ADD_AREA') {
             const name = requireMapString(operation.name, `${path}.name`, errors);
             const knowledge = validateEnumField(operation.knowledge, AREA_KNOWLEDGE, `${path}.knowledge`, errors, true);
@@ -2391,6 +2538,17 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             const duplicates = working.areas.filter(area => dungeonLabelsMatch(area.name, name));
             if (duplicates.length) {
                 errors.push(mapError('DUPLICATE_AREA', `${path}.name`, name, 'Use SET_AREA for the existing area.', { candidates: duplicates.map(area => ({ id: area.id, name: area.name })) }));
+                continue;
+            }
+            const connections = operation.connections === undefined ? [] : operation.connections;
+            const connectionHint = 'Use exact existing area ID strings, e.g. ["nave"]; do not use objects. Set non-OPEN state or detail with SET_CONNECTION.';
+            if (!Array.isArray(connections)) {
+                errors.push(mapError('INVALID_FIELD', `${path}.connections`, operation.connections, connectionHint));
+                continue;
+            }
+            const invalidConnectionIndex = connections.findIndex(connection => typeof connection !== 'string' || !connection.trim());
+            if (invalidConnectionIndex >= 0) {
+                errors.push(mapError('INVALID_FIELD', `${path}.connections[${invalidConnectionIndex}]`, connections[invalidConnectionIndex], connectionHint));
                 continue;
             }
             const area = {
@@ -2402,7 +2560,7 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             };
             working.areas.push(area);
             createdAreas.push({ id: area.id, name: area.name });
-            for (const [connectionIndex, connectionRef] of cleanStringList(operation.connections).entries()) {
+            for (const [connectionIndex, connectionRef] of cleanStringList(connections).entries()) {
                 const resolved = resolveMapArea(working, connectionRef);
                 if (!resolved.area || resolved.area.id === area.id) {
                     errors.push(mapError('AREA_NOT_FOUND', `${path}.connections[${connectionIndex}]`, connectionRef, 'Use an exact existing area ID or label.', { allowed: working.areas.filter(item => item.id !== area.id).map(item => item.id) }));
@@ -2466,6 +2624,11 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             if (!name || !kind || !state || !knowledge || !locationResult.id
                 || HOSTED_GATEWAY_ASSET_KINDS.includes(kind)
                 || (SETTLEMENT_ONLY_ASSET_KINDS.includes(kind) && normalizeMapSiteKind(working.kind) !== 'SETTLEMENT')) continue;
+            if (operation.count != null && inboundStock.has(stockKey(kind, name))) {
+                errors.push(mapError('TRACKED_STOCK_CREDIT', `${path}.count`, operation.count,
+                    'Do not create a replacement stack for tracked inbound cargo. Receive it through transit and use its actual on-map stack.'));
+                continue;
+            }
             const duplicateCandidates = working.assets.filter(asset => normalizeDungeonLabel(asset.name) === normalizeDungeonLabel(name) && asset.state !== 'REMOVED');
             const distinctFrom = new Set(cleanStringList(operation.distinct_from));
             if (duplicateCandidates.length && duplicateCandidates.some(candidate => !distinctFrom.has(candidate.id))) {
@@ -2534,6 +2697,19 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                 continue;
             }
             const asset = assetResult.asset;
+            if (authorOnly && authorOnlyPartyAsset(asset)) {
+                errors.push(mapError('WORLD_PLAYER_STATE_UNSUPPORTED', `${path}.asset_id`, operation.asset_id,
+                    'Independent world simulation cannot mutate a player or party asset.'));
+                continue;
+            }
+            if (asset.partyReserve && (op !== 'SET_ASSET'
+                || (operation.state != null && coerceAssetState(operation.state) !== asset.state)
+                || (operation.name != null && operation.name !== asset.name)
+                || (operation.count != null && Math.floor(Number(operation.count)) < asset.count))) {
+                errors.push(mapError('INVALID_STOCK_DEBIT', path, operation,
+                    'This scenario reserves this stock for the party. Keep it in place. Only a confirmed TRANSFER_STOCK to $party can spend it.'));
+                continue;
+            }
             const previousState = asset.state;
             const priorAsset = observation && operation.observed === true ? clone(asset) : null;
             const stampChange = () => {
@@ -2639,6 +2815,24 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                 errors.push(mapError('EMPTY_OPERATION', path, operation, 'SET_ASSET must change at least one mutable field.'));
                 continue;
             }
+            const countIncreased = Math.floor(Number(operation.count)) > (asset.count || 0);
+            const trackedStock = trackedStockIds.has(asset.id) || inboundStock.has(stockKey(asset.kind, operation.name ?? asset.name));
+            if (operation.local_producer != null) {
+                const producer = working.assets.find(row => row.id === operation.local_producer);
+                const stockArea = resolveAssetEffectiveArea(working, asset);
+                if (evidence !== 'EVOLVED' || !countIncreased || !['OBJECT', 'LOOT'].includes(asset.kind)
+                    || !['CREATURE', 'GROUP'].includes(producer?.kind) || !assetOccupiesMap(producer)
+                    || isPlayCanonLockedState(producer.state) || !stockArea
+                    || resolveAssetEffectiveArea(working, producer)?.id !== stockArea.id) {
+                    errors.push(mapError('INVALID_LOCAL_PRODUCTION', `${path}.local_producer`, operation.local_producer,
+                        'Local production must increase counted OBJECT or LOOT stock and name a living, present producer in the same room.'));
+                    continue;
+                }
+            } else if (countIncreased && trackedStock) {
+                errors.push(mapError('TRACKED_STOCK_CREDIT', `${path}.count`, operation.count,
+                    'Use TRANSFER_STOCK from a matching co-located cargo stack after arrival. Leave undelivered cargo out of local stock. For independent local production, supply local_producer and its concrete cause.'));
+                continue;
+            }
             if (operation.name != null) asset.name = requireMapString(operation.name, `${path}.name`, errors) || asset.name;
             if (operation.state != null) {
                 const state = validateEnumField(coerceAssetState(operation.state), ASSET_STATES, `${path}.state`, errors);
@@ -2730,6 +2924,11 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                 errors.push(mapError('ASSET_NOT_FOUND', `${path}.asset_id`, operation.asset_id, 'Use an exact existing asset ID on this map.', { allowed: working.assets.map(item => item.id), candidates: resolved.candidates.map(item => item.id) }));
                 continue;
             }
+            if (authorOnly && authorOnlyPartyAsset(carrier)) {
+                errors.push(mapError('WORLD_PLAYER_STATE_UNSUPPORTED', `${path}.asset_id`, operation.asset_id,
+                    'Independent world simulation cannot depart a player or party asset.'));
+                continue;
+            }
             if (!['CREATURE', 'GROUP'].includes(carrier.kind)) {
                 errors.push(mapError('INVALID_DEPARTURE_KIND', `${path}.asset_id`, carrier.kind, 'Only a CREATURE or GROUP can depart via DEPART_ASSET.'));
                 continue;
@@ -2755,9 +2954,23 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             const matchesLink = item => item && item.id === routeId
                 && ((item.from === transit.siteId && item.to === toSiteId)
                     || (item.to === transit.siteId && item.from === toSiteId));
-            const route = (Array.isArray(transit.routes) ? transit.routes : []).find(matchesLink);
-            const gateway = !route ? (Array.isArray(transit.gateways) ? transit.gateways : []).find(matchesLink) : null;
+            const routes = Array.isArray(transit.routes) ? transit.routes : [];
+            const gateways = Array.isArray(transit.gateways) ? transit.gateways : [];
+            const route = routes.find(matchesLink);
+            const gateway = !route ? gateways.find(matchesLink) : null;
             const link = route || gateway;
+            if (!link) {
+                const connected = [...routes, ...gateways].find(item => item?.id === routeId
+                    && (item.from === transit.siteId || item.to === transit.siteId));
+                if (connected) {
+                    const destination = connected.from === transit.siteId ? connected.to : connected.from;
+                    errors.push(mapError('INVALID_ROUTE_DESTINATION', `${path}.to_site`, toSiteId,
+                        `Route ${routeId} leaves this site for "${destination}". Set to_site to that exact ID if the departure is still intended.`));
+                } else {
+                    errors.push(mapError('INVALID_ROUTE', `${path}.route_id`, routeId, 'Use an exact route_id from OUTGOING ROUTES that connects this site to to_site.'));
+                }
+                continue;
+            }
             const connectionKind = gateway ? 'gateway' : 'route';
             const minTravel = connectionKind === 'gateway' ? 0 : 1;
             let travelPosture = 'normal';
@@ -2780,10 +2993,6 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                         ? 'Supply an integer travel_minutes between 0 and 525600 for a hosted gateway.'
                         : 'Supply an integer travel_minutes between 1 and 525600.',
                 ));
-            }
-            if (!link) {
-                errors.push(mapError('INVALID_ROUTE', `${path}.route_id`, routeId, 'Use an exact route_id from OUTGOING ROUTES that connects this site to to_site.'));
-                continue;
             }
             const mappedIds = transit.mappedSiteIds instanceof Set
                 ? transit.mappedSiteIds
@@ -2920,7 +3129,14 @@ export function buildDungeonMapCommitSchema() {
     const operationVariants = [
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['ADD_AREA'] }, evidence, observed, cause, actor, thread_status, name: { type: 'string' }, knowledge: { type: 'string', enum: AREA_KNOWLEDGE }, geometry: { type: 'array', items: { type: 'string' } }, connections: { type: 'array', items: { type: 'string' } } },
+            properties: { op: { type: 'string', enum: ['TRANSFER_STOCK'] }, evidence, observed, cause, actor, thread_status,
+                asset_id: { type: 'string' }, to: { type: 'string' }, expected_count: { type: 'integer', minimum: 1, maximum: MAX_ASSET_COUNT },
+                quantity: { type: 'integer', minimum: 1, maximum: MAX_ASSET_COUNT } },
+            required: ['op', 'evidence', 'asset_id', 'to', 'expected_count', 'quantity', 'cause'],
+        },
+        {
+            type: 'object', additionalProperties: false,
+            properties: { op: { type: 'string', enum: ['ADD_AREA'] }, evidence, observed, cause, actor, thread_status, name: { type: 'string' }, knowledge: { type: 'string', enum: AREA_KNOWLEDGE }, geometry: { type: 'array', items: { type: 'string' }, description: 'Durable room geometry as string[]. Use this for structural facts; ADD_AREA has no detail field.' }, connections: { type: 'array', items: { type: 'string' }, description: 'Array of exact existing area ID strings, e.g. ["nave"], never objects or connection records. Each creates a reciprocal OPEN route with empty detail; use SET_CONNECTION for non-OPEN state or detail.' } },
             required: ['op', 'evidence', 'name', 'knowledge', 'cause'],
         },
         {
@@ -2940,7 +3156,7 @@ export function buildDungeonMapCommitSchema() {
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['SET_ASSET'] }, recover_critical: { type: 'boolean' }, evidence, observed, cause, actor, thread_status, asset_id: { type: 'string' }, name: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'Updated living members of this one asset. Reduce count for attrition; DESTROYED/DEAD only when none remain. Do not split a pack into singleton CREATUREs.' }, notEntered: { type: 'boolean', description: 'BUILDING-only first-entry population gate. Set false explicitly after successful population or an intentionally empty resolution.' } },
+            properties: { op: { type: 'string', enum: ['SET_ASSET'] }, recover_critical: { type: 'boolean' }, evidence, observed, cause, actor, thread_status, asset_id: { type: 'string' }, name: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'New quantity or living headcount. Use TRANSFER_STOCK for tracked deliveries. Reduce count for attrition; DESTROYED/DEAD only when none remain. Do not split a pack into singleton CREATUREs.' }, local_producer: { type: 'string', description: 'Map Evolution only. Exact co-located living asset ID producing this increase from local resources. Give the production cause.' }, notEntered: { type: 'boolean', description: 'BUILDING-only first-entry population gate. Set false explicitly after successful population or an intentionally empty resolution.' } },
             required: ['op', 'evidence', 'asset_id', 'cause'],
         },
         {
@@ -2950,7 +3166,7 @@ export function buildDungeonMapCommitSchema() {
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['SET_CONNECTION'] }, evidence, observed, cause, actor, thread_status, from: { type: 'string' }, to: { type: 'string' }, state: { type: 'string', enum: CONNECTION_STATES }, detail: { type: 'string' }, bidirectional: { type: 'boolean' } },
+            properties: { op: { type: 'string', enum: ['SET_CONNECTION'] }, evidence, observed, cause, actor, thread_status, from: { type: 'string', description: 'Exact existing source area ID, never an asset ID.' }, to: { type: 'string', description: 'Exact existing destination area ID, never an asset ID.' }, state: { type: 'string', enum: CONNECTION_STATES }, detail: { type: 'string' }, bidirectional: { type: 'boolean' } },
             required: ['op', 'evidence', 'from', 'to', 'state', 'cause'],
         },
     ];
@@ -3063,6 +3279,7 @@ export function formatDungeonMapForUpdater(document, currentLocation = '', optio
         const bits = [asset.id, asset.kind, asset.name, `loc=${asset.location}`, asset.state, asset.knowledge];
         if (asset.kind === 'BUILDING') bits.push(`notEntered=${asset.notEntered !== false}`);
         if (Number.isInteger(asset.count)) bits.push(`count=${asset.count}`);
+        if (asset.partyReserve) bits.push('partyReserve=true');
         if (asset.is_champion) bits.push('is_champion=true');
         if (asset.critical_wound) bits.push(`critical_wound=${JSON.stringify(asset.critical_wound)}`);
         if (asset.faction) bits.push(`faction=${asset.faction}`);
@@ -3334,7 +3551,8 @@ function siteDocument(site) {
 /** Compact name+kind rows for the narrator's always-on mapped-site index. */
 export function listMappedSiteSummaries(sites) {
     const rows = [];
-    for (const site of Object.values(sites || {})) {
+    const siteValues = Object.values(sites || {});
+    for (const site of siteValues) {
         const parsed = siteDocument(site);
         if (!site?.siteRoot || !parsed) continue;
         const row = {
@@ -3343,7 +3561,12 @@ export function listMappedSiteSummaries(sites) {
         };
         const hostSite = String(parsed?.hostSite || '').trim();
         if (hostSite) row.hostSite = hostSite;
-        const cells = (parsed?.areas || []).map(area => String(area?.name || '').trim()).filter(Boolean);
+        const host = site.hostEntryId && site.hostAreaId
+            ? siteValues.find(candidate => candidate.entryId === site.hostEntryId) : null;
+        const gateway = host ? siteDocument(host)?.areas?.find(area => area?.id === site.hostAreaId) : null;
+        const cells = (parsed?.areas || [])
+            .filter(area => !gateway || !dungeonLabelConflictMatch(area?.name, gateway.name))
+            .map(area => String(area?.name || '').trim()).filter(Boolean);
         if (cells.length) row.cells = cells;
         rows.push(row);
     }
@@ -3355,7 +3578,7 @@ export function listMappedSiteSummaries(sites) {
  * Index of existing maps. Defaults to a compact read-only manifest for the Narrator,
  * and includes attachment cell choices and CreateAreaMap details when requested by the Map Agent.
  */
-export function buildMappedSitesInjection(sites, { forMapAgent = false } = {}) {
+export function buildMappedSitesInjection(sites, { forMapAgent = false, currentLocation = '' } = {}) {
     const rows = listMappedSiteSummaries(sites);
     if (forMapAgent) {
         const lines = rows.length
@@ -3367,10 +3590,17 @@ export function buildMappedSitesInjection(sites, { forMapAgent = false } = {}) {
         return `[MAPPED_SITES — INTERNAL]\nOnly the site entries below have maps. LOC IDs are lore references, never proof of a map. A listed cell or BUILDING has no separate map unless listed as its own site.\n${guidance}\n\n${lines.join('\n')}\n[/MAPPED_SITES]\n`;
     }
     const lines = rows.length
-        ? rows.map(row => `- ${row.siteRoot} (${row.kind}${row.hostSite ? `; inside ${row.hostSite}` : ''})`)
+        ? rows.map(row => {
+            const path = splitLocationSegments(row.siteRoot);
+            const parent = path.slice(0, -2).join(' :: ');
+            const atGateway = parent && locationContainsSiteRoot(currentLocation, parent)
+                && !locationContainsSiteRoot(currentLocation, row.siteRoot);
+            const rooms = atGateway && row.cells?.length ? `\n  Mapped areas: ${row.cells.join(' | ')}` : '';
+            return `- ${row.siteRoot} (${row.kind}${row.hostSite ? `; inside ${row.hostSite}` : ''})${rooms}`;
+        })
         : ['- None.'];
     const guidance = rows.length
-        ? 'Existing mapped sites (read-only reference). Use exact mapped site names in Location footers when inside one. DUNGEON_REALITY is attached when inside a mapped site.'
+        ? `Existing mapped sites (read-only reference). Before describing a destination or its approach, match story descriptions and nicknames to mapped paths. Reuse the existing gateway and site even if the prose uses different names. A descriptive adjective or a new view of a landmark does not establish a second place. ${MAPPED_FOOTER_GUIDANCE} Keep unseen rooms private. DUNGEON_REALITY is attached when inside a mapped site.`
         : 'No private maps exist yet. Narrate locations naturally; the external post-turn Map Agent manages map creation.';
     return `[MAPPED_SITES — INTERNAL]\n${guidance}\n\n${lines.join('\n')}\n[/MAPPED_SITES]\n`;
 }
@@ -3505,17 +3735,116 @@ export function findLatestDungeonLocation(chat) {
  * Asset/area placement on other maps does not count: a trail BUILDING named
  * after another site must not make this map current.
  */
-export function pickActiveSiteForLocation(sites, currentLocation) {
-    if (!splitLocationSegments(currentLocation).length) return null;
+function pickActiveSiteMatch(sites, currentLocation) {
+    const footer = splitLocationSegments(currentLocation);
+    if (!footer.length) return null;
     let best = null;
     for (const site of sites || []) {
         const score = locationPathMatchScore(currentLocation, site?.siteRoot);
         if (!score) continue;
-        if (!best || score.depth > best.score.depth || (score.depth === best.score.depth && score.endIndex > best.score.endIndex)) {
+        if (preferredLocationMatch(score, best?.score)) {
             best = { site, score };
         }
     }
-    return best?.site || null;
+    // A hosted map may be named without its gateway area. Require the
+    // complete host path and a real area on that host, never a bare leaf.
+    if (!best) return null;
+    let active = { ...best, start: best.score.endIndex + 1 - best.score.depth, endIndex: best.score.endIndex };
+    const sameLabel = (left, right) => Boolean(left && right && normalizeDungeonLabel(left) === normalizeDungeonLabel(right));
+    while (active.endIndex + 1 < footer.length) {
+        const host = splitLocationSegments(active.site.siteRoot);
+        const hostDocument = siteDocument(active.site);
+        const next = active.endIndex + 1;
+        const candidates = (sites || []).flatMap(site => {
+            const path = splitLocationSegments(site.siteRoot);
+            const parent = path.slice(0, -2);
+            const prefixLength = parent.length - host.length;
+            const start = active.start - prefixLength;
+            const gateway = hostDocument?.areas?.some(area => (!site.hostAreaId || site.hostAreaId === area.id)
+                && sameLabel(area.name, path.at(-2)));
+            if (prefixLength < 0 || start < 0
+                || site.hostEntryId && active.site.entryId && site.hostEntryId !== active.site.entryId
+                || !host.every((part, i) => sameLabel(part, parent[prefixLength + i]))
+                || !parent.slice(0, prefixLength).every((part, i) => sameLabel(part, footer[start + i]))
+                || !gateway) return [];
+            const gatewayGiven = sameLabel(footer[next], path.at(-2));
+            const endIndex = next + Number(gatewayGiven);
+            if (sameLabel(footer[endIndex], path.at(-1))) return [{ site, start, endIndex, childNamed: true }];
+            // A named gateway followed by an exact child room can identify an
+            // omitted title. An equally named place on the host is ambiguous.
+            const child = siteDocument(site);
+            const leaf = footer[endIndex];
+            if (!gatewayGiven || endIndex !== footer.length - 1
+                || !['DUNGEON', 'INTERIOR'].includes(child?.kind)
+                || child.areas?.filter(area => area.name === leaf).length !== 1
+                || hostDocument.areas.some(area => sameLabel(area.name, leaf))
+                || hostDocument.assets?.some(asset => asset.kind === 'BUILDING' && sameLabel(asset.name, leaf))) return [];
+            return [{ site, start, endIndex: next }];
+        });
+        const named = candidates.filter(candidate => candidate.childNamed);
+        const matches = named.length ? named : candidates;
+        if (matches.length > 1) return { ...active, ambiguous: true };
+        if (!matches.length) break;
+        active = matches[0];
+    }
+    return active;
+}
+
+export function pickActiveSiteForLocation(sites, currentLocation) {
+    return pickActiveSiteMatch(sites, currentLocation)?.site || null;
+}
+
+/** Inspect the footer before any inference or draft changes. */
+export function inspectMappedRoomFooter(sites, message) {
+    const field = findFooterLocationField(message);
+    const location = field?.location;
+    if (!location) return { decision: 'no-usable-field' };
+    if (isOpenCountryLocation(location)) return { decision: 'open-country' };
+    const match = pickActiveSiteMatch(Object.values(sites), location);
+    if (match?.ambiguous) return { decision: 'ambiguous-site' };
+    const site = match?.site;
+    const map = site?.document;
+    if (!site) return { decision: 'unrecognized-site' };
+    const roomScale = ['DUNGEON', 'INTERIOR'].includes(map?.kind);
+    if (!['DUNGEON', 'INTERIOR', 'SETTLEMENT'].includes(map?.kind) || !map?.areas?.length) {
+        return { decision: 'outside-room-scope', siteId: site.entryId };
+    }
+
+    const parts = splitLocationSegments(location);
+    const path = splitLocationSegments(site.siteRoot);
+    const rooms = map.areas.map(area => area.name).filter(Boolean);
+    const prefix = parts.slice(0, match.start);
+    const suffix = parts.slice(match.endIndex + 1);
+    if (roomScale && (site.hostEntryId || map?.hostSite) && path.length >= 2 && suffix.length
+        && dungeonLabelConflictMatch(suffix, path.at(-2))) {
+        return { decision: 'host-gateway-conflict', siteId: site.entryId };
+    }
+    const matchingRooms = rooms.filter(room => {
+        const segments = splitLocationSegments(room);
+        return segments.length === suffix.length
+            && segments.every((part, index) => normalizeDungeonLabel(part) === normalizeDungeonLabel(suffix[index]));
+    });
+    const exactRooms = matchingRooms.filter(room => location.endsWith(room)
+        && /(?:::|[,/>›»→])$/.test(location.slice(0, -room.length).trimEnd()));
+    const namedRoom = exactRooms.length === 1 ? exactRooms[0] : matchingRooms.length === 1 ? matchingRooms[0] : null;
+    const exactCanonical = exactRooms.length === 1 && path.every((part, index) => parts[match.start + index] === part)
+        && match.endIndex === match.start + path.length - 1;
+    if (roomScale && exactCanonical) return { decision: 'accepted', siteId: site.entryId };
+    // Settlement occupancy stays outside room validation. Repair only unique
+    // normalized spelling drift, never an exact wrong or unknown area name.
+    if (!roomScale && (exactRooms.length > 0 || !namedRoom)) {
+        return { decision: 'outside-room-scope', siteId: site.entryId };
+    }
+    return {
+        decision: namedRoom ? 'canonicalized' : 'correction-required',
+        siteId: site.entryId,
+        repair: { start: field.start, end: field.end, path: [...prefix, ...path], rooms, namedRoom },
+    };
+}
+
+/** Return constrained room repair or unique settlement spelling-drift repair. */
+export function mappedRoomRepair(sites, message) {
+    return inspectMappedRoomFooter(sites, message).repair ?? null;
 }
 
 /** Resolve the stored site active under the current footer hierarchy. */
@@ -3719,8 +4048,58 @@ function extractPlayerObservableChronicle(content) {
         .trim();
 }
 
+/** Preview only the opposite side of verified links at the occupied threshold. */
+export function formatHostedThresholds(scopedSites, active, currentLocation, { activeAreaId = null } = {}) {
+    if (!active?.entryId || !active.document || !scopedSites.includes(active)) return '';
+    if (scopedSites.filter(site => normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(active.siteRoot)).length !== 1) return '';
+    let occupied = null;
+    if (activeAreaId) {
+        occupied = active.document.areas.find(area => area.id === activeAreaId) || null;
+    } else {
+        if (isOpenCountryLocation(currentLocation)) return '';
+        const match = pickActiveSiteMatch(scopedSites, currentLocation);
+        const parts = splitLocationSegments(currentLocation);
+        if (match?.site !== active || match.ambiguous) return '';
+        const areaName = normalizeDungeonLabel(parts.slice(match.endIndex + 1).join(', '));
+        const occupiedAreas = active.document.areas.filter(area => normalizeDungeonLabel(area.name) === areaName);
+        if (occupiedAreas.length !== 1) return '';
+        occupied = occupiedAreas[0];
+    }
+    if (!occupied) return '';
+
+    const byId = new Map(scopedSites.map(site => [site.entryId, site]));
+    const destinations = [];
+    const parent = byId.get(active.hostEntryId);
+    const gateway = parent?.document?.areas.find(area => area.id === active.hostAreaId);
+    if (occupied.id === active.document.entranceAreaId && gateway) destinations.push({ site: parent, area: gateway });
+    for (const site of scopedSites) {
+        if (site.hostEntryId !== active.entryId || site.hostAreaId !== occupied.id) continue;
+        const area = site.document?.areas.find(area => area.id === site.document.entranceAreaId);
+        if (area) destinations.push({ site, area });
+    }
+    if (!destinations.length) return '';
+
+    const previews = destinations.slice(0, 3).map(({ site, area }) => {
+        const compact = value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+        const assets = site.document.assets.filter(asset => assetOccupiesMap(asset) && asset.location === area.id);
+        const hazards = assets.filter(asset => ['TRAP', 'HAZARD'].includes(asset.kind));
+        const occupants = assets.filter(asset => ['CREATURE', 'GROUP'].includes(asset.kind) && !KILL_STATES.includes(asset.state));
+        const changes = site.document.assets.filter(asset => (asset.location === area.id || asset.last_location === area.id)
+            && (asset.cause || asset.changed_at));
+        const describe = asset => compact(`${asset.name} [${asset.state}]${asset.count ? ` ×${asset.count}` : ''}${asset.detail ? ` — ${asset.detail}` : ''}`);
+        return [
+            `Opposite threshold: ${compact(site.siteRoot)} — ${compact(area.name)} [${site.entryId}/${area.id}]`,
+            ...(area.geometry || []).slice(0, 3).map(fact => `- Geometry: ${compact(fact)}`),
+            ...hazards.slice(0, 2).map(asset => `- Hazard: ${describe(asset)}`),
+            ...occupants.slice(0, 2).map(asset => `- Occupant: ${describe(asset)}`),
+            ...changes.slice(-2).map(asset => `- Recorded change: ${compact([`${asset.name} [${asset.state}]`, asset.cause, asset.changed_at].filter(Boolean).join(' — '))}`),
+        ].join('\n');
+    });
+    return `### Hosted threshold previews\n${HOSTED_THRESHOLD_GUIDANCE}\n${previews.join('\n\n')}`;
+}
+
 /** Build the correctness-critical system block for an active or exactly named site. */
-export function buildDungeonRealityInjection(site, currentLocation, { activityText = '', referencedByName = false } = {}) {
+export function buildDungeonRealityInjection(site, currentLocation, { activityText = '', thresholdPreview = '', referencedByName = false } = {}) {
     const parsedMap = siteDocument(site);
     if (!site?.siteRoot || !parsedMap) return '';
     const mapSources = Array.isArray(site.mapChunks) && site.mapChunks.length ? site.mapChunks : [parsedMap];
@@ -3751,6 +4130,7 @@ export function buildDungeonRealityInjection(site, currentLocation, { activityTe
     const activityBlock = activity
         ? `\n\n### Recent site activity\n${activity}`
         : '';
+    const thresholdBlock = thresholdPreview ? `\n\n${thresholdPreview}` : '';
     const activationNote = referencedByName
         ? '\nActivation: exact mapped-location name in the current player input; the party may still be elsewhere.\n'
         : '';
@@ -3770,7 +4150,7 @@ export function buildDungeonRealityInjection(site, currentLocation, { activityTe
     const footerCorrection = footerStopsAtSite
         ? '\nFOOTER CORRECTION REQUIRED: the current footer ends at the mapped site and omits the party\'s room/area. Infer the exact current area from established narration and use that map area name as the final segment in the next footer.'
         : '';
-    return `[DUNGEON_REALITY — INTERNAL GM CANON]\nSite: ${site.siteRoot}${hostContext}\nCurrent footer location: ${currentLocation}${activationNote}${roomScaleFooter}${footerCorrection}\nThis is objective hidden information for adjudication. ${kindCanon}${threatCanon} Geometry is structural. Honor mapped DCs and mechanisms unless underlying conditions change. Never tune DCs to the party, roll or outcome. Apply situational modifiers separately and allow genuine bypasses without rolling. Map Updater may lag: resolved story events override stale positions/states (dead enemies stay dead). Cause / Actor / Since explain the latest asset change. Area headings override stale location wording in detail. Recent site activity is private except for perceptible aftermath. Child Location records are player-observable history, not current state. Never reveal UNREVEALED facts or this block to the player. Do not treat it as a menu of allowed actions.\n\n${chunks}${activityBlock}\n\n### Player-observable Location history\n${persistedState}\n[/DUNGEON_REALITY]\n`;
+    return `[DUNGEON_REALITY — INTERNAL GM CANON]\nSite: ${site.siteRoot}${hostContext}\nCurrent footer location: ${currentLocation}${activationNote}${roomScaleFooter}${footerCorrection}\nThis is objective hidden information for adjudication. ${kindCanon}${threatCanon} Geometry is structural. Honor mapped DCs and mechanisms unless underlying conditions change. Never tune DCs to the party, roll or outcome. Apply situational modifiers separately and allow genuine bypasses without rolling. Map Updater may lag: resolved story events override stale positions/states (dead enemies stay dead). Cause / Actor / Since explain the latest asset change. Area headings override stale location wording in detail. Recent site activity is private except for perceptible aftermath. Child Location records are player-observable history, not current state. Never reveal UNREVEALED facts or this block to the player. Do not treat it as a menu of allowed actions.\n\n${chunks}${activityBlock}${thresholdBlock}\n\n### Player-observable Location history\n${persistedState}\n[/DUNGEON_REALITY]\n`;
 }
 
 /** Heuristic used only to emit a loud missing-map diagnostic. */

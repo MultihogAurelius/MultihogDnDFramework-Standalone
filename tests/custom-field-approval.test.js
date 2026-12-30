@@ -100,7 +100,8 @@ describe('atomic custom-field approval', () => {
                 { type: 'set', path: 'categoryRenderOptions', value: { CORRUPTION: { color: '#abc' }, OTHER: { color: '#def' } } },
             ] });
         const other = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'Other', mutationId: 'other' });
-        repo.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
+        repo.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config',
+            expectedRevision: repo.getComponent('campaign', other.chatId, 'campaign-config').revision,
             mutationId: 'other-config', operations: [
                 { type: 'set', path: 'setup', value: { version: 4, customFieldStates: { CORRUPTION: false, OTHER: true } } },
                 { type: 'set', path: 'blockOrder', value: ['CHARACTER', 'CORRUPTION', 'OTHER'] },

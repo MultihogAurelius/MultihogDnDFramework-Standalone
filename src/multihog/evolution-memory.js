@@ -1,7 +1,7 @@
 import {
     applyLayeredThreadDigests, buildReportOutcomeStamps, estimateMapHistoryTokens,
     formatClosedThreadsForCompression, formatEvolutionThreadLine, normalizeMapEvolutionCompressThreshold,
-    MAX_EVOLUTION_DIGEST_CHARS, partitionLayeredCompression, storedEvolutionThreads,
+    MAX_EVOLUTION_AT_CHARS, MAX_EVOLUTION_DIGEST_CHARS, partitionLayeredCompression, storedEvolutionThreads,
 } from '../../public/scripts/extensions/multihog/map-evolution-lib.js';
 import {
     applyMapCompaction,
@@ -44,8 +44,12 @@ export function stampEvolutionReports(settings, siteId, rawOutcomes, reports, { 
 
 function normalizeDigestRows(rawRows) {
     const rows = Array.isArray(rawRows) ? rawRows : [];
-    return rows.map(row => typeof row === 'string' ? { at: 'Compressed history', summary: row }
-        : { at: String(row?.at || row?.span || '').trim(), summary: String(row?.summary || row?.cause || '').trim() })
+    return rows.map(row => typeof row === 'string'
+        ? { at: 'Compressed history', summary: row.trim() }
+        : {
+            at: String(row?.at || row?.span || '').replace(/\s+/g, ' ').trim().slice(0, MAX_EVOLUTION_AT_CHARS).trim(),
+            summary: String(row?.summary || row?.cause || '').trim(),
+        })
         .filter(row => row.summary);
 }
 
@@ -144,7 +148,10 @@ export async function compressEvolutionThreads({
             : typeof value?.summary === 'string' ? [value] : [];
         const newArcDigests = needsThreadCompress ? normalizeDigestRows(arcRows) : [];
         const newEraDigests = needsEraPromote ? normalizeDigestRows(value?.era_digests) : [];
-        if (newArcDigests.length > 4 || newArcDigests.reduce((sum, row) => sum + row.summary.length, 0) > hardCapChars) {
+        if (newArcDigests.length > 4
+            || newArcDigests.reduce((sum, row) => sum + row.summary.length, 0) > hardCapChars
+            || newEraDigests.length > 4
+            || newEraDigests.reduce((sum, row) => sum + row.summary.length, 0) > hardCapChars) {
             // Never replace history with fragments or discard the end of a long arc.
             if (attempt) return null;
             error = `Rewrite more concisely in 1–3 short summaries (~${targetWordsLow}–${targetWordsHigh} words total).`;

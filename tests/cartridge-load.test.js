@@ -476,3 +476,31 @@ test('cartridge load preserves mutable and updatePrompt fields on NPC and PC sec
     expect(settings.npcCoreSections).toEqual(npcCoreSections);
     expect(settings.pcCoreSections).toEqual(pcCoreSections);
 });
+
+test('cartridge load rejects multiple Game Systems sharing the same tracker tag or snippet ID', () => {
+    const snippetId = '11111111-1111-4111-8111-111111111111';
+    const fieldId = '22222222-2222-4222-8222-222222222222';
+    const sysOne = '33333333-3333-4333-8333-333333333333';
+    const sysTwo = '44444444-4444-4444-8444-444444444444';
+    expect(() => applyCartridgeLoad(resolvePromptSettings({}), {
+        id: 'shared-tag-cart',
+        payload: {
+            customFields: [{ id: fieldId, tag: 'SHARED', scope: 'chat', enabled: true }],
+            gameSystems: [
+                { id: sysOne, name: 'One', customFieldTag: 'SHARED', scope: 'chat', enabled: true },
+                { id: sysTwo, name: 'Two', customFieldTag: 'shared', scope: 'chat', enabled: true },
+            ],
+        },
+    }, ['gameSystems'])).toThrow(/cannot share the same tracker module tag/);
+
+    expect(() => applyCartridgeLoad(resolvePromptSettings({}), {
+        id: 'shared-snippet-cart',
+        payload: {
+            customSyspromptLibrary: [{ id: snippetId, label: 'Shared', content: 'Rules.', scope: 'chat', enabled: true }],
+            gameSystems: [
+                { id: sysOne, name: 'One', syspromptLibraryId: snippetId, scope: 'chat', enabled: true },
+                { id: sysTwo, name: 'Two', syspromptLibraryId: snippetId, scope: 'chat', enabled: true },
+            ],
+        },
+    }, ['stateTracker', 'gameSystems'])).toThrow(/cannot share the same GM section snippet/);
+});

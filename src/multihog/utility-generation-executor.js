@@ -3,6 +3,7 @@ import { modelCorrection } from './model-correction.js';
 import { MultihogStateError } from './errors.js';
 import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { normalizeTemplateOutput } from '../../public/scripts/multihog/template-persona.js';
+import { validateAndMergeChronicleBatches } from './chronicle-context.js';
 import { parseGeneratedTheme } from './theme-generation.js';
 import { collectUtilityOutput } from './utility-model-output.js';
 import { parseGeneratedCustomField } from './custom-field-generation.js';
@@ -13,6 +14,8 @@ import { parseGeneratedPortraitPrompt } from './portrait-generation.js';
 import { parseGeneratedGameSystem } from './game-system-generation.js';
 import { COMPANION_CONTRACT } from './companion-run.js';
 import { executeCompanionStep } from './companion-executor.js';
+import { SPECTATOR_PILOT_CONTRACT } from './spectator-context.js';
+import { sanitizePilotAction } from '../../public/scripts/multihog/spectator-pilot.js';
 import { parseLevelUpOutput, parseLevelUpResolveOutput } from './level-up-generation.js';
 import {
     parseGeneratedAdventureAutofill,
@@ -66,6 +69,14 @@ export async function executeUtilityGeneration({
     const correctable = /^INVALID_[A-Z_]+_OUTPUT$/.test(previousError?.code || '')
         || ['UTILITY_OUTPUT_TOO_LARGE', 'UTILITY_OUTPUT_INVALID_TOOL', 'UTILITY_OUTPUT_EMPTY'].includes(previousError?.code);
     const correction = modelCorrection(correctable ? previousError : null);
+    const isSpectatorPilot = policy.resultContract === SPECTATOR_PILOT_CONTRACT;
+    let lastPilotYieldAt = 0;
+    const yieldPilotLoop = async (force = false) => {
+        const now = Date.now();
+        if (!force && now - lastPilotYieldAt < 16) return;
+        lastPilotYieldAt = now;
+        await new Promise(resolve => setImmediate(resolve));
+    };
     const request = {
         purpose: run.purpose,
         runId: run.id,
@@ -76,6 +87,24 @@ export async function executeUtilityGeneration({
         stream: true,
         signal,
         responseFormat,
+        ...(isSpectatorPilot ? {
+            onReasoningStart: async () => {
+                repository.publishSpectatorPilotStream?.({
+                    runId: run.id,
+                    leaseToken: run.leaseToken,
+                    reasoning: true,
+                });
+                await yieldPilotLoop(true);
+            },
+            onTextDelta: async (_delta, content) => {
+                repository.publishSpectatorPilotStream?.({
+                    runId: run.id,
+                    leaseToken: run.leaseToken,
+                    content: redactSecrets(content, secrets),
+                });
+                await yieldPilotLoop(false);
+            },
+        } : {}),
     };
     try {
         if (policy.resultContract === COMPANION_CONTRACT) {
@@ -98,6 +127,26 @@ export async function executeUtilityGeneration({
         if (policy.resultContract === 'dice-builder-v1') {
             output.customRng = parseDiceDraft(output.content);
             output.content = JSON.stringify(output.customRng);
+        }
+        if (policy.resultContract === 'chronicle-v1') {
+            const chronicle = asObject(policy.chronicle);
+            const batches = Array.isArray(chronicle.batches) ? chronicle.batches : [];
+            if (!batches.length) {
+                throw new MultihogStateError('The Chronicle request is missing its server-built evidence batches.', 'INVALID_CHRONICLE_OUTPUT', 422);
+            }
+            const batchOutputs = [output.content];
+            for (const batch of batches.slice(1)) {
+                if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');
+                const nextOutput = await collectUtilityOutput(provider, {
+                    ...request,
+                    messages: [run.messages[0], { role: 'user', content: batch.userContent }],
+                });
+                if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');
+                batchOutputs.push(nextOutput.content);
+            }
+            const merged = validateAndMergeChronicleBatches(batchOutputs, batches, chronicle.omittedGroups || []);
+            output.chroniclePayload = merged;
+            output.content = JSON.stringify(merged);
         }
         if (policy.resultContract === 'tracker-theme-v1') {
             output.theme = parseGeneratedTheme(output.content);
@@ -171,6 +220,19 @@ export async function executeUtilityGeneration({
             output.levelUpResolve = parseLevelUpResolveOutput(output.content, policy);
             output.content = JSON.stringify(output.levelUpResolve);
         }
+        if (policy.resultContract === SPECTATOR_PILOT_CONTRACT) {
+            repository.clearSpectatorPilotStream?.(run.id);
+            const sanitized = sanitizePilotAction(output.content);
+            if (!sanitized.ok) {
+                throw new MultihogStateError(sanitized.reason, sanitized.code, 422);
+            }
+            // Keep provider reasoning strictly private for Spectator Mode.
+            output = {
+                content: sanitized.text,
+                action: sanitized.text,
+                finishReason: output.finishReason,
+            };
+        }
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, output: redactSecrets(output, secrets) });
     } catch (error) {
         if (signal?.aborted) return { id: run.id, status: 'interrupted' };
@@ -185,6 +247,7 @@ export async function executeUtilityGeneration({
                 message: 'Utility generation failed unexpectedly; details withheld to protect credentials.',
             };
         if (trusted && error.details) safeError.details = redactSecrets(error.details, secrets);
+        if (isSpectatorPilot) repository.clearSpectatorPilotStream?.(run.id);
         return repository.completeUtilityRun({ runId: run.id, leaseToken: run.leaseToken, error: safeError });
     }
 }

@@ -7,10 +7,15 @@ import { describe, expect, test } from '@jest/globals';
 import { restContinuation } from '../public/scripts/multihog/spell-preparation.js';
 
 import {
+    combatFooterReminder,
     composeNarratorMessages,
     composePromptContributions,
     makeRngQueue,
 } from '../public/scripts/multihog/prompt-snapshot.js';
+import { buildManagedMainPrompt } from '../public/scripts/multihog/managed-main.js';
+import { combatDirective } from '../public/scripts/multihog/combat-batches.js';
+import { buildStartCombatDirective } from '../public/scripts/multihog/combat-tool-contract.js';
+import { RT_PROMPTS } from '../public/scripts/extensions/multihog/constants.js';
 import { write as writeCharacterCard } from '../src/character-card-parser.js';
 import { loadPromptSources } from '../src/multihog/prompt-sources.js';
 import { CHAT_COMPLETION_ORDER_ID, withLegacyPromptSlots } from '../public/scripts/multihog/sillytavern-legacy-prompts.js';
@@ -20,6 +25,31 @@ function sequentialRandom() {
     return () => {
         value = (value + 0.17) % 1;
         return value;
+    };
+}
+
+function mappedFooterSnapshot(currentLocation, action) {
+    const hostDocument = {
+        version: 3, site: 'Rustport', kind: 'SETTLEMENT',
+        areas: [{ id: 'dock', name: 'Dock Ward' }, { id: 'market', name: 'Market' }], assets: [],
+    };
+    const childDocument = {
+        version: 3, site: 'Rustport :: Dock Ward :: Flooded Sewers', kind: 'DUNGEON', hostSite: 'Rustport',
+        areas: [{ id: 'grate', name: 'Treatment Grate' }, { id: 'sump', name: 'Lower Sump' }], assets: [],
+    };
+    return {
+        components: {
+            'global-config': { value: { enabled: true, rngEnabled: false } },
+            tracker: { value: { currentMemo: '[TIME] Dawn [/TIME]\n[XP]Level: 4 | XP: 2,700/6,500[/XP]' } },
+        },
+        lore: { maps: {
+            host: { siteRoot: hostDocument.site, entryId: 'LOC:1', mapChunks: [JSON.stringify(hostDocument)] },
+            child: { siteRoot: childDocument.site, entryId: 'LOC:2', mapChunks: [JSON.stringify(childDocument)] },
+        } },
+        chat: { messages: [
+            { payload: { is_user: false, mes: `You pause to take stock.\n(Location: ${currentLocation})` } },
+            { payload: { is_user: true, mes: action } },
+        ] },
     };
 }
 
@@ -601,6 +631,120 @@ describe('first-party prompt composer', () => {
         expect(finalMessage.content).not.toContain('XP_TABLE');
     });
 
+    test('keeps the active map canon next to the action after travel prose and mentioned maps', () => {
+        const action = 'I inspect the grate without moving and consider Sunken Archive.';
+        const snapshot = mappedFooterSnapshot(
+            'Rustport, Dock Ward, Flooded Sewers, Treatment Grate',
+            action,
+        );
+        snapshot.lore.activeEntries = [{ id: 'LOC:3', category: 'LOCATION', label: 'Rustport', content: 'A port city.' }];
+        snapshot.lore.maps.mentioned = {
+            siteRoot: 'Sunken Archive', entryId: 'LOC:4',
+            mapChunks: [JSON.stringify({
+                version: 3, site: 'Sunken Archive', kind: 'DUNGEON',
+                areas: [{ id: 'entry', name: 'Archive Entry' }], assets: [],
+            })],
+        };
+        snapshot.spatialScene = { distanceUnit: 'km', current: { site: 'Rustport' } };
+        const current = composeNarratorMessages(snapshot)
+            .find(message => String(message.content).includes('### CURRENT USER INPUT'));
+        const content = current.content;
+        const inputPosition = content.indexOf('### CURRENT USER INPUT');
+        const endMarker = '[/DUNGEON_REALITY]';
+        const blocks = [...content.matchAll(/^\[DUNGEON_REALITY — INTERNAL GM CANON\]\nSite: ([^\n]+)/gm)]
+            .map(match => ({
+                site: match[1], start: match.index,
+                end: content.indexOf(endMarker, match.index) + endMarker.length,
+            }));
+
+        expect(blocks.map(block => block.site)).toEqual([
+            'Sunken Archive',
+            'Rustport :: Dock Ward :: Flooded Sewers',
+        ]);
+        expect(content.indexOf('[MAPPED_SITES — INTERNAL]')).toBeLessThan(blocks[0].start);
+        expect(content.indexOf('Geography follows a strict three-level hierarchy')).toBeLessThan(blocks[0].start);
+        expect(content.indexOf('## ACTIVE LORE (AGENT)')).toBeLessThan(blocks[0].start);
+        expect(content.indexOf('<end_of_output_footer>')).toBeLessThan(blocks[0].start);
+        expect(content.slice(blocks.at(-1).end, inputPosition).trim()).toBe('');
+        expect(content.indexOf(action)).toBeGreaterThan(inputPosition);
+    });
+
+    test('omits retired map-footer-reminder and keeps footer guidance inside MAPPED_SITES', () => {
+        const snapshot = mappedFooterSnapshot(
+            'Rustport, Dock Ward, Flooded Sewers, Treatment Grate',
+            'I inspect the grate without moving.',
+        );
+        const { contributions } = composePromptContributions(snapshot);
+        expect(contributions.some(item => item.kind === 'map-footer-reminder')).toBe(false);
+
+        const messages = composeNarratorMessages({ ...snapshot, contributions });
+        expect(composeNarratorMessages({ ...snapshot, contributions })).toEqual(messages);
+        const combined = messages.map(message => String(message.content)).join('\n');
+        expect(combined).not.toContain('[MAPPED LOCATION FOOTER — CURRENT ACTION]');
+        expect(combined.match(/On entry and every turn inside/g)).toHaveLength(1);
+        expect(combined).toContain('using one exact area name from the occupied map and preserving its spelling and punctuation');
+        expect(combined).toContain('When the current footer already names the mapped site, movement within it or through its hosted gateways is local narration, not world travel: do not call travel; update the Location footer instead.');
+
+        const whitespaceReply = composeNarratorMessages({
+            contributions: [{ kind: 'managed-main', content: 'Narrate.' }],
+            mode: 'reply', instruction: '   ',
+            chat: { messages: [{ payload: { is_user: false, mes: 'Earlier scene.' } }] },
+        });
+        expect(whitespaceReply.at(-1)).toEqual({ role: 'user',
+            content: 'Write the next assistant reply, continuing the narrative from the committed conversation.' });
+    });
+
+    test('omits maps contribution when global enabled is false and excludes retired reminder at gateways', () => {
+        const snapshot = mappedFooterSnapshot('Rustport, Dock Ward', 'I enter the flooded sewers.');
+        const { contributions } = composePromptContributions(snapshot);
+        expect(contributions.some(item => item.kind === 'map-footer-reminder')).toBe(false);
+        const mapsContent = contributions.find(item => item.kind === 'maps')?.content || '';
+        expect(mapsContent).toContain('[MAPPED_SITES — INTERNAL]');
+
+        const disabled = mappedFooterSnapshot('Rustport, Dock Ward', 'I enter the flooded sewers.');
+        disabled.components['global-config'].value.enabled = false;
+        expect(composePromptContributions(disabled).contributions
+            .some(item => ['maps', 'map-footer-reminder'].includes(item.kind))).toBe(false);
+    });
+
+    const thresholdCases = [
+        ['Rustport, Dock Ward', 'sump', 'Lower Sump'],
+        ['Rustport, Dock Ward, Flooded Sewers, Lower Sump', 'sump', 'Dock Ward'],
+        ['Rustport, Dock Ward, Flooded Sewers, Treatment Grate', 'sump', null],
+        ['Rustport, Market', 'sump', null],
+        ['Rustport, Dock Ward', 'missing', null],
+        ['Rustport, Dock Ward', undefined, null],
+    ];
+    for (const [location, entranceAreaId, expected] of thresholdCases) {
+        test(`previews the scoped opposite threshold from ${location} with entrance ${entranceAreaId}`, () => {
+            const snapshot = mappedFooterSnapshot(location, 'I look through the opening.');
+            const { host, child } = snapshot.lore.maps;
+            host.document = JSON.parse(host.mapChunks[0]);
+            child.document = JSON.parse(child.mapChunks[0]);
+            delete host.mapChunks;
+            delete child.mapChunks;
+            Object.assign(child, { hostEntryId: host.entryId, hostAreaId: 'dock' });
+            child.document.entranceAreaId = entranceAreaId;
+            child.document.areas[1].geometry = ['Stone steps under shallow water.'];
+            child.document.assets.push({ id: 'trap', name: 'Sluice trap', kind: 'TRAP', state: 'DISABLED',
+                knowledge: 'UNREVEALED', location: 'sump', cause: 'The sluice cable snapped.' });
+            child.document.assets.push({ id: 'sentry', name: 'Hidden sentry', kind: 'CREATURE', state: 'ACTIVE',
+                knowledge: 'UNREVEALED', location: 'sump' });
+            child.document.assets.push({ id: 'elsewhere', name: 'Distant secret', kind: 'CREATURE', state: 'ACTIVE',
+                knowledge: 'UNREVEALED', location: 'grate' });
+            const before = structuredClone(snapshot);
+            const canon = composePromptContributions(snapshot).contributions.find(item => item.kind === 'maps').content;
+            const preview = canon.match(/### Hosted threshold previews\n([\s\S]*?)\n\n### Player-observable Location history/)?.[1];
+            const facts = String(preview);
+            expect(facts.match(/ — (.*?) \[/)?.[1] ?? null).toBe(expected);
+            expect(facts.includes('Stone steps under shallow water.')).toBe(expected === 'Lower Sump');
+            expect(facts.includes('Hidden sentry')).toBe(expected === 'Lower Sump');
+            expect(facts.includes('The sluice cable snapped.')).toBe(expected === 'Lower Sump');
+            expect(facts).not.toContain('Distant secret');
+            expect(snapshot).toEqual(before);
+        });
+    }
+
     test('injects Summaryception summaries and skips hidden or ghosted messages without losing story text', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-summaryception-'));
         const database = new DatabaseSync(':memory:');
@@ -748,5 +892,42 @@ describe('first-party prompt composer', () => {
 
         database.close();
         fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    test('disabling CYOA strips assistant history choices and omits CYOA wording across prompts and combat directives', () => {
+        const snapshot = {
+            components: {
+                'global-config': { value: { enabled: true } },
+                'campaign-config': { value: { syspromptModules: { CYOA_mode: false, end_of_output_footer: true } } },
+            },
+            chat: {
+                messages: [
+                    { id: 'u1', payload: { is_user: true, mes: 'Look around.' } },
+                    { id: 'a1', payload: { is_user: false, mes: 'You see a hall.\n<choices><button>Open door</button></choices>' } },
+                    { id: 'u2', payload: { is_user: true, mes: 'I enter.' } },
+                ],
+            },
+        };
+        const messages = composeNarratorMessages(snapshot);
+        const assistant = messages.find(m => m.role === 'assistant');
+        expect(assistant.content).toContain('You see a hall.');
+        expect(assistant.content).not.toContain('<choices>');
+        expect(messages.at(-1).content).not.toContain('<CYOA_mode>');
+        expect(combatFooterReminder(snapshot)).not.toMatch(/<\/choices>|choices/i);
+
+        const main = buildManagedMainPrompt(RT_PROMPTS['sysprompt.txt'], {
+            enabled: true,
+            syspromptModules: { CYOA_mode: false },
+        });
+        expect(main).not.toMatch(/<choices>|CYOA options/i);
+
+        const directive = combatDirective(
+            { batchSize: 1, totalRemaining: 1, playerRound: 2, final: true, slice: [{ id: 'p', role: 'player', round: 1, name: 'Aldric', type: 'PC' }] },
+            0,
+            undefined,
+            { cyoaEnabled: false },
+        );
+        expect(directive).not.toMatch(/CYOA|noncombat choices/i);
+        expect(buildStartCombatDirective({ cyoaEnabled: false })).not.toMatch(/CYOA/i);
     });
 });

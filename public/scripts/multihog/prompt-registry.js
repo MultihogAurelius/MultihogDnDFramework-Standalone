@@ -1,5 +1,6 @@
 import * as spatialPrompts from './spatial-prompts.js';
 import { LORE_TIME_WRITER, LORE_TIME_READER } from './lore-time-prompts.js';
+import { LOCATION_OVERVIEW_AUTONOMOUS, LOCATION_OVERVIEW_INSPECTION, LOCATION_OVERVIEW_REVIEW } from './location-overview-prompt.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
 import {
     buildCyoaModeBlock,
@@ -25,6 +26,7 @@ import { buildWizardSystemPrompt } from './game-system-contract.js';
 import { creationProfile, creationRequest, creationSystem, expandCreationTemplate } from './creation-prompts.js';
 import { GAMEPLAY_PROMPT_DEFAULTS } from './gameplay-prompts.js';
 import { COMPANION_ACTION_CONTRACT } from './companion-contract.js';
+import { SPECTATOR_PLAYER_CONTRACT } from './spectator-pilot.js';
 import { buildManagedMainPrompt } from './managed-main.js';
 import { extractTopLevelSections } from './prompt-sections.js';
 import { findActiveUnlockedBaseOverride } from '../extensions/multihog/src/state/section-enabled.js';
@@ -430,6 +432,26 @@ function buildStaticEntries() {
             whenSent: 'Every Adventure Companion message. The 4-action security boundary remains fixed.',
             key: 'companionPersonaPrompt',
             originalLocation: { tabId: 'companion', label: 'Adventure Companion', selector: '' },
+        }),
+        makeFieldEntry({
+            id: 'spectator.competitive',
+            name: 'Spectator: Competitive Mode',
+            category: 'narrator',
+            subcategory: 'Spectator Mode',
+            purpose: 'Instructions given to the delegated player pilot when Spectate is set to Competitive Mode.',
+            whenSent: 'Every Spectator pilot decision in Competitive Mode. The player-only visibility contract remains fixed.',
+            key: 'spectatorCompetitivePrompt',
+            originalLocation: { tabId: 'spectator', label: 'Spectate → Competitive Mode', selector: '#spectator-control-strip' },
+        }),
+        makeFieldEntry({
+            id: 'spectator.roleplay',
+            name: 'Spectator: Roleplay Mode',
+            category: 'narrator',
+            subcategory: 'Spectator Mode',
+            purpose: 'Instructions given to the delegated player pilot when Spectate is set to Roleplay Mode.',
+            whenSent: 'Every Spectator pilot decision in Roleplay Mode. The player-only visibility contract remains fixed.',
+            key: 'spectatorRoleplayPrompt',
+            originalLocation: { tabId: 'spectator', label: 'Spectate → Roleplay Mode', selector: '#spectator-control-strip' },
         }),
     );
 
@@ -939,7 +961,7 @@ function buildStaticEntries() {
             category: 'world',
             subcategory: 'Adventure Wizard',
             purpose: 'Generates initial LOC, FAC, and NPC lore entries for a new campaign.',
-            whenSent: 'Create Adventure Wizard entity generation stage.',
+            whenSent: 'Instant Action Advanced entity generation stage.',
             key: 'adventureWizardEntitySystemPrompt',
             originalLocation: { tabId: 'worldprog', label: 'World Progression → Adventure Wizard Prompts', selector: '#rpg_adventure_entity_system_prompt' },
         }),
@@ -949,7 +971,7 @@ function buildStaticEntries() {
             category: 'world',
             subcategory: 'Adventure Wizard',
             purpose: 'Weaves generated entities into a connected setting with loyalties, rivalries, and dependencies.',
-            whenSent: 'Create Adventure Wizard integration pass.',
+            whenSent: 'Instant Action Advanced integration pass.',
             key: 'adventureWizardIntegrationSystemPrompt',
             originalLocation: { tabId: 'worldprog', label: 'World Progression → Adventure Wizard Prompts', selector: '#rpg_adventure_integration_system_prompt' },
         }),
@@ -959,7 +981,7 @@ function buildStaticEntries() {
             category: 'world',
             subcategory: 'Adventure Wizard',
             purpose: 'Drafts the initial starting scene brief for the campaign opening.',
-            whenSent: 'Create Adventure Wizard scenario generation stage.',
+            whenSent: 'Instant Action Advanced scenario generation stage.',
             key: 'adventureWizardScenarioSystemPrompt',
             originalLocation: { tabId: 'worldprog', label: 'World Progression → Adventure Wizard Prompts', selector: '#rpg_adventure_scenario_system_prompt' },
         }),
@@ -978,8 +1000,8 @@ function buildStaticEntries() {
             name: 'Adventure Wizard: Fill for Me',
             category: 'world',
             subcategory: 'Adventure Wizard',
-            purpose: 'Drafts editable Create Adventure form fields (premise, world instructions, tiered map counts and flavor, character setup, and opening hooks) from scratch or from user instructions.',
-            whenSent: 'Create Adventure Fill for Me, Fill for Me with Instructions, or Fill This Page.',
+            purpose: 'Drafts editable campaign setup fields (premise, world instructions, tiered map counts and flavor, character setup, and opening hooks) from scratch or from user instructions.',
+            whenSent: 'Instant Action Advanced — Fill for Me, Fill with Instructions, or Fill Section.',
             key: 'adventureWizardAutofillSystemPrompt',
             originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
         }),
@@ -1054,6 +1076,21 @@ function buildStaticEntries() {
         }),
     );
 
+    for (const [id, name, prompt, whenSent] of [
+        ['LOCATION_OVERVIEW_REVIEW', 'Lorebook Agent: Permanent Location Overview', LOCATION_OVERVIEW_REVIEW],
+        ['LOCATION_OVERVIEW_INSPECTION', 'Lorebook Agent: Overview inspection', LOCATION_OVERVIEW_INSPECTION,
+            'When an ordinary Lorebook Agent pass offers read_entry and location_fields.'],
+        ['LOCATION_OVERVIEW_AUTONOMOUS', 'Lorebook Agent: Map Evolution review', LOCATION_OVERVIEW_AUTONOMOUS],
+    ]) {
+        entries.push(makeReadonlyEntry({
+            id: 'readonly.' + id, name, category: 'lorebook', subcategory: 'Runtime Fragments',
+            purpose: 'Review permanent location descriptions after confirmed changes.',
+            whenSent: whenSent || 'When the corresponding Overview review tool is available.',
+            readonlyReason: 'Bound to the server location-field write contract.',
+            getText: () => prompt,
+        }));
+    }
+
     for (const [name, prompt] of Object.entries({ LORE_TIME_WRITER, LORE_TIME_READER })) {
         entries.push(makeReadonlyEntry({
             id: 'readonly.' + name,
@@ -1089,6 +1126,33 @@ function buildStaticEntries() {
             whenSent: 'Stage 1 of Map Architect site creation.',
             key: 'mapArchitectTopologySystemPrompt',
             originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Architect', selector: '#rpg_map_architect_system_prompt' },
+        }),
+        makeFieldEntry({
+            id: 'maps.worldInstructions', name: 'Standing world instructions', category: 'maps', subcategory: 'Map Architect',
+            purpose: 'Sets the priority of campaign and location guidance against established facts.',
+            whenSent: 'With nonblank guidance in World Progression, Map Architect, Map Updater, Map Evolution and Map Studio. The Narrator receives campaign guidance only.',
+            key: 'worldInstructionsPrompt', emptyMeansDefault: true,
+        }),
+        makeFieldEntry({
+            id: 'maps.worldDraft', name: 'Generate World', category: 'maps', subcategory: 'Map Architect',
+            purpose: 'Designs named regions, connected sites, placement hints, inhabitants, roads, factions and lore from the premise, counts and map guidance.',
+            whenSent: 'On Generate World or Regenerate World in Create or Manage Worlds.',
+            key: 'worldDraftSystemPrompt',
+            originalLocation: { tabId: 'maparchitect', label: 'Create or Manage Worlds', selector: '.rt-world-package' },
+        }),
+        makeFieldEntry({
+            id: 'maps.chronicle', name: 'Visualization Agent: Chronicle', category: 'maps', subcategory: 'Map Architect',
+            purpose: 'Writes persisted local history, optional map replay captions, and routine-event classifications from server-resolved committed evidence and budgeted historical context.',
+            whenSent: 'When an author writes or regenerates a Chronicle account or enables automatic writing after a simulation tick.',
+            key: 'chronicleSystemPrompt',
+            originalLocation: { tabId: 'maparchitect', label: 'Chronicle', selector: '.rt-sim-chronicle-item' },
+        }),
+        makeFieldEntry({
+            id: 'maps.studio', name: 'Map Studio assistant', category: 'maps', subcategory: 'Map Architect',
+            purpose: 'Reviews proposed expansions, site audits and recorded simulation changes.',
+            whenSent: 'On request in Map Studio or a simulation report.',
+            key: 'mapStudioSystemPrompt',
+            originalLocation: { tabId: 'maparchitect', label: 'Map Studio', selector: '.rt-map-studio' },
         }),
         makeFieldEntry({
             id: 'maps.architectPlacement',
@@ -1257,6 +1321,56 @@ function buildStaticEntries() {
 
     // 11. Read-only fixed structural & technical contracts (inspectable & searchable)
     entries.push(
+        makeReadonlyEntry({
+            id: 'readonly.hostedThresholdGuidance',
+            name: 'Hosted Threshold Previews',
+            category: 'narrator',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Supplies private destination facts at a verified hosted threshold before narration.',
+            whenSent: 'With the active map when the party is at a linked gateway or entrance.',
+            readonlyReason: 'Destination identity and current facts come from scoped map records.',
+            getText: () => spatialPrompts.HOSTED_THRESHOLD_GUIDANCE,
+        }),
+        makeReadonlyEntry({
+            id: 'readonly.mappedFooterGuidance',
+            name: 'Mapped Location Footer Breadcrumb',
+            category: 'narrator',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Requires the complete mapped path, every gateway and dungeon/interior title, and the exact occupied area in Location.',
+            whenSent: 'Inside [MAPPED_SITES — INTERNAL] when mapped sites exist.',
+            readonlyReason: 'Canonical geography and room identity are server-owned; the reconciliation gate projects the final footer from committed occupancy.',
+            getText: () => spatialPrompts.MAPPED_FOOTER_GUIDANCE,
+        }),
+        makeReadonlyEntry({
+            id: 'readonly.spectatorPlayerContract',
+            name: 'Spectator Player Visibility Contract',
+            category: 'tools',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Enforces the player-only context boundary, orders-vs-facts separation, and plain-action output format for Spectator Mode.',
+            whenSent: 'Appended to every Spectator Mode pilot decision.',
+            readonlyReason: 'Enforces fair play and prevents hidden maps, undiscovered lore, or author instructions from leaking to the player seat.',
+            getText: () => SPECTATOR_PLAYER_CONTRACT,
+        }),
+        makeReadonlyEntry({
+            id: 'readonly.shadowSpatialJudge',
+            name: 'Shadow Spatial Judge (Read-Only)',
+            category: 'narrator',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Independently adjudicates post-narration occupancy (stay, move, unmapped, insufficient_evidence) from redacted narration and a compact spatial graph as part of the reconciliation gate before committing occupancy.',
+            whenSent: 'Before finalizeGeneration on mapped turns, and in the offline shadow replay harness.',
+            readonlyReason: 'Read-only adjudication contract bound to scoped graph IDs and strict input redaction.',
+            getText: () => spatialPrompts.SHADOW_SPATIAL_JUDGE,
+        }),
+        makeReadonlyEntry({
+            id: 'readonly.spatialReconciliationJudge',
+            name: 'Spatial Reconciliation Adjudicator (Read-Only)',
+            category: 'narrator',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Resolves disagreements or abstentions between the Narrator Location candidate and the Shadow Spatial Judge before committing atomic occupancy.',
+            whenSent: 'Only when the Narrator Location candidate and Shadow Spatial Judge disagree, or when shadow judgment abstains or fails validation.',
+            readonlyReason: 'Read-only reconciliation contract bound to scoped graph IDs and strict input redaction; fails closed on uncertain verdicts.',
+            getText: () => spatialPrompts.SPATIAL_RECONCILIATION_JUDGE,
+        }),
         makeReadonlyEntry({
             id: 'readonly.stateMemoInjectPreamble',
             name: 'State Memo Injection Preamble',

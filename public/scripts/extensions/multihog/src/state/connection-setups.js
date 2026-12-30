@@ -122,6 +122,21 @@ export const AGENT_CONNECTION_SETUPS = [
         },
     },
     {
+        key: 'chronicle',
+        label: 'Visualization Agent: Chronicle',
+        settingsKeys: {
+            connectionSource: 'chronicleConnectionSource',
+            connectionProfileId: 'chronicleConnectionProfileId',
+            completionPresetId: 'chronicleCompletionPresetId',
+        },
+        ui: {
+            source: '#rpg_chronicle_connection_source',
+            profile: '#rpg_chronicle_connection_profile',
+            preset: '#rpg_chronicle_completion_preset',
+            profileGroup: '#rpg_chronicle_profile_group',
+        },
+    },
+    {
         key: 'map_runtime',
         label: 'Map Updater',
         settingsKeys: {
@@ -157,6 +172,21 @@ export const AGENT_CONNECTION_SETUPS = [
             profileGroup: '#rpg_map_evolution_profile_group',
 
 
+        },
+    },
+    {
+        key: 'spatial_agent',
+        label: 'Spatial Agent',
+        settingsKeys: {
+            connectionSource: 'spatialAgentConnectionSource',
+            connectionProfileId: 'spatialAgentConnectionProfileId',
+            completionPresetId: 'spatialAgentCompletionPresetId',
+        },
+        ui: {
+            source: '#rpg_spatial_agent_connection_source',
+            profile: '#rpg_spatial_agent_connection_profile',
+            preset: '#rpg_spatial_agent_completion_preset',
+            profileGroup: '#rpg_spatial_agent_profile_group',
         },
     },
     {
@@ -214,6 +244,21 @@ export const AGENT_CONNECTION_SETUPS = [
             profileGroup: '#rpg_adventure_companion_profile_group',
 
 
+        },
+    },
+    {
+        key: 'spectator_pilot',
+        label: 'Spectator Pilot',
+        settingsKeys: {
+            connectionSource: 'spectatorPilotConnectionSource',
+            connectionProfileId: 'spectatorPilotConnectionProfileId',
+            completionPresetId: 'spectatorPilotCompletionPresetId',
+        },
+        ui: {
+            source: '#rpg_spectator_pilot_connection_source',
+            profile: '#rpg_spectator_pilot_connection_profile',
+            preset: '#rpg_spectator_pilot_completion_preset',
+            profileGroup: '#rpg_spectator_pilot_profile_group',
         },
     },
     {

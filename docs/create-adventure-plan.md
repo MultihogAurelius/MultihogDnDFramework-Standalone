@@ -1,6 +1,16 @@
 # Create Adventure — World and Scenario Generation Wizard
 
-## Summary
+## Shipped welcome screen
+
+The shared **World** bar owns selection, creation and simulation. With no saved world selected, **Manage / Create → Fresh campaign settings** edits the next custom launch. [The library manager](../public/scripts/multihog/world-library-manager.js) temporarily hosts the existing bound controls and returns them when the dialog closes. This preserves imports and draft edits without adding a second configuration source. Creating reusable library entries remains a separate action.
+
+[Instant Action](../public/scripts/extensions/multihog/quickstart.js) opens in Simple mode by default. The existing onboarding draft remembers the mode. Simple and Advanced share a single set of genre, name, setup, level and Player Card controls. [Starting level resolution](../public/scripts/extensions/multihog/src/state/instant-action-instructions.js) handles levels 1–20, a 1–10 roll and level-free systems. Verify the values sent to generation with [quickstart-owner.test.js](../public/scripts/extensions/multihog/tests/quickstart-owner.test.js).
+
+**Advanced** replaces Other Ways to Begin. It combines character and opening fields, section autofill and inline review. Its Character only option reuses the short-description path in [card-events.js](../public/scripts/extensions/multihog/src/ui/panel/card-events.js). The coordinator still runs the stages below, using configured connections without per-run model selectors. Verify the welcome markup with [onboarding-persona-options.test.js](../public/scripts/extensions/multihog/tests/onboarding-persona-options.test.js) and the library handoff with the saved-world tests below.
+
+## Original design
+
+The separate panel and tab navigation described in this proposal have been retired.
 
 Offer **Create Adventure** alongside the existing lightweight **Instant Action** path. Create Adventure is a configurable campaign creation wizard that can generate a connected world, incorporate existing SillyTavern material, create a player character against that backdrop, and begin the adventure with a narrated opening.
 
@@ -217,6 +227,15 @@ Show elapsed time, the current operation and entity progress. Allow cancellation
 Retain the existing manual **Choose Scenario** functionality for users who prefer it. The generated wizard opening should be an alternative to selecting a persistent Scenario.
 
 Keep button labels on one line and allow control groups to wrap on narrow screens.
+
+### Saved-world mode (shipped)
+
+When a saved world is selected in the shared **World** bar, the world already embeds its premise, calendar, economy, and entities in its maps and Location entries, so the library hides fresh campaign settings instead of letting them contradict the world's canon:
+
+- World-creation blocks in Fresh campaign settings (Time & Date, Premise, Import Existing Material, Additional Entities counts, World Instructions, Generate Economy Anchor) carry a `data-world-creation` attribute in [renderer.js](../public/scripts/extensions/multihog/renderer.js). `applyWorldCreationLock` in [world-creation-lock.js](../public/scripts/extensions/multihog/src/state/world-creation-lock.js) hides those hosts and disables their controls while a world is selected, mirroring the existing `[data-genre-picker]` treatment; `updateButtons` re-applies the lock last on every render because its loops re-enable controls.
+- `neutralizeWorldCreationInputs` (same module) zeroes the entity counts, import source, economy flag, premise, and world instructions in `readWizardConfig` and `refreshMeta` ([adventure-wizard.js](../public/scripts/extensions/multihog/adventure-wizard.js)) while a world is selected, so stages 2–5 skip and a restored draft cannot silently feed them. Typed values stay in the draft and return when the world is cleared.
+- The run then launches the world, generates the scenario grounded in the campaign lore catalog on the server ([adventure-generation.js](../src/multihog/adventure-generation.js), which also falls back to the campaign's existing economy anchor), creates the character, and defers the opening. Character and opening fields remain editable. Fill Section switches away from a fresh-world target automatically.
+- Verify with [world-creation-lock.test.js](../public/scripts/extensions/multihog/tests/world-creation-lock.test.js) and [adventure-wizard-saved-world.test.js](../public/scripts/extensions/multihog/tests/adventure-wizard-saved-world.test.js).
 
 ## 4. Implementation and persistence
 

@@ -9,6 +9,7 @@ import { editMapAsset } from '../src/lorebooks/map-asset-edit.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { executeMapEvolutionJob } from '../src/multihog/map-evolution-executor.js';
 import { applyGeography, projectWorld } from '../src/lorebooks/spatial-world.js';
 import { executeNarratorJob } from '../src/multihog/narrator-executor.js';
 import { formatCampaignTime } from '../src/multihog/campaign-time.js';
@@ -52,7 +53,13 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
         return new GenerationCoordinator(state, {
             chats, lore, directories,
             readSecret: () => 'fixture-secret',
-            provider: { async *dispatch(req) { yield* dispatchFn(req); } },
+            provider: { async *dispatch(req) {
+                if (req.purpose === 'lorebook-agent') {
+                    yield { type: 'tool_call', id: 'review-noop', name: 'commit', arguments: '{}' };
+                    return;
+                }
+                yield* dispatchFn(req);
+            } },
         });
     }
     function queueSites(siteIds, mutationId = crypto.randomUUID()) {
@@ -167,6 +174,10 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
             chats, lore, directories, readSecret: () => 'fixture-secret',
             testHooks: { rollClashDie: () => { rolls++; return rolls <= 2 ? 6 : 1; } },
             provider: { async *dispatch(req) {
+                if (req.purpose === 'lorebook-agent') {
+                    yield { type: 'tool_call', id: 'review-noop', name: 'commit', arguments: '{}' };
+                    return;
+                }
                 if (req.tools) {
                     yield { type: 'tool_call', id: 'fight', name: 'ResolveClash', arguments: JSON.stringify({
                         attacker_ids: ['goblin-raiders'], defender_ids: ['holm'], attacker_quality: 'trained',
@@ -215,12 +226,17 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
     });
 
     test.each([false, true])('travel commits once, survives reopen and hides unknown roads (echoed tool markup: %s)', async echo => {
-        const scope = chat.chatId;
-        chat = chats.createChat({
-            kind: 'character', ownerKey: 'fixture', name: 'Walk', mutationId: 'walk-chat',
-            messages: [{ is_user: false, mes: 'You step outside. (Location: Cindermouth March, Millbrook Village)' }],
+        chats.commitChat({
+            chatId: chat.chatId,
+            expectedRevision: chat.revision,
+            loadToken: chat.loadToken,
+            mutationId: 'walk-location',
+            operations: [{
+                type: 'message.append',
+                payload: { is_user: false, mes: 'You step outside. (Location: Cindermouth March, Millbrook Village)' },
+            }],
         });
-        setField('campaign-config', 'lorebookScopeId', scope);
+        chat = chats.getChat(chat.chatId);
         setField('campaign-config', 'syspromptModules', { world_maps: true });
         setField('global-config', 'enabled', true);
         setField('scheduler', 'use24hTime', true);
@@ -268,6 +284,78 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
         for (const action of ['player', 'gm']) {
             expect((await map(action)).party).toEqual({ ...tracker.partyTravel.position, territoryIds: [regionId] });
         }
+    });
+
+    async function queueOpenCountryNarrator(mutationId) {
+        chats.commitChat({
+            chatId: chat.chatId,
+            expectedRevision: chat.revision,
+            loadToken: chat.loadToken,
+            mutationId: `${mutationId}-seed`,
+            operations: [{
+                type: 'message.append',
+                payload: { is_user: false, mes: 'You step outside. (Location: Cindermouth March, Millbrook Village)' },
+            }],
+        });
+        chat = chats.getChat(chat.chatId);
+        setField('campaign-config', 'syspromptModules', { world_maps: true });
+        setField('global-config', 'enabled', true);
+        setField('scheduler', 'use24hTime', true);
+        setTime(480);
+        chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: `${mutationId}-queue`, userMessage: { is_user: true, mes: 'Walk east for an hour.' }, profileId: profile.id });
+        new GenerationCoordinator(state, { chats, lore, directories }).runOnce();
+        return state.claimNextJob({ kinds: ['narrator'] });
+    }
+
+    function openCountryConflictProvider(requests, retryText) {
+        return { async *dispatch(req) {
+            requests.push(req);
+            if (requests.length === 1) {
+                yield { type: 'tool_call', id: 'step-conflict', name: 'travel',
+                    arguments: JSON.stringify({ bearing: 'E', distance_km: 4, advance_minutes: 60 }) };
+            } else if (requests.length === 2) {
+                yield { type: 'delta', text: 'You enter Millbrook Village. (Location: Cindermouth March, Millbrook Village)' };
+            } else {
+                yield { type: 'delta', text: retryText };
+            }
+        } };
+    }
+
+    test('open-country travel retries a contradictory mapped-site footer without moving twice', async () => {
+        const job = await queueOpenCountryNarrator('walk-location-conflict');
+        const requests = [];
+        const provider = openCountryConflictProvider(requests, 'You reach a stream. (Location: Cindermouth March, [OPEN])');
+
+        await executeNarratorJob({ repository: state, chats, lore, job, directories, provider, readSecret: () => 'test-key' });
+
+        expect(requests).toHaveLength(3);
+        expect(requests[1].tools).toEqual([]);
+        expect(requests[2].tools).toEqual([]);
+        expect(requests[2].messages.at(-1)).toMatchObject({ role: 'system',
+            content: expect.stringContaining('Committed travel location: Cindermouth March, [OPEN]') });
+        expect(requests[2].messages.filter(message => message.role === 'tool')).toHaveLength(1);
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('You reach a stream. (Location: Cindermouth March, [OPEN])');
+        const tracker = state.getComponent('campaign', chat.chatId, 'tracker').value;
+        expect(tracker.partyTravel).toMatchObject({ location: '[OPEN]', movedKm: 4, now: 540 });
+    });
+
+    test('repeated open-country footer contradiction fails closed without finalizing it', async () => {
+        const job = await queueOpenCountryNarrator('walk-location-conflict-repeat');
+        const requests = [];
+        const provider = openCountryConflictProvider(requests,
+            'You enter Millbrook Village again. (Location: Cindermouth March, Millbrook Village)');
+
+        await expect(executeNarratorJob({ repository: state, chats, lore, job, directories, provider,
+            readSecret: () => 'test-key' })).rejects.toMatchObject({ code: 'TRAVEL_LOCATION_CONFLICT' });
+
+        expect(requests).toHaveLength(3);
+        expect(requests[2].messages.filter(message => message.role === 'tool')).toHaveLength(1);
+        const stored = chats.getChat(chat.chatId);
+        expect(stored.messages.at(-1).is_user).toBe(true);
+        expect(stored.drafts.at(-1).payload.mes).toBe('You enter Millbrook Village again. (Location: Cindermouth March, Millbrook Village)');
+        const tracker = state.getComponent('campaign', chat.chatId, 'tracker').value;
+        expect(tracker.partyTravel).toMatchObject({ location: '[OPEN]', movedKm: 4, now: 540 });
     });
 
     test('projectWorld hides route entrance area IDs from player view while preserving them for GM', () => {
@@ -529,7 +617,42 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
         expect(captures[1].messages[1].content).toContain('Second wave');
     });
 
+    test('private instructions follow stable sites and a destroyed bell stays destroyed across quiet ticks', async () => {
+        const map = lore.getMap(strongholdId).document;
+        map.assets.push({ id: 'bell', name: 'Bronze bell', kind: 'OBJECT', location: 'caves', state: 'DESTROYED', knowledge: 'UNREVEALED' });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'destroyed', operations: [{ op: 'setMap', id: strongholdId, document: map }] });
+        expect(() => setField('campaign-config', 'worldInstructions', { sites: { 'LOC:99999': { premise: 'Foreign' } } }))
+            .toThrow(expect.objectContaining({ code: 'MAP_SCOPE_CONFLICT' }));
+        expect(() => setField('campaign-config', 'worldInstructions', { campaign: 'a'.repeat(8001) }))
+            .toThrow(expect.objectContaining({ code: 'INVALID_WORLD_INSTRUCTIONS' }));
+        setField('campaign-config', 'worldInstructions', { campaign: 'Need real supplies.', sites: {
+            [strongholdId]: { premise: 'A bell summoned keepers.', evolution: 'Respect material losses.', updater: 'Track echoes.' },
+            [villageId]: { evolution: 'Preserve local grain.' },
+        } });
+        for (const hour of [12, 16]) {
+            setTime(hour * 60);
+            queueSites([strongholdId, villageId]);
+            const requests = [];
+            await runCoordinator(async function* (request) {
+                requests.push(request.messages[1].content);
+                yield { type: 'delta', text: '{"noop":true}' };
+            }).waitForIdle();
+            expect(requests).toHaveLength(2);
+            for (const request of requests) {
+                expect(request).toContain('Need real supplies.');
+                expect(request).not.toContain('Track echoes.');
+            }
+            const stronghold = requests.find(prompt => prompt.includes('Respect material losses.'));
+            expect(stronghold).toContain('DESTROYED');
+            expect(stronghold).toContain('A bell summoned keepers.');
+            expect(stronghold).not.toContain('Preserve local grain.');
+            expect(requests.find(prompt => prompt.includes('Preserve local grain.'))).not.toContain('A bell summoned keepers.');
+            expect(lore.getMap(strongholdId).document.assets.find(row => row.id === 'bell').state).toBe('DESTROYED');
+        }
+    });
+
     test('branching remaps LOC IDs inside mapEvolutionJourneys', async () => {
+        setField('campaign-config', 'worldInstructions', { sites: { [villageId]: { premise: 'Flooded village.' } } });
         queueSites([strongholdId], 'q-dep-branch');
         await runCoordinator(async function* () {
             yield { type: 'delta', text: JSON.stringify({
@@ -557,6 +680,8 @@ describe('Slice 1 cross-map transit (Stronghold <-> Village)', () => {
         expect(dstJourney.toSiteId).not.toBe(srcJourney.toSiteId);
         expect(dstJourney.fromSiteId).toMatch(/^LOC:\d+$/);
         expect(dstJourney.toSiteId).toMatch(/^LOC:\d+$/);
+        expect(state.getComponent('campaign', branched.chatId, 'campaign-config').value.worldInstructions.sites)
+            .toEqual({ [dstJourney.toSiteId]: { premise: 'Flooded village.' } });
     });
 
     test('unified compaction commits layered digests, distilled detail with [PRIVATE], and pruned spent props atomically', async () => {
@@ -891,7 +1016,13 @@ describe('Step 3 hosted gateway transit (Chapel <-> Undercroft)', () => {
         return new GenerationCoordinator(state, {
             chats, lore, directories,
             readSecret: () => 'fixture-secret',
-            provider: { async *dispatch(req) { yield* dispatchFn(req); } },
+            provider: { async *dispatch(req) {
+                if (req.purpose === 'lorebook-agent') {
+                    yield { type: 'tool_call', id: 'review-noop', name: 'commit', arguments: '{}' };
+                    return;
+                }
+                yield* dispatchFn(req);
+            } },
         });
     }
     function queueSites(siteIds, mutationId = crypto.randomUUID()) {
@@ -1488,5 +1619,115 @@ describe('Map Evolution ResolveClash autoresolve tool', () => {
             lState.close(); lChats.close(); lLore.close(); lApp.close();
             fs.rmSync(localRoot, { recursive: true, force: true });
         }
+    });
+
+    async function expectMalformedArrivalFails(label, payloadExtra) {
+        const localRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'transit-malformed-'));
+        const localDirs = {
+            root: localRoot,
+            chats: path.join(localRoot, 'chats'),
+            groupChats: path.join(localRoot, 'group chats'),
+            groups: path.join(localRoot, 'groups'),
+            worlds: path.join(localRoot, 'worlds'),
+        };
+        for (const dir of Object.values(localDirs)) fs.mkdirSync(dir, { recursive: true });
+        const lApp = new AppStateRepository(localRoot);
+        const lLore = new LorebookRepository(localRoot);
+        const lChats = new ChatStateRepository(localDirs, { reconcileProjections: false });
+        const lState = new MultihogRepository(localRoot);
+        try {
+            const lChat = lChats.createChat({
+                kind: 'character', ownerKey: 'fixture', name: `Malformed ${label}`, mutationId: 'create',
+                messages: [{ is_user: false, mes: 'Away. (Location: Elsewhere)' }],
+            });
+            const lProfile = lState.saveGenerationProfile({
+                name: 'Evo', provider: 'openai', config: { model: 'm' },
+                secretRefs: { apiKey: 'api_key_openai' }, mutationId: 'prof', expectedRevision: 0,
+            });
+            const setL = (comp, k, v) => {
+                const sc = comp === 'global-config' ? 'global' : 'campaign';
+                const sid = sc === 'global' ? 'current' : lChat.chatId;
+                lState.commitComponent({
+                    scope: sc, scopeId: sid, component: comp, mutationId: crypto.randomUUID(),
+                    expectedRevision: lState.getComponent(sc, sid, comp).revision,
+                    operations: [{ type: 'set', path: k, value: v }],
+                });
+            };
+            setL('global-config', 'mapEvolutionEnabled', false);
+            setL('scheduler', 'use24hTime', true);
+            setL('tracker', 'currentMemo', `[TIME]\nCurrent Time: ${formatCampaignTime(lState.database, lChat.chatId, 16 * 60)}\n[/TIME]`);
+
+            const created = lLore.commitEntries({
+                scopeId: lChat.chatId, mutationId: 'seed',
+                operations: [
+                    {
+                        op: 'create', book: 'Transit', category: 'LOC', label: 'Origin', keys: ['Origin'],
+                        map: { document: { version: 3, site: 'Origin', kind: 'SETTLEMENT',
+                            areas: [{ id: 'gate', name: 'Gate', knowledge: 'KNOWN', geometry: [], connections: [] }], assets: [] } },
+                    },
+                    {
+                        op: 'create', book: 'Transit', category: 'LOC', label: 'Dest', keys: ['Dest'],
+                        map: { document: { version: 3, site: 'Dest', kind: 'SETTLEMENT',
+                            areas: [{ id: 'square', name: 'Square', knowledge: 'KNOWN', geometry: [], connections: [] }], assets: [] } },
+                    },
+                ],
+            });
+            const [originId, destId] = created.created.map(row => row.id);
+            const beforeDoc = lLore.getMap(destId).document;
+            setL('map', 'mapEvolutionJourneys', [{
+                id: 'j-bad-cargo', status: 'in_transit', departureOperationId: 'dep-bad', arrivalOperationId: '',
+                fromSiteId: originId, toSiteId: destId, connectionKind: 'route', routeId: 'r-1', distanceKm: 10,
+                entryAreaId: 'square', departedAtMinutes: 8 * 60, departedAtLabel: 'Day 1, 08:00',
+                travelMinutes: 120, arrivesAtMinutes: 10 * 60, arrivesAtLabel: 'Day 1, 10:00',
+                entityId: 'ent-bad',
+                payload: {
+                    carrier: { id: 'caravan', entity_id: 'ent-bad', kind: 'GROUP', name: 'Caravan', location: 'gate', state: 'ACTIVE', count: 2 },
+                    ...payloadExtra,
+                },
+                handoff: { observable: 'A caravan arrived.', actorIntent: '', sourceThreadIds: [] },
+            }]);
+            lChats.queueEvolutionTask({
+                chatId: lChat.chatId, expectedRevision: lChat.revision, loadToken: lChat.loadToken,
+                profileId: lProfile.id, expectedProfileRevision: lProfile.revision,
+                mutationId: 'malformed-arrival-q', options: { siteIds: [destId] },
+            });
+            let providerCalls = 0;
+            const job = lState.claimNextJob({ kinds: ['map-evolution'] });
+            let caught = null;
+            try {
+                await executeMapEvolutionJob({
+                    repository: lState, chats: lChats, lore: lLore, job, directories: localDirs, readSecret: () => 'x',
+                    provider: { async *dispatch() { providerCalls++; yield { type: 'delta', text: '{"noop":true}' }; } },
+                });
+            } catch (error) {
+                caught = error;
+            }
+            return {
+                code: caught?.code,
+                providerCalls,
+                afterDoc: lLore.getMap(destId).document,
+                beforeDoc,
+                status: lState.getComponent('campaign', lChat.chatId, 'map').value.mapEvolutionJourneys[0].status,
+            };
+        } finally {
+            lState.close(); lChats.close(); lLore.close(); lApp.close();
+            fs.rmSync(localRoot, { recursive: true, force: true });
+        }
+    }
+
+    test('malformed arriving journey with null cargo item fails cleanly without retiring the journey', async () => {
+        const result = await expectMalformedArrivalFails('null cargo item', { cargo: [null] });
+        expect(result.code).toBe('MAP_ARRIVAL_FAILED');
+        expect(result.providerCalls).toBe(0);
+        expect(result.afterDoc).toEqual(result.beforeDoc);
+        expect(result.status).toBe('in_transit');
+    });
+
+    test('malformed arriving journey with object cargo fails cleanly without retiring the journey', async () => {
+        const result = await expectMalformedArrivalFails('object cargo', { cargo: { id: 'crate', kind: 'OBJECT', name: 'Crate', count: 1 } });
+        expect(result.code).toBe('MAP_ARRIVAL_FAILED');
+        expect(result.providerCalls).toBe(0);
+        expect(result.afterDoc).toEqual(result.beforeDoc);
+        expect(result.status).toBe('in_transit');
     });
 });

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { applyGeography, emptyWorld, hiddenLocationIds, isWorldInitialized, nearby, planSiteRoutes, previewPosition, projectWorld, relativePosition, rollRouteCount } from '../src/lorebooks/spatial-world.js';
+import { presentSpatialScene } from '../public/scripts/multihog/spatial-presentation.js';
 import { agentGeography, neighborhood, resolvePartyPlacement, spatialScene } from '../src/multihog/spatial-context.js';
 import { normalizeLocationTier } from '../src/lorebooks/location-tree.js';
 import { prepareWorldChanges, worldRequest } from '../src/multihog/world-map.js';
@@ -591,6 +592,18 @@ test('spatialScene surfaces known routes to known-only sites, resolves occupied 
         expect(inOpen.current.openCountry).toBe(true);
         expect(inOpen.sitesInTerritoryKm).toEqual([['Karrow Ford', 'N', 0]]);
         expect(inOpen.roads).toEqual([['Cutter\'s Run', 'Karrow Ford', 'Nine Watchtowers', 14, 'Cairn at the fork']]);
+        const canonicalWorld = structuredClone(spatial);
+        const canonicalScene = structuredClone(inOpen);
+        const imperial = presentSpatialScene(inOpen, 'imperial');
+        expect(imperial).toMatchObject({
+            distanceUnit: 'mi',
+            sitesInTerritory: [['Karrow Ford', 'N', { value: 0, unit: 'ft' }]],
+            roads: [['Cutter\'s Run', 'Karrow Ford', 'Nine Watchtowers', { value: 8.6992, unit: 'mi' }, 'Cairn at the fork']],
+        });
+        expect(JSON.stringify(imperial)).not.toMatch(/Smugglers|Hidden Crypt|Crypt Road|sitesInTerritoryKm|radiusKm/);
+        expect(presentSpatialScene(inOpen, 'metric')).toEqual(canonicalScene);
+        expect(inOpen).toEqual(canonicalScene);
+        expect(spatial).toEqual(canonicalWorld);
 
         const fix = { scopeId, territoryId: seeded.created[0].id, position: { x: 0.2, y: 6 } };
         const readTravel = partyTravel => travelContext(app.database, scopeId, spatial,

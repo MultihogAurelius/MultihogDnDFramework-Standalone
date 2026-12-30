@@ -46,10 +46,12 @@ describe('captured manual map editor', () => {
     });
     it('retains the exact retry envelope and refuses to substitute another draft after acknowledgement loss', async () => {
         const f = fixture(), editor = await createManualMapEditor('LOC:1', f.options);
+        const moved = { ...editor.document, roomPositions: { square: { x: 150, y: 80 } } };
         f.request.mockRejectedValueOnce(new Error('Lost acknowledgement'));
-        await expect(editor.save(editor.document)).rejects.toThrow('Lost acknowledgement');
-        await expect(editor.save({ site: 'Different' })).rejects.toThrow('pending map edit');
-        await editor.save(editor.document);
+        await expect(editor.save(moved)).rejects.toThrow('Lost acknowledgement');
+        await expect(editor.save(editor.document)).rejects.toThrow('pending map edit');
+        await editor.save(moved);
+        expect(JSON.parse(f.request.mock.calls[2][1].body).command.document).toEqual(moved);
         expect(f.request.mock.calls[1][1].body).toBe(f.request.mock.calls[2][1].body);
     });
     it('does not dispatch a detached edit or publish a late acknowledgement into the new campaign', async () => {
@@ -57,9 +59,11 @@ describe('captured manual map editor', () => {
         f.navigate(); await expect(editor.save(editor.document)).rejects.toMatchObject({ code: 'CHAT_CHANGED' });
         expect(f.request).toHaveBeenCalledTimes(1);
         const g = fixture(), next = await createManualMapEditor('LOC:1', g.options); let finish;
-        g.request.mockImplementationOnce((_url, init) => new Promise(resolve => { finish = () => resolve({ ok: true, json: async () => ({
-            chatId: 'chat-a', entryId: 'LOC:1', mapReplaced: true, affectedIds: ['LOC:1'], mutationId: JSON.parse(init.body).mutationId,
-        }) }); }));
+        g.request.mockImplementationOnce((_url, init) => new Promise(resolve => {
+            finish = () => resolve({ ok: true, json: async () => ({
+                chatId: 'chat-a', entryId: 'LOC:1', mapReplaced: true, affectedIds: ['LOC:1'], mutationId: JSON.parse(init.body).mutationId,
+            }) });
+        }));
         const pending = next.save(next.document); await vi.waitFor(() => expect(g.request).toHaveBeenCalledTimes(2));
         g.navigate(); finish(); expect(await pending).toMatchObject({ detached: true }); expect(g.refresh).not.toHaveBeenCalled();
     });

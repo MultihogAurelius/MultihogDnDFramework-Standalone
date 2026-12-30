@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { cleanMessageContent } from '../memo-processor.js';
+import { cleanMessageContent, formatAgentChatLogFromIndex } from '../memo-processor.js';
 
 describe('Lorebook Agent dungeon-map filtering', () => {
     it('removes private map payloads while preserving visible narration', () => {
@@ -20,6 +20,36 @@ The altar is visibly scorched.`,
         expect(cleaned).not.toContain('undiscovered key');
     });
 
+    it('removes transient markup before opted-in option validation', () => {
+        const story = formatAgentChatLogFromIndex([{ is_user: false,
+            mes: 'Visible before.\\n<details><button>Unclosed</details>\\nVisible after.',
+        }], 0, false, false, { preserveUnchosenOptions: true });
+        expect(story).toContain('Visible before.');
+        expect(story).toContain('Visible after.');
+        expect(story).not.toContain('Unclosed');
+        expect(story).not.toContain('<button>');
+    });
+
+    it('removes nested private payloads before opted-in option marking', () => {
+        const story = formatAgentChatLogFromIndex([{ is_user: false,
+            mes: 'Visible before.\\n<div hidden data-dungeon-map><div>Secret interior</div><div>Secret trailing</div></div>\\nVisible after.',
+        }], 0, false, false, { preserveUnchosenOptions: true });
+        expect(story).toContain('Visible before.');
+        expect(story).toContain('Visible after.');
+        expect(story).not.toContain('Secret interior');
+        expect(story).not.toContain('Secret trailing');
+    });
+
+    it('does not unwrap a private payload through a spoofed class attribute', () => {
+        const story = formatAgentChatLogFromIndex([{ is_user: false,
+            mes: 'Visible before.\\n<div hidden data-dungeon-map data-note=" class=\'rt-cyoa-choices\'"><div>Secret interior</div></div>\\nVisible after.',
+        }], 0, false, false, { preserveUnchosenOptions: true });
+        expect(story).toContain('Visible before.');
+        expect(story).toContain('Visible after.');
+        expect(story).not.toContain('Secret interior');
+        expect(story).not.toContain('OFFERED OPTION TEXT');
+    });
+
     it('keeps [MAP] out of Lorebook Agent context and defers occupancy to Map Updater', () => {
         const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
         const contextSource = readFileSync(new URL('../../../../../src/multihog/lorebook-agent-context.js', import.meta.url), 'utf8');
@@ -34,7 +64,7 @@ The altar is visibly scorched.`,
         expect(executorSource).not.toContain("name: 'inspect_map'");
         expect(executorSource).not.toContain('commitProperties.map');
         expect(contextSource).toContain('Map occupancy is maintained by the Map Updater');
-        expect(contextSource).toContain('Parsed from the narrator status footer and may lag');
+        expect(contextSource).toContain('Authoritative committed occupancy.');
         expect(hookSource).not.toContain('syncDungeonLoreAgentActivation');
         expect(hookSource).not.toContain('buildMappedSitesInjection');
         expect(hookSource).not.toContain('stripDungeonRealityBlocksFromPrompt');

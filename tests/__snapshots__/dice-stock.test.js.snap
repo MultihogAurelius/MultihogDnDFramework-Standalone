@@ -28,6 +28,7 @@ Pop lines in order (1, 2, 3...). Each line has labeled dice (d20=, d4=, d6=, d8=
 </rng_queue_instructions>
 
 ROLL FORMAT (strict):
+- Put every attack, save, skill check, and damage roll on its own line. Leave a blank line before and after each roll; never place narration on the same line as a roll.
 - Attack: *(Attack: 12 [Roll] + 1 [Mod] = 13 vs AC 14)*
 - Save / effect: *(Dexterity Save: 12 [Roll] + 3 [Mod] = 15 vs DC 14)*
 - Damage: *(Damage: d10 + 3 → 8 piercing)*
@@ -61,7 +62,7 @@ exports[`stock provider contract d20 1`] = `
     },
   ],
   "instructions": "<rng_system>
-For each roll, call RollTheDice with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail.
+For each roll, call RollTheDice with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Put each roll on its own line with a blank line before and after; never put narration on a roll line. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail.
 
 DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
 Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).
@@ -155,7 +156,7 @@ exports[`stock provider contract legacy 1`] = `
     },
   ],
   "instructions": "<rng_system>
-For each roll, call RollTheDice with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail.
+For each roll, call RollTheDice with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Put each roll on its own line with a blank line before and after; never put narration on a roll line. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail.
 
 DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
 Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).
@@ -207,7 +208,7 @@ exports[`stock provider contract mixed 1`] = `
     },
   ],
   "instructions": "<rng_system>
-For each roll, call RollTheDice with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail.
+For each roll, call RollTheDice with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Put each roll on its own line with a blank line before and after; never put narration on a roll line. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail.
 
 DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
 Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).
@@ -368,7 +369,7 @@ exports[`stock provider contract percent 1`] = `
     },
   ],
   "instructions": "<rng_system>
-For each roll, call RollTheDiceD100 with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail. For percentage checks, pass the trigger chance as dc (roll ≤ dc).
+For each roll, call RollTheDiceD100 with the DC included in the tool parameters; set the DC before seeing the result. Output the DC, roll, and success/failure in parentheses. Put each roll on its own line with a blank line before and after; never put narration on a roll line. Use one formula per call. Independent rolls may use parallel calls. For table lookups use the raw result, ignoring pass/fail. For percentage checks, pass the trigger chance as dc (roll ≤ dc).
 
 DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
 Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).

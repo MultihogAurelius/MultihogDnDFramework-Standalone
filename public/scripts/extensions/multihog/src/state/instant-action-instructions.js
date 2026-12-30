@@ -37,8 +37,7 @@ const INSTANT_ACTION_LEVEL_MAX = 10;
 
 /**
  * Roll a random starting level for Instant Action (1–10 inclusive).
- * Instant Action does not use the Other Ways level dropdown — only Initial Setup
- * can override this roll when it names an explicit level.
+ * An explicit level in Initial Setup overrides the roll during character generation.
  * @param {() => number} [random] 0..1 RNG for tests
  * @returns {number}
  */
@@ -49,20 +48,21 @@ export function rollInstantActionLevel(random = Math.random) {
 }
 
 /**
- * Instant Action starts at Level 1 unless Random Level is on (then 1–10).
- * Systems set to N/A — No Levels stay level-free. Initial Setup can still
- * override a numeric level later when it names one.
- * @param {{ noLevel?: boolean, randomLevel?: boolean, random?: () => number }} [opts]
+ * Instant Action uses the selected level, defaulting to 1. Random Level rolls 1–10.
+ * N/A skips the roll. Explicit Initial Setup levels are applied later.
+ * @param {{ noLevel?: boolean, level?: number|string, randomLevel?: boolean, random?: () => number }} [opts]
  * @returns {number|null}
  */
 export function resolveInstantActionStartingLevel({
     noLevel = false,
+    level = 1,
     randomLevel = false,
     random = Math.random,
 } = {}) {
     if (noLevel) return null;
     if (randomLevel) return rollInstantActionLevel(random);
-    return 1;
+    const selected = Number(level);
+    return Number.isInteger(selected) && selected >= 1 && selected <= 20 ? selected : 1;
 }
 
 /** @returns {{ min: number, max: number }} */

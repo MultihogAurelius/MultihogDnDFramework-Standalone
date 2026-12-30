@@ -744,4 +744,10 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
         description: 'Companion persona and conversational guidance (the 4-action security contract remains fixed)',
         keys: ['companionPersonaPrompt'],
     },
+    {
+        id: 'spectator',
+        label: 'Spectator Mode',
+        description: 'Competitive and Roleplay pilot preset instructions (the player-only visibility contract remains fixed)',
+        keys: ['spectatorCompetitivePrompt', 'spectatorRoleplayPrompt'],
+    },
 ];

@@ -285,6 +285,9 @@ export async function openMapEvolutionTestingGround({ siteId = '' } = {}) {
         const redoPass = [...(sandbox.history || [])].reverse().find(row => row.undone);
         popup.innerHTML = `
             <div class="rt-map-evo-debug-title"><i class="fa-solid fa-flask"></i> Map Evolution Sandbox</div>
+            <div class="rt-map-studio rt-studio-bar"><button type="button" data-debug-action="simulation">
+                <i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> World Simulation
+            </button></div>
             <p class="rt-map-evo-debug-lead">Advance time, spawn or kill entities with causes, and run Evolution without playing through the campaign. Changes write to this chat's maps and [TIME] block. Undo reverses only the fields and maps changed by the last pass; Redo restores its saved result without another model call. Up to five passes are kept, including across reloads. Conflicting later edits are never overwritten.</p>
             <label class="rt-map-evo-debug-site">Site
                 <select data-debug="site">${optionList(sites, sandbox.siteId)}</select>
@@ -427,6 +430,10 @@ export async function openMapEvolutionTestingGround({ siteId = '' } = {}) {
     });
 
     const bind = () => {
+        on('[data-debug-action="simulation"]', 'click', async () => {
+            const { openWorldSimulation } = await import('./world-simulation.js');
+            await openWorldSimulation({ siteId: sandbox.siteId });
+        });
         on('[data-debug="site"]', 'change', async (event) => {
             await reload(event.target.value);
         });

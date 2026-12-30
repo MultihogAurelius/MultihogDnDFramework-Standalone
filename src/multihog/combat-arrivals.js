@@ -1,5 +1,5 @@
 import { encounterSchedule, planCombat } from '../../public/scripts/multihog/combat-batches.js';
-import { extractCombatBlock, rollCombatInitiative } from '../../public/scripts/multihog/combat-tool-contract.js';
+import { extractCombatBlock, isUnsafeCombatantName, rollCombatInitiative } from '../../public/scripts/multihog/combat-tool-contract.js';
 import { parseCombatants, parseCombatSideHeader } from '../../public/scripts/extensions/multihog/src/state/combat-persistence.js';
 
 export function occupiedNames(tracker) {
@@ -18,12 +18,13 @@ export function insertCombatants(tracker, run, entities, party, rollDie, memo = 
     if (!Array.isArray(schedule?.actors) || !Array.isArray(schedule.entries) || blocks.length !== 1 || memo.match(/\[\/?COMBAT\]/gi)?.length !== 2) return null;
     const block = blocks[0][0];
     const newline = block.includes('\r\n') ? '\r\n' : '\n';
-    const lines = block.split(newline);
+    const lines = block.split(/\r?\n/);
+    if (!/^\[COMBAT\]\s*$/i.test(lines[0]) || !/^\s*\[\/COMBAT\]$/i.test(lines.at(-1))) return null;
     const positions = test => lines.flatMap((line, index) => test(line) ? [index] : []);
     const order = positions(line => /^\s*Initiative\/Turn Order:/i.test(line));
     const allies = positions(line => parseCombatSideHeader(line) === 'allies');
     const enemies = positions(line => parseCombatSideHeader(line) === 'enemies');
-    if (order.length !== 1 || enemies.length !== 1 || allies.length > 1 || allies[0] < enemies[0]) return null;
+    if (order.length !== 1 || enemies.length !== 1 || allies.length > 1 || allies[0] < enemies[0] || order[0] >= enemies[0]) return null;
     const orderLine = lines[order[0]];
     const tokens = orderLine.slice(orderLine.indexOf(':') + 1).split('->');
     const totals = tokens.map(token => Number(token.trim().match(/\(([+-]?\d+(?:\.\d+)?)\)$/)?.[1]));
@@ -32,7 +33,7 @@ export function insertCombatants(tracker, run, entities, party, rollDie, memo = 
     const occupied = occupiedNames(tracker);
     for (const token of tokens) occupied.add(token.trim().replace(/\s*\([+-]?\d+(?:\.\d+)?\)$/, '').toLowerCase());
     for (const { name } of [...entities, ...party]) {
-        if (occupied.has(name.toLowerCase()) || /->|[\r\n[\]:]/.test(name)) return null;
+        if (occupied.has(name.toLowerCase()) || isUnsafeCombatantName(name)) return null;
         occupied.add(name.toLowerCase());
     }
     const { entries } = rollCombatInitiative(entities, party, { rollDie });
@@ -68,12 +69,14 @@ export function insertCombatantsWithOrder(tracker, run, entities, orderResult, m
     if (!Array.isArray(schedule?.actors) || blocks.length !== 1 || memo.match(/\[\/?COMBAT\]/gi)?.length !== 2) return null;
     const block = blocks[0][0];
     const newline = block.includes('\r\n') ? '\r\n' : '\n';
-    const lines = block.split(newline);
+    const lines = block.split(/\r?\n/);
+    if (!/^\[COMBAT\]\s*$/i.test(lines[0]) || !/^\s*\[\/COMBAT\]$/i.test(lines.at(-1))) return null;
     const positions = test => lines.flatMap((line, index) => test(line) ? [index] : []);
     const order = positions(line => /^\s*Initiative(?:\s*\/\s*turn order)?\s*:/i.test(line));
     const allies = positions(line => parseCombatSideHeader(line) === 'allies');
     const enemies = positions(line => parseCombatSideHeader(line) === 'enemies');
-    if (order.length !== 1 || enemies.length !== 1 || allies.length > 1 || allies[0] < enemies[0]) return null;
+    if (order.length !== 1 || enemies.length !== 1 || allies.length > 1 || allies[0] < enemies[0] || order[0] >= enemies[0]) return null;
+    if (entities.some(entity => isUnsafeCombatantName(entity.name))) return null;
 
     lines[order[0]] = orderResult.orderLine;
     const additions = side => entities.filter(entity => entity.side === side).flatMap(entity => entity.lines);

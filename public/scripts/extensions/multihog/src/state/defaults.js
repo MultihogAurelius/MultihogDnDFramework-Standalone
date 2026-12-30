@@ -152,6 +152,7 @@ export function buildDefaultSettings() {
         debugBenchEta: false,
         showReplySavedBanner: false,
         verboseLogging: false,
+        verboseLoggingAlways: false,
 
         connectionSource: "default",
 
@@ -161,6 +162,9 @@ export function buildDefaultSettings() {
         adventureCompanionConnectionSource: "default",
         adventureCompanionConnectionProfileId: "",
         adventureCompanionCompletionPresetId: "",
+        spectatorPilotConnectionSource: "default",
+        spectatorPilotConnectionProfileId: "",
+        spectatorPilotCompletionPresetId: "",
 
         adventureCompanionMaxTokens: 0,
         characterCreationConnectionSource: "default",
@@ -1252,6 +1256,12 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
         mapArchitectSystemPrompt: DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT,
 
         mapArchitectConnectionSource: "default",
+        chronicleConnectionSource: 'default',
+        chronicleConnectionProfileId: '',
+        chronicleCompletionPresetId: '',
+        spatialAgentConnectionSource: 'default',
+        spatialAgentConnectionProfileId: '',
+        spatialAgentCompletionPresetId: '',
 
         mapArchitectConnectionProfileId: "",
 
@@ -1305,6 +1315,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 
         mapEvolutionDirectLookback: 10,
 
+        worldInstructions: { campaign: '', sites: {} },
         mapEvolutionCurveballs: structuredClone(MAP_EVOLUTION_CURVEBALL_DEFAULTS),
 
         mapArchitectDirectPrompt: '',

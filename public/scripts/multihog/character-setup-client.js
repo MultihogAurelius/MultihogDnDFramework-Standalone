@@ -3,6 +3,7 @@ import { runManualTracker } from './tracker-actions.js';
 import { flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { readCharacterCreationMemo } from './character-creator-state.js';
 import { extractCharNameFromMemo } from '../extensions/multihog/src/state/player-identity.js';
+import { getSelectedSavedWorld } from './selected-world-state.js';
 
 export const CHARACTER_CREATION_GENRES = Object.freeze({ fantasy: 'Fantasy', realistic: 'Modern', scifi: 'Sci-Fi', horror: 'Horror' });
 let openingCampaign = false;
@@ -11,23 +12,28 @@ let campaignAwaitingName;
 const detached = () => Object.assign(new Error('The chat changed during character setup.'), { code: 'CHARACTER_SETUP_DETACHED' });
 
 /** Do not continue character onboarding after a failed, cancelled or detached committed task. */
-export function captureCharacterSetupSession() {
+export function captureCharacterSetupSession(expectedChatId = null) {
     const identity = getChatIdentity();
     const signal = getChatViewSignal();
     if (identity.state !== 'loaded' || !identity.chatId) throw new Error('Load a campaign before creating a character.');
+    if (expectedChatId && identity.chatId !== expectedChatId) throw detached();
     const assertCurrent = () => {
         const current = getChatIdentity();
-        if (signal.aborted || current.state !== 'loaded' || current.chatId !== identity.chatId) throw detached();
+        if (signal.aborted || current.state !== 'loaded' || current.chatId !== identity.chatId
+            || (expectedChatId && current.chatId !== expectedChatId)) throw detached();
     };
     return { chatId: identity.chatId, assertCurrent };
 }
 
 /** Only an explicitly empty chat view can open a fresh campaign. */
-export async function ensureCharacterSetupSession({ genre, prepare } = {}) {
+export async function ensureCharacterSetupSession({ genre, prepare, expectedChatId = null } = {}) {
     if (openingCampaign) throw new Error('A campaign is already opening for character setup.');
     const target = getChatIdentity(), signal = getChatViewSignal();
-    if (target.state !== 'unloaded' || target.chatId) {
-        const session = captureCharacterSetupSession();
+    if (expectedChatId && (target.state !== 'loaded' || target.chatId !== expectedChatId)) throw detached();
+    const savedWorld = !expectedChatId ? getSelectedSavedWorld() : null;
+    const hasSelectedWorld = Boolean(savedWorld?.worldId && Number.isInteger(savedWorld.revision) && savedWorld.revision >= 1);
+    if ((target.state !== 'unloaded' || target.chatId) && !hasSelectedWorld) {
+        const session = captureCharacterSetupSession(expectedChatId);
         if (prepare) {
             await flushStateSaves();
             session.assertCurrent();
@@ -37,13 +43,40 @@ export async function ensureCharacterSetupSession({ genre, prepare } = {}) {
         return session;
     }
 
-    const assertAvailable = () => { if (signal.aborted || getChatIdentity().state !== 'unloaded') throw detached(); };
+    const assertAvailable = () => {
+        const current = getChatIdentity();
+        if (signal.aborted || current.state !== target.state || current.chatId !== target.chatId) throw detached();
+    };
     openingCampaign = true;
     try {
         await flushStateSaves();
         assertAvailable();
         if (prepare) await prepare();
         assertAvailable();
+        if (hasSelectedWorld) {
+            const { characters, this_chid } = await import('../../script.js');
+            let avatar = characters[this_chid]?.avatar || '';
+            if (!avatar) {
+                const { ensureDefaultNarratorCard } = await import('../extensions/multihog/src/ui/game-master-card.js');
+                avatar = await ensureDefaultNarratorCard(signal);
+            }
+            if (!avatar) throw new Error('Choose a Narrator before launching this world.');
+            assertAvailable();
+            const { createAdventureWorldLauncher } = await import('./adventure-world-launch.js');
+            // Do not pass the outgoing chat view signal into launch(): openCharacterChat() clears
+            // and aborts the previous view while switching to the newly installed world chat.
+            const created = await createAdventureWorldLauncher().launch({
+                worldId: savedWorld.worldId,
+                revision: savedWorld.revision,
+                name: `${savedWorld.title || 'Saved World'} Adventure`,
+                ownerKey: avatar.replace(/\.png$/i, ''),
+                avatar,
+            });
+            const current = getChatIdentity();
+            if (current.state !== 'loaded' || current.chatId !== created.chatId) throw detached();
+            campaignAwaitingName = undefined;
+            return captureCharacterSetupSession();
+        }
         const { openGameMasterCampaign } = await import('../extensions/multihog/src/ui/game-master-card.js');
         assertAvailable();
         const label = Object.hasOwn(CHARACTER_CREATION_GENRES, genre) ? CHARACTER_CREATION_GENRES[genre] : '';

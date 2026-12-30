@@ -82,12 +82,11 @@ export function normalizeJourney(raw) {
     const sourceThreadIds = Array.isArray(handoffRaw.sourceThreadIds)
         ? handoffRaw.sourceThreadIds.map(item => String(item || '').trim()).filter(Boolean).slice(0, 12)
         : [];
-    const payload = status === 'in_transit' && raw.payload && typeof raw.payload === 'object' && raw.payload.carrier
-        ? {
-            carrier: clone(raw.payload.carrier),
-            cargo: Array.isArray(raw.payload.cargo) ? raw.payload.cargo.map(clone) : [],
-        }
+    const payload = status === 'in_transit' && raw.payload && typeof raw.payload === 'object' && !Array.isArray(raw.payload)
+        && raw.payload.carrier && typeof raw.payload.carrier === 'object' && !Array.isArray(raw.payload.carrier)
+        ? clone(raw.payload)
         : null;
+    const stockManifest = countedJourneyStock(payload?.cargo || raw.stockManifest);
     return {
         id,
         status,
@@ -109,12 +108,22 @@ export function normalizeJourney(raw) {
         checkedJourneyIds: checkedJourneyIds.slice(-MAX_CHECKED_JOURNEY_IDS),
         entityId,
         payload,
+        ...(Object.hasOwn(raw, 'delayMinutes') ? { delayMinutes: clone(raw.delayMinutes) } : {}),
+        ...(Object.hasOwn(raw, 'pending') ? { pending: clone(raw.pending) } : {}),
+        ...(stockManifest.length ? { stockManifest } : {}),
         handoff: {
             observable: String(handoffRaw.observable || '').trim(),
             actorIntent: String(handoffRaw.actorIntent || '').trim(),
             sourceThreadIds,
         },
     };
+}
+
+export function countedJourneyStock(cargo) {
+    if (!Array.isArray(cargo)) return [];
+    return cargo.filter(item => ['OBJECT', 'LOOT'].includes(item?.kind) && typeof item.name === 'string'
+        && Number.isSafeInteger(item.count) && item.count > 0)
+        .map(({ kind, name, count }) => ({ kind, name, count }));
 }
 
 export function normalizeJourneysList(raw) {
@@ -318,6 +327,27 @@ export function applyJourneyArrivalToDocument(document, journeyRaw, { currentTim
     const usedIds = new Set(working.assets.map(asset => asset.id));
     const oldToNew = new Map();
     const carrierRaw = clone(journey.payload.carrier);
+    if (!carrierRaw || typeof carrierRaw !== 'object' || Array.isArray(carrierRaw)) {
+        return { ok: false, error: 'Journey payload carrier is invalid.' };
+    }
+    if (journey.payload.cargo !== undefined && !Array.isArray(journey.payload.cargo)) {
+        return { ok: false, error: 'Journey payload cargo must be an array.' };
+    }
+    const rawCargoItems = journey.payload.cargo || [];
+    for (const item of rawCargoItems) {
+        if (!item || typeof item !== 'object' || Array.isArray(item) || typeof item.id !== 'string' || !item.id.trim()) {
+            return { ok: false, error: 'Journey payload cargo contains an invalid item.' };
+        }
+    }
+    if (journey.payload.passengers !== undefined && !Array.isArray(journey.payload.passengers)) {
+        return { ok: false, error: 'Journey payload passengers must be an array.' };
+    }
+    const rawPassengerItems = journey.payload.passengers || [];
+    for (const item of rawPassengerItems) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+            return { ok: false, error: 'Journey payload passengers contains an invalid item.' };
+        }
+    }
     const oldCarrierId = carrierRaw.id;
     const localCarrierId = allocateUniqueAssetId(usedIds, oldCarrierId);
     oldToNew.set(oldCarrierId, localCarrierId);
@@ -338,7 +368,7 @@ export function applyJourneyArrivalToDocument(document, journeyRaw, { currentTim
     };
     delete arrivedCarrier.last_location;
 
-    const cargoRawList = Array.isArray(journey.payload.cargo) ? journey.payload.cargo.map(clone) : [];
+    const cargoRawList = rawCargoItems.map(clone);
     const localCargoIds = [];
     const cargoDrafts = [];
     for (const item of cargoRawList) {
@@ -369,7 +399,31 @@ export function applyJourneyArrivalToDocument(document, journeyRaw, { currentTim
         return nextItem;
     });
 
-    working.assets.push(arrivedCarrier, ...arrivedCargo);
+    const passengerRawList = rawPassengerItems.map(clone);
+    const localPassengerIds = [], arrivedPassengers = [];
+    for (const item of passengerRawList) {
+        const oldId = item.id || item.name || 'passenger';
+        if (item.entity_id) {
+            const existingPassenger = working.assets.find(asset => asset.entity_id === item.entity_id && assetOccupiesMap(asset));
+            if (existingPassenger) {
+                oldToNew.set(oldId, existingPassenger.id);
+                continue;
+            }
+        }
+        const nextId = allocateUniqueAssetId(usedIds, oldId);
+        oldToNew.set(oldId, nextId);
+        localPassengerIds.push(nextId);
+        const arrivedPassenger = {
+            ...item,
+            id: nextId,
+            location: resolvedAreaId,
+            knowledge: 'UNREVEALED',
+            origin: 'MAP_EVOLUTION',
+        };
+        delete arrivedPassenger.last_location;
+        arrivedPassengers.push(arrivedPassenger);
+    }
+    working.assets.push(arrivedCarrier, ...arrivedCargo, ...arrivedPassengers);
     const nextDocument = normalizeDungeonMapDocument(working, working.site);
     const at = journey.arrivesAtLabel || currentTime || '';
     const MAX_THREAD_CAUSE = 240;
@@ -401,6 +455,7 @@ export function applyJourneyArrivalToDocument(document, journeyRaw, { currentTim
         arrivalOperationId,
         localCarrierId,
         localCargoIds,
+        localPassengerIds,
         resolvedAreaId,
         thread,
     };

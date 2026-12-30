@@ -27,6 +27,8 @@ describe('relational lorebook architecture source guards', () => {
             'lorebooks/repository.js',
             'multihog/lorebook-mutation-policy.js',
             'multihog/lorebook-agent-context.js',
+            'multihog/lorebook-agent-executor.js',
+            'multihog/world-model-request.js',
         ]);
         const offenders = srcFiles
             .filter(({ rel, source }) => !allowed.has(rel) && /\[\/?MAP\]/.test(source))
@@ -39,7 +41,10 @@ describe('relational lorebook architecture source guards', () => {
             'lorebooks/entity-fields.js',
             'lorebooks/repository.js',
             'multihog/lorebook-mutation-policy.js',
+            'multihog/lorebook-agent-executor.js',
+            'multihog/npc-edit-generation.js',
             'multihog/npc-generation.js',
+            'multihog/world-model-request.js',
         ]);
         const offenders = srcFiles
             .filter(({ rel, source }) => !allowed.has(rel) && /\[\/?CORE\]/.test(source))

@@ -141,7 +141,7 @@ test('Apply to All writes only target connection identifiers in one revision and
     expect(CONNECTION_PREFERENCE_FIELDS.every(key => componentKeys('global-config').includes(key))).toBe(true);
     state.commitComponent(request({ connectionSource: 'profile', connectionProfileId: 'saved-id', completionPresetId: 'Careful', combatConnectionProfileId: 'combat-keep' }));
     const before = state.bootstrap(chat.chatId), copied = copiedConnectionPreferences(current().value, 'state_tracker');
-    expect(Object.keys(copied.values)).toHaveLength(30); const input = request(copied.values), result = state.commitComponent(input);
+    expect(Object.keys(copied.values)).toHaveLength(CONNECTION_PREFERENCE_FIELDS.length - 6); const input = request(copied.values), result = state.commitComponent(input);
     expect(result.revision).toBe(input.expectedRevision + 1); expect(state.commitComponent(input).revision).toBe(result.revision);
     expect(current().value).toMatchObject({ routerConnectionProfileId: 'saved-id', characterCreationCompletionPresetId: 'Careful', combatConnectionProfileId: 'combat-keep' });
     expect(state.bootstrap(chat.chatId).campaign).toEqual(before.campaign);

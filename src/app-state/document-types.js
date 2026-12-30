@@ -3,6 +3,7 @@ export const DOCUMENT_TYPES = Object.freeze({
     SCENARIO_LIBRARY: 'scenario-library',
     MULTIHOG_GLOBAL: 'multihog-global',
     MULTIHOG_CAMPAIGN: 'multihog-campaign',
+    WORLD_LIBRARY: 'multihog-world-library',
 });
 
 export const SINGLETON_DOCUMENT_KEY = 'current';

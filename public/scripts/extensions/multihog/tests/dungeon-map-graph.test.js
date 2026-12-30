@@ -8,7 +8,7 @@ import {
     resolveDungeonGraphCurrentArea,
 } from '../dungeon-map-graph.js';
 import { collectAreaAssetIcons, MAP_ICON_MAX, MAP_ICON_SIZE, mapAssetIconMood, mapAssetIconToken, renderAreaAssetIconsSvg, renderDungeonGraphAssetTipHtml, renderDungeonGraphOverflowTipHtml } from '../dungeon-map-icons.js';
-import { getLocationLeaf, resolveCurrentMapPlacement, resolveDungeonMapForLocation, applyDungeonMapTransaction, projectDungeonMapForPlayer, formatDungeonMapForNarrator, formatDungeonMapForPlayer, parseDungeonMapDocument, serializeDungeonMapDocument } from '../dungeon-reality.js';
+import { getLocationLeaf, resolveCurrentMapPlacement, resolveDungeonMapForLocation, applyDungeonMapTransaction, projectDungeonMapForPlayer, formatDungeonMapForNarrator, formatDungeonMapForPlayer, formatDungeonMapForUpdater, formatDungeonMapForEvolution, parseDungeonMapDocument, serializeDungeonMapDocument } from '../dungeon-reality.js';
 
 const midExplorationMap = {
     version: 3,
@@ -249,7 +249,7 @@ describe('dungeon map graph', () => {
         expect(landing.x).toBeLessThan(crypt.x);
         expect(layout.edges.filter(edge =>
             (edge.from === 'cellar-landing' && edge.to === 'crypt-passage')
-            || (edge.from === 'crypt-passage' && edge.to === 'cellar-landing')
+            || (edge.from === 'crypt-passage' && edge.to === 'cellar-landing'),
         )).toHaveLength(1);
     });
 
@@ -770,4 +770,22 @@ describe('last observed map state', () => {
         expect(watch.count).toBeUndefined();
         expect(watch.cause).toBeUndefined();
     });
+});
+
+it('bounds authored rooms, routes around automatic placement and keeps fog layout independent', () => {
+    const map = { ...midExplorationMap, roomPositions: {
+        'crypt-passage': { x: 24, y: 24 }, 'flooded-vault': { x: 2300, y: 1400 },
+    } };
+    expect(renderDungeonMapGraphSvg(buildDungeonMapGraph(map))).toEqual(renderDungeonMapGraphSvg(buildDungeonMapGraph(midExplorationMap)));
+    for (const format of [formatDungeonMapForNarrator, formatDungeonMapForPlayer, formatDungeonMapForUpdater, formatDungeonMapForEvolution]) {
+        expect(format(map)).toEqual(format(midExplorationMap));
+    }
+    const graph = buildDungeonMapGraph(map, { playerFacing: false });
+    const layout = layoutDungeonMapGraph(graph, { compact: false });
+    const vault = layout.nodes.find(node => node.id === 'flooded-vault');
+    expect(vault).toMatchObject({ x: 2300, y: 1400 });
+    expect(layout.width).toBeGreaterThan(vault.x + vault.width);
+    expect(layout.height).toBeGreaterThan(vault.y + vault.height);
+    expect(layout.nodes.find(node => node.id === 'cellar-landing').y).toBeGreaterThan(70);
+    expect(layout.edges.find(edge => edge.to === vault.id).x2).toBeGreaterThanOrEqual(vault.x);
 });

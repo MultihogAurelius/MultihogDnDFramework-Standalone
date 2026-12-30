@@ -385,13 +385,11 @@ export function showCharacterRollPanel(el) {
     const heroEl = /** @type {HTMLElement|null} */ (el.querySelector('.rt-onboarding-hero'));
     const secondaryEls = /** @type {HTMLElement[]} */ ([...el.querySelectorAll('.rt-onboarding-secondary')]);
     const quickStartEl = /** @type {HTMLElement|null} */ (el.querySelector('#rt-quickstart'));
-    const adventureWizardEl = /** @type {HTMLElement|null} */ (el.querySelector('#rt-adventure-wizard'));
 
     setCharacterCreatorPanelOpen(true);
 
     if (heroEl) heroEl.style.display = 'none';
     if (quickStartEl) quickStartEl.style.display = 'none';
-    if (adventureWizardEl) adventureWizardEl.style.display = 'none';
     secondaryEls.forEach(secondaryEl => { secondaryEl.style.display = 'none'; });
     panel.style.display = 'flex';
     bindCalendarConfiguration(el);
@@ -502,7 +500,6 @@ export function showCharacterRollPanel(el) {
             panel.style.display = 'none';
             if (heroEl) heroEl.style.display = '';
             if (quickStartEl) quickStartEl.style.display = '';
-            if (adventureWizardEl) adventureWizardEl.style.display = '';
             secondaryEls.forEach(secondaryEl => { secondaryEl.style.display = ''; });
         });
     }
@@ -641,32 +638,52 @@ async function handleCharRollGenerate(el, panel) {
 
     const values = { characterCreatorDraft: collectCharacterCreatorDraft(panel), onboardingLevel: levelRawVal === 'none' ? 'none' : level,
         onboardingGearTier: gearTier, onboardingUseCombatScalingGuide: useCombatScalingGuide, onboardingEconomyAnchor: useEconomyAnchor };
-    const setupSession = await ensureCharacterSetupSession({ genre, prepare: () => saveCharacterCreatorValues(panel, values) });
-    setupSession.assertCurrent();
+    const markCharacterCreatorBusy = (targetEl, targetPanel, busy, label = '🎲 Rolling character…') => {
+        targetEl.querySelectorAll('.rt-random-char-btn').forEach(b => {
+            const btnEl = /** @type {HTMLButtonElement} */ (b);
+            btnEl.classList.toggle('is-busy', busy);
+            if (busy) {
+                btnEl.disabled = true;
+            } else {
+                const hasName = Boolean(/** @type {HTMLInputElement|null} */ (targetEl.querySelector('#rt-quickstart-name'))?.value?.trim());
+                btnEl.disabled = btnEl.dataset.nameRequired === 'true' ? !hasName : false;
+            }
+        });
+        const btn = /** @type {HTMLButtonElement|null} */ (targetPanel?.querySelector('#rt-cr-generate-btn'));
+        if (btn) {
+            btn.classList.toggle('is-busy', busy);
+            btn.disabled = busy;
+            btn.textContent = busy ? label : '🎲 Generate Character';
+        }
+    };
 
-    const onboardingEl = resolveOnboardingEl(el) || el;
-    if (onboardingEl !== el) showCharacterRollPanel(onboardingEl);
-    const livePanel = onboardingEl.querySelector('#rt-char-roll-panel') || panel;
-    onboardingEl.querySelectorAll('.rt-random-char-btn').forEach(b => {
-        b.classList.add('is-busy');
-        /** @type {HTMLButtonElement} */ (b).disabled = true;
-    });
-    const genBtn = /** @type {HTMLButtonElement|null} */ (livePanel.querySelector('#rt-cr-generate-btn'));
-    if (genBtn) { genBtn.disabled = true; genBtn.textContent = '🎲 Generating...'; }
+    let onboardingEl = resolveOnboardingEl(el) || el;
+    let livePanel = onboardingEl.querySelector('#rt-char-roll-panel') || panel;
+    markCharacterCreatorBusy(onboardingEl, livePanel, true, '🎲 Rolling character…');
 
-    const portraits = await import('./portraits.js').catch(() => null);
-    portraits?.beginAutoGenerationHold?.();
+    let portraits = null;
     try {
+        const setupSession = await ensureCharacterSetupSession({ genre, prepare: () => saveCharacterCreatorValues(panel, values) });
+        setupSession.assertCurrent();
+
+        onboardingEl = resolveOnboardingEl(el) || el;
+        if (onboardingEl !== el) showCharacterRollPanel(onboardingEl);
+        livePanel = onboardingEl.querySelector('#rt-char-roll-panel') || panel;
+        markCharacterCreatorBusy(onboardingEl, livePanel, true, '🎲 Rolling character…');
+        const genBtn = /** @type {HTMLButtonElement|null} */ (livePanel.querySelector('#rt-cr-generate-btn'));
+
+        portraits = await import('./portraits.js').catch(() => null);
+        portraits?.beginAutoGenerationHold?.();
         let economyAnchor = '';
         if (useEconomyAnchor) {
-            if (genBtn) genBtn.textContent = '💰 Calibrating Economy...';
+            if (genBtn) genBtn.textContent = '💰 Calibrating Economy…';
             economyAnchor = await ensureCampaignEconomyAnchor({
                 chatId: setupSession.chatId,
                 genre,
                 premise: [backgroundVal, additionalVal, traitsVal].filter(Boolean).join('\n'),
             });
             setupSession.assertCurrent();
-            if (genBtn) genBtn.textContent = '🎲 Generating...';
+            if (genBtn) genBtn.textContent = '🎲 Rolling character…';
         }
 
         const { prompt, extraHints, cardSnippet } = buildCharacterGenerationPrompt({
@@ -689,6 +706,7 @@ async function handleCharRollGenerate(el, panel) {
         const memo = readCharacterCreationMemo(setup.chatId);
         warnSheetCompatibility(memo, readCharacterCreationConfiguration());
         if (wantPlayerCard) {
+            if (genBtn) genBtn.textContent = '📜 Creating Player Card…';
             const extractedName = extractCharNameFromMemo(memo);
             const charName = extractedName || nameVal || 'My Character';
             const finalExtraHints = extraHints + (cardSnippet ? `\n\n--- CHARACTER CARD CONTEXT ---${cardSnippet}` : '');
@@ -698,16 +716,9 @@ async function handleCharRollGenerate(el, panel) {
         }
     } finally {
         portraits?.endAutoGenerationHold?.(refreshRenderedView);
-        const resetEl = onboardingEl;
+        const resetEl = resolveOnboardingEl(onboardingEl) || onboardingEl;
         const resetPanel = resetEl.querySelector('#rt-char-roll-panel') || panel;
-        const hasName = Boolean(/** @type {HTMLInputElement|null} */ (resetEl.querySelector('#rt-onboarding-rolled-name'))?.value?.trim());
-        resetEl.querySelectorAll('.rt-random-char-btn').forEach(b => {
-            const btnEl = /** @type {HTMLButtonElement} */ (b);
-            btnEl.classList.remove('is-busy');
-            btnEl.disabled = btnEl.dataset.nameRequired === 'true' ? !hasName : false;
-        });
-        const resetBtn = /** @type {HTMLButtonElement|null} */ (resetPanel?.querySelector('#rt-cr-generate-btn'));
-        if (resetBtn) { resetBtn.disabled = false; resetBtn.textContent = '🎲 Generate Character'; }
+        markCharacterCreatorBusy(resetEl, resetPanel, false);
     }
 }
 

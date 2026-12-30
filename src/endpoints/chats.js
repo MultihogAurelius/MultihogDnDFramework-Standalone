@@ -11,6 +11,7 @@ import { getChatStateRepository, getChatStateStatus } from '../chat-state/regist
 import { ChatStateError } from '../chat-state/errors.js';
 import { signalTurnCancellation } from '../multihog/registry.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
+import { installWorld } from '../multihog/world-package.js';
 
 import validateAvatarUrlMiddleware from '../middleware/validateFileName.js';
 import {
@@ -545,6 +546,10 @@ router.post('/list', (request, response) => {
 router.post('/create', (request, response) => {
     try {
         const owner = ownerFromBody(request.body);
+        if (request.body?.world !== undefined) {
+            const { root, worlds } = request.user.directories;
+            return response.json(installWorld(sqliteChats(request), getLorebookRepository(root, worlds), { ...request.body, ...owner }));
+        }
         return response.json(sqliteChats(request).createChat({
             chatId: request.body?.chatId,
             ...owner,
@@ -602,8 +607,16 @@ router.post('/branch', (request, response) => {
 });
 
 router.post('/restore', (request, response) => {
-    try { return response.json(sqliteChats(request).restoreChat(request.body || {})); }
-    catch (error) { return sendChatStateError(response, error); }
+    try {
+        if (!request.body?.chatId || !request.body?.mutationId
+            || !Number.isInteger(request.body?.expectedRevision) || !request.body?.loadToken) {
+            return response.status(428).json({
+                error: 'Revisioned chat restore contract is required.',
+                code: 'REVISION_CONTRACT_REQUIRED',
+            });
+        }
+        return response.json(sqliteChats(request).restoreChat(request.body));
+    } catch (error) { return sendChatStateError(response, error); }
 });
 
 router.post('/redo-rewind', (request, response) => {
@@ -733,9 +746,10 @@ router.post('/get', validateAvatarUrlMiddleware, function (request, response) {
         response.setHeader('X-Chat-ID', chat.chatId);
         response.setHeader('X-Chat-Revision', String(chat.revision));
         response.setHeader('X-Chat-Load-Token', chat.loadToken);
+        response.setHeader('X-Chat-Redo-Count', String(chat.redoCount ?? 0));
         return response.json([{
             chat_metadata: { ...chat.metadata, storage: { chatId: chat.chatId, revision: chat.revision,
-                name: chat.name } },
+                name: chat.name, redoCount: chat.redoCount ?? 0 } },
             user_name: 'unused',
             character_name: 'unused',
         }, ...chat.messages]);

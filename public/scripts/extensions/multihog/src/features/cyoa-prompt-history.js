@@ -20,9 +20,8 @@ function countChoiceBlocks(text) {
  * @param {Array<{get: () => string, set: (value: string) => void}>} holders
  * @returns {number} number of removed blocks
  */
-function stripOlderBlocksFromHolders(holders) {
+function stripOlderBlocksFromHolders(holders, keepCount = 4) {
     const total = holders.reduce((sum, holder) => sum + countChoiceBlocks(holder.get()), 0);
-    const keepCount = 4;
     if (total <= keepCount) return 0;
     const firstKeptBlock = total - keepCount + 1;
 
@@ -45,7 +44,7 @@ function stripOlderBlocksFromHolders(holders) {
  * @param {any[]} chat
  * @returns {any[]}
  */
-export function stripSupersededChoicesFromChatPrompt(chat) {
+export function stripSupersededChoicesFromChatPrompt(chat, { keepCount = 4 } = {}) {
     if (!Array.isArray(chat)) return chat;
 
     const holders = [];
@@ -72,7 +71,7 @@ export function stripSupersededChoicesFromChatPrompt(chat) {
         return copy;
     });
 
-    stripOlderBlocksFromHolders(holders);
+    stripOlderBlocksFromHolders(holders, keepCount);
     return cloned;
 }
 
@@ -104,6 +103,11 @@ export function stripSupersededChoicesFromTextPromptMessages(finalMesSend) {
 
     stripOlderBlocksFromHolders(holders);
     return cloned;
+}
+
+/** Remove every assistant `<choices>...</choices>` block from a disposable chat prompt copy. */
+export function stripAllChoicesFromChatPrompt(chat) {
+    return stripSupersededChoicesFromChatPrompt(chat, { keepCount: 0 });
 }
 
 /** Replace a disposable prompt array in place so every SillyTavern caller sees it. */

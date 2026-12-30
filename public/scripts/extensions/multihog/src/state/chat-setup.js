@@ -192,6 +192,7 @@ function findCurrentItem(settings, kind, item) {
 }
 
 function alignWizardCollectionScopes(gameSystems, snippets, fields, live) {
+    const enabledByChild = new WeakMap();
     for (const gameSystem of Array.isArray(gameSystems) ? gameSystems : []) {
         normalizeScopeRecord(gameSystem);
         const scope = gameSystem.scope;
@@ -211,10 +212,12 @@ function alignWizardCollectionScopes(gameSystems, snippets, fields, live) {
 
         for (const child of [snippet, field]) {
             if (!child) continue;
+            const effectiveEnabled = (enabledByChild.get(child) === true) || enabled;
+            enabledByChild.set(child, effectiveEnabled);
             child.scope = scope;
-            if (scope === CHAT_SETUP_SCOPE_GLOBAL) child.globalEnabled = enabled;
+            if (scope === CHAT_SETUP_SCOPE_GLOBAL) child.globalEnabled = effectiveEnabled;
             if (live) {
-                child.enabled = !!gameSystem.enabled;
+                child.enabled = effectiveEnabled;
                 child._chatSetupMember = member;
             }
         }

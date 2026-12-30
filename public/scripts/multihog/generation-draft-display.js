@@ -302,7 +302,7 @@ function planChannel(current, target, live, durationMs) {
 }
 
 /** Show live frames smoothly (pacing large provider bursts or honoring Smooth Streaming) or pace checkpoint batches. */
-export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoothStreamingChange = null, onPauseChange = null, onSkipChange = null } = {}) {
+export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoothStreamingChange = null, onPauseChange = null, onSkipChange = null, isHeld = null } = {}) {
     let runId = null;
     let skippedRunId = null;
     let skipped = false;
@@ -496,6 +496,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
     function stepSmooth() {
         timer = undefined;
         if (!smoothMode || paused) return;
+        if (isHeld?.()) return;
         if (flushIfButtonsReached()) return;
         const smooth = getSmoothStreaming?.();
         if (!smooth?.enabled) {
@@ -596,11 +597,11 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
 
             const hasMoreReasoning = targetReasoning !== undefined && targetReasoning.length > visibleReasoning.length;
             const hasMoreText = targetText.length > visible.length;
-            if (flushIfButtonsReached()) return;
+            if (!isHeld?.() && flushIfButtonsReached()) return;
             if (hasMoreReasoning || hasMoreText) setActiveSmooth(true);
 
-            if (paused) {
-                if (immediateFlush) emitRender(activeRender);
+            if (paused || isHeld?.()) {
+                if (immediateFlush && !isHeld?.()) emitRender(activeRender);
                 return;
             }
             if (timer !== undefined) {
@@ -694,10 +695,20 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         onDrained(advance);
     }
 
+    function resumeHeld() {
+        if (!smoothMode || paused || timer !== undefined || isHeld?.()) return;
+        if (isPending()) stepSmooth();
+        else if (activeSmooth) {
+            setActiveSmooth(false);
+            runDrainCallback();
+        }
+    }
+
     /** Apply updated smooth-streaming settings (speed or enabled toggle) immediately on an active reveal. */
     function refreshSettings() {
         if (!smoothMode) return;
         const smooth = getSmoothStreaming?.();
+        if (isHeld?.() && smooth?.enabled) return;
         if (paused) {
             if (!smooth?.enabled) {
                 setPaused(false);
@@ -717,6 +728,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         skip,
         clearSkip,
         togglePause,
+        resumeHeld,
         refreshSettings,
         isPending,
         isSmoothStreaming: () => activeSmooth,

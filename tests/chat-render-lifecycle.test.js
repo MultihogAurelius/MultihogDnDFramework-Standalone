@@ -1,6 +1,14 @@
 import { afterEach, jest, expect, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
-import { clearChatIdentity, getChatIdentity, getChatViewSignal, saveSqliteChatSnapshot, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
+import {
+    clearChatIdentity,
+    getChatIdentity,
+    getChatRedoCount,
+    getChatViewSignal,
+    redoSqliteChatRewind,
+    saveSqliteChatSnapshot,
+    setLoadedChatIdentity,
+} from '../public/scripts/chat-state-client.js';
 
 // Execute the actual core entry point with only its external collaborators supplied.
 const source = readFileSync(new URL('../public/script.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -81,29 +89,34 @@ test('closing a loaded chat hands an unloaded identity to the welcome screen', a
     expect(appStateClient.completeChatChange).toHaveBeenCalledWith(undefined);
 });
 
-function tailDeletionFixture(confirm = false) {
+function tailDeletionFixture(confirm = false, metadata = { tainted: false }) {
     const identity = setLoadedChatIdentity({ chatId: 'campaign', revision: 3, loadToken: 'revision-three' });
     const signal = getChatViewSignal();
     const chat = [{ message_id: 'greeting', mes: 'Greeting' }, { message_id: 'reply', mes: 'Reply' }];
-    const chatMetadata = { tainted: false };
+    const chatMetadata = { ...metadata };
     const remove = jest.fn();
-    const element = { nextAll: () => ({ remove }), remove };
+    const element = { filter: () => ({ remove }), remove };
     const refresh = jest.fn();
     const emit = jest.fn();
     const error = jest.fn();
+    const info = jest.fn();
+    const warning = jest.fn();
+    const syncRedoLastMessageButton = jest.fn();
     const external = {
         chat, chat_metadata: chatMetadata, getChatIdentity, saveSqliteChatSnapshot,
+        this_chid: '0', selected_group: null, name2: 'Sera', neutralCharacterName: 'Neutral',
+        getFirstDisplayedMessageId: () => 0, syncRedoLastMessageButton,
         callGenericPopup: async () => confirm, POPUP_RESULT: { AFFIRMATIVE: true }, POPUP_TYPE: { CONFIRM: 1 }, escapeHtml: String,
         waitUntilCondition: async () => {}, DEFAULT_SAVE_EDIT_TIMEOUT: 0, activeServerRunId: null,
         getRequestHeaders: () => ({}), cancelDebouncedChatSave: jest.fn(), updateViewMessageIds: jest.fn(), saveTokenCache: jest.fn(),
-        chatElement: { 0: { scrollHeight: 20 }, find: () => element, scrollTop: jest.fn() },
+        chatElement: { 0: { scrollHeight: 20 }, children: () => element, find: () => element, scrollTop: jest.fn() },
         refreshFirstPartyCampaign: refresh, eventSource: { emit }, event_types: { MESSAGE_DELETED: 'deleted' },
-        toastr: { error }, console: { error: jest.fn() }, t: strings => strings[0],
+        toastr: { error, info, warning }, console: { error: jest.fn(), warn: jest.fn() }, t: strings => strings[0],
     };
-    const first = source.indexOf('async function deleteChatTail(');
+    const first = source.indexOf('async function deleteChatRange(');
     const body = source.slice(first, source.indexOf('\n}', first) + 2);
-    const removeTail = new Function(...Object.keys(external), `let isChatSaving = false; ${body}; return deleteChatTail;`)(...Object.values(external));
-    return { removeTail: (first = 1) => removeTail(first, signal), chat, chatMetadata, identity, remove, refresh, emit, error };
+    const removeTail = new Function(...Object.keys(external), `let isChatSaving = false, this_edit_mes_id; ${body}; return deleteChatRange;`)(...Object.values(external));
+    return { removeTail: (first = 1) => removeTail(first, signal), chat, chatMetadata, identity, remove, refresh, emit, error, info, syncRedoLastMessageButton };
 }
 
 test('delete tail waits for server acknowledgement before changing chat or notifying extensions', async () => {
@@ -172,4 +185,38 @@ test('a campaign rewind conflict leaves the visible chat and its loaded revision
     expect(f.emit).not.toHaveBeenCalled();
     expect(f.error).toHaveBeenCalledWith('Lore entry conflict', 'Messages not deleted');
     expect(getChatIdentity()).toEqual(f.identity);
+});
+
+test('deleteChatRange refuses deleting the opening message of a scenario chat without calling the server', async () => {
+    const f = tailDeletionFixture(false, { tainted: false, multihogScenario: { title: 'Opening' } });
+    global.fetch = jest.fn();
+    await f.removeTail(0);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(f.chat).toHaveLength(2);
+    expect(f.info).toHaveBeenCalledWith('The initial adventure or character creation cannot be undone.');
+});
+
+test('redoSqliteChatRewind tracks server redoCount and clears it on CHAT_REDO_EMPTY', async () => {
+    setLoadedChatIdentity({ chatId: 'campaign-redo', revision: 5, loadToken: 'tok-5', redoCount: 2 });
+    expect(getChatRedoCount('campaign-redo')).toBe(2);
+    global.fetch = jest.fn().mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+            chatId: 'campaign-redo',
+            revision: 6,
+            loadToken: 'tok-6',
+            redoCount: 1,
+            messages: [{ message_id: 'm-1', mes: 'Restored' }],
+            metadata: { restored: true },
+        }),
+    }).mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => ({ code: 'CHAT_REDO_EMPTY', error: 'Empty' }),
+    });
+    const redone = await redoSqliteChatRewind({ headers: {} });
+    expect(redone.redoCount).toBe(1);
+    expect(getChatRedoCount('campaign-redo')).toBe(1);
+    await expect(redoSqliteChatRewind({ headers: {} })).rejects.toMatchObject({ code: 'CHAT_REDO_EMPTY' });
+    expect(getChatRedoCount('campaign-redo')).toBe(0);
 });

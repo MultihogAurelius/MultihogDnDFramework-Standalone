@@ -1,0 +1,737 @@
+import { generateUuid } from './uuid.js';
+import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
+import {
+    commitSpectatorTurn,
+    configureSpectator,
+    controlSpectator,
+    getSpectatorStatus,
+    requestSpectatorDecision,
+    sendSpectatorDisconnectBeacon,
+} from './spectator-client.js';
+import { multihogFetch } from './api-fetch.js';
+
+const TAB_ID_STORAGE_KEY = 'multihog_spectator_tab_id';
+const POLL_INTERVAL_MS = 400;
+
+export function getOrCreateSpectatorTabId(storage = globalThis.sessionStorage) {
+    try {
+        const existing = storage?.getItem?.(TAB_ID_STORAGE_KEY);
+        if (existing && typeof existing === 'string' && existing.length <= 128) return existing;
+        const created = generateUuid();
+        storage?.setItem?.(TAB_ID_STORAGE_KEY, created);
+        return created;
+    } catch {
+        return generateUuid();
+    }
+}
+
+function defaultGetJobsStatus(chatId, { headers, fetchImpl, signal } = {}) {
+    return multihogFetch(`/api/multihog/jobs/status?chatId=${encodeURIComponent(chatId)}`, {
+        method: 'GET',
+        cache: 'no-store',
+        headers,
+        fetchImpl,
+        signal,
+    }).then(response => response.ok ? response.json() : null).catch(() => null);
+}
+
+function defaultIsSmoothStreaming() {
+    return Boolean(globalThis.document?.documentElement?.classList?.contains?.('rt-smooth-streaming'));
+}
+
+/**
+ * Browser-side Spectator Mode controller.
+ *
+ * SQLite holds authoritative session status, orders, and turn locks.
+ * This controller owns only the tab-scoped controller ID, cancellable polling
+ * timers, advance mode (Manual vs Auto), scrollback lock / unseen tracking,
+ * and intent submission.
+ */
+export function createSpectatorController({
+    getIdentity = getChatIdentity,
+    getViewSignal = getChatViewSignal,
+    getHeaders = () => ({}),
+    readState,
+    flushState = async () => {},
+    resolvePilotProfile,
+    resolveTurnProfiles,
+    observeGeneration = async () => {},
+    getJobsStatus = defaultGetJobsStatus,
+    isSmoothStreaming = defaultIsSmoothStreaming,
+    doc = globalThis.document,
+    client = {
+        getSpectatorStatus,
+        configureSpectator,
+        controlSpectator,
+        requestSpectatorDecision,
+        commitSpectatorTurn,
+        sendSpectatorDisconnectBeacon,
+    },
+    view = {},
+    storage = globalThis.sessionStorage,
+    pollMs = POLL_INTERVAL_MS,
+    timers = globalThis,
+} = {}) {
+    const controllerId = getOrCreateSpectatorTabId(storage);
+    let session = null;
+    let character = { name: 'Player', hasPersona: false };
+    let suggestedObjective = '';
+    let activeChatId = null;
+    let drawerOpen = false;
+    let busy = false;
+    let errorMessage = '';
+    let advanceMode = 'manual';
+    let waitingSmoothStream = false;
+    let loopToken = 0;
+    let pollTimer = null;
+    let delayCancel = null;
+    let disposed = false;
+
+    // Independent scrollback state — browsing history never advances time or submits a turn.
+    let scrolledUp = false;
+    let firstUnseenMessageId = null;
+    let unseenCount = 0;
+    const seenUnseenIds = new Set();
+
+    function snapshot() {
+        return {
+            chatId: activeChatId,
+            controllerId,
+            session,
+            character,
+            suggestedObjective,
+            drawerOpen,
+            busy,
+            errorMessage,
+            advanceMode,
+            waitingSmoothStream,
+            scrolledUp,
+            firstUnseenMessageId,
+            unseenCount,
+        };
+    }
+
+    function emit() {
+        if (!disposed) view.onChange?.(snapshot());
+    }
+
+    function clearTimers() {
+        if (pollTimer !== null) {
+            timers.clearTimeout?.(pollTimer);
+            pollTimer = null;
+        }
+        if (delayCancel) {
+            delayCancel();
+            delayCancel = null;
+        }
+    }
+
+    function cancelLoop() {
+        loopToken++;
+        clearTimers();
+    }
+
+    function cancellableWait(ms, token) {
+        if (ms <= 0 || token !== loopToken) return Promise.resolve();
+        return new Promise(resolve => {
+            const finish = () => {
+                timers.clearTimeout?.(id);
+                if (delayCancel === finish) delayCancel = null;
+                resolve();
+            };
+            const id = timers.setTimeout(finish, ms);
+            delayCancel = finish;
+        });
+    }
+
+    function waitForSmoothStreamingDone(token) {
+        if (!isSmoothStreaming?.() || token !== loopToken) return Promise.resolve();
+        waitingSmoothStream = true;
+        emit();
+        return new Promise(resolve => {
+            let done = false;
+            let timerId = null;
+            const cleanup = () => {
+                if (done) return;
+                done = true;
+                doc?.removeEventListener?.('rt_smooth_streaming_sync', onSync);
+                if (timerId !== null) timers.clearTimeout?.(timerId);
+                if (delayCancel === cleanup) delayCancel = null;
+                waitingSmoothStream = false;
+                emit();
+                resolve();
+            };
+            const onSync = () => {
+                if (token !== loopToken || !isSmoothStreaming?.()) cleanup();
+            };
+            const poll = () => {
+                if (token !== loopToken || !isSmoothStreaming?.()) {
+                    cleanup();
+                    return;
+                }
+                timerId = timers.setTimeout(poll, pollMs);
+            };
+            delayCancel = cleanup;
+            doc?.addEventListener?.('rt_smooth_streaming_sync', onSync);
+            timerId = timers.setTimeout(poll, pollMs);
+        });
+    }
+
+    const drawerOpenKey = chatId => `multihog_spectator_drawer_open:${chatId}`;
+    function readSavedDrawerOpen(chatId) {
+        if (!chatId) return false;
+        try {
+            return storage?.getItem?.(drawerOpenKey(chatId)) === 'true';
+        } catch {
+            return false;
+        }
+    }
+    function writeSavedDrawerOpen(chatId, openState) {
+        if (!chatId) return;
+        try {
+            storage?.setItem?.(drawerOpenKey(chatId), openState ? 'true' : 'false');
+        } catch {
+            // Best-effort presentation preference only.
+        }
+    }
+
+    const advanceModeKey = chatId => `multihog_spectator_advance_mode:${chatId}`;
+    function readSavedAdvanceMode(chatId) {
+        if (!chatId) return null;
+        try {
+            const value = storage?.getItem?.(advanceModeKey(chatId));
+            return value === 'auto' || value === 'manual' ? value : null;
+        } catch {
+            return null;
+        }
+    }
+    function writeSavedAdvanceMode(chatId, mode) {
+        if (!chatId) return;
+        try {
+            storage?.setItem?.(advanceModeKey(chatId), mode);
+        } catch {
+            // Best-effort presentation preference only.
+        }
+    }
+
+    function applyStatusResponse(response) {
+        if (response?.session) session = response.session;
+        if (session?.status === 'running') {
+            advanceMode = 'auto';
+            writeSavedAdvanceMode(session.chatId || activeChatId, 'auto');
+        }
+        if (response?.character) character = response.character;
+        if (typeof response?.suggestedObjective === 'string') suggestedObjective = response.suggestedObjective;
+    }
+
+    function isCurrentLoop(chatId, token) {
+        return !disposed && token === loopToken && activeChatId === chatId;
+    }
+
+    async function refreshStatus(chatId = activeChatId) {
+        if (!chatId) return null;
+        const response = await client.getSpectatorStatus(chatId, {
+            controllerId,
+            headers: getHeaders(),
+        });
+        if (activeChatId !== chatId || disposed) return null;
+        applyStatusResponse(response);
+        emit();
+        return session;
+    }
+
+    function scheduleSettlePoll(chatId, token) {
+        if (!isCurrentLoop(chatId, token)) return;
+        if (!session) return;
+        const settling = session.status === 'stopping'
+            || Boolean(session.activeGenerationRunId)
+            || Boolean(session.activePilotRunId && (session.status === 'running' || session.status === 'stepping'));
+        if (!settling) return;
+        pollTimer = timers.setTimeout(() => {
+            pollTimer = null;
+            if (!isCurrentLoop(chatId, token)) return;
+            void refreshStatus(chatId).then(() => {
+                scheduleSettlePoll(chatId, token);
+            }).catch(err => {
+                if (!isCurrentLoop(chatId, token)) return;
+                errorMessage = err?.message || 'Could not refresh Spectator status.';
+                emit();
+            });
+        }, pollMs);
+    }
+
+    async function waitForGenerationBarrier(chatId, token) {
+        while (isCurrentLoop(chatId, token)) {
+            const status = await getJobsStatus(chatId, { headers: getHeaders(), signal: getViewSignal?.() });
+            if (!isCurrentLoop(chatId, token)) return false;
+            if (status?.failed?.length) {
+                errorMessage = 'Required post-turn work failed. Resolve it from the turn status banner before resuming.';
+                await refreshStatus(chatId);
+                return false;
+            }
+            if (!status || status.generationReady) return true;
+            await cancellableWait(pollMs, token);
+        }
+        return false;
+    }
+
+    async function runLoop(chatId, token) {
+        try {
+            while (isCurrentLoop(chatId, token)) {
+                if (!session || (session.status !== 'running' && session.status !== 'stepping') || !session.ownsControl) {
+                    return;
+                }
+
+                // If an accepted Narrator turn is still settling, wait for it before asking the pilot again.
+                if (session.activeGenerationRunId) {
+                    await cancellableWait(pollMs, token);
+                    if (!isCurrentLoop(chatId, token)) return;
+                    await refreshStatus(chatId);
+                    continue;
+                }
+
+                // If a pilot decision is already in flight, wait for it to finish.
+                if (session.activePilotRunId) {
+                    const pilotRunId = session.activePilotRunId;
+                    const epoch = session.authorityEpoch;
+                    if (session.pilotStatus === 'queued' || session.pilotStatus === 'running' || session.pilotStatus === 'waiting_retry' || !session.pilotStatus) {
+                        const waitMs = session.pilotStatus === 'running' ? Math.min(pollMs, 100) : pollMs;
+                        await cancellableWait(waitMs, token);
+                        if (!isCurrentLoop(chatId, token)) return;
+                        await refreshStatus(chatId);
+                        continue;
+                    }
+                    // Pilot finished; resolve turn profiles and submit through ordinary player turn path.
+                    const identity = getIdentity();
+                    if (identity.state !== 'loaded' || identity.chatId !== chatId) return;
+                    const turnProfiles = await resolveTurnProfiles();
+                    if (!isCurrentLoop(chatId, token)) return;
+                    const commitResult = await client.commitSpectatorTurn({
+                        chatId,
+                        controllerId,
+                        authorityEpoch: epoch,
+                        pilotRunId,
+                        loadToken: identity.loadToken,
+                        profileId: turnProfiles.profileId,
+                        agentProfileIds: turnProfiles.agentProfileIds,
+                        mapDistanceMode: turnProfiles.mapDistanceMode,
+                        combatPrefetch: turnProfiles.combatPrefetch,
+                    }, { headers: getHeaders() });
+                    if (!isCurrentLoop(chatId, token)) return;
+                    if (commitResult?.session) session = commitResult.session;
+                    emit();
+
+                    if (commitResult?.committed && commitResult.generation?.runId) {
+                        await observeGeneration(commitResult.generation.runId, chatId);
+                        if (!isCurrentLoop(chatId, token)) return;
+                        // Wait for the committed Narrator turn and required post-turn barrier to finish.
+                        while (isCurrentLoop(chatId, token) && session?.activeGenerationRunId) {
+                            await cancellableWait(pollMs, token);
+                            if (!isCurrentLoop(chatId, token)) return;
+                            await refreshStatus(chatId);
+                        }
+                        if (!isCurrentLoop(chatId, token)) return;
+                        if (session?.status === 'running' && session.ownsControl) {
+                            await waitForSmoothStreamingDone(token);
+                            if (!isCurrentLoop(chatId, token)) return;
+                            const delay = Math.max(0, Number(session.delayMs) || 0);
+                            if (delay > 0) await cancellableWait(delay, token);
+                        }
+                        continue;
+                    }
+                    if (commitResult?.pending) {
+                        await cancellableWait(pollMs, token);
+                        if (!isCurrentLoop(chatId, token)) return;
+                        await refreshStatus(chatId);
+                        continue;
+                    }
+                    // Stopped, paused, or failed — exit loop and show stop summary.
+                    return;
+                }
+
+                // Ready for a new pilot decision.
+                const barrierClear = await waitForGenerationBarrier(chatId, token);
+                if (!barrierClear || !isCurrentLoop(chatId, token)) return;
+
+                await flushState();
+                if (!isCurrentLoop(chatId, token)) return;
+                const identity = getIdentity();
+                if (identity.state !== 'loaded' || identity.chatId !== chatId || !identity.loadToken) {
+                    errorMessage = 'The chat must be loaded before requesting a pilot move.';
+                    emit();
+                    return;
+                }
+                const pilotProfile = await resolvePilotProfile();
+                if (!isCurrentLoop(chatId, token)) return;
+                const revisions = readState();
+                const epoch = session.authorityEpoch;
+                const decideResult = await client.requestSpectatorDecision({
+                    chatId,
+                    controllerId,
+                    authorityEpoch: epoch,
+                    expectedSessionRevision: session.revision,
+                    expectedOrdersRevision: session.ordersRevision,
+                    expectedChatRevision: identity.revision,
+                    loadToken: identity.loadToken,
+                    profileId: pilotProfile.id,
+                    expectedProfileRevision: pilotProfile.revision,
+                    expectedGlobalRevision: revisions.globalRevision,
+                    expectedCampaignRevision: revisions.campaignRevision,
+                    expectedTrackerRevision: revisions.trackerRevision,
+                    mutationId: generateUuid(),
+                }, { headers: getHeaders() });
+                if (!isCurrentLoop(chatId, token)) return;
+                if (decideResult?.session) session = decideResult.session;
+                emit();
+            }
+        } catch (error) {
+            if (!isCurrentLoop(chatId, token)) return;
+            if (error?.code === 'SPECTATOR_STALE_DECISION' || error?.code === 'SPECTATOR_NOT_RUNNING') {
+                await refreshStatus(chatId).catch(() => {});
+                return;
+            }
+            errorMessage = error?.message || 'Spectator Mode encountered an error.';
+            await refreshStatus(chatId).catch(() => {});
+            emit();
+        }
+    }
+
+    async function open(chatId) {
+        cancelLoop();
+        const previousChatId = activeChatId;
+        if (previousChatId && previousChatId !== chatId && session?.ownsControl
+            && (session.status === 'running' || session.status === 'stepping')) {
+            void client.controlSpectator({
+                chatId: previousChatId,
+                action: 'disconnect',
+                controllerId,
+            }, { headers: getHeaders() }).catch(() => {});
+        }
+        activeChatId = chatId || null;
+        session = null;
+        errorMessage = '';
+        scrolledUp = false;
+        firstUnseenMessageId = null;
+        unseenCount = 0;
+        seenUnseenIds.clear();
+        drawerOpen = readSavedDrawerOpen(activeChatId);
+        advanceMode = readSavedAdvanceMode(activeChatId) || 'manual';
+        if (!activeChatId) {
+            emit();
+            return null;
+        }
+        const token = ++loopToken;
+        try {
+            const response = await client.getSpectatorStatus(activeChatId, {
+                controllerId,
+                headers: getHeaders(),
+            });
+            if (!isCurrentLoop(activeChatId, token)) return null;
+            applyStatusResponse(response);
+            // Reload safety: pause further decisions if this same tab reloaded while running/stepping.
+            if (session?.ownsControl && (session.status === 'running' || session.status === 'stepping')) {
+                if (session.status === 'running') {
+                    advanceMode = 'auto';
+                    writeSavedAdvanceMode(activeChatId, 'auto');
+                }
+                const paused = await client.controlSpectator({
+                    chatId: activeChatId,
+                    action: 'disconnect',
+                    controllerId,
+                }, { headers: getHeaders() });
+                if (!isCurrentLoop(activeChatId, token)) return null;
+                if (paused?.session) session = paused.session;
+            }
+            emit();
+            scheduleSettlePoll(activeChatId, token);
+            return session;
+        } catch (error) {
+            if (!isCurrentLoop(activeChatId, token)) return null;
+            errorMessage = error?.message || 'Could not load Spectator Mode status.';
+            emit();
+            return null;
+        }
+    }
+
+    async function openSpectatorPanel() {
+        if (!activeChatId || busy) return;
+        errorMessage = '';
+        if (!session || session.status === 'inactive') {
+            busy = true;
+            emit();
+            try {
+                const response = await client.controlSpectator({
+                    chatId: activeChatId,
+                    action: 'open',
+                    controllerId,
+                    expectedSessionRevision: session?.revision,
+                }, { headers: getHeaders() });
+                if (response?.session) session = response.session;
+                drawerOpen = true;
+                writeSavedDrawerOpen(activeChatId, true);
+            } catch (error) {
+                errorMessage = error?.message || 'Could not open Spectator Mode.';
+                globalThis.toastr?.error?.(errorMessage, 'Spectator Mode');
+            } finally {
+                busy = false;
+                emit();
+            }
+            return;
+        }
+        drawerOpen = !drawerOpen;
+        writeSavedDrawerOpen(activeChatId, drawerOpen);
+        emit();
+    }
+
+    function setDrawerOpen(openState) {
+        drawerOpen = Boolean(openState);
+        writeSavedDrawerOpen(activeChatId, drawerOpen);
+        emit();
+    }
+
+    async function saveConfig(patch = {}) {
+        if (!activeChatId || busy) return false;
+        cancelLoop();
+        busy = true;
+        errorMessage = '';
+        emit();
+        try {
+            const response = await client.configureSpectator({
+                chatId: activeChatId,
+                controllerId,
+                expectedSessionRevision: session?.revision,
+                ...patch,
+            }, { headers: getHeaders() });
+            if (response?.session) session = response.session;
+            const token = loopToken;
+            scheduleSettlePoll(activeChatId, token);
+            return true;
+        } catch (error) {
+            errorMessage = error?.message || 'Could not save Spectator orders.';
+            await refreshStatus(activeChatId).catch(() => {});
+            return false;
+        } finally {
+            busy = false;
+            emit();
+        }
+    }
+
+    async function startAction(action, { takeControl = false, configPatch = null } = {}) {
+        if (!activeChatId || busy) return false;
+        cancelLoop();
+        busy = true;
+        errorMessage = '';
+        emit();
+        try {
+            if (configPatch) {
+                const configured = await client.configureSpectator({
+                    chatId: activeChatId,
+                    controllerId,
+                    expectedSessionRevision: session?.revision,
+                    ...configPatch,
+                }, { headers: getHeaders() });
+                if (configured?.session) session = configured.session;
+            }
+            const identity = getIdentity();
+            if (identity.state !== 'loaded' || identity.chatId !== activeChatId || !identity.loadToken) {
+                throw new Error('Load a campaign chat before starting Spectator Mode.');
+            }
+            const response = await client.controlSpectator({
+                chatId: activeChatId,
+                action,
+                controllerId,
+                expectedSessionRevision: session?.revision,
+                expectedChatRevision: identity.revision,
+                loadToken: identity.loadToken,
+                takeControl,
+            }, { headers: getHeaders() });
+            if (response?.session) session = response.session;
+            drawerOpen = false;
+            writeSavedDrawerOpen(activeChatId, false);
+            busy = false;
+            emit();
+            const token = ++loopToken;
+            void runLoop(activeChatId, token);
+            return true;
+        } catch (error) {
+            errorMessage = error?.message || 'Could not start Spectator Mode.';
+            await refreshStatus(activeChatId).catch(() => {});
+            busy = false;
+            emit();
+            return false;
+        }
+    }
+
+    async function pause() {
+        if (!activeChatId || busy) return false;
+        cancelLoop();
+        busy = true;
+        errorMessage = '';
+        emit();
+        try {
+            const response = await client.controlSpectator({
+                chatId: activeChatId,
+                action: 'pause',
+                controllerId,
+                expectedSessionRevision: session?.revision,
+            }, { headers: getHeaders() });
+            if (response?.session) session = response.session;
+            const token = loopToken;
+            scheduleSettlePoll(activeChatId, token);
+            return true;
+        } catch (error) {
+            errorMessage = error?.message || 'Could not pause Spectator Mode.';
+            await refreshStatus(activeChatId).catch(() => {});
+            return false;
+        } finally {
+            busy = false;
+            emit();
+        }
+    }
+
+    async function takeOver() {
+        if (!activeChatId || busy) return false;
+        cancelLoop();
+        busy = true;
+        errorMessage = '';
+        emit();
+        try {
+            const response = await client.controlSpectator({
+                chatId: activeChatId,
+                action: 'takeover',
+                controllerId,
+                expectedSessionRevision: session?.revision,
+            }, { headers: getHeaders() });
+            if (response?.session) session = response.session;
+            drawerOpen = false;
+            writeSavedDrawerOpen(activeChatId, false);
+            scrolledUp = false;
+            firstUnseenMessageId = null;
+            unseenCount = 0;
+            seenUnseenIds.clear();
+            const token = loopToken;
+            scheduleSettlePoll(activeChatId, token);
+            return true;
+        } catch (error) {
+            errorMessage = error?.message || 'Could not take over control.';
+            await refreshStatus(activeChatId).catch(() => {});
+            return false;
+        } finally {
+            busy = false;
+            emit();
+        }
+    }
+
+    function handlePageHide() {
+        if (!activeChatId || !session?.ownsControl) return;
+        if (session.status !== 'running' && session.status !== 'stepping') return;
+        cancelLoop();
+        client.sendSpectatorDisconnectBeacon({
+            chatId: activeChatId,
+            action: 'disconnect',
+            controllerId,
+        }, { headers: getHeaders() });
+    }
+
+    // Scrollback & Follow Live controls — strictly view-only; never submit turns or advance time.
+    function onUserScroll({ atBottom }) {
+        const nextScrolledUp = !atBottom;
+        if (nextScrolledUp === scrolledUp && (!atBottom || unseenCount === 0)) return;
+        scrolledUp = nextScrolledUp;
+        if (atBottom) {
+            firstUnseenMessageId = null;
+            unseenCount = 0;
+            seenUnseenIds.clear();
+        }
+        emit();
+    }
+
+    function onNewMessage(messageId) {
+        if (!scrolledUp || !session || session.status === 'inactive') return;
+        const id = messageId ? String(messageId) : null;
+        if (id) {
+            if (seenUnseenIds.has(id)) return;
+            seenUnseenIds.add(id);
+            if (!firstUnseenMessageId) firstUnseenMessageId = id;
+        }
+        unseenCount++;
+        emit();
+    }
+
+    function isAutoScrollPaused() {
+        return Boolean(scrolledUp && session && session.status !== 'inactive');
+    }
+
+    function followLive() {
+        scrolledUp = false;
+        firstUnseenMessageId = null;
+        unseenCount = 0;
+        seenUnseenIds.clear();
+        emit();
+        view.scrollToBottom?.();
+    }
+
+    function jumpToFirstUnseen() {
+        if (!firstUnseenMessageId) return;
+        const targetId = firstUnseenMessageId;
+        view.scrollToMessage?.(targetId);
+    }
+
+    function jumpToLastExchange() {
+        const targetId = session?.stopReason?.lastActionMessageId || session?.lastActionMessageId;
+        if (!targetId) return;
+        view.scrollToMessage?.(targetId);
+    }
+
+    function dispose() {
+        disposed = true;
+        cancelLoop();
+    }
+
+    async function setAdvanceMode(mode) {
+        const nextMode = mode === 'auto' ? 'auto' : 'manual';
+        if (nextMode === advanceMode) {
+            if (nextMode === 'auto' && session && session.status !== 'running' && session.status !== 'stopping' && !session.controlledByOther) {
+                return startAction('play');
+            }
+            return true;
+        }
+        advanceMode = nextMode;
+        writeSavedAdvanceMode(activeChatId, nextMode);
+        emit();
+        if (!activeChatId || !session || session.status === 'inactive') return true;
+        if (nextMode === 'manual') {
+            if (session.status === 'running' || session.status === 'stepping') {
+                return pause();
+            }
+            return true;
+        }
+        if (session.controlledByOther) return false;
+        return startAction('play');
+    }
+
+    return {
+        get controllerId() { return controllerId; },
+        getState: snapshot,
+        open,
+        openSpectatorPanel,
+        setDrawerOpen,
+        setAdvanceMode,
+        refreshStatus,
+        saveConfig,
+        play: options => { advanceMode = 'auto'; writeSavedAdvanceMode(activeChatId, 'auto'); return startAction('play', options); },
+        step: options => startAction('step', options),
+        nextAction: options => startAction('step', options),
+        takeControl: () => { advanceMode = 'auto'; writeSavedAdvanceMode(activeChatId, 'auto'); return startAction('play', { takeControl: true }); },
+        pause,
+        takeOver,
+        handlePageHide,
+        onUserScroll,
+        onNewMessage,
+        isAutoScrollPaused,
+        followLive,
+        jumpToFirstUnseen,
+        jumpToLastExchange,
+        dispose,
+    };
+}

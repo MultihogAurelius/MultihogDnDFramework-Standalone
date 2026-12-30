@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { readStoredMap } from '../lorebooks/map-store.js';
 import { MultihogStateError } from './errors.js';
+import { deleteChronicleAccountsForHistories } from './chronicle-store.js';
 import { readHistoryBlob } from './tracker-history.js';
 
 export const EVOLUTION_HISTORY_LIMIT = 16 * 1024 * 1024;
@@ -35,15 +36,24 @@ export function captureEvolutionLeaves(repository, chatId, writes, loreOperation
             components.push({ component: write.component, path, leaf: leaf(value, path) });
         }
     }
-    const maps = [];
-    for (const id of new Set((loreOperations || []).map(operation => operation.id).filter(Boolean))) {
+    const maps = [], overviews = [];
+    for (const { id, op, patch } of loreOperations || []) {
+        if (!id) continue;
         const row = database.prepare(`SELECT e.id AS row_id FROM entries e JOIN scope_books s
             ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? AND e.public_id = ?`).get(scopeId, id);
         if (!row) throw new MultihogStateError('Evolution history map is unavailable.', 'HISTORY_MAP_UNAVAILABLE', 409);
+        if (op === 'setFields') {
+            const key = Object.keys(patch)[0];
+            const field = database.prepare('SELECT key, value FROM entry_fields WHERE entry_id = ? AND key = ? COLLATE NOCASE')
+                .get(row.row_id, key);
+            overviews.push({ id, field: field ? { key: field.key, value: field.value } : null });
+            continue;
+        }
+        if (maps.some(map => map.id === id)) continue;
         const stored = readStoredMap(database, row.row_id);
         maps.push({ id, document: stored?.document || null, operationIds: stored?.operationIds || [] });
     }
-    return { scopeId, components, maps };
+    return { scopeId, components, maps, overviews };
 }
 
 export function recordEvolutionHistory(repository, { id, chatId, writes, loreOperations, before, now, variantId = null, grouped = false }) {
@@ -61,6 +71,8 @@ export function recordEvolutionHistory(repository, { id, chatId, writes, loreOpe
     });
     let maps = before.maps.flatMap((item, index) => same(item, after.maps[index]) ? []
         : [{ id: item.id, before: item, after: after.maps[index] }]);
+    let overviews = (before.overviews || []).flatMap((item, index) => same(item, after.overviews[index]) ? []
+        : [{ id: item.id, before: item.field, after: after.overviews[index].field }]);
     const prior = database.prepare('SELECT * FROM multihog_evolution_history WHERE id = ?').get(id);
     // If an earlier tick lost its undo data to the quota, later ticks must not
     // manufacture a partial "whole simulation" baseline under that same ID.
@@ -88,10 +100,14 @@ export function recordEvolutionHistory(repository, { id, chatId, writes, loreOpe
         };
         components = merge(payload.components, components, item => JSON.stringify([item.component, item.path, item.member ?? null]));
         maps = merge(payload.maps, maps, item => item.id);
+        overviews = merge(payload.overviews || [], overviews, item => item.id);
     }
+    const discarded = database.prepare('SELECT id FROM multihog_evolution_history WHERE chat_id = ? AND undone = 1').all(chatId).map(row => row.id);
+    if (discarded.length) deleteChronicleAccountsForHistories(database, chatId, discarded);
     database.prepare('DELETE FROM multihog_evolution_history WHERE chat_id = ? AND undone = 1').run(chatId);
-    if (!components.length && !maps.length) return false;
-    const raw = JSON.stringify({ version: 1, scopeId: before.scopeId, variantId, components, maps });
+    if (!components.length && !maps.length && !overviews.length) return false;
+    const raw = JSON.stringify({ version: 1, scopeId: before.scopeId, variantId, components, maps,
+        ...(overviews.length ? { overviews } : {}) });
     if (Buffer.byteLength(raw) > EVOLUTION_HISTORY_LIMIT) {
         if (prior) database.prepare('DELETE FROM multihog_evolution_history WHERE id = ?').run(id);
         return false;
@@ -128,16 +144,21 @@ export function prepareEvolutionHistory(repository, { chatId, id, token, action 
         throw new MultihogStateError('Evolution history changed. Reload before restoring.', 'HISTORY_CONFLICT', 409);
     }
     const row = database.prepare('SELECT * FROM multihog_evolution_history WHERE id = ? AND chat_id = ?').get(id, chatId);
+    if (database.prepare(`SELECT 1 FROM multihog_generation_jobs m JOIN multihog_generation_jobs w ON w.run_id = m.run_id
+        WHERE m.id = ? AND m.chat_id = ? AND w.kind = 'world-progression' AND w.status = 'succeeded'`).get(id, chatId)) {
+        throw new MultihogStateError('This tick also produced a regional report. Reopen its baseline to rerun it.', 'HISTORY_CONFLICT', 409);
+    }
     const payload = readHistoryBlob(row.compressed_payload, row.raw_bytes, row.checksum);
     if (payload.version !== 1) throw new MultihogStateError('Unsupported Evolution history.', 'HISTORY_CORRUPT', 503);
     const outgoing = action === 'undo' ? 'after' : 'before', incoming = action === 'undo' ? 'before' : 'after';
+    const overviewTemplate = (payload.overviews || []).map(item => ({ op: 'setFields', id: item.id, patch: { Overview: null } }));
     const template = payload.components.reduce((writes, item) => {
         let write = writes.find(write => write.component === item.component);
         if (!write) writes.push(write = { component: item.component, operations: [] });
         if (!write.operations.some(operation => operation.path === item.path)) write.operations.push({ path: item.path });
         return writes;
     }, []);
-    const live = captureEvolutionLeaves(repository, chatId, template, payload.maps.map(item => ({ id: item.id })));
+    const live = captureEvolutionLeaves(repository, chatId, template, [...payload.maps.map(item => ({ id: item.id })), ...overviewTemplate]);
     if (live.scopeId !== payload.scopeId) throw new MultihogStateError('Evolution scope changed.', 'HISTORY_CONFLICT', 409);
     for (const item of payload.components) {
         const value = live.components.find(value => value.component === item.component && value.path === item.path);
@@ -172,6 +193,20 @@ export function prepareEvolutionHistory(repository, { chatId, id, token, action 
         } else {
             operations.push({ op: 'removeMap', id: item.id });
         }
+    }
+    for (const item of payload.overviews || []) {
+        if (!same(live.overviews.find(value => value.id === item.id)?.field, item[outgoing])) {
+            throw new MultihogStateError('An affected Location Overview was edited after this pass.', 'HISTORY_CONFLICT', 409);
+        }
+        const row = database.prepare(`SELECT b.name, b.revision, (SELECT count(*) FROM scope_books
+            WHERE lorebook_id = b.id) AS scope_count FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id
+            WHERE e.public_id = ?`).get(item.id);
+        if (Number(row.scope_count) !== 1) {
+            throw new MultihogStateError('An affected Location Overview is now shared with another scope.', 'HISTORY_CONFLICT', 409);
+        }
+        expectedBookRevisions[row.name] = Number(row.revision);
+        const field = item[incoming];
+        operations.push({ op: 'setFields', id: item.id, patch: { [field?.key ?? item[outgoing].key]: field?.value ?? null } });
     }
     return { writes, operations, expectedBookRevisions, scopeId: payload.scopeId, variantId: payload.variantId };
 }

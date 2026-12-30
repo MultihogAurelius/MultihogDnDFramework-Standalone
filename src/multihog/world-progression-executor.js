@@ -1,4 +1,5 @@
 import { normalizeCalendarDates } from '../../public/scripts/multihog/calendar-date.js';
+import { withWorldInstructions } from './world-instructions.js';
 import { generationSettings } from './generation-settings.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
@@ -6,7 +7,8 @@ import { composeWorldProgressionSystemPrompt } from '../../public/scripts/extens
 import { extractCurrentTimeStr, parseInWorldTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { formatInWorldTime } from '../../public/scripts/multihog/time-format.js';
 import { buildWorldProgressionLocationDossiers, selectWorldProgressionLocations, stampLocationAdvancement } from '../../public/scripts/extensions/multihog/world-progression-lib.js';
-import { findLatestDungeonLocation, normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { resolveCommittedLocation } from './spatial-occupancy-store.js';
 import { readWorldDriftSettings } from '../../public/scripts/multihog/world-drift-config.js';
 import { extractWorldDriftFallbacks, rollWorldDrift } from './world-drift.js';
 import { MultihogStateError } from './errors.js';
@@ -164,7 +166,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
             lastAdvanced: settings.worldProgressionLocationLastAdvanced,
             randomize: settings.worldProgressionLocationRandomize !== false,
             sites,
-            currentLocation: findLatestDungeonLocation(messages),
+            currentLocation: resolveCommittedLocation(repository.database, { chatId: run.chatId, scopeId }).locationText,
         });
     if (drift && (drift.nowMinutes !== nowMinutes || selected.some(row => !row))) {
         throw new MultihogStateError('The in-world time or designated World Progression locations changed after rolling.',
@@ -212,7 +214,8 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     const system = composeWorldProgressionSystemPrompt(settings, periodLabel, manual?.instruction || '', drift?.rolls);
     const user = `## DESIGNATED LOCATIONS\n${locations.map(name => `- ${name}`).join('\n') || '(none; write Wider Currents only)'}\n\n## LOCATION DOSSIERS\nNamed entities and any non-designated sub-locations in the dossiers are read-only context. Use report headings only for the designated list and Wider Currents.\n${selected.map(row => `# ${row.name}\n${row.text}`).join('\n\n') || '(none)'}\n\n## WIDER-WORLD CONTEXT\nUse only for regional or global pressures; do not advance named individuals.\n${context.globalContext}\n\n## HISTORICAL WORLD REPORTS\n${historical || 'None.'}\n\n## RECENT NARRATIVE\n${recentNarrative(messages, settings.worldProgressionLookback) || 'None.'}\n\nWrite the report for ${periodLabel}.`;
     const report = await requestWorldText({ provider, job, run, profile: generationProfile, secrets,
-        messages: [{ role: 'system', content: system }, { role: 'user', content: settings.useDdMmYyFormat ? normalizeCalendarDates(user) : user }] });
+        messages: [{ role: 'system', content: system },
+            { role: 'user', content: withWorldInstructions(settings.useDdMmYyFormat ? normalizeCalendarDates(user) : user, settings) }] });
     const { prose, fallbacks } = drift ? extractWorldDriftFallbacks(report, drift.rolls) : { prose: report.trim() };
     const keep = Math.max(1, Number(settings.worldProgressionKeepActive) || 1);
     const prior = historyRows.map(row => row.id);

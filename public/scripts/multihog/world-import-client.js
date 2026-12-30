@@ -278,6 +278,7 @@ export function createWorldImportControls(root, {
             const flag = Boolean(disabled) || readingFiles;
             browse.disabled = flag;
             clearBtn.disabled = flag;
+            file.disabled = flag;
             source.disabled = flag;
             instructions.disabled = flag;
             chunkTokens.disabled = flag;

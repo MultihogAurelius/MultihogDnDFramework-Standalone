@@ -132,6 +132,36 @@ describe('GM combat roll presentation', () => {
         });
     });
 
+    it('parses inline parenthetical die breakdowns in damage rolls', () => {
+        expect(parseCombatRoll('(Damage: 2d10 (2 + 2) + 3 → 7 piercing)')).toEqual({
+            label: 'Damage',
+            formula: '2d10 (2 + 2) + 3 →',
+            total: '7',
+            type: 'piercing',
+        });
+        expect(parseCombatRoll('(Damage: 2d8 (4 + 4) + 1 → 9 piercing)')).toEqual({
+            label: 'Damage',
+            formula: '2d8 (4 + 4) + 1 →',
+            total: '9',
+            type: 'piercing',
+        });
+        expect(parseCombatRoll('(Damage: 2d6 (3 + 4) → 7 fire)')).toEqual({
+            label: 'Damage',
+            formula: '2d6 (3 + 4) →',
+            total: '7',
+            type: 'fire',
+        });
+    });
+
+    it.each([
+        '(Damage: 2d10 (2 + 2) + 3 → 8 piercing)',   // sum mismatch: 2+2+3=7 ≠ 8
+        '(Damage: 2d10 (2 + 2) + 3 → 7)',             // missing damage type
+        '(Damage: 2d10 (2 + 2) + → 7 piercing)',      // dangling modifier
+        '(Damage: 2d10 () + 3 → 7 piercing)',         // empty parens
+    ])('leaves %s untouched', text => {
+        expect(parseCombatRoll(text)).toBeNull();
+    });
+
     it('parses single-line combat save rolls vs DC', () => {
         expect(parseCombatRoll('(Fortitude Save: 11 [Roll] + 4 [Mod] = 15 vs DC 14)')).toEqual({
             label: 'Fortitude Save',

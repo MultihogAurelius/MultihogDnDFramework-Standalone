@@ -106,6 +106,9 @@ import {
     appendEvolutionBacklogEntry,
     appendEvolutionThreads,
     applyCompressedThreadDigests,
+    applyLayeredThreadDigests,
+    MAX_EVOLUTION_AT_CHARS,
+    normalizeEvolutionThread,
     annotateEvolutionSitePresence,
     buildReportOutcomeStamps,
     clearEvolutionHistoryForSite,
@@ -123,6 +126,7 @@ import {
     evolutionHistoryNeedsCompression,
     evolutionIntervalHoursForSettings,
     filterSitesByIds,
+    formatEvolutionThreadLine,
     formatMapEvolutionRecentStory,
     formatNarratorSiteActivity,
     normalizeMapEvolutionCompressThreshold,
@@ -177,6 +181,19 @@ const docks = { entryId: 'LOC:3',
 };
 
 describe('Map Evolution', () => {
+    it('keeps operation and subject types in thread lines without dropping legacy formats', () => {
+        expect(formatEvolutionThreadLine({
+            at: 'Day 1, 08:10', status: 'open', op: 'SET_AREA',
+            subjectId: 'nave', cause: 'The nave inspection remains open.',
+        })).toBe('- Day 1, 08:10 — OPEN SET_AREA nave: The nave inspection remains open.');
+        expect(formatEvolutionThreadLine({
+            at: 'Day 1, 08:10', status: 'resolved', subjectId: 'legacy-subject', cause: 'Legacy row.',
+        })).toBe('- Day 1, 08:10 — RESOLVED legacy-subject: Legacy row.');
+        expect(formatEvolutionThreadLine({
+            at: 'Day 1 – Day 2', compressed: true, summary: 'Compressed history.',
+        })).toBe('- Day 1 – Day 2 — DIGEST: Compressed history.');
+    });
+
     it('treats story lookback 0 as empty rather than the whole chat', () => {
         expect(normalizeMapEvolutionLookback(0)).toBe(0);
         expect(normalizeMapEvolutionLookback(12)).toBe(12);
@@ -193,6 +210,16 @@ describe('Map Evolution', () => {
         const story = formatMapEvolutionRecentStory(chat, { mapEvolutionLookback: 1 });
         expect(story).toContain('Beta turn');
         expect(story).not.toContain('Alpha turn');
+    });
+
+    it('marks Narrator offered option text in Evolution recent story', () => {
+        const chat = [
+            { is_user: true, mes: 'I return to the landing.' },
+            { is_user: false, mes: 'The landing is quiet.\n<choices>\n<button>Ring the Old Pilgrim Bell</button>\n<button>Leave</button>\n</choices>' },
+        ];
+        const story = formatMapEvolutionRecentStory(chat, { mapEvolutionLookback: 1 });
+        expect(story).toContain('OFFERED OPTION TEXT — not evidence of selection, observation, or completion; a later explicit Narrator outcome controls:');
+        expect(story).toContain('- Ring the Old Pilgrim Bell\n- Leave\nEND OFFERED OPTION TEXT');
     });
 
     it('supplies the same global recent story to every due map when lookback > 0', () => {
@@ -223,6 +250,8 @@ describe('Map Evolution', () => {
         expect(DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).toContain('set duration to ""');
         expect(DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).toContain('SET_ASSET state LEFT');
         expect(DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).toContain('consequential shift rotations');
+        expect(DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).toContain('adjudicated event');
+        expect(DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).toContain('unselected option');
         expect(DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).not.toContain('optional state IDLE');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('Every operation MUST include cause');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('ONE GROUP with count');
@@ -247,12 +276,15 @@ describe('Map Evolution', () => {
         expect(EVOLUTION_AUTHORITY_CONTRACT).toContain('what remains at stake into 240 characters');
         expect(EVOLUTION_AUTHORITY_CONTRACT).toContain('Credit each payment once');
         expect(EVOLUTION_AUTHORITY_CONTRACT).toContain('Name a weekday only if established for that date');
+        expect(EVOLUTION_AUTHORITY_CONTRACT).not.toContain('UNCHOSEN OPTIONS');
+        expect(EVOLUTION_AUTHORITY_CONTRACT).not.toContain('OFFERED OPTION TEXT');
 
         const options = {
             site: tomb, trigger: 'interval', bubble: {},
             timeWindow: describeEvolutionTimeWindow('Day 2, 08:00 AM', 'Day 2, 04:00 PM'),
             backlog: { entries: [], representedElapsed: '8 hours', quietElapsed: '8 hours' },
             threads: { open: [{ subjectId: 'threshold', cause: 'The party examined the marker.' }], entries: [] },
+            recentStory: 'Narrator: The Old Pilgrim Bell is offered but not rung.',
         };
         const prompt = initialUserPrompt(options);
         expect(prompt).toContain('Last Evolved for this site: Day 2, 08:00 AM');
@@ -261,6 +293,9 @@ describe('Map Evolution', () => {
         expect(prompt).toContain('this window and the actor\'s active hours');
         expect(prompt).toContain('OPEN threshold: The party examined the marker.');
         expect(prompt).toContain('Close completed observations and spent threads on the same subject with thread_status "resolved".');
+        expect(prompt).toContain('cannot alone justify ADD_ASSET, KNOWN, observed:true, or a thread');
+        expect(prompt).toContain('Independent off-screen simulation is limited to EVOLVED causes derived from map, time, and established state');
+        expect(prompt).toContain('never use an offered option or player intent as the cause or as player knowledge');
         expect(prompt).toContain('When in doubt between stasis and a plausible change, choose change.');
         const correction = correctionPrompt({ ...options, attempt: 1, priorOutput: '{}',
             errors: [{ code: 'PLAYER_BUBBLE_FROZEN', path: 'map.operations[2]', hint: 'Remove this operation.' }],
@@ -381,9 +416,18 @@ describe('Map Evolution', () => {
                 { id: 'marker', name: 'Marker', kind: 'OBJECT', location: 'gate', state: 'INTACT' },
             ],
         };
-        const [defense, injury, closure, noop] = DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT.split('\n')
+        const examples = DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT.split('\n')
             .filter(line => line.startsWith('{')).map(line => JSON.parse(line));
+        const defense = examples.find(example => example.operation_id === 'evo-build-barricade');
+        const injury = examples.find(example => example.operation_id === 'evo-repair-winch');
+        const closure = examples.find(example => example.operation_id === 'evo-close-inspection');
+        const areaClosure = examples.find(example => example.operation_id === 'evo-close-area-inspection');
+        const noop = examples.find(example => example.noop);
         expect(noop).toEqual({ noop: true });
+        expect(areaClosure).toBeDefined();
+        expect(areaClosure.operations[0]).toMatchObject({
+            op: 'SET_AREA', area_id: 'gate', geometry_append: [], thread_status: 'resolved',
+        });
         const defenseResult = applyDungeonMapTransaction(map, defense);
         expect(defenseResult.ok, JSON.stringify(defenseResult.errors)).toBe(true);
         const injuryResult = applyDungeonMapTransaction(map, injury);
@@ -391,10 +435,10 @@ describe('Map Evolution', () => {
         expect(injuryResult.document.assets.find(asset => asset.id === 'smith')).toMatchObject({
             state: 'ACTIVE', detail: expect.stringContaining('splinted wrist'),
         });
-        closure.operations.push({
-            op: 'SET_AREA', evidence: 'EVOLVED', area_id: 'gate', geometry_append: [],
-            cause: 'The visit ended without incident.', thread_status: 'resolved',
-        }, {
+        const areaResult = applyDungeonMapTransaction(map, areaClosure);
+        expect(areaResult.ok, JSON.stringify(areaResult.errors)).toBe(true);
+        expect(areaResult.document.areas[0].geometry).toEqual(geometry);
+        closure.operations.push(...areaClosure.operations, {
             op: 'SET_CONNECTION', evidence: 'EVOLVED', from: 'gate', to: 'yard',
             state: 'OPEN', detail: 'One-way turnstile.', bidirectional: false,
             cause: 'The route inspection ended without incident.', thread_status: 'resolved',
@@ -522,6 +566,15 @@ describe('Map Evolution', () => {
         expect(hoursFor('LOC:11')).toBe(6);
         expect(hoursFor('LOC:12')).toBe(6);
         expect(hoursFor('LOC:13')).toBe(1);
+    });
+
+    it('marks only the exact active site when two names are similar', () => {
+        const sites = [
+            { entryId: 'LOC:1', siteRoot: 'Marches :: Red Keep' },
+            { entryId: 'LOC:2', siteRoot: 'Marches :: Red Keel' },
+        ];
+        const annotated = annotateEvolutionSitePresence(sites, 'Marches, Red Keel, Entrance Hall');
+        expect(annotated.sites.filter(site => site.current).map(site => site.entryId)).toEqual(['LOC:2']);
     });
 
     it('stamps a first-visit baseline and later fires on elapsed in-world hours', () => {
@@ -835,8 +888,8 @@ describe('Map Evolution', () => {
         expect(memory.backlogCount).toBe(1);
         expect(memory.overThreshold).toBe(false);
         expect(memory.storedThreads[0].subjectId).toBe('chapel-latch');
-        expect(memory.threadText).toContain('OPEN chapel-latch');
-        expect(memory.threadText).toContain('RESOLVED vermin-pack');
+        expect(memory.threadText).toContain('OPEN SET_ASSET chapel-latch');
+        expect(memory.threadText).toContain('RESOLVED SET_ASSET vermin-pack');
         expect(memory.backlogText).toContain('MATERIAL COMMIT');
         expect(memory.closedTokens).toBeGreaterThan(0);
         expect(memory.totalTokens).toBe(memory.threadTokens + memory.backlogTokens);
@@ -873,7 +926,7 @@ describe('Map Evolution', () => {
             'LOC:6': [{ id: 'q:0', at: 'Day 1, 08:00', status: 'open', op: 'SET_ASSET', subjectId: 'latch', cause: 'Barred.' }],
         }, {
             'LOC:6': [{ kind: 'quiet', at: 'Day 1, 08:00', elapsedMinutes: 15, summary: 'Nothing stirred.' }],
-        }, 'LOC:6')).toContain('OPEN latch');
+        }, 'LOC:6')).toContain('OPEN SET_ASSET latch');
         expect(formatNarratorSiteActivity({
             'LOC:6': [{ id: 'q:0', at: 'Day 1, 08:00', status: 'open', op: 'SET_ASSET', subjectId: 'latch', cause: 'Barred.' }],
         }, {
@@ -894,10 +947,10 @@ describe('Map Evolution', () => {
             ],
         };
         const briefing = formatNarratorSiteActivity(threadsBySite, backlogBySite, 'LOC:6');
-        expect(briefing).toContain('OPEN chapel-latch by bandits: Bandits barred the chapel latch.');
+        expect(briefing).toContain('OPEN SET_ASSET chapel-latch by bandits: Bandits barred the chapel latch.');
         expect(briefing).toContain('Guardians drove vermin into the crypt.');
         expect(briefing).toContain('DIGEST');
-        expect(briefing).not.toContain('RESOLVED vermin-pack');
+        expect(briefing).not.toContain('RESOLVED MOVE_ASSET vermin-pack');
         expect(briefing).not.toContain('Quiet checkpoint.');
         expect(briefing).not.toContain('Vermin foraged the nave.');
 
@@ -912,10 +965,10 @@ describe('Map Evolution', () => {
         }));
         const truncated = formatNarratorSiteActivity(crowded, {}, 'LOC:6');
         expect(truncated).toContain('latest 8 of 10');
-        expect(truncated).toContain('OPEN patrol-9');
-        expect(truncated).toContain('OPEN patrol-2');
-        expect(truncated).not.toContain('OPEN patrol-1');
-        expect(truncated).not.toContain('OPEN patrol-0');
+        expect(truncated).toContain('OPEN SET_ASSET patrol-9');
+        expect(truncated).toContain('OPEN SET_ASSET patrol-2');
+        expect(truncated).not.toContain('OPEN SET_ASSET patrol-1');
+        expect(truncated).not.toContain('OPEN SET_ASSET patrol-0');
     });
 
     it('feeds the narrator complete Evolution commits under a token ceiling', () => {
@@ -1495,5 +1548,33 @@ describe('Map Evolution', () => {
             intervalHours: 2,
             allowDayZero: true,
         })).toEqual({ lastMins: -1, nextMins: 119 });
+    });
+
+    it('clips oversized and multiline at timestamps across thread, backlog, and digest helpers', () => {
+        const hugeAt = `Day 1,\n${'X'.repeat(500)}`;
+        const thread = normalizeEvolutionThread({ id: 't1', at: hugeAt, cause: 'Moved.' });
+        expect(thread.at.length).toBeLessThanOrEqual(MAX_EVOLUTION_AT_CHARS);
+        expect(thread.at).not.toContain('\n');
+
+        const backlog = appendEvolutionBacklogEntry({}, 'LOC:1', {
+            kind: 'commit', at: hugeAt, elapsedMinutes: 60, operationId: 'op-1', summary: 'Changed.',
+        });
+        expect(backlog['LOC:1'][0].at.length).toBeLessThanOrEqual(MAX_EVOLUTION_AT_CHARS);
+        expect(backlog['LOC:1'][0].at).not.toContain('\n');
+
+        const layered = applyLayeredThreadDigests({}, 'LOC:1', {
+            newArcDigests: [{ at: hugeAt, summary: 'Arc summary.' }],
+            newEraDigests: [{ at: hugeAt, summary: 'Era summary.' }],
+        });
+        for (const entry of layered['LOC:1']) {
+            expect(entry.at.length).toBeLessThanOrEqual(MAX_EVOLUTION_AT_CHARS);
+            expect(entry.at).not.toContain('\n');
+        }
+
+        const compressed = applyCompressedThreadDigests({}, 'LOC:1', [
+            { at: hugeAt, summary: 'Compressed summary.' },
+        ]);
+        expect(compressed['LOC:1'][0].at.length).toBeLessThanOrEqual(MAX_EVOLUTION_AT_CHARS);
+        expect(compressed['LOC:1'][0].at).not.toContain('\n');
     });
 });

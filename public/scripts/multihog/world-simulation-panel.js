@@ -1,0 +1,589 @@
+import { Popup, POPUP_TYPE } from '../popup.js';
+import { applySettingsThemeToPopup } from '../extensions/multihog/src/ui/settings-popup.js';
+import {
+    advanceWorldSimulation, exportWorldSimulation, getWorldSimulationStatus, getWorldSimulationTimeline,
+    listWorldSimulations, listWorldSimulationProfiles, previewSavedWorld, setWorldSimulationSchedule,
+    startWorldSimulation, requireWorldExportReceipt,
+} from './world-library-client.js';
+import { worldLibraryChart } from './world-library-package.js';
+import { setSelectedSavedWorld } from './selected-world-state.js';
+import { createChronicleReader } from './chronicle-reader.js';
+import { mountWorldChart } from './world-chart.js';
+import { simulationEventText, activeJourneyLabel, appendSimulationActivity, createSimulationReplay, openChronicleDetails, replayable } from './simulation-replay.js';
+import { createMutationEnvelopeStore, isDefinitiveMutationError } from './mutation-envelope.js';
+import {
+    formatIndependentTickSummary,
+    openThemedTextPrompt,
+    readSimulationUiMode,
+    SIMULATION_DURATION_PRESETS,
+    writeSimulationUiMode,
+} from './world-simulation-ui.js';
+
+const simulationMutations = createMutationEnvelopeStore();
+
+function node(tag, className, text) {
+    const result = document.createElement(tag);
+    if (className) result.className = className;
+    if (text !== undefined) result.textContent = text;
+    return result;
+}
+
+function tickIdentity(tick, index) {
+    return String(tick?.id || tick?.runId || `${tick?.timeLabel || tick?.createdAt || 'tick'}-${index}`);
+}
+
+function timelineSignature(timeline) {
+    return JSON.stringify((timeline || []).map((tick, index) => [
+        tickIdentity(tick, index),
+        tick?.status || '',
+        tick?.timeLabel || '',
+        tick?.output || null,
+        tick?.activity || null,
+        (tick?.chronicles || []).map(item => [item.id, item.revision, item.selectionKey]),
+    ]));
+}
+
+/** Author-only simulation UI. It never reads or activates a loaded chat. */
+export async function openIndependentWorldSimulation({ worldId, revision, onChanged = () => {} } = {}) {
+    const host = node('div', 'rt-world-library-manager rt-independent-simulation');
+    let uiMode = readSimulationUiMode();
+    const presetMarkup = SIMULATION_DURATION_PRESETS.map(preset =>
+        `<button type="button" class="rt-sim-preset-btn" data-action="preset" data-preset-hours="${preset.hours}" aria-pressed="false">${preset.label}</button>`).join('');
+    host.innerHTML = `<header class="rt-sim-header">
+            <div class="rt-sim-header-copy">
+                <div class="rt-sim-title-row">
+                    <h3 data-title>Independent World Simulation</h3>
+                    <span class="rt-sim-badge">Independent World</span>
+                </div>
+                <p class="rt-world-library-help">Advances on its own persistent clock — no chat, character, or Narrator turn required.</p>
+            </div>
+            <div class="rt-sim-mode-toggle" role="group" aria-label="Simulation view mode">
+                <button type="button" data-action="mode-simple" aria-pressed="${uiMode === 'simple'}">Simple</button>
+                <button type="button" data-action="mode-advanced" aria-pressed="${uiMode === 'advanced'}">Advanced</button>
+            </div>
+        </header>
+        <div class="rt-sim-advanced-only rt-world-library-meta" data-library></div>
+        <section data-replay class="rt-sim-replay" hidden></section>
+        <div class="mh-world rt-sim-preview-chart" data-chart hidden></div>
+        <div data-runtime></div>
+        <section class="rt-sim-start-card" data-start-card hidden>
+            <p class="rt-world-library-help">Start an independent simulation copy of this world. Your saved library entry remains untouched until you save evolved state back.</p>
+            <button type="button" class="rt-world-library-button is-primary" data-action="start"><i class="fa-solid fa-play" aria-hidden="true"></i>Start Simulation</button>
+        </section>
+        <div class="rt-sim-stack" data-runtime-controls>
+            <div class="rt-sim-presets" role="group" aria-label="Quick duration presets">${presetMarkup}</div>
+            <label>Introduce an event (optional)<textarea data-event rows="2" maxlength="8000" placeholder="e.g., Early snow closes the mountain pass"></textarea></label>
+            <div class="rt-sim-advanced-only rt-world-library-toolbar rt-sim-advanced-settings">
+                <label>Hours per tick <input type="number" data-hours min="1" max="876000" value="8"></label>
+                <label>Real seconds between ticks <input type="number" data-interval min="1" max="86400" value="5"></label>
+                <label>Generation profile <select data-profile></select></label>
+            </div>
+            <div class="rt-world-library-toolbar">
+                <button type="button" class="rt-world-library-button is-primary" data-action="advance"><i class="fa-solid fa-forward-step" aria-hidden="true"></i>Advance World</button>
+                <button type="button" class="rt-world-library-button" data-action="continuous"><i class="fa-solid fa-rotate" aria-hidden="true"></i>Run Continuously</button>
+                <button type="button" class="rt-world-library-button is-danger" data-action="stop-continuous"><i class="fa-solid fa-stop" aria-hidden="true"></i>Stop Continuous</button>
+                <button type="button" class="rt-world-library-button rt-sim-advanced-only" data-action="refresh"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>Refresh</button>
+                <button type="button" class="rt-world-library-button" data-action="export"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save to Library</button>
+                <button type="button" class="rt-world-library-button" data-action="launch"><i class="fa-solid fa-person-walking" aria-hidden="true"></i>Play This World</button>
+            </div>
+            <p class="rt-world-library-help">Continuous ticks run on the server and keep running after this panel closes.</p>
+            <div class="rt-sim-stack" data-timeline></div>
+        </div>
+        <p data-status role="status" aria-live="polite"></p>`;
+    const status = host.querySelector('[data-status]');
+    const titleEl = host.querySelector('[data-title]');
+    const chartEl = host.querySelector('[data-chart]');
+    const startCard = host.querySelector('[data-start-card]');
+    const runtimeControls = host.querySelector('[data-runtime-controls]');
+    const eventInput = host.querySelector('[data-event]');
+    const profile = host.querySelector('[data-profile]');
+    const hours = host.querySelector('[data-hours]');
+    const interval = host.querySelector('[data-interval]');
+    if (!hours.value) hours.value = '8';
+    if (!interval.value) interval.value = '5';
+    let library = { worldId, revision }, simulation = null, current = null, pendingAction = '', refreshing = false;
+    let exported = null, adventureLauncher = null;
+    // One unresolved export/launch operation per action; see operationFence below.
+    const operationFences = new Map();
+    let lastTimelineSig = '';
+    const reader = createChronicleReader();
+    let replay, liveChart, lastChartSig, chartLabels = new Map(), selectedSite = '', latestTimeline = [];
+    let closed = false, refreshSerial = 0, profileSerial = 0;
+    const lifetime = new AbortController();
+    function invalidatePanel() {
+        closed = true;
+        refreshSerial++;
+        profileSerial++;
+        lifetime.abort();
+        replay?.clear();
+        liveChart?.dispose();
+    }
+    const dialog = new Popup(host, POPUP_TYPE.TEXT, '', { leftAlign: true, wide: true, large: true,
+        allowVerticalScrolling: true, okButton: 'Close', onClosing: () => {
+            if (pendingAction) return false;
+            invalidatePanel();
+            return true;
+        } });
+    applySettingsThemeToPopup(dialog);
+    const report = message => { if (!closed) status.textContent = String(message || ''); };
+
+    function applyUiMode(nextMode) {
+        uiMode = writeSimulationUiMode(nextMode);
+        if (host.dataset) host.dataset.simMode = uiMode;
+        host.classList?.toggle?.('is-advanced', uiMode === 'advanced');
+        const simpleBtn = host.querySelector('[data-action="mode-simple"]');
+        const advBtn = host.querySelector('[data-action="mode-advanced"]');
+        simpleBtn?.setAttribute?.('aria-pressed', String(uiMode === 'simple'));
+        advBtn?.setAttribute?.('aria-pressed', String(uiMode === 'advanced'));
+        simpleBtn?.classList?.toggle?.('is-active', uiMode === 'simple');
+        advBtn?.classList?.toggle?.('is-active', uiMode === 'advanced');
+    }
+
+    function syncPresetHighlights() {
+        const currentHours = Number(hours.value);
+        for (const presetBtn of host.querySelectorAll?.('[data-action="preset"]') || []) {
+            const matches = Number(presetBtn.dataset?.presetHours) === currentHours;
+            presetBtn.setAttribute?.('aria-pressed', String(matches));
+            presetBtn.classList?.toggle?.('is-active', matches);
+        }
+    }
+
+    function render() {
+        if (closed) return;
+        host.querySelector('[data-library]').textContent = `Source ID: ${library.worldId} · saved revision ${library.revision}`;
+        if (simulation?.title && titleEl) titleEl.textContent = simulation.title;
+        if (startCard) startCard.hidden = Boolean(simulation);
+        if (runtimeControls) runtimeControls.hidden = !simulation;
+        const runtime = host.querySelector('[data-runtime]');
+        const tickRunning = pendingAction === 'advance' || Boolean(current?.activeRun);
+        const scheduleEnabled = Boolean(current?.schedule?.enabled);
+        const startingSchedule = pendingAction === 'continuous' && !scheduleEnabled;
+        runtime.dataset.working = String(Boolean(simulation) && (tickRunning || scheduleEnabled || startingSchedule));
+        runtime.replaceChildren();
+        if (!simulation) {
+            runtime.append(node('p', 'rt-world-library-help', 'No independent runtime started yet for this world.'));
+        } else {
+            const headlineParts = [
+                current?.clock?.label ? `Clock: ${current.clock.label}` : 'Clock: unavailable',
+            ];
+            const journeys = (current?.journeys || []).filter(journey => journey.status === 'in_transit');
+            const journeyCount = journeys.length;
+            if (journeyCount > 0) headlineParts.push(`${journeyCount} active journey${journeyCount === 1 ? '' : 's'}`);
+            if (tickRunning) headlineParts.push('Tick in progress…');
+            else if (scheduleEnabled) headlineParts.push('Running continuously');
+            else if (startingSchedule) headlineParts.push('Starting continuous simulation…');
+            else headlineParts.push('Idle');
+            runtime.append(node('p', 'rt-simulation-identity', headlineParts.join(' · ')));
+            if (journeyCount) {
+                const list = node('ul', 'rt-sim-journey-strip');
+                for (const journey of journeys) list.append(node('li', 'rt-sim-journey-item',
+                    activeJourneyLabel(journey, chartLabels, current?.clock?.minutes)));
+                runtime.append(list);
+            }
+
+            const tech = node('p', 'rt-sim-advanced-only rt-world-library-meta',
+                `${simulation.title} · runtime ${simulation.worldId} · revision ${current?.revision ?? simulation.revision} · ${current?.status || simulation.status} · chat: none`);
+            runtime.append(tech);
+        }
+        for (const action of ['start', 'advance', 'continuous', 'stop-continuous', 'refresh', 'export', 'launch']) {
+            const button = host.querySelector(`[data-action="${action}"]`);
+            button.disabled = Boolean(pendingAction) || (action === 'start' && Boolean(simulation)) || (action !== 'start' && !simulation);
+        }
+        host.querySelector('[data-action="advance"]').disabled ||= !profile.value || !current || Boolean(current.activeRun);
+        host.querySelector('[data-action="continuous"]').disabled ||= !profile.value || !current
+            || Boolean(current.activeRun) || Boolean(current.schedule?.enabled);
+        const stopBtn = host.querySelector('[data-action="stop-continuous"]');
+        stopBtn.disabled ||= !current?.schedule?.enabled;
+        stopBtn.hidden = !current?.schedule?.enabled;
+        const contBtn = host.querySelector('[data-action="continuous"]');
+        contBtn.hidden = Boolean(current?.schedule?.enabled);
+        host.querySelector('[data-action="refresh"]').disabled ||= !simulation;
+        host.querySelector('[data-action="export"]').disabled ||= !current || Boolean(current.activeRun);
+        host.querySelector('[data-action="launch"]').disabled ||= !current || Boolean(current.activeRun);
+        if (current?.schedule?.enabled) {
+            runtime.append(node('p', 'rt-world-library-help',
+                `Automatic ticks: +${current.schedule.advanceMinutes / 60} h every ${current.schedule.intervalMs / 1000} real second${current.schedule.intervalMs === 1000 ? '' : 's'}.`));
+        }
+        syncPresetHighlights();
+    }
+    async function refreshTimeline(serial) {
+        if (!simulation || closed) {
+            lastTimelineSig = '';
+            host.querySelector('[data-timeline]').replaceChildren();
+            return;
+        }
+        const steps = await getWorldSimulationTimeline(simulation.worldId, { signal: lifetime.signal });
+        if (closed || serial !== refreshSerial) return;
+        const timeline = steps.map((tick, index) => ({ ...tick, id: tickIdentity(tick, index) }));
+        const sig = timelineSignature(timeline);
+        if (sig === lastTimelineSig) return;
+        lastTimelineSig = sig;
+        latestTimeline = timeline;
+        paintTimeline(timeline);
+        replay?.update(timeline);
+    }
+
+    function playback() {
+        return replay ??= createSimulationReplay(host.querySelector('[data-replay]'), () => liveChart,
+            () => paintChart(current?.chart), reader.interpretation);
+    }
+
+    function paintTimeline(timeline) {
+        const hostTimeline = host.querySelector('[data-timeline]');
+        const expanded = openChronicleDetails(hostTimeline);
+        hostTimeline.replaceChildren(node('h4', '', 'Chronicle'));
+        if (reader.history(hostTimeline, timeline, () => paintTimeline(latestTimeline), simulationEventText)) return;
+        if (selectedSite) {
+            const clear = node('button', 'rt-sim-preset-btn', 'Show all sites');
+            clear.type = 'button';
+            clear.onclick = () => { selectedSite = ''; paintTimeline(latestTimeline); };
+            hostTimeline.append(node('p', '', chartLabels.get(selectedSite)), clear);
+        }
+        if (!timeline.length) {
+            hostTimeline.append(node('p', 'rt-world-library-help', 'No ticks recorded yet. Advance the world to start its chronicle.'));
+            return;
+        }
+        const isTickReplayable = tick => replayable(tick.activity, reader.interpretation(tick.id, tick.activity));
+        const follow = node('button', 'rt-sim-preset-btn', 'Follow new ticks');
+        follow.type = 'button';
+        follow.onclick = () => playback().follow(latestTimeline);
+        follow.hidden = !timeline.some(isTickReplayable);
+        hostTimeline.append(follow);
+        const syncFollow = () => {
+            follow.hidden = !latestTimeline.some(isTickReplayable);
+            replay?.recheckQueue?.();
+        };
+        timeline.forEach((tick, index) => {
+            const id = tickIdentity(tick, index);
+            const card = node('article', 'rt-sim-chronicle-item');
+            card.append(node('h5', '', formatIndependentTickSummary(tick)));
+            if (tick.activity) {
+                appendSimulationActivity(card, tick.activity, () => playback().play(tick), {
+                    siteId: selectedSite,
+                    tickId: id,
+                    expanded,
+                    reader,
+                    previous: timeline[index + 1]?.activity,
+                    onAccountChange: syncFollow,
+                    chronicleTarget: {
+                        ownerKind: 'world',
+                        ownerId: simulation.worldId,
+                        scopeId: tick.scopeId || simulation.worldId,
+                        tickId: tick.id,
+                        jobId: tick.jobId || tick.activity?.jobId || '',
+                    },
+                });
+            }
+            const rawDetails = node('details', 'rt-sim-advanced-only rt-sim-raw-diffs');
+            rawDetails.dataset.chronicleKey = `${id}/raw`;
+            rawDetails.open = expanded.has(rawDetails.dataset.chronicleKey);
+            rawDetails.append(node('summary', '', 'Raw tick data (JSON)'));
+            rawDetails.append(node('pre', '', JSON.stringify({ output: tick.output, history: tick.history }, null, 2)));
+            card.append(rawDetails);
+            hostTimeline.append(card);
+        });
+    }
+    async function refresh() {
+        if (!simulation || closed) return;
+        const serial = ++refreshSerial;
+        refreshing = true;
+        try {
+            const next = await getWorldSimulationStatus(simulation.worldId, undefined, { signal: lifetime.signal, includeChart: true });
+            if (closed || serial !== refreshSerial) return;
+            current = next;
+            simulation = { ...simulation, ...current };
+            chartLabels = new Map(current.siteLabels || []);
+            if (selectedSite && !chartLabels.has(selectedSite)) selectedSite = '';
+            paintChart(current.chart);
+            render();
+            await refreshTimeline(serial);
+        } catch (error) {
+            if (!closed && serial === refreshSerial) throw error;
+        } finally {
+            if (serial === refreshSerial) refreshing = false;
+        }
+    }
+    function invalidateRefresh() {
+        refreshSerial++;
+        refreshing = false;
+    }
+    function exportCandidate(name) {
+        return { worldId: simulation.worldId, expectedWorldRevision: current.revision,
+            expectedScopeRevision: current.scopeRevision, expectedGlobalRevision: current.globalRevision,
+            componentRevisions: current.componentRevisions, bookRevisions: current.bookRevisions, name };
+    }
+    function exportKey(candidate) {
+        return `export:${simulation.worldId}:${JSON.stringify(candidate)}`;
+    }
+    /** One unresolved export/launch operation per action. While it is unresolved, a retry with the
+     *  same name reuses the pinned candidate and key so the retained mutation envelope — and therefore
+     *  its mutation ID — is replayed exactly, and a completed export receipt is reused instead of
+     *  re-exporting a new world. The fence is released by a successful operation, a definitive export
+     *  rejection, a different name, or a successful state-changing action, so a genuinely new user
+     *  action can start a new operation. */
+    function operationFence(action, name) {
+        let fence = operationFences.get(action);
+        if (!fence || fence.name !== name) {
+            const candidate = exportCandidate(name);
+            fence = { name, candidate, key: exportKey(candidate), receipt: null };
+            operationFences.set(action, fence);
+        }
+        return fence;
+    }
+    async function exportCurrent(name, fence = null) {
+        const candidate = fence ? fence.candidate : exportCandidate(name);
+        const key = fence ? fence.key : exportKey(candidate);
+        const args = simulationMutations.get(key, () => candidate);
+        try {
+            const result = requireWorldExportReceipt(await exportWorldSimulation({ ...args, signal: lifetime.signal }));
+            simulationMutations.acknowledge(key);
+            return result;
+        } catch (error) {
+            simulationMutations.fail(key, error);
+            throw error;
+        }
+    }
+    function paintChart(data) {
+        if (typeof document.createElementNS !== 'function' || (replay && !host.querySelector('[data-replay]').hidden)) return;
+        const chartSig = JSON.stringify(data || null);
+        if (chartSig === lastChartSig) return;
+        lastChartSig = chartSig;
+        liveChart?.dispose();
+        liveChart = null;
+        chartEl.hidden = !(data?.sites?.length || data?.territories?.length);
+        if (!chartEl.hidden) {
+            liveChart = mountWorldChart(chartEl, data, site => {
+                if (!simulation) return report(site.label);
+                selectedSite = site.id;
+                paintTimeline(latestTimeline);
+            });
+        }
+    }
+
+    async function loadPreviewChart() {
+        if (simulation) return;
+        if (typeof previewSavedWorld !== 'function' || typeof document.createElementNS !== 'function') return;
+        try {
+            const result = await previewSavedWorld(library.worldId, library.revision, { signal: lifetime.signal });
+            if (closed || simulation || !result?.package) return;
+            if (result.package.title && titleEl && !simulation?.title) titleEl.textContent = result.package.title;
+            paintChart(worldLibraryChart(result.package));
+        } catch {
+            /* Preview chart is optional; simulation controls work without it. */
+        }
+    }
+    async function loadProfiles() {
+        const serial = ++profileSerial;
+        try {
+            const profiles = await listWorldSimulationProfiles({ signal: lifetime.signal });
+            if (closed || serial !== profileSerial) return;
+            profile.replaceChildren(...profiles.map(item => new Option(item.name, item.id)));
+            if (!profiles.length) {
+                profile.replaceChildren(new Option('No generation connection available', ''));
+                report('Configure a generation connection before running a modeled world tick.');
+            }
+            profile.dataset.revision = profiles.find(item => item.id === profile.value)?.revision || '';
+        } catch (error) { if (!closed && serial === profileSerial) report(error.message); }
+    }
+    profile.addEventListener('change', () => {
+        const serial = ++profileSerial;
+        profile.dataset.revision = '';
+        void listWorldSimulationProfiles({ signal: lifetime.signal }).then(profiles => {
+            if (closed || serial !== profileSerial) return;
+            profile.dataset.revision = profiles.find(item => item.id === profile.value)?.revision || '';
+        }).catch(error => { if (!closed && serial === profileSerial) report(error.message); });
+    });
+    host.addEventListener('click', async event => {
+        const btn = event.target.closest('button[data-action]');
+        const action = btn?.dataset.action;
+        if (action === 'mode-simple' || action === 'mode-advanced') {
+            applyUiMode(action === 'mode-advanced' ? 'advanced' : 'simple');
+            return;
+        }
+        if (action === 'preset') {
+            if (pendingAction || closed) return;
+            const presetHours = Number(btn.dataset?.presetHours);
+            if (Number.isFinite(presetHours) && presetHours > 0) {
+                hours.value = String(presetHours);
+                syncPresetHighlights();
+            }
+            return;
+        }
+        if (!action || pendingAction || closed) return;
+        invalidateRefresh();
+        pendingAction = action;
+        render();
+        try {
+            if (action === 'start') {
+                const key = `start:${library.worldId}:${library.revision}`;
+                const args = simulationMutations.get(key, () => ({ libraryWorldId: library.worldId, expectedLibraryRevision: library.revision }));
+                try {
+                    simulation = await startWorldSimulation({ ...args, signal: lifetime.signal });
+                    simulationMutations.acknowledge(key);
+                } catch (error) {
+                    simulationMutations.fail(key, error);
+                    throw error;
+                }
+                operationFences.clear();
+                report('Independent simulation ready.');
+                await refresh();
+            } else if (action === 'advance') {
+                const selectedProfile = (await listWorldSimulationProfiles({ signal: lifetime.signal })).find(item => item.id === profile.value);
+                if (!selectedProfile) throw new Error('Choose an available generation profile.');
+                const minutes = Number(hours.value) * 60;
+                if (!Number.isSafeInteger(minutes) || minutes < 60) throw new Error('Choose a whole number of hours.');
+                const instruction = String(eventInput?.value || '').trim();
+                const tickOptions = { advanceMinutes: minutes, ...(instruction ? { instruction } : {}) };
+                const key = `tick:${simulation.worldId}:${selectedProfile.id}:${selectedProfile.revision}:${minutes}:${instruction}`;
+                const args = simulationMutations.get(key, () => ({ worldId: simulation.worldId, expectedRevision: current.revision,
+                    profileId: selectedProfile.id, expectedProfileRevision: selectedProfile.revision,
+                    options: tickOptions }));
+                let result;
+                try {
+                    result = await advanceWorldSimulation({ ...args, signal: lifetime.signal });
+                    simulationMutations.acknowledge(key);
+                } catch (error) {
+                    simulationMutations.fail(key, error);
+                    throw error;
+                }
+                if (instruction && eventInput) eventInput.value = '';
+                operationFences.clear();
+                report(`Tick committed: ${result.result?.run?.jobs?.[0]?.output?.timeLabel || 'world advanced'}.`);
+                await refresh();
+            } else if (action === 'continuous') {
+                const selectedProfile = (await listWorldSimulationProfiles({ signal: lifetime.signal })).find(item => item.id === profile.value);
+                if (!selectedProfile || !current) throw new Error('Choose an available generation profile.');
+                const minutes = Number(hours.value) * 60;
+                const seconds = Number(interval.value);
+                if (!Number.isSafeInteger(minutes) || minutes < 60 || !Number.isSafeInteger(seconds) || seconds < 1) {
+                    throw new Error('Choose whole hours and at least one real second between ticks.');
+                }
+                const key = `schedule:start:${simulation.worldId}:${selectedProfile.id}:${selectedProfile.revision}:${minutes}:${seconds}`;
+                const args = simulationMutations.get(key, () => ({ worldId: simulation.worldId, expectedWorldRevision: current.revision,
+                    expectedScheduleRevision: current.schedule?.revision || 0, enabled: true, advanceMinutes: minutes,
+                    intervalMs: seconds * 1000, profileId: selectedProfile.id, expectedProfileRevision: selectedProfile.revision, options: {} }));
+                let result;
+                try {
+                    result = await setWorldSimulationSchedule({ ...args, signal: lifetime.signal });
+                    simulationMutations.acknowledge(key);
+                } catch (error) {
+                    simulationMutations.fail(key, error);
+                    throw error;
+                }
+                operationFences.clear();
+                if (!closed) {
+                    current = { ...current, schedule: result.schedule };
+                    simulation = { ...simulation, schedule: result.schedule };
+                }
+                report('Continuous simulation started on the server.');
+                render();
+            } else if (action === 'stop-continuous') {
+                const schedule = current?.schedule;
+                if (!schedule?.enabled) return;
+                const key = `schedule:stop:${simulation.worldId}:${schedule.revision}`;
+                const args = simulationMutations.get(key, () => ({ worldId: simulation.worldId, expectedWorldRevision: current.revision,
+                    expectedScheduleRevision: schedule.revision, enabled: false, advanceMinutes: schedule.advanceMinutes,
+                    intervalMs: schedule.intervalMs, profileId: schedule.profileId, expectedProfileRevision: schedule.profileRevision,
+                    options: schedule.options }));
+                let result;
+                try {
+                    result = await setWorldSimulationSchedule({ ...args, signal: lifetime.signal });
+                    simulationMutations.acknowledge(key);
+                } catch (error) {
+                    simulationMutations.fail(key, error);
+                    throw error;
+                }
+                operationFences.clear();
+                if (!closed) {
+                    current = { ...current, schedule: result.schedule };
+                    simulation = { ...simulation, schedule: result.schedule };
+                }
+                report('Continuous simulation stopped; the current world is preserved.');
+                render();
+            } else if (action === 'refresh') {
+                await refresh();
+                report('World status refreshed.');
+            } else if (action === 'launch') {
+                const name = await openThemedTextPrompt({
+                    title: 'Save & Launch Adventure',
+                    description: 'Save a snapshot of this evolved world to the library and install an independent copy for play.',
+                    label: 'World name',
+                    value: `${simulation.title} · evolved`,
+                    okButton: 'Save & Launch',
+                    emptyError: 'Enter a world name.',
+                });
+                if (name === null) return;
+                const fence = operationFence('launch', name);
+                let launchedWorld = fence.receipt;
+                if (!launchedWorld) {
+                    try {
+                        launchedWorld = await exportCurrent(name, fence);
+                        fence.receipt = launchedWorld;
+                    } catch (error) {
+                        // A definitive export rejection did not commit; the next click may start fresh.
+                        if (isDefinitiveMutationError(error)) operationFences.delete('launch');
+                        throw error;
+                    }
+                }
+                const { characters, this_chid } = await import('../../script.js');
+                let avatar = characters[this_chid]?.avatar || '';
+                if (!avatar) {
+                    const { ensureDefaultNarratorCard } = await import('../extensions/multihog/src/ui/game-master-card.js');
+                    avatar = await ensureDefaultNarratorCard(lifetime.signal);
+                }
+                if (!avatar) throw new Error('Choose a Narrator before launching the adventure.');
+                const { createAdventureWorldLauncher } = await import('./adventure-world-launch.js');
+                adventureLauncher ??= createAdventureWorldLauncher();
+                await adventureLauncher.launch({ worldId: launchedWorld.world.id,
+                    revision: launchedWorld.world.revision, name: `${launchedWorld.world.title} Adventure`,
+                    ownerKey: avatar.replace(/\.png$/i, ''), avatar, signal: lifetime.signal });
+                operationFences.delete('launch');
+                exported = launchedWorld;
+                setSelectedSavedWorld({
+                    worldId: launchedWorld.world.id,
+                    revision: Number(launchedWorld.world.revision),
+                    title: launchedWorld.world.title,
+                });
+                report(`Launched an independent adventure from “${launchedWorld.world.title}”. Close this window to open it; opening narration remains a separate step.`);
+                if (!closed) onChanged();
+            } else if (action === 'export') {
+                const name = await openThemedTextPrompt({
+                    title: 'Save Evolved World',
+                    description: 'Save an independent snapshot of this simulation to the World Library.',
+                    label: 'World name',
+                    value: `${simulation.title} · evolved`,
+                    okButton: 'Save to Library',
+                    emptyError: 'Enter a world name.',
+                });
+                if (name === null) return;
+                const fence = operationFence('export', name);
+                try {
+                    exported = await exportCurrent(name, fence);
+                    operationFences.delete('export');
+                    report(`Saved “${exported.world.title}” to the World Library.`);
+                    if (!closed) onChanged();
+                } catch (error) {
+                    // A definitive export rejection did not commit; the next click may start fresh.
+                    if (isDefinitiveMutationError(error)) operationFences.delete('export');
+                    throw error;
+                }
+            }
+        } catch (error) { report(error.message); } finally { pendingAction = ''; render(); }
+    });
+    applyUiMode(uiMode);
+    try {
+        const simulations = await listWorldSimulations({ signal: lifetime.signal });
+        if (closed) return exported;
+        simulation = simulations.find(item => item.libraryWorldId === library.worldId) || null;
+        if (simulation) await refresh();
+    } catch (error) { if (!closed) report(error.message); }
+    if (!closed) void loadPreviewChart();
+    if (!closed) await loadProfiles();
+    if (closed) return exported;
+    render();
+    const poller = setInterval(() => {
+        if (!closed && simulation && !pendingAction && !refreshing) void refresh().catch(error => report(error.message));
+    }, 2000);
+    try { await dialog.show(); } finally { clearInterval(poller); invalidatePanel(); }
+    return exported;
+}

@@ -7,12 +7,17 @@ import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
 // changesets require the destination to have at least the source column count.
 export function migrateMapMemory(database, userRoot) {
     const columns = database.prepare('PRAGMA table_info(map_sites)').all();
-    if (!columns.length || columns.some(column => column.name === 'player_memory_json')) return;
+    const memory = columns.length && !columns.some(column => column.name === 'player_memory_json');
+    const areas = database.prepare('PRAGMA table_info(map_areas)').all();
+    const missingX = areas.length && !areas.some(column => column.name === 'layout_x');
+    const missingY = areas.length && !areas.some(column => column.name === 'layout_y');
+    const layout = missingX || missingY;
+    if (!memory && !layout) return;
 
     const directory = path.join(userRoot, 'backups', 'user-state');
     fs.mkdirSync(directory, { recursive: true });
-    const backup = path.join(directory, database.location()?.endsWith('.recovering')
-        ? 'pre-map-memory-recovery.sqlite3' : 'pre-map-memory.sqlite3');
+    const suffix = database.location()?.endsWith('.recovering') ? '-recovery' : '';
+    const backup = path.join(directory, 'pre-map-' + (memory ? 'memory' : 'layout') + suffix + '.sqlite3');
     const temporary = backup + '.tmp';
     fs.rmSync(temporary, { force: true });
     database.prepare('VACUUM INTO ?').run(temporary);
@@ -26,7 +31,9 @@ export function migrateMapMemory(database, userRoot) {
 
     database.exec('BEGIN IMMEDIATE');
     try {
-        database.exec('ALTER TABLE map_sites ADD COLUMN player_memory_json TEXT CHECK (player_memory_json IS NULL OR json_valid(player_memory_json))');
+        if (missingX) database.exec('ALTER TABLE map_areas ADD COLUMN layout_x INTEGER');
+        if (missingY) database.exec('ALTER TABLE map_areas ADD COLUMN layout_y INTEGER');
+        if (memory) database.exec('ALTER TABLE map_sites ADD COLUMN player_memory_json TEXT CHECK (player_memory_json IS NULL OR json_valid(player_memory_json))');
         database.exec('COMMIT');
     } catch (error) {
         database.exec('ROLLBACK');

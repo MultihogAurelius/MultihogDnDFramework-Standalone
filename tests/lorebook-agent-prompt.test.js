@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { buildDefaultSettings } from '../public/scripts/extensions/multihog/src/state/defaults.js';
 import { composeLorebookAgentPrompt } from '../src/multihog/lorebook-agent-prompt.js';
+import { LOCATION_OVERVIEW_REVIEW } from '../public/scripts/multihog/location-overview-prompt.js';
 
 function compose(overrides = {}, manual = false) {
     return composeLorebookAgentPrompt({ settings: Object.assign(buildDefaultSettings(), overrides), manual,
@@ -8,6 +9,25 @@ function compose(overrides = {}, manual = false) {
 }
 
 describe('committed Lorebook Agent prompt composer', () => {
+    test('only advertises permanent location edits when the operation is available', () => {
+        const settings = buildDefaultSettings();
+        expect(compose().system).not.toContain(LOCATION_OVERVIEW_REVIEW);
+        expect(composeLorebookAgentPrompt({ settings, categories: ['LOC'], locationFields: true }).system)
+            .toContain(LOCATION_OVERVIEW_REVIEW);
+    });
+    test('treats offered options as non-evidence for lore, events, and quests', () => {
+        const { system } = compose();
+        expect(system).toContain('cannot alone justify ADD_ASSET, KNOWN, observed:true, or a thread');
+        expect(system).toContain('Do not create or update lore, EVENT, or QUEST records from them alone.');
+    });
+
+    test('requires read_entry inspection before each permanent Overview edit', () => {
+        const { system } = composeLorebookAgentPrompt({
+            settings: buildDefaultSettings(), categories: ['LOC'], locationFields: true,
+        });
+        expect(system).toContain('Before using location_fields for an ID, call read_entry with that exact compact ID and read its current Overview.');
+        expect(system).toContain('neighborhood does not inspect the Overview or authorize an edit.');
+    });
     test('summary rules apply to WI, Events & Threads rules apply to EVENT, and SITUATION is excluded', () => {
         const settings = buildDefaultSettings();
         settings.routerSystemPromptTemplate = 'Append Day X to every chronicle.';

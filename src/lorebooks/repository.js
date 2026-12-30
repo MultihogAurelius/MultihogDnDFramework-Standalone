@@ -9,12 +9,12 @@ import { userStateDatabasePath } from '../user-state/paths.js';
 import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
 import { migrateMapMemory } from './map-memory-migration.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
-import { isSelectedVariantForChat, recordLoreEffect, renameVariantBookReferences } from '../multihog/variant-effects.js';
+import { isEffectEligibleSelectedVariant, isSelectedVariantForChat, recordLoreEffect, renameVariantBookReferences } from '../multihog/variant-effects.js';
 import { renameBookList, renameBookMetadata, renameEntryBookReferences } from './book-references.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
 import { assertNoCompanionRun } from '../multihog/companion-run.js';
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from './scope-state.js';
-import { deleteStoredMap, editStoredMapAsset, ensureMapSchema, hasStoredMap, MAP_TABLES, mappedEntryRowIds, readStoredMap, splitEmbeddedMap, upgradeEmbeddedMaps, writeStoredMap } from './map-store.js';
+import { deleteStoredMap, editStoredMapAsset, ensureMapSchema, hasStoredMap, MAP_TABLES, mappedEntryRowIds, readStoredMap, splitEmbeddedMap, upgradeEmbeddedMaps, writeStoredMap, mapFromLegacyExtension } from './map-store.js';
 import {
     ensureEntityFieldsSchema,
     ENTITY_FIELDS_TABLES,
@@ -78,6 +78,9 @@ const LORE_RECOVERY_TABLES = Object.freeze([
 
 function loreRecoveryTables(database) {
     const tables = [...LORE_RECOVERY_TABLES];
+    const variants = database.prepare(`SELECT 1 AS ok FROM sqlite_master
+        WHERE type = 'table' AND name = 'multihog_message_variants'`).get();
+    if (variants) tables.push('multihog_message_variants');
     const effects = database.prepare(`SELECT 1 AS ok FROM sqlite_master
         WHERE type = 'table' AND name = 'multihog_variant_effect_sets'`).get();
     if (effects) tables.push('multihog_variant_effect_sets');
@@ -252,7 +255,8 @@ export class LorebookRepository {
 
     /** Existing `[MAP]` text becomes rows exactly once; unparsable maps are reported, never dropped. */
     #upgradeEmbeddedMapsAtomically() {
-        if (!this.database.prepare("SELECT 1 FROM entries WHERE category = 'LOC' AND content LIKE '%[MAP]%[/MAP]%' LIMIT 1").get()) return;
+        if (!this.database.prepare(`SELECT 1 FROM entries WHERE category = 'LOC' AND
+            (content LIKE '%[MAP]%[/MAP]%' OR extra_json LIKE '%multihogDungeonMap%') LIMIT 1`).get()) return;
         this.database.exec('BEGIN IMMEDIATE');
         try {
             upgradeEmbeddedMaps(this.database);
@@ -493,19 +497,43 @@ export class LorebookRepository {
     }
 
     #assertVariantTarget(variantId, chatId) {
-        if (variantId && !isSelectedVariantForChat(this.database, variantId, chatId)) {
+        if (!variantId) return;
+        if (!isSelectedVariantForChat(this.database, variantId, chatId)) {
             throw new LorebookError('The owning swipe is no longer selected for this chat.',
+                'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId });
+        }
+        if (!isEffectEligibleSelectedVariant(this.database, variantId, chatId)) {
+            throw new LorebookError('This message type cannot own derived campaign state.',
                 'VARIANT_TARGET_CONFLICT', 409, { variantId, chatId });
         }
     }
 
+    #hasTable(name) {
+        return Boolean(this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+    }
+
+    #isIndependentWorldScope(scopeId) {
+        const candidate = String(scopeId || '');
+        const hasChats = this.#hasTable('chats');
+        if (!candidate || candidate === 'global' || (hasChats && this.database.prepare('SELECT 1 FROM chats WHERE id = ?').get(candidate))) return false;
+        const available = this.#hasTable('multihog_world_simulations');
+        return Boolean(available && this.database.prepare('SELECT 1 FROM multihog_world_simulations WHERE id = ?').get(candidate));
+    }
+
+    #assertNotIndependentWorldScope(scopeId) {
+        if (this.#isIndependentWorldScope(scopeId)) {
+            throw new LorebookError('Independent world scopes require their world-owned writers.',
+                'WORLD_SCOPE_OWNERSHIP_REQUIRED', 409, { scopeId: String(scopeId || '') });
+        }
+    }
+
     #recordLoreChange({ scopeId, chatId, variantId = null, mutationId, affectedIds = [], bookIds = [], action, now }) {
-        const events = this.database.prepare(`SELECT 1 FROM sqlite_master
-            WHERE type = 'table' AND name = 'multihog_lifecycle_events'`).get();
+        if (this.#isIndependentWorldScope(scopeId)) return;
+        const events = this.#hasTable('multihog_lifecycle_events');
         if (!events) return;
         const candidate = String(chatId || scopeId || '');
-        const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(candidate);
-        const variant = variantId ? this.database.prepare(`SELECT message_id, source_run_id
+        const chat = this.#hasTable('chats') ? this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(candidate) : null;
+        const variant = variantId && this.#hasTable('multihog_message_variants') ? this.database.prepare(`SELECT message_id, source_run_id
             FROM multihog_message_variants WHERE id = ?`).get(variantId) : null;
         recordLifecycleEvent(this.database, {
             type: 'lore:changed', chatId: chat ? candidate : null,
@@ -1052,6 +1080,7 @@ export class LorebookRepository {
     }
 
     #storeHistoryWithinTransaction(scopeId, mutationId, changeSet, now) {
+        if (this.#isIndependentWorldScope(scopeId)) return { undoAvailable: false, historyId: null };
         const serialized = json(changeSet);
         const compressed = zlib.gzipSync(serialized);
         if (compressed.length > HISTORY_RETENTION_BYTES) return { undoAvailable: false, historyId: null };
@@ -1084,13 +1113,27 @@ export class LorebookRepository {
     }
 
     commitEntries({ geography, activateWorld = false, manualWorld = false, scopeId = 'global', mutationId, operations = [], scopeState, expectedScopeRevision,
-        expectedBookRevisions = {}, variantId = null, chatId = null }) {
+        expectedBookRevisions = {}, variantId = null, chatId = null, allowDuplicateLabels = false, allowIndependentWorld = false }) {
         this.#assertWritable();
         if (!mutationId || !Array.isArray(operations)) throw new TypeError('mutationId and operations are required.');
         const scope = String(scopeId || 'global');
+        if (!allowIndependentWorld && this.#isIndependentWorldScope(scope)) {
+            throw new LorebookError('Independent world scopes require their world-owned writers.',
+                'WORLD_SCOPE_OWNERSHIP_REQUIRED', 409, { scopeId: scope });
+        }
         const requestChecksum = checksum(json({
-            operations, scopeState, ...(variantId || geography || activateWorld ? { expectedScopeRevision, expectedBookRevisions,
-                ...(variantId ? { variantId, chatId } : {}), geography, ...(activateWorld ? { activateWorld } : {}) } : { expectedBookRevisions }),
+            action: 'entries.commit',
+            operations,
+            scopeState,
+            expectedScopeRevision,
+            expectedBookRevisions,
+            variantId,
+            chatId,
+            geography,
+            activateWorld: Boolean(activateWorld),
+            manualWorld: Boolean(manualWorld),
+            allowDuplicateLabels: Boolean(allowDuplicateLabels),
+            allowIndependentWorld: Boolean(allowIndependentWorld),
         }));
         const receipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
@@ -1198,7 +1241,7 @@ export class LorebookRepository {
                             parentId: resolveRef(operation.parentId),
                             scopeId: scope,
                         });
-                    const row = this.#insertEntry(Number(book.id), uid, entry, operation.category, now, true, parentId, operation.role);
+                    const row = this.#insertEntry(Number(book.id), uid, entry, operation.category, now, true, parentId, operation.role, allowDuplicateLabels);
                     trackedIds.add(String(row.public_id).toLowerCase());
                     beforeEntries[row.public_id] = null;
                     createdByOperation.set(operationIndex, row.public_id);
@@ -1393,6 +1436,10 @@ export class LorebookRepository {
                 after: { entries: afterEntries, books: afterBooks, scopeState: this.getScopeState(scope).value,
                     scopeBooks: this.#scopeBookNames(scope) },
             };
+            const overviewReviews = operations.filter(operation => operation.op === 'setFields' && operation.overviewReview);
+            if (this.#transactionDatabase && overviewReviews.length) {
+                changeSet.overviewReviews = overviewReviews.map(({ id, overviewReview: { reason, source } }) => ({ id, reason, source }));
+            }
             if (variantId) {
                 recordLoreEffect(this.database, {
                     variantId, chatId: chatId || scope, scopeId: scope,
@@ -1410,8 +1457,8 @@ export class LorebookRepository {
                 response_json, committed_at) VALUES (?, ?, ?, ?, ?)`).run(scope, mutationId, requestChecksum, json(result), now);
             this.#pruneReceiptsWithinTransaction(scope, now);
             return result;
-        }, affected, mutationId);
-        return { ...response, idempotent: false };
+        }, affected, mutationId, {}, { scopeId: scope, mutationId, requestChecksum });
+        return { ...response, idempotent: response.idempotent === true };
     }
 
     /** Consistent panel view: scoped active bodies only; inactive entries remain outside this read. */
@@ -1447,6 +1494,7 @@ export class LorebookRepository {
     /** Scope intents modify server-owned leaves, never accept a browser scope snapshot. */
     commitScopeIntent({ scopeId, expectedRevision, mutationId, action, id, pinned } = {}) {
         const scope = typeof scopeId === 'string' ? scopeId.trim() : '';
+        this.#assertNotIndependentWorldScope(scope);
         if (!scope || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0 || typeof mutationId !== 'string' || !mutationId || mutationId.length > 200) {
             throw new LorebookError('Explicit scope, revision and mutation ID are required.', 'REVISION_REQUIRED', 428);
         }
@@ -1511,13 +1559,18 @@ export class LorebookRepository {
     saveScopeState({ scopeId, mutationId, expectedRevision, state, variantId = null, chatId = null }) {
         this.#assertWritable();
         const scope = String(scopeId || '').trim();
+        this.#assertNotIndependentWorldScope(scope);
         if (!scope || !mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
             throw new TypeError('scopeId, mutationId, and a non-negative expectedRevision are required.');
         }
         const cleanState = sanitizeScopeState(state);
-        const requestChecksum = checksum(json(variantId
-            ? { state: cleanState, expectedRevision, variantId, chatId }
-            : cleanState));
+        const requestChecksum = checksum(json({
+            action: 'scope.save',
+            state: cleanState,
+            expectedRevision,
+            variantId,
+            chatId,
+        }));
         const existingReceipt = this.database.prepare(`SELECT request_checksum, response_json FROM mutation_receipts
             WHERE scope_id = ? AND mutation_id = ?`).get(scope, mutationId);
         if (existingReceipt) {
@@ -1551,6 +1604,7 @@ export class LorebookRepository {
 
     clearWorldMap({ scopeId = 'global', chatId = null, mutationId, expectedRevision }) {
         const scope = String(scopeId || '').trim();
+        this.#assertNotIndependentWorldScope(scope);
         if (!scope || !mutationId || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
             throw new TypeError('scopeId, mutationId, and a non-negative expectedRevision are required.');
         }
@@ -1585,6 +1639,7 @@ export class LorebookRepository {
     }
 
     listHistory(scopeId = 'global') {
+        this.#assertNotIndependentWorldScope(scopeId);
         return this.database.prepare(`SELECT id, mutation_id AS mutationId, applied, raw_bytes AS rawBytes,
             length(compressed_payload) AS compressedBytes, created_at AS createdAt
             FROM lore_change_sets WHERE scope_id = ? ORDER BY id DESC`).all(String(scopeId || 'global')).map(row => ({
@@ -1607,6 +1662,7 @@ export class LorebookRepository {
     /** Public history intents never infer a scope, cursor or retry identity. */
     commitHistory({ scopeId, action, expectedRevision, mutationId } = {}) {
         const scope = typeof scopeId === 'string' ? scopeId.trim() : '';
+        this.#assertNotIndependentWorldScope(scope);
         if (!scope) throw new LorebookError('An explicit lore scope is required.', 'SCOPE_REQUIRED', 400);
         if (!['undo', 'redo', 'clear'].includes(action)) throw new LorebookError('Unknown history action.', 'INVALID_HISTORY_ACTION', 400);
         if (typeof expectedRevision !== 'string' || !/^[a-f0-9]{64}$/.test(expectedRevision)
@@ -1630,6 +1686,7 @@ export class LorebookRepository {
 
     deleteScope(scopeId) {
         const scope = String(scopeId || '').trim();
+        this.#assertNotIndependentWorldScope(scope);
         if (!scope) throw new TypeError('scopeId is required.');
         const mutationId = `lore:scope-delete:${crypto.randomUUID()}`;
         return this.#recoveryTransaction(() => {
@@ -1855,7 +1912,7 @@ export class LorebookRepository {
 
     verifySearchIndex() {
         try {
-            this.database.exec("INSERT INTO entry_fts(entry_fts, rank) VALUES('integrity-check', 1)");
+            this.database.exec('INSERT INTO entry_fts(entry_fts, rank) VALUES(\'integrity-check\', 1)');
             return true;
         } catch {
             return false;
@@ -1988,7 +2045,7 @@ export class LorebookRepository {
         }
     }
 
-    #projectedTransaction(callback, affectedBookIds, requestedMutationId = '', eventDetails = {}) {
+    #projectedTransaction(callback, affectedBookIds, requestedMutationId = '', eventDetails = {}, receiptContract = null) {
         if (this.#transactionDatabase) {
             if (!this.database.isTransaction) throw new TypeError('The owning lore transaction has ended.');
             const result = callback();
@@ -2008,6 +2065,14 @@ export class LorebookRepository {
         const sessions = recovery ? loreRecoveryTables(this.database).map(table => ({ table,
             session: this.database.createSession({ table }) })) : [];
         try {
+            if (receiptContract) {
+                const prior = this.database.prepare('SELECT request_checksum, response_json FROM mutation_receipts\n                    WHERE scope_id = ? AND mutation_id = ?').get(receiptContract.scopeId, receiptContract.mutationId);
+                if (prior) {
+                    if (prior.request_checksum !== receiptContract.requestChecksum) throw new LorebookMutationReuseError();
+                    this.database.exec('COMMIT');
+                    return { ...JSON.parse(prior.response_json), idempotent: true, projection: this.getStatus() };
+                }
+            }
             result = callback();
             this.#validateSpatialScopes(affectedBookIds, eventDetails);
             const eventTable = this.database.prepare(`SELECT 1 FROM sqlite_master
@@ -2022,7 +2087,8 @@ export class LorebookRepository {
                 const affectedIds = [...details.entryIds];
                 // Preserve deleted identities and notify actual associations, never name prefixes.
                 for (const scopeId of details.scopeIds.size ? details.scopeIds : [null]) {
-                    const chat = scopeId ? this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(scopeId) : null;
+                    if (this.#isIndependentWorldScope(scopeId)) continue;
+                    const chat = scopeId && this.#hasTable('chats') ? this.database.prepare('SELECT revision FROM chats WHERE id = ?').get(scopeId) : null;
                     recordLifecycleEvent(this.database, {
                         type: 'lore:changed', mutationId: recoveryMutationId, chatId: chat ? scopeId : null,
                         chatRevision: chat ? Number(chat.revision) : null,
@@ -2126,9 +2192,22 @@ export class LorebookRepository {
 
     /** Moves a complete embedded map out of imported Location text; ordinary text is untouched. */
     #splitImportedMap(parts, rawEntry, category) {
-        if (normalizePrefix(categoryForEntry(rawEntry, category)) !== 'LOC' || !MAP_SECTION_HINT.test(parts.content)) return null;
-        const split = splitEmbeddedMap(parts.content, parts.label, parts.extra);
-        if (!split.map) return null;
+        if (normalizePrefix(categoryForEntry(rawEntry, category)) !== 'LOC') return null;
+        parts.extra ||= {};
+        let split = null;
+        if (MAP_SECTION_HINT.test(parts.content)) {
+            split = splitEmbeddedMap(parts.content, parts.label, parts.extra);
+        } else if (parts.extra?.extensions?.multihogDungeonMap) {
+            const document = mapFromLegacyExtension(parts.extra.extensions.multihogDungeonMap, parts.label);
+            if (!document) return null;
+            const extra = structuredClone(parts.extra);
+            const operationIds = Array.isArray(extra.extensions.multihogDungeonMapOperationIds)
+                ? extra.extensions.multihogDungeonMapOperationIds : [];
+            delete extra.extensions.multihogDungeonMap;
+            delete extra.extensions.multihogDungeonMapOperationIds;
+            split = { content: parts.content, extra, map: { document, operationIds } };
+        }
+        if (!split?.map) return null;
         parts.content = split.content;
         parts.extra = split.extra;
         return split.map;
@@ -2167,7 +2246,7 @@ export class LorebookRepository {
         return Number(this.database.prepare('SELECT coalesce(max(uid), -1) + 1 AS uid FROM entries WHERE lorebook_id = ?').get(bookId).uid);
     }
 
-    #insertEntry(bookId, uid, entry, explicitCategory, now, managed = false, parentId = null, explicitRole = null) {
+    #insertEntry(bookId, uid, entry, explicitCategory, now, managed = false, parentId = null, explicitRole = null, allowDuplicateLabels = false) {
         const parts = splitEntryData(entry, uid);
         const category = categoryForEntry(entry, explicitCategory);
         const role = roleForExtra(parts.extra, explicitRole);
@@ -2175,7 +2254,7 @@ export class LorebookRepository {
         if (resolvedParentId != null && category !== 'LOC') {
             throw new TypeError('Only Location entries can have a parent location.');
         }
-        if (managed) this.#assertNoSiblingDuplicate(bookId, resolvedParentId, parts.label);
+        if (managed && !allowDuplicateLabels) this.#assertNoSiblingDuplicate(bookId, resolvedParentId, parts.label);
         const requestedId = stableIdFromExtra(parts.extra);
         const requestedMatch = requestedId?.match(PUBLIC_ID_PATTERN);
         let numericId = requestedMatch ? Number(requestedMatch[2]) : null;

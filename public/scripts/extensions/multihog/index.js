@@ -59,6 +59,7 @@ import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
 import { installStoryMode } from './src/ui/story-mode.js';
+import { installSpectatorUi } from './src/ui/spectator-ui.js';
 import { installCyoaKeyboardNav } from './src/ui/cyoa-keyboard-nav.js';
 import { power_user } from '../../power-user.js';
 import { applyMultihogUpdate, showMoreMessages, chat, deleteChatFrom, isGenerating, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog, addOneMessage, updateMessageBlock, reloadCurrentChat } from '../../../script.js';
@@ -136,7 +137,7 @@ import {
     flushHeldStateViewNotifications,
 } from './src/state/sqlite-state-store.js';
 import { registerLevelUpTriggerHandler, registerLongRestHandler, resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
-import { registerCombatRetryReloadHandler } from '../../multihog/combat-init-banner.js';
+import { registerCombatRetryReloadHandler, syncActiveCombatBanner } from '../../multihog/combat-init-banner.js';
 import { clearCombatTrackerDisplayOverride, isCombatTrackerRefreshDeferred } from '../../multihog/combat-slice-gate.js';
 import { startPreparation } from '../../multihog/spell-preparation-ui.js';
 import { resumeAfterRest } from '../../../script.js';
@@ -311,6 +312,7 @@ function sleepMs(ms) {
 
 // The entrypoint mounts controllers after acknowledged campaign state loads.
 let trackerPanel = null;
+let spectatorUi = null;
 let displayedChatId = null;
 let bindLevelUpChoicesRef = null;
 let syncLevelUpChoicesRef = null;
@@ -370,6 +372,7 @@ export async function openCommittedChat(identity) {
         void trackerPanel?.renderRouter();
         loadAdventureCompanionForChat(null);
     }
+    void spectatorUi?.open(resolvedId || null);
     syncAllNarratorTogglesForUnlockState();
     bindNativeNarratorOptions();
     scheduleAgentManifestRefresh(true);
@@ -907,6 +910,10 @@ export const multihogReady = (async function init() {
         isGenerating,
         undoPending: deleteChatFrom,
     });
+    spectatorUi = installSpectatorUi({
+        getChat: () => chat,
+        getHeaders: getRequestHeaders,
+    });
     installCyoaKeyboardNav();
     installWandTrackerToggle();
 
@@ -1117,9 +1124,19 @@ export const multihogReady = (async function init() {
             quotaEl.value = String(resolved);
         };
         syncManagedImageQuota();
+        const refreshCombatBanner = () => syncActiveCombatBanner(document, {
+            getTrackerMemo: chatId => {
+                try { return readStateComponent('tracker', { chatId, fields: ['currentMemo'] }).value.currentMemo; } catch { return ''; }
+            },
+            getCombatManual: chatId => {
+                try { return readStateComponent('campaign-config', { chatId, fields: ['combatManual'] }).value.combatManual; } catch { return undefined; }
+            },
+        });
         onStateViewsChanged((changes) => {
             if (changes?.components?.includes?.('global-config')) syncManagedImageQuota();
+            refreshCombatBanner();
         });
+        refreshCombatBanner();
         $('#rpg_managed_image_quota_mb').on('change', async function () {
             const select = /** @type {HTMLSelectElement} */ (this);
             const nextValue = Number(select.value);
@@ -1921,6 +1938,7 @@ export const multihogReady = (async function init() {
             if (generationUpdate) setCyoaGenerating(Boolean(streaming));
             updateCyoaStyle();
             if (!streaming) bindLevelUpChoicesIn(messageElement, message);
+            if (!streaming && message?.message_id) spectatorUi?.notifyMessageAdded(message.message_id);
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
             const journey = renderJourney(messageElement, message, generationUpdate, streaming);
             decorateChatXpAwards(messageElement?.querySelector?.('.mes_text'), message);

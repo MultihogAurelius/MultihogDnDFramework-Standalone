@@ -391,10 +391,17 @@ function readCartridgeGroups(settings, stored, groups, { updateExistingModules =
             tags.add(row.tag);
         }
     }
+    const claimedSystemTags = new Set();
+    const claimedSystemSnippets = new Set();
     for (const system of keys.includes('gameSystems') ? settings.gameSystems : []) {
         const tag = typeof system.customFieldTag === 'string' ? system.customFieldTag.trim().toUpperCase() : '';
-        if ((system.syspromptLibraryId && !settings.customSyspromptLibrary.some(row => row.id === system.syspromptLibraryId))
+        const snippetId = typeof system.syspromptLibraryId === 'string' ? system.syspromptLibraryId.trim() : '';
+        if ((snippetId && !settings.customSyspromptLibrary.some(row => row.id === snippetId))
             || (tag && !settings.customFields.some(row => String(row.tag || '').trim().toUpperCase() === tag))) fail('Select the associated catalog groups together; a bundle cannot reference missing definitions.');
+        if (tag && claimedSystemTags.has(tag)) fail('Multiple Game Systems cannot share the same tracker module tag.');
+        if (snippetId && claimedSystemSnippets.has(snippetId)) fail('Multiple Game Systems cannot share the same GM section snippet.');
+        if (tag) claimedSystemTags.add(tag);
+        if (snippetId) claimedSystemSnippets.add(snippetId);
     }
     if (keys.includes('cyoaConfig')) {
         settings.cyoaVisualConfig = Object.fromEntries(CYOA_VISUAL_CONFIG_KEYS.filter(key => Object.hasOwn(settings.cyoaConfig, key)).map(key => [key, settings.cyoaConfig[key]]));

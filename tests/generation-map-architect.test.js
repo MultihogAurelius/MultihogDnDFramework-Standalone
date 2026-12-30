@@ -265,6 +265,9 @@ describe('server-owned CreateAreaMap tool', () => {
 
     test('reconciliation reads the saved agent profile and leaves its model proposal uncommitted', async () => {
         seedExistingMap();
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'syspromptModules', value: { world_maps: true } },
+        ], 'enable-world-maps-propose');
         const { profileId } = manualRequest();
         multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
             expectedRevision: multihog.getStoredComponent('global', 'current', 'global-config').revision,
@@ -291,6 +294,9 @@ describe('server-owned CreateAreaMap tool', () => {
 
     test('reconciliation preview is temporary, stale confirmation fails, successful retry preserves map and lore', async () => {
         seedExistingMap();
+        commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
+            { type: 'set', path: 'syspromptModules', value: { world_maps: true } },
+        ], 'enable-world-maps-preview');
         const coordinator = worker();
         const send = body => coordinator.worldMap({ chatId: chat.chatId, ...body });
         const { source, locations } = await send({ action: 'gm' });
@@ -458,6 +464,36 @@ describe('server-owned CreateAreaMap tool', () => {
         expect(() => chats.queueArchitectTask(manualRequest({ ...TOOL_ARGS,
             referenceCharacterIds: [chats.resolveOwner('character', 'Hero').id] })))
             .toThrow(expect.objectContaining({ code: 'MAP_ARCHITECT_CHARACTER_TOO_LARGE', status: 413 }));
+    });
+
+    test('an unbuilt location retains standing guidance across brief, topology, placement and regeneration', async () => {
+        seedPrefix();
+        const scopeId = chat.chatId;
+        const { created } = lore.commitEntries({ scopeId, mutationId: 'unbuilt', operations: [
+            { op: 'create', category: 'LOC', book: PREFIX + '_Locations', label: SITE, keys: [SITE], fields: { Overview: 'A deep ruin.' } },
+        ] });
+        const siteId = created[0].id;
+        const instructions = { campaign: 'Floods follow the tide.', sites: { [siteId]: { premise: 'The bell was destroyed.',
+            architect: 'Submerged archive.', updater: 'Sound travels.', evolution: 'Repair shrines.' } } };
+        commit('campaign-config', [{ type: 'set', path: 'worldInstructions', value: instructions }], 'guidance');
+        expect(lore.getMap(siteId)?.document).toBeFalsy();
+        const request = manualRequest({ mode: 'infer', siteId, site: SITE, lookback: 0 });
+        for (let i = 0; i < 2; i++) {
+            if (i) lore.commitEntries({ scopeId, mutationId: 'clear-map', operations: [{ op: 'removeMap', id: siteId }] });
+            const queued = chats.queueArchitectTask({ ...request, mutationId: 'build-' + i });
+            const capture = {};
+            await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret, provider: briefProvider(capture) }).waitForIdle();
+            expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+            expect(capture.requests.length).toBeGreaterThanOrEqual(3);
+            for (const { messages } of capture.requests) {
+                expect(messages[1].content).toContain('Floods follow the tide.');
+                expect(messages[1].content).toContain('The bell was destroyed.');
+                expect(messages[1].content).toContain('Submerged archive.');
+                expect(messages[1].content).not.toMatch(/Sound travels\.|Repair shrines\./);
+            }
+            expect(lore.getMap(siteId).document.site).toBe(SITE);
+            expect(multihog.getComponent('campaign', scopeId, 'campaign-config').value.worldInstructions).toEqual(instructions);
+        }
     });
 
     test('one durable job infers and creates a map from zero-lookback intent without exposing its private brief', async () => {
@@ -788,6 +824,20 @@ describe('server-owned CreateAreaMap tool', () => {
                 const text = blob(request);
                 if (request.purpose === 'narrator') {
                     yield { type: 'delta', text: `Cormac steps onto the damp landing.\n\n(Location: ${SITE}, ${ENTRANCE})` };
+                    yield { type: 'done', finishReason: 'stop' };
+                    return;
+                }
+                if (request.purpose === 'narrator:spatial') {
+                    const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
+                    const graph = JSON.parse(graphText);
+                    const site = graph.sites?.[0];
+                    const area = site?.areas?.find(a => a.name === ENTRANCE) || site?.areas?.[0];
+                    yield {
+                        type: 'delta',
+                        text: JSON.stringify(site && area
+                            ? { verdict: 'move', siteId: site.siteId, areaId: area.id, crossedGateways: [], unmappedLabel: null, supportingPassage: 'Cormac steps onto the damp landing.', reason: 'Entered landing.' }
+                            : { verdict: 'unmapped', siteId: null, areaId: null, crossedGateways: [], unmappedLabel: ENTRANCE, supportingPassage: 'Cormac steps onto the damp landing.', reason: 'No map yet.' }),
+                    };
                     yield { type: 'done', finishReason: 'stop' };
                     return;
                 }

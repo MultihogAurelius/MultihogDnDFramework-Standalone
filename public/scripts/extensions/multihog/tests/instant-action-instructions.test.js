@@ -69,11 +69,14 @@ describe('Instant Action instructions', () => {
         expect(STOCK_CREATION.stockCreationLevelRules).toContain('STARTING LEVEL: {{level}} (mandatory — the character MUST be exactly Level {{level}}).');
     });
 
-    it('starts Instant Action at Level 1 unless Random Level is enabled', () => {
+    it('defaults to Level 1 and respects fixed levels, random selection and level-free systems', () => {
         const { min, max } = getInstantActionLevelRange();
         expect(min).toBe(1);
         expect(max).toBe(10);
         expect(resolveInstantActionStartingLevel()).toBe(1);
+        expect(resolveInstantActionStartingLevel({ level: '13' })).toBe(13);
+        expect(resolveInstantActionStartingLevel({ level: 21 })).toBe(1);
+        expect(resolveInstantActionStartingLevel({ level: 13, randomLevel: true, random: () => 0 })).toBe(1);
         expect(resolveInstantActionStartingLevel({ randomLevel: false })).toBe(1);
         expect(resolveInstantActionStartingLevel({ randomLevel: true, random: () => 0 })).toBe(1);
         expect(resolveInstantActionStartingLevel({ randomLevel: true, random: () => 0.999 })).toBe(10);
@@ -85,7 +88,7 @@ describe('Instant Action instructions', () => {
         expect(quickStartSource).not.toMatch(/onboardingLevel \|\| 1\)/);
         expect(rendererSource).toContain('id="rt-quickstart-random-level"');
         expect(rendererSource).toContain('Random Level?');
-        expect(rendererSource).toContain("obSettings.onboardingInstantActionRandomLevel === true ? 'checked' : ''");
+        expect(rendererSource).toContain("obSettings.onboardingInstantActionRandomLevel === true && !onboardingLevelIsNone ? 'checked' : ''");
         expect(quickStartSource).toContain("randomLevelCheckbox?.addEventListener('change'");
     });
 

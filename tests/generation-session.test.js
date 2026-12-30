@@ -287,8 +287,8 @@ describe('foreground generation session', () => {
         expect(f.transport.retry).not.toHaveBeenCalled();
         expect(f.transport.follow).not.toHaveBeenCalled();
         await f.session.act('retry');
-        expect(f.transport.retry).toHaveBeenCalledWith('run-A', { expectedRevision: 3, mutationId: expect.any(String) });
-        expect(f.transport.follow).toHaveBeenCalledWith('run-A', {});
+        expect(f.transport.retry).toHaveBeenCalledWith('run-A', { fetchImpl: expect.any(Function), expectedRevision: 3, mutationId: expect.any(String) });
+        expect(f.transport.follow).toHaveBeenCalledWith('run-A', { fetchImpl: expect.any(Function) });
         f.session.detach();
     });
 
@@ -296,7 +296,7 @@ describe('foreground generation session', () => {
         const run = blocked(); run.jobs.push({ id: 'image', kind: 'image', status: 'failed', required: false });
         const f = fixture({ discover: jest.fn(async () => run), read: jest.fn(async () => ({ ...committed(), status: 'finalized' })) });
         await f.session.open(); await f.session.act('continue-stale');
-        expect(f.transport.waive).toHaveBeenCalledWith('run-A', { jobIds: ['tracker-job'], inputRevisions: { chat: 3, tracker: 2 },
+        expect(f.transport.waive).toHaveBeenCalledWith('run-A', { fetchImpl: expect.any(Function), jobIds: ['tracker-job'], inputRevisions: { chat: 3, tracker: 2 },
             expectedRevision: 3, mutationId: expect.any(String) });
         expect(f.view.onStatus).toHaveBeenLastCalledWith({ kind: 'idle', actions: [] }, expect.objectContaining({ status: 'finalized' }));
         f.session.detach();
@@ -372,7 +372,7 @@ describe('foreground generation session', () => {
         read: jest.fn(async () => ({ ...running(), status: 'aborted', chatRevision: 7 })) });
         const submitted = f.session.submit({ text: 'Proceed.' }); await tick();
         const stopped = f.session.act('stop');
-        expect(f.transport.abort).toHaveBeenCalledWith('run-A', { expectedRevision: 7, mutationId: expect.any(String) });
+        expect(f.transport.abort).toHaveBeenCalledWith('run-A', { fetchImpl: expect.any(Function), expectedRevision: 7, mutationId: expect.any(String) });
         await expect(f.session.submit({ text: 'Duplicate' })).rejects.toMatchObject({ code: 'GENERATION_IN_PROGRESS' });
         acknowledged.resolve(); expect(await stopped).toBe(true);
         expect(await submitted).toMatchObject({ runId: 'run-A' });
@@ -389,7 +389,7 @@ describe('foreground generation session', () => {
         acknowledged.resolve(); await retrying;
         expect(f.view.onStatus.mock.calls).toHaveLength(before);
         expect(f.transport.follow).not.toHaveBeenCalled();
-        expect(f.transport.retry).toHaveBeenCalledWith('run-A', { expectedRevision: 3, mutationId: expect.any(String) });
+        expect(f.transport.retry).toHaveBeenCalledWith('run-A', { fetchImpl: expect.any(Function), expectedRevision: 3, mutationId: expect.any(String) });
     });
 
     test('status read failure is actionable and fails closed until reconnect', async () => {
@@ -453,7 +453,7 @@ describe('foreground generation session', () => {
         await f.session.open();
         expect(await f.session.act('stop')).toBe(true);
         expect(f.transport.abort).toHaveBeenCalledWith('run-A', {
-            expectedRevision: 3, mutationId: expect.any(String), cancelPostTurn: true,
+            fetchImpl: expect.any(Function), expectedRevision: 3, mutationId: expect.any(String), cancelPostTurn: true,
         });
         expect(f.view.onSnapshot.mock.calls.every(([, options]) => options.renderMessage === false)).toBe(true);
         f.session.detach();
@@ -466,7 +466,7 @@ describe('foreground generation session', () => {
         await r.session.open();
         expect(await r.session.act('stop')).toBe(true);
         expect(r.transport.abort).toHaveBeenCalledWith('run-A', {
-            expectedRevision: 3, mutationId: expect.any(String),
+            fetchImpl: expect.any(Function), expectedRevision: 3, mutationId: expect.any(String),
         });
         expect(r.view.onSnapshot.mock.calls.every(([, options]) => options.renderMessage === false)).toBe(true);
         r.session.detach();

@@ -1,5 +1,6 @@
 import { SPATIAL_AGENT } from '../../public/scripts/multihog/spatial-prompts.js';
 import { LORE_TIME_WRITER } from '../../public/scripts/multihog/lore-time-prompts.js';
+import { LOCATION_OVERVIEW_INSPECTION, LOCATION_OVERVIEW_REVIEW } from '../../public/scripts/multihog/location-overview-prompt.js';
 import { expandLorebookPromptTemplate, upgradeLegacyLorebookAgentPrompt }
     from '../../public/scripts/extensions/multihog/src/state/lorebook-prompt-templates.js';
 import {
@@ -15,9 +16,10 @@ import { resolveLorebookCoreMutability } from './lorebook-core-updates.js';
 import { resolveLoreCategoryInstruction } from '../../public/scripts/multihog/npc-card-preferences.js';
 import { DEFAULT_MODULES, MODULE_DISPLAY_LABEL }
     from '../../public/scripts/extensions/multihog/src/state/default-modules.js';
+import { OFFERED_OPTIONS_EVIDENCE_RULE } from '../../public/scripts/extensions/multihog/src/state/present-now.js';
 
 /** Compose from the queued configuration and inspected campaign, never the visible browser chat. */
-export function composeLorebookAgentPrompt({ settings, manual, categories, npcBook, locationBook, spatial }) {
+export function composeLorebookAgentPrompt({ settings, manual, categories, npcBook, locationBook, spatial, locationFields = false }) {
     const memo = String(settings.currentMemo || '');
     const combat = memo.match(/\[COMBAT\]([\s\S]*?)\[\/COMBAT\]/i)?.[0] || '';
     const party = extractPartyBlock(memo) || '';
@@ -90,8 +92,10 @@ export function composeLorebookAgentPrompt({ settings, manual, categories, npcBo
         ...(spatial ? [SPATIAL_AGENT] : []),
         expand(settings.routerSystemPromptTemplate || 'You are the Lorebook Agent.'),
         expand(settings.routerAgentSharedContextTemplate || ''),
-        `## FIRST-PARTY TOOL CONTRACT (takes precedence over template and category instructions)
+        `## FIRST-PARTY TOOL CONTRACT (takes precedence over spatial, template, and category instructions)
 ACTIVE MEMORY and ARCHIVE INDEX together are the complete entity catalog. Never search to establish existence.
+${OFFERED_OPTIONS_EVIDENCE_RULE}
+This evidence rule overrides spatial gap-filling and world-building instructions as well as templates and categories.
 Use only immutable compact IDs from that catalog for existing entries; names and aliases are not tool IDs.
 New records receive IDs from the server and activate automatically. Omit new records from activate.
 The linked player card accepts exactly "PC" for appearance/equipment, never a name or macro.${pcCoreLine}
@@ -109,6 +113,8 @@ Call commit exactly once when finished, as the sole action of its round. Empty c
 Native tools are preferred. Text-only output must use Action: toolname({"arg":"value"}).
 ## AVAILABLE RECORD CATEGORIES
 ${categories.join(', ') || 'None. Do not create entries.'}`,
+        locationFields && LOCATION_OVERVIEW_REVIEW,
+        locationFields && LOCATION_OVERVIEW_INSPECTION,
         categories.includes('WI') && [
             '## SUMMARY RULES (override older timestamp, append and category instructions for WI)',
             'WI (Lore): one durable fact or concept with independent relevance, such as a quota rule or contract. Explain how it works. Keep facts specific to one NPC, location or faction with that owner.',

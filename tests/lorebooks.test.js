@@ -229,6 +229,28 @@ describe('SQLite lorebook repository', () => {
         expect(repository.readEntries([id])[0].entry.content.match(/A new fact/g)).toHaveLength(1);
         expect(() => repository.commitEntries({ ...request, operations: [{ op: 'delete', id }] }))
             .toThrow(LorebookMutationReuseError);
+        expect(() => repository.commitEntries({ ...request, expectedScopeRevision: 0 }))
+            .toThrow(LorebookMutationReuseError);
+        expect(() => repository.commitEntries({ ...request, chatId: 'chat-a' }))
+            .toThrow(LorebookMutationReuseError);
+        expect(() => repository.commitEntries({ ...request, variantId: 'variant-a' }))
+            .toThrow(LorebookMutationReuseError);
+        expect(() => repository.commitEntries({ ...request, manualWorld: true }))
+            .toThrow(LorebookMutationReuseError);
+
+        const scopedRequest = {
+            scopeId: 'scope-rev',
+            mutationId: 'mutation-scoped-rev',
+            expectedScopeRevision: 0,
+            operations: [],
+            scopeState: { activeRouterKeys: [id] },
+        };
+        expect(repository.commitEntries(scopedRequest)).toMatchObject({ ok: true, idempotent: false });
+        expect(repository.commitEntries(scopedRequest)).toMatchObject({ ok: true, idempotent: true });
+        expect(() => repository.commitEntries({ ...scopedRequest, expectedScopeRevision: 999 }))
+            .toThrow(LorebookMutationReuseError);
+        expect(() => repository.commitEntries({ ...scopedRequest, mutationId: 'mutation-scoped-stale' }))
+            .toThrow(LorebookRevisionConflictError);
 
         expect(() => repository.commitEntries({
             scopeId: 'scope',
@@ -347,11 +369,25 @@ describe('SQLite lorebook repository', () => {
     });
 
     test('saves ordinary scope changes with revisions without consuming Agent undo slots', () => {
-        const first = repository.saveScopeState({
+        const request = {
             scopeId: 'scope-ui', mutationId: 'scope-ui-1', expectedRevision: 0,
             state: { activeRouterKeys: ['NPC:1'] },
-        });
+        };
+        const first = repository.saveScopeState(request);
         expect(first.scopeState).toEqual({ value: { activeRouterKeys: ['NPC:1'] }, revision: 1 });
+        expect(repository.saveScopeState(request)).toMatchObject({ ok: true, idempotent: true });
+        expect(() => repository.saveScopeState({ ...request, expectedRevision: 999 }))
+            .toThrow(LorebookMutationReuseError);
+        expect(() => repository.saveScopeState({ ...request, chatId: 'chat-a' }))
+            .toThrow(LorebookMutationReuseError);
+        expect(() => repository.saveScopeState({ ...request, variantId: 'variant-a' }))
+            .toThrow(LorebookMutationReuseError);
+        expect(() => repository.saveScopeState({ ...request, state: { activeRouterKeys: ['NPC:2'] } }))
+            .toThrow(LorebookMutationReuseError);
+        expect(() => repository.commitEntries({
+            scopeId: 'scope-ui', mutationId: 'scope-ui-1', operations: [],
+            scopeState: { activeRouterKeys: ['NPC:1'] }, expectedScopeRevision: 0,
+        })).toThrow(LorebookMutationReuseError);
         expect(repository.listHistory('scope-ui')).toEqual([]);
         expect(() => repository.saveScopeState({
             scopeId: 'scope-ui', mutationId: 'scope-ui-stale', expectedRevision: 0,
@@ -567,6 +603,32 @@ describe('SQLite lorebook repository', () => {
             }
         } finally {
             fs.rmSync(legacyRoot, { recursive: true, force: true });
+        }
+    });
+
+    test('replays an identical create mutation across connections without recovery', () => {
+        const second = new LorebookRepository(root, { importExisting: false });
+        try {
+            const request = { scopeId: 'global', mutationId: 'lore-race-no-recovery', operations: [
+                { op: 'create', book: 'No recovery race', category: 'NPC', label: 'Only once', keys: ['Only once'], content: '' },
+            ] };
+            let first;
+            const originalExec = second.database.exec.bind(second.database);
+            let injected = false;
+            second.database.exec = sql => {
+                if (!injected && sql === 'BEGIN IMMEDIATE') {
+                    injected = true;
+                    first = repository.commitEntries(request);
+                }
+                return originalExec(sql);
+            };
+            const secondResult = second.commitEntries(request);
+            expect(first.idempotent).toBe(false);
+            expect(secondResult.idempotent).toBe(true);
+            expect(secondResult.created).toEqual(first.created);
+            expect(repository.database.prepare('SELECT 1 FROM entries WHERE label = ?').all('Only once')).toHaveLength(1);
+        } finally {
+            second.close();
         }
     });
 });

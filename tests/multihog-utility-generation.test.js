@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
+import { GAMEPLAY_GLOBAL_PROMPT_DEFAULTS } from '../public/scripts/multihog/gameplay-prompts.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
@@ -64,6 +65,124 @@ describe('server-owned utility generation', () => {
             policy: { providerStreaming: true }, mutationId: 'utility-start', ...overrides,
         };
     }
+
+    test('Chronicle prose resolves committed evidence on the server, rejects browser records, and validates captions', async () => {
+        const legacyRecords = { places: [{ key: 'p0', location: 'Salt Port', current: [{ ref: 1, name: 'Gate' }] }] };
+        expect(() => multihog.queueUtilityRun(request({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'global', chatId: undefined,
+            expectedChatRevision: undefined, messages: undefined, policy: {}, expectedGlobalRevision: 0,
+            intent: { kind: 'map-studio', task: 'chronicle', records: legacyRecords, instructions: '' },
+        }))).toThrow(expect.objectContaining({ code: 'INVALID_STUDIO_INTENT' }));
+
+        const runId = 'run-chronicle-test';
+        const jobId = 'job-chronicle-test';
+        const now = Date.now();
+        const activity = {
+            version: 1, start: 0, end: 60, startLabel: 'Day 1, 08:00', endLabel: 'Day 1, 09:00',
+            events: [{ id: `${jobId}/1`, kind: 'changed', name: 'Gate', site: { id: 'port', label: 'Salt Port' },
+                fields: [{ field: 'state', before: 'BROKEN', after: 'OPEN' }] }],
+            legs: [], geometry: [], incomplete: false, scopeId: chat.chatId, jobId,
+        };
+        multihog.database.prepare(`INSERT INTO multihog_generation_runs(
+            id, chat_id, status, profile_snapshot_json, prompt_snapshot_json, input_revisions_json, mutation_id, created_at, updated_at, finalized_at
+        ) VALUES (?, ?, 'finalized', '{}', '{}', '{}', ?, ?, ?, ?)`).run(runId, chat.chatId, `mut-${runId}`, now, now, now);
+        multihog.database.prepare(`INSERT INTO multihog_generation_jobs(
+            id, run_id, chat_id, kind, required, status, output_json, created_at, updated_at, completed_at
+        ) VALUES (?, ?, ?, 'map-evolution', 1, 'succeeded', ?, ?, ?, ?)`).run(
+            jobId, runId, chat.chatId, JSON.stringify({ activity, timeLabel: 'Day 1, 09:00' }), now, now, now,
+        );
+
+        const queued = multihog.queueUtilityRun(request({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'campaign',
+            messages: undefined, policy: {}, expectedGlobalRevision: 0, expectedCampaignRevision: 0,
+            intent: { kind: 'map-studio', task: 'chronicle',
+                target: { ownerKind: 'campaign', ownerId: chat.chatId, tickId: jobId, jobId, audience: 'author' },
+                instructions: '' },
+        }));
+        const run = multihog.getUtilityRun(queued.runId);
+        expect(run.messages[0].content).toContain('connected past-tense prose');
+        expect(JSON.parse(run.messages[1].content).records.places[0]).toMatchObject({
+            key: 'p0', location: 'Salt Port', current: [expect.objectContaining({ ref: 1, name: 'Gate' })],
+        });
+        expect(run.tools).toEqual([]);
+        const tracker = multihog.getComponent('campaign', chat.chatId, 'tracker');
+        const provider = { async *dispatch() {
+            const beat = { sources: [1], title: 'Gate repaired', caption: 'The hinge was replaced.' };
+            const response = { places: [{ key: 'p0', prose: 'The crews repaired the gate.', sources: [1],
+                beats: [{ ...beat, sources: [2] }, { ...beat, minute: 100, point: { x: 10, y: 10 } }] }] };
+            yield { type: 'delta', text: JSON.stringify(response) };
+            yield { type: 'done' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        const result = multihog.getUtilityRun(queued.runId);
+        expect(result.output.account).toMatchObject({ tickId: jobId, revision: 1, isComplete: true });
+        expect(JSON.parse(result.output.content).places[0].beats).toEqual([{ sources: [1], eventIds: [`${jobId}/1`],
+            title: 'Gate repaired', caption: 'The hinge was replaced.', icon: 'neutral', effect: 'badge', prominence: 'normal' }]);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
+    });
+
+    test('Chronicle utility maps valid routineSources to durable routineEventIds and rejects foreign or protected refs', async () => {
+        const runId = 'run-chronicle-routine';
+        const jobId = 'job-chronicle-routine';
+        const now = Date.now();
+        const activity = {
+            version: 1, start: 0, end: 60, startLabel: 'Day 1, 08:00', endLabel: 'Day 1, 09:00',
+            events: [
+                { id: `${jobId}/1`, kind: 'changed', name: 'Harbor Watch', site: { id: 'port', label: 'Salt Port' },
+                    detail: 'Routine quay rounds completed.' },
+                { id: `${jobId}/2`, kind: 'arrival', name: 'Scout', journeyId: 'j-scout', at: 30,
+                    from: { id: 'hill', label: 'Hill' }, to: { id: 'port', label: 'Salt Port' } },
+            ],
+            legs: [], geometry: [], incomplete: false, scopeId: chat.chatId, jobId,
+        };
+        multihog.database.prepare(`INSERT INTO multihog_generation_runs(
+            id, chat_id, status, profile_snapshot_json, prompt_snapshot_json, input_revisions_json, mutation_id, created_at, updated_at, finalized_at
+        ) VALUES (?, ?, 'finalized', '{}', '{}', '{}', ?, ?, ?, ?)`).run(runId, chat.chatId, `mut-${runId}`, now, now, now);
+        multihog.database.prepare(`INSERT INTO multihog_generation_jobs(
+            id, run_id, chat_id, kind, required, status, output_json, created_at, updated_at, completed_at
+        ) VALUES (?, ?, ?, 'map-evolution', 1, 'succeeded', ?, ?, ?, ?)`).run(
+            jobId, runId, chat.chatId, JSON.stringify({ activity, timeLabel: 'Day 1, 09:00' }), now, now, now,
+        );
+
+        const queued = multihog.queueUtilityRun(request({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'campaign',
+            messages: undefined, policy: {}, expectedGlobalRevision: 0, expectedCampaignRevision: 0,
+            intent: { kind: 'map-studio', task: 'chronicle',
+                target: { ownerKind: 'campaign', ownerId: chat.chatId, tickId: jobId, jobId, audience: 'author' },
+                instructions: '' },
+        }));
+        const tracker = multihog.getComponent('campaign', chat.chatId, 'tracker');
+        const provider = { async *dispatch() {
+            const response = { places: [{ key: 'p0', prose: 'The watch made quiet rounds as a scout arrived.',
+                sources: [1, 2], beats: [], routineSources: [1, 2, 99] }] };
+            yield { type: 'delta', text: JSON.stringify(response) };
+            yield { type: 'done' };
+        } };
+        const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider,
+            readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        const result = multihog.getUtilityRun(queued.runId);
+        const payload = JSON.parse(result.output.content);
+        expect(payload.formatVersion).toBe(2);
+        expect(payload.routineEventIds).toEqual([`${jobId}/1`]);
+        expect(payload.places[0].routineSources).toEqual([1]);
+        expect(payload.places[0].routineEventIds).toEqual([`${jobId}/1`]);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
+    });
+
+    test('world creation queues a dedicated prompt before a chat exists', () => {
+        const records = { title: 'Marsh', premise: 'Two clans fight for fresh water.', time: 'Day 1, 08:00' };
+        const queued = multihog.queueUtilityRun(request({
+            callerId: 'map-studio', purpose: 'Map Studio', scope: 'global', chatId: undefined,
+            expectedChatRevision: undefined, messages: undefined, policy: {}, expectedGlobalRevision: 0,
+            intent: { kind: 'map-studio', task: 'world', records, instructions: '' },
+        }));
+        const run = multihog.getUtilityRun(queued.runId);
+        expect(run.messages[0].content).toBe(GAMEPLAY_GLOBAL_PROMPT_DEFAULTS.worldDraftSystemPrompt);
+        expect(JSON.parse(run.messages[1].content).records).toEqual(records);
+    });
 
     test('rest eligibility uses the compact server-owned guidance and plain text', () => {
         const queued = multihog.queueUtilityRun(request({
@@ -427,7 +546,7 @@ describe('server-owned utility generation', () => {
     });
 
     test('fullEntry commits update multiline structured fields, SillyTavern Lore, and chronicle text together', () => {
-        const { read, commit } = npcEditorFixture();
+        const { commit } = npcEditorFixture();
         const multilineEdit = chats.commitNpcEditorEntry({
             ...commit, fields: undefined, fullEntry: true,
             content: '[CORE]\nSpecies: Human woman.\nStrengths: - Spots damp flakes.\n- Settles disputes.\n[/CORE]\n\n[Day 1, 11:00 AM] Weighing dry flakes.',
@@ -819,8 +938,7 @@ describe('server-owned utility generation', () => {
     test.each(['not json', '[]', '{}', JSON.stringify({ '--rt-custom-bg': 'red' }),
         ...['red; color:green', 'url(https://example.test/pixel)', 'image-set("/pixel.png" 1x)',
             '-webkit-image-set("/pixel.png" 1x)', 'image("/pixel.png")', 'u\\72l(https://example.test)', 'red\nblue', '</style>', 'red/*comment*/']
-            .map(value => JSON.stringify(Object.fromEntries(THEME_KEYS.map(key => [key, value]))))])
-    ('rejects invalid theme output %s', content => {
+            .map(value => JSON.stringify(Object.fromEntries(THEME_KEYS.map(key => [key, value]))))])('rejects invalid theme output %s', content => {
         expect(() => parseGeneratedTheme(content)).toThrow(expect.objectContaining({ code: 'INVALID_THEME_OUTPUT' }));
     });
 
@@ -885,7 +1003,7 @@ describe('server-owned utility generation', () => {
         let input;
         const provider = { async *dispatch(payload) {
             input = payload.messages;
-            yield { type: 'delta', text: JSON.stringify({ Alice: "Give Alice's notes to Åke.", enabled: true, values: ['Alice', 3] }) };
+            yield { type: 'delta', text: JSON.stringify({ Alice: 'Give Alice\'s notes to Åke.', enabled: true, values: ['Alice', 3] }) };
             yield { type: 'done' };
         } };
         const coordinator = new GenerationCoordinator(multihog, {
@@ -894,7 +1012,7 @@ describe('server-owned utility generation', () => {
         coordinator.runOnce(); await coordinator.waitForIdle();
         expect(input).toEqual([{ role: 'user', content: '{{user}} remains literal' }]);
         const output = multihog.getUtilityRun(queued.runId).output.content;
-        expect(JSON.parse(output)).toEqual({ Alice: "Give {{user}}'s notes to {{user}}.", enabled: true, values: ['{{user}}', 3] });
+        expect(JSON.parse(output)).toEqual({ Alice: 'Give {{user}}\'s notes to {{user}}.', enabled: true, values: ['{{user}}', 3] });
         multihog.close(); multihog = new MultihogRepository(directories.root);
         expect(multihog.getUtilityRun(queued.runId).output.content).toBe(output);
     });
@@ -927,8 +1045,8 @@ describe('server-owned utility generation', () => {
             expect(coordinator.runOnce()).toBe(1);
             await coordinator.waitForIdle();
             const run = multihog.getUtilityRun(queued.runId);
+            expect(run.status).toBe(attempt < 4 ? 'waiting_retry' : 'failed');
             if (attempt < 4) {
-                expect(run.status).toBe('waiting_retry');
                 multihog.database.prepare('UPDATE multihog_utility_runs SET next_attempt_at = 0 WHERE id = ?')
                     .run(run.id);
             }

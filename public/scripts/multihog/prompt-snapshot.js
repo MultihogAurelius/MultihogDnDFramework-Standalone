@@ -1,3 +1,4 @@
+import { presentSpatialScene } from './spatial-presentation.js';
 import { SPATIAL_NARRATOR } from './spatial-prompts.js';
 import { LORE_TIME_READER } from './lore-time-prompts.js';
 import { customQueue } from './custom-rng.js';
@@ -15,14 +16,16 @@ import { buildCyoaModeBlock, STATE_MEMO_INJECT_PREAMBLE } from '../extensions/mu
 import { restContinuation } from './spell-preparation.js';
 import { isCombatMemoActive } from './combat-state.js';
 import { memoForGmContext } from '../extensions/multihog/memo-processor.js';
-import { stripSupersededChoicesFromChatPrompt } from '../extensions/multihog/src/features/cyoa-prompt-history.js';
+import { stripAllChoicesFromChatPrompt, stripSupersededChoicesFromChatPrompt } from '../extensions/multihog/src/features/cyoa-prompt-history.js';
 import {
     buildDungeonRealityInjection,
     buildMappedSitesInjection,
     findLatestDungeonLocation,
+    formatHostedThresholds,
     resolveActiveDungeonSite,
     resolveMentionedDungeonSites,
 } from '../extensions/multihog/dungeon-reality.js';
+import { deriveMappedBreadcrumb } from './spatial-occupancy.js';
 import { formatNarratorSiteActivity } from '../extensions/multihog/map-evolution-lib.js';
 import { buildNarrativeModeTags, hasInjectableNarrativePacing } from '../extensions/multihog/src/state/narrative-pacing.js';
 import {
@@ -31,12 +34,14 @@ import {
     isLorebookAgentRuntimeActive,
 } from '../extensions/multihog/src/state/section-enabled.js';
 import { MULTIHOG_COMPONENTS } from './schema-registry.js';
+import { GAMEPLAY_GLOBAL_PROMPT_DEFAULTS } from './gameplay-prompts.js';
 import { resolvePromptSettings } from './managed-main.js';
 import { RNG_DEFAULTS } from './rng-configuration-contract.js';
 import { isInitialScenarioTurn, scenarioContext } from './scenario-context.js';
 import { CUSTOM_PROMPT_KIND, LEGACY_PROMPT_IDS, legacyPromptContributions } from './sillytavern-legacy-prompts.js';
 import { applyPromptRegexScripts, REGEX_PLACEMENT } from './prompt-regex.js';
 import { applyBenchPromptRules, BENCH_TOOL_NAME, benchTriggerMode, hideBenchTagTiming } from './bench-contract.js';
+import { transformBaseSectionContent } from './prompt-sections.js';
 
 export const RNG_QUEUE_LEN = 12;
 export const RNG_QUEUE_VERSION = 'v7.0';
@@ -44,7 +49,7 @@ export const RNG_QUEUE_TAG_D20 = `[RNG_QUEUE ${RNG_QUEUE_VERSION}]`;
 export const RNG_QUEUE_TAG_D100 = `[RNG_QUEUE_d100 ${RNG_QUEUE_VERSION}]`;
 
 export const SYSTEM_CONTRIBUTION_KINDS = Object.freeze([
-    'managed-main', 'character', 'scenario-context', 'persona',
+    'managed-main', 'character', 'scenario-context', 'persona', 'world-instructions',
 ]);
 export const POST_HISTORY_CONTRIBUTION_KINDS = Object.freeze(['jailbreak', 'bench-returns']);
 const NATIVE_WORLD_INFO_KINDS = new Set([
@@ -52,7 +57,7 @@ const NATIVE_WORLD_INFO_KINDS = new Set([
 ]);
 export const USER_CORE_CONTRIBUTION_KINDS = Object.freeze([
     'player-character', 'npc-relations', 'narrative-pacing', 'cyoa', 'rng',
-    'memo', 'quests', 'maps', 'lore', 'world-progression', 'narrator-recall', 'footer-reminder',
+    'memo', 'quests', 'lore', 'world-progression', 'narrator-recall', 'footer-reminder', 'maps',
 ]);
 
 function asObject(value) {
@@ -342,20 +347,60 @@ function siteActivityKey(site, threadsBySite, backlogBySite) {
     return entryId || siteRoot;
 }
 
+function snapshotLocationState(snapshot, chat = null) {
+    if (snapshot && snapshot.spatialOccupancy !== undefined) {
+        const loc = snapshot.spatialOccupancy;
+        if (!loc || typeof loc !== 'object') {
+            return { kind: null, siteId: null, areaId: null, territoryId: null, locationText: '', isOpenCountry: false, isUncertain: false };
+        }
+        return {
+            kind: loc.kind || null,
+            siteId: loc.siteId || null,
+            areaId: loc.areaId || null,
+            territoryId: loc.territoryId || null,
+            locationText: String(loc.locationText || ''),
+            isOpenCountry: Boolean(loc.isOpenCountry),
+            isUncertain: Boolean(loc.isUncertain),
+        };
+    }
+    const messages = chat || chatPayloads(snapshot);
+    const locationText = findLatestDungeonLocation(messages);
+    return { kind: null, siteId: null, areaId: null, territoryId: null, locationText, isOpenCountry: false, isUncertain: false };
+}
+
 function formatMaps(snapshot, settings) {
-    if (!isLocationMappingEnabled(settings)) return '';
+    if (!isLocationMappingEnabled(settings)) return { manifest: '', canon: '' };
+    const scopedMaps = asObject(asObject(snapshot.lore).maps);
     const sites = {
         ...asObject(asObject(settings.dungeonReality).sites),
-        ...asObject(asObject(snapshot.lore).maps),
+        ...scopedMaps,
     };
+    const scopedList = Object.values(scopedMaps);
     const chat = chatPayloads(snapshot);
-    const currentLocation = findLatestDungeonLocation(chat);
-    const parts = [buildMappedSitesInjection(sites)];
-    const active = resolveActiveDungeonSite({ sites }, currentLocation);
+    const locState = snapshotLocationState(snapshot, chat);
+    let currentLocation = locState.locationText;
+    let active = null;
+    if (locState.kind === 'mapped' && locState.siteId) {
+        active = scopedList.find(site => site?.entryId === locState.siteId)
+            || Object.values(sites).find(site => site?.entryId === locState.siteId)
+            || null;
+        if (active && locState.areaId) {
+            const derived = deriveMappedBreadcrumb(scopedList, locState.siteId, locState.areaId);
+            if (derived?.length) currentLocation = derived.join(', ');
+        }
+    } else if (locState.isOpenCountry || locState.isUncertain) {
+        active = null;
+    } else if (currentLocation) {
+        active = resolveActiveDungeonSite({ sites }, currentLocation);
+    }
+    const manifest = buildMappedSitesInjection(sites, { currentLocation });
     const mentioned = resolveMentionedDungeonSites({ sites }, findLatestPlayerText(chat));
     const sitesToInject = [active, ...mentioned]
         .filter((site, index, list) => site && list.findIndex(candidate =>
-            (candidate?.entryId || candidate?.siteRoot) === (site?.entryId || site?.siteRoot)) === index);
+            (candidate?.entryId || candidate?.siteRoot) === (site?.entryId || site?.siteRoot)) === index)
+        // Keep the occupied map closest to the current action; mentioned maps stay available above it.
+        .sort((a, b) => Number(a === active) - Number(b === active));
+    const parts = [];
     for (const site of sitesToInject) {
         const key = siteActivityKey(site, settings.mapEvolutionThreadsBySite, settings.mapEvolutionBacklogBySite);
         const activityText = key ? formatNarratorSiteActivity(
@@ -368,11 +413,15 @@ function formatMaps(snapshot, settings) {
             },
         ) : '';
         parts.push(buildDungeonRealityInjection(site, currentLocation, {
+            ...(site === active ? { thresholdPreview: formatHostedThresholds(scopedList, active, currentLocation, { activeAreaId: locState.areaId || null }) } : {}),
             ...(activityText ? { activityText } : {}),
             ...(site !== active ? { referencedByName: true } : {}),
         }));
     }
-    return parts.filter(Boolean).join('\n\n');
+    return {
+        manifest,
+        canon: parts.filter(Boolean).join('\n\n'),
+    };
 }
 
 function roleFromNumeric(value) {
@@ -407,15 +456,26 @@ function footerReminder(settings, snapshot, memo, combatEnd = false) {
     }
     const afterWith = inner.match(/\bwith\b\s*:?\s*([\s\S]*)/i);
     const format = text(afterWith?.[1]);
-    if (combatEnd) return expandPromptMacros('Finish with the required player footer AFTER </choices> if present. Use the latest player state. Do not stop at the choices.\n' + (format || inner), snapshot);
+    const cyoaActive = isCyoaEnabled(resolveCyoa(settings));
+    if (combatEnd) {
+        return expandPromptMacros(
+            (cyoaActive
+                ? 'Finish with the required player footer AFTER </choices> if present. Use the latest player state. Do not stop at the choices.\n'
+                : 'Finish with the required player footer. Use the latest player state.\n') + (format || inner),
+            snapshot,
+        );
+    }
     if (!format) return '';
     const userCount = chatPayloads(snapshot).filter(message => message.is_user).length;
     if (userCount > 1) return '';
     const xp = parseXpBlock(memo);
     const xpReminder = xp ? `\nCopy the opening level and XP into the footer from this tracker value: ${formatXpBlockLine(xp)}.` : '';
+    const footerLead = cyoaActive
+        ? 'Do NOT stop after the narrative or <choices>. Your response is INCOMPLETE unless the absolute final two lines of your output match this exact format (placed AFTER </choices> if <choices> is present):'
+        : 'Do NOT stop early. Your response is INCOMPLETE unless the absolute final two lines of your output match this exact format:';
     return expandPromptMacros(`<end_of_output_footer>
 [CRITICAL — MANDATORY END-OF-OUTPUT FOOTER (REQUIRED ON THIS OPENING/FIRST MESSAGE)]
-Do NOT stop after the narrative or <choices>. Your response is INCOMPLETE unless the absolute final two lines of your output match this exact format (placed AFTER </choices> if <choices> is present):
+${footerLead}
 ${format}${xpReminder}
 </end_of_output_footer>`, snapshot);
 }
@@ -425,21 +485,47 @@ export function combatFooterReminder(snapshot) {
     return settings.enabled === false ? '' : footerReminder(settings, snapshot, '', true);
 }
 
-export function completeCombatFooter(snapshot, memo, narration) {
+function findLatestFooterXp(chat) {
+    for (let index = chat.length - 1; index >= 0; index--) {
+        const message = chat[index];
+        if (!message || message.is_user || message.is_system) continue;
+        const mes = String(message.mes || '');
+        const xpMatch = mes.match(/\(XP:\s*([\d,]+)\s*\/\s*([\d,]+)\)/i);
+        const levelMatch = mes.match(/\*+Level\s+(\d+)\b/i);
+        if (xpMatch && levelMatch) {
+            return {
+                level: Number(levelMatch[1]),
+                currentXp: Number(xpMatch[1].replaceAll(',', '')),
+                xpThreshold: Number(xpMatch[2].replaceAll(',', '')),
+            };
+        }
+    }
+    return null;
+}
+
+export function completeCombatFooter(snapshot, memo, narration, { retryTurn = false } = {}) {
     const reminder = combatFooterReminder(snapshot);
     if (!reminder.includes('(Status:') || !reminder.includes('(Location:') || !reminder.includes('*Level ')) return narration;
     const tail = narration.split(/<\/choices>/i).at(-1);
-    if (/\(Status:|\(Location:|^\s*\*+Level\s+\d+/im.test(tail)) return narration;
+    if (/\(Location:/i.test(tail)) return narration;
+    const chat = chatPayloads(snapshot);
+    const location = snapshotLocationState(snapshot, chat).locationText;
+    if (/\(Status:|^\s*\*+Level\s+\d+/im.test(tail)) {
+        return retryTurn && location ? narration.trimEnd() + '\n*(Location: ' + location + ')*' : narration;
+    }
     const player = memo.match(/\[CHARACTER\]([\s\S]*?)\[\/CHARACTER\]/i)?.[1];
     const hp = player?.match(/:\s*(-?[\d,]+\s*\/\s*[\d,]+)\s*HP\b/i)?.[1];
-    const xp = parseXpBlock(memo);
+    const xp = parseXpBlock(memo) || findLatestFooterXp(chat);
     const time = memo.match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i)?.[1]?.match(/Current Time:\s*([^\r\n]+)/i)?.[1]?.trim();
-    const location = findLatestDungeonLocation(chatPayloads(snapshot));
-    if (!hp || !xp || !time || !location) return narration;
-    return [
+    if (!hp || !time || !location) return narration;
+    return xp ? [
         narration.trimEnd(), '',
         '*(Status: ' + hp + ' HP) | (XP: ' + xp.currentXp + '/' + xp.xpThreshold + ') | (Location: ' + location + ')*',
         '*Level ' + xp.level + ' | ' + time + '*',
+    ].join('\n') : [
+        narration.trimEnd(), '',
+        '*(Status: ' + hp + ' HP) | (Location: ' + location + ')*',
+        '*' + time + '*',
     ].join('\n');
 }
 
@@ -485,6 +571,11 @@ export function composePromptContributions(snapshot, options = {}) {
         add('character', asObject(source.character).description);
     }
     if (!legacySlots.has('personaDescription')) add('persona', asObject(source.persona).description);
+    const worldGuidance = text(settings.worldInstructions?.campaign);
+    if (enabled && worldGuidance) {
+        const rule = text(settings.worldInstructionsPrompt) || GAMEPLAY_GLOBAL_PROMPT_DEFAULTS.worldInstructionsPrompt;
+        contributions.push(contribution('world-instructions', `${rule}\n\nCampaign\n${worldGuidance}`));
+    }
     add('jailbreak', source.promptManager?.jailbreak);
     const legacy = legacyPromptContributions(source, value => expandPromptMacros(value, source, { random, now }));
     contributions.push(...legacy);
@@ -667,12 +758,21 @@ export function composePromptContributions(snapshot, options = {}) {
     if (enabled && memo) {
         add('memo', `${STATE_MEMO_INJECT_PREAMBLE}\n\n## TRACKER STATE 0 (Current)\n${memoForPrompt(memo, { ...settings, overdueBenchNames: source.overdueBenchNames })}`);
         if (settings.syspromptModules?.quests !== false && settings.narratorHiddenModules?.QUESTS !== true) add('quests', formatQuests(memo));
+        const cyoaActive = isCyoaEnabled(resolveCyoa(settings));
         const restPause = allowLongRest
-            ? 'LONG REST EXCEPTION (overrides footer and choice requirements): When a Long Rest actually completes this turn and there are spells to prepare, call long_rest alone. Put the entire wake-up scene in its narration argument with elapsed time and wake-up time. No separate text, status footer or choices. Never call in modern scenarios or any scenario with no spells to prepare. Never call for a mention, interrupted rest, short rest or an already completed rest. In those cases follow the normal narration, footer and choice requirements.'
+            ? (cyoaActive
+                ? 'LONG REST EXCEPTION (overrides footer and choice requirements): When a Long Rest actually completes this turn and there are spells to prepare, call long_rest alone. Put the entire wake-up scene in its narration argument with elapsed time and wake-up time. No separate text, status footer or choices. Never call in modern scenarios or any scenario with no spells to prepare. Never call for a mention, interrupted rest, short rest or an already completed rest. In those cases follow the normal narration, footer and choice requirements.'
+                : 'LONG REST EXCEPTION (overrides footer requirements): When a Long Rest actually completes this turn and there are spells to prepare, call long_rest alone. Put the entire wake-up scene in its narration argument with elapsed time and wake-up time. No separate text or status footer. Never call in modern scenarios or any scenario with no spells to prepare. Never call for a mention, interrupted rest, short rest or an already completed rest. In those cases follow the normal narration and footer requirements.')
             : '';
         add('footer-reminder', [footerReminder(settings, source, memo), restPause].filter(Boolean).join('\n'));
     }
-    add('maps', [formatMaps(source, settings), source.spatialScene && SPATIAL_NARRATOR + '\n' + JSON.stringify(source.spatialScene), source.spatialScene && LORE_TIME_READER].filter(Boolean).join('\n\n'));
+    const maps = formatMaps(source, settings);
+    add('maps', [
+        source.spatialScene && SPATIAL_NARRATOR + '\n' + JSON.stringify(presentSpatialScene(source.spatialScene, source.mapDistanceMode)),
+        source.spatialScene && LORE_TIME_READER,
+        maps.manifest,
+        maps.canon,
+    ].filter(Boolean).join('\n\n'));
     if (!source.skipWIAN && (isLorebookAgentRuntimeActive(settings) || loreEntries(source).length)) {
         const loreText = formatLore(source, settings);
         const loreDepthExtra = Number(settings.loreInjectionPosition) === 4 ? {
@@ -837,6 +937,65 @@ function joinContents(items) {
 }
 
 /**
+ * Compose-time combat activation. A run's prompt snapshot freezes the tracker memo
+ * at run start, so a start_combat committed mid-run would otherwise leave every later
+ * provider call in the same run with the pre-combat <rng_system> roll format (DC
+ * parentheses instead of attack-vs-AC) and a stale memo contribution. When the live
+ * tracker entered combat after the snapshot was frozen, return a patched copy whose
+ * combat-dependent sections reflect the live state immediately; otherwise return the
+ * snapshot unchanged. The frozen snapshot itself is never mutated.
+ */
+export function applyLiveCombatActivation(promptSnapshot, liveTracker) {
+    const snapshot = asObject(promptSnapshot);
+    const trackerKey = MULTIHOG_COMPONENTS.TRACKER;
+    const frozenMemo = String(componentValue(snapshot, trackerKey).currentMemo || '');
+    const live = asObject(liveTracker);
+    const liveMemo = String(live.currentMemo || '');
+    if (!liveMemo || liveMemo === frozenMemo) return promptSnapshot;
+    if (!isCombatMemoActive(liveMemo) || isCombatMemoActive(frozenMemo)) return promptSnapshot;
+
+    const patched = {
+        ...snapshot,
+        components: {
+            ...asObject(snapshot.components),
+            [trackerKey]: {
+                ...asObject(snapshot.components?.[trackerKey]),
+                value: { ...componentValue(snapshot, trackerKey), ...live, currentMemo: liveMemo },
+            },
+        },
+    };
+    // start_combat is no longer callable once combat is live; drop it so the
+    // composer cannot re-advertise the tool hint from the frozen snapshot.
+    delete patched.startCombatTool;
+
+    const settings = mergeSnapshotSettings(patched);
+    // Only the hybrid dice-tool/queue rng_system branches depend on combat state;
+    // custom RNG guidance and the disabled-RNG fallback do not.
+    const combatDependentRng = settings.customRng == null && settings.rngEnabled
+        && (settings.diceFunctionTool || settings.diceD100Mode);
+    if (combatDependentRng) {
+        const spliceRngSystem = value => String(value).replace(/<rng_system>([\s\S]*?)<\/rng_system>/i,
+            (match, inner) => transformBaseSectionContent('rng_system', inner, settings));
+        if (typeof patched.managedMain === 'string') patched.managedMain = spliceRngSystem(patched.managedMain);
+        if (Array.isArray(patched.contributions)) {
+            patched.contributions = patched.contributions.map(item => (item?.kind === 'managed-main' && typeof item.content === 'string'
+                ? { ...item, content: spliceRngSystem(item.content) }
+                : item));
+        }
+    }
+    if (Array.isArray(patched.contributions)) {
+        patched.contributions = patched.contributions.map(item => {
+            if (item?.kind !== 'memo') return item;
+            const content = text(expandPromptMacros(
+                `${STATE_MEMO_INJECT_PREAMBLE}\n\n## TRACKER STATE 0 (Current)\n${memoForPrompt(liveMemo, { ...settings, overdueBenchNames: snapshot.overdueBenchNames })}`,
+                patched));
+            return content ? { ...item, content } : item;
+        });
+    }
+    return patched;
+}
+
+/**
  * Compose OpenAI chat messages from a prompt snapshot. Prefers frozen
  * `contributions` when the snapshot job already committed them.
  */
@@ -858,6 +1017,9 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     const instructionFooter = hasInstruction
         ? contributions.find(item => item.kind === 'footer-reminder')
         : null;
+    const mapFooterReminder = contributions.find(item => item.kind === 'map-footer-reminder');
+    const currentInputFooter = hasInstruction ? '' : text(mapFooterReminder?.content);
+    const withCurrentInputFooter = content => currentInputFooter ? `${content}\n\n${currentInputFooter}` : content;
     const isPositionedContribution = item => LEGACY_PROMPT_IDS.has(item.kind)
         || item.kind === CUSTOM_PROMPT_KIND
         || NATIVE_WORLD_INFO_KINDS.has(item.kind)
@@ -927,19 +1089,21 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
             return content === message.content ? message : { ...message, content };
         })
         : rawHistory;
-    const history = userCore.some(item => item.kind === 'cyoa') && settings.cyoaConfig?.stripOldChoicesFromPrompt !== false
-        ? stripSupersededChoicesFromChatPrompt(regexedHistory) : regexedHistory;
+    const cyoaEnabled = userCore.some(item => item.kind === 'cyoa');
+    const history = cyoaEnabled
+        ? (settings.cyoaConfig?.stripOldChoicesFromPrompt !== false ? stripSupersededChoicesFromChatPrompt(regexedHistory) : regexedHistory)
+        : stripAllChoicesFromChatPrompt(regexedHistory);
     const userIndex = lastUserIndex(history);
     if (userCore.length && userIndex >= 0) {
         const original = text(history[userIndex].content) || '[Continue the narrative]';
         history[userIndex] = {
             ...history[userIndex],
-            content: `${joinContents(userCore)}\n\n### CURRENT USER INPUT\n${original}`,
+            content: withCurrentInputFooter(`${joinContents(userCore)}\n\n### CURRENT USER INPUT\n${original}`),
         };
     } else if (userCore.length && userIndex < 0) {
         history.push({
             role: 'user',
-            content: `${joinContents(userCore)}\n\n### CURRENT USER INPUT\n[Continue the narrative]`,
+            content: withCurrentInputFooter(`${joinContents(userCore)}\n\n### CURRENT USER INPUT\n[Continue the narrative]`),
         });
     }
     let retainedHistory = history.filter(message => text(message.content) || message.media?.length || message.tool_calls?.length);
@@ -957,12 +1121,11 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     tailMessages.push(...afterJailbreakItems);
     if (snapshot.mode === 'continue') tailMessages.push({ role: 'user',
         content: 'Continue the last assistant message exactly from where it ends. Output only the new continuation; do not repeat the existing text.' });
-    if (snapshot.mode === 'reply' && history.at(-1)?.role !== 'user' && (snapshot.targetMessageId || !snapshot.instruction)) tailMessages.push({ role: 'user',
+    if (snapshot.mode === 'reply' && history.at(-1)?.role !== 'user' && (snapshot.targetMessageId || !hasInstruction)) tailMessages.push({ role: 'user',
         content: 'Write the next assistant reply, continuing the narrative from the committed conversation.' });
-    if (snapshot.instruction) {
-        const instructionText = instructionFooter?.content
-            ? `${snapshot.instruction}\n\n${instructionFooter.content}`
-            : snapshot.instruction;
+    if (hasInstruction) {
+        const instructionText = [snapshot.instruction, mapFooterReminder?.content, instructionFooter?.content]
+            .filter(Boolean).join('\n\n');
         tailMessages.push({ role: 'user', content: instructionText });
     }
     const maxContext = Number(options.maxContext ?? snapshot.maxContext);

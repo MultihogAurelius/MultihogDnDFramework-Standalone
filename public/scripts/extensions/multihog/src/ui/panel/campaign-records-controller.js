@@ -569,6 +569,14 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                 importWorld.onclick = () => void showWorldImport();
                 topActions.appendChild(importWorld);
 
+                const simulation = document.createElement('button');
+                simulation.type = 'button';
+                simulation.className = 'rt-npc-manager-btn rt-open-world-simulation';
+                simulation.innerHTML = '<i class="fa-solid fa-clock" aria-hidden="true"></i> Simulate Current World';
+                simulation.onclick = () => import('./world-simulation.js').then(module => module.openWorldSimulation())
+                    .catch(error => globalThis.toastr?.error?.(error.message, 'World Simulation'));
+                topActions.appendChild(simulation);
+
                 list.appendChild(topActions);
             }
 
@@ -639,6 +647,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
 
                             const folderHdr = document.createElement('div');
                             folderHdr.className = 'rt-agent-folder-hdr';
+                            folderHdr.dataset.groupKey = groupKey;
                             folderHdr.style.cssText = 'display:flex; align-items:center; gap:6px; padding:5px 6px; cursor:pointer; border-radius:4px;';
                             if (useNpcCardView) folderHdr.classList.add('rt-npc-folder-hdr');
                             if (useLocImageView) folderHdr.classList.add('rt-loc-folder-hdr');

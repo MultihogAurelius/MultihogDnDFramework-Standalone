@@ -20,7 +20,7 @@ import { bindNarrativePacing } from '../../../../../multihog/narrative-pacing-co
 import { bindCalendarConfiguration } from '../../../../../multihog/calendar-configuration.js';
 import { refreshCampaignRecordsView } from './campaign-records-controller.js';
 import { resetSceneView, syncAgentImmersionUi, refreshImmersionView } from './panel-scene-view.js';
-import { pickGenreCharacterName } from '../../state/character-names.js';
+import { extractInstantActionLevel, resolveInstantActionStartingLevel } from '../../state/instant-action-instructions.js';
 import { bindOnboardingRng } from '../../../../../multihog/rng-mode-control.js';
 import { bindNpcRelationshipBars, refreshNativeAgentConfiguration } from '../../../../../multihog/native-agent-configuration.js';
 import { LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
@@ -62,33 +62,13 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         });
     }
 
-    const otherWaysDrawer = el.querySelector('.rt-onboarding-other-drawer');
-    const narratorDrawer = el.querySelector('.rt-onboarding-narrator-drawer');
-    if (otherWaysDrawer && narratorDrawer && narratorDrawer.previousElementSibling !== otherWaysDrawer) {
-        otherWaysDrawer.insertAdjacentElement('afterend', narratorDrawer);
+    const instant = el.querySelector('#rt-quickstart');
+    const setup = el.querySelector('#rt-adventure-wizard');
+    if (instant && readOnboardingDraft('quickStart')?.open) {
+        instant.classList.add('is-open');
+        instant.querySelector('#rt-onboarding-instant-toggle')?.setAttribute('aria-expanded', 'true');
+        setup?.classList.toggle('is-open', setup.dataset.mode === 'advanced');
     }
-    const savedOtherWays = readOnboardingDraft('otherWays');
-    if (savedOtherWays?.open === true && otherWaysDrawer) {
-        otherWaysDrawer.classList.add('is-open');
-        otherWaysDrawer.querySelector('#rt-onboarding-drawer-toggle')?.setAttribute('aria-expanded', 'true');
-    }
-    const otherWaysCustomTextarea = /** @type {HTMLTextAreaElement|null} */ (el.querySelector('#rt-onboarding-custom-instructions'));
-    const autoExpandOtherWaysTextarea = () => {
-        if (!otherWaysCustomTextarea) return;
-        const lastAuto = otherWaysCustomTextarea.dataset.rtAutoHeight || '';
-        if (otherWaysCustomTextarea.style.height && otherWaysCustomTextarea.style.height !== lastAuto) return;
-        otherWaysCustomTextarea.style.height = 'auto';
-        const scrollHeight = Number(otherWaysCustomTextarea.scrollHeight || 0);
-        if (scrollHeight <= 0) return;
-        const nextHeight = `${Math.max(120, Math.min(340, scrollHeight + 4))}px`;
-        otherWaysCustomTextarea.dataset.rtAutoHeight = nextHeight;
-        otherWaysCustomTextarea.style.height = nextHeight;
-    };
-    if (otherWaysCustomTextarea && !otherWaysCustomTextarea._rtExpandBound) {
-        otherWaysCustomTextarea._rtExpandBound = true;
-        otherWaysCustomTextarea.addEventListener('input', autoExpandOtherWaysTextarea);
-    }
-    if (otherWaysDrawer?.classList.contains('is-open')) autoExpandOtherWaysTextarea();
 
     el.querySelectorAll('.rt-onboarding-drawer-toggle').forEach(onboardingDrawerToggle => {
         const onboardingDrawer = onboardingDrawerToggle.closest('.rt-onboarding-drawer');
@@ -97,9 +77,9 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         onboardingDrawerToggle.addEventListener('click', () => {
             const isOpen = onboardingDrawer.classList.toggle('is-open');
             onboardingDrawerToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-            if (onboardingDrawer.classList.contains('rt-onboarding-other-drawer')) {
-                patchOnboardingDraft('otherWays', { open: isOpen });
-                if (isOpen) autoExpandOtherWaysTextarea();
+            if (onboardingDrawer === instant) {
+                patchOnboardingDraft('quickStart', { open: isOpen });
+                setup?.classList.toggle('is-open', isOpen && setup.dataset.mode === 'advanced');
             }
         });
     });
@@ -218,16 +198,8 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         });
     }
 
-    // Genre tab toggle listener & persistent preference save
-    const genreSelect = el.querySelector('#rt-onboarding-genre');
-    const onboardingRollNameBtn = /** @type {HTMLButtonElement|null} */ (el.querySelector('#rt-onboarding-roll-name'));
-    const onboardingRolledName = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-rolled-name'));
-    const onboardingNameHint = /** @type {HTMLElement|null} */ (el.querySelector('#rt-onboarding-name-hint'));
-    if (onboardingRolledName && !onboardingRolledName.value && typeof savedOtherWays?.rolledName === 'string' && savedOtherWays.rolledName) {
-        onboardingRolledName.value = savedOtherWays.rolledName;
-    }
-    let selectedOnboardingName = onboardingRolledName?.value?.trim() || '';
-
+    const onboardingName = el.querySelector('#rt-quickstart-name');
+    const currentName = () => onboardingName?.value.trim() || '';
     const setNameRequiredButtonsEnabled = (enabled) => {
         el.querySelectorAll('.rt-random-char-btn[data-name-required="true"]').forEach(button => {
             const btnEl = /** @type {HTMLButtonElement} */ (button);
@@ -236,48 +208,24 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         });
     };
     const setOnboardingButtonsBusy = (busy) => {
+        if (setup) setup.inert = busy;
         el.querySelectorAll('.rt-random-char-btn').forEach(button => {
             const btnEl = /** @type {HTMLButtonElement} */ (button);
             btnEl.classList.toggle('is-busy', busy);
-            btnEl.disabled = busy ? true : (btnEl.dataset.nameRequired === 'true' ? !selectedOnboardingName : false);
+            btnEl.disabled = busy ? true : (btnEl.dataset.nameRequired === 'true' ? !currentName() : false);
         });
     };
-    const clearOnboardingName = () => {
-        selectedOnboardingName = '';
-        if (onboardingRolledName) onboardingRolledName.value = '';
-        if (onboardingNameHint) onboardingNameHint.textContent = 'Roll or enter a name to create your character.';
-        setNameRequiredButtonsEnabled(false);
-        patchOnboardingDraft('otherWays', { rolledName: '' });
+    const setOnboardingStatus = (text, buttonLabel = '') => {
+        const statusEl = el.querySelector('#rt-onboarding-status');
+        if (statusEl) statusEl.textContent = text;
+        const createBtn = /** @type {HTMLButtonElement|null} */ (el.querySelector('.rt-random-char-btn[data-archetype="custom"]'));
+        if (createBtn) createBtn.textContent = buttonLabel || 'Create Character';
     };
-    if (selectedOnboardingName) {
-        if (onboardingNameHint) onboardingNameHint.textContent = 'Edit the name, roll again, or select Create Character.';
-        setNameRequiredButtonsEnabled(true);
-    } else {
-        setNameRequiredButtonsEnabled(false);
-    }
-
-    bindOnboardingPreferences(el, { onGenreChanged: clearOnboardingName });
-    onboardingRollNameBtn?.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const genre = genreSelect?.value || readCreatorPreferences(['onboardingGenre']).onboardingGenre || 'fantasy';
-        selectedOnboardingName = pickGenreCharacterName(genre);
-        if (onboardingRolledName) onboardingRolledName.value = selectedOnboardingName;
-        if (onboardingNameHint) onboardingNameHint.textContent = 'Edit the name, roll again, or select Create Character.';
-        setNameRequiredButtonsEnabled(true);
-        patchOnboardingDraft('otherWays', { rolledName: selectedOnboardingName });
-    });
-    onboardingRolledName?.addEventListener('input', () => {
-        selectedOnboardingName = onboardingRolledName.value.trim();
-        if (onboardingNameHint) {
-            onboardingNameHint.textContent = selectedOnboardingName
-                ? 'Edit the name, roll again, or select Create Character.'
-                : 'Roll or enter a name to create your character.';
-        }
-        setNameRequiredButtonsEnabled(!!selectedOnboardingName);
-        patchOnboardingDraft('otherWays', { rolledName: onboardingRolledName.value });
-    });
-
+    const refreshName = () => setNameRequiredButtonsEnabled(Boolean(currentName()));
+    onboardingName?.addEventListener('input', refreshName);
+    setup?.addEventListener('instant-setup', refreshName);
+    refreshName();
+    bindOnboardingPreferences(el);
     bindCalendarConfiguration(el);
 
 
@@ -332,51 +280,65 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 showCharacterRollPanel(el);
                 return;
             }
-            const selectedName = selectedOnboardingName;
+            const selectedName = currentName();
             if (!selectedName) {
                 toastr.info('Roll a character name before generating.', 'RPG Tracker');
                 return;
             }
             const source = el.querySelector('.rt-empty') || el;
-            const customInstructions = el.querySelector('#rt-onboarding-custom-instructions')?.value.trim() || '';
+            const customInstructions = el.querySelector('#rt-quickstart-instructions')?.value.trim() || '';
             if (archetype === 'custom' && !customInstructions) {
-                toastr.warning('Please enter custom setting/character instructions first.', 'RPG Tracker');
+                toastr.warning('Enter a character description in Initial Setup first.', 'RPG Tracker');
                 return;
             }
             const preferences = readCreatorPreferences(['onboardingGenre', 'onboardingLevel', 'onboardingGearTier', 'onboardingEconomyAnchor']);
-            const genre = genreSelect?.value || preferences.onboardingGenre || 'fantasy';
-            const levelSelectEl = el.querySelector('#rt-starting-level');
+            const genre = el.querySelector('.rt-quickstart-genre-btn.is-selected')?.dataset.genre || preferences.onboardingGenre || 'fantasy';
+            const levelSelectEl = el.querySelector('#rt-quickstart-level');
             const levelRawVal = String(levelSelectEl?.value ?? preferences.onboardingLevel ?? 1);
             const noLevel = levelRawVal === 'none';
-            const level = noLevel ? null : (parseInt(levelRawVal, 10) || 1);
-            const gearTierEl = /** @type {HTMLSelectElement|null} */ (el.querySelector('#rt-onboarding-gear-tier'));
+            const level = extractInstantActionLevel(customInstructions) ?? resolveInstantActionStartingLevel({
+                noLevel, level: levelRawVal, randomLevel: el.querySelector('#rt-quickstart-random-level')?.checked,
+            });
+            const gearTierEl = /** @type {HTMLSelectElement|null} */ (el.querySelector('#rt-aw-gear-tier'));
             const gearTier = gearTierEl?.value || preferences.onboardingGearTier || 'auto';
-            const economyAnchorCb = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-economy-anchor-cb'));
+            const economyAnchorCb = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-quickstart-economy-anchor'));
             const useEconomyAnchor = economyAnchorCb ? !!economyAnchorCb.checked : (preferences.onboardingEconomyAnchor !== false);
             setOnboardingButtonsBusy(true);
-            const setupSession = await ensureCharacterSetupSession({ genre, prepare: () => saveCharacterCreatorValues(el, {
-                onboardingLevel: noLevel ? 'none' : level, onboardingGearTier: gearTier, onboardingEconomyAnchor: useEconomyAnchor,
-            }) });
-            setupSession.assertCurrent();
-            const economyAnchor = useEconomyAnchor
-                ? await ensureCampaignEconomyAnchor({
-                    chatId: setupSession.chatId,
-                    genre,
-                    premise: customInstructions,
-                })
-                : '';
-            setupSession.assertCurrent();
-            const creation = readCharacterCreationConfiguration();
+            setOnboardingStatus('Opening campaign…', '🎲 Rolling character…');
             try {
+                const setupSession = await ensureCharacterSetupSession({ genre, prepare: () => saveCharacterCreatorValues(el, {
+                    onboardingLevel: noLevel ? 'none' : Number(levelRawVal), onboardingGearTier: gearTier, onboardingEconomyAnchor: useEconomyAnchor,
+                }) });
+                setupSession.assertCurrent();
+                let economyAnchor = '';
+                if (useEconomyAnchor) {
+                    setOnboardingStatus('Calibrating world economy…', '💰 Calibrating economy…');
+                    economyAnchor = await ensureCampaignEconomyAnchor({
+                        chatId: setupSession.chatId,
+                        genre,
+                        premise: customInstructions,
+                    });
+                    setupSession.assertCurrent();
+                }
+                setOnboardingStatus('Rolling character…', '🎲 Rolling character…');
+                const creation = readCharacterCreationConfiguration();
                 const instruction = creationRequest(creation, {
                     genre, level, gearTier, name: selectedName, additional: customInstructions,
                     archetype: archetype === 'custom' ? '' : archetype,
                     economy: economyAnchor,
                 });
                 await runOnboardingCharacter(source, instruction, customInstructions, {
-                    session: setupSession, genre, characterName: selectedName, connectionSettings: getCharacterCreationConnectionSettings(),
+                    session: setupSession,
+                    genre,
+                    characterName: selectedName,
+                    connectionSettings: getCharacterCreationConnectionSettings(),
+                    onStatus: (text) => setOnboardingStatus(
+                        text,
+                        text === 'Creating Player Card…' ? '📜 Creating Player Card…' : '🎲 Rolling character…',
+                    ),
                 });
             } finally {
+                setOnboardingStatus('');
                 setOnboardingButtonsBusy(false);
             }
         };
@@ -384,7 +346,10 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             void generate().catch(error => {
                 console.error('[Multihog] Onboarding failed:', error);
                 if (el.isConnected && error.code !== 'CHARACTER_SETUP_DETACHED' && error.name !== 'AbortError') toastr.error(error.message, 'Character setup failed');
-            }).finally(() => setOnboardingButtonsBusy(false));
+            }).finally(() => {
+                setOnboardingStatus('');
+                setOnboardingButtonsBusy(false);
+            });
         });
     });
 
