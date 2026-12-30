@@ -71,6 +71,44 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     let scrollFrame = null;
     let lastTop = 0;
     let pilotStream = { active: false, text: '', thinking: false };
+    let pilotRevealTarget = '';
+    let pilotRevealShown = 0;
+    let pilotRevealLastAt = 0;
+    let pilotRevealFrame = null;
+    const seenPilotKeys = new Set();
+
+    function smoothPilotCharsPerSec() {
+        const input = document.querySelector('#smooth_streaming_speed');
+        const raw = Number(input?.value);
+        if (!Number.isFinite(raw)) return 85;
+        return Math.max(35, Math.min(200, 35 + raw * 1.4));
+    }
+
+    function stopPilotReveal() {
+        if (pilotRevealFrame !== null) {
+            cancelAnimationFrame(pilotRevealFrame);
+            pilotRevealFrame = null;
+        }
+        pilotRevealLastAt = 0;
+    }
+
+    function schedulePilotReveal() {
+        if (pilotRevealFrame !== null) return;
+        pilotRevealLastAt = performance.now();
+        const step = (now) => {
+            pilotRevealFrame = null;
+            if (!enabled || selected) return;
+            const elapsed = Math.max(0, (now - pilotRevealLastAt) / 1000);
+            pilotRevealLastAt = now;
+            const advance = Math.max(1, Math.round(elapsed * smoothPilotCharsPerSec()));
+            pilotRevealShown = Math.min(pilotRevealTarget.length, pilotRevealShown + advance);
+            render();
+            if (pilotRevealShown < pilotRevealTarget.length) {
+                pilotRevealFrame = requestAnimationFrame(step);
+            }
+        };
+        pilotRevealFrame = requestAnimationFrame(step);
+    }
 
     // The turn itself scrolls in Story Mode. Ignore our own scroll events even
     // when another chunk has already increased the height before delivery.
@@ -171,12 +209,50 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         const livePilot = !selected && pilotStream.active && (pilotStream.text || pilotStream.thinking);
         const caption = livePilot ? '' : (input?.mes?.trim() || '');
         const isPilot = livePilot || Boolean(input?.extra?.spectator?.authoredBy === 'spectator');
-        const labelText = livePilot
-            ? (pilotStream.text ? '↳ [Pilot] ' + pilotStream.text : '↳ [Pilot] Thinking…')
-            : (caption ? (isPilot ? '↳ [Pilot] ' + caption : '↳ ' + caption) : '');
+        let pilotDisplayText = caption;
+        let pilotAnimating = false;
+        if (livePilot && !pilotStream.text) {
+            stopPilotReveal();
+            pilotRevealTarget = '';
+            pilotRevealShown = 0;
+        } else if (isPilot && !selected) {
+            const target = livePilot ? pilotStream.text : caption;
+            const key = livePilot ? '__live__' : (input?.message_id || `idx:${index + (pending ? 1 : -1)}:${caption}`);
+            if (target !== pilotRevealTarget) {
+                const continues = Boolean(pilotRevealTarget && target.startsWith(pilotRevealTarget));
+                const smoothOn = document.querySelector('#smooth_streaming')?.checked !== false;
+                const alreadyCommitted = !livePilot && !pending;
+                pilotRevealTarget = target;
+                if (livePilot && !continues) {
+                    pilotRevealShown = smoothOn ? 0 : target.length;
+                } else if (!livePilot && !continues) {
+                    if (alreadyCommitted || seenPilotKeys.has(key) || !smoothOn) {
+                        pilotRevealShown = target.length;
+                    } else {
+                        pilotRevealShown = 0;
+                    }
+                }
+                if (!livePilot) seenPilotKeys.add(key);
+            }
+            if (pilotRevealShown < target.length) {
+                pilotDisplayText = target.slice(0, pilotRevealShown);
+                pilotAnimating = true;
+                schedulePilotReveal();
+            } else {
+                pilotDisplayText = target;
+                if (!livePilot) stopPilotReveal();
+            }
+        } else {
+            stopPilotReveal();
+            pilotRevealTarget = '';
+            pilotRevealShown = 0;
+        }
+        const labelText = livePilot && !pilotStream.text
+            ? '↳ [Pilot] Thinking…'
+            : (pilotDisplayText ? (isPilot ? '↳ [Pilot] ' + pilotDisplayText : '↳ ' + pilotDisplayText) : (isPilot && pilotAnimating ? '↳ [Pilot] ' : ''));
         action.hidden = !labelText;
         action.classList.toggle('rt-story-action-pilot', isPilot);
-        action.classList.toggle('rt-story-action-streaming', Boolean(livePilot));
+        action.classList.toggle('rt-story-action-streaming', Boolean(livePilot || pilotAnimating));
         if (action.textContent !== labelText) action.textContent = labelText;
         prev.disabled = loading || (!at && !chat.querySelector('#show_more_messages'));
         next.disabled = !selected;
