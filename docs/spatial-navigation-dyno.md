@@ -20,12 +20,15 @@ Use Node 24.19 or newer in the 24.x line. Run from the repository root.
 node scripts/test-spatial-navigation-prompt.js --mode deterministic
 node scripts/test-spatial-navigation-prompt.js --dry-run
 node scripts/test-spatial-navigation-prompt.js --case cathedral --runs 3 --save
+node scripts/test-spatial-navigation-prompt.js --case cathedral-completion --case cathedral-final-gate --runs 2 --save
 node scripts/test-spatial-navigation-prompt.js --mode component --suite e --runs 2
 node scripts/test-spatial-navigation-prompt.js --mode relay --runs 2
 node scripts/test-spatial-navigation-prompt.js --case nested-interiors --runs 2
 node scripts/test-spatial-navigation-prompt.js --case endurance
 node scripts/test-spatial-navigation-prompt.js --case soak
 ```
+
+`cathedral-completion` adds the sealed-vault route and return, including a repository reload check before ascent. `cathedral-final-gate` is a focused run from the bridge in a separate disposable world. Both stop on a scored divergence. See the [benchmark handoff](spatial-authority-and-dungeon-benchmark.md#implementation-progress-and-handoff) for the recorded baseline and the remaining acceptance checks.
 
 The CLI discovers the loaded model and reported slot count at `http://127.0.0.1:8080/v1`. Override the endpoint with `--base-url` and choose a model with `--model`. Runs are sequential. The provider receives native tool schemas, the run seed and uncapped completion requests. `--seed` defaults to 42 and increments per run. Odd runs use the imported settings without writing the master flag. Even runs explicitly enable it. `--retries` bounds how often the harness waits for scheduled production retries and permits a separate explicit retry check after a failed correction. The production room corrector keeps its own two-attempt limit. `--turns` is an optional prefix limit for isolating a divergence.
 

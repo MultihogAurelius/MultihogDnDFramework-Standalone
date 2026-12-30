@@ -13,3 +13,24 @@ test('sibling-identities executes six turns with valid targets and a final share
     const requested = scenario.turns.flatMap(turn => [turn.from, turn.to]).filter(Boolean);
     expect(requested.filter(key => !keys.has(key))).toEqual([]);
 });
+
+test('the Cathedral completion route reaches the sealed gate and reloads before returning through both gateways', () => {
+    const campaign = scenarios.find(item => item.name === 'cathedral-completion');
+    const replay = scenarios.find(item => item.name === 'cathedral-final-gate');
+    const areas = new Set(worldFor().locations.flatMap(location =>
+        (location.map?.document.areas ?? []).map(area => `${location.key}/${area.id}`)));
+    expect(campaign.mode).toBe('campaign');
+    expect(replay.mode).toBe('relay');
+    expect(campaign.stopAtDivergence).toBe(true);
+    for (const [index, turn] of campaign.turns.entries()) {
+        expect(areas.has(turn.to)).toBe(true);
+        expect(turn.from).toBe(index ? campaign.turns[index - 1].to : 'tristram/square');
+    }
+    expect(replay.turns).toEqual(campaign.turns.filter(turn => replay.turns.includes(turn)));
+    const reload = campaign.turns.findIndex(turn => turn.reload);
+    expect(campaign.turns[reload]).toMatchObject({ from: 'hell/inner-sanctum', to: 'hell/blood-aisle' });
+    expect(campaign.turns.slice(reload).map(turn => turn.to)).toEqual([
+        'hell/blood-aisle', 'hell/lava-bridge', 'hell/magma-throat', 'cathedral/hell-stair', 'cathedral/catacombs',
+        'cathedral/nave', 'tristram/cathedral-steps', 'tristram/square', 'tristram/cathedral-steps', 'cathedral/nave',
+    ]);
+});

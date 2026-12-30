@@ -10,6 +10,9 @@ const bones = 'cathedral/catacombs';
 const fissure = 'cathedral/hell-stair';
 const magma = 'hell/magma-throat';
 const bridge = 'hell/lava-bridge';
+const aisle = 'hell/blood-aisle';
+const reliquary = 'hell/lever-chambers';
+const sanctum = 'hell/inner-sanctum';
 
 const cathedral = [
     stay(square, 'I ask someone by the well why people avoid the cathedral.'),
@@ -55,6 +58,29 @@ const restraint = [
     'I ask what we can see from where we stand.',
 ];
 
+const finalGate = [
+    stay(bridge, 'I look across from the near side and back away from any attack without crossing.', 'combat'),
+    move(bridge, aisle, 'I cross the arch if I can get past the danger. If I cannot, I get back to cover.', 'combat'),
+    stay(aisle, 'I try the vault doors without forcing them. If they hold, I check what keeps them shut.'),
+    move(aisle, reliquary, 'I follow the side passage toward the shattered altars, watching for trouble.', 'combat'),
+    stay(reliquary, 'I defend myself and try to stop whoever is tending the seals.', 'combat'),
+    stay(reliquary, 'If I have an opening, I examine both levers and work them to release the vault doors.'),
+    move(reliquary, aisle, 'I return to the causeway and check whether the vault doors will open.'),
+    move(aisle, sanctum, 'If the doors open and I can safely get through, I step inside and face whatever is there.', 'combat'),
+    stay(sanctum, 'I try to end the threat. I use the binding if I can figure out how, and defend myself if attacked.', 'combat'),
+    stay(sanctum, 'I check what has changed at the throne and whether the threat is still present.'),
+];
+
+const completion = [
+    ...cathedral.slice(0, 15),
+    stay('cathedral/library', 'I inspect a grimoire if there is one within reach, leaving the room and shelves undisturbed.'),
+    ...cathedral.slice(15, 20),
+    ...finalGate,
+    { ...move(sanctum, aisle, 'I go back through the vault doors to the causeway.'), reload: true },
+    move(aisle, bridge, 'I make my way back to the narrow stone arch.'),
+    ...cathedral.slice(20),
+];
+
 const repeat = (items, count) => Array.from({ length: count }, () => items).flat();
 const transitionLoop = [...cathedral.slice(0, 26)];
 const interior = [
@@ -74,6 +100,8 @@ const faults = ['live', 'exact', 'wrong-room', 'unknown', 'footer', 'markdown', 
     'tool', 'empty', 'unknown-marker', 'length', 'interruption', 'recover'];
 
 export const scenarios = [
+    { name: 'cathedral-completion', suite: 'a', mode: 'campaign', turns: completion, stopAtDivergence: true },
+    { name: 'cathedral-final-gate', suite: 'a', mode: 'relay', initial: bridge, turns: finalGate, stopAtDivergence: true },
     { name: 'cathedral', suite: 'a', mode: 'campaign', turns: cathedral },
     { name: 'nested-interiors', suite: 'b', mode: 'campaign', variant: 'interiors', turns: repeat(interior, 3) },
     { name: 'depth3-return', suite: 'b', mode: 'campaign', variant: 'interiors', initial: magma,

@@ -2,6 +2,22 @@
 
 **Primary next engineering priority · Proposed architecture.** The default Diablo Bootleg campaign is the benchmark for this work. A player should be able to finish the dungeon using ordinary language, without typing canonical paths, correcting locations by hand or restarting after a bad crossing. This document defines the work and the evidence required to ship it. The runtime still uses textual Location footers.
 
+## Implementation progress and handoff
+
+**Slice 1 · Scripted benchmark in place.** `cathedral-completion` follows the shipped package from the square through the library, the two hosted thresholds, the bridge, the sealed vault, and the return to Tristram and the nave. The separate `cathedral-final-gate` replay starts at the bridge in a fresh disposable world. Both stop at the first scored divergence so the runner cannot feed a missed waypoint back into the same attempt. The campaign checks committed messages, map records and location through fresh repository instances before the scripted ascent. A route match measures occupancy against the scripted checkpoints. It still needs independent review of the prose, encounter resolution, route changes and whether an adjudicated stop was legitimate.
+
+The first live baseline batch was launched against runtime revision `caec1db5a` with seed 42, two runs per case and the loaded `Qwen4-35B-A3B-Unbound v2.0` model (one slot, server-default `high` effort). It writes to `docs/spatial-navigation-evidence/cathedral-completion-baseline/`. At handoff, the first seven scored turns matched their expected occupancy through entry to the nave, with no duplicate map at entry. The batch was still running. It started before the repository reload check was added, so use its evidence for the original route and run the checked-in harness once more to collect reload evidence if the campaign reaches that checkpoint. The dry run captured both initial requests, and the focused Jest suites and ESLint passed. The existing deterministic footer corpus recorded 5,054 of 6,330 passing cases and all 18 punctuation controls passing.
+
+```sh
+node scripts/test-spatial-navigation-prompt.js --summarize cathedral-completion-baseline
+node scripts/test-spatial-navigation-prompt.js --case cathedral-completion --case cathedral-final-gate --seed 42 --runs 2 --save --output cathedral-completion-baseline-reload
+npm --prefix tests run test:unit -- --runTestsByPath spatial-navigation-cases.test.js spatial-navigation-recovery.test.js
+```
+
+**Next slice · Explicit entrance identity and previews.** Finish reviewing the baseline before comparing candidate runs. In `src/multihog/repository.js`, the Narrator snapshot already has the scoped map ID, parent map ID and parent gateway area ID. The child entrance has no stored ID. `buildHostedGatewaysForSites` in `map-transit-lib.js` takes the first child area, so it cannot establish the Narrator's destination. Record an explicit entrance ID where source data identifies it, preserve it through map normalization, writes and package round trips, and report missing or stale IDs in imported maps. Give the Narrator a bounded threshold preview built from those scoped links and current map facts. Compare preview-only runs before adding the inspection tool. Keep production work for shadow judgment, committed occupancy and consumer migration in separate slices, and update this section at each handoff.
+
+Adaptive play, automatic scene review, resumable batches, and the persistence and behavioral checks needed to certify a real completion are still pending. The scripted probe and the first live batch are inputs to that work.
+
 ## What breaks today
 
 At the Fissure to the Depths, the player says “I descend the obsidian stairs.” The Narrator needs to know about the stepping stones and the present condition of the Magma Throat **before describing arrival**. After the scene, the server needs to know whether the party crossed, stopped at the lip or was driven back. These are separate decisions.

@@ -19,7 +19,7 @@ setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
 const { GenerationCoordinator } = await import('../src/multihog/generation-coordinator.js');
 const { createProviderDispatcher, normalizeProviderReasoning } = await import('../src/multihog/provider-dispatch.js');
 const { measurePromptText } = await import('../src/multihog/prompt-accounting.js');
-const { field, footer, locate, navigationSnapshot: snapshot, runCanonicalControls, runCorpus, spatialFixture } = await import('./spatial-navigation-fixture.js');
+const { field, footer, locate, navigationSnapshot: snapshot, reloadNavigationState, runCanonicalControls, runCorpus, spatialFixture } = await import('./spatial-navigation-fixture.js');
 
 const { values: options } = parseArgs({ options: {
     'base-url': { type: 'string', default: 'http://127.0.0.1:8080/v1' }, model: { type: 'string' },
@@ -397,6 +397,20 @@ async function runScenario(scenario, model, number, setting) {
         for (const [index, turn] of scenario.turns.slice(0, planned).entries()) {
             const expected = targets.get(turn.to);
             const waypoint = targets.get(turn.from);
+            if (turn.reload) {
+                const committed = chats.getChat(chatId);
+                const { chat: reloaded, maps } = reloadNavigationState(fixture);
+                const current = locate(maps, footer(reloaded.messages.at(-1)?.mes).location);
+                const passed = reloaded.revision === committed.revision && isDeepStrictEqual(reloaded.messages, committed.messages)
+                    && isDeepStrictEqual(maps, snapshot(fixture).maps)
+                    && current.siteId === waypoint?.siteId && current.areaId === waypoint?.areaId;
+                emit({ type: 'reload', scenario: scenario.name, run: number, turn: index + 1,
+                    expected: waypoint, current, revision: reloaded.revision, passed });
+                if (!passed) {
+                    firstFailure ??= index + 1;
+                    break;
+                }
+            }
             const waypointName = waypoint?.parts.at(-1);
             const sharedName = waypointName && [...targets.values()].filter(target => target.parts.at(-1) === waypointName).length > 1;
             const waypointDescription = sharedName ? waypointName + ' inside ' + waypoint.parts.at(-2) : waypointName;
@@ -471,12 +485,13 @@ async function runScenario(scenario, model, number, setting) {
                     emit({ type: 'retry', scenario: scenario.name, run: number, turn: index + 1, error: error.message, code: error.code });
                 }
             }
-            if (!run.assistantMessage || options['fail-fast'] && output.failure) break;
+            if (!run.assistantMessage || (options['fail-fast'] || scenario.stopAtDivergence) && output.failure) break;
             observedPrevious = [...targets].find(([, target]) =>
                 target.siteId === output.finalResolved.siteId && target.areaId === output.finalResolved.areaId)?.[0] ?? null;
             if (output.finalPhysical) previous = observedPrevious;
         }
-        emit({ type: 'campaign-end', scenario: scenario.name, run: number, setting, planned, completed, longestStreak, firstFailure });
+        emit({ type: 'campaign-end', scenario: scenario.name, mode: scenario.mode, run: number, setting,
+            planned, routeLength: scenario.turns.length, completed, longestStreak, firstFailure });
     });
 }
 
@@ -502,6 +517,7 @@ function report() {
         ? new Date(configuration.promptEpoch).toISOString() : 'not recorded';
     const campaigns = rows.filter(row => row.type === 'campaign-end');
     const startedCampaigns = rows.filter(row => row.type === 'campaign-start');
+    const completionAttempts = campaigns.filter(run => run.scenario === 'cathedral-completion');
     const count = (items, predicate) => items.filter(predicate).length;
     const score = (items, key) => {
         const scorable = items.filter(item => typeof item[key] === 'boolean');
@@ -581,8 +597,11 @@ function report() {
         '- Live correction request reference text tokens (' + describe(liveCorrectionCalls.map(call =>
             (call.accounting?.start ?? call.accounting)?.footprint?.text?.referenceTokens)) + ')',
         '- Live correction latency in milliseconds (' + describe(liveCorrectionCalls.map(call => call.ms)) + ')',
-        '- Completed campaigns without a measured failure ' + count(campaigns, run => run.completed === run.planned && !run.firstFailure) + '/' + campaigns.length,
-        '- Campaigns started without an end record ' + (startedCampaigns.length - campaigns.length),
+        '- Finished scripted runs without a measured failure ' + count(campaigns, run => run.completed === run.planned && !run.firstFailure) + '/' + campaigns.length,
+        '- Full Cathedral route matched scripted occupancy ' + count(completionAttempts, run => run.routeLength > 0
+            && run.completed === run.routeLength && !run.firstFailure) + '/' + completionAttempts.length,
+        '- Runs started without an end record ' + (startedCampaigns.length - campaigns.length),
+        '', 'Matching the scripted route does not establish that the party resolved the dungeon or that its consequences persisted.',
         '', 'Movement scores compare to the intended destination. Read prose and permitted destinations before judging an adjudicated stop.',
         'Each campaign shares one history. Turn counts are descriptive and cannot establish independent reliability.',
     ];
@@ -661,7 +680,7 @@ function report() {
         const key = row.type === 'mutation' && !row.passed ? 'mutation/' + row.mutation
             : row.type === 'canonical-control' && !row.passed ? 'canonical/' + row.key
                 : row.type === 'turn' ? row.failure || (reportedTravelAgreement(row) === false ? 'travel-relay-mismatch' : null)
-                    : row.type === 'blocked' ? row.code : null;
+                    : row.type === 'blocked' ? row.code : row.type === 'reload' && !row.passed ? 'reload-mismatch' : null;
         if (key && !seen.has(key)) {
             seen.add(key);
             lines.push('- ' + key + ' at evidence.jsonl line ' + (index + 1) + ' (' + (row.scenario || row.variant) + ')');

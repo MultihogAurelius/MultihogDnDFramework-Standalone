@@ -1,7 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 
 import { changes, isCorrectionCall, providerPass, summarizeAgentRecovery, withoutRevision } from '../scripts/spatial-navigation-recovery.js';
-import { navigationSnapshot, spatialFixture } from '../scripts/spatial-navigation-fixture.js';
+import { field, footer, locate, navigationSnapshot, reloadNavigationState, spatialFixture } from '../scripts/spatial-navigation-fixture.js';
 
 const accounting = { start: { phase: 'start' }, finish: { phase: 'finish', usage: {} } };
 const provider = overrides => ({
@@ -154,6 +154,22 @@ describe('spatial navigation recovery evidence', () => {
             expect(modified).toHaveLength(1);
             expect(modified[0].after.id).toBe('LOC:2');
             expect(modified[0].after.entry.content).toContain('Snapshot chronicle.');
+        });
+    });
+
+    test('a fresh repository pair reads committed chat and map identity from the disposable world', async () => {
+        await spatialFixture(undefined, async fixture => {
+            const { chats, chatId, targets } = fixture;
+            const initial = chats.getChat(chatId);
+            const { canonical, siteId, areaId } = targets.get('hell/inner-sanctum');
+            chats.commitChat({ chatId, expectedRevision: initial.revision, loadToken: initial.loadToken,
+                mutationId: 'reload-check', operations: [{ type: 'message.append', payload: {
+                    name: 'Narrator', is_user: false, mes: 'You pause by the throne.\n\n' + field(canonical),
+                } }] });
+            const { chat, maps } = reloadNavigationState(fixture);
+            expect(chat.messages).toEqual(chats.getChat(chatId).messages);
+            expect(maps).toEqual(navigationSnapshot(fixture).maps);
+            expect(locate(maps, footer(chat.messages.at(-1).mes).location)).toMatchObject({ siteId, areaId });
         });
     });
 });

@@ -30,6 +30,20 @@ export function navigationSnapshot(fixture) {
     };
 }
 
+export function reloadNavigationState({ root, directories, chatId }) {
+    const chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
+    try {
+        const lore = new LorebookRepository(root, { worldsDirectory: directories.worlds });
+        try {
+            return { chat: chats.getChat(chatId), maps: mapsFor(lore, chatId) };
+        } finally {
+            lore.close();
+        }
+    } finally {
+        chats.close();
+    }
+}
+
 export function spatialFixture(variant, callback) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-navigation-'));
     const directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
@@ -158,7 +172,7 @@ function* mutations(target, sibling) {
     }
     for (const [label, change] of [
         ['en-dash', part => part.replaceAll('—', '–')],
-        ['apostrophe', part => part.replaceAll('’', "'")],
+        ['apostrophe', part => part.replaceAll('’', '\'')],
         ['adjective', part => 'Ancient ' + part],
         ['abbreviation', part => part.split(' ')[0]],
         ['without-article', part => part.replace(/^the /i, '')],
