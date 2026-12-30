@@ -394,6 +394,43 @@ export class WorldSimulationRuntime {
         }));
     }
 
+    /** Abort any queued, retry-pending, or running tick for this world so the scheduler stops resuming it. */
+    cancelActiveTick({ worldId, expectedRevision, mutationId }) {
+        const id = requiredWorldId(worldId);
+        requiredRevision(expectedRevision);
+        requiredMutationId(mutationId);
+        return this.#mutation(mutationId, { action: 'world.simulation.cancel', worldId: id, expectedRevision }, () => {
+            const world = worldRow(this.database, id);
+            if (Number(world.revision) !== Number(expectedRevision)) {
+                throw new MultihogRevisionConflictError(Number(expectedRevision), Number(world.revision), 'The independent world changed.');
+            }
+            const activeRuns = this.database.prepare(`SELECT id FROM multihog_world_generation_runs
+                WHERE world_id = ? AND status IN ('queued', 'streaming')`).all(id);
+            const now = Date.now();
+            const cancelError = json({ code: 'WORLD_SIMULATION_CANCELLED', message: 'Tick cancelled by user.' });
+            const runIds = [];
+            for (const run of activeRuns) {
+                runIds.push(run.id);
+                const jobs = this.database.prepare(`SELECT * FROM multihog_world_generation_jobs
+                    WHERE run_id = ? AND status IN ('queued', 'waiting_retry', 'running')`).all(run.id);
+                for (const job of jobs) disableScheduleForJob(this.database, job, now);
+                this.database.prepare(`UPDATE multihog_world_generation_jobs
+                    SET status = 'cancelled', error_json = ?, lease_token = NULL, lease_expires_at = NULL,
+                        next_attempt_at = NULL, updated_at = ?, completed_at = ?
+                    WHERE run_id = ? AND status IN ('queued', 'waiting_retry', 'running')`)
+                    .run(cancelError, now, now, run.id);
+                this.database.prepare(`UPDATE multihog_world_generation_runs
+                    SET status = 'aborted', error_json = ?, updated_at = ?
+                    WHERE id = ?`).run(cancelError, now, run.id);
+            }
+            if (runIds.length || world.status === 'running') {
+                this.database.prepare('UPDATE multihog_world_simulations SET status = \'ready\', updated_at = ? WHERE id = ?')
+                    .run(now, id);
+            }
+            return { cancelled: runIds.length > 0, worldId: id, runIds, revision: Number(world.revision) };
+        });
+    }
+
     /** Claim a due slot and enqueue its job in the same durable transaction. */
     queueDueSchedule(worldId, now = Date.now()) {
         const id = requiredWorldId(worldId);

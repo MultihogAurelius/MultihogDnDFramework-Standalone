@@ -911,3 +911,31 @@ test('deleting an active simulation refuses while a tick is actively running', (
         .toThrow(expect.objectContaining({ code: 'WORLD_SIMULATION_IN_PROGRESS' }));
     expect(runtime.list().some(item => item.worldId === simulation.worldId)).toBe(true);
 });
+
+test('cancelling an active tick stops the lease, prevents scheduler resume, and disables its schedule', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'cancel-start' });
+    runtime.setSchedule({
+        worldId: simulation.worldId, expectedWorldRevision: simulation.revision, expectedScheduleRevision: 0,
+        mutationId: 'cancel-schedule', enabled: true, advanceMinutes: 60, intervalMs: 5000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {},
+    });
+    const queued = runtime.queueTick({
+        worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'cancel-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 },
+    });
+    runtime.claimNextJob(simulation.worldId, { leaseMs: 60000 });
+    expect(() => runtime.cancelActiveTick({ worldId: simulation.worldId, expectedRevision: simulation.revision + 1, mutationId: 'cancel-stale' }))
+        .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+
+    const cancelled = runtime.cancelActiveTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'cancel-ok' });
+    expect(cancelled).toEqual({ cancelled: true, worldId: simulation.worldId, runIds: [queued.runId], revision: simulation.revision });
+    expect(runtime.getGenerationRun(queued.runId).status).toBe('aborted');
+    expect(runtime.getGenerationRun(queued.runId).jobs[0].status).toBe('cancelled');
+    expect(runtime.get(simulation.worldId).status).toBe('ready');
+    expect(runtime.get(simulation.worldId).activeRun).toBeNull();
+    expect(runtime.getSchedule(simulation.worldId).enabled).toBe(false);
+    expect(runtime.claimNextJob(simulation.worldId)).toBeNull();
+
+    // Deleting the world is now allowed immediately without waiting for lease expiry.
+    expect(runtime.delete({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'cancel-then-delete' }).deleted).toBe(true);
+});

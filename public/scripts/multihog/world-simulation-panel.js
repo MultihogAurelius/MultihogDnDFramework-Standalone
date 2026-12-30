@@ -1,7 +1,7 @@
 import { Popup, POPUP_TYPE } from '../popup.js';
 import { applySettingsThemeToPopup } from '../extensions/multihog/src/ui/settings-popup.js';
 import {
-    advanceWorldSimulation, exportWorldSimulation, getWorldSimulationStatus, getWorldSimulationTimeline,
+    advanceWorldSimulation, cancelWorldSimulationTick, exportWorldSimulation, getWorldSimulationStatus, getWorldSimulationTimeline,
     listWorldSimulations, listWorldSimulationProfiles, previewSavedWorld, setWorldSimulationSchedule,
     startWorldSimulation, requireWorldExportReceipt,
 } from './world-library-client.js';
@@ -80,6 +80,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             </div>
             <div class="rt-world-library-toolbar">
                 <button type="button" class="rt-world-library-button is-primary" data-action="advance"><i class="fa-solid fa-forward-step" aria-hidden="true"></i>Advance World</button>
+                <button type="button" class="rt-world-library-button is-danger" data-action="cancel-tick" hidden><i class="fa-solid fa-ban" aria-hidden="true"></i>Cancel Tick</button>
                 <button type="button" class="rt-world-library-button" data-action="continuous"><i class="fa-solid fa-rotate" aria-hidden="true"></i>Run Continuously</button>
                 <button type="button" class="rt-world-library-button is-danger" data-action="stop-continuous"><i class="fa-solid fa-stop" aria-hidden="true"></i>Stop Continuous</button>
                 <button type="button" class="rt-world-library-button rt-sim-advanced-only" data-action="refresh"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>Refresh</button>
@@ -169,8 +170,15 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             const journeys = (current?.journeys || []).filter(journey => journey.status === 'in_transit');
             const journeyCount = journeys.length;
             if (journeyCount > 0) headlineParts.push(`${journeyCount} active journey${journeyCount === 1 ? '' : 's'}`);
-            if (tickRunning) headlineParts.push('Tick in progress…');
-            else if (scheduleEnabled) headlineParts.push('Running continuously');
+            if (tickRunning) {
+                const elapsedSec = current?.activeRun?.createdAt
+                    ? Math.max(0, Math.floor((Date.now() - Number(current.activeRun.createdAt)) / 1000))
+                    : 0;
+                const elapsedLabel = elapsedSec >= 60
+                    ? `${Math.floor(elapsedSec / 60)}m ${elapsedSec % 60}s`
+                    : `${elapsedSec}s`;
+                headlineParts.push(elapsedSec > 0 ? `Tick in progress (${elapsedLabel})…` : 'Tick in progress…');
+            } else if (scheduleEnabled) headlineParts.push('Running continuously');
             else if (startingSchedule) headlineParts.push('Starting continuous simulation…');
             else headlineParts.push('Idle');
             runtime.append(node('p', 'rt-simulation-identity', headlineParts.join(' · ')));
@@ -197,6 +205,12 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         stopBtn.hidden = !current?.schedule?.enabled;
         const contBtn = host.querySelector('[data-action="continuous"]');
         contBtn.hidden = Boolean(current?.schedule?.enabled);
+        const cancelBtn = host.querySelector('[data-action="cancel-tick"]');
+        if (cancelBtn) {
+            const canCancel = Boolean(simulation) && (Boolean(current?.activeRun) || pendingAction === 'advance');
+            cancelBtn.hidden = !canCancel;
+            cancelBtn.disabled = !canCancel || pendingAction === 'cancel-tick';
+        }
         host.querySelector('[data-action="refresh"]').disabled ||= !simulation;
         host.querySelector('[data-action="export"]').disabled ||= !current || Boolean(current.activeRun);
         host.querySelector('[data-action="launch"]').disabled ||= !current || Boolean(current.activeRun);
@@ -406,6 +420,32 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             if (Number.isFinite(presetHours) && presetHours > 0) {
                 hours.value = String(presetHours);
                 syncPresetHighlights();
+            }
+            return;
+        }
+        if (action === 'cancel-tick') {
+            if (!simulation || !current || closed || pendingAction === 'cancel-tick') return;
+            const prevPending = pendingAction;
+            pendingAction = 'cancel-tick';
+            render();
+            try {
+                const key = `cancel:${simulation.worldId}:${current.activeRun?.id || current.revision}`;
+                const args = simulationMutations.get(key, () => ({ worldId: simulation.worldId, expectedRevision: current.revision }));
+                try {
+                    await cancelWorldSimulationTick(args.worldId, args.expectedRevision, { mutationId: args.mutationId, signal: lifetime.signal });
+                    simulationMutations.acknowledge(key);
+                } catch (error) {
+                    simulationMutations.fail(key, error);
+                    throw error;
+                }
+                report('Tick cancelled.');
+                await refresh();
+                if (!closed) onChanged();
+            } catch (error) {
+                report(error.message);
+            } finally {
+                pendingAction = prevPending === 'advance' ? '' : prevPending;
+                render();
             }
             return;
         }

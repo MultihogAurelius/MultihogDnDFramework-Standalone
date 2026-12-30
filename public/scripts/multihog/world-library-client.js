@@ -81,6 +81,10 @@ export function advanceWorldSimulation({ worldId, expectedRevision, profileId, e
         options, mutationId }, requestOptions);
 }
 
+export function cancelWorldSimulationTick(worldId, expectedRevision, { mutationId = generateUuid(), ...options } = {}) {
+    return request('simulation/cancel', { worldId, expectedRevision, mutationId }, options);
+}
+
 export function getWorldSimulationTimeline(worldId, options = {}) {
     return request('simulation/timeline', { worldId, limit: 100 }, options).then(result => result.timeline || []);
 }

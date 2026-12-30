@@ -250,6 +250,17 @@ router.post('/worlds/simulation/tick', async (request, response) => {
     } catch (error) { sendError(response, error); }
 });
 
+router.post('/worlds/simulation/cancel', (request, response) => {
+    try {
+        const body = request.body || {};
+        response.json(simulationRuntimeFor(request).cancelActiveTick({
+            worldId: body.worldId || body.simulationId,
+            expectedRevision: body.expectedRevision ?? body.expectedWorldRevision,
+            mutationId: body.mutationId,
+        }));
+    } catch (error) { sendError(response, error); }
+});
+
 router.post('/worlds/simulation/timeline', (request, response) => {
     try {
         const body = request.body || {};

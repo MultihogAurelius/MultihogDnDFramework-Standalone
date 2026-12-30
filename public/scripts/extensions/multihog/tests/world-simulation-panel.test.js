@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
     launchWorld: vi.fn(),
     startSim: vi.fn(),
     advanceSim: vi.fn(),
+    cancelSim: vi.fn(),
     setSchedule: vi.fn(),
     openWorldChat: vi.fn(),
     onChanged: vi.fn(),
@@ -69,6 +70,7 @@ vi.mock('../../../multihog/world-library-client.js', async importOriginal => {
         launchSavedWorld: state.launchWorld,
         startWorldSimulation: state.startSim,
         advanceWorldSimulation: state.advanceSim,
+        cancelWorldSimulationTick: state.cancelSim,
         setWorldSimulationSchedule: state.setSchedule,
     };
 });
@@ -177,7 +179,7 @@ beforeEach(() => {
     state.identity = { state: 'unloaded', chatId: '' };
     state.promptValue = 'Foo';
     for (const fn of [state.listSimulations, state.getStatus, state.getTimeline, state.listProfiles,
-        state.previewWorld, state.exportSim, state.launchWorld, state.startSim, state.advanceSim,
+        state.previewWorld, state.exportSim, state.launchWorld, state.startSim, state.advanceSim, state.cancelSim,
         state.setSchedule, state.openWorldChat, state.onChanged]) fn.mockReset();
     state.listSimulations.mockResolvedValue([{
         simulationId: 'sim-1', worldId: 'sim-1', libraryWorldId: 'lib-1', libraryRevision: 4,
@@ -477,6 +479,27 @@ describe('world simulation panel UX', () => {
         await panel.click('stop-continuous');
         await flush();
         expect(state.onChanged).toHaveBeenCalledTimes(3);
+
+        panel.popup.close();
+        await panel.promise;
+    });
+
+    it('shows Cancel Tick while a run is active and cancels it', async () => {
+        state.getStatus.mockResolvedValueOnce(statusFixture({ activeRun: { id: 'run-1', createdAt: Date.now() - 65000 } }));
+        state.cancelSim.mockResolvedValueOnce({ cancelled: true, worldId: 'sim-1', runIds: ['run-1'], revision: 7 });
+        state.getStatus.mockResolvedValueOnce(statusFixture({ activeRun: null }));
+        const panel = await openPanel();
+        const cancelBtn = panel.host.querySelector('[data-action="cancel-tick"]');
+        expect(cancelBtn.hidden).toBe(false);
+        expect(cancelBtn.disabled).toBe(false);
+
+        await panel.click('cancel-tick');
+        await flush();
+        expect(state.cancelSim).toHaveBeenCalledTimes(1);
+        expect(state.cancelSim.mock.calls[0][0]).toBe('sim-1');
+        expect(state.cancelSim.mock.calls[0][1]).toBe(7);
+        expect(state.onChanged).toHaveBeenCalledTimes(1);
+        expect(cancelBtn.hidden).toBe(true);
 
         panel.popup.close();
         await panel.promise;
