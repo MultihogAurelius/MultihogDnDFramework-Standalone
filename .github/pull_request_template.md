@@ -13,4 +13,4 @@ AI may write all the code. You must personally explain how the affected parts fi
 Answer feedback in the original thread before replacing a PR. AI-written summaries or replies mean immediate closure.
 -->
 
-[PR and boon policy](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/blob/main/CONTRIBUTING.md)
+[PR and boon policy](https://github.com/MultihogAurelius/MultihogSimulationSandbox/blob/main/CONTRIBUTING.md)

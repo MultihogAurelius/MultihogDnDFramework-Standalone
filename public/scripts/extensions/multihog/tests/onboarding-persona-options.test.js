@@ -133,7 +133,7 @@ describe('onboarding Player Card options', () => {
         const html = renderMemoAsCards('', null, {});
 
         expect(html).toContain('Welcome to Multihog Simulation Sandbox!');
-        expect(html).toContain('href="https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions"');
+        expect(html).toContain('href="https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions"');
         expect(html).toContain('GitHub Discussions</a>');
     });
 

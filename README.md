@@ -1,6 +1,6 @@
 [![Join the Multihog Discord](https://img.shields.io/badge/Join%20the%20Multihog%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/df66uFQYU6)
 
-Check out the most recent developments in the devblogs in [Discussions](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions).
+Check out the most recent developments in the devblogs in [Discussions](https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions).
 
 # Multihog Simulation Sandbox
 
@@ -109,7 +109,7 @@ The primary components are:
 2. Open a terminal (PowerShell/CMD on Windows, Terminal on macOS/Linux) in the folder where you want it and run:
 
    ```sh
-   git clone https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone.git
+   git clone https://github.com/MultihogAurelius/MultihogSimulationSandbox.git
    ```
 
 3. Open the folder and run `Start.bat` (Windows) or `bash start.sh` (macOS/Linux).
