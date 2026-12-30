@@ -70,5 +70,7 @@ Stage 1D refactor_redesign.md
 !/docs/spatial-navigation-evidence/*/
 !/docs/spatial-navigation-evidence/**/run-meta.json
 !/docs/spatial-navigation-evidence/**/report.md
+/.balance-report-*/
+/docs/campaign-balance-evidence/**
 /or-cutters.json
 /.multihog-build-version.json
