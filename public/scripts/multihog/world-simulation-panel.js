@@ -655,7 +655,9 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     if (closed) return exported;
     render();
     const poller = setInterval(() => {
-        if (!closed && simulation && !pendingAction && !refreshing) void refresh().catch(error => report(error.message));
+        if (!closed && simulation && (!pendingAction || pendingAction === 'advance') && !refreshing) {
+            void refresh().catch(error => { if (!pendingAction) report(error.message); });
+        }
     }, 2000);
     try { await dialog.show(); } finally { clearInterval(poller); invalidatePanel(); }
     return exported;

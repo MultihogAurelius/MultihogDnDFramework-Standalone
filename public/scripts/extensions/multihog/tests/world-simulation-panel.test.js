@@ -468,6 +468,41 @@ describe('world simulation panel UX', () => {
         await panel.promise;
     });
 
+    it('keeps polling live chain of thought while Advance World is pending', async () => {
+        const panel = await openPanel();
+        panel.host.querySelector('[data-profile]').value = 'prof-1';
+        panel.host.querySelector('[data-hours]').value = '8';
+        let resolveAdvance;
+        state.advanceSim.mockImplementationOnce(() => new Promise(resolve => { resolveAdvance = resolve; }));
+        const clickPromise = panel.click('advance');
+        await flush(100);
+
+        state.getStatus.mockResolvedValueOnce(statusFixture({
+            activeRun: { id: 'run-live', createdAt: Date.now() - 5000 },
+            liveProgress: {
+                runId: 'run-live',
+                phase: 'Thinking…',
+                reasoning: 'Streaming live thoughts during manual advance.',
+                output: '',
+                toolCalls: [],
+            },
+        }));
+        await vi.advanceTimersByTimeAsync(2000);
+        await flush(100);
+        expect(panel.host.querySelector('[data-live-cot]').hidden).toBe(false);
+        expect(panel.host.querySelector('[data-live-cot-text]').textContent)
+            .toBe('Streaming live thoughts during manual advance.');
+
+        state.getStatus.mockResolvedValueOnce(statusFixture({ activeRun: null, liveProgress: null }));
+        resolveAdvance({ result: { run: { jobs: [{ output: { timeLabel: 'Day 1, 16:00' } }] } } });
+        await clickPromise;
+        await flush(100);
+        expect(panel.host.querySelector('[data-live-cot]').hidden).toBe(true);
+
+        panel.popup.close();
+        await panel.promise;
+    });
+
     it('shows the start card and hides runtime controls when no runtime exists yet', async () => {
         state.listSimulations.mockResolvedValueOnce([]);
         const panel = await openPanel();
