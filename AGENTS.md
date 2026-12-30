@@ -36,6 +36,8 @@ Ask the user on a case-by-case basis whether they want a simulation feature test
 
 ## Where to work
 
+Consult [Spectator Mode (Ant Farm)](docs/spectator-mode.md) before adding delegated player turns, live spectator controls or handoff between a human and an AI player. It describes proposed behavior and the adaptive pilot used as a starting point.
+
 - `public/scripts/extensions/multihog/` contains the extension entry point, feature modules, player docs, and Vitest suite.
 - `public/scripts/multihog/` contains browser controllers, API clients, and shared modules. Check server imports before introducing browser-only dependencies here.
 - `src/endpoints/multihog.js` handles HTTP requests. `src/multihog/` owns server orchestration, generation jobs, and campaign persistence. Start at `generation-coordinator.js` to trace job execution.

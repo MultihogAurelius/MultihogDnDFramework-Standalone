@@ -1,0 +1,87 @@
+# Spectator Mode (Ant Farm)
+
+**Product proposal · Not shipped.** Spectator Mode is a first-class way to play Multihog. You cast a character, give them a purpose and watch them play the campaign in the same interface you use to play it yourself. You can spend the entire adventure watching, from the opening scene to the credits, without ever writing a line of dialogue.
+
+The pleasure is in making a plan and seeing what someone else does with it. An order to recover a burial sword might lead to a firefight in the nave. The moment worth watching might come ten minutes later, when the heavily armed intruder decides to talk their way past a seal.
+
+## The first expedition
+
+Open a new or existing adventure and choose **Spectate** beside the ordinary player controls. Keep the current chat, party, character sheet and world. Show a short briefing with the selected player agent, its character and an optional editable directive. Let the character's existing persona carry the roleplay if the spectator gives no orders.
+
+> Recover the burial sword. Bring everyone home. Avoid a fight if you can. If the expedition loses its healer, turn back.
+
+Press **Play**. The first thing you see is the character deciding how to enter the cathedral. Their words appear in the usual player message, marked as agent-authored. The Narrator responds in the same chat. When the party moves, follow it on the ordinary map. Open the sheet to see what the fight cost. Scroll back to read the negotiation without being dragged to the newest message. **Follow live** catches up without advancing time.
+
+The agent may decide the mission is too dangerous and head home empty-handed. That can be excellent roleplay. Let the spectator decide whether to rewrite the orders, take over, or watch the consequences unfold.
+
+## Who plays whom
+
+| Participant | Authority |
+| --- | --- |
+| Spectator | Casts the role, sets priorities, watches, intervenes and can resume personal play. |
+| Player agent | Plays the same role the human would play. Speaks in character, chooses tactics, asks questions, makes mistakes and attempts actions. |
+| Narrator and simulation agents | Adjudicate attempts and run the world through the existing campaign rules and state writers. |
+| Server | Serializes turns, enforces identity and revisions, delivers context and records what happened. |
+
+The pilot should sound like the character. A frightened apprentice and a veteran sent through the same door have different reasons to hesitate. Give the agent the character's voice, beliefs, known abilities, visible equipment, discoveries and recent conversation. Keep orders distinct from established facts. “Find a secret entrance” gives the character a goal without establishing that an entrance exists.
+
+Seeing something as a world author must never teach it to the character. Exclude hidden maps, undiscovered lore, private NPC intentions, raw tool results, evaluation targets and privileged spectator views. Keep provider reasoning private. If the character explains a plan aloud, that's ordinary dialogue. A change of orders between turns is private direction unless the spectator explicitly speaks in the scene.
+
+[Independent world simulation](world-simulation-and-scenario-authoring.md) remains available without a protagonist. Spectating delegates the player seat in an adventure. Both activities use the world's established time and state. Starting the pilot must never start a second world clock.
+
+## Watching is the primary interaction
+
+Keep a compact control strip available in the campaign. Show who has the next move, whether the player is deciding, the Narrator is responding or the world is updating, and why play has stopped. Leave chat, map, sheet and existing activity displays usable throughout. No terminal, report viewer or second campaign window is required.
+
+| Control | Promise |
+| --- | --- |
+| **Play / Resume** | Continue making decisions until paused, blocked or finished. Offer an optional turn limit and a reading delay between turns. |
+| **Pause** | Prevent the next player submission immediately. Discard an unsubmitted decision. Let an accepted turn settle and show that it is finishing. |
+| **Step** | From pause, play one player action and its consequences. Return to pause before another decision. |
+| **Edit orders** | Pause, revise the briefing and use it on the next decision. Preserve earlier actions. |
+| **Take over** | Revoke the pilot's turn authority. Enable ordinary input once any accepted turn settles. Hand the seat back later in the same chat. |
+
+Pausing play and pausing [recorded map replay](visual-simulation-history.md) are separate operations. Browsing history never submits a turn. After an absence, offer a way to jump to the first unseen action. At a stop, show the last action, the outcome if known and a link back to the exchange. A later debrief can summarize objectives, losses, discoveries and unresolved questions with links to the underlying events.
+
+## From the adaptive pilot to a live campaign
+
+The [spatial navigation dyno](spatial-navigation-dyno.md) already exercises the key handoff. In [runPilotScenario](../scripts/test-spatial-navigation-prompt.js), inspect the call to `buildPilotPrompt`, the loop check and the ordinary `userMessage` submitted to the coordinator. The runner owns a disposable fixture and drains jobs for evidence. The missing piece is a player seat in a real, persistent campaign with live controls and reliable handoff.
+
+1. Extract the reusable player decision logic so the harness and production can exercise the same roleplay contract. Use configured generation profiles for production. Keep fixture setup, oracle checks and batch reporting in the CLI.
+2. Have the browser submit intents against the current chat UUID. The server grants one controller authority to submit the next action. Capture that authority, the chat revision and the current orders before asking the pilot to act.
+3. Recheck all three before accepting the response. Submit through the ordinary player turn path with a valid load token, expected revision, unique message UUID and stable mutation ID for retries. Preserve authorship as metadata. Never accept a stale decision after a pause, edit, branch or takeover.
+4. Use the existing [generation coordinator](../src/multihog/generation-coordinator.js) and [browser generation session](../public/scripts/multihog/generation-session.js) to deliver progress and committed results. Wait for the normal turn barrier before rebuilding player-visible context. One completed player turn may involve multiple provider calls.
+5. On reload, reattach to accepted work by identity. Resolve uncertain acknowledgements before any resubmission. For the first release, pause further decisions on disconnect or campaign switch and require explicit resume. Keep unattended background play an explicit future choice because it can incur provider costs.
+
+Stop visibly on empty output, repeated lack of progress, a revision conflict, an unresolved generation failure or a choice the pilot cannot submit through normal play. Preserve the last committed state and offer the appropriate existing recovery or manual action. Distinguish an earned defeat, a voluntary retreat, a stuck pilot and a broken turn. Never silently reroll a bad outcome.
+
+## What this opens up
+
+**Command an expedition.** Give the party objectives, conditions for retreat and rules of engagement. Judge the expedition by what happened to the people and places involved. Let the model interpret competing priorities.
+
+**Run a what-if experiment.** Branch before the king hears the prisoners' appeal. Change one instruction and watch both histories unfold. Keep independent chat identities and memories. A branch preserves a starting point without guaranteeing identical model decisions or dice.
+
+**Become the meta-GM.** Eventually cast several independent players, each with a voice, private knowledge, loyalties and a model profile. They can disagree, conceal discoveries or pursue conflicting objectives. Start with one delegated seat. Multiple seats need explicit rules for who can hear each exchange, who acts next and how simultaneous intentions are resolved before they share a campaign.
+
+## The same player can playtest campaigns
+
+Use the shared pilot headlessly for parallel, isolated campaigns within provider capacity. Keep tuning runs separate from personal saves. Watching a campaign should never enroll it in a test batch or change its difficulty.
+
+For example, designate level 5 as Normal for Diablo Bootleg. Define “challenging but usually winnable” before tuning, perhaps 65–75% completion for competent, varied parties. Treat lower and higher levels as hypotheses about harder and easier play. Measure the actual curve.
+
+- Run batches across party builds, pilot styles and seeds. Ten simultaneous campaigns can expose a bottleneck. Report sample sizes and uncertainty before declaring balance.
+- Record where parties turn back, die, spend scarce resources or bypass encounters. Separate wins, losses, withdrawals, timeouts, pilot stalls and framework failures. Report first attempts and retry recoveries separately.
+- Trace a recurring problem to the first consequential decision. Change one piece of campaign content in a disposable copy, replay matched cases and validate on fresh parties. Keep the pilot blind to scoring and hidden solutions.
+- Return a proposed content diff and representative adventures for review. Check against human play before treating automated success as evidence of human difficulty or enjoyment.
+
+## First release acceptance
+
+The milestone is one complete, watchable adventure with one delegated player. Multiplayer, automated tuning and a dedicated debrief can follow independently.
+
+- Start from an existing save with only a persona. The pilot makes its own first move and responds to the actual consequences on the next turn.
+- Follow a conversation, a fight and a move between rooms in the normal interface. The displayed messages, position and resources agree with the reopened campaign.
+- Pause during a slow pilot response and during an accepted Narrator turn. Verify zero late submissions in the first case and exactly one settled turn in the second.
+- Step once, take over, speak manually and hand back. The pilot remembers the human intervention. Reload and duplicate-tab tests produce no duplicate actions.
+- Place a hidden exit in author context. Verify the pilot cannot see it until discovery. Test a failed generation separately from a legitimate defeat.
+
+Cover control races and persistence with offline tests. Use the [spatial benchmark](spatial-authority-and-dungeon-benchmark.md) for simulation behavior only. Reserve the live viewing experience for human acceptance.
