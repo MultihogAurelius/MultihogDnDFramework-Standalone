@@ -1,3 +1,44 @@
+<!-- patch-id: sim-first-worlds-spectator-simulate-spatial-agent-2026-12-31 -->
+<!-- title: Devblog/Update Notes #15: Sim First, Worlds, Spectator Mode, Simulate, Spatial Agent -->
+
+This is the biggest update I've made in the history of this program, and it also marks a turning point in the philosophy and what I want this thing to be.
+
+## Simulation First, RPG Second
+Multihog started as an RPG platform, but I've been moving more and more into a "simulation sandbox" direction. This update is the most significant move toward exactly that goal so far with the release of Worlds, Simulate, and Spectator Mode. I want Multihog to be a "what if?" laboratory more so than any kind of traditional RPG. The RPG is just a means to an end to enforce consequence, to make actions meaningful, whether taken by AI or by a human player.
+
+## Worlds
+
+
+<p align="center">
+<img width="752" height="284" alt="image" src="https://github.com/user-attachments/assets/500537fa-013f-4816-a1f2-25500721d9fa" />
+</p>
+
+Scenarios in Multihog are no longer just created per-chat and then discarded on the spot. Now you can generate worlds and use them over and over again as well as import/export, which allows for sharing them. A world incorporates the world map, local maps, and the associated lore entries.
+
+## Simulate
+Simulate is a new feature that isolates Map Evolution into its own place. You can run the world sim here to either prep a world for a game session, generating some history before you go in, or just to simulate a world for fun and see where it goes.
+
+<p align="center">
+<img width="742" height="851" alt="image" src="https://github.com/user-attachments/assets/3938abe1-aed3-4147-9733-d425ce82f094" />
+</p>
+
+## Spectator Mode
+This is an entirely new way of enjoying Multihog. With Spectator Mode, instead of playing yourself, you can make AI play instead and just observe. This is especially compelling in combination with Worlds, because together they create a kind of testing lab. You make an obstacle course, and then you send the AI to play it in Spectator Mode.
+
+### Spectator Mode comes in two different modes:
+1. Competitive Mode. This mode makes the AI just try to win (or accomplish whatever other goal you give it.) It will metagame and do anything else to accomplish that goal, within the bounds of the game rules.
+2. Roleplay Mode. In this mode, the AI will play/behave according to the PC Card in Lorebook Agent. This enables you to make all kinds of wacky and interesting characters and then make AI play the RPG as that character. Want to see what happens if you put a T-800 Terminator into a Diablo scenario? What about making a character in a slice of life that just tries to hit on everyone? Go ahead, anything is possible!
+<p align="center">
+<img width="776" height="81" alt="Screenshot 2026-12-31 000640" src="https://github.com/user-attachments/assets/4d1afdee-129c-4fb0-a98a-206da3cebd5c" />
+</p>
+
+## Optimization and Bugfixes
+I ran about 150M-200M tokens' worth of AI telemetry harnesses to optimize the reliability of the system as far as I could. And I got great results. Error rates and chain-of-thought churn went massively went down, and I improved the architecture significantly, which brings me to:
+### Spatial Agent
+This is a new agent that is responsible for location tracking. It's no longer done by the narrator in the status footer but now has a dedicated agent. This is much more reliable and frees up the narrator's attention to actually narrate.
+
+---
+
 <!-- patch-id: champions-2026-12-29 -->
 <!-- title: Small Update: Champions -->
 
