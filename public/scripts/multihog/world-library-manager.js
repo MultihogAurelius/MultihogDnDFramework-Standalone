@@ -68,7 +68,7 @@ function worldRow(world, allWorlds, { simulateMode = false, onSelect }) {
     const actions = element('div', 'rt-world-library-row-actions');
     const preview = actionButton('Preview', 'preview', { id: world.id, icon: 'eye' });
     preview.addEventListener('click', () => onSelect(world));
-    const simulate = actionButton('Simulate', 'simulate', {
+    const simulate = actionButton('Simulate (beta)', 'simulate', {
         id: world.id,
         icon: 'clock',
         variant: simulateMode ? 'is-primary' : '',
@@ -437,7 +437,7 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
     const simulateMode = mode === 'simulate';
     const host = element('div', 'rt-world-library-manager');
     host.innerHTML = `
-        <h3>${simulateMode ? 'Simulate a World' : 'World Library'}</h3>
+        <h3>${simulateMode ? 'Simulate a World (beta)' : 'World Library'}</h3>
         <p class="rt-world-library-help">${simulateMode
         ? 'Advance a saved world forward in time without a player character or chat, or resume an active simulation.'
         : 'Saved worlds are reusable across adventures and independent simulations. Export any campaign from its World Map.'}</p>

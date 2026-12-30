@@ -2200,7 +2200,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         <button type="button" class="rt-world-bar-clear" data-world="clear" title="Use fresh world instead" aria-label="Clear selected world" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                         <div class="rt-world-bar-actions">
                             <button type="button" id="rt-aw-create-world" data-world="create"><i class="fa-solid fa-globe" aria-hidden="true"></i>Manage / Create</button>
-                            <button type="button" data-world="simulate"><i class="fa-solid fa-clock" aria-hidden="true"></i>Simulate</button>
+                            <button type="button" data-world="simulate"><i class="fa-solid fa-clock" aria-hidden="true"></i>Simulate (beta)</button>
                             <button type="button" data-world="open" title="Install the selected world into a new chat immediately without character creation" hidden><i class="fa-solid fa-door-open" aria-hidden="true"></i>Open in Chat</button>
                         </div>
                     </div>
