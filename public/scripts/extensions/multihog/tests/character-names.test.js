@@ -53,13 +53,14 @@ describe('genre character-name pools', () => {
         expect(rendererSource).toContain('id="rt-quickstart-name" placeholder="Optional — enter, roll, or let AI choose"');
         expect(rendererSource).toContain('id="rt-quickstart-roll-name"');
         expect(rendererSource).toContain('id="rt-quickstart-begin"');
-        expect(quickStartSource).toMatch(/selectedName = pickGenreCharacterName\(selectedGenre\)/);
+        expect(quickStartSource).toMatch(/const effectiveGenre = selectedGenre \|\| \(getSelectedSavedWorld\(\) \? 'fantasy' : ''\)/);
+        expect(quickStartSource).toMatch(/selectedName = pickGenreCharacterName\(effectiveGenre\)/);
         expect(quickStartSource).toMatch(/selectedName = nameInput\.value\.trim\(\)/);
-        expect(quickStartSource).toMatch(/runQuickStart\(selectedGenre, rootEl, selectedName, instructionsInput\?\.value \|\| '', persistQuickStartOptions\)/);
+        expect(quickStartSource).toMatch(/runQuickStart\(effectiveGenre, rootEl, selectedName, instructionsInput\?\.value \|\| '', persistQuickStartOptions\)/);
         expect(quickStartSource).toMatch(/const nameVal = String\(selectedName \|\| ''\)\.trim\(\)/);
         expect(quickStartSource).not.toContain('Roll a character name before starting.');
-        expect(quickStartSource).toMatch(/if \(!selectedGenre\) return;/);
-        expect(quickStartSource).not.toMatch(/if \(!selectedGenre \|\| !selectedName\) return;/);
+        expect(quickStartSource).toMatch(/if \(!effectiveGenre\) return;/);
+        expect(quickStartSource).not.toMatch(/if \(!effectiveGenre \|\| !selectedName\) return;/);
         expect(quickStartSource).toMatch(/generateQuickStartCharacter\(\{[\s\S]*?\bnameVal,/);
         expect(creatorSource).toMatch(/buildCharacterGenerationPrompt\(\{\s*nameVal: opts\.nameVal,/);
     });
