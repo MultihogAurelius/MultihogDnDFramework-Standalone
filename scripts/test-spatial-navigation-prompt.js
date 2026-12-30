@@ -35,7 +35,7 @@ const { values: options } = parseArgs({ options: {
     'review-prose': { type: 'boolean' }, save: { type: 'boolean' }, force: { type: 'boolean' },
     pilot: { type: 'boolean' }, 'pilot-max-turns': { type: 'string', default: '30' },
     'pilot-objective': { type: 'string' }, 'pilot-model': { type: 'string' },
-    'pilot-base-url': { type: 'string' },
+    'pilot-base-url': { type: 'string' }, 'pilot-character': { type: 'string' },
 } });
 
 function integer(name, minimum) {
@@ -448,6 +448,7 @@ async function runScenario(scenario, model, number, setting) {
         const agentProfileIds = Object.fromEntries(GENERATION_AGENT_KINDS.map(kind =>
             [kind, agentProfiles[kind]?.id || profile.id]));
         const chat = chats.getChat(chatId);
+        applyPilotCharacterPreset(fixture, options['pilot-character']);
         chats.commitChat({
             chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'fixture-history',
             operations: seededMessages(scenario, targets).map(payload => ({ type: 'message.append', payload })),
@@ -609,6 +610,49 @@ async function runScenario(scenario, model, number, setting) {
 
 const PILOT_THINK_RE = /<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi;
 
+const PILOT_CHARACTER_PRESETS = {
+    t800: {
+        playerCharacter: {
+            name: 'T-800',
+            bio: 'Cyberdyne Systems Model 101 infiltration unit. Hyperalloy combat endoskeleton beneath living tissue, armed with a Franchi SPAS-12 combat shotgun. Calm, direct, fearless, and built to survive heavy dungeon firefights.',
+        },
+        characterBlock: `[CHARACTER]
+T-800 (Cyberdyne Model 101 Combat Automaton): 250/250 HP
+Combat: BAB: +14 | SPAS-12 Combat Shotgun (2 attacks/round, +18 / 6d8+12 Piercing/Bludgeoning, semi-auto, range 30 paces) | Hydraulic Crush (2 attacks/round, +16 / 3d10+10 Bludgeoning) | Base AC: 24 | Total AC: 24
+Saves: Fort +16, Ref +10, Will +14
+Gear: Franchi SPAS-12 Combat Shotgun | Bandoliers of 12-gauge shells (ample reserve) | Heavy leather jacket over hyperalloy endoskeleton
+Traits: Armored Endoskeleton (reduce incoming physical damage by 10), Fire-Resistant Chassis (half damage from fire), Immune to fear, poison, disease, mind-affecting charms, and exhaustion, Thermal/Night Vision
+XP: 0/1000 | Level: 12
+Status: Operational
+[/CHARACTER]`,
+    },
+};
+
+function applyPilotCharacterPreset(fixture, presetName) {
+    if (!presetName) return;
+    const key = String(presetName).trim().toLowerCase();
+    const preset = PILOT_CHARACTER_PRESETS[key];
+    if (!preset) {
+        throw new Error('Unknown --pilot-character preset: ' + presetName
+            + '. Supported: ' + Object.keys(PILOT_CHARACTER_PRESETS).join(', '));
+    }
+    const { state, chatId } = fixture;
+    const tracker = state.getComponent('campaign', chatId, 'tracker');
+    const existingMemo = String(tracker.value?.currentMemo || '').trim();
+    const nextMemo = [existingMemo, preset.characterBlock].filter(Boolean).join('\n\n');
+    state.commitComponent({
+        scope: 'campaign',
+        scopeId: chatId,
+        component: 'tracker',
+        expectedRevision: tracker.revision,
+        mutationId: 'pilot-character-' + key,
+        operations: [
+            { type: 'set', path: 'currentMemo', value: nextMemo },
+            { type: 'set', path: 'playerCharacter', value: preset.playerCharacter },
+        ],
+    });
+}
+
 async function runPilotScenario(scenario, model, pilotModel, number, setting) {
     await spatialFixture(scenario.variant, async fixture => {
         const { state, chats, chatId, targets, directories, lore, commitSetting } = fixture;
@@ -630,12 +674,14 @@ async function runPilotScenario(scenario, model, pilotModel, number, setting) {
         const agentProfileIds = Object.fromEntries(GENERATION_AGENT_KINDS.map(kind =>
             [kind, agentProfiles[kind]?.id || profile.id]));
         const chat = chats.getChat(chatId);
+        applyPilotCharacterPreset(fixture, options['pilot-character']);
         chats.commitChat({
             chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'fixture-history',
             operations: seededMessages(scenario, targets).map(payload => ({ type: 'message.append', payload })),
         });
         emit({ type: 'campaign-start', scenario: scenario.name, suite: scenario.suite, mode: 'pilot',
             run: number, setting, pilotModel, pilotBaseUrl, pilotMaxTurns, pilotObjective,
+            pilotCharacter: options['pilot-character'] || null,
             targets: Object.fromEntries(targets), maps: fixture.scopedMaps, agentReasoningEfforts, agentProfileIds });
         let previous = scenario.initial || start;
         let observedPrevious = previous;
