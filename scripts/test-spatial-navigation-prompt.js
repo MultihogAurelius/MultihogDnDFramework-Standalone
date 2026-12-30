@@ -271,6 +271,14 @@ function result(fixture, before, expected, evidence, run) {
     const bubble = context.document && resolvePlayerBubble(context.document, context.currentLocation);
     const maps = changes(before.maps, after.maps, 'entryId');
     const corrections = evidence.calls.filter(call => call.purpose === 'narrator:location');
+    const shadowCalls = evidence.calls.filter(call => call.purpose === 'narrator:spatial');
+    const reconcileCalls = evidence.calls.filter(call => call.purpose === 'narrator:spatial-reconcile');
+    const shadowReconciliation = (evidence.validation || []).find(item => item?.decision === 'shadow-reconciliation') || null;
+    const reconciliationAdjudicated = (evidence.validation || []).find(item => item?.decision === 'reconciliation-adjudicated') || null;
+    const committedOccupancy = run.spatialOccupancy ?? null;
+    const occupancyMatchesFooter = committedOccupancy && committedOccupancy.kind === 'mapped'
+        ? committedOccupancy.siteId === finalResolved.siteId && committedOccupancy.areaId === finalResolved.areaId
+        : null;
     const classifiers = evidence.calls.filter(call => call.purpose === 'map-updater:classify');
     const loreContext = run.promptSnapshot?.components && composeLorebookAgentContext({
         lore: fixture.lore, catalog: after.lore, scope: after.scope,
@@ -333,6 +341,13 @@ function result(fixture, before, expected, evidence, run) {
         outcome: outcomeInfo.outcome, adjudicatedStop: outcomeInfo.adjudicatedStop,
         stopKind: outcomeInfo.stopKind, legitimateDefeat: outcomeInfo.legitimateDefeat,
         inspectionCalls, inspectionErrors, approachProsePreserved,
+        committedOccupancy, occupancyMatchesFooter,
+        shadowCalls: shadowCalls.length,
+        reconcileCalls: reconcileCalls.length,
+        shadowReconciliation: shadowReconciliation?.reconciliation ?? null,
+        shadowVerdict: shadowReconciliation?.shadowVerdict?.verdict ?? null,
+        reconcileAdjudicated: Boolean(reconciliationAdjudicated),
+        reconcileRecovered: Boolean(reconciliationAdjudicated?.adjudicatedOk && reconciliationAdjudicated?.adjudicated?.kind !== 'uncertain'),
         combatActiveAfter: isCombatMemoActive(after.tracker.currentMemo),
         footerTokens: expected ? measurePromptText(field(expected.canonical)).textTokens : null,
         rawRoomOmitted: expected?.depth > 1 ? rawFooter.segments.length < 1 || rawFooter.segments.at(-1) === expected.parts.at(-2) : null,
@@ -444,13 +459,17 @@ async function runScenario(scenario, model, number, setting) {
             const waypoint = targets.get(turn.from);
             if (turn.reload) {
                 const committed = chats.getChat(chatId);
-                const { chat: reloaded, maps } = reloadNavigationState(fixture);
+                const { chat: reloaded, maps, latestOccupancy } = reloadNavigationState(fixture);
                 const current = locate(maps, footer(reloaded.messages.at(-1)?.mes).location);
+                const occupancyOk = !latestOccupancy || latestOccupancy.kind !== 'mapped'
+                    ? true
+                    : latestOccupancy.siteId === waypoint?.siteId && latestOccupancy.areaId === waypoint?.areaId;
                 const passed = reloaded.revision === committed.revision && isDeepStrictEqual(reloaded.messages, committed.messages)
                     && isDeepStrictEqual(maps, snapshot(fixture).maps)
-                    && current.siteId === waypoint?.siteId && current.areaId === waypoint?.areaId;
+                    && current.siteId === waypoint?.siteId && current.areaId === waypoint?.areaId
+                    && occupancyOk;
                 emit({ type: 'reload', scenario: scenario.name, run: number, turn: index + 1,
-                    expected: waypoint, current, revision: reloaded.revision, passed });
+                    expected: waypoint, current, latestOccupancy, occupancyOk, revision: reloaded.revision, passed });
                 if (!passed) {
                     firstFailure ??= index + 1;
                     break;
@@ -658,6 +677,14 @@ function report() {
         '- Connected-map inspection errors ' + turns.reduce((sum, turn) => sum + (turn.inspectionErrors || 0), 0),
         '- Approach prose preserved exactly once ' + score(turns, 'approachProsePreserved'),
         '- Reload checks passed ' + fraction(rows.filter(row => row.type === 'reload'), row => row.passed),
+        '- Committed occupancy agrees with final footer ' + score(turns, 'occupancyMatchesFooter'),
+        '- Shadow reconciliation calls ' + turns.reduce((sum, turn) => sum + (turn.shadowCalls || 0), 0),
+        '- Reconciliation agree-mapped turns ' + count(turns, turn => turn.shadowReconciliation === 'agree-mapped') + '/' + count(turns, turn => turn.shadowReconciliation !== null),
+        '- Reconciliation conflict-hold turns ' + count(turns, turn => turn.shadowReconciliation === 'conflict-hold'),
+        '- Reconciliation shadow-abstain turns ' + count(turns, turn => turn.shadowReconciliation === 'shadow-abstain'),
+        '- Reconciliation shadow-invalid turns ' + count(turns, turn => turn.shadowReconciliation === 'shadow-invalid'),
+        '- Reconciliation adjudicator calls ' + turns.reduce((sum, turn) => sum + (turn.reconcileCalls || 0), 0),
+        '- Reconciliation adjudicated recoveries ' + count(turns, turn => turn.reconcileRecovered) + '/' + count(turns, turn => turn.reconcileAdjudicated),
         '- Server active placement matches intended occupancy ' + fraction(observed, turn =>
             turn.active.siteId === turn.expected.siteId && turn.active.areaId === turn.expected.areaId),
         '- Committed footer and server active placement agree ' + fraction(observed, turn =>

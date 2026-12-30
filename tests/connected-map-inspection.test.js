@@ -322,6 +322,25 @@ describe('Narrator execution with inspect_connected_map, prose survival, and com
             chats, lore, directories, readSecret: () => 'sk-test',
             provider: {
                 async *dispatch(request) {
+                    if (request.purpose === 'narrator:spatial') {
+                        yield {
+                            type: 'delta',
+                            text: JSON.stringify({
+                                verdict: 'move',
+                                siteId: targets.get('cathedral').entryId,
+                                areaId: 'nave',
+                                crossedGateways: [{
+                                    fromSiteId: targets.get('tristram').entryId, fromAreaId: 'cathedral-steps',
+                                    toSiteId: targets.get('cathedral').entryId, toAreaId: 'nave',
+                                }],
+                                unmappedLabel: null,
+                                supportingPassage: 'Ash coats toppled oak pews inside.',
+                                reason: 'Entered nave.',
+                            }),
+                        };
+                        yield { type: 'done', finishReason: 'stop' };
+                        return;
+                    }
                     if (request.purpose !== 'narrator') {
                         yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
                         yield { type: 'done', finishReason: 'stop' };
@@ -412,6 +431,44 @@ describe('Narrator execution with inspect_connected_map, prose survival, and com
                         yield { type: 'done', finishReason: 'stop' };
                         return;
                     }
+                    if (request.purpose === 'narrator:spatial') {
+                        yield {
+                            type: 'delta',
+                            text: JSON.stringify({
+                                verdict: 'move',
+                                siteId: targets.get('hell').entryId,
+                                areaId: 'magma-throat',
+                                crossedGateways: [{
+                                    fromSiteId: targets.get('cathedral').entryId, fromAreaId: 'hell-stair',
+                                    toSiteId: targets.get('hell').entryId, toAreaId: 'magma-throat',
+                                }],
+                                unmappedLabel: null,
+                                supportingPassage: 'descend the crooked obsidian steps onto the basalt slabs.',
+                                reason: 'Descended to Magma Throat.',
+                            }),
+                        };
+                        yield { type: 'done', finishReason: 'stop' };
+                        return;
+                    }
+                    if (request.purpose === 'narrator:spatial-reconcile') {
+                        yield {
+                            type: 'delta',
+                            text: JSON.stringify({
+                                kind: 'mapped',
+                                siteId: targets.get('hell').entryId,
+                                areaId: 'magma-throat',
+                                crossedGateways: [{
+                                    fromSiteId: targets.get('cathedral').entryId, fromAreaId: 'hell-stair',
+                                    toSiteId: targets.get('hell').entryId, toAreaId: 'magma-throat',
+                                }],
+                                unmappedLabel: null,
+                                supportingPassage: 'descend the crooked obsidian steps onto the basalt slabs.',
+                                reason: 'Approach prose places the party in Magma Throat; combat footer defaulted to prior location.',
+                            }),
+                        };
+                        yield { type: 'done', finishReason: 'stop' };
+                        return;
+                    }
                     if (request.purpose !== 'narrator') {
                         yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
                         yield { type: 'done', finishReason: 'stop' };
@@ -466,9 +523,25 @@ describe('Narrator execution with inspect_connected_map, prose survival, and com
         let validationEvent = null;
         const coordinator = new GenerationCoordinator(multihog, {
             chats, lore, directories, readSecret: () => 'sk-test',
-            testHooks: { onLocationValidation: event => { validationEvent = event; } },
+            testHooks: { onLocationValidation: event => { validationEvent ??= event; } },
             provider: {
                 async *dispatch(request) {
+                    if (request.purpose === 'narrator:spatial') {
+                        yield {
+                            type: 'delta',
+                            text: JSON.stringify({
+                                verdict: 'stay',
+                                siteId: targets.get('hell').entryId,
+                                areaId: 'magma-throat',
+                                crossedGateways: [],
+                                unmappedLabel: null,
+                                supportingPassage: 'advancing safely is impossible.',
+                                reason: 'Stayed in Magma Throat.',
+                            }),
+                        };
+                        yield { type: 'done', finishReason: 'stop' };
+                        return;
+                    }
                     if (request.purpose !== 'narrator') {
                         yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
                         yield { type: 'done', finishReason: 'stop' };

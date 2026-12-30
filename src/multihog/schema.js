@@ -238,6 +238,27 @@ export function ensureMultihogSchema(database) {
         ) STRICT;
         CREATE INDEX IF NOT EXISTS multihog_variants_message
             ON multihog_message_variants(message_id, created_at);
+        CREATE TABLE IF NOT EXISTS multihog_message_occupancy (
+            message_id TEXT NOT NULL REFERENCES chat_messages(message_id) ON DELETE CASCADE,
+            variant_id TEXT NOT NULL REFERENCES multihog_message_variants(id) ON DELETE CASCADE,
+            chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+            version INTEGER NOT NULL CHECK (version >= 1),
+            kind TEXT NOT NULL CHECK (kind IN ('mapped', 'open_country', 'unmapped', 'uncertain')),
+            site_id TEXT,
+            area_id TEXT,
+            payload_json TEXT NOT NULL CHECK (json_valid(payload_json)),
+            checksum TEXT NOT NULL,
+            committed_at INTEGER NOT NULL,
+            PRIMARY KEY (message_id, variant_id),
+            CHECK (
+                (kind = 'mapped' AND site_id IS NOT NULL AND length(site_id) > 0 AND area_id IS NOT NULL AND length(area_id) > 0)
+                OR (kind <> 'mapped' AND site_id IS NULL AND area_id IS NULL)
+            )
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS multihog_message_occupancy_chat
+            ON multihog_message_occupancy(chat_id, committed_at DESC);
+        CREATE INDEX IF NOT EXISTS multihog_message_occupancy_variant
+            ON multihog_message_occupancy(variant_id);
         CREATE TABLE IF NOT EXISTS multihog_bench_timers (
             chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
             id TEXT NOT NULL,

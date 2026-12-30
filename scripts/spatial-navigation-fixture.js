@@ -5,6 +5,7 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
+import { readLatestChatOccupancy } from '../src/multihog/spatial-occupancy-store.js';
 import { importWorldLibrary, launchWorldLibrary } from '../src/multihog/world-library.js';
 import { MULTIHOG_COMPONENTS, stateAuthorityForKey } from '../public/scripts/multihog/schema-registry.js';
 import {
@@ -35,7 +36,11 @@ export function reloadNavigationState({ root, directories, chatId }) {
     try {
         const lore = new LorebookRepository(root, { worldsDirectory: directories.worlds });
         try {
-            return { chat: chats.getChat(chatId), maps: mapsFor(lore, chatId) };
+            return {
+                chat: chats.getChat(chatId),
+                maps: mapsFor(lore, chatId),
+                latestOccupancy: readLatestChatOccupancy(chats.database, chatId),
+            };
         } finally {
             lore.close();
         }

@@ -827,6 +827,20 @@ describe('server-owned CreateAreaMap tool', () => {
                     yield { type: 'done', finishReason: 'stop' };
                     return;
                 }
+                if (request.purpose === 'narrator:spatial') {
+                    const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
+                    const graph = JSON.parse(graphText);
+                    const site = graph.sites?.[0];
+                    const area = site?.areas?.find(a => a.name === ENTRANCE) || site?.areas?.[0];
+                    yield {
+                        type: 'delta',
+                        text: JSON.stringify(site && area
+                            ? { verdict: 'move', siteId: site.siteId, areaId: area.id, crossedGateways: [], unmappedLabel: null, supportingPassage: 'Cormac steps onto the damp landing.', reason: 'Entered landing.' }
+                            : { verdict: 'unmapped', siteId: null, areaId: null, crossedGateways: [], unmappedLabel: ENTRANCE, supportingPassage: 'Cormac steps onto the damp landing.', reason: 'No map yet.' }),
+                    };
+                    yield { type: 'done', finishReason: 'stop' };
+                    return;
+                }
                 if (request.purpose === 'map-updater:classify') {
                     const createSpec = { ...TOOL_ARGS, attachTo: null, include: [], ...(createOverrides || {}) };
                     yield { type: 'delta', text: JSON.stringify({ action: 'CREATE_MAP', create: createSpec, reason: 'New site.' }) };

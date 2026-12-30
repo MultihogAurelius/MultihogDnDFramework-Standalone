@@ -31,6 +31,7 @@ import { ensureMapSchema, MAP_TABLES } from '../lorebooks/map-store.js';
 import { ENTITY_FIELDS_TABLES } from '../lorebooks/entity-fields.js';
 import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { backfillBenchReturnTimes, ensureMultihogSchema } from '../multihog/schema.js';
+import { writeMessageOccupancy } from '../multihog/spatial-occupancy-store.js';
 import { commitBenchReturns, committedBenchRequests, commitPartyDepartures, parsePermanentDepartures } from '../multihog/bench-timers.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
 import { applyDerivedEffectState, applyVariantDerivedState, effectHasContent, readVariantEffect, variantEffectNeedsRebuild, writeBranchVariantEffect } from '../multihog/variant-effects.js';
@@ -82,6 +83,7 @@ const RECOVERY_TABLES = Object.freeze([
     'chat_projection_tombstones',
     'chat_mutation_receipts', 'user_commit_ledger',
     'multihog_generation_runs', 'multihog_generation_jobs', 'multihog_message_variants', 'multihog_rebuild_profiles',
+    'multihog_message_occupancy',
     'multihog_bench_timers', 'multihog_bench_returns', 'multihog_bench_departures',
     'multihog_narrator_tools', 'multihog_provider_accounting',
     'multihog_utility_runs', 'multihog_image_jobs',
@@ -766,6 +768,7 @@ export class ChatStateRepository {
             ['multihog_generation_runs', 'chat_id'], ['multihog_generation_jobs', 'chat_id'],
             ['multihog_utility_runs', 'chat_id'], ['multihog_image_jobs', 'chat_id'],
             ['multihog_visual_subjects', 'chat_id'], ['multihog_message_variants', 'chat_id'],
+            ['multihog_message_occupancy', 'chat_id'],
             ['multihog_variant_effect_sets', 'chat_id'], ['multihog_evolution_history', 'chat_id'],
             ['multihog_llm_io_log', 'chat_id'], ['multihog_chat_rewind_redo', 'chat_id'],
             ['multihog_bench_timers', 'chat_id'], ['multihog_bench_returns', 'chat_id'],
@@ -1452,6 +1455,14 @@ export class ChatStateRepository {
             FROM multihog_variant_selection WHERE message_id IN (${placeholders})`).all(...messageIds);
         const slots = this.database.prepare(`SELECT message_id, swipe_id, variant_id
             FROM multihog_variant_slots WHERE message_id IN (${placeholders})`).all(...messageIds);
+        const hasOccupancy = Boolean(this.database.prepare(
+            'SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'multihog_message_occupancy\'',
+        ).get());
+        const occupancies = hasOccupancy
+            ? this.database.prepare(`SELECT message_id, variant_id, chat_id, version, kind, site_id, area_id,
+                payload_json, checksum, committed_at
+                FROM multihog_message_occupancy WHERE chat_id = ? AND message_id IN (${placeholders})`).all(chatId, ...messageIds)
+            : [];
         const selectedOrder = this.database.prepare(`SELECT s.variant_id, m.message_id, m.ordinal
             FROM chat_messages m JOIN multihog_variant_selection s ON s.message_id = m.message_id
             WHERE m.chat_id = ? AND m.ordinal >= ? ORDER BY m.ordinal ASC`).all(chatId, ordinal);
@@ -1469,7 +1480,7 @@ export class ChatStateRepository {
             effects.push({ messageId: variant.message_id, variantId: variant.id, selected: false, effect });
         }
         const chatRow = this.database.prepare('SELECT metadata_json FROM chats WHERE id = ?').get(chatId);
-        return { messages, variants, selections, slots, effects, metadata: parse(chatRow?.metadata_json, {}) };
+        return { messages, variants, selections, slots, occupancies, effects, metadata: parse(chatRow?.metadata_json, {}) };
     }
 
     #pruneRewindRedoSnapshots(chatId, newestId) {
@@ -1494,7 +1505,7 @@ export class ChatStateRepository {
         ) VALUES (?, ?, ?, ?, ?, ?)`).run(
             chatId,
             baseRevision,
-            json({ messages: snapshot.messages, variants: snapshot.variants, selections: snapshot.selections, slots: snapshot.slots }),
+            json({ messages: snapshot.messages, variants: snapshot.variants, selections: snapshot.selections, slots: snapshot.slots, occupancies: snapshot.occupancies || [] }),
             json(snapshot.effects),
             json(snapshot.metadata),
             now,
@@ -1596,6 +1607,17 @@ export class ChatStateRepository {
                 ) VALUES (?, ?, ?)`);
                 for (const slot of saved.slots || []) {
                     insertSlot.run(slot.message_id, slot.swipe_id, slot.variant_id);
+                }
+                if (Array.isArray(saved.occupancies) && saved.occupancies.length) {
+                    const insertOccupancy = this.database.prepare(`INSERT INTO multihog_message_occupancy(
+                        message_id, variant_id, chat_id, version, kind, site_id, area_id, payload_json, checksum, committed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+                    for (const occ of saved.occupancies) {
+                        insertOccupancy.run(
+                            occ.message_id, occ.variant_id, occ.chat_id, occ.version, occ.kind,
+                            occ.site_id ?? null, occ.area_id ?? null, occ.payload_json, occ.checksum, occ.committed_at || now,
+                        );
+                    }
                 }
                 const componentRevisions = {};
                 let loreChanged = false;
@@ -2553,7 +2575,7 @@ export class ChatStateRepository {
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
     }
 
-    finalizeGeneration({ runId, jobId, leaseToken, mutationId, payload: assistantPayload, interruptMessages = null, combatMeta = null }) {
+    finalizeGeneration({ runId, jobId, leaseToken, mutationId, payload: assistantPayload, interruptMessages = null, combatMeta = null, spatialOccupancy = null }) {
         if (!assistantPayload || typeof assistantPayload !== 'object') {
             throw new ChatStateError('A complete assistant payload is required.', 'INVALID_GENERATION_RESULT', 400);
         }
@@ -2586,6 +2608,15 @@ export class ChatStateRepository {
                     runId, chat, messageId: run.assistant_message_id, mode: draft.mode,
                     payload: cleanAssistantPayload, interrupts, now,
                 });
+                const committedOccupancy = spatialOccupancy
+                    ? writeMessageOccupancy(this.database, {
+                        chatId: chat.id,
+                        messageId: run.assistant_message_id,
+                        variantId,
+                        occupancy: spatialOccupancy,
+                        now,
+                    })
+                    : null;
                 promoteNarratorToolEffects(this.database, { runId, chatId: chat.id, variantId, now });
                 const snapshot = parse(run.prompt_snapshot_json, {});
                 commitBenchReturns(this.database, chat.id, variantId, snapshot.benchReturns, { finalize: true, now });
@@ -2610,7 +2641,8 @@ export class ChatStateRepository {
                     WHERE id = ?`).run(json({ messageId: run.assistant_message_id, variantId,
                     ...(longRest ? { longRest, trackerRevision: trackerRevision ?? snapshot.components.tracker.revision } : {}),
                     ...(parse(draft.payload_json, {}).combatProgress?.count ? { combatTracked: true } : {}),
-                    ...(combatMeta?.slices?.length ? { combatSlices: combatMeta.slices, combatBatchSize: combatMeta.batchSize } : {}) }), now, now, job.id);
+                    ...(combatMeta?.slices?.length ? { combatSlices: combatMeta.slices, combatBatchSize: combatMeta.batchSize } : {}),
+                    ...(committedOccupancy ? { spatialOccupancy: committedOccupancy } : {}) }), now, now, job.id);
                 const pipeline = { runId, chatId: chat.id,
                     inputRevisions: run.input_revisions_json, predecessorJobId: job.id, now };
                 const jobIds = resumeRestJobs(this.database, snapshot, pipeline) ?? queuePostTurnPipeline(this.database, pipeline);
@@ -2635,6 +2667,7 @@ export class ChatStateRepository {
                 }
                 return { chatId: chat.id, revision: nextRevision, runId, messageId: run.assistant_message_id,
                     variantId, status, jobs: jobIds, ...(derived || {}),
+                    ...(committedOccupancy ? { spatialOccupancy: committedOccupancy } : {}),
                     ...(trackerRevision ? { componentRevisions: { ...derived?.componentRevisions, tracker: trackerRevision } } : {}) };
             } });
         this.#projectSafely(response.chatId);

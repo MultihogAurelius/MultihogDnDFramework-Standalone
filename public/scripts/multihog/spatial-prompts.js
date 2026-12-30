@@ -12,11 +12,26 @@ Return JSON only with this exact shape:
 {"verdict":"stay|move|unmapped|insufficient_evidence","siteId":string|null,"areaId":string|null,"crossedGateways":[{"fromSiteId":string,"fromAreaId":string,"toSiteId":string,"toAreaId":string}],"unmappedLabel":string|null,"supportingPassage":string,"reason":string}
 
 Rules:
-- "stay": the party remains in the previous committed (siteId, areaId). Copy previous siteId and areaId verbatim. Looking toward a door, hearing sounds, considering options, failing to cross, or stopping at a threshold does NOT move the party.
-- "move": the completed narration (or an authoritative tool outcome) clearly establishes that the party physically entered a different mapped (siteId, areaId) present in the compact spatial graph. Populate crossedGateways for every site-to-site gateway boundary crossed in order; leave crossedGateways [] for same-site movement.
+- "stay": the party remains in the previous committed (siteId, areaId). Copy previous siteId and areaId verbatim. Merely looking toward a door or exit, hearing sounds, considering options, or being blocked/repelled before reaching a destination does NOT move the party.
+- "move": the completed narration (or an authoritative tool outcome) clearly establishes that the party physically entered, stepped onto, or arrived at a different mapped (siteId, areaId) present in the compact spatial graph—including arriving at or standing at a mapped threshold, stairhead, lip, archway, or bridge edge that is itself a named area in the graph. Populate crossedGateways for every site-to-site gateway boundary crossed in order; leave crossedGateways [] for same-site movement.
 - "unmapped": the party clearly moved to a destination that is NOT present in the compact spatial graph. Set siteId and areaId to null and put a brief name in unmappedLabel. Never force a mapped room when the prose places the party elsewhere.
 - "insufficient_evidence": the narration is too ambiguous, contradictory, or truncated to establish occupancy reliably. Set siteId and areaId to null.
 - Quote a short verbatim supportingPassage from the completed narration for "stay", "move", and "unmapped".
+- Respect LOCKED/BLOCKED/DESTROYED routes and gateways unless the narration explicitly establishes passage.
+- Do not invent IDs, rooms, or movement. Output raw JSON only with no prose or Markdown.`;
+
+export const SPATIAL_RECONCILIATION_JUDGE = `You are a read-only spatial reconciliation adjudicator. Two independent signals disagreed about the party's actual physical occupancy at the end of the completed narration (or one signal abstained). Resolve the party's actual final occupancy using ONLY the previous committed occupancy, player intent, authoritative tool outcomes, compact spatial graph, redacted completed narration, and the two neutral candidates (Candidate A and Candidate B).
+
+Return JSON only with this exact shape:
+{"kind":"mapped|open_country|unmapped|uncertain","siteId":string|null,"areaId":string|null,"unmappedLabel":string|null,"crossedGateways":[{"fromSiteId":string,"fromAreaId":string,"toSiteId":string,"toAreaId":string}],"supportingPassage":string,"reason":string}
+
+Rules:
+- "mapped": the narration clearly places the party in one exact (siteId, areaId) present in the compact spatial graph. Physically stepping into, onto, or arriving at a mapped doorway, threshold, stairhead, lip, archway, or bridge edge that is itself a named area in the graph counts as occupying that area. Populate crossedGateways for any site-to-site gateway boundary crossed in order.
+- Merely looking toward an area, hearing sounds, considering options, or being blocked/repelled before reaching a destination leaves the party in the previous committed occupancy.
+- "open_country": the narration or an authoritative travel outcome clearly places the party in open country outside any mapped site. Set siteId and areaId to null.
+- "unmapped": the narration clearly places the party at a destination NOT present in the compact spatial graph. Set siteId and areaId to null and provide a concise unmappedLabel. Never force a mapped room when the prose places the party elsewhere.
+- "uncertain": the narration is genuinely contradictory, truncated, or too ambiguous to confirm occupancy safely. Set siteId and areaId to null. Never guess or force a stay when evidence is missing.
+- Quote a short verbatim supportingPassage from the completed narration for "mapped", "open_country", and "unmapped".
 - Respect LOCKED/BLOCKED/DESTROYED routes and gateways unless the narration explicitly establishes passage.
 - Do not invent IDs, rooms, or movement. Output raw JSON only with no prose or Markdown.`;
 

@@ -10,6 +10,7 @@ import { applyVariantDerivedState, readVariantEffect, writeBranchVariantEffect, 
 import { rebuildProfile } from './derived-rebuild.js';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { commitBenchReturns, linkBenchDeparture } from './bench-timers.js';
+import { remapOccupancyPayload, writeMessageOccupancy } from './spatial-occupancy-store.js';
 
 const copy = value => structuredClone(value);
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -107,7 +108,23 @@ export function captureBranchBaseline(database, { chatId, boundary, boundaryVari
         try { profile = rebuildProfile(database, chatId); }
         catch (error) { if (error.code !== 'REBUILD_PROFILE_REQUIRED') throw error; }
         const subjects = database.prepare('SELECT id, source_kind, source_key FROM multihog_visual_subjects WHERE chat_id = ? ORDER BY id').all(chatId);
-        return { chatId, components, scopeId, scopeState: scope ? JSON.parse(scope.state_json) : {}, books, effects, subjects, profile, needsRebuild: false };
+        const hasOccupancy = Boolean(database.prepare(
+            'SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = \'multihog_message_occupancy\'',
+        ).get());
+        const occupancies = hasOccupancy
+            ? database.prepare(`SELECT o.message_id AS messageId, o.variant_id AS variantId,
+                o.payload_json AS payloadJson, o.committed_at AS committedAt
+                FROM multihog_message_occupancy o
+                JOIN chat_messages m ON m.message_id = o.message_id
+                WHERE o.chat_id = ? AND m.ordinal <= ?
+                ORDER BY m.ordinal`).all(chatId, boundary).map(row => ({
+                messageId: row.messageId,
+                variantId: row.variantId,
+                occupancy: JSON.parse(row.payloadJson),
+                committedAt: Number(row.committedAt),
+            }))
+            : [];
+        return { chatId, components, scopeId, scopeState: scope ? JSON.parse(scope.state_json) : {}, books, effects, subjects, occupancies, profile, needsRebuild: false };
     } finally {
         database.exec('ROLLBACK TO branch_baseline');
         database.exec('RELEASE branch_baseline');
@@ -311,6 +328,19 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
             }
         }
         writeBranchVariantEffect(database, { chatId: targetChatId, variantId, effect, now });
+    }
+    for (const row of baseline.occupancies || []) {
+        const targetMessageId = messageIdMap.get(row.messageId);
+        const targetVariantId = variantMap.get(row.variantId);
+        if (!targetMessageId || !targetVariantId || !row.occupancy) continue;
+        const remapped = remapOccupancyPayload(row.occupancy, entryMap);
+        writeMessageOccupancy(database, {
+            chatId: targetChatId,
+            messageId: targetMessageId,
+            variantId: targetVariantId,
+            occupancy: remapped,
+            now: row.committedAt || now,
+        });
     }
     if (baseline.profile) {
         const profile = JSON.stringify(baseline.profile);

@@ -515,6 +515,12 @@ describe('post-turn Map Agent architecture', () => {
             async *dispatch(request) {
                 if (request.purpose === 'narrator') {
                     yield { type: 'delta', text: 'Rumors say smuggled powder kegs sit inside the Rusty Mug Tavern as the Watch Patrol marches into Market Square.\n\n*(Location: Riverton, Market Square)*' };
+                } else if (request.purpose === 'narrator:spatial') {
+                    const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
+                    const graph = JSON.parse(graphText);
+                    const site = graph.sites?.find(s => /Riverton/i.test(s.siteRoot || s.label));
+                    const area = site?.areas?.find(a => a.id === 'market-square');
+                    yield { type: 'delta', text: JSON.stringify({ verdict: 'move', siteId: site.siteId, areaId: area.id, crossedGateways: [], unmappedLabel: null, supportingPassage: 'Watch Patrol marches into Market Square.', reason: 'In Market Square.' }) };
                 } else if (request.purpose === 'map-updater:classify') {
                     yield { type: 'delta', text: JSON.stringify({ action: 'UPDATE_EXISTING', site: 'Riverton', reason: 'Patrol moved and tavern rumor established.' }) };
                 } else if (request.purpose === 'map-updater') {
@@ -786,6 +792,12 @@ describe('post-turn Map Agent architecture', () => {
                     text = success && corrections === calls ? 'Gate Landing'
                         : 'Changed prose (Location: Ashen Cistern, Outer Hall)';
                 }
+                if (request.purpose === 'narrator:spatial') {
+                    const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
+                    const graph = JSON.parse(graphText);
+                    const site = graph.sites?.[0];
+                    text = JSON.stringify({ verdict: 'move', siteId: site.siteId, areaId: 'gate-landing', crossedGateways: [], unmappedLabel: null, supportingPassage: 'You stand on the landing.', reason: 'On Gate Landing.' });
+                }
                 if (request.purpose === 'map-updater:classify') text = '{"action":"NO_OP"}';
                 yield { type: 'delta', text };
                 yield { type: 'done', finishReason: 'stop' };
@@ -798,8 +810,9 @@ describe('post-turn Map Agent architecture', () => {
         expect(requests.filter(r => r.purpose === 'narrator')).toHaveLength(1);
         expect(blob(requests.find(r => r.purpose === 'narrator'))).toContain('[MAPPED_SITES');
         expect(corrections).toBe(calls);
-        expect(validation[0].decision).toBe(calls ? 'correction-required' : 'accepted');
-        expect(validation.slice(1)).toEqual(Array.from({ length: Math.max(0, calls - Number(success)) }, (_, index) => ({
+        const roomValidation = validation.filter(event => !event.decision.startsWith('shadow-') && !event.decision.startsWith('reconciliation-'));
+        expect(roomValidation[0].decision).toBe(calls ? 'correction-required' : 'accepted');
+        expect(roomValidation.slice(1)).toEqual(Array.from({ length: Math.max(0, calls - Number(success)) }, (_, index) => ({
             decision: 'correction-rejected', attempt: index + 1, reason: 'not-an-exact-room',
         })));
         for (const request of requests.filter(r => r.purpose === 'narrator:location')) {
@@ -981,6 +994,11 @@ describe('post-turn Map Agent architecture', () => {
                 capture.requests.push(request);
                 if (request.purpose === 'narrator') {
                     yield { type: 'delta', text: 'You step into the cistern.\n\n*(Location: the ashen cistern, Gate Landing)*' };
+                } else if (request.purpose === 'narrator:spatial') {
+                    const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
+                    const graph = JSON.parse(graphText);
+                    const site = graph.sites?.[0];
+                    yield { type: 'delta', text: JSON.stringify({ verdict: 'move', siteId: site.siteId, areaId: 'gate-landing', crossedGateways: [], unmappedLabel: null, supportingPassage: 'You step into the cistern.', reason: 'Entered cistern.' }) };
                 } else if (request.purpose === 'map-updater:classify') {
                     yield {
                         type: 'delta',

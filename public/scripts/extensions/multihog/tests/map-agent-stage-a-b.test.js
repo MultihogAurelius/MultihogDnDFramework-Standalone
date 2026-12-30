@@ -312,7 +312,30 @@ describe('Map Agent Stage A LOC tree and Stage B lazy context hydration', () => 
             directories,
             readSecret,
             provider: {
-                async *dispatch() {
+                async *dispatch(request) {
+                    if (request?.purpose === 'narrator:spatial' || request?.purpose === 'narrator:spatial-reconcile') {
+                        const graphText = String(request.messages?.[1]?.content || '').split('## COMPACT SPATIAL GRAPH\n')[1]?.split('\n\n')[0] || '{}';
+                        const graph = JSON.parse(graphText);
+                        const match = /\(Location:\s*([^)]+)\)/i.exec(assistantMes);
+                        const locParts = match ? match[1].split(',').map(p => p.trim().toLowerCase()) : [];
+                        const leaf = locParts.at(-1) || '';
+                        let pickedSite = null;
+                        let pickedArea = null;
+                        for (const s of graph.sites || []) {
+                            const found = (s.areas || []).find(a => a.name.toLowerCase() === leaf);
+                            if (found) { pickedSite = s; pickedArea = found; break; }
+                        }
+                        const payload = request.purpose === 'narrator:spatial'
+                            ? (pickedSite && pickedArea
+                                ? { verdict: 'move', siteId: pickedSite.siteId, areaId: pickedArea.id, crossedGateways: [], unmappedLabel: null, supportingPassage: 'Entered mapped area.', reason: 'Mock shadow agreement.' }
+                                : { verdict: 'unmapped', siteId: null, areaId: null, crossedGateways: [], unmappedLabel: leaf || 'Unmapped', supportingPassage: 'Unmapped scene.', reason: 'No mapped site.' })
+                            : (pickedSite && pickedArea
+                                ? { kind: 'mapped', siteId: pickedSite.siteId, areaId: pickedArea.id, crossedGateways: [], unmappedLabel: null, supportingPassage: 'Entered mapped area.', reason: 'Mock reconciliation.' }
+                                : { kind: 'unmapped', siteId: null, areaId: null, crossedGateways: [], unmappedLabel: leaf || 'Unmapped', supportingPassage: 'Unmapped scene.', reason: 'No mapped site.' });
+                        yield { type: 'delta', text: JSON.stringify(payload) };
+                        yield { type: 'done', finishReason: 'stop' };
+                        return;
+                    }
                     yield { type: 'delta', text: assistantMes };
                     yield { type: 'done', finishReason: 'stop' };
                 },

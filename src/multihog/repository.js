@@ -112,6 +112,7 @@ import { HISTORY_RETENTION_BYTES, pruneHistoryWithinTransaction } from '../user-
 import { captureTrackerMaps, historyChecksum, historyRows, readHistoryBlob, recordTrackerHistory, replaceHistoryRows,
     restoreTrackerMaps, storeHistoryPair } from './tracker-history.js';
 import { readStoredMap } from '../lorebooks/map-store.js';
+import { readLatestChatOccupancy, readMessageOccupancy } from './spatial-occupancy-store.js';
 import { buildLocationPath, descendantEntryRowIds } from '../lorebooks/location-tree.js';
 import { formatEntityBody, readEntryFields, splitEmbeddedCore } from '../lorebooks/entity-fields.js';
 import { normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
@@ -153,6 +154,7 @@ const RECOVERY_TABLES = Object.freeze([
     'multihog_components', 'multihog_mutation_receipts', 'multihog_lifecycle_events',
     'multihog_bench_timers', 'multihog_bench_returns', 'multihog_bench_departures',
     'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_message_variants',
+    'multihog_message_occupancy',
     'campaign_history', 'campaign_redo', 'history_blobs', 'user_commit_ledger',
 ]);
 
@@ -2942,6 +2944,14 @@ export class MultihogRepository {
         return row ? row.status : null;
     }
 
+    getMessageOccupancy(messageId, variantId = null) {
+        return readMessageOccupancy(this.database, { messageId, variantId });
+    }
+
+    getLatestChatOccupancy(chatId, options = undefined) {
+        return readLatestChatOccupancy(this.database, chatId, options);
+    }
+
     getGenerationRun(runId) {
         const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(String(runId || ''));
         if (!run) throw new MultihogStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
@@ -2990,6 +3000,12 @@ export class MultihogRepository {
                 revision: Number(assistant.revision),
                 payload: parse(assistant.payload_json, {}),
             } : null,
+            spatialOccupancy: run.assistant_message_id
+                ? readMessageOccupancy(this.database, {
+                    messageId: run.assistant_message_id,
+                    variantId: run.selected_variant_id || null,
+                })
+                : null,
             draft,
             ...(interruptMessages ? { interruptMessages } : {}),
         };
