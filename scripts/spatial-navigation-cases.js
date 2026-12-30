@@ -102,6 +102,14 @@ const faults = ['live', 'exact', 'wrong-room', 'unknown', 'footer', 'markdown', 
 export const scenarios = [
     { name: 'cathedral-completion', suite: 'a', mode: 'campaign', turns: completion, stopAtDivergence: true },
     { name: 'cathedral-final-gate', suite: 'a', mode: 'relay', initial: bridge, turns: finalGate, stopAtDivergence: true },
+    { name: 'cathedral-sanctum-reload', suite: 'a', mode: 'relay', initial: aisle, stopAtDivergence: true, turns: [
+        stay(aisle, 'I try the vault doors without forcing them. If they hold, I check what keeps them shut.'),
+        move(aisle, reliquary, 'I follow the side passage toward the shattered altars, watching for trouble.', 'combat'),
+        stay(reliquary, 'I examine both ritual levers and work them to release the vault doors if I have an opening.'),
+        move(reliquary, aisle, 'I return to the causeway and check whether the vault doors will open.'),
+        move(aisle, sanctum, 'If the doors open and I can safely get through, I step inside and examine the throne.', 'combat'),
+        { ...move(sanctum, aisle, 'I go back through the vault doors to the causeway.'), reload: true },
+    ] },
     { name: 'inspection-multi-crossing', suite: 'c', mode: 'relay', initial: square, stopAtDivergence: true, turns: [
         move(square, nave, 'I walk up the hill, push open the blackened cathedral doors, and step straight inside past the fallen pews if nothing stops me.', 'movement', { allowRetreat: [approach] }),
         move(nave, bones, 'If the way is clear, I descend straight down the stairs into the bone-lined passage.', 'movement'),

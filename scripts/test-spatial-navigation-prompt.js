@@ -15,6 +15,7 @@ import { setConfigFilePath } from '../src/util.js';
 import { scenarios, start } from './spatial-navigation-cases.js';
 import { isCombatMemoActive } from '../public/scripts/multihog/combat-state.js';
 import { changes, classifyTurnOutcome, providerPass, providerWireEffort, summarizeAgentRecovery, withoutRevision } from './spatial-navigation-recovery.js';
+import { buildFailureIndex, buildProseReviewInput, PROSE_REVIEW_SYSTEM_PROMPT, readCompletedRunKeys, validateProseReviewVerdict } from './spatial-navigation-qa.js';
 
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
 const { GenerationCoordinator } = await import('../src/multihog/generation-coordinator.js');
@@ -30,7 +31,8 @@ const { values: options } = parseArgs({ options: {
     'dry-run': { type: 'boolean' }, 'fail-fast': { type: 'boolean' }, cot: { type: 'boolean' },
     runs: { type: 'string', default: '1' }, seed: { type: 'string', default: '42' },
     retries: { type: 'string', default: '1' }, turns: { type: 'string' },
-    output: { type: 'string' }, summarize: { type: 'string' }, save: { type: 'boolean' },
+    output: { type: 'string' }, summarize: { type: 'string' }, resume: { type: 'string' },
+    'review-prose': { type: 'boolean' }, save: { type: 'boolean' },
 } });
 
 function integer(name, minimum) {
@@ -77,14 +79,14 @@ function seededRandom(seedString) {
 const dry = options['dry-run'];
 const rows = [];
 const evidenceRoot = path.resolve(import.meta.dirname, '../docs/spatial-navigation-evidence');
-const requested = options.summarize || options.output;
+const requested = options.summarize || options.resume || options.output;
 if (!requested) fs.mkdirSync(evidenceRoot, { recursive: true });
 const directory = requested
     ? path.resolve(path.basename(requested) === requested ? evidenceRoot : '.', requested)
     : fs.mkdtempSync(path.join(evidenceRoot, '.spatial-navigation-report-'));
 fs.mkdirSync(directory, { recursive: true });
 const logFile = path.join(directory, 'evidence.jsonl');
-if (!options.summarize) fs.closeSync(fs.openSync(logFile, 'wx'));
+if (!options.summarize && !options.resume) fs.closeSync(fs.openSync(logFile, 'wx'));
 function emit(row) {
     rows.push(row);
     fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
@@ -799,22 +801,86 @@ function report() {
         }
     }
     fs.writeFileSync(path.join(directory, 'report.md'), lines.join('\n') + '\n');
+    const failureIndex = buildFailureIndex(rows, { defaultSeed: seed, defaultRetries: retries });
+    fs.writeFileSync(path.join(directory, 'failure-index.json'), JSON.stringify(failureIndex, null, 2) + '\n');
+}
+
+function loadExistingRows() {
+    if (!fs.existsSync(logFile)) return [];
+    const loaded = [];
+    const text = fs.readFileSync(logFile, 'utf8').trimEnd();
+    if (!text) return loaded;
+    const lines = text.split('\n');
+    for (const [index, line] of lines.entries()) {
+        if (!line) continue;
+        try {
+            loaded.push(JSON.parse(line));
+        } catch (error) {
+            if (index !== lines.length - 1) throw error;
+            console.warn('Omitted incomplete JSONL record at line ' + (index + 1));
+        }
+    }
+    return loaded;
+}
+
+async function runProseReviewPass(model) {
+    const turnRows = rows.filter(row => row.type === 'turn' && row.narration);
+    if (!turnRows.length) return;
+    const reviews = [];
+    for (const row of turnRows) {
+        const previousLabel = typeof row.previous === 'string' ? row.previous : null;
+        const built = buildProseReviewInput({
+            previousLabel,
+            playerAction: row.action?.action || '',
+            narration: row.narration || '',
+        });
+        const response = await fetch(baseUrl + '/chat/completions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                model,
+                messages: [
+                    { role: 'system', content: PROSE_REVIEW_SYSTEM_PROMPT },
+                    { role: 'user', content: built.userPayload },
+                ],
+                temperature: 0,
+                stream: false,
+            }),
+        });
+        const data = await response.json();
+        const content = data?.choices?.[0]?.message?.content || '';
+        const validated = validateProseReviewVerdict(content, { narrationEmpty: built.narrationEmpty });
+        reviews.push({
+            scenario: row.scenario,
+            run: row.run,
+            turn: row.turn,
+            recoveryAttempt: row.recoveryAttempt || 0,
+            outcome: row.outcome,
+            ok: validated.ok,
+            verdict: validated.verdict,
+            errors: validated.errors,
+        });
+    }
+    fs.writeFileSync(path.join(directory, 'prose-review.json'), JSON.stringify(reviews, null, 2) + '\n');
+    const flagged = reviews.filter(r => r.ok && !r.verdict.coherent).length;
+    console.log(`Prose review complete: ${reviews.length} turns, ${flagged} coherence flag(s).`);
 }
 
 async function main() {
     if (options.summarize) {
-        const lines = fs.readFileSync(logFile, 'utf8').trimEnd().split('\n');
-        for (const [index, line] of lines.entries()) {
-            if (!line) continue;
-            try {
-                rows.push(JSON.parse(line));
-            } catch (error) {
-                if (index !== lines.length - 1) throw error;
-                console.warn('Omitted incomplete JSONL record at line ' + (index + 1));
-            }
+        rows.push(...loadExistingRows());
+        if (options['review-prose']) {
+            const discovery = await fetch(baseUrl + '/models', { signal: AbortSignal.timeout(10000) }).then(r => r.json());
+            const models = discovery?.data || discovery?.models || [];
+            const model = options.model || models.find(item => item.status?.value === 'loaded')?.id || models[0]?.id;
+            if (!model) throw new Error('No loaded model discovered for --review-prose');
+            await runProseReviewPass(model);
         }
         return;
     }
+    const existingRows = options.resume ? loadExistingRows() : [];
+    if (existingRows.length) rows.push(...existingRows);
+    const completedKeys = options.resume ? readCompletedRunKeys(existingRows) : new Set();
     const ordered = options.case
         ? options.case.map(name => scenarios.find(scenario => scenario.name === name)) : scenarios;
     if (ordered.some(scenario => !scenario)) throw new Error('Unknown --case name');
@@ -850,8 +916,15 @@ async function main() {
             defaultReasoningEffort: metadata?.reasoning?.default_effort ?? null });
         for (const scenario of selected) {
             for (let number = 1; number <= runs; number++) {
+                if (completedKeys.has(`${scenario.name}#${number}`)) {
+                    console.log('Skipping completed run', scenario.name, number);
+                    continue;
+                }
                 await runScenario(scenario, model, number, number % 2 ? 'sparse' : 'explicit');
             }
+        }
+        if (options['review-prose'] && !dry) {
+            await runProseReviewPass(model);
         }
     }
 }
