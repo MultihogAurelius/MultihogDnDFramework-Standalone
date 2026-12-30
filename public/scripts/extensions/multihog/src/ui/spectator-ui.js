@@ -163,7 +163,7 @@ export function installSpectatorUi({
 
     const nextActionBtn = makeButton(doc, 'Next action', { className: 'rt-spectator-btn-primary', icon: 'fa-forward-step', title: 'Ask the pilot for the next action and run one turn' });
     const playPauseBtn = makeButton(doc, 'Play', { className: 'rt-spectator-btn-primary', icon: 'fa-play' });
-    const ordersBtn = makeButton(doc, 'Edit orders', { icon: 'fa-scroll' });
+    const ordersBtn = makeButton(doc, 'Settings', { icon: 'fa-gear', title: 'Open Spectator Mode settings and orders' });
     const takeControlBtn = makeButton(doc, 'Take control', { className: 'rt-spectator-btn-accent', icon: 'fa-right-to-bracket', title: 'Take control from the other tab' });
     takeControlBtn.hidden = true;
     const takeOverBtn = makeButton(doc, 'Take over', { className: 'rt-spectator-btn-danger', icon: 'fa-hand', title: 'Turn off Spectator Mode and resume manual play' });
