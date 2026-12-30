@@ -467,6 +467,22 @@ export function bindAdventureWizardEvents(rootEl) {
                 ownerKey: avatar.replace(/\.png$/i, ''),
                 avatar,
             });
+            // Switch to Lorebook Agent → Campaign Records and auto-expand Locations so imported sites are visible.
+            const agentTab = document.getElementById('rt-panel-mode-agent');
+            if (agentTab && !agentTab.classList.contains('rt-agent-view-mode-btn-active')) agentTab.click();
+            const recordsTab = document.getElementById('rt-agent-view-mode-records');
+            if (recordsTab && !recordsTab.classList.contains('rt-agent-view-mode-btn-active')) recordsTab.click();
+            const revealLocations = (remaining = 20) => {
+                const header = document.querySelector('.rt-agent-folder-hdr[data-group-key="stock:Locations"]');
+                if (header) {
+                    const icon = header.querySelector('.rt-mf-icon');
+                    if (icon && icon.textContent.trim() === '▶') header.click();
+                    header.scrollIntoView?.({ block: 'nearest' });
+                    return;
+                }
+                if (remaining > 0) setTimeout(() => revealLocations(remaining - 1), 100);
+            };
+            revealLocations();
         } catch (error) {
             if (error?.name !== 'AbortError') globalThis.toastr?.error(error.message, 'Open in Chat');
         } finally {
