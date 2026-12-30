@@ -2,6 +2,8 @@
 
 **Primary next engineering priority · Proposed architecture.** The default Diablo Bootleg campaign is the benchmark for this work. A player should be able to finish the dungeon using ordinary language, without typing canonical paths, correcting locations by hand or restarting after a bad crossing. This document defines the work and the evidence required to ship it. The runtime still uses textual Location footers.
 
+> **Self-updating handoff rule (mandatory).** This document is its own handoff. Every agent completing a slice, experiment, bug fix, or live dyno run MUST update this file in the same commit: mark finished work done with its commit hash and verified numbers, advance **Next step** to the next slice, add/refresh that slice's standalone drop-in handoff section, update **Files for the next slice**, and explicitly list non-goals and parked/removed components. Do not leave stale "Next step" pointers or rely on chat transcripts to carry state forward.
+
 ## Implementation progress and handoff
 
 **Slice 1 · Scripted benchmark in place.** `cathedral-completion` follows the shipped package from the square through the library, the two hosted thresholds, the bridge, the sealed vault, and the return to Tristram and the nave. The separate `cathedral-final-gate` replay starts at the bridge in a fresh disposable world. Both stop at the first scored divergence so the runner cannot feed a missed waypoint back into the same attempt. The campaign checks committed messages, map records and location through fresh repository instances before the scripted ascent. A route match measures occupancy against the scripted checkpoints. It still needs independent review of the prose, encounter resolution, route changes and whether an adjudicated stop was legitimate.
@@ -39,7 +41,7 @@ First-pass counts use the Narrator location before footer correction and require
 
 **Fissure relay.** A [local relay case](spatial-navigation-evidence/.cathedral-fissure-relay.mjs) reused three existing Cathedral actions to look from the lip, descend to the stones and climb back up. It used the same revisions, two seeds and settings as the campaigns. The [baseline](spatial-navigation-evidence/cathedral-fissure-relay-baseline/report.md) matched 4/5 checkpoints. Seed 42 returned successfully, and seed 43 narrated reaching the foot of the stairs just short of the first stone while its footer still placed the party above. The [preview](spatial-navigation-evidence/cathedral-fissure-relay-preview/report.md) matched 6/6 without correction, moving only on descent and ascent in both repeats. It supplied the mapped pack on entry and the parent gateway on return. The arrival prose was again lost from the committed message after combat initialization despite the correct footer. The preview passed this focused crossing check. Its effect on campaign completion remains inconclusive.
 
-**Next step · Slice 4 · Shadow spatial judgment.** Go straight to the [Slice 4 handoff](#slice-4-shadow-spatial-judgment-handoff) below. Do **not** spend a cycle coaxing the model to call `inspect_connected_map` or running a standalone `cathedral-completion` rerun just to re-verify the `TURN_BARRIER_PENDING` fix (that fix will be exercised automatically in the next live campaign after Slice 4 is wired). Keep committed occupancy and consumer migration in separate slices.
+**Next step · Slice 5 · Committed occupancy & reconciliation gate.** Slice 4 is complete (`a90167b84`, live results `c7cff1158`). Go straight to the [Slice 5 handoff](#slice-5-committed-occupancy-and-reconciliation-gate-handoff) below. Do **not** replace the Narrator footer with the independent shadow pass alone (it showed a systematic `stay` bias: 7 regressions vs. 1 catch). Keep `inspect_connected_map` parked (0/46 calls, 0 multi-hop gaps in Slice 2+/3) and keep consumer migration in Slice 6.
 
 **Slice 3 · Read-only connected-map inspection, approach prose survival, combat `<retry_turn/>` footer, and campaign scoring implemented.**
 - **Read-only tool (`src/multihog/connected-map-inspection.js`).** Retains Slice 2 threshold previews as the comparison baseline and adds the private `inspect_connected_map` Narrator tool when the active unambiguous mapped site has at least one verified link. Resolves parent/child links strictly from `hostEntryId`, `hostAreaId`, and `entranceAreaId` against the frozen `promptSnapshot.lore.maps` (never `areas[0]`). Supports multi-hop exploration from already-inspected maps, disambiguates sibling entrances, deduplicates repeat calls, blocks `LOCKED`/`BLOCKED`/`DESTROYED`/`REMOVED`/`LEFT` gateways and stale links without inventing destinations, and caps traversal at 3 distinct maps / 6 calls per run (enforced across resume via `replayStored`). Never mutates DB, knowledge, lore, tracker, or time, and is stripped from tool drawers and `visibleToolMessage`.
@@ -155,8 +157,47 @@ Ran `node scripts/test-shadow-spatial-prompt.js --retries 1 --save --output shad
 - **Use a reconciliation gate in Slice 5** (commit directly when footer and shadow agree — `116/127` / `91.3%` — and hold / adjudicate explicitly only on the `~6–9%` conflict or abstain turns) at ~`1.6s` mean latency and ~`1.9k` prompt tokens per turn.
 - Keep `inspect_connected_map` parked (candidate for removal in Slice 5/6 cleanup).
 
+### Slice 5 · Committed occupancy and reconciliation gate handoff
+
+**Goal.** Commit one versioned, server-owned spatial occupancy fact atomically with each assistant message in SQLite, gate it via footer + shadow reconciliation before `finalizeGeneration` releases dependent work, and render/project the visible `Location` footer from that committed fact.
+
+**Why this design (from Slice 4 live data, `c7cff1158`).**
+- On 127 recorded turns, `src/multihog/shadow-spatial-judgment.js` hit **127/127** first-shot valid JSON, `1,634 ms` mean latency, `1,927` prompt tokens, and `91.3%` (`116/127`) mapped agreement with the Narrator footer.
+- All `7` shadow regressions were a systematic `stay` bias on threshold/boundary arrivals, while the shadow pass caught `1` real wrong-footer regression (`baseline-reload` r2 t22) and abstained cleanly on `3` ambiguous/empty/unmapped turns.
+- Therefore, **use a reconciliation gate** — never let the shadow pass silently override a valid footer on its own.
+
+**What to build:**
+1. **Versioned committed occupancy contract** (shared pure schema/helpers).
+   - Store atomically with the assistant message under its immutable message UUID in the per-user SQLite authority.
+   - Cover mapped (`siteId`, `areaId`, ancestry breadcrumb snapshot for replay), open country (`[OPEN]`), unmapped (with optional label), and uncertain/pending (distinct from a confirmed stay).
+   - Derive canonical breadcrumbs from scoped map ancestry; never tie identity to labels or array order (a rename must not move anyone).
+   - Keep time, HP, XP, and other footer fields with their existing owners, and preserve free-form memo editing.
+2. **Reconciliation gate before `finalizeGeneration` releases dependent work.**
+   - Reuse the existing `src/multihog/shadow-spatial-judgment.js` compact graph builder, strict input redaction, and verdict validator.
+   - Fast path: when footer resolution and shadow verdict agree on the same mapped `(siteId, areaId)` (expected `~91%` of turns), commit immediately.
+   - Conflict / abstention path: when they disagree or shadow returns `unmapped` / `insufficient_evidence`, retain the draft and run bounded adjudication/recovery **without replaying committed tools**. Never let dependent post-turn agents (`map-updater`, `lorebook-agent`, `map-evolution`, etc.) or subsequent turns consume a provisional location.
+   - Optional quick pre-wire experiment: tighten the threshold-arrival phrasing in `SHADOW_SPATIAL_JUDGE` (`public/scripts/multihog/spatial-prompts.js` + `prompt-registry.js`) and re-run `node scripts/test-shadow-spatial-prompt.js --retries 1 --save --output shadow-spatial-slice4-tuned` to see if the `stay` bias drops from `7` regressions without losing the `1` real catch.
+3. **Footer projection.**
+   - Render the visible `*(Location: ...)*` footer segment from the committed occupancy fact while preserving the rest of the footer format unchanged.
+   - Do not add a setting that disables spatial integrity or lets prompt customization redefine the schema.
+4. **Deterministic unit tests.**
+   - Cover atomic commit + reload of the versioned occupancy record under message UUID (including map renames not moving occupancy).
+   - Cover reconciliation gate: `agree-mapped` fast commit, `conflict-hold` draft retention + bounded recovery without tool replay, `unmapped` / `insufficient_evidence` restraint, and footer projection parity.
+   - Confirm zero regression on existing `connected-map-inspection`, `generation-prompt-composer`, `shadow-spatial-judgment`, and `world-library-roundtrip` tests.
+
+**Verification & exit criteria before starting Slice 6 (consumer migration):**
+- Run deterministic Jest/Vitest/ESLint suites and `git diff --check`.
+- Ask the user before running a live CLI dyno campaign (`cathedral-completion`, `cathedral-final-gate`, `combat-unsafe-advance`) — that run will also automatically exercise the `TURN_BARRIER_PENDING` drain fix (`dabbd42e2`).
+- Update this document with Slice 5 shipped behavior, commit hash, live metrics (first-shot agreement, conflict-hold rate, recovery outcomes, reload check), and a fresh Slice 6 handoff.
+
+**Do NOT do in Slice 5:**
+- Do not remove `findLatestDungeonLocation` or migrate all downstream consumers yet (that is Slice 6).
+- Do not let the shadow judge unilaterally overwrite a valid mapped Narrator footer without reconciliation.
+- Do not spend cycles trying to make the model call `inspect_connected_map` (keep it parked as a Slice 6 cleanup/removal candidate).
+
 ### Files for the next slice
 
+- [Shadow spatial judgment](../src/multihog/shadow-spatial-judgment.js), [shadow replay CLI](../scripts/test-shadow-spatial-prompt.js), and [shadow tests](../tests/shadow-spatial-judgment.test.js) cover the Slice 4 compact graph builder, strict redaction, verdict validator, and reconciliation metrics.
 - [Connected map inspection](../src/multihog/connected-map-inspection.js), [Narrator executor](../src/multihog/narrator-executor.js), and [combat chain](../src/multihog/combat-chain.js) cover read-only inspection, private tool rounds, and streamed approach prose survival.
 - [Combat batches](../public/scripts/multihog/combat-batches.js) and [shared prompt assembly](../public/scripts/multihog/prompt-snapshot.js) cover `<retry_turn/>` stay footers and threshold preview injection.
 - [Narrator snapshot](../src/multihog/repository.js) and [map normalization and threshold rendering](../public/scripts/extensions/multihog/dungeon-reality.js) cover the path from scoped map IDs to the private prompt.
