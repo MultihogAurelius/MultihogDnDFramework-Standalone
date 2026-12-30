@@ -138,20 +138,48 @@ aggressive for balance assessment. Pilot mode preferred.
 **Status:** Running in background.
 **Evidence:** docs/campaign-balance-evidence/pilot-solo-trio-v1/
 
-## Current Tier Assignments (v2)
+### Experiment 8: Solo and trio results + Depth 2 stat inflation discovery
+**Conditions:** pilot-L5-solo-melee-balanced + pilot-L5-trio-balanced, 1 run each, 35 max turns.
+**Solo result (DEFEATED turn 20):**
+- First combat (4 Soldier-tier Risen Dead): lost 29 HP (66% of max), survived at 15/44
+- Second combat: Narrator spontaneously generated "Hook-Frame Bulk" (52 HP Elite)
+  — solo fighter at 15 HP was TPK'd
+- Total: 47 HP lost, net -44, 2 combats
+**Trio result (DEFEATED turn 20):**
+- Depth 1: 0 HP loss in first combat, 9 HP in catacombs — blazed through
+- Reached Depth 2 (Magma Throat) by turn 18 at full HP
+- Depth 2 combat: **78 HP lost in 3 turns** — TPK on turn 20 at Bridge of Cinders
+**ROOT CAUSE — LLM stat inflation in hellscape context:**
+- Combat Initializer generated 44 HP, +9 attack, 2d6+4+1d6 fire for "Soldier-tier"
+  Lava Maw (band: 18-30 HP, +3-6 attack) — **two tiers above the label**
+- Depth 1 stats were within band (Risen Dead ~24 HP, +5 attack)
+- Depth 2 stats were inflated by narrative context ("magma-crusted predators"
+  in a "hellscape" reads as more dangerous)
+- Also generated Magma Breath (3d6 AoE) and Molten Crust (retaliatory damage)
+  — abilities appropriate for Elite+ tier on a Soldier-tier creature
+**Fix applied (commit ceb3d6887):**
+- Lowered Depth 2 tier keywords: Lava Maw/Viper Priests/Advocates Soldier->Minion,
+  Blood Knights Elite->Soldier, Lazarus/Lord of Terror Boss->Elite
+- Reduced Risen Dead count 4->3 for solo viability
+- Added explicit stat scaling guidance to campaign instructions
+**Verdict:** Tier keywords guide but don't strictly control LLM stat generation.
+Narrative context overrides tier labels. Compensation via lower tier keywords
+and explicit campaign-level stat scaling instructions.
+
+## Current Tier Assignments (v3 — after stat inflation fix)
 
 | Encounter | Creatures | Tier | Count | Notes |
 | --- | --- | --- | --- | --- |
-| Desecrated Nave | Risen Dead | Soldier | 4 | First fight, meaningful threat |
+| Desecrated Nave | Risen Dead | Soldier | 3 | First fight, reduced for solo |
 | Ruined Vestry | Fallen Ones | Minion | 4 | Weak imps, scatter when one falls |
 | Butcher's Chamber | The Butcher | Elite champion | 1 | Mini-boss, locked door |
 | Tomb of Old King | King Leoric | Elite champion | 1 | Dormant, optional |
 | Bone Catacombs | Goatmen + Skeleton Archers | Soldier | 4+3 | 7 enemies, organized |
-| Magma Throat | Lava Maw Pack | Soldier | 3 | Depth 2 entry |
-| Bridge of Cinders | Viper Priests | Soldier casters | 3 | Ranged threat |
-| Blood Aisle | Blood Knights | Elite | 3 | Elite guards |
-| Archbishop's Reliquary | Lazarus + Advocates | Boss + Soldier | 1+2 | Major boss |
-| Inner Sanctum | Lord of Terror | Boss champion | 1 | Final boss, dormant until seals broken |
+| Magma Throat | Lava Maw Pack | **Minion** (was Soldier) | 3 | Compensating for LLM inflation |
+| Bridge of Cinders | Viper Priests | **Minion** (was Soldier) | 3 | Compensating for LLM inflation |
+| Blood Aisle | Blood Knights | **Soldier** (was Elite) | 3 | Compensating for LLM inflation |
+| Archbishop's Reliquary | Lazarus + Advocates | **Elite** (was Boss) + **Minion** (was Soldier) | 1+2 | Compensating for LLM inflation |
+| Inner Sanctum | Lord of Terror | **Elite** (was Boss) | 1 | Final boss, dormant until seals broken |
 
 ## Recruitable Companions (v2 — simplified recruitment)
 
