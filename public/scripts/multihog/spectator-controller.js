@@ -177,9 +177,31 @@ export function createSpectatorController({
         });
     }
 
+    const advanceModeKey = chatId => `multihog_spectator_advance_mode:${chatId}`;
+    function readSavedAdvanceMode(chatId) {
+        if (!chatId) return null;
+        try {
+            const value = storage?.getItem?.(advanceModeKey(chatId));
+            return value === 'auto' || value === 'manual' ? value : null;
+        } catch {
+            return null;
+        }
+    }
+    function writeSavedAdvanceMode(chatId, mode) {
+        if (!chatId) return;
+        try {
+            storage?.setItem?.(advanceModeKey(chatId), mode);
+        } catch {
+            // Best-effort presentation preference only.
+        }
+    }
+
     function applyStatusResponse(response) {
         if (response?.session) session = response.session;
-        if (session?.status === 'running') advanceMode = 'auto';
+        if (session?.status === 'running') {
+            advanceMode = 'auto';
+            writeSavedAdvanceMode(session.chatId || activeChatId, 'auto');
+        }
         if (response?.character) character = response.character;
         if (typeof response?.suggestedObjective === 'string') suggestedObjective = response.suggestedObjective;
     }
@@ -374,6 +396,7 @@ export function createSpectatorController({
         unseenCount = 0;
         seenUnseenIds.clear();
         drawerOpen = false;
+        advanceMode = readSavedAdvanceMode(activeChatId) || 'manual';
         if (!activeChatId) {
             emit();
             return null;
@@ -388,6 +411,10 @@ export function createSpectatorController({
             applyStatusResponse(response);
             // Reload safety: pause further decisions if this same tab reloaded while running/stepping.
             if (session?.ownsControl && (session.status === 'running' || session.status === 'stepping')) {
+                if (session.status === 'running') {
+                    advanceMode = 'auto';
+                    writeSavedAdvanceMode(activeChatId, 'auto');
+                }
                 const paused = await client.controlSpectator({
                     chatId: activeChatId,
                     action: 'disconnect',
@@ -646,6 +673,7 @@ export function createSpectatorController({
             return true;
         }
         advanceMode = nextMode;
+        writeSavedAdvanceMode(activeChatId, nextMode);
         emit();
         if (!activeChatId || !session || session.status === 'inactive') return true;
         if (nextMode === 'manual') {
@@ -667,10 +695,10 @@ export function createSpectatorController({
         setAdvanceMode,
         refreshStatus,
         saveConfig,
-        play: options => { advanceMode = 'auto'; return startAction('play', options); },
+        play: options => { advanceMode = 'auto'; writeSavedAdvanceMode(activeChatId, 'auto'); return startAction('play', options); },
         step: options => startAction('step', options),
         nextAction: options => startAction('step', options),
-        takeControl: () => { advanceMode = 'auto'; return startAction('play', { takeControl: true }); },
+        takeControl: () => { advanceMode = 'auto'; writeSavedAdvanceMode(activeChatId, 'auto'); return startAction('play', { takeControl: true }); },
         pause,
         takeOver,
         handlePageHide,

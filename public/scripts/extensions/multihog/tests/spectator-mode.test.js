@@ -142,6 +142,7 @@ describe('spectator-controller lifecycle & scrollback', () => {
             controllerId: 'tab-1',
         }), expect.any(Object));
         expect(controller.getState().session.status).toBe('paused');
+        expect(controller.getState().advanceMode).toBe('auto');
     });
 
     it('pauses auto-scroll when scrolled up and never submits turns from Follow live or First unseen', async () => {
