@@ -1,5 +1,5 @@
 /**
- * adventure-companion.js — Multihog D&D Framework in-panel CHAT.
+ * adventure-companion.js — Multihog Simulation Sandbox in-panel CHAT.
  * One Adventure Companion, with optional Tutorial Mode documentation injection.
  * Morphs the State Tracker body into a multi-turn chat with its own LLM connection.
  */

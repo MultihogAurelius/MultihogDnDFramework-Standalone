@@ -1,7 +1,7 @@
 import { Popup, POPUP_TYPE } from '../popup.js';
 import { applySettingsThemeToPopup } from '../extensions/multihog/src/ui/settings-popup.js';
 import {
-    createSavedWorld, deleteSavedWorld, downloadSavedWorldPackage, duplicateSavedWorld, importSavedWorld,
+    createSavedWorld, deleteSavedWorld, deleteWorldSimulation, downloadSavedWorldPackage, duplicateSavedWorld, importSavedWorld,
     listSavedWorlds, listWorldSimulations, previewSavedWorld, readSavedWorldFile, renameSavedWorld, savedWorldPreviewSummary,
 } from './world-library-client.js';
 import {
@@ -97,11 +97,18 @@ function activeSimulationRow(sim) {
         : (sim.status === 'running' ? 'Tick in progress' : 'Ready to resume');
     copy.append(element('small', '', statusLabel));
     const actions = element('div', 'rt-world-library-row-actions');
-    actions.append(actionButton('Open Simulation', 'simulate', {
-        id: sim.libraryWorldId,
-        icon: 'play',
-        variant: 'is-primary',
-    }));
+    actions.append(
+        actionButton('Open Simulation', 'simulate', {
+            id: sim.libraryWorldId,
+            icon: 'play',
+            variant: 'is-primary',
+        }),
+        actionButton('Delete', 'delete-sim', {
+            id: sim.worldId,
+            icon: 'trash',
+            variant: 'is-danger',
+        }),
+    );
     row.append(copy, actions);
     return row;
 }
@@ -654,6 +661,36 @@ export async function openWorldLibraryManager({ mode = 'manage', onChanged = () 
             if (!world) return;
             const { openIndependentWorldSimulation } = await import('./world-simulation-panel.js');
             await openIndependentWorldSimulation({ worldId: world.id, revision: world.revision, onChanged: refresh });
+            await refresh();
+            return;
+        }
+        if (action === 'delete-sim') {
+            const sim = activeSims.find(item => item.worldId === actionBtn.dataset.id);
+            if (!sim) { report('The selected simulation is no longer active. Refresh and try again.'); await refresh(); return; }
+            busy = true;
+            host.inert = true;
+            let mutationKey = null;
+            try {
+                const confirmed = await openThemedConfirm({
+                    title: 'Delete Active Simulation',
+                    body: `Delete the active simulation “${sim.title || 'Active simulation'}”? Its progress and continuous schedule will be removed. The saved world in your library stays untouched.`,
+                    okButton: 'Delete',
+                    destructive: true,
+                });
+                if (!confirmed) return;
+                mutationKey = `delete-sim:${JSON.stringify([sim.worldId, sim.revision])}`;
+                const args = libraryMutations.get(mutationKey, () => ({ worldId: sim.worldId, expectedRevision: sim.revision }));
+                await deleteWorldSimulation(args.worldId, args.expectedRevision, { mutationId: args.mutationId });
+                libraryMutations.acknowledge(mutationKey);
+                report('Simulation deleted.');
+                await refresh();
+            } catch (error) {
+                if (mutationKey) libraryMutations.fail(mutationKey, error);
+                report(error.message);
+            } finally {
+                busy = false;
+                host.inert = false;
+            }
             return;
         }
         if (action === 'close-preview') { closePreview(); return; }

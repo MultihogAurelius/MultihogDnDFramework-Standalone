@@ -874,3 +874,100 @@ test('independent world noop ticks reject concurrent map-book edits without adva
         .toEqual(schedulerBefore.value.mapEvolutionLastFiredBySite);
     expect(runtime.get(simulation.worldId).revision).toBe(simulation.revision);
 });
+
+test('deleting an active simulation removes its schedule, components, and scope while preserving the library world', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'delete-sim-start' });
+    runtime.setSchedule({
+        worldId: simulation.worldId, expectedWorldRevision: simulation.revision, expectedScheduleRevision: 0,
+        mutationId: 'delete-sim-schedule', enabled: true, advanceMinutes: 60, intervalMs: 5000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {},
+    });
+    expect(runtime.list().some(item => item.worldId === simulation.worldId)).toBe(true);
+
+    expect(() => runtime.delete({ worldId: simulation.worldId, expectedRevision: simulation.revision + 1, mutationId: 'delete-sim-stale' }))
+        .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+
+    const deleted = runtime.delete({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'delete-sim-ok' });
+    expect(deleted).toEqual({ deleted: true, simulationId: simulation.worldId, worldId: simulation.worldId, revision: simulation.revision });
+    expect(runtime.list().some(item => item.worldId === simulation.worldId)).toBe(false);
+    expect(state.database.prepare('SELECT 1 FROM multihog_world_schedules WHERE world_id = ?').get(simulation.worldId)).toBeUndefined();
+    expect(state.database.prepare('SELECT 1 FROM multihog_components WHERE scope_type = \'campaign\' AND scope_id = ?').get(simulation.worldId)).toBeUndefined();
+    expect(state.database.prepare('SELECT 1 FROM scope_state WHERE scope_id = ?').get(simulation.worldId)).toBeUndefined();
+    expect(state.database.prepare('SELECT 1 FROM multihog_world_simulations WHERE id = ?').get(simulation.worldId)).toBeUndefined();
+    expect(getWorldLibrary(app, saved.world.id).world.id).toBe(saved.world.id);
+
+    // Exact retry replays the committed receipt.
+    expect(runtime.delete({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'delete-sim-ok' })).toEqual(deleted);
+});
+
+test('deleting an active simulation refuses while a tick is actively running', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'delete-running-start' });
+    runtime.queueTick({
+        worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'delete-running-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 },
+    });
+    runtime.claimNextJob(simulation.worldId, { leaseMs: 60000 });
+    expect(() => runtime.delete({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'delete-running-attempt' }))
+        .toThrow(expect.objectContaining({ code: 'WORLD_SIMULATION_IN_PROGRESS' }));
+    expect(runtime.list().some(item => item.worldId === simulation.worldId)).toBe(true);
+});
+
+test('cancelling an active tick stops the lease, prevents scheduler resume, and disables its schedule', () => {
+    const simulation = runtime.create({ libraryWorldId: saved.world.id, expectedLibraryRevision: saved.world.revision, mutationId: 'cancel-start' });
+    runtime.setSchedule({
+        worldId: simulation.worldId, expectedWorldRevision: simulation.revision, expectedScheduleRevision: 0,
+        mutationId: 'cancel-schedule', enabled: true, advanceMinutes: 60, intervalMs: 5000,
+        profileId: 'profile', expectedProfileRevision: 1, options: {},
+    });
+    const queued = runtime.queueTick({
+        worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'cancel-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { advanceMinutes: 60 },
+    });
+    runtime.claimNextJob(simulation.worldId, { leaseMs: 60000 });
+    expect(() => runtime.cancelActiveTick({ worldId: simulation.worldId, expectedRevision: simulation.revision + 1, mutationId: 'cancel-stale' }))
+        .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+
+    const cancelled = runtime.cancelActiveTick({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'cancel-ok' });
+    expect(cancelled).toEqual({ cancelled: true, worldId: simulation.worldId, runIds: [queued.runId], revision: simulation.revision });
+    expect(runtime.getGenerationRun(queued.runId).status).toBe('aborted');
+    expect(runtime.getGenerationRun(queued.runId).jobs[0].status).toBe('cancelled');
+    expect(runtime.get(simulation.worldId).status).toBe('ready');
+    expect(runtime.get(simulation.worldId).activeRun).toBeNull();
+    expect(runtime.getSchedule(simulation.worldId).enabled).toBe(false);
+    expect(runtime.claimNextJob(simulation.worldId)).toBeNull();
+
+    // Deleting the world is now allowed immediately without waiting for lease expiry.
+    expect(runtime.delete({ worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'cancel-then-delete' }).deleted).toBe(true);
+});
+
+test('independent tick streams bounded live reasoning progress while running and clears it after completion', async () => {
+    const source = installWorld(chats, lore, { ownerKey: 'fixture', name: 'CoT source', mutationId: 'cot-source', world: SALT_BELOW });
+    const library = exportCampaignWorld({ app, repository: state, chatId: source.chatId, title: 'CoT world', mutationId: 'cot-export' });
+    const simulation = runtime.create({ libraryWorldId: library.world.id, expectedLibraryRevision: library.world.revision, mutationId: 'cot-start' });
+    const [map] = lore.listMaps({ scopeId: simulation.worldId });
+    const queued = runtime.queueTick({
+        worldId: simulation.worldId, expectedRevision: simulation.revision, mutationId: 'cot-tick',
+        profileId: 'profile', expectedProfileRevision: 1, options: { siteIds: [map.entryId], advanceMinutes: 60 },
+    });
+    let snapshotMidRun = null;
+    const cotProvider = {
+        async *dispatch() {
+            yield { type: 'reasoning', text: 'Checking grain stocks at Tristram. ' };
+            yield { type: 'tool_call', id: 'tc-1', name: 'map_inspect', arguments: '{}' };
+            yield { type: 'reasoning', text: 'Road remains open.' };
+            snapshotMidRun = runtime.get(simulation.worldId).liveProgress;
+            yield { type: 'delta', text: JSON.stringify({ noop: true }) };
+        },
+    };
+    const result = await runWorldSimulationTick({
+        runtime, worldId: simulation.worldId, jobId: queued.jobId, runId: queued.runId,
+        coordinator: { provider: cotProvider, directories, readSecret: () => 'fixture' },
+    });
+    expect(result.run.status).toBe('finalized');
+    expect(snapshotMidRun).toMatchObject({
+        runId: queued.runId,
+        reasoning: 'Checking grain stocks at Tristram. Road remains open.',
+        toolCalls: ['map_inspect'],
+    });
+    expect(runtime.get(simulation.worldId).liveProgress).toBeNull();
+});

@@ -1,7 +1,7 @@
 import { Popup, POPUP_TYPE } from '../popup.js';
 import { applySettingsThemeToPopup } from '../extensions/multihog/src/ui/settings-popup.js';
 import {
-    advanceWorldSimulation, exportWorldSimulation, getWorldSimulationStatus, getWorldSimulationTimeline,
+    advanceWorldSimulation, cancelWorldSimulationTick, exportWorldSimulation, getWorldSimulationStatus, getWorldSimulationTimeline,
     listWorldSimulations, listWorldSimulationProfiles, previewSavedWorld, setWorldSimulationSchedule,
     startWorldSimulation, requireWorldExportReceipt,
 } from './world-library-client.js';
@@ -66,6 +66,11 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         <section data-replay class="rt-sim-replay" hidden></section>
         <div class="mh-world rt-sim-preview-chart" data-chart hidden></div>
         <div data-runtime></div>
+        <details class="rt-sim-live-cot" data-live-cot open hidden>
+            <summary data-live-cot-summary>Live chain of thought</summary>
+            <div class="rt-sim-live-cot-tools" data-live-cot-tools hidden></div>
+            <pre class="rt-sim-live-cot-text" data-live-cot-text></pre>
+        </details>
         <section class="rt-sim-start-card" data-start-card hidden>
             <p class="rt-world-library-help">Start an independent simulation copy of this world. Your saved library entry remains untouched until you save evolved state back.</p>
             <button type="button" class="rt-world-library-button is-primary" data-action="start"><i class="fa-solid fa-play" aria-hidden="true"></i>Start Simulation</button>
@@ -80,6 +85,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             </div>
             <div class="rt-world-library-toolbar">
                 <button type="button" class="rt-world-library-button is-primary" data-action="advance"><i class="fa-solid fa-forward-step" aria-hidden="true"></i>Advance World</button>
+                <button type="button" class="rt-world-library-button is-danger" data-action="cancel-tick" hidden><i class="fa-solid fa-ban" aria-hidden="true"></i>Cancel Tick</button>
                 <button type="button" class="rt-world-library-button" data-action="continuous"><i class="fa-solid fa-rotate" aria-hidden="true"></i>Run Continuously</button>
                 <button type="button" class="rt-world-library-button is-danger" data-action="stop-continuous"><i class="fa-solid fa-stop" aria-hidden="true"></i>Stop Continuous</button>
                 <button type="button" class="rt-world-library-button rt-sim-advanced-only" data-action="refresh"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>Refresh</button>
@@ -109,11 +115,74 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     const reader = createChronicleReader();
     let replay, liveChart, lastChartSig, chartLabels = new Map(), selectedSite = '', latestTimeline = [];
     let closed = false, refreshSerial = 0, profileSerial = 0;
+    let cotStream = null, cotStreamWorldId = '', cotRafId = 0, liveStreamProgress = null;
     const lifetime = new AbortController();
+    function stopCotStream() {
+        if (cotRafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(cotRafId);
+        cotRafId = 0;
+        cotStream?.close?.();
+        cotStream = null;
+        cotStreamWorldId = '';
+        liveStreamProgress = null;
+    }
+    function paintLiveCot() {
+        const liveCot = host.querySelector('[data-live-cot]');
+        if (!liveCot) return;
+        const tickRunning = pendingAction === 'advance' || Boolean(current?.activeRun);
+        const progress = liveStreamProgress || current?.liveProgress;
+        const showCot = Boolean(simulation) && tickRunning;
+        liveCot.hidden = !showCot;
+        if (!showCot) return;
+        const summary = host.querySelector('[data-live-cot-summary]');
+        const tools = host.querySelector('[data-live-cot-tools]');
+        const text = host.querySelector('[data-live-cot-text]');
+        const phaseLabel = progress?.phase || 'Waiting for model…';
+        if (summary) summary.textContent = `Live chain of thought · ${phaseLabel}`;
+        if (tools) {
+            const toolList = Array.isArray(progress?.toolCalls) ? progress.toolCalls : [];
+            tools.hidden = !toolList.length;
+            tools.textContent = toolList.length ? `Tools: ${toolList.join(' → ')}` : '';
+        }
+        if (text) {
+            const body = progress?.reasoning
+                || (progress?.output ? `(Response preview)\n${progress.output}` : 'Waiting for reasoning or response tokens…');
+            const nearBottom = text.scrollHeight - text.clientHeight - text.scrollTop < 48;
+            text.textContent = body;
+            if (nearBottom) text.scrollTop = text.scrollHeight;
+        }
+    }
+    function scheduleCotPaint() {
+        if (closed) return;
+        if (typeof requestAnimationFrame !== 'function') {
+            paintLiveCot();
+            return;
+        }
+        if (cotRafId) return;
+        cotRafId = requestAnimationFrame(() => {
+            cotRafId = 0;
+            if (!closed) paintLiveCot();
+        });
+    }
+    function ensureCotStream() {
+        const nextWorldId = simulation?.worldId || '';
+        if (closed || !nextWorldId || typeof EventSource !== 'function') return;
+        if (cotStream && cotStreamWorldId === nextWorldId) return;
+        stopCotStream();
+        cotStreamWorldId = nextWorldId;
+        cotStream = new EventSource(`/api/multihog/worlds/simulation/stream?worldId=${encodeURIComponent(nextWorldId)}`);
+        cotStream.onmessage = event => {
+            if (closed) return;
+            try {
+                liveStreamProgress = JSON.parse(event.data);
+            } catch { return; }
+            scheduleCotPaint();
+        };
+    }
     function invalidatePanel() {
         closed = true;
         refreshSerial++;
         profileSerial++;
+        stopCotStream();
         lifetime.abort();
         replay?.clear();
         liveChart?.dispose();
@@ -169,8 +238,15 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             const journeys = (current?.journeys || []).filter(journey => journey.status === 'in_transit');
             const journeyCount = journeys.length;
             if (journeyCount > 0) headlineParts.push(`${journeyCount} active journey${journeyCount === 1 ? '' : 's'}`);
-            if (tickRunning) headlineParts.push('Tick in progress…');
-            else if (scheduleEnabled) headlineParts.push('Running continuously');
+            if (tickRunning) {
+                const elapsedSec = current?.activeRun?.createdAt
+                    ? Math.max(0, Math.floor((Date.now() - Number(current.activeRun.createdAt)) / 1000))
+                    : 0;
+                const elapsedLabel = elapsedSec >= 60
+                    ? `${Math.floor(elapsedSec / 60)}m ${elapsedSec % 60}s`
+                    : `${elapsedSec}s`;
+                headlineParts.push(elapsedSec > 0 ? `Tick in progress (${elapsedLabel})…` : 'Tick in progress…');
+            } else if (scheduleEnabled) headlineParts.push('Running continuously');
             else if (startingSchedule) headlineParts.push('Starting continuous simulation…');
             else headlineParts.push('Idle');
             runtime.append(node('p', 'rt-simulation-identity', headlineParts.join(' · ')));
@@ -197,6 +273,12 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         stopBtn.hidden = !current?.schedule?.enabled;
         const contBtn = host.querySelector('[data-action="continuous"]');
         contBtn.hidden = Boolean(current?.schedule?.enabled);
+        const cancelBtn = host.querySelector('[data-action="cancel-tick"]');
+        if (cancelBtn) {
+            const canCancel = Boolean(simulation) && (Boolean(current?.activeRun) || pendingAction === 'advance');
+            cancelBtn.hidden = !canCancel;
+            cancelBtn.disabled = !canCancel || pendingAction === 'cancel-tick';
+        }
         host.querySelector('[data-action="refresh"]').disabled ||= !simulation;
         host.querySelector('[data-action="export"]').disabled ||= !current || Boolean(current.activeRun);
         host.querySelector('[data-action="launch"]').disabled ||= !current || Boolean(current.activeRun);
@@ -204,6 +286,8 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             runtime.append(node('p', 'rt-world-library-help',
                 `Automatic ticks: +${current.schedule.advanceMinutes / 60} h every ${current.schedule.intervalMs / 1000} real second${current.schedule.intervalMs === 1000 ? '' : 's'}.`));
         }
+        ensureCotStream();
+        paintLiveCot();
         syncPresetHighlights();
     }
     async function refreshTimeline(serial) {
@@ -409,6 +493,32 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             }
             return;
         }
+        if (action === 'cancel-tick') {
+            if (!simulation || !current || closed || pendingAction === 'cancel-tick') return;
+            const prevPending = pendingAction;
+            pendingAction = 'cancel-tick';
+            render();
+            try {
+                const key = `cancel:${simulation.worldId}:${current.activeRun?.id || current.revision}`;
+                const args = simulationMutations.get(key, () => ({ worldId: simulation.worldId, expectedRevision: current.revision }));
+                try {
+                    await cancelWorldSimulationTick(args.worldId, args.expectedRevision, { mutationId: args.mutationId, signal: lifetime.signal });
+                    simulationMutations.acknowledge(key);
+                } catch (error) {
+                    simulationMutations.fail(key, error);
+                    throw error;
+                }
+                report('Tick cancelled.');
+                await refresh();
+                if (!closed) onChanged();
+            } catch (error) {
+                report(error.message);
+            } finally {
+                pendingAction = prevPending === 'advance' ? '' : prevPending;
+                render();
+            }
+            return;
+        }
         if (!action || pendingAction || closed) return;
         invalidateRefresh();
         pendingAction = action;
@@ -427,6 +537,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 operationFences.clear();
                 report('Independent simulation ready.');
                 await refresh();
+                if (!closed) onChanged();
             } else if (action === 'advance') {
                 const selectedProfile = (await listWorldSimulationProfiles({ signal: lifetime.signal })).find(item => item.id === profile.value);
                 if (!selectedProfile) throw new Error('Choose an available generation profile.');
@@ -477,6 +588,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 }
                 report('Continuous simulation started on the server.');
                 render();
+                if (!closed) onChanged();
             } else if (action === 'stop-continuous') {
                 const schedule = current?.schedule;
                 if (!schedule?.enabled) return;
@@ -500,6 +612,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
                 }
                 report('Continuous simulation stopped; the current world is preserved.');
                 render();
+                if (!closed) onChanged();
             } else if (action === 'refresh') {
                 await refresh();
                 report('World status refreshed.');
@@ -582,7 +695,9 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     if (closed) return exported;
     render();
     const poller = setInterval(() => {
-        if (!closed && simulation && !pendingAction && !refreshing) void refresh().catch(error => report(error.message));
+        if (!closed && simulation && (!pendingAction || pendingAction === 'advance') && !refreshing) {
+            void refresh().catch(error => { if (!pendingAction) report(error.message); });
+        }
     }, 2000);
     try { await dialog.show(); } finally { clearInterval(poller); invalidatePanel(); }
     return exported;

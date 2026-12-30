@@ -1,5 +1,5 @@
 /**
- * quests.js — Multihog D&D Framework
+ * quests.js — Multihog Simulation Sandbox
  * Pure quest display and deadline calculations; no browser state authority.
  */
 

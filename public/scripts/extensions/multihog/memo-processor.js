@@ -1,7 +1,7 @@
 import { CALENDAR_DATE_PATTERN, CAMPAIGN_DATE_PATTERN, CALENDAR_EPOCH, MILLISECONDS_PER_DAY, parseCalendarDate, normalizeCalendarDates } from '../../multihog/calendar-date.js';
 import { foldLegacyPlayerXp } from '../../multihog/player-xp.js';
 /**
- * memo-processor.js — Multihog D&D Framework
+ * memo-processor.js — Multihog Simulation Sandbox
  * Pure text/logic utilities for memo management and state model context assembly.
  * Handles [TAG]...[/TAG] block merging, deduplication, delta computation,
  * lorebook assembly, and quest text serialization.

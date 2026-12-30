@@ -1,4 +1,4 @@
-# Multihog D&D Framework
+# Multihog Simulation Sandbox
 
 This directory contains the Multihog framework integrated into the standalone SillyTavern fork. It is not installed as a separate third-party extension. For installation and updates, follow the repository-root [README](../../../README.md); for current feature behavior, see the [Adventure Companion manual](docs/multihogDnDdoc.md).
 
@@ -8,7 +8,7 @@ Started off as a humble "RPG State Tracker" but has since expanded into a more a
 
 By default, ships with a plug-and-play "hardcore" setup that can best be described as simulation autism. Actions have consequences, and there is no scaling. The dragon will kick you to the curb even if you're level 2. The core aim and philosophy is to deliver an immersive experience through robust simulation logic, using realistic time passage as the backbone that ties into numerous other systems, and this aforementioned "player-agnosticism/neutrality." Fundamentally it acts as a cohesive RPG framework as well as an anti-sycophancy system.
 
-I know it says "D&D Framework," but in addition to fantasy, the system works just as well for casual "slice of life" scenarios, modern settings, or anything else imaginable, so you're by no means limited to wizards and goblins. Everything is FULLY customizable and homebrew-friendly, complete with AI wizards, so next to no technical knowledge is required.
+I know it started as a D&D framework, but in addition to fantasy, the system works just as well for casual "slice of life" scenarios, modern settings, or anything else imaginable, so you're by no means limited to wizards and goblins. Everything is FULLY customizable and homebrew-friendly, complete with AI wizards, so next to no technical knowledge is required.
 
 ---
 

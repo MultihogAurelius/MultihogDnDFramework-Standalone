@@ -176,6 +176,75 @@ export class WorldSimulationRuntime {
         this.app = app;
         this.userRoot = userRoot;
         this.testHooks = testHooks;
+        this.liveProgress = new Map();
+        this.liveListeners = new Map();
+    }
+
+    /** Subscribe to in-memory live progress updates for a running simulation tick. */
+    subscribeLiveProgress(worldId, listener) {
+        const key = String(worldId || '');
+        if (!key || typeof listener !== 'function') return () => {};
+        let set = this.liveListeners.get(key);
+        if (!set) {
+            set = new Set();
+            this.liveListeners.set(key, set);
+        }
+        set.add(listener);
+        return () => {
+            set.delete(listener);
+            if (!set.size) this.liveListeners.delete(key);
+        };
+    }
+
+    #emitLiveProgress(worldId, payload) {
+        const set = this.liveListeners.get(String(worldId || ''));
+        if (!set) return;
+        for (const listener of set) {
+            try { listener(payload); } catch { /* ignore disconnected listener */ }
+        }
+    }
+
+    /** Record bounded in-memory streaming progress (CoT, tool calls, phase) for a running tick. */
+    recordLiveProgress(worldId, runId, { reset = false, phase, reasoningDelta, outputDelta, toolCall, round } = {}) {
+        const key = String(worldId || '');
+        if (!key || !runId) return;
+        const MAX_REASONING = 12000;
+        const MAX_OUTPUT = 2000;
+        const prev = (!reset && this.liveProgress.get(key)?.runId === runId)
+            ? this.liveProgress.get(key)
+            : { runId, phase: '', reasoning: '', output: '', toolCalls: [], round: 0, updatedAt: Date.now() };
+        const next = {
+            ...prev,
+            runId,
+            ...(phase !== undefined ? { phase: String(phase).slice(0, 120) } : {}),
+            ...(round !== undefined ? { round: Number(round) || 0 } : {}),
+            updatedAt: Date.now(),
+        };
+        if (reasoningDelta) {
+            const combined = prev.reasoning + String(reasoningDelta);
+            next.reasoning = combined.length > MAX_REASONING ? combined.slice(-MAX_REASONING) : combined;
+        }
+        if (outputDelta) {
+            const combined = prev.output + String(outputDelta);
+            next.output = combined.length > MAX_OUTPUT ? combined.slice(-MAX_OUTPUT) : combined;
+        }
+        if (toolCall) {
+            next.toolCalls = [...prev.toolCalls.slice(-7), String(toolCall).slice(0, 80)];
+        }
+        this.liveProgress.set(key, next);
+        this.#emitLiveProgress(key, { ...next, toolCalls: [...next.toolCalls] });
+    }
+
+    getLiveProgress(worldId, runId) {
+        const entry = this.liveProgress.get(String(worldId || ''));
+        if (!entry || (runId && entry.runId !== runId)) return null;
+        return { ...entry, toolCalls: [...entry.toolCalls] };
+    }
+
+    clearLiveProgress(worldId) {
+        const key = String(worldId || '');
+        this.liveProgress.delete(key);
+        this.#emitLiveProgress(key, null);
     }
 
     get facade() { return { database: this.database, userRoot: this.userRoot, testHooks: this.testHooks }; }
@@ -225,6 +294,54 @@ export class WorldSimulationRuntime {
         return result;
     }
 
+    delete({ worldId, expectedRevision, mutationId }) {
+        const id = requiredWorldId(worldId);
+        requiredRevision(expectedRevision);
+        const result = this.#mutation(mutationId, { action: 'world.simulation.delete', worldId: id, expectedRevision }, () => {
+            const world = worldRow(this.database, id);
+            if (Number(world.revision) !== Number(expectedRevision)) {
+                throw new MultihogRevisionConflictError(Number(expectedRevision), Number(world.revision), 'The independent world changed.');
+            }
+            const now = Date.now();
+            const runningJob = this.database.prepare(`SELECT j.id FROM multihog_world_generation_jobs j
+                JOIN multihog_world_generation_runs r ON r.id = j.run_id
+                WHERE j.world_id = ? AND r.status IN ('queued', 'streaming')
+                  AND j.status = 'running' AND COALESCE(j.lease_expires_at, 0) > ?
+                LIMIT 1`).get(id, now);
+            if (runningJob) {
+                throw new MultihogStateError('This independent world has a tick in progress. Wait for it to finish before deleting.',
+                    'WORLD_SIMULATION_IN_PROGRESS', 409);
+            }
+            const config = this.database.prepare(`SELECT payload FROM multihog_components
+                WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(id);
+            const scopeId = String(parse(config?.payload, {})?.lorebookScopeId || id);
+            this.database.prepare('DELETE FROM multihog_components WHERE scope_type = \'campaign\' AND scope_id = ?').run(id);
+            const bookIds = this.database.prepare('SELECT lorebook_id FROM scope_books WHERE scope_id = ?').all(scopeId)
+                .map(row => Number(row.lorebook_id));
+            this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(scopeId);
+            this.database.prepare('DELETE FROM mutation_receipts WHERE scope_id = ?').run(scopeId);
+            this.database.prepare('DELETE FROM scope_books WHERE scope_id = ?').run(scopeId);
+            this.database.prepare('DELETE FROM scope_state WHERE scope_id = ?').run(scopeId);
+            for (const bookId of bookIds) {
+                const stillReferenced = this.database.prepare('SELECT 1 FROM scope_books WHERE lorebook_id = ? LIMIT 1').get(bookId);
+                if (stillReferenced) continue;
+                const book = this.database.prepare('SELECT id, name, projection_checksum FROM lorebooks WHERE id = ?').get(bookId);
+                if (!book) continue;
+                if (book.projection_checksum !== null) {
+                    const filename = `${String(book.name || '').replace(/[<>:"/\\|?*]/g, '_')}.json`;
+                    this.database.prepare(`INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?)
+                        ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at`).run(filename, now);
+                }
+                this.database.prepare('DELETE FROM lorebooks WHERE id = ?').run(book.id);
+            }
+            // Cascades multihog_world_schedules, runs, jobs, evolution_history, and chronicle_accounts.
+            this.database.prepare('DELETE FROM multihog_world_simulations WHERE id = ?').run(id);
+            return { deleted: true, simulationId: id, worldId: id, revision: expectedRevision };
+        });
+        try { this.lore.reconcileProjections(); } catch { /* Dirty projections retry without undoing the committed delete. */ }
+        return result;
+    }
+
     list() {
         return readSnapshot(this.database, () => this.database.prepare('SELECT * FROM multihog_world_simulations ORDER BY created_at DESC').all().map(row => ({
             simulationId: row.id, worldId: row.id, libraryWorldId: row.library_world_id,
@@ -271,6 +388,7 @@ export class WorldSimulationRuntime {
                     component, this.repository.getStoredComponent('campaign', row.id, component).revision,
                 ])),
                 activeRun: active ? runView(this.database, active) : null,
+                liveProgress: active ? this.getLiveProgress(row.id, active.id) : null,
                 schedule: this.getSchedule(row.id),
             };
         });
@@ -344,6 +462,44 @@ export class WorldSimulationRuntime {
             profileId, expectedProfileRevision, options: intent }, () => this.#enqueueTick({
             id, expectedRevision, profileId, expectedProfileRevision, intent, mutationId,
         }));
+    }
+
+    /** Abort any queued, retry-pending, or running tick for this world so the scheduler stops resuming it. */
+    cancelActiveTick({ worldId, expectedRevision, mutationId }) {
+        const id = requiredWorldId(worldId);
+        requiredRevision(expectedRevision);
+        requiredMutationId(mutationId);
+        return this.#mutation(mutationId, { action: 'world.simulation.cancel', worldId: id, expectedRevision }, () => {
+            const world = worldRow(this.database, id);
+            if (Number(world.revision) !== Number(expectedRevision)) {
+                throw new MultihogRevisionConflictError(Number(expectedRevision), Number(world.revision), 'The independent world changed.');
+            }
+            const activeRuns = this.database.prepare(`SELECT id FROM multihog_world_generation_runs
+                WHERE world_id = ? AND status IN ('queued', 'streaming')`).all(id);
+            const now = Date.now();
+            const cancelError = json({ code: 'WORLD_SIMULATION_CANCELLED', message: 'Tick cancelled by user.' });
+            const runIds = [];
+            for (const run of activeRuns) {
+                runIds.push(run.id);
+                const jobs = this.database.prepare(`SELECT * FROM multihog_world_generation_jobs
+                    WHERE run_id = ? AND status IN ('queued', 'waiting_retry', 'running')`).all(run.id);
+                for (const job of jobs) disableScheduleForJob(this.database, job, now);
+                this.database.prepare(`UPDATE multihog_world_generation_jobs
+                    SET status = 'cancelled', error_json = ?, lease_token = NULL, lease_expires_at = NULL,
+                        next_attempt_at = NULL, updated_at = ?, completed_at = ?
+                    WHERE run_id = ? AND status IN ('queued', 'waiting_retry', 'running')`)
+                    .run(cancelError, now, now, run.id);
+                this.database.prepare(`UPDATE multihog_world_generation_runs
+                    SET status = 'aborted', error_json = ?, updated_at = ?
+                    WHERE id = ?`).run(cancelError, now, run.id);
+            }
+            if (runIds.length || world.status === 'running') {
+                this.database.prepare('UPDATE multihog_world_simulations SET status = \'ready\', updated_at = ? WHERE id = ?')
+                    .run(now, id);
+            }
+            this.clearLiveProgress(id);
+            return { cancelled: runIds.length > 0, worldId: id, runIds, revision: Number(world.revision) };
+        });
     }
 
     /** Claim a due slot and enqueue its job in the same durable transaction. */

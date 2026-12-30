@@ -59,13 +59,13 @@ export async function createOrSelectGameMasterCard(options = {}) {
         const selected = index >= 0;
         if (selected) {
             await selectCharacterById(index);
-            if (created) globalThis.toastr?.success?.(`Created and selected "${name}".`, 'Multihog D&D Framework');
-            else globalThis.toastr?.info?.(`"${name}" already exists — selected it.`, 'Multihog D&D Framework');
+            if (created) globalThis.toastr?.success?.(`Created and selected "${name}".`, 'Multihog Simulation Sandbox');
+            else globalThis.toastr?.info?.(`"${name}" already exists — selected it.`, 'Multihog Simulation Sandbox');
         }
         return { ok: true, created, selected, avatar, name };
     } catch (err) {
         const msg = String(err?.message || err || 'Failed to open the narrator card.');
-        globalThis.toastr?.error?.(msg.substring(0, 180), 'Multihog D&D Framework');
+        globalThis.toastr?.error?.(msg.substring(0, 180), 'Multihog Simulation Sandbox');
         return { ok: false, created, selected: false, avatar, name };
     }
 }

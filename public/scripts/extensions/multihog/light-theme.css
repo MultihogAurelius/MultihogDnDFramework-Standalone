@@ -1479,6 +1479,17 @@ body.rt-theme-light-active .rt-sim-regional-report {
     border-left-color: rgba(3, 105, 161, .52);
     background: rgba(14, 116, 144, .07);
 }
+body.rt-theme-light-active .rt-sim-live-cot {
+    border-color: rgba(3, 105, 161, .28);
+    background: rgba(14, 116, 144, .06);
+}
+body.rt-theme-light-active .rt-sim-live-cot > summary {
+    color: #0c4a6e;
+}
+body.rt-theme-light-active .rt-sim-live-cot-text {
+    background: rgba(255, 255, 255, .72);
+    color: #0f172a;
+}
 
 /* ── Spectator Mode (Light Theme) ───────────────────────────────────────── */
 body.rt-theme-light-active #spectator-mode-toggle.is-spectating {

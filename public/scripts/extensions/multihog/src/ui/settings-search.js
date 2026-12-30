@@ -1,5 +1,5 @@
 /**
- * settings-search.js — Multihog D&D Framework
+ * settings-search.js — Multihog Simulation Sandbox
  *
  * Keyword search for the floating settings window. Filters nested drawers
  * across tabs so a setting can be found without knowing which section it lives in.

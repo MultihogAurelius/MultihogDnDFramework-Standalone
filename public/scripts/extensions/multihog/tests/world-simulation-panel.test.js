@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
     launchWorld: vi.fn(),
     startSim: vi.fn(),
     advanceSim: vi.fn(),
+    cancelSim: vi.fn(),
     setSchedule: vi.fn(),
     openWorldChat: vi.fn(),
     onChanged: vi.fn(),
@@ -69,6 +70,7 @@ vi.mock('../../../multihog/world-library-client.js', async importOriginal => {
         launchSavedWorld: state.launchWorld,
         startWorldSimulation: state.startSim,
         advanceWorldSimulation: state.advanceSim,
+        cancelWorldSimulationTick: state.cancelSim,
         setWorldSimulationSchedule: state.setSchedule,
     };
 });
@@ -177,7 +179,7 @@ beforeEach(() => {
     state.identity = { state: 'unloaded', chatId: '' };
     state.promptValue = 'Foo';
     for (const fn of [state.listSimulations, state.getStatus, state.getTimeline, state.listProfiles,
-        state.previewWorld, state.exportSim, state.launchWorld, state.startSim, state.advanceSim,
+        state.previewWorld, state.exportSim, state.launchWorld, state.startSim, state.advanceSim, state.cancelSim,
         state.setSchedule, state.openWorldChat, state.onChanged]) fn.mockReset();
     state.listSimulations.mockResolvedValue([{
         simulationId: 'sim-1', worldId: 'sim-1', libraryWorldId: 'lib-1', libraryRevision: 4,
@@ -439,11 +441,128 @@ describe('world simulation panel UX', () => {
         await panel.promise;
     });
 
+    it('displays live chain of thought, phase, and tools while a tick is running', async () => {
+        state.getStatus.mockResolvedValueOnce(statusFixture({
+            activeRun: { id: 'run-1', createdAt: Date.now() - 12000 },
+            liveProgress: {
+                runId: 'run-1',
+                phase: 'Thinking…',
+                reasoning: 'Evaluating Hearthwick grain blockade.',
+                output: '',
+                toolCalls: ['map_inspect', 'map_update'],
+            },
+        }));
+        const panel = await openPanel();
+        const liveCot = panel.host.querySelector('[data-live-cot]');
+        expect(liveCot.hidden).toBe(false);
+        expect(panel.host.querySelector('[data-live-cot-summary]').textContent).toBe('Live chain of thought · Thinking…');
+        expect(panel.host.querySelector('[data-live-cot-tools]').textContent).toBe('Tools: map_inspect → map_update');
+        expect(panel.host.querySelector('[data-live-cot-text]').textContent).toBe('Evaluating Hearthwick grain blockade.');
+
+        state.getStatus.mockResolvedValueOnce(statusFixture({ activeRun: null, liveProgress: null }));
+        await panel.click('refresh');
+        await flush();
+        expect(liveCot.hidden).toBe(true);
+
+        panel.popup.close();
+        await panel.promise;
+    });
+
+    it('keeps polling live chain of thought while Advance World is pending', async () => {
+        const panel = await openPanel();
+        panel.host.querySelector('[data-profile]').value = 'prof-1';
+        panel.host.querySelector('[data-hours]').value = '8';
+        let resolveAdvance;
+        state.advanceSim.mockImplementationOnce(() => new Promise(resolve => { resolveAdvance = resolve; }));
+        const clickPromise = panel.click('advance');
+        await flush(100);
+
+        state.getStatus.mockResolvedValueOnce(statusFixture({
+            activeRun: { id: 'run-live', createdAt: Date.now() - 5000 },
+            liveProgress: {
+                runId: 'run-live',
+                phase: 'Thinking…',
+                reasoning: 'Streaming live thoughts during manual advance.',
+                output: '',
+                toolCalls: [],
+            },
+        }));
+        await vi.advanceTimersByTimeAsync(2000);
+        await flush(100);
+        expect(panel.host.querySelector('[data-live-cot]').hidden).toBe(false);
+        expect(panel.host.querySelector('[data-live-cot-text]').textContent)
+            .toBe('Streaming live thoughts during manual advance.');
+
+        state.getStatus.mockResolvedValueOnce(statusFixture({ activeRun: null, liveProgress: null }));
+        resolveAdvance({ result: { run: { jobs: [{ output: { timeLabel: 'Day 1, 16:00' } }] } } });
+        await clickPromise;
+        await flush(100);
+        expect(panel.host.querySelector('[data-live-cot]').hidden).toBe(true);
+
+        panel.popup.close();
+        await panel.promise;
+    });
+
     it('shows the start card and hides runtime controls when no runtime exists yet', async () => {
         state.listSimulations.mockResolvedValueOnce([]);
         const panel = await openPanel();
         expect(panel.host.querySelector('[data-start-card]').hidden).toBe(false);
         expect(panel.host.querySelector('[data-runtime-controls]').hidden).toBe(true);
+        panel.popup.close();
+        await panel.promise;
+    });
+
+    it('notifies onChanged when starting a simulation and toggling continuous mode', async () => {
+        state.listSimulations.mockResolvedValueOnce([]);
+        state.startSim.mockResolvedValueOnce({
+            simulationId: 'sim-2', worldId: 'sim-2', libraryWorldId: 'lib-1', libraryRevision: 4,
+            title: 'Sim World', revision: 1, status: 'idle', chatId: null, schedule: null,
+        });
+        const panel = await openPanel();
+        expect(state.onChanged).toHaveBeenCalledTimes(0);
+
+        await panel.click('start');
+        await flush();
+        expect(state.onChanged).toHaveBeenCalledTimes(1);
+
+        const enabledSchedule = {
+            revision: 1, enabled: true, advanceMinutes: 480, intervalMs: 5000,
+            profileId: 'prof-1', profileRevision: 2, options: {},
+        };
+        state.setSchedule.mockResolvedValueOnce({ schedule: enabledSchedule });
+        panel.host.querySelector('[data-profile]').value = 'prof-1';
+        panel.host.querySelector('[data-hours]').value = '8';
+        panel.host.querySelector('[data-interval]').value = '5';
+        await panel.click('continuous');
+        await flush();
+        expect(state.onChanged).toHaveBeenCalledTimes(2);
+
+        state.setSchedule.mockResolvedValueOnce({ schedule: { ...enabledSchedule, revision: 2, enabled: false } });
+        await panel.click('stop-continuous');
+        await flush();
+        expect(state.onChanged).toHaveBeenCalledTimes(3);
+
+        panel.popup.close();
+        await panel.promise;
+    });
+
+    it('shows Cancel Tick while a run is active and cancels it', async () => {
+        state.getStatus.mockResolvedValueOnce(statusFixture({ activeRun: { id: 'run-1', createdAt: Date.now() - 65000 } }));
+        state.cancelSim.mockResolvedValueOnce({ cancelled: true, worldId: 'sim-1', runIds: ['run-1'], revision: 7 });
+        state.getStatus.mockResolvedValueOnce(statusFixture({ activeRun: null }));
+        const panel = await openPanel();
+        const cancelBtn = panel.host.querySelector('[data-action="cancel-tick"]');
+        expect(cancelBtn.hidden).toBe(false);
+        expect(cancelBtn.disabled).toBe(false);
+
+        await panel.click('cancel-tick');
+        await flush();
+        expect(state.cancelSim).toHaveBeenCalledTimes(1);
+        expect(state.cancelSim.mock.calls[0][0]).toBe('sim-1');
+        expect(state.cancelSim.mock.calls[0][1]).toBe(7);
+        expect(state.onChanged).toHaveBeenCalledTimes(1);
+        expect(cancelBtn.hidden).toBe(true);
+
         panel.popup.close();
         await panel.promise;
     });

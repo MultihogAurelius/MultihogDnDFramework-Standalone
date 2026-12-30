@@ -23,7 +23,7 @@ export function renderExternalDriftMenu() {
             </summary>
             <fieldset data-drift-settings disabled style="min-width:0; display:grid; gap:6px; padding:6px;">
                 <div style="font-size:0.78em; opacity:0.8;">
-                    <a href="https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions/11" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i> Curveball &amp; RNG Guide</a>
+                    <a href="https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions/11" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i> Curveball &amp; RNG Guide</a>
                 </div>
                 <label>Dynamism Preset
                     <select data-drift-field="preset">${[...Object.keys(DYNAMISM_PRESETS), 'Custom'].map(preset => `<option>${preset}</option>`).join('')}</select>
