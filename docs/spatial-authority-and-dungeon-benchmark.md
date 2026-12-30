@@ -39,7 +39,7 @@ First-pass counts use the Narrator location before footer correction and require
 
 **Fissure relay.** A [local relay case](spatial-navigation-evidence/.cathedral-fissure-relay.mjs) reused three existing Cathedral actions to look from the lip, descend to the stones and climb back up. It used the same revisions, two seeds and settings as the campaigns. The [baseline](spatial-navigation-evidence/cathedral-fissure-relay-baseline/report.md) matched 4/5 checkpoints. Seed 42 returned successfully, and seed 43 narrated reaching the foot of the stairs just short of the first stone while its footer still placed the party above. The [preview](spatial-navigation-evidence/cathedral-fissure-relay-preview/report.md) matched 6/6 without correction, moving only on descent and ascent in both repeats. It supplied the mapped pack on entry and the parent gateway on return. The arrival prose was again lost from the committed message after combat initialization despite the correct footer. The preview passed this focused crossing check. Its effect on campaign completion remains inconclusive.
 
-**Next step · Post-Slice-3 handoff (optional live `inspect_connected_map` A/B check, then Slice 4 shadow judgment).** Slice 3 live dyno verification and the `TURN_BARRIER_PENDING` runner fix are complete. Before starting shadow judgment, optionally run a focused live check of `inspect_connected_map` (e.g., away from overlapping threshold previews) and rerun `cathedral-completion` to confirm post-turn `waiting_retry` draining clears turn 4 cleanly. Keep shadow judgment, committed occupancy, and consumer migration in separate slices.
+**Next step · Slice 4 · Shadow spatial judgment.** Go straight to the [Slice 4 handoff](#slice-4-shadow-spatial-judgment-handoff) below. Do **not** spend a cycle coaxing the model to call `inspect_connected_map` or running a standalone `cathedral-completion` rerun just to re-verify the `TURN_BARRIER_PENDING` fix (that fix will be exercised automatically in the next live campaign after Slice 4 is wired). Keep committed occupancy and consumer migration in separate slices.
 
 **Slice 3 · Read-only connected-map inspection, approach prose survival, combat `<retry_turn/>` footer, and campaign scoring implemented.**
 - **Read-only tool (`src/multihog/connected-map-inspection.js`).** Retains Slice 2 threshold previews as the comparison baseline and adds the private `inspect_connected_map` Narrator tool when the active unambiguous mapped site has at least one verified link. Resolves parent/child links strictly from `hostEntryId`, `hostAreaId`, and `entranceAreaId` against the frozen `promptSnapshot.lore.maps` (never `areas[0]`). Supports multi-hop exploration from already-inspected maps, disambiguates sibling entrances, deduplicates repeat calls, blocks `LOCKED`/`BLOCKED`/`DESTROYED`/`REMOVED`/`LEFT` gateways and stale links without inventing destinations, and caps traversal at 3 distinct maps / 6 calls per run (enforced across resume via `replayStored`). Never mutates DB, knowledge, lore, tracker, or time, and is stripped from tool drawers and `visibleToolMessage`.
@@ -77,8 +77,52 @@ node scripts/test-spatial-navigation-prompt.js --summarize cathedral-completion-
 - **Cost and agent recovery.** Mean latency was essentially flat vs. Slice 2 (`6113.5 ms` vs. `6120.6 ms` per call; p95 `13117 ms` vs. `13036 ms`, `n=207` vs. `n=208`). Completion tokens averaged `970.9` (vs. `891.1`) and reasoning tokens `661.6` (vs. `601.9`). Narrator tool schema footprint was flat (`826.8` vs. `830.6` reference tokens per call). Agent validation recoveries: `map-updater` (`building-intent`) recovered `5` passes, `combat-initializer` recovered `3` passes, and `lorebook-agent` (`ordinary`) had `3` scheduled retries (`2` recovered, `1` exhausted: `record[0].fields["Strengths"]` array ×2 and `LOC:13` unplaced anchor ×1). In `cathedral-completion` r2 t4, the runner hit `TURN_BARRIER_PENDING` waiting on that queued `lorebook-agent` retry.
 
 **Takeaway & runner fix for next handoff.** Two Slice 3 fixes are **verified live**: streamed approach prose survives `start_combat` (`5/5`), and `<retry_turn/>` stay footers commit without `NARRATOR_LOCATION_INVALID` (`0` errors).
-- **Fixed (`TURN_BARRIER_PENDING` runner drain).** `cathedral-completion` r2 t3 ended with `lorebook-agent` still in `waiting_retry` (attempt 2 of 4 allowed by `src/multihog/repository.js`) because `drainTurn` in `scripts/test-spatial-navigation-prompt.js` stopped waiting at `--retries 1`, triggering `TURN_BARRIER_PENDING` on turn 4. `drainTurn` now keeps draining non-narrator post-turn `waiting_retry` jobs up to `Math.max(retries, POST_TURN_RETRY_WAIT_LIMIT)` (`8`, matching `scripts/test-transit-prompt.js`) while still respecting `--retries` for Narrator retries and emitting every `scheduled-retry` event.
-- **Open before Slice 4 (shadow spatial judgment):** (1) `inspect_connected_map` was offered 46 times and called **0** times — run a focused live check where threshold previews do not already supply the needed context before deciding whether to keep, tune, or drop the tool; and (2) `combat` turns stall the scripted route early (`5/8` stalled in play), so neither `cathedral-completion` run reached reload (`0/0` reload checks).
+- **Fixed (`TURN_BARRIER_PENDING` runner drain, `dabbd42e2`).** `cathedral-completion` r2 t3 ended with `lorebook-agent` still in `waiting_retry` (attempt 2 of 4 allowed by `src/multihog/repository.js`) because `drainTurn` in `scripts/test-spatial-navigation-prompt.js` stopped waiting at `--retries 1`, triggering `TURN_BARRIER_PENDING` on turn 4. `drainTurn` now keeps draining non-narrator post-turn `waiting_retry` jobs up to `Math.max(retries, POST_TURN_RETRY_WAIT_LIMIT)` (`8`, matching `scripts/test-transit-prompt.js`) while still respecting `--retries` for Narrator retries and emitting every `scheduled-retry` event.
+- **Parked (`inspect_connected_map`).** Offered 46 times, called **0** times (`0` errors). Leave it as-is for now — proactive server-delivered threshold previews already carry the deterministic pre-narration load. Only revisit (tune, keep, or remove) `inspect_connected_map` if Slice 4 shadow judgment exposes real multi-hop misses that threshold previews cannot cover.
+- **Open (not blocking Slice 4):** `combat` turns continue to stall the scripted route early (`5/8` stalled in play), so neither `cathedral-completion` run reached reload (`0/0` reload checks).
+
+### Slice 4 · Shadow spatial judgment handoff
+
+**Goal.** Measure whether an independent, read-only Spatial Agent can judge post-narration occupancy more accurately than the Narrator's textual `Location` footer, moving toward near-determinism where registered location always matches the narrator-intended location (without giving the shadow pass write authority yet).
+
+**Why this comes next (instead of more Slice 3 tuning).**
+- Proactive context delivery (Slice 2 threshold previews) works deterministically; reactive tool pulling (`inspect_connected_map`) had `0/46` calls live.
+- You cannot get near-determinism from footer wording or regex parsing. First prove an independent adjudicator on **already-saved recorded scenes**, then commit one versioned spatial fact and render the footer from it (Slice 5), then retire `findLatestDungeonLocation` and independent footer parsers (Slice 6).
+
+**What to build (read-only, zero write authority):**
+1. **Shadow Spatial Agent & compact graph builder.**
+   - Construct a compact graph spanning the relevant hierarchy: scoped `siteId` / `areaId` pairs, parent gateways, `entranceAreaId` links, connections, and route states (`LOCKED`/`BLOCKED`/`DESTROYED`/open). Keep detailed local room descriptions with the Narrator.
+   - Supply: previous committed occupancy, player intent, authoritative tool outcomes (e.g., committed travel), and completed narration.
+   - **Exclude** from the independent pass: offered `<choices>`, private reasoning (`reasoning_content`), and the Narrator's proposed `Location` footer.
+   - Output a structured shadow verdict distinguishing: `stay`, `move` (with target `siteId`/`areaId` and crossed gateways), `unmapped` (genuinely unmapped destination), or `insufficient_evidence`, plus the supporting prose passage. Never force a choice from existing rooms when the prose doesn't support one.
+   - Keep zero write authority — never mutate chat messages, SQLite occupancy, tracker state, or lorebooks in Slice 4.
+2. **Offline/shadow replay harness against saved evidence corpora.**
+   - Replay the **same recorded scenes** from existing local evidence under `docs/spatial-navigation-evidence/`:
+     - `cathedral-completion-baseline-reload/evidence.jsonl` (`dd6f8aaf5`)
+     - `cathedral-completion-preview/evidence.jsonl` (`060ad2206`)
+     - `cathedral-completion-slice3/evidence.jsonl` (`a42ffdb73`)
+     - `cathedral-fissure-relay-baseline/` and `cathedral-fissure-relay-preview/`
+   - Support `--dry-run`, `--case`, `--retries`, `--save`, and `--model` (respecting single-slot sequential execution and uncapped local completions).
+3. **Deterministic unit tests.**
+   - Cover graph construction (parent/child links, `entranceAreaId`, blocked/stale routes, sibling disambiguation), input redaction (confirm choices, reasoning, and proposed footer are stripped), verdict validation (rejecting unknown IDs, disallowing forced fabrication), and zero-mutation guarantees.
+
+**What to measure and report (comparison on identical recorded scenes):**
+- Agreement and disagreement matrix between: (a) existing Narrator footer, (b) independent shadow verdict, and (c) footer-plus-shadow reconciliation.
+- **Wrong-footer catches** vs. **regressions** (how often the shadow pass damages an already-correct footer).
+- Separate **wrong destination in prose** from **wrong interpretation of accurate prose**.
+- Count `unmapped` / `insufficient_evidence` restraint cases and any **multi-hop misses** where threshold previews did not supply destination facts (this decides the fate of `inspect_connected_map`).
+- Graph size and token / latency cost per adjudicated turn as worlds grow.
+
+**Exit criteria before starting Slice 5 (committed occupancy):**
+- Shadow pass beats or cleanly guards the Narrator footer on the saved corpora with measured, explained regressions (if any).
+- Clear evidence-backed verdict on whether Slice 5 should use the independent pass alone, a reconciliation gate (footer + shadow agreeing before commit), or a redesigned adjudication boundary.
+- Clear verdict on whether `inspect_connected_map` is needed for multi-hop gaps or can be removed under negative engineering.
+
+**Do NOT do in Slice 4:**
+- Do not persist shadow verdicts as authoritative occupancy or render footers from them yet (that is Slice 5).
+- Do not remove `findLatestDungeonLocation` or migrate consumers yet (that is Slice 6).
+- Do not spend time trying to force `inspect_connected_map` calls before shadow evidence shows a real multi-hop gap.
+- Do not add a standalone `cathedral-completion` rerun just for `TURN_BARRIER_PENDING` (it will be verified automatically in the next live campaign run).
 
 ### Files for the next slice
 
