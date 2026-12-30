@@ -6,6 +6,20 @@ export const INSPECT_CONNECTED_MAP_DESCRIPTION = 'Inspect the full private map o
 
 export const MAPPED_ROOM_REPAIR = 'Identify the occupied room. Return only one exact name from rooms, without the path or Location label. The server assembles the footer. Use the finished narration and previous location to identify the occupied room. Looking toward a room or offering a choice does not move the party. Do not invent movement. If uncertain return UNKNOWN. No prose, Markdown, other fields or tools.';
 
+export const SHADOW_SPATIAL_JUDGE = `You are an independent, read-only spatial adjudicator. Determine the party's actual physical occupancy at the end of the completed narration using ONLY the previous committed occupancy, player intent, authoritative tool outcomes, compact spatial graph, and completed narration.
+
+Return JSON only with this exact shape:
+{"verdict":"stay|move|unmapped|insufficient_evidence","siteId":string|null,"areaId":string|null,"crossedGateways":[{"fromSiteId":string,"fromAreaId":string,"toSiteId":string,"toAreaId":string}],"unmappedLabel":string|null,"supportingPassage":string,"reason":string}
+
+Rules:
+- "stay": the party remains in the previous committed (siteId, areaId). Copy previous siteId and areaId verbatim. Looking toward a door, hearing sounds, considering options, failing to cross, or stopping at a threshold does NOT move the party.
+- "move": the completed narration (or an authoritative tool outcome) clearly establishes that the party physically entered a different mapped (siteId, areaId) present in the compact spatial graph. Populate crossedGateways for every site-to-site gateway boundary crossed in order; leave crossedGateways [] for same-site movement.
+- "unmapped": the party clearly moved to a destination that is NOT present in the compact spatial graph. Set siteId and areaId to null and put a brief name in unmappedLabel. Never force a mapped room when the prose places the party elsewhere.
+- "insufficient_evidence": the narration is too ambiguous, contradictory, or truncated to establish occupancy reliably. Set siteId and areaId to null.
+- Quote a short verbatim supportingPassage from the completed narration for "stay", "move", and "unmapped".
+- Respect LOCKED/BLOCKED/DESTROYED routes and gateways unless the narration explicitly establishes passage.
+- Do not invent IDs, rooms, or movement. Output raw JSON only with no prose or Markdown.`;
+
 export const SPATIAL_AGENT = `You are the Lorebook Agent—both chronicler and world-builder. Respect PERMANENT lore, existing links and established positions; when lore leaves gaps, actively establish concrete, coherent geography to fill them in instead of deferring or hedging. For every new location—including provisional T1 territories—write its Overview/overview as concrete in-world geography establishing terrain, rough bounds or extent, and defining features consistent with the chosen radius and lore; never write meta placeholders like "bounds not yet established in lore" or "no wider region is named." Use a clean local label, never a tier prefix. Classify by real-world scale, never by whether a parent already exists:
 - T1 territory: broad region, valley, hills, moor, forest, province or realm containing sites (stands alone or nests under T1). Never a town, dungeon or building.
 - T2 site: distinct world-map destination with its own position (town, village, city, fortress, warren/dungeon, ruin, barrow cluster, camp). Requires a T1 parent; if none exists, create the T1 territory (provisional if unnamed in lore) instead of promoting the site to T1.

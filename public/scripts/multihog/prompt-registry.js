@@ -1341,6 +1341,16 @@ function buildStaticEntries() {
             getText: () => spatialPrompts.MAPPED_ROOM_REPAIR,
         }),
         makeReadonlyEntry({
+            id: 'readonly.shadowSpatialJudge',
+            name: 'Shadow Spatial Judge (Read-Only)',
+            category: 'narrator',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Independently adjudicates post-narration occupancy (stay, move, unmapped, insufficient_evidence) from redacted narration and a compact spatial graph with zero write authority.',
+            whenSent: 'Offline shadow replay harness over recorded evidence corpora (Slice 4 evaluation only).',
+            readonlyReason: 'Read-only evaluation contract bound to scoped graph IDs and strict input redaction.',
+            getText: () => spatialPrompts.SHADOW_SPATIAL_JUDGE,
+        }),
+        makeReadonlyEntry({
             id: 'readonly.stateMemoInjectPreamble',
             name: 'State Memo Injection Preamble',
             category: 'narrator',
