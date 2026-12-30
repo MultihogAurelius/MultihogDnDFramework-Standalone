@@ -592,9 +592,31 @@ export async function reconcileSpatialOccupancy({
         errors: reconResult.errors,
     });
 
+    if (reconResult.ok && reconResult.verdict.kind === 'uncertain' && previous?.kind === 'uncertain') {
+        const occupancy = {
+            version: SPATIAL_OCCUPANCY_VERSION,
+            kind: 'uncertain',
+            siteId: null,
+            areaId: null,
+            source: 'reconciled',
+            reconciliation: 'legacy-uncertain',
+            ...(reconResult.verdict.supportingPassage ? { supportingPassage: reconResult.verdict.supportingPassage } : {}),
+            ...(reconResult.verdict.reason ? { reason: reconResult.verdict.reason } : {}),
+        };
+        return {
+            occupancy,
+            reconciliation: 'legacy-uncertain',
+            shadowVerdict: shadowResult.verdict,
+            adjudicated: true,
+        };
+    }
+
     if (!reconResult.ok || reconResult.verdict.kind === 'uncertain') {
+        const detail = reconResult.ok
+            ? reconResult.verdict.reason
+            : reconResult.errors.join(' ');
         throw new MultihogStateError(
-            'Could not reconcile occupied location with completed narration. The narrative draft was retained.',
+            `Could not reconcile occupied location with completed narration${detail ? ` (${detail})` : ''}. The narrative draft was retained.`,
             'NARRATOR_LOCATION_INVALID',
             422,
         );
