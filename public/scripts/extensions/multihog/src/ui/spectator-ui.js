@@ -324,9 +324,13 @@ export function installSpectatorUi({
         presetPill.textContent = sessionPreset === 'competitive' ? 'Competitive' : 'Roleplay';
         presetPill.dataset.preset = sessionPreset;
 
+        const isAuto = state?.advanceMode === 'auto';
         let phaseKey = session?.phase || 'manual';
         if (state?.waitingSmoothStream) phaseKey = 'waiting-smooth-stream';
         let phaseText = PHASE_LABELS[phaseKey] || 'Paused';
+        if (phaseKey === 'paused' && !isAuto) {
+            phaseText = 'Ready';
+        }
         if (session?.status === 'stopping') {
             phaseText = session.pendingStopTarget === 'inactive'
                 ? 'Taking over — finishing current turn…'
@@ -345,7 +349,6 @@ export function installSpectatorUi({
         const isRunning = session?.status === 'running' || session?.status === 'stepping';
         const isStopping = session?.status === 'stopping';
         const isStopped = session?.status === 'stopped';
-        const isAuto = state?.advanceMode === 'auto';
         const disabled = Boolean(state?.busy);
 
         manualModeBtn.classList.toggle('is-active', !isAuto);
