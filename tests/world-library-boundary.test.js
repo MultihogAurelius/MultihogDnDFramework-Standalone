@@ -474,6 +474,13 @@ test('Diablo bootleg starter world imports, launches, and preserves both nested 
     const entries = lore.catalog({ scopeId: launched.chatId });
     const byLabel = new Map(entries.map(entry => [entry.label, entry]));
     expect(byLabel.get('Tristram')).toBeTruthy();
+    expect(imported.world.geography.routes).toMatchObject([{
+        from: 'hearthwick', fromAreaId: 'east-gate', to: 'tristram', toAreaId: 'stone-bridge', distance: 6,
+    }]);
+    const village = lore.getMap(byLabel.get('Hearthwick').id).document;
+    expect(village.assets.filter(asset => asset.kind === 'CREATURE')).toHaveLength(5);
+    expect(village.assets).toContainEqual(expect.objectContaining({ id: 'grain', count: 24 }));
+    expect(lore.getMap(byLabel.get('Tristram').id).document.assets).toContainEqual(expect.objectContaining({ id: 'supplies', count: 16 }));
     const depth1 = lore.getMap(byLabel.get('Depth 1 — Cathedral & Catacombs').id);
     const depth2 = lore.getMap(byLabel.get('Depth 2 — Caves & Hellscape').id);
     expect(depth1.hostEntryId).toBe(byLabel.get('Tristram').id);

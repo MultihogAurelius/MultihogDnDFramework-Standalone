@@ -4,6 +4,8 @@
 
 ## Status — shipped world library and independent simulation
 
+New Cathedral of Ash worlds built by `buildDiabloBootlegWorld` in [world-library-package.js](../public/scripts/multihog/world-library-package.js) place Hearthwick beside Tristram in Khanduras. The 6 km Grain Road connects East Gate and Stone Bridge. Site instructions give Map Evolution a disputed shipment to resolve. Grain consumption and delivery depend on agent decisions, with no automatic transfer or fixed rest charge. Existing saves retain their maps. [World library boundary tests](../tests/world-library-boundary.test.js) check the imported route, launched villagers, initial stocks and dungeon nesting.
+
 The per-user SQLite document store, versioned library package, snapshot capture, strict import validation, identity-remapping installer, revision/mutation receipts, fresh-chat reuse checks, launch rollback/retry handling, and `/api/multihog/worlds/*` routes are implemented. Offline Jest coverage includes full-map round trips, absolute-time journeys, migration/raw-map preservation, HTTP isolation, concurrent retries, rollback recovery, independent runtime isolation, lease recovery, and scheduler recovery.
 
 The saved-world manager, campaign **Export World As…**, saved-only adventure picker, read-only draft selection, and explicit launch are wired. The adventure picker holds only a world UUID and revision until launch; it does not open a chat or change the Narrator while browsing. Launch installs an independent copy and leaves opening narration as a separate explicit step. Export requests carry revision fingerprints, and independent capture requires an explicit world-owned campaign configuration rather than accepting a missing or shared scope owner.

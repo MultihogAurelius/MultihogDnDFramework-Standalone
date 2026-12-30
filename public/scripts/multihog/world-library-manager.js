@@ -199,7 +199,7 @@ async function openCreateWorldDialog({ existingWorlds = [] } = {}) {
                 <button type="button" class="rt-world-library-button is-primary" data-create-action="starter-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>
             </div>
             <div class="mh-world rt-world-library-chart" data-starter-chart hidden></div>
-            <p class="rt-world-library-help"><strong>The Cathedral of Ash (Diablo Bootleg)</strong> — Tristram village with two nested dungeon sublevels below it (Cathedral &amp; Catacombs, Caves &amp; Hellscape — the maximum 3 mapped levels).</p>
+            <p class="rt-world-library-help"><strong>The Cathedral of Ash (Diablo Bootleg)</strong> — Explore two dungeon levels beneath Tristram while Hearthwick debates closing the only road bringing grain to the village.</p>
             <div class="rt-world-library-toolbar">
                 <label>World name<input data-diablo-name maxlength="120" value="The Cathedral of Ash (Diablo Bootleg)"></label>
                 <button type="button" class="rt-world-library-button is-primary" data-create-action="diablo-save"><i class="fa-solid fa-plus" aria-hidden="true"></i>Add to Library</button>

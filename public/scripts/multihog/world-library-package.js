@@ -953,7 +953,7 @@ export const DIABLO_BOOTLEG_TITLE = 'The Cathedral of Ash (Diablo Bootleg)';
 
 /**
  * Build a validated multihog-world-library package inspired by Diablo:
- * one village (Tristram) with two nested dungeon sublevels below it (3 mapped levels total,
+ * two villages with two nested dungeon sublevels below Tristram (3 mapped levels deep,
  * matching the server's MAX_HOSTED_MAP_DEPTH limit).
  */
 export function buildDiabloBootlegWorld({ id, worldId, title = DIABLO_BOOTLEG_TITLE, now = Date.now() } = {}) {
@@ -986,7 +986,7 @@ export function buildDiabloBootlegWorld({ id, worldId, title = DIABLO_BOOTLEG_TI
             label: 'Khanduras',
             parentKey: null,
             tier: 'T1',
-            overview: 'A quiet kingdom shadowed by a blackened cathedral above the old village of Tristram. Beneath its nave, two nested depths descend toward fire and ruin.',
+            overview: 'The Grain Road runs east from Hearthwick to starving Tristram beneath a blackened cathedral. Beneath its nave, two nested depths descend toward fire and ruin.',
         }),
         makeLocation({
             key: 'tristram',
@@ -999,7 +999,8 @@ export function buildDiabloBootlegWorld({ id, worldId, title = DIABLO_BOOTLEG_TI
                 kind: 'SETTLEMENT',
                 site: 'Tristram',
                 areas: [
-                    room('square', 'Village Square', 'Cracked flagstones surround a dry stone well and the notice post.', ['smith', 'chapel', 'inn', 'cathedral-steps'], 'VISITED'),
+                    room('square', 'Village Square', 'A notice by the dry well offers coin for escorts to bring grain from Hearthwick.', ['smith', 'chapel', 'inn', 'cathedral-steps', 'stone-bridge'], 'VISITED'),
+                    room('stone-bridge', 'Stone Bridge', 'The Grain Road crosses this narrow span west to Hearthwick. An empty tollhouse overlooks the fordless gorge.', ['square'], 'DISCOVERED'),
                     room('smith', 'Griswold’s Smithy', 'Open hearth smoke drifts over anvil, tongs, and racks of iron blades.', ['square'], 'DISCOVERED'),
                     room('chapel', 'Pepin’s Chapel', 'Herbal drying racks and splinted pallets line a small whitewashed hall.', ['square'], 'DISCOVERED'),
                     room('inn', 'Rising Sun Tavern', 'A warm common room with shuttered windows and sturdy oak tables.', ['square'], 'DISCOVERED'),
@@ -1082,6 +1083,33 @@ export function buildDiabloBootlegWorld({ id, worldId, title = DIABLO_BOOTLEG_TI
                 ],
             },
         }),
+        makeLocation({
+            key: 'hearthwick',
+            label: 'Hearthwick',
+            parentKey: 'khanduras',
+            tier: 'T2',
+            overview: 'Hearthwick grows the grain that feeds Tristram. The next wagon stands ready, but a bloodied teamster has begged the council to shut the road.',
+            mapDoc: {
+                version: 3,
+                kind: 'SETTLEMENT',
+                site: 'Hearthwick',
+                areas: [
+                    room('east-gate', 'East Gate', 'The Grain Road leaves the timber palisade for the Stone Bridge at Tristram.', ['market'], 'DISCOVERED'),
+                    room('market', 'Market Green', 'The council meets under a bell beside the wagon scales.', ['east-gate', 'granary', 'shrine'], 'DISCOVERED'),
+                    room('granary', 'Tithe Barn', 'Raised grain bins overlook the threshing floor and barley fields.', ['market']),
+                    room('shrine', 'Harvest Shrine', 'Refugees sleep between bundles of dry rushes.', ['market']),
+                ],
+                assets: [
+                    { id: 'mara', kind: 'CREATURE', name: 'Elder Mara', location: 'market', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Wants a quarantine. She promised Pepin she would take in the children first.' },
+                    { id: 'osric', kind: 'CREATURE', name: 'Osric the Factor', location: 'granary', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Ogden owes him for two deliveries. He wants double payment or a share of recovered relics to risk another.' },
+                    { id: 'bren', kind: 'CREATURE', name: 'Captain Bren', location: 'east-gate', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Wants an armed expedition to the cathedral. His militia must also guard the gate and escort grain.' },
+                    { id: 'ysel', kind: 'CREATURE', name: 'Sister Ysel', location: 'shrine', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'Tends refugees yet urges burning Tristram before the corruption follows them home.' },
+                    { id: 'tomas', kind: 'CREATURE', name: 'Tomas the Miller', location: 'granary', state: 'ACTIVE', knowledge: 'KNOWN', detail: 'His daughter shelters with Pepin. He will drive the wagon himself to bring her home, even under quarantine.' },
+                    { id: 'grain', kind: 'OBJECT', name: 'Grain reserves', location: 'granary', state: 'INTACT', knowledge: 'KNOWN', count: 24, detail: 'Sacks of meal for local families and trade. Each sack supplies one unit of village provisions.' },
+                    { id: 'wagon', kind: 'OBJECT', name: 'Grain wagon', location: 'east-gate', state: 'INTACT', knowledge: 'KNOWN', count: 1, detail: 'Empty, hitched and ready for up to eight sacks. Needs a driver.' },
+                ],
+            },
+        }),
     ];
 
     const clockLabel = 'Day 1, 08:00';
@@ -1104,8 +1132,9 @@ export function buildDiabloBootlegWorld({ id, worldId, title = DIABLO_BOOTLEG_TI
             },
             sites: {
                 tristram: { x: 0, y: 0, state: 'visited' },
+                hearthwick: { x: -6, y: 0, state: 'known' },
             },
-            routes: [],
+            routes: [{ id: 'grain-road', name: 'Grain Road', from: 'hearthwick', fromAreaId: 'east-gate', to: 'tristram', toAreaId: 'stone-bridge', distance: 6, unit: 'km', known: true }],
         },
         locations,
         simulation: {
@@ -1124,7 +1153,8 @@ export function buildDiabloBootlegWorld({ id, worldId, title = DIABLO_BOOTLEG_TI
                 worldInstructions: {
                     campaign: 'Only Tristram is safe for rest and resupply. Two nested dungeon sublevels descend beneath the cathedral steps: Cathedral & Catacombs, and Caves & Hellscape (3 mapped levels total, the maximum nesting depth). Keep cleared doors, broken seals, deaths, and looted relics permanent. Threats move upward only along open stairs and gates.',
                     sites: {
-                        tristram: { premise: 'Last safe refuge above the burning dark.', evolution: 'Townsfolk hold the village and refuse to descend without armed escorts. Track village provisions strictly.' },
+                        tristram: { premise: 'Last safe refuge above the burning dark. Ogden awaits grain from Hearthwick.', evolution: 'Track provisions spent feeding survivors and resting parties. Count deliveries only on arrival. Shortages may force rationing or flight across the Stone Bridge. Townsfolk refuse to descend without armed escorts.' },
+                        hearthwick: { premise: 'The council must decide whether to risk the next grain delivery or quarantine Tristram.', evolution: 'Let residents act on their loyalties and reports even without the party. Weigh escorts, refugees and local needs. Track grain taken from the barn, carried along the Grain Road and delivered or lost. Respect actual crossings and surviving people.' },
                         cathedral: { premise: 'Upper dungeon sublevel beneath Tristram: cathedral and catacombs.', evolution: 'The Butcher hunts intruders once his door opens. King Leoric wakes only if his tomb is disturbed. Goatmen and skeleton archers reinforce contested halls using only surviving fighters.' },
                         hell: { premise: 'Deepest dungeon sublevel: molten caves and seat of the Lord of Terror.', evolution: 'Viper priests guard the bridge; the inner sanctum stays locked until the reliquary levers break its seals. Only then may the Lord of Terror stir.' },
                     },
