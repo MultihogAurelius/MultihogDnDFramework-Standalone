@@ -10,6 +10,7 @@ import {
     validateShadowVerdict,
 } from '../src/multihog/shadow-spatial-judgment.js';
 import { SHADOW_SPATIAL_JUDGE } from '../public/scripts/multihog/spatial-prompts.js';
+import { captureGitProvenance, writeRunMeta } from './verify-spatial-evidence.js';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const EVIDENCE_ROOT = path.resolve(SCRIPT_DIR, '../docs/spatial-navigation-evidence');
@@ -289,8 +290,12 @@ async function main() {
             'dry-run': { type: 'boolean' },
             save: { type: 'boolean' },
             cot: { type: 'boolean' },
+            force: { type: 'boolean' },
         },
     });
+    const runStartedMs = Date.now();
+    const runStartedAt = new Date(runStartedMs).toISOString();
+    const provenance = captureGitProvenance();
 
     const baseUrl = options['base-url'].replace(/\/+$/, '');
     const retries = Number(options.retries);
@@ -331,6 +336,9 @@ async function main() {
         outputDir = path.resolve(path.basename(options.output) === options.output ? EVIDENCE_ROOT : '.', options.output);
         fs.mkdirSync(outputDir, { recursive: true });
         logFile = path.join(outputDir, 'shadow-evidence.jsonl');
+        if (fs.existsSync(logFile) && !options.force) {
+            throw new Error(`Refusing to overwrite existing evidence directory without --force: ${outputDir}`);
+        }
         fs.writeFileSync(logFile, '');
     }
 
@@ -482,6 +490,47 @@ async function main() {
     const report = formatSummaryMarkdown(summary, meta, records);
     if (outputDir) {
         fs.writeFileSync(path.join(outputDir, 'report.md'), report);
+        if (options.save && !dryRun) {
+            const args = [
+                'node scripts/test-shadow-spatial-prompt.js',
+                ...activeCorpora.map(c => `--corpus ${c}`),
+                ...filters.map(c => `--case ${c}`),
+                `--retries ${retries}`,
+                ...(model ? [`--model "${model}"`] : []),
+                '--save',
+                `--output ${path.basename(outputDir)}`,
+            ];
+            writeRunMeta(outputDir, {
+                id: path.basename(outputDir),
+                kind: 'shadow-replay',
+                startedAt: runStartedAt,
+                wallTimeSeconds: Math.round((Date.now() - runStartedMs) / 1000),
+                exitCode: redactionFailures > 0 ? 1 : 0,
+                revision: provenance.revision,
+                dirty: provenance.dirty,
+                diffSha256: provenance.diffSha256,
+                dirtyPaths: provenance.dirtyPaths,
+                model,
+                settings: { slots, context: null, reasoningEffort: null, uncapped: true },
+                seeds: null,
+                runs: 1,
+                retries,
+                providerCalls: records.reduce((sum, r) => sum + (r.attempts || 0), 0),
+                turns: records.length,
+                cases: [...new Set(selectedTurns.map(t => t.corpus))],
+                reproduce: args.join(' '),
+                summary: {
+                    firstShotValid: `${summary.firstShotValid}/${summary.total}`,
+                    agreeMapped: `${summary.agreeMapped}/${summary.total}`,
+                    conflicts: summary.conflicts,
+                    abstentions: summary.abstentions,
+                    wrongFooterCatches: summary.wrongFooterCatches,
+                    shadowRegressions: summary.shadowRegressions,
+                    meanLatencyMs: summary.meanLatencyMs,
+                },
+                verdict: 'inconclusive',
+            });
+        }
     }
 
     if (dryRun) {

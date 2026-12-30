@@ -1,0 +1,54 @@
+{
+  "cases": [
+    "sibling-identities",
+    "new-settlement",
+    "exterior-restraint"
+  ],
+  "diffSha256": "0d9a0295112a8cca31f0fa6df4fd970ff6cc9edcf0697ca85886347660d04896",
+  "dirty": true,
+  "dirtyPaths": [
+    ".gitignore",
+    "docs/spatial-authority-and-dungeon-benchmark.md",
+    "docs/spatial-navigation-evidence/",
+    "scripts/spatial-navigation-fixture.js",
+    "scripts/test-shadow-spatial-prompt.js",
+    "scripts/test-spatial-navigation-prompt.js",
+    "scripts/verify-spatial-evidence.js",
+    "tests/spatial-evidence-manifest.test.js"
+  ],
+  "exitCode": 0,
+  "id": "release-controls-a31980ac6",
+  "kind": "navigation-campaign",
+  "model": "Qwen4-35B-A3B-Unbound v2.0",
+  "providerCalls": 117,
+  "reproduce": "node scripts/test-spatial-navigation-prompt.js --case sibling-identities --case new-settlement --case exterior-restraint --seed 100 --runs 1 --retries 1 --model \"Qwen4-35B-A3B-Unbound v2.0\" --review-prose --save --output release-controls-a31980ac6",
+  "retries": 1,
+  "revision": "a31980ac62999b08ca02df413c385b20148f8186",
+  "runs": 1,
+  "schemaVersion": 1,
+  "seeds": [
+    100
+  ],
+  "settings": {
+    "context": 65536,
+    "reasoningEffort": "high",
+    "slots": 1,
+    "uncapped": true
+  },
+  "startedAt": "2026-12-30T16:15:56.952Z",
+  "summary": {
+    "agreeMapped": "15/16",
+    "committedOccupancyAgreesFooter": "16/16",
+    "locationInvalid": 0,
+    "narratorSpatialFirstShotValid": "16/16",
+    "proseReviewFlags": "0/17",
+    "reconcileRecoveries": "1/1",
+    "reloadChecksPassed": "0/0",
+    "stationaryDrift": "0/11",
+    "turnBarrierPending": 0,
+    "unexpectedAdditionalMaps": "0/16"
+  },
+  "turns": 17,
+  "verdict": "pass",
+  "wallTimeSeconds": 544
+}

@@ -6,6 +6,7 @@ import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { readLatestChatOccupancy } from '../src/multihog/spatial-occupancy-store.js';
+import { getRegisteredRecoveryLog, registerRecoveryLog } from '../src/user-state/recovery-log-registry.js';
 import { importWorldLibrary, launchWorldLibrary } from '../src/multihog/world-library.js';
 import { MULTIHOG_COMPONENTS, stateAuthorityForKey } from '../public/scripts/multihog/schema-registry.js';
 import {
@@ -32,6 +33,7 @@ export function navigationSnapshot(fixture) {
 }
 
 export function reloadNavigationState({ root, directories, chatId }) {
+    const previousLog = getRegisteredRecoveryLog(root);
     const chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
     try {
         const lore = new LorebookRepository(root, { worldsDirectory: directories.worlds });
@@ -46,6 +48,7 @@ export function reloadNavigationState({ root, directories, chatId }) {
         }
     } finally {
         chats.close();
+        if (previousLog) registerRecoveryLog(root, previousLog);
     }
 }
 

@@ -1,0 +1,3714 @@
+{
+  "entries": [
+    {
+      "artifacts": [
+        {
+          "bytes": 66459,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "a3a355fded6de1eb37b8723ec683d248f67a684dca55fedb771860eb0f974bcd"
+        },
+        {
+          "bytes": 3521,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "5a8bb91cf7f034ce0cfab9475f4fb140a0e1fad9c18b9ee3dac944a12013e1c3"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".cathedral-baseline-smoke-733350dce15c4fd7951d8c863d397fbb",
+      "kind": "navigation-campaign",
+      "localPath": ".cathedral-baseline-smoke-733350dce15c4fd7951d8c863d397fbb",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 68693,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "02c84701e1e4a7d97dbcb2f56203de5b81cbfce1ce1c167aa0ab3711dce7344e"
+        },
+        {
+          "bytes": 3525,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "6fb6684624d501849075c7e8e2b8af7c8cd91eefbfcf1f54fffca77042affdba"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".cathedral-fissure-dry-6d5bbf96fff44365adf178349ab60112",
+      "kind": "navigation-campaign",
+      "localPath": ".cathedral-fissure-dry-6d5bbf96fff44365adf178349ab60112",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 390019,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "2d5786607ad61b5eef4018f47471c131f5083314a7d5f7783bc331d7b3b4b184"
+        },
+        {
+          "bytes": 3098,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "6641a73ef940f57e297a42bf5db625d202c046f6ca0afa4663128406ba368fd2"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-accounting-drain-high-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-accounting-drain-high-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 260568,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "70269eafe036538b1f2d303b2341cf5628efd7e334184c8433494ca850994153"
+        },
+        {
+          "bytes": 3093,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "a1fe77f6f4da865bd64a85b67c2f6d4d0820007bad1fc3c93daf361b21a06a00"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-accounting-drain-xhigh-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-accounting-drain-xhigh-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6351733,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "900145b9155e7f9c801ba67ed49a6212de795c6b6db6ec51a312ea5a6eda7f01"
+        },
+        {
+          "bytes": 2670,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "23d1103fb151fc9726a55e7d5c624890902c2f76dd5af7ad28116ea68bf9d36e"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-after",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-after",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6349801,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "b948cd028caab120589249473bd698fd28fa6959b7d2214b1fd1e1f57897b14f"
+        },
+        {
+          "bytes": 2435,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "b2e64fd3f220c8e30d5f5fe6423c61146556386904fbce313cc378b1a1ca2d36"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-after2",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-after2",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 267604,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "cf7ab453557c48c61479a3c19747e8b0e2df733cf28433f6623ae11e6713056a"
+        },
+        {
+          "bytes": 3607,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "9f457cf81ebc749cb3ce4b357e50d92ec72e7665d013c8afc0eb1d7ce90eb814"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-agent-lorebook-low-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-agent-lorebook-low-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1490179,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "15e3e21621b629dca5362b22517bbfbdc88208de2fc98e1aa2b318754214a8bb"
+        },
+        {
+          "bytes": 3961,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "b3d9b7d9ab66f0de18af1fd9ab9bca36a09586746cadc204e76923557d3be8d7"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-agent-lorebook-low-2",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-agent-lorebook-low-2",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 263682,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "10082b73076f519f4162f170d3f8f1f662a3e437a9f1f8ae104603504e835974"
+        },
+        {
+          "bytes": 3693,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "e1dd31672c9624fb746c70e234665e7e718080e5fcd4b14f8c74b54b2db7fb86"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-agent-map-updater-low-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-agent-map-updater-low-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1796171,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "b76311ef07a3a0759103af55061273bafb7f8c3d2ca37e2d864b5da533b9af6d"
+        },
+        {
+          "bytes": 3991,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "489ff21d6158455e50b46dcbd3b6bf11aa2cf8da6db65ea95e662ea2fd680d65"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-agent-map-updater-low-2",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-agent-map-updater-low-2",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 68895,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "0bef90b135141adb3a6e66ca875bd960fcaee179c93987b92faedb034ba9b296"
+        },
+        {
+          "bytes": 2937,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "a71381c31d692fc76901d1555e641465f67faedcba70306f2a5cbf843c3cb08d"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-agent-profiles-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-agent-profiles-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 69250,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "1ddc8e8c2d5d5c0e665111acf9db96b23b3d8f7743f8c0edf33dcdeda0420406"
+        },
+        {
+          "bytes": 2959,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "32b58fe785ce9956dc2b1ee6e5d93580ee8c0fe6ee33f444e330ef1bfbc809d3"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-agent-profiles-race-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-agent-profiles-race-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1604895,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "183edadf2904b7738ed93d7cf0da90a4515ee9327593e1ae5ef70bc175be4806"
+        },
+        {
+          "bytes": 3879,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "a5f5b9d044b6efb650df622314cf546263eb71644ab67b49d3cc59e987dbeb4e"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-agent-state-tracker-low-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-agent-state-tracker-low-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6351283,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "e9a1082d2cf282a976508842e5a0765611ae892b5c6cb668b3de127b484c1ec5"
+        },
+        {
+          "bytes": 2553,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "163330cf85860ce5fa43e56dde1d61cdb237dc573e361ff597be77b2015028c8"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-baseline",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-baseline",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 187074,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "df4c3ef5499e7a09a1555e35191fbb90781feea7ad804002363a8f9da6aa2574"
+        },
+        {
+          "bytes": 670,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "ad5b04c432757141def865c34db555b11550622a6d03cb0ca59a7e20e325e9d1"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-cathedral",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-cathedral",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6519943,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "e509a999c0c134521089a6e1dc7f0daed94df3f1b8754e4c45b64ef602142772"
+        },
+        {
+          "bytes": 5081,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "633aa45a9c84cf7289cdf6a6940189290d00c43083db97760e8b851e292ac942"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-choice-firewall-corpus-1",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-choice-firewall-corpus-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "f8d7404aaf37719f6f03381dc135575b734fc21b90d679787006794ee8a29494",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6519943,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "70dcc8ea2d205f2adca956f3d2bc4ddf58289a6a9505e6136faa93403b3a23d8"
+        },
+        {
+          "bytes": 5081,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "633aa45a9c84cf7289cdf6a6940189290d00c43083db97760e8b851e292ac942"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-choice-firewall-strict-stack-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-choice-firewall-strict-stack-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6437802,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "5433a1396287e85a9ff5e3f9455f2c2604c336188480ef8a5544f62cc77f73c6"
+        },
+        {
+          "bytes": 4340,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "61d8f6d4d870c94f06a854fcf90531a3015c584fddd1b077dca4e1ffb33e651a"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-corpus-ambiguous",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-corpus-ambiguous",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "be79e73c701f39e92f2583113c0c73770d6989d8e9cc975686e8c6a3a7044d46",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6437810,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "8d9049d106a4926c8f79b1dd430272fd26d2ba1d987f5efbaaba23c49305c98f"
+        },
+        {
+          "bytes": 4340,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "c0a749838f8cb41cd14dcb23aa7afdb2e742dd36d5f82b5b3265495243bdb764"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-corpus-current",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-corpus-current",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "5b2b78b71b3d7d3865dcfd787ddb2d7ea04164a38ba8568c9d5071d212808919",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6357628,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "4b2989cf72a705a7017c819ac612e61f10a8ca578b549e6b5d64dfe1f6631970"
+        },
+        {
+          "bytes": 4181,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "f17056084f11073e8e1e6ff87c562323180cdccfeb95fe7dea2b77912ff70bdd"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-corpus-final",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-corpus-final",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "f1d51dda2bdc3d6743e25c510dfeb9db03ced5271d20406849aef52f91993be3",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6357628,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "4b2989cf72a705a7017c819ac612e61f10a8ca578b549e6b5d64dfe1f6631970"
+        },
+        {
+          "bytes": 4181,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "f17056084f11073e8e1e6ff87c562323180cdccfeb95fe7dea2b77912ff70bdd"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-corpus-verify",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-corpus-verify",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "f1d51dda2bdc3d6743e25c510dfeb9db03ced5271d20406849aef52f91993be3",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1127199,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "165085c30aba4c4ef46ea61f185321e4c387d37d259960ef289ff6d97985a46c"
+        },
+        {
+          "bytes": 3840,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "f978349d8bf277ac1461f1f84a3f30628d8410c477b3df661789e4216c34fed8"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-corrections",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-corrections",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6361266,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "4c400accfa79728e8e399291ff0024cdf8be18fce63a1f1ac6fd29e59ebbf42d"
+        },
+        {
+          "bytes": 4037,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "d262cd5213c71c2492024cba44bf03117665afde9f51123168f081b0a836bdce"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-delivery-corpus",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-delivery-corpus",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "528e0a56cc43b444c8bdba3c9c31f92d152db87e261aa94460bece42647c3f47",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 193381,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "6806348f8181711149613887025ec1340c9101eac1be2db9d8e459f2bb33ca34"
+        },
+        {
+          "bytes": 2400,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "e5dcaa29d30406d5b382610ea30fa3a6317e6b9da85c932207d7f3517275efac"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-delivery-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-delivery-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 17850,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "eeb4aadb57a3a83d5554e505eea350268e8c8ed0af7948dfc13b3a84ffbbf07f"
+        },
+        {
+          "bytes": 670,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "5790bbb1ea98616d68dd22e0cc1c266d3c6c10489b2a96c27c6e4d6d127e2aa3"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 141223,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "c31f928abd329f573f348880016f889b21acc92284b423782664bca8bcf188ec"
+        },
+        {
+          "bytes": 2488,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "5fa215f6c13260101230f0bdd30e32a582b2656f012d4d70fdf08b14a814a26b"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-dry-correction-final",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-dry-correction-final",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1657668,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "41c4a839fb3ba9dfd2f73fb7d6cb7d4d23fc0a7a362007c8b55707c041837cf8"
+        },
+        {
+          "bytes": 3321,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "1ebd05c603a9324b1e008320efc2a1602e2dd51b90e5fab50299669295476550"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-dry-final",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-dry-final",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 133561,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "5cdaf798a7fb038357fee741da98d68b254c5c323866e3d426d34d015cc18206"
+        },
+        {
+          "bytes": 2490,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "8267d2816c96f465786cfdff8a4b9b354cd3d65b78434704bef41320094eb3f9"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-dry-release",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-dry-release",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 70886,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "0219d3d78f64db61c91f3fc8f4ff1c3c9ca7a13173cff474823e8fe2a4a4d75b"
+        },
+        {
+          "bytes": 2604,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "47d8787df7f3f21fd43bf93c585369979383e49dec215e64ea6bb93511b82e0b"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-dry-telemetry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-dry-telemetry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 62209,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "cf13f494579c966181e1d14f7df468832033d05ef94d0369d3abe1628c24291c"
+        },
+        {
+          "bytes": 670,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "e40e0d2f3cae6f59adca993514856fdcd76de4e38020e08987f01ef10349acb4"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-dry2",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-dry2",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 4138659,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "18e20a2c2a5c199c8e5df8d459e7d0cca36b131e93e032bf77e78d12a654d6d6"
+        },
+        {
+          "bytes": 3397,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "986f48d391d53e621af8731c6f772d2e0951a9f95eef2b5b45758fad97c35bea"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-exit-scope-subdungeons-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-exit-scope-subdungeons-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6437802,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "bb77a3b697c1c9c9a89dfdbd69777f43f58b8567f187716e14a13fe8b96c29f7"
+        },
+        {
+          "bytes": 4340,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "61d8f6d4d870c94f06a854fcf90531a3015c584fddd1b077dca4e1ffb33e651a"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-final-candidate-corpus",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-final-candidate-corpus",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "b4061e94757779b6b83ee36dd59721ada5766ab17e139156ef9bacf81746a5bb",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6349801,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "b948cd028caab120589249473bd698fd28fa6959b7d2214b1fd1e1f57897b14f"
+        },
+        {
+          "bytes": 4008,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "bc5355a14bfdeba016c30b3f220bada26d00bfede2196c12e5beb1d4fb27f806"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-fixed",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-fixed",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 587037,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "503da63cffa250c2c52ae533485de2df039f6a0962b687362980b4c7402d31f0"
+        },
+        {
+          "bytes": 3298,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "606b30bc60ed682f1496f9e8eada509aaa39379d17db313d2533addebc771df5"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-fixed-campaigns",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-fixed-campaigns",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 408497,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "1399fc74dfd934b7f2b1d588dd527994aa0b25b921357f86731410d9b0e6ebb6"
+        },
+        {
+          "bytes": 3028,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "c6af078128528ed5ef564062ee775c20b7b34a71001edf220c30b68065450b7d"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-fixed-relay",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-fixed-relay",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 128694,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "75ff8b2e76ced1255d2453fb853bb376e777c37399991cd599560139abead006"
+        },
+        {
+          "bytes": 2645,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "7d123f6b51dedd1aed298887f8819a7bc6e0b8bbb41a58e4f3fe363273bda402"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-after-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-footer-after-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 127301,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "46dc1302c7235c525f1cf31d715047f1fe74dce0f4de8954210091fefa3c483c"
+        },
+        {
+          "bytes": 2645,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "7d123f6b51dedd1aed298887f8819a7bc6e0b8bbb41a58e4f3fe363273bda402"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-before-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-footer-before-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6437802,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "d1bf5f2ccfa5c24f9b65dc799eb5fdc81d55e41c6e53d9dd915a7932f5e1267c"
+        },
+        {
+          "bytes": 4340,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "61d8f6d4d870c94f06a854fcf90531a3015c584fddd1b077dca4e1ffb33e651a"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-canonical-corpus",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-footer-canonical-corpus",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "00b726f8e049d1a2cb7f6977182b20fc620ad51bee1240f1a77a3c7e89538474",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 264903,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "402064b9d9404652ec42473cd9798ab3abaccaa67bd04b9dff9d9f6f51f03568"
+        },
+        {
+          "bytes": 2730,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "e1a44f94767855cca86f876713b192ec56d106adeebc984889c16407fbb4382c"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-canonical-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-footer-canonical-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 2696939,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "1d7e1fd21b6790a4e2051049d3bf46985bb066bb91aa5f1c32d6799389b86d09"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-canonical-subdungeons",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-footer-canonical-subdungeons",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 8716764,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "bba78b1aa0a54ad7b8a5d8817c4b251f251df849ef5c2b31af6e836425527544"
+        },
+        {
+          "bytes": 3106,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "54a5d2410a7566ca02e0691cab09e7dbb6640dc5b082aba6fdbbee3cffb28de0"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-doubled-cathedral",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-footer-doubled-cathedral",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6437802,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "3c18d70162b5bc9b6c900653a9ff8842aad17733dfc6761a2a111c5f54e991f9"
+        },
+        {
+          "bytes": 4340,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "61d8f6d4d870c94f06a854fcf90531a3015c584fddd1b077dca4e1ffb33e651a"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-doubled-corpus",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-footer-doubled-corpus",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "1117273182074ea3924b3f14cb28ef942f0d9ddd32ffba90d2f204a6b90c8f49",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 2017749,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "f031effe6d04ba148abbe9cd1b0ba89271d20fc0903757a30d660c098f839c9b"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-doubled-subdungeons",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-footer-doubled-subdungeons",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 128696,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "8a4ceebb01b5d4591758387eb3b445e1efb998fe0fc3f4d8e14de13125d1b97d"
+        },
+        {
+          "bytes": 2645,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "7d123f6b51dedd1aed298887f8819a7bc6e0b8bbb41a58e4f3fe363273bda402"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-final-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-footer-final-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 128694,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "675d83d68eb410e3665e778cf226db2867f8b67633f7093e4867328778a0084e"
+        },
+        {
+          "bytes": 2645,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "7d123f6b51dedd1aed298887f8819a7bc6e0b8bbb41a58e4f3fe363273bda402"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-final2-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-footer-final2-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6437802,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "a06f40efd0ed04a4de04acf8cdb71a6c549355700e2d337011472a677db2017b"
+        },
+        {
+          "bytes": 4340,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "61d8f6d4d870c94f06a854fcf90531a3015c584fddd1b077dca4e1ffb33e651a"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-reviewed-corpus",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-footer-reviewed-corpus",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "83726ac90a765b9201e6c70fc84e702898d7bcbf27e3e0c5699433fd9554e00f",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 128685,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "42c973ee6be55574c637ae4433a1414a1ecb674c709a743a805d5d5193525bc6"
+        },
+        {
+          "bytes": 2645,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "7d123f6b51dedd1aed298887f8819a7bc6e0b8bbb41a58e4f3fe363273bda402"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-reviewed-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-footer-reviewed-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 136547,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "c3b8f2700d06ee8f49c3d952088ae23411d0da9f608ff2fa4399b84ae4dbd791"
+        },
+        {
+          "bytes": 2649,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "a7d4fb895371a3b7a38b722bc91b14a35c323c60dbefdf1c7430d11fa866ad41"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-footer-subdungeons-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-footer-subdungeons-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6519943,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "54ed781f8175a49d46f733cbfa4791f03f12687db3c0c7892c0a3fa4dc876480"
+        },
+        {
+          "bytes": 5081,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "633aa45a9c84cf7289cdf6a6940189290d00c43083db97760e8b851e292ac942"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-gateway-guard-corpus-1",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-gateway-guard-corpus-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "5c8969aed78829b6711b8aa32588543476c655d6cbd8d4991e09c0a0d21bf51c",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6437802,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "8667cc59c272cd04f09d5cbb63674cfd1150fd9f10dc74988c78a8ec21116692"
+        },
+        {
+          "bytes": 4340,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "61d8f6d4d870c94f06a854fcf90531a3015c584fddd1b077dca4e1ffb33e651a"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-hosting-fixed-corpus",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-hosting-fixed-corpus",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "d533e6cd00c40aa3e783d2ace02905e3074ec53c32026c983078104ddca8018c",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 2211291,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "c04b8dd954769ad2c5e500333cc8ebf5df0fed64633ece4589d420ced9199dc2"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-hosting-fixed-subdungeons-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-hosting-fixed-subdungeons-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 259395,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "a93bdd5f7bf93fbdc177c6c320e5c077795e23ac6488f0dbc64490220002865c"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-hosting-fixed-subdungeons-2",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-hosting-fixed-subdungeons-2",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 3795495,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "3cb314f2a999fc9428f71f2012c470dd63586ce3518f9541f40064bf8556239c"
+        },
+        {
+          "bytes": 3438,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "8952de8f2947da8cb620433369d60252e5ab91731d23b6d929d00efc8d0af861"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-hosting-fixed-subdungeons-3",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-hosting-fixed-subdungeons-3",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 17861,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "785737358c8a7fa2b7c6aac0af37356bf0c2bca3fd51cf44698805375071903a"
+        },
+        {
+          "bytes": 670,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "5790bbb1ea98616d68dd22e0cc1c266d3c6c10489b2a96c27c6e4d6d127e2aa3"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-live",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-live",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 861865,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "ad266315e5f76302909129bbd141a0a5de82eb634511d08ab2c3f78a1bcbdf76"
+        },
+        {
+          "bytes": 3061,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "c97a2670eb59e843ce38d087236cfa981456a24d173d29ce769a5cb0df370aac"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-live-followup",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-live-followup",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1633930,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "e58e1f4ea2505e90fc738a97108de3b6d6803114a53695dbdf9435a00c255db8"
+        },
+        {
+          "bytes": 3042,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "735bd469eb161cd128d0fae7479a8bb1557a2e0b51ddad07dd1f72791cbda899"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-local-travel-subdungeons-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-local-travel-subdungeons-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 264907,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "38c950d22f59070290fbe05aa6dbfaf447d5d9299e88bcedf985f8ce733731a1"
+        },
+        {
+          "bytes": 2730,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "e1a44f94767855cca86f876713b192ec56d106adeebc984889c16407fbb4382c"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-map-canon-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-map-canon-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 3008386,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "0c016ba82fe67bae9878400216897614706ec5564144c2e16dbd8694f79ab782"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-map-canon-subdungeons-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-map-canon-subdungeons-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 264908,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "dd19c3e50e379d4e4294d9b5f2ad1565fbd65a8c262436c1dde8e1609fa054fe"
+        },
+        {
+          "bytes": 2730,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "e1a44f94767855cca86f876713b192ec56d106adeebc984889c16407fbb4382c"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-map-salience-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-map-salience-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1362468,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "25d0cb0f5a202611ba9691cb1440331a76b6c52e8b70d250c5aee772b673d7b8"
+        },
+        {
+          "bytes": 4072,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "eab586bd4dd93e8830672daeaad92c0a18b2e216cecf7c28676c91cc73079552"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-matrix-explicit-high-sibling-seed42-a",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-matrix-explicit-high-sibling-seed42-a",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1833499,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "7924e0168688fc6fb93712cf47b86193ff79da9b9a99e40d0eaf9ed77458bc66"
+        },
+        {
+          "bytes": 4154,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "d7ea164bba6001200ff6f3c8e7fa4f08d4ad11cd40947feb8653e804d4b9c6bd"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-matrix-explicit-high-sibling-seed42-b",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-matrix-explicit-high-sibling-seed42-b",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1602949,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "6f176d814624a5b4e2ae29d81f3bbde579a6f3cb712fac02879dbd7f925ddf8f"
+        },
+        {
+          "bytes": 4216,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "56a6420e05f0c9417351e2fde82bf1f64fafb677fc96494025d50641046230fe"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-matrix-seeded-explicit-high-sibling-seed42-a",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-matrix-seeded-explicit-high-sibling-seed42-a",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1811315,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "e5cc8b22a8e2f0db78440c05eb85a532053b25ae9600deedde9a8fe90b947afc"
+        },
+        {
+          "bytes": 4222,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "d871f765aa5fcad33bda5f07d50dbf3be74278095cc90124b7740165d715fd91"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-matrix-seeded-explicit-high-sibling-seed42-b",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-matrix-seeded-explicit-high-sibling-seed42-b",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1749393,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "39ecc14e1c1d03c0747ea5c134105d2fb5d45c9a9d5d625f054e73c3cfdeaf1e"
+        },
+        {
+          "bytes": 4140,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "08b3903e21dbdb821746238b96d78e06b3ad91caf95bc3dbfd787fd17fc9201f"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-post-footer-fix-seeded-high-sibling-seed42-a",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-post-footer-fix-seeded-high-sibling-seed42-a",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 2147293,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "5e6f19dfc4cf9175227d3f36d0652a90e529d25101662760ed8c47490cec5d22"
+        },
+        {
+          "bytes": 4221,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "f2091a31b1eb798bb0827c6cb5a74ac999906acc6c866c00394a808dd86e4322"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-post-footer-fix-seeded-high-sibling-seed42-b",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-post-footer-fix-seeded-high-sibling-seed42-b",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 2079438,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "871028d9528ebca061145bc9d79ee7b12383163d8d918f8d8aa6f793b8cb953a"
+        },
+        {
+          "bytes": 7208,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "c183f918158d85ed1b483f71f2eb92fefa57438978f0989ab24bb2e5c6519add"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-post-gateway-guard-seeded-high-sibling-seed42-a",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-post-gateway-guard-seeded-high-sibling-seed42-a",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 2290519,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "d44810ed8bf90a0e4fb6418e7359ae2ac96a6e4b3bdcb768539ad2ecd07562c1"
+        },
+        {
+          "bytes": 7250,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "ae7696649260724633bb323a6e7a43657c05b4cdf85cc2d1635b18665a269226"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-post-gateway-guard-seeded-high-sibling-seed42-b",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-post-gateway-guard-seeded-high-sibling-seed42-b",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1843910,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "f8104e4af230e920868221cbde10b3c42cfcf69348f2ab02d87d623bd3e2c627"
+        },
+        {
+          "bytes": 7009,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "52e78f4695157e34747ebb0e4577cf8b5140d1d41e474e80292ba235cc6f09ac"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-post-updater-contract-seeded-high-sibling-seed42-a",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-post-updater-contract-seeded-high-sibling-seed42-a",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 2100981,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "b1bb88d6dfea84ec4328e92935b2f53ebdd9f83899c20ea88159013732fc38ec"
+        },
+        {
+          "bytes": 7239,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "d5fcc1155be486843c521f0b84108e1bc851765716098c28de028388a3a01fc4"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-post-updater-contract-seeded-high-sibling-seed42-b",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-post-updater-contract-seeded-high-sibling-seed42-b",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 48272,
+          "committed": false,
+          "path": "request.json",
+          "sha256": "211edbc8bab8609dd49ed3df031b1414ca79913041bfbc1e3458a70160862323"
+        },
+        {
+          "bytes": 4772,
+          "committed": false,
+          "path": "responses.json",
+          "sha256": "b4e8c4df6bc3f0422df2e752f7e20f92b0480c1fdd24cbe8ba982d54b3501cdf"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-provider-repeat-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-provider-repeat-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6361233,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "37f021c85527d99e8b9ba29233e9721bf8c4e29b1e95ce20b44d846f231fb18f"
+        },
+        {
+          "bytes": 7319,
+          "committed": false,
+          "path": "evolution.log",
+          "sha256": "917ad42b105a0a7bdeb843789b3e83ce7618687494bef7f3c1c3b450d58e1b69"
+        },
+        {
+          "bytes": 2249,
+          "committed": false,
+          "path": "footerless-before.log",
+          "sha256": "8cde4430f8e0d523ccb329af8cbcbddb9e1cf8ab3d9c5e3e63b04e96d8ca60f1"
+        },
+        {
+          "bytes": 3051,
+          "committed": false,
+          "path": "jest-ambiguity.log",
+          "sha256": "450a2c67c34d721366b7a4c5a21e3937c531cb8cd417bb710e618898cc61e88c"
+        },
+        {
+          "bytes": 32753,
+          "committed": false,
+          "path": "jest-committed.log",
+          "sha256": "126238abd5d4eb54ed120661f158cd25f2ef7762a2be052186f1da6f5f3d7ad2"
+        },
+        {
+          "bytes": 32751,
+          "committed": false,
+          "path": "jest-final.log",
+          "sha256": "26ea84694244f2672fed0f975ec3781e367bdf15e0723126ff9aa3cdb0e61732"
+        },
+        {
+          "bytes": 32751,
+          "committed": false,
+          "path": "jest-relay.log",
+          "sha256": "668ecb1eadbeb2f0ae45d4898d56672be44ae24887efdd4381e8e879c87cbd72"
+        },
+        {
+          "bytes": 32853,
+          "committed": false,
+          "path": "jest-telemetry-full.log",
+          "sha256": "2d58f6dfff0a651081fa78ab623a9e0f79e775aa44c2077792ddae315ae6cc48"
+        },
+        {
+          "bytes": 32566,
+          "committed": false,
+          "path": "jest.log",
+          "sha256": "06155fd5b2ec7485001768cc7dbeaec498e88a3539a294b49e4005eb4db744a0"
+        },
+        {
+          "bytes": 4037,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "dc5c19bc411470ec5a8b5dd16ae5c59a81b040b098665cc0860ce6609af2ad1b"
+        },
+        {
+          "bytes": 546,
+          "committed": false,
+          "path": "vitest-ambiguous.log",
+          "sha256": "7be4ec0fdbb9be617dabe404ab1db5ca63f62ba2af5b6761bce9abb4d005fbc3"
+        },
+        {
+          "bytes": 20959,
+          "committed": false,
+          "path": "vitest-committed.log",
+          "sha256": "825f1b9b24c2f95f2b17d16d21e4d5a1a9b3bec0155ccb20dba1759bc3ce447c"
+        },
+        {
+          "bytes": 546,
+          "committed": false,
+          "path": "vitest-final.log",
+          "sha256": "d07065fda26650084131498996b06d2eae2722d4c5c3a3dafee69b47eab08b4c"
+        },
+        {
+          "bytes": 546,
+          "committed": false,
+          "path": "vitest-relay.log",
+          "sha256": "d7053608a31e88dc86dda9239dc3e69a97dbf30a3a1f77d1077ec7217c58c3d8"
+        },
+        {
+          "bytes": 546,
+          "committed": false,
+          "path": "vitest-telemetry.log",
+          "sha256": "d3248ff7829bf1ebcc21ca5f636c87de9d2c931de73ee85affbc3b33e03fc680"
+        },
+        {
+          "bytes": 20959,
+          "committed": false,
+          "path": "vitest.log",
+          "sha256": "1cbc3a78a609a5bf9ea0a07ba1c96f9ff8d523c5a7de292a6ca90dd11595e1fd"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-punctuation-fixed",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-punctuation-fixed",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1690452,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "769a0001beaed296a13c891628ecb507e7fa9c5caa1a24667dc15db84d4c3329"
+        },
+        {
+          "bytes": 3304,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "10c3a2ef1f1bf57616cc049eeeb5f0bfde9770d520fdc1bb9e9b48f3f8b60bfc"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-reasoning-default-high-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-reasoning-default-high-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1457302,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "ca43ccf11e30a718f575358bfebde23659a374c22bae992b528b58e7bb96d726"
+        },
+        {
+          "bytes": 3878,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "c0761d453ba0410ce7f6641909830df13f6f72487c4b38158582f6b9eaba74ea"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-reasoning-default-high-2",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-reasoning-default-high-2",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 2131938,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "270ee428123e84e4cfb519437989e5e84743f672b48257665f3164b951578cb9"
+        },
+        {
+          "bytes": 3262,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "664ad9b6fefe3720169bdcb0a379f46fd3a558421fcff2cb992f1e1db26e60e1"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-reasoning-xhigh-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-reasoning-xhigh-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 302109,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "1c480a8c4c2e3af604db5d895f07453a2e88758143be06da73e7c3c6e286c036"
+        },
+        {
+          "bytes": 3160,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "eec125082903c7d9d9c95aafd3a58c891c28f4310a20dd6891810baaebc004e4"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-reasoning-xhigh-2",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-reasoning-xhigh-2",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1481113,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "f1800c84d3a3df7e81a9a4aacc92074967995bc663377197daa8c4dc9d7d82aa"
+        },
+        {
+          "bytes": 3265,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "6e3f1a451f42e0de6b7b14fc6f7e5bc328b755ca0f8bce1dc48de88b1766c1df"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-reasoning-xhigh-3",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-reasoning-xhigh-3",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 68433,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "bcbae68bf370f93f4646374ad948b4bf7793884c76aa73ec1bb812921367bc6b"
+        },
+        {
+          "bytes": 2878,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "e152383b95799cd4b7d8a2178bb62e18362b79dacaabeb9dfd0fbb463cbd97ac"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-reasoning-xhigh-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-reasoning-xhigh-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1749393,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "39ecc14e1c1d03c0747ea5c134105d2fb5d45c9a9d5d625f054e73c3cfdeaf1e"
+        },
+        {
+          "bytes": 6959,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "f17d374a51ee8cd855e060c0870bb67af2cb9bb0869ad4365e70a923bb64029c"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-recovery-summary-a",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-recovery-summary-a",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 2147293,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "5e6f19dfc4cf9175227d3f36d0652a90e529d25101662760ed8c47490cec5d22"
+        },
+        {
+          "bytes": 7060,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "b0c8ebcb8ab0add52ab9de1d68db33bbd349afd8764434fc762886e77dd85e97"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-recovery-summary-b",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-recovery-summary-b",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 131351,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "d444d01a723d9ed9e50a4d35be6eb27f8cee23a4ba1d000ab43e9e23096ae7f3"
+        },
+        {
+          "bytes": 4085,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "b8e186cdef6d878a3283a066ee86c20aecaae69a7dede7ea47a79dc163f82789"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-report-0AxjWy",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-report-0AxjWy",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 131351,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "3b80a889e5bb7d8e0dcea8279869bff64514dc01ee7e4a69f02b0e30321b65cc"
+        },
+        {
+          "bytes": 4085,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "b8e186cdef6d878a3283a066ee86c20aecaae69a7dede7ea47a79dc163f82789"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-report-2XgT8f",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-report-2XgT8f",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 136401,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "837c89008855b9f3c21303ec2c0c5caab6e59b23e9acd0eee85cdbc305356fb5"
+        },
+        {
+          "bytes": 4156,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "d191742c180fb880bb93b42280e373b93f87a7904c0ca4e59de6526e50aa709a"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-report-mfEX3J",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-report-mfEX3J",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 131351,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "1b19353d7c169143c13ee1c12ae19be53d3ce9652ba8fc6934c62c26a34b608b"
+        },
+        {
+          "bytes": 4085,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "b8e186cdef6d878a3283a066ee86c20aecaae69a7dede7ea47a79dc163f82789"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-report-rstyVF",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-report-rstyVF",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 206644,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "3344aa18dbb3a4e277cd095a56d29347d15a8ad704ae2c87ca18cce383edba1e"
+        },
+        {
+          "bytes": 3596,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "baaad1910b1ac512096c7f03b5816fc854d1867a5d91d7e26e3873a2edbd60f7"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-report-threshold-8d582bf14008447b94e6574e88320d60",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-report-threshold-8d582bf14008447b94e6574e88320d60",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 66390,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "522f42ec705babcbb26eb58c8cbd0cc7f828e2e0d2761258edd325a53d8eb3b8"
+        },
+        {
+          "bytes": 3,
+          "committed": false,
+          "path": "failure-index.json",
+          "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+        },
+        {
+          "bytes": 4042,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "0b95775d3a6b995748175fc76772bb2f5a93af4133f194bf10c1e533185d2440"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-report-Xgeg5e",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-report-Xgeg5e",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 69802,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "3888d2fd07eae6554ee04332fddf3ee9df832895d9b106a480a8c49a5ff0d68e"
+        },
+        {
+          "bytes": 3213,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "67c32ebfb15ca5e4e70c09bae4c66b6a31f9f4c524c27e2310d7e93baa9e97ee"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-rng-seeded-dry-a",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-rng-seeded-dry-a",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 69802,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "e25e2efeb58bcab71603eef96ab75d1844ea755d8beed8cb6bd66d20fae44496"
+        },
+        {
+          "bytes": 3213,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "67c32ebfb15ca5e4e70c09bae4c66b6a31f9f4c524c27e2310d7e93baa9e97ee"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-rng-seeded-dry-b",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-rng-seeded-dry-b",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6437802,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "b4bf858088675b74bb72a5f0a17b8acf1bfdba6ce6e240efc1abea223649a41f"
+        },
+        {
+          "bytes": 4398,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "c38fde00ab2cd51866331e8ebd4fc0d41c36a0bcf2ed4790deaee2844a583c18"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-settlement-canonical-corpus",
+      "kind": "corpus",
+      "localPath": ".spatial-navigation-settlement-canonical-corpus",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "ca0129757a8673598650899823048b9ff407ee05e714cad357e3c6c1d90feeb6",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 68285,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "67155ea02423fa6409cd1d991d98e183658cd5a57a9cb24b2a1f03437c728aa1"
+        },
+        {
+          "bytes": 2665,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "db75f3769ad7d0fbd3ee823f8a45910acb6e66c2bcdd724c4e86182d355c0cda"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-settlement-reminder-dry",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-settlement-reminder-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1204839,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "515dd9ae030911992d992a9e8eb5323d193ef98e93e0198d0e0c1016d0f90f05"
+        },
+        {
+          "bytes": 3045,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "7c53b92aca50dab6ae09500cdbd1bfd161ea88ec9f820a8c216d3fb345abe6ca"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-settlement-reminder-subdungeons-1",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-settlement-reminder-subdungeons-1",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 62941,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "2f7f45c691591746a28531cc348bd73beef9750cceeebd1e5d486b4fb1155551"
+        },
+        {
+          "bytes": 2260,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "2429c2ef6f878e9a226b4d28ae7c6719da49ad4b4ab29aaf88e996155a1873a0"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-smoke",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-smoke",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6357628,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "4b2989cf72a705a7017c819ac612e61f10a8ca578b549e6b5d64dfe1f6631970"
+        },
+        {
+          "bytes": 4038,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "0c4f5b7fd02224131e59171912c0ba35e4ddc95f9a61b28c77f5023ebf5a0b89"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-title-fixed",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-title-fixed",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 277689,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "7261c7f87030368c4a8fb23721764fc2af52dfb6997f869d79ec0c59382a7c92"
+        },
+        {
+          "bytes": 2735,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "03814aadf19e653dcff47fcf241915d9bf327fa262630286f05a02d6ada30a83"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": ".spatial-navigation-validation-live",
+      "kind": "navigation-campaign",
+      "localPath": ".spatial-navigation-validation-live",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 14214506,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "4a150be32b07f287b3c5fa1012ede856aa86330ad3f5228328325c791f6a5007"
+        },
+        {
+          "bytes": 2558,
+          "committed": false,
+          "path": "failure-index.json",
+          "sha256": "3ce0984b04adcf00dfe4e71fc7bfba957d1f48497e331d17826307971fdf8418"
+        },
+        {
+          "bytes": 26540,
+          "committed": false,
+          "path": "prose-review.json",
+          "sha256": "98f8a4294d19e8b404217a802ca4999bf19794b923deb01dde1e8fb89737a24c"
+        },
+        {
+          "bytes": 10156,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "e5cf487ca8b333280df21976e7f0dddee0c8a155f6f55392e87117fe45d7a9b7"
+        },
+        {
+          "bytes": 1327,
+          "committed": true,
+          "path": "run-meta.json",
+          "sha256": "3e40a55220143fdb948169ebd5e5e9d0883487152e9188644061972a7a367cf7"
+        }
+      ],
+      "dirty": true,
+      "docRefs": [],
+      "id": "cathedral-completion-a31980ac6",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-completion-a31980ac6",
+      "metaSource": "run-meta.json",
+      "model": "Qwen4-35B-A3B-Unbound v2.0",
+      "reproduce": "node scripts/test-spatial-navigation-prompt.js --case cathedral-completion --seed 100 --runs 2 --retries 1 --model \"Qwen4-35B-A3B-Unbound v2.0\" --review-prose --save --output cathedral-completion-a31980ac6",
+      "retries": 1,
+      "revision": "a31980ac62999b08ca02df413c385b20148f8186",
+      "runs": 2,
+      "seeds": [
+        100,
+        101
+      ],
+      "settings": {
+        "context": 65536,
+        "reasoningEffort": "high",
+        "slots": 1,
+        "uncapped": true
+      },
+      "summary": {
+        "agreeMapped": "39/41",
+        "approachProsePreserved": "2/2",
+        "committedOccupancyAgreesFooter": "41/41",
+        "deepestTurn": 23,
+        "locationInvalid": 0,
+        "narratorSpatialFirstShotValid": "41/41",
+        "proseReviewFlags": "0/41",
+        "reconcileRecoveries": "2/2",
+        "reloadChecksPassed": "0/0",
+        "stationaryDrift": "0/22",
+        "turnBarrierPending": 0,
+        "unexpectedAdditionalMaps": "0/41"
+      },
+      "verdict": "inconclusive"
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 13581256,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "f034bd895bea0c47aa5c2afddeae6c37970eb3e7dbb0ac4b51851f5427d11b7d"
+        },
+        {
+          "bytes": 10284,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "108c1d0f21f28ea643537726e9a59c35a782bb442549afbddcc423a355ca99eb"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "cathedral-completion-baseline",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-completion-baseline",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 12574501,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "b3bac882db1180f4fb5c7eaeaf41a675360df31b9220814c53551382b48dadb9"
+        },
+        {
+          "bytes": 10739,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "03b5dc367222b4302bc0e94bd89db2ed4d7b4572c08db743b701a1f68a02fdd0"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "cathedral-completion-baseline-reload",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-completion-baseline-reload",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 6519901,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "40c47aa863395e58273a2fa6535910e86cd6140f3725866b8f5fde9cdcd4e33e"
+        },
+        {
+          "bytes": 5323,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "f49ec43b61bf6d81446eda61b1a6435ff5e87f636d742c298f30273600b033fc"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "cathedral-completion-deterministic",
+      "kind": "corpus",
+      "localPath": "cathedral-completion-deterministic",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "treeHash": "d0b914c6d27c591e360c70df742c0707d7f74e124e06e85404af97b823a4b2b1",
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 133391,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "0f5a7f08f7a39fba9f7a17ea137aef0a6ed1e3861bab51862d1685b4d06be711"
+        },
+        {
+          "bytes": 3569,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "d62015e0d6576e0885186abe6a4aa9fd2e6d94747f0384a796c3d2deed810941"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "cathedral-completion-dry",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-completion-dry",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 12309914,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "b795cc2b0e7748c719ca78ebee223c11e591a17f473eff7813d7dd03f550cc98"
+        },
+        {
+          "bytes": 10541,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "d3eff5c62ce531ea9eb352249c802a461d429c7cdea3d9d0ecf41490bd6fc4b2"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "cathedral-completion-preview",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-completion-preview",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 10575930,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "2cf7613217a6c76259500e3513335f6aa95548dae70fad1e35058233d9528593"
+        },
+        {
+          "bytes": 13526,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "38021f5d447784fbc0ed4e49b02fd7a5389a520ef11a579f7c46927e050d9e94"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "cathedral-completion-slice3",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-completion-slice3",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 12318014,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "1e8d232de517f3a942aeadcdb26cb79d881a3656abab21495dbdd351d37dfa6d"
+        },
+        {
+          "bytes": 13462,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "261c969339ffd0a2008ef94056a33c0f3c206a8efd07944fee02070baeaebccd"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "cathedral-completion-slice5",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-completion-slice5",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 16035026,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "ab692454c8e061eb3c6ba8ede2d58b34f218d54c3d1962d659ac1dd80d5b41c4"
+        },
+        {
+          "bytes": 5738,
+          "committed": false,
+          "path": "failure-index.json",
+          "sha256": "6a9283c3517259502a4acbf871aceb24b6f65b77e411e7f914f1a1ffd19dfa5a"
+        },
+        {
+          "bytes": 31253,
+          "committed": false,
+          "path": "prose-review.json",
+          "sha256": "434d5f779ecc056b5c8b16959243585d25bab2e88e05b4f78d8c8f0cffed3c1a"
+        },
+        {
+          "bytes": 14130,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "b620ce2ce07998ff8c597932e6153f8fb29c148a1d86b315bf1afa121cd85e84"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "cathedral-completion-slice6",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-completion-slice6",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1678100,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "068c10417fecad1597891cd0b4a56472b943f3ff4b79baa4af9ceaa966a5af67"
+        },
+        {
+          "bytes": 7996,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "de04700713787f2e3c87ff7c8e1ba663cd830b79787e755c2f3ba74a6954e021"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "cathedral-fissure-relay-baseline",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-fissure-relay-baseline",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1891628,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "d37485924fa1f88a9cb2c4589d50e9413cff0fd973c263a9a981c0e70fe1e7ea"
+        },
+        {
+          "bytes": 8396,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "3de9104d869000ac05d987db482a555bdcc7e5495a6ef4a8d80bf0c715783d66"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "cathedral-fissure-relay-preview",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-fissure-relay-preview",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1721837,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "c507222af089dcd2feefd8a22693d0de250a9ed37761021bf8cbbd3953e5f44c"
+        },
+        {
+          "bytes": 458,
+          "committed": false,
+          "path": "failure-index.json",
+          "sha256": "27a239b28a851599f4b4cdc9ef7d7ec985bcb3bca58d1e4aff97f5243ebe3a25"
+        },
+        {
+          "bytes": 7814,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "21992671a59d9e0a9385fd2225e89508a078196ff8c2ca7e9f91dc8835a9b7c9"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "cathedral-sanctum-reload-a31980ac6",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-sanctum-reload-a31980ac6",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 3546688,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "cd0b8b5d5fa70bdc7eaa946600402036efe41dc2009e396ff1a1ece995f15aae"
+        },
+        {
+          "bytes": 1694,
+          "committed": false,
+          "path": "failure-index.json",
+          "sha256": "9d78ca51aa197d4d1033bd300a4b69b53fd80b70a29e1221abfdcb1401d831a2"
+        },
+        {
+          "bytes": 7793,
+          "committed": false,
+          "path": "prose-review.json",
+          "sha256": "08e4089d15313235a3e75810f0ca47dec17e4845f2a57b0c1eea19a2a9bd88a5"
+        },
+        {
+          "bytes": 9029,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "8a4b0887ce0736f1b01ee8d82938d0ca1385642a29c248905271877e45bafa15"
+        },
+        {
+          "bytes": 1314,
+          "committed": true,
+          "path": "run-meta.json",
+          "sha256": "2ceaa903a65e25427d82f2e8085345459f3ab5e512f17c63bd3d39793220ebb0"
+        }
+      ],
+      "dirty": true,
+      "docRefs": [],
+      "id": "cathedral-sanctum-reload-a31980ac6-r2",
+      "kind": "navigation-campaign",
+      "localPath": "cathedral-sanctum-reload-a31980ac6-r2",
+      "metaSource": "run-meta.json",
+      "model": "Qwen4-35B-A3B-Unbound v2.0",
+      "reproduce": "node scripts/test-spatial-navigation-prompt.js --case cathedral-sanctum-reload --seed 100 --runs 2 --retries 1 --model \"Qwen4-35B-A3B-Unbound v2.0\" --review-prose --save --output cathedral-sanctum-reload-a31980ac6-r2",
+      "retries": 1,
+      "revision": "a31980ac62999b08ca02df413c385b20148f8186",
+      "runs": 2,
+      "seeds": [
+        100,
+        101
+      ],
+      "settings": {
+        "context": 65536,
+        "reasoningEffort": "high",
+        "slots": 1,
+        "uncapped": true
+      },
+      "summary": {
+        "agreeMapped": "9/11",
+        "approachProsePreserved": "2/2",
+        "committedOccupancyAgreesFooter": "11/11",
+        "locationInvalid": 0,
+        "narratorSpatialFirstShotValid": "11/11",
+        "proseReviewFlags": "0/11",
+        "reconcileRecoveries": "2/2",
+        "reloadChecksPassed": "1/1",
+        "stationaryDrift": "0/3",
+        "turnBarrierPending": 0,
+        "unexpectedAdditionalMaps": "0/11"
+      },
+      "verdict": "pass"
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 5530616,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "402a5c7ab834e7f6f2cc86784dd1e4d34dc7199e9d5a0bb4220cc7f9b88121c8"
+        },
+        {
+          "bytes": 3,
+          "committed": false,
+          "path": "failure-index.json",
+          "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+        },
+        {
+          "bytes": 11005,
+          "committed": false,
+          "path": "prose-review.json",
+          "sha256": "49ef03a3711b8d16d8e6c2d3a8bb29e2ffd80944322ae5526e5978a7b876da31"
+        },
+        {
+          "bytes": 9807,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "58928e93dbd83b5403d6eb8d8e6d99dd229b3fc5f02e9ecb8f54d66bbacebceb"
+        },
+        {
+          "bytes": 1696,
+          "committed": true,
+          "path": "run-meta.json",
+          "sha256": "c7454c570601cecaab3dbd33ebc5157cec0edeee7310a6a07ec77ab3377d0b9a"
+        }
+      ],
+      "dirty": true,
+      "docRefs": [],
+      "id": "release-controls-a31980ac6",
+      "kind": "navigation-campaign",
+      "localPath": "release-controls-a31980ac6",
+      "metaSource": "run-meta.json",
+      "model": "Qwen4-35B-A3B-Unbound v2.0",
+      "reproduce": "node scripts/test-spatial-navigation-prompt.js --case sibling-identities --case new-settlement --case exterior-restraint --seed 100 --runs 1 --retries 1 --model \"Qwen4-35B-A3B-Unbound v2.0\" --review-prose --save --output release-controls-a31980ac6",
+      "retries": 1,
+      "revision": "a31980ac62999b08ca02df413c385b20148f8186",
+      "runs": 1,
+      "seeds": [
+        100
+      ],
+      "settings": {
+        "context": 65536,
+        "reasoningEffort": "high",
+        "slots": 1,
+        "uncapped": true
+      },
+      "summary": {
+        "agreeMapped": "15/16",
+        "committedOccupancyAgreesFooter": "16/16",
+        "locationInvalid": 0,
+        "narratorSpatialFirstShotValid": "16/16",
+        "proseReviewFlags": "0/17",
+        "reconcileRecoveries": "1/1",
+        "reloadChecksPassed": "0/0",
+        "stationaryDrift": "0/11",
+        "turnBarrierPending": 0,
+        "unexpectedAdditionalMaps": "0/16"
+      },
+      "verdict": "pass"
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 614311,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "69162cf7f86d186471e3bef38f94b9f958c03c87e56762913269799de18ab17b"
+        },
+        {
+          "bytes": 6559,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "f5bf85f877d6f0196494e3bc955265cf7f8a43296737c0ed06a14601cd15eda0"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "sanity-after",
+      "kind": "navigation-campaign",
+      "localPath": "sanity-after",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 614547,
+          "committed": false,
+          "path": "evidence.jsonl",
+          "sha256": "5529151613604f6d283a468cc032a3c9a81ce6de54edc1a81ec53c95c1a44b74"
+        },
+        {
+          "bytes": 6561,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "21d23fbd5c4128138c0685d4e400cd7b82df1a5e5a2e411a61fdfcfbb7e37d2f"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "sanity-before",
+      "kind": "navigation-campaign",
+      "localPath": "sanity-before",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1280,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "cdf1dd94b1de3f3acc593ff6554901319fa60a32c499b69098f4d0d08b7a8aa2"
+        },
+        {
+          "bytes": 1276727,
+          "committed": false,
+          "path": "shadow-evidence.jsonl",
+          "sha256": "beba534976baecfeedc4acddafec01b0e7b00f1d76021391aefebe19a9d240c6"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "shadow-spatial-parta-default",
+      "kind": "shadow-replay",
+      "localPath": "shadow-spatial-parta-default",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1292,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "149cac3799f198e836303d6d4bab7482b9c3cb18d23db6e1a8920304899359e3"
+        },
+        {
+          "bytes": 500928,
+          "committed": false,
+          "path": "shadow-evidence.jsonl",
+          "sha256": "e4b155eb68cce466fde4c51eb5c56f6fdd2cac80110d6b2fb04990f69b7a654d"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "shadow-spatial-parta-slice6",
+      "kind": "shadow-replay",
+      "localPath": "shadow-spatial-parta-slice6",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 2332,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "0c4579483562ecc5cd0b2f5c47a468a6cbb89da0a3ba7c7fe8b15020b6c310e3"
+        },
+        {
+          "bytes": 1229474,
+          "committed": false,
+          "path": "shadow-evidence.jsonl",
+          "sha256": "da7302bc63e94d92f7f4db490d567a8a194c45db2558e1b4a935b302f5023c22"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "shadow-spatial-slice4",
+      "kind": "shadow-replay",
+      "localPath": "shadow-spatial-slice4",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    },
+    {
+      "artifacts": [
+        {
+          "bytes": 1743,
+          "committed": true,
+          "path": "report.md",
+          "sha256": "1c0f9c14e084fb7e8479da45f5d94d54d30d2e1f45e46802fc9fc6d8a191945d"
+        },
+        {
+          "bytes": 1236282,
+          "committed": false,
+          "path": "shadow-evidence.jsonl",
+          "sha256": "bb2c5cd9334a9c6342fb49b0880dd8a36a27eebbec45f219e4f2a2f1f502468f"
+        }
+      ],
+      "dirty": null,
+      "docRefs": [],
+      "id": "shadow-spatial-slice5-tuned",
+      "kind": "shadow-replay",
+      "localPath": "shadow-spatial-slice5-tuned",
+      "metaSource": "backfilled",
+      "model": null,
+      "reproduce": null,
+      "retries": null,
+      "revision": null,
+      "runs": null,
+      "seeds": null,
+      "settings": null,
+      "summary": null,
+      "verdict": null
+    }
+  ],
+  "generatedBy": "scripts/verify-spatial-evidence.js --emit",
+  "schemaVersion": 1
+}

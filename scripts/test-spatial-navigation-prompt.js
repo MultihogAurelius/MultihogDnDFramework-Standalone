@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { loadDungeonMapContext } from '../src/multihog/dungeon-map-context.js';
@@ -16,6 +15,7 @@ import { scenarios, start } from './spatial-navigation-cases.js';
 import { isCombatMemoActive } from '../public/scripts/multihog/combat-state.js';
 import { changes, classifyTurnOutcome, providerPass, providerWireEffort, summarizeAgentRecovery, withoutRevision } from './spatial-navigation-recovery.js';
 import { buildFailureIndex, buildProseReviewInput, PROSE_REVIEW_SYSTEM_PROMPT, readCompletedRunKeys, validateProseReviewVerdict } from './spatial-navigation-qa.js';
+import { captureGitProvenance, writeRunMeta } from './verify-spatial-evidence.js';
 
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
 const { GenerationCoordinator } = await import('../src/multihog/generation-coordinator.js');
@@ -32,7 +32,7 @@ const { values: options } = parseArgs({ options: {
     runs: { type: 'string', default: '1' }, seed: { type: 'string', default: '42' },
     retries: { type: 'string', default: '1' }, turns: { type: 'string' },
     output: { type: 'string' }, summarize: { type: 'string' }, resume: { type: 'string' },
-    'review-prose': { type: 'boolean' }, save: { type: 'boolean' },
+    'review-prose': { type: 'boolean' }, save: { type: 'boolean' }, force: { type: 'boolean' },
 } });
 
 function integer(name, minimum) {
@@ -86,7 +86,12 @@ const directory = requested
     : fs.mkdtempSync(path.join(evidenceRoot, '.spatial-navigation-report-'));
 fs.mkdirSync(directory, { recursive: true });
 const logFile = path.join(directory, 'evidence.jsonl');
-if (!options.summarize && !options.resume) fs.closeSync(fs.openSync(logFile, 'wx'));
+if (!options.summarize && !options.resume) {
+    if (fs.existsSync(logFile) && !options.force) {
+        throw new Error('Refusing to overwrite existing evidence directory without --force: ' + directory);
+    }
+    fs.closeSync(fs.openSync(logFile, options.force ? 'w' : 'wx'));
+}
 function emit(row) {
     rows.push(row);
     fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
@@ -889,15 +894,15 @@ async function main() {
     const corpus = options.mode === 'deterministic' || options.mode === 'all' && !options.case && !options.suite && !dry;
     if (!corpus && !selected.length) throw new Error('No matching scenarios');
     console.log('Evidence directory', directory);
-    let revision;
-    try {
-        revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    } catch {
-        revision = null;
-    }
-    emit({ type: 'run-start', revision, node: process.version, runStarted: new Date().toISOString(),
+    const runStartedMs = Date.now();
+    const runStartedAt = new Date(runStartedMs).toISOString();
+    const provenance = captureGitProvenance();
+    const revision = provenance.revision;
+    emit({ type: 'run-start', revision, node: process.version, runStarted: runStartedAt,
         mode: options.mode, suites: options.suite, cases: selected.map(scenario => scenario.name),
         seed, retries, runs, turnLimit, dry, reasoningEffort, agentReasoningEfforts, promptEpoch });
+    let capturedModel = null;
+    let capturedSettings = null;
     if (corpus) {
         for (const variant of ['starter', 'interiors']) {
             await spatialFixture(variant, fixture => runCorpus(fixture, emit, variant));
@@ -910,7 +915,14 @@ async function main() {
         const model = options.model || models.find(item => item.status?.value === 'loaded')?.id || models[0]?.id || (dry ? 'dry-run' : null);
         if (!model) throw new Error('No loaded model discovered');
         const metadata = models.find(item => item.id === model);
-        emit({ type: 'configuration', model, slots: metadata?.basalt?.slots ?? metadata?.slots ?? null,
+        capturedModel = model;
+        capturedSettings = {
+            slots: metadata?.basalt?.slots ?? metadata?.slots ?? null,
+            context: metadata?.meta?.n_ctx ?? metadata?.context_length ?? null,
+            reasoningEffort: reasoningEffort ?? metadata?.reasoning?.default_effort ?? null,
+            uncapped: true,
+        };
+        emit({ type: 'configuration', model, slots: capturedSettings.slots,
             baseUrl, runs, seed, retries, dry, reasoningEffort, agentReasoningEfforts, promptEpoch,
             supportedReasoningEfforts: metadata?.reasoning?.supported_efforts ?? null,
             defaultReasoningEffort: metadata?.reasoning?.default_effort ?? null });
@@ -926,6 +938,57 @@ async function main() {
         if (options['review-prose'] && !dry) {
             await runProseReviewPass(model);
         }
+    }
+    if (options.save && !dry) {
+        const turnRows = rows.filter(r => r.type === 'turn');
+        const providerRows = rows.filter(r => r.type === 'provider');
+        const reloadRows = rows.filter(r => r.type === 'reload');
+        const spatialRows = providerRows.filter(r => r.purpose === 'narrator:spatial');
+        const shadowCalled = turnRows.filter(r => r.shadowCalls > 0).length;
+        const agreeMapped = turnRows.filter(r => r.shadowReconciliation === 'agree-mapped').length;
+        const reconcileAdj = turnRows.filter(r => r.reconcileAdjudicated).length;
+        const reconcileRec = turnRows.filter(r => r.reconcileRecovered).length;
+        const cases = selected.map(s => s.name);
+        const args = [
+            'node scripts/test-spatial-navigation-prompt.js',
+            ...cases.map(c => `--case ${c}`),
+            `--seed ${seed}`,
+            `--runs ${runs}`,
+            `--retries ${retries}`,
+            ...(capturedModel ? [`--model "${capturedModel}"`] : []),
+            ...(options['review-prose'] ? ['--review-prose'] : []),
+            '--save',
+            `--output ${path.basename(directory)}`,
+        ];
+        writeRunMeta(directory, {
+            id: path.basename(directory),
+            kind: corpus && !selected.length ? 'corpus' : 'navigation-campaign',
+            startedAt: runStartedAt,
+            wallTimeSeconds: Math.round((Date.now() - runStartedMs) / 1000),
+            exitCode: 0,
+            revision: provenance.revision,
+            dirty: provenance.dirty,
+            diffSha256: provenance.diffSha256,
+            dirtyPaths: provenance.dirtyPaths,
+            model: capturedModel,
+            settings: capturedSettings,
+            seeds: Array.from({ length: runs }, (_, i) => seed + i),
+            runs,
+            retries,
+            providerCalls: providerRows.length,
+            turns: turnRows.length,
+            cases,
+            reproduce: args.join(' '),
+            summary: {
+                narratorSpatialFirstShotValid: `${spatialRows.filter(r => !r.error).length}/${spatialRows.length}`,
+                agreeMapped: `${agreeMapped}/${shadowCalled}`,
+                reconcileRecoveries: `${reconcileRec}/${reconcileAdj}`,
+                locationInvalid: turnRows.filter(r => r.failure === 'NARRATOR_LOCATION_INVALID').length,
+                turnBarrierPending: rows.filter(r => r.type === 'blocked' && r.code === 'TURN_BARRIER_PENDING').length,
+                reloadChecksPassed: `${reloadRows.filter(r => r.passed).length}/${reloadRows.length}`,
+            },
+            verdict: 'inconclusive',
+        });
     }
 }
 
