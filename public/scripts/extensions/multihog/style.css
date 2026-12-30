@@ -16476,3 +16476,6 @@ html.rt-cyoa-active #send_textarea::placeholder {
     margin-left: 2px;
     opacity: 0.75;
 }
+#chat .rt-story-page.rt-story-pilot-pending > :not(.rt-story-action) {
+    display: none;
+}

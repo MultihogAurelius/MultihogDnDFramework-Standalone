@@ -165,7 +165,7 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             scrollFrame = null;
             writing = false;
             lastIndex = -1;
-            current?.classList.remove('rt-story-page', 'rt-story-locked', 'rt-story-levelup-page');
+            current?.classList.remove('rt-story-page', 'rt-story-locked', 'rt-story-levelup-page', 'rt-story-pilot-pending');
             current?.querySelectorAll('.rt-story-picked').forEach(el => el.classList.remove('rt-story-picked'));
             current = page;
             action.remove();
@@ -221,7 +221,7 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             if (target !== pilotRevealTarget) {
                 const continues = Boolean(pilotRevealTarget && target.startsWith(pilotRevealTarget));
                 const smoothOn = document.querySelector('#smooth_streaming')?.checked !== false;
-                const alreadyCommitted = !livePilot && !pending;
+                const alreadyCommitted = !livePilot && !pending && !streaming();
                 pilotRevealTarget = target;
                 if (livePilot && !continues) {
                     pilotRevealShown = smoothOn ? 0 : target.length;
@@ -253,6 +253,7 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         action.hidden = !labelText;
         action.classList.toggle('rt-story-action-pilot', isPilot);
         action.classList.toggle('rt-story-action-streaming', Boolean(livePilot || pilotAnimating));
+        page.classList.toggle('rt-story-pilot-pending', Boolean(livePilot || (pending && isPilot)));
         if (action.textContent !== labelText) action.textContent = labelText;
         prev.disabled = loading || (!at && !chat.querySelector('#show_more_messages'));
         next.disabled = !selected;
