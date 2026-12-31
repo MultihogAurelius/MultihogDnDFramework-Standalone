@@ -16628,6 +16628,10 @@ html.rt-cyoa-active #send_textarea::placeholder {
 }
 .rt-spec-label { color: #5eead4; letter-spacing: .1em; }
 .rt-spectator-identity, .rt-spectator-actions, .rt-spectator-drawer { min-width: 0; }
+.rt-spectator-icon-btn {
+    padding: 5px 8px;
+    min-width: 30px;
+}
 .rt-spectator-actions .rt-spectator-checkbox-field { padding: 0 5px; }
 .rt-spectator-mission {
     display: flex;

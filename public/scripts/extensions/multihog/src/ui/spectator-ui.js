@@ -62,7 +62,7 @@ function makeButton(doc, label, { className = '', icon = '', title = '', onClick
         i.setAttribute('aria-hidden', 'true');
         button.append(i);
     }
-    button.append(el(doc, 'span', '', label));
+    if (label) button.append(el(doc, 'span', '', label));
     if (onClick) button.addEventListener('click', onClick);
     return button;
 }
@@ -195,7 +195,11 @@ export function installSpectatorUi({
     followLiveBtn.hidden = true;
     const firstUnseenBtn = makeButton(doc, 'First unseen', { className: 'rt-spectator-btn-accent', icon: 'fa-eye', title: 'Jump to the first unseen action' });
     firstUnseenBtn.hidden = true;
-    actionsGroup.append(firstUnseenBtn, followLiveBtn, advanceToggle, nextActionBtn, playPauseBtn, ordersBtn, takeControlBtn);
+    const rewindBtn = makeButton(doc, '', { className: 'rt-spectator-icon-btn', icon: 'fa-rotate-left', title: 'Rewind last turn' });
+    rewindBtn.setAttribute('aria-label', 'Rewind last turn');
+    const redoBtn = makeButton(doc, '', { className: 'rt-spectator-icon-btn', icon: 'fa-rotate-right', title: 'Restore last deleted message' });
+    redoBtn.setAttribute('aria-label', 'Restore last deleted message');
+    actionsGroup.append(firstUnseenBtn, followLiveBtn, rewindBtn, redoBtn, advanceToggle, nextActionBtn, playPauseBtn, ordersBtn, takeControlBtn);
     bar.append(identityGroup, actionsGroup);
 
     const pilotStreamRow = el(doc, 'div', 'rt-spectator-pilot-stream');
@@ -488,6 +492,11 @@ export function installSpectatorUi({
         nextActionBtn.hidden = isAuto || editing || preparing;
         playPauseBtn.hidden = (!isAuto && !isRunning) || editing || preparing;
         if (isRunning) nextActionBtn.hidden = true;
+        const nativeRedoBtn = doc.getElementById('redo_last_message_btn');
+        rewindBtn.hidden = preparing;
+        redoBtn.hidden = preparing;
+        rewindBtn.disabled = disabled || isRunning || isStopping || !getChat().length || Boolean(session?.controlledByOther);
+        redoBtn.disabled = disabled || isRunning || isStopping || Boolean(session?.controlledByOther) || Boolean(nativeRedoBtn?.disabled);
         ordersBtn.hidden = false;
         ordersBtn.setAttribute('aria-expanded', String(editing));
         ordersBtn.querySelector('span').textContent = editing ? 'Close' : 'Orders & controls';
@@ -733,6 +742,21 @@ export function installSpectatorUi({
     });
     followLiveBtn.addEventListener('click', () => controller.followLive());
     firstUnseenBtn.addEventListener('click', () => controller.jumpToFirstUnseen());
+    rewindBtn.addEventListener('click', () => {
+        const s = controller.getState().session;
+        if (s?.status === 'running' || s?.status === 'stepping' || s?.status === 'stopping') return;
+        doc.getElementById('delete_last_message_btn')?.click();
+    });
+    redoBtn.addEventListener('click', () => {
+        const s = controller.getState().session;
+        if (s?.status === 'running' || s?.status === 'stepping' || s?.status === 'stopping') return;
+        doc.getElementById('redo_last_message_btn')?.click();
+    });
+    const nativeRedoForObserver = doc.getElementById('redo_last_message_btn');
+    const redoObserver = nativeRedoForObserver && typeof MutationObserver === 'function'
+        ? new MutationObserver(() => render(controller.getState()))
+        : null;
+    redoObserver?.observe(nativeRedoForObserver, { attributes: true, attributeFilter: ['disabled'] });
     jumpToExchangeBtn.addEventListener('click', () => controller.jumpToLastExchange());
 
     roleplayBtn.addEventListener('click', () => { draftPreset = 'roleplay'; draftDirty = true; syncPresetToggle(); });
@@ -864,6 +888,7 @@ export function installSpectatorUi({
         isScrollPaused: () => isSpectatorScrollPaused(),
         dispose() {
             unregisterBriefing();
+            redoObserver?.disconnect();
             pendingOpeningStartChatId = null;
             doc.removeEventListener('input', onSmoothSettingInput);
             chatEl?.removeEventListener('multihog-chat-start-mode', onStartMode);
