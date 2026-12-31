@@ -16477,7 +16477,7 @@ html.rt-cyoa-active #send_textarea::placeholder {
     box-sizing: border-box;
     width: 100%;
     max-width: 760px;
-    margin-top: clamp(1rem, 4vh, 3rem);
+    margin-top: clamp(1rem, 12vh, 8rem);
     margin-bottom: auto;
 }
 .rt-campaign-spec {
