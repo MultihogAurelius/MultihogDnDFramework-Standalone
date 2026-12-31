@@ -7,14 +7,15 @@ import { deleteGenerationProfile, listGenerationProfiles, saveGenerationProfile,
 /** Small first-party profile library; provider/model discovery stays in native Connections. */
 export async function showGenerationProfiles() {
     const root = document.createElement('div');
+    root.className = 'rt-gen-profiles';
     const title = document.createElement('h3'); title.textContent = 'Saved generation profiles'; root.append(title);
     const note = document.createElement('p');
     note.textContent = 'Configure the provider, model and credentials in API Connections, then save its current configuration here. Profiles are independent SQLite records; only secret references are stored. Old Connection Manager selections are not imported. Select a saved profile explicitly in each agent slot.';
     root.append(note);
+    const createRow = document.createElement('div'); createRow.className = 'rt-gen-profiles-create'; root.append(createRow);
     const name = document.createElement('input'); name.className = 'text_pole'; name.placeholder = 'New profile name';
-    name.setAttribute('aria-label', 'New profile name'); name.maxLength = 120; root.append(name);
-    const save = document.createElement('button'); save.className = 'menu_button'; save.textContent = 'Save current connection'; root.append(save);
-    save.style.width = 'auto'; save.style.whiteSpace = 'nowrap';
+    name.setAttribute('aria-label', 'New profile name'); name.maxLength = 120; createRow.append(name);
+    const save = document.createElement('button'); save.type = 'button'; save.className = 'rt-gen-profiles-btn'; save.textContent = 'Save current connection'; createRow.append(save);
     const status = document.createElement('p'); root.append(status);
     const list = document.createElement('div'); root.append(list);
     let pendingCreate = null;
@@ -30,9 +31,10 @@ export async function showGenerationProfiles() {
                 ? 'The profile changed elsewhere. Refresh the library before editing it again.' : error.message;
         } finally { button.disabled = false; }
     }
-    function action(row, label, handler) {
-        const button = document.createElement('button'); button.className = 'menu_button'; button.textContent = label;
-        button.style.width = 'auto'; button.style.whiteSpace = 'nowrap';
+    function action(row, label, handler, danger = false) {
+        const button = document.createElement('button'); button.type = 'button';
+        button.className = danger ? 'rt-gen-profiles-btn rt-gen-profiles-btn-danger' : 'rt-gen-profiles-btn';
+        button.textContent = label;
         button.addEventListener('click', () => { void mutate(button, () => handler(button)); }); row.append(button);
     }
     async function refresh() {
@@ -40,17 +42,18 @@ export async function showGenerationProfiles() {
         list.replaceChildren();
         for (const profile of profiles) {
             let pendingReplacement = null;
-            const row = document.createElement('div');
-            const summary = document.createElement('p');
+            const row = document.createElement('div'); row.className = 'rt-gen-profiles-row';
+            const summary = document.createElement('p'); summary.className = 'rt-gen-profiles-summary';
             const formatLabel = profile.config?.apiFormat === 'responses' ? ' (Responses)' : '';
             summary.textContent = `${profile.name} — ${profile.provider}${formatLabel} / ${profile.config.model || '(no model)'} (revision ${profile.revision})`;
             row.append(summary);
-            action(row, 'Rename', async () => {
+            const actions = document.createElement('div'); actions.className = 'rt-gen-profiles-actions'; row.append(actions);
+            action(actions, 'Rename', async () => {
                 const value = await callGenericPopup('Rename this saved profile', POPUP_TYPE.INPUT, profile.name);
                 if (!value || !String(value).trim()) return;
                 return saveGenerationProfile({ ...profile, name: String(value).trim(), expectedRevision: profile.revision }, headers());
             });
-            action(row, 'Replace with current connection', async () => {
+            action(actions, 'Replace with current connection', async () => {
                 if (pendingReplacement) return saveGenerationProfile(pendingReplacement, headers());
                 const confirmed = await callGenericPopup('Replace this profile’s provider and settings with the current API connection? Agents selecting its ID will use the new configuration on their next run.', POPUP_TYPE.CONFIRM);
                 if (!confirmed) return;
@@ -58,10 +61,10 @@ export async function showGenerationProfiles() {
                 pendingReplacement = { ...draft, id: profile.id, name: profile.name, expectedRevision: profile.revision, mutationId: generateUuid() };
                 return saveGenerationProfile(pendingReplacement, headers());
             });
-            action(row, 'Delete', async () => {
+            action(actions, 'Delete', async () => {
                 const confirmed = await callGenericPopup('Delete this saved profile? Agents selecting it will report an unavailable profile until you choose another. Queued runs retain their snapshots.', POPUP_TYPE.CONFIRM);
                 if (confirmed) return deleteGenerationProfile(profile, headers());
-            });
+            }, true);
             list.append(row);
         }
         if (!profiles.length) { const empty = document.createElement('p'); empty.textContent = 'No saved profiles yet.'; list.append(empty); }
@@ -79,19 +82,17 @@ export async function showGenerationProfiles() {
             pendingCreate = null;
             status.textContent = 'Profile saved. Agent profile lists refresh when opened.';
             name.value = ''; await refresh();
-        } catch (error) { status.textContent = error.message; }
-        finally { save.disabled = false; }
+        } catch (error) { status.textContent = error.message; } finally { save.disabled = false; }
     });
-    const reload = document.createElement('button'); reload.className = 'menu_button'; reload.textContent = 'Refresh library';
-    reload.style.width = 'auto'; reload.style.whiteSpace = 'nowrap';
+    const footer = document.createElement('div'); footer.className = 'rt-gen-profiles-footer'; root.append(footer);
+    const reload = document.createElement('button'); reload.type = 'button'; reload.className = 'rt-gen-profiles-btn'; reload.textContent = 'Refresh library';
     reload.addEventListener('click', async () => {
         reload.disabled = true;
         try {
             await refresh(); pendingCreate = null; status.textContent = '';
-        } catch (error) { status.textContent = error.message; }
-        finally { reload.disabled = false; }
+        } catch (error) { status.textContent = error.message; } finally { reload.disabled = false; }
     });
-    root.append(reload);
+    footer.append(reload);
     try { await refresh(); } catch (error) { status.textContent = error.message; }
     await callGenericPopup(root, POPUP_TYPE.TEXT, '', { wide: true, okButton: 'Close' });
 }

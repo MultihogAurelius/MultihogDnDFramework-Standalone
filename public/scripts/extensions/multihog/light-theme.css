@@ -1767,3 +1767,36 @@ body.rt-theme-light-active #chat .rt-story-action-pilot {
     background: rgba(17, 119, 90, 0.3);
     border-color: currentColor;
 }
+
+/* Saved generation profiles library popup */
+body.rt-theme-light-active .rt-gen-profiles-row {
+    border-bottom-color: rgba(0, 0, 0, 0.09);
+}
+
+body.rt-theme-light-active .rt-gen-profiles-btn {
+    color: #4a3a75;
+    background: rgba(106, 84, 175, 0.1);
+    border-color: rgba(106, 84, 175, 0.38);
+}
+
+body.rt-theme-light-active .rt-gen-profiles-btn:hover:not(:disabled) {
+    background: rgba(106, 84, 175, 0.2);
+}
+
+body.rt-theme-light-active .rt-gen-profiles-btn:focus-visible {
+    outline-color: rgba(106, 84, 175, 0.7);
+}
+
+body.rt-theme-light-active .rt-gen-profiles-btn-danger {
+    color: #8c2f2f;
+    background: rgba(200, 60, 60, 0.08);
+    border-color: rgba(200, 60, 60, 0.35);
+}
+
+body.rt-theme-light-active .rt-gen-profiles-btn-danger:hover:not(:disabled) {
+    background: rgba(200, 60, 60, 0.18);
+}
+
+body.rt-theme-light-active .rt-gen-profiles-btn-danger:focus-visible {
+    outline-color: rgba(200, 60, 60, 0.7);
+}
