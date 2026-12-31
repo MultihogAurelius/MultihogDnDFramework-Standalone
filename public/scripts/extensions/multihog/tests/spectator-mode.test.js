@@ -49,6 +49,21 @@ describe('spectator-pilot shared logic', () => {
         expect(built.user).toContain('Escape with the burial sword.');
     });
 
+    it('gives the bio to Roleplay but only the name and sheet to Competitive', () => {
+        const character = { name: 'Cassian', bio: 'A hopeless romantic who believes the Cathedral owes him a romance.' };
+        const memo = '[CHARACTER]\nCassian (Bard): 7/9 HP\nGear: lute, rapier\n[/CHARACTER]';
+        const roleplay = buildSpectatorPilotMessages({ preset: 'roleplay', character, memo });
+        const competitive = buildSpectatorPilotMessages({ preset: 'competitive', character, memo });
+        // Roleplay receives the personality/backstory.
+        expect(roleplay.user).toContain('hopeless romantic');
+        expect(roleplay.user).toContain('Name: Cassian');
+        // Competitive receives identity and mechanics, never the backstory.
+        expect(competitive.user).toContain('Name: Cassian');
+        expect(competitive.user).toContain('Cassian (Bard): 7/9 HP');
+        expect(competitive.user).not.toContain('hopeless romantic');
+        expect(competitive.user).not.toContain('owes him a romance');
+    });
+
     it('sanitizes pilot actions and rejects empty or control-character outputs', () => {
         expect(sanitizePilotAction('<think>plan</think>Player: "I open the door."')).toEqual({
             ok: true,

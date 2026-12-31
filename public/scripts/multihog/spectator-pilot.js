@@ -97,7 +97,12 @@ export function buildSpectatorPilotMessages({
     const sections = [];
 
     const charName = String(character?.name || '').trim();
-    const charBio = stripHiddenMarkup(character?.bio || '');
+    // The bio is personality and backstory — Roleplay's domain. Competitive
+    // Mode receives only the name and the character sheet (memo), which carry
+    // the mechanical facts (HP, class, gear, stats). Keeping the bio out of
+    // Competitive makes the preset boundary structural rather than relying on
+    // prompt instruction to suppress backstory.
+    const charBio = normalizedPreset === 'roleplay' ? stripHiddenMarkup(character?.bio || '') : '';
     if (charName || charBio) {
         const charLines = ['## CHARACTER'];
         if (charName) charLines.push(`Name: ${charName}`);

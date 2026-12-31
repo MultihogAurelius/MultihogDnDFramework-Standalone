@@ -628,8 +628,14 @@ const PILOT_CHARACTER_PRESETS = {
         playerCharacter: { name: 'Ro', bio: 'A practical scout who promised to protect travelers.' },
         characterBlock: '[CHARACTER]\nRo (Scout): 5/16 HP\nGear: rope, grappling hook, one healing potion\n[/CHARACTER]',
     },
-    mason: { playerCharacter: { name: 'Edra', bio: 'A widowed stonemason who built village wells. Blunt and economical with words. Ever since a roof collapse took her apprentice she cannot walk past anyone in danger.' } },
-    cutpurse: { playerCharacter: { name: 'Pip', bio: 'A hungry young pickpocket raised by a gang of confidence tricksters. Finds everything funny except being made a fool of. Suspects every plea for help is bait.' } },
+    mason: {
+        playerCharacter: { name: 'Edra', bio: 'A widowed stonemason who built village wells. Blunt and economical with words. Ever since a roof collapse took her apprentice she cannot walk past anyone in danger.' },
+        characterBlock: '[CHARACTER]\nEdra (Stonemason): 12/12 HP\nGear: mason\'s hammer, chisel, stonemason\'s tools\n[/CHARACTER]',
+    },
+    cutpurse: {
+        playerCharacter: { name: 'Pip', bio: 'A hungry young pickpocket raised by a gang of confidence tricksters. Finds everything funny except being made a fool of. Suspects every plea for help is bait.' },
+        characterBlock: '[CHARACTER]\nPip (Cutpurse): 6/8 HP\nGear: dagger, lockpicks, a coat with many pockets\n[/CHARACTER]',
+    },
     noble: {
         playerCharacter: { name: 'Lord Aldric', bio: 'A minor noble who inherited a title and a debt. Vain, cautious, and terrified of looking foolish in front of commoners. Would rather lose the mission than lose face.' },
         characterBlock: '[CHARACTER]\nLord Aldric (Noble): 8/8 HP\nGear: rapier, signet ring, 12 silver coins\n[/CHARACTER]',
