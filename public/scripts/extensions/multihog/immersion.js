@@ -103,7 +103,9 @@ export async function buildImmersionSceneState() {
         campaignMaps = await readCampaignMaps();
         assertCurrent();
     } catch (err) {
-        console.error('[RPG Tracker] campaign maps read failed:', err);
+        if (err?.code !== 'CAMPAIGN_CHANGED') {
+            console.error('[RPG Tracker] campaign maps read failed:', err);
+        }
     }
     const serverOccupancyProvided = campaignMaps !== null
         && (Object.hasOwn(campaignMaps, 'occupancy') || Object.hasOwn(campaignMaps, 'currentLocation'));
