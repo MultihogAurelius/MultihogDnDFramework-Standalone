@@ -13,6 +13,7 @@ import {
     pilotPreview,
     stripHiddenMarkup,
 } from '../../../multihog/spectator-pilot.js';
+import { beginSummaryCheck } from '../../../multihog/summaryception-work.js';
 import { createSpectatorController } from '../../../multihog/spectator-controller.js';
 import { holdPilotPage } from '../src/ui/story-mode.js';
 
@@ -253,6 +254,26 @@ describe('spectator-controller lifecycle & scrollback', () => {
         expect(client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({
             action: 'step',
         }), expect.any(Object));
+    });
+
+    it('waits for same-chat summary saves before reading revisions for the next Pilot', async () => {
+        const finish = beginSummaryCheck('chat-1');
+        const other = beginSummaryCheck('chat-2');
+        const flushState = vi.fn();
+        const { controller, client } = makeController({ flushState });
+        try {
+            await controller.open('chat-1');
+            await controller.play();
+            await vi.waitFor(() => expect(client.getSpectatorStatus).toHaveBeenCalled());
+            expect(flushState).not.toHaveBeenCalled();
+            expect(client.requestSpectatorDecision).not.toHaveBeenCalled();
+            finish();
+            await vi.waitFor(() => expect(client.requestSpectatorDecision).toHaveBeenCalled());
+        } finally {
+            finish();
+            other();
+            await controller.pause();
+        }
     });
 
     it('refreshes state before deciding and recovers from transient REVISION_CONFLICT', async () => {

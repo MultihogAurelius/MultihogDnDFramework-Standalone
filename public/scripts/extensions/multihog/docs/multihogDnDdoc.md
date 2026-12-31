@@ -117,6 +117,8 @@ Together they address the four classic LLM-tabletop failures: forgotten inventor
 
 Built-in context compression: **[Summaryception](https://github.com/Lodactio/Extension-Summaryception)** is bundled with Multihog. It pairs with Lorebook Agent (rough arc from Summaryception; detailed records from the agent) and hides full older messages from chat context so token costs stay low and the AI doesn't drown in raw history. Configure its model under **Extensions â†’ Summaryception** (keeping roughly the last ~10 turns verbatim is plenty).
 
+In Direct mode, the Pilot waits for this chat’s automatic Summaryception check before deciding the next move. Your configured summary delay and any retries can add time between turns. To catch up on older turns, pause Auto, wait for the current turn to finish, then use **Extensions → Summaryception → Force Summarize Now**. Check **Layer Stats** for the last summarized chat index before resuming.
+
 ---
 
 ## Choosing Models

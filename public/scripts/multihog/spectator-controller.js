@@ -1,3 +1,4 @@
+import { waitForSummaryChecks } from './summaryception-work.js';
 import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import {
@@ -453,6 +454,8 @@ export function createSpectatorController({
                 const barrierClear = await waitForGenerationBarrier(chatId, token);
                 if (!barrierClear || !isCurrentLoop(chatId, token)) return;
 
+                await waitForSummaryChecks(chatId);
+                if (!isCurrentLoop(chatId, token)) return;
                 await flushState();
                 if (!isCurrentLoop(chatId, token)) return;
                 await refreshState(chatId);

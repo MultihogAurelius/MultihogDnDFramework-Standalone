@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, jest, test } from '@jest/globals';
+import { beginSummaryCheck, waitForSummaryChecks } from '../public/scripts/multihog/summaryception-work.js';
 import { composeNarratorMessages } from '../public/scripts/multihog/prompt-snapshot.js';
 import { loadPromptSources } from '../src/multihog/prompt-sources.js';
 
@@ -203,6 +204,43 @@ function createSummaryceptionHarness({ chatA, chatB = null, settings = {}, callS
         switchChat: (key) => { activeKey = key; },
     };
 }
+
+test('automatic checks hold Direct through the save and release cancelled timers', async () => {
+    jest.useFakeTimers();
+    const save = Promise.withResolvers();
+    const schedule = new Function('beginSummaryCheck', 'maybeSummarizeTurns', 'setTimeout', 'clearTimeout', `
+        let summarizeTimer = null, cancelScheduledCheck = null;
+        const TUNING = { messageReceivedDelay: 10, generationIdleSettle: 10 };
+        const currentChatId = () => 'chat-a';
+        const getSettings = () => ({ enabled: true });
+        const isGenerationBusy = () => false;
+        const onChatMutated = () => {}, resummarizeStaleSnippets = () => {};
+        const snapshotChat = () => {}, updateInjection = () => {}, updateUI = () => {};
+        ${extractFunction('clearScheduledCheck')}
+        ${extractFunction('scheduleSummarization')}
+        return { scheduleSummarization, clearScheduledCheck };
+    `)(beginSummaryCheck, () => save.promise, setTimeout, clearTimeout);
+    try {
+        schedule.scheduleSummarization();
+        const cancelled = waitForSummaryChecks('chat-a');
+        schedule.clearScheduledCheck();
+        await cancelled;
+        schedule.scheduleSummarization();
+        const ready = jest.fn();
+        const pending = waitForSummaryChecks('chat-a').then(ready);
+        await jest.advanceTimersByTimeAsync(25);
+        schedule.clearScheduledCheck();
+        await jest.advanceTimersByTimeAsync(1);
+        expect(ready).not.toHaveBeenCalled();
+        save.resolve();
+        await pending;
+        expect(ready).toHaveBeenCalledTimes(1);
+    } finally {
+        save.resolve();
+        schedule.clearScheduledCheck();
+        jest.useRealTimers();
+    }
+});
 
 test('switching chats during summarization discards the stale result without ghosting the new chat', async () => {
     let release;

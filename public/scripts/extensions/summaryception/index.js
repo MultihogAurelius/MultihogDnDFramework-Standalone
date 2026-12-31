@@ -13,6 +13,7 @@
  */
 
 // ─── Imports ─────────────────────────────────────────────────────────
+import { beginSummaryCheck } from '../../multihog/summaryception-work.js';
 import {
     sendSummarizerRequest,
     fetchOllamaModels,
@@ -3241,6 +3242,14 @@ function isGenerationBusy() {
 }
 
 let summarizeTimer = null;
+let cancelScheduledCheck = null;
+
+function clearScheduledCheck() {
+    clearTimeout(summarizeTimer);
+    summarizeTimer = null;
+    cancelScheduledCheck?.();
+    cancelScheduledCheck = null;
+}
 
 /**
  * Run a summarization pass once the user's delay has passed and SillyTavern
@@ -3248,13 +3257,16 @@ let summarizeTimer = null;
  * Repeated calls restart the wait.
  */
 function scheduleSummarization() {
-    clearTimeout(summarizeTimer);
+    clearScheduledCheck();
+    if (getSettings().pauseSummarization) return;
+    const finish = beginSummaryCheck(currentChatId());
+    cancelScheduledCheck = finish;
     const delayMs = Math.max(TUNING.messageReceivedDelay, (Number(getSettings().summarizeDelaySeconds) || 0) * 1000);
     let idleSince = null;
 
     const tick = async () => {
         summarizeTimer = null;
-        if (!getSettings().enabled) return;
+        if (!getSettings().enabled) return clearScheduledCheck();
         if (isGenerationBusy()) {
             idleSince = null;
             summarizeTimer = setTimeout(tick, TUNING.generationIdlePoll);
@@ -3266,12 +3278,18 @@ function scheduleSummarization() {
             summarizeTimer = setTimeout(tick, settleLeft);
             return;
         }
-        await onChatMutated();   // catch any deletion we missed before summarizing
-        await maybeSummarizeTurns();
-        await resummarizeStaleSnippets();   // any left over from an earlier deletion
-        snapshotChat();
-        updateInjection();
-        updateUI();
+        // A subsequent message can replace a timer, never a running save.
+        cancelScheduledCheck = null;
+        try {
+            await onChatMutated();   // catch any deletion we missed before summarizing
+            await maybeSummarizeTurns();
+            await resummarizeStaleSnippets();   // any left over from an earlier deletion
+            snapshotChat();
+            updateInjection();
+            updateUI();
+        } finally {
+            finish();
+        }
     };
 
     if (delayMs > TUNING.messageReceivedDelay) log(`Summarization check in ${delayMs / 1000}s`);
@@ -3297,8 +3315,7 @@ function onChatChanged() {
     chatEpoch++;
     catchupDismissed = false;
     drainTarget = null;
-    clearTimeout(summarizeTimer);
-    summarizeTimer = null;
+    clearScheduledCheck();
     if (currentAbortController) {
         currentAbortController.abort();
         log('Chat changed during summarization; aborting in-flight request.');
