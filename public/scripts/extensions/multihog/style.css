@@ -16534,6 +16534,18 @@ html.rt-cyoa-active #send_textarea::placeholder {
 }
 #spectator-control-strip > * { flex-shrink: 0; }
 #spectator-control-strip [hidden] { display: none !important; }
+/* Keep the welcome screen vertically steady when the Direct panel opens or expands;
+   in an active chat (with messages), keep the strip in flow so it pushes text up. */
+#sheld:has(> #chat > #chat-start-hint):not(:has(> #chat > .mes)) > #form_sheld {
+    position: relative;
+}
+#sheld:has(> #chat > #chat-start-hint):not(:has(> #chat > .mes)) #spectator-control-strip {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    margin-bottom: 0;
+}
 .rt-spectator-portrait {
     width: 38px;
     height: 38px;
