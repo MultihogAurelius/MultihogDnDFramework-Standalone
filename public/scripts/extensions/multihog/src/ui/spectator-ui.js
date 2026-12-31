@@ -161,6 +161,13 @@ export function installSpectatorUi({
     identityGroup.append(portrait, spec, titleEl, presetPill, phaseEl, turnEl);
 
     const mission = el(doc, 'div', 'rt-spectator-mission');
+    const missionText = el(doc, 'span', 'rt-spectator-mission-text');
+    const smoothHint = el(doc, 'span', 'rt-spectator-smooth-hint');
+    const smoothKey = el(doc, 'kbd', null, 'R');
+    smoothHint.append(smoothKey, doc.createTextNode('Skip / replay smooth streaming'));
+    smoothHint.title = 'Press R to skip active Smooth Streaming or replay the last streamed turn';
+    mission.append(missionText, smoothHint);
+    const isSmoothStreamingEnabled = () => Boolean(doc.querySelector('#smooth_streaming')?.checked);
     const actionsGroup = el(doc, 'div', 'rt-spectator-actions');
     const advanceToggle = el(doc, 'div', 'rt-spectator-advance-toggle');
     advanceToggle.setAttribute('role', 'radiogroup');
@@ -412,10 +419,11 @@ export function installSpectatorUi({
         const setupHint = characterReady
             ? 'Choose Start for the opening scene. The Pilot waits for your first command.'
             : 'Create your character in the State Tracker on the left using Instant Action or Character Creator.';
-        mission.textContent = preparing ? setupHint
+        missionText.textContent = preparing ? setupHint
             : brief || (session?.preset === 'competitive' ? 'Pursuing the campaign objective' : 'Following the character’s personality');
+        missionText.title = brief;
+        smoothHint.hidden = !isSmoothStreamingEnabled();
         mission.hidden = !active || (editing && !preparing);
-        mission.title = brief;
         agentMeta.textContent = `Player agent: ${describePilotConnection()}`;
         charMeta.textContent = `Character: ${charName}${state?.character?.hasPersona ? ' (persona ready)' : ''}`;
 
@@ -798,6 +806,12 @@ export function installSpectatorUi({
     }
 
     const onStartMode = () => render(controller.getState());
+    const onSmoothSettingInput = event => {
+        if (event.target?.id === 'smooth_streaming') {
+            smoothHint.hidden = !isSmoothStreamingEnabled();
+        }
+    };
+    doc.addEventListener('input', onSmoothSettingInput);
     const onChatStart = event => {
         const state = controller.getState();
         const chatId = event?.detail?.chatId || state.chatId;
@@ -837,6 +851,7 @@ export function installSpectatorUi({
         dispose() {
             unregisterBriefing();
             pendingOpeningStartChatId = null;
+            doc.removeEventListener('input', onSmoothSettingInput);
             chatEl?.removeEventListener('multihog-chat-start-mode', onStartMode);
             chatEl?.removeEventListener('multihog-chat-start', onChatStart);
             doc.removeEventListener('click', chooseMode);

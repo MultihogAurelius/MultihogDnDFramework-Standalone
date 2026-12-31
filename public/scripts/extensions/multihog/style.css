@@ -16630,12 +16630,47 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .rt-spectator-identity, .rt-spectator-actions, .rt-spectator-drawer { min-width: 0; }
 .rt-spectator-actions .rt-spectator-checkbox-field { padding: 0 5px; }
 .rt-spectator-mission {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px 12px;
     border-left: 2px solid #5eead4;
     padding-left: 9px;
     white-space: pre-line;
     max-height: 3.9em;
     overflow-y: auto;
     flex: none;
+}
+.rt-spectator-mission-text {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.rt-spectator-smooth-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    line-height: 1.25;
+    color: rgba(204, 251, 241, 0.72);
+    white-space: nowrap;
+    flex: none;
+}
+.rt-spectator-smooth-hint[hidden] { display: none; }
+.rt-spectator-smooth-hint kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid rgba(94, 234, 212, 0.4);
+    background: rgba(20, 184, 166, 0.14);
+    color: #99f6e4;
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.2;
 }
 .rt-spectator-guidance { font-size: 12px; }
 .rt-spectator-handoff {

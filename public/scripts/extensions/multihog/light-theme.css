@@ -1655,6 +1655,12 @@ body.rt-theme-light-active .rt-spectator-handoff { border-color: #bdcdd5; }
 body.rt-theme-light-active .rt-spec-label { color: #006960; }
 body.rt-theme-light-active .rt-spectator-mission,
 body.rt-theme-light-active .rt-spectator-portrait { border-color: #007469; }
+body.rt-theme-light-active .rt-spectator-smooth-hint { color: rgba(15, 82, 77, 0.78); }
+body.rt-theme-light-active .rt-spectator-smooth-hint kbd {
+    border-color: rgba(15, 118, 110, 0.36);
+    background: rgba(13, 148, 136, 0.1);
+    color: #0f524d;
+}
 body.rt-theme-light-active .rt-spectator-badge {
     border-color: rgba(15, 118, 110, 0.4);
     background: rgba(13, 148, 136, 0.12);
