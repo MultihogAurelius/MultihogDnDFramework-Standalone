@@ -11,6 +11,7 @@ import {
     ORPHAN_AUTO_PRUNE_AGE_MS,
     compressGeneratedImage,
     decodeImageImport,
+    fetchRemoteImage,
     resolveManagedMediaLimit,
 } from '../src/multihog/managed-media.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
@@ -301,5 +302,38 @@ describe('SQLite managed image imports', () => {
         const compressed = await compressGeneratedImage({ content: png, contentType: 'image/png', model: 'flux' });
         expect(['image/webp', 'image/jpeg']).toContain(compressed.contentType);
         expect(compressed.content.length).toBeLessThan(png.length);
+    });
+    test('fetchRemoteImage validates URLs, follows bounded redirects, and detects image format by magic bytes', async () => {
+        const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+        const seen = [];
+        const redirectFetch = async (url, init) => {
+            seen.push({ url, redirect: init.redirect, hasAgent: Boolean(init.agent) });
+            if (seen.length === 1) {
+                return { status: 302, ok: false, headers: { get: key => key === 'location' ? '/final.png' : null }, body: { destroy() {} } };
+            }
+            return { status: 200, ok: true, arrayBuffer: async () => pngBytes };
+        };
+        const fetched = await fetchRemoteImage('https://cdn.example.com/start', { fetchImpl: redirectFetch });
+        expect(fetched.contentType).toBe('image/png');
+        expect(fetched.content).toEqual(pngBytes);
+        expect(seen).toEqual([
+            { url: 'https://cdn.example.com/start', redirect: 'manual', hasAgent: true },
+            { url: 'https://cdn.example.com/final.png', redirect: 'manual', hasAgent: true },
+        ]);
+
+        await expect(fetchRemoteImage('file:///etc/passwd', { fetchImpl: redirectFetch }))
+            .rejects.toMatchObject({ code: 'INVALID_IMAGE_REQUEST', status: 400 });
+        await expect(fetchRemoteImage('https://user:pass@cdn.example.com/a.png', { fetchImpl: redirectFetch }))
+            .rejects.toMatchObject({ code: 'INVALID_IMAGE_REQUEST', status: 400 });
+        await expect(fetchRemoteImage('https://cdn.example.com/not-image', {
+            fetchImpl: async () => ({ status: 200, ok: true, arrayBuffer: async () => Buffer.from('<html>hi</html>') }),
+        })).rejects.toMatchObject({ code: 'INVALID_IMAGE_REQUEST', status: 400 });
+        await expect(fetchRemoteImage('https://cdn.example.com/404', {
+            fetchImpl: async () => ({ status: 404, ok: false, body: { destroy() {} } }),
+        })).rejects.toMatchObject({ code: 'REMOTE_IMAGE_FETCH_FAILED', status: 502 });
+        await expect(fetchRemoteImage('https://cdn.example.com/loop', {
+            fetchImpl: async () => ({ status: 302, ok: false, headers: { get: () => 'https://cdn.example.com/loop' }, body: { destroy() {} } }),
+            maxRedirects: 2,
+        })).rejects.toMatchObject({ code: 'REMOTE_IMAGE_FETCH_FAILED', status: 502 });
     });
 });

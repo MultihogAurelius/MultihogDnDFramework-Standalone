@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import fetch from 'node-fetch';
+import { getUntrustedRequestAgent } from '../private-request-filter.js';
+import { credentialConfigPaths } from '../../public/scripts/multihog/configuration-policy.js';
 import { MultihogStateError } from './errors.js';
 
 export const DEFAULT_MANAGED_MEDIA_LIMIT = 2 * 1024 * 1024 * 1024;
@@ -178,6 +181,85 @@ export function decodeImageImport(dataUrl) {
         throw new MultihogStateError('Invalid or oversized image encoding.', 'INVALID_IMAGE_REQUEST', 400);
     }
     return { content, contentType: `image/${match[1]}` };
+}
+
+function detectImageFormat(bytes) {
+    if (bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'image/png';
+    if (bytes.subarray(0, 3).toString('hex') === 'ffd8ff') return 'image/jpeg';
+    if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+    if (bytes.toString('ascii', 0, 4) === 'GIF8') return 'image/gif';
+    throw new MultihogStateError('Remote URL did not return a supported PNG, JPEG, WebP, or GIF image.', 'INVALID_IMAGE_REQUEST', 400);
+}
+
+function parseRemoteImageUrl(rawUrl) {
+    if (typeof rawUrl !== 'string' || !rawUrl.trim() || rawUrl.length > 4096) {
+        throw new MultihogStateError('A valid http(s) image URL is required.', 'INVALID_IMAGE_REQUEST', 400);
+    }
+    let parsed;
+    try {
+        parsed = new URL(rawUrl.trim());
+    } catch {
+        throw new MultihogStateError('A valid http(s) image URL is required.', 'INVALID_IMAGE_REQUEST', 400);
+    }
+    if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+        throw new MultihogStateError('A valid http(s) image URL without credentials is required.', 'INVALID_IMAGE_REQUEST', 400);
+    }
+    if (credentialConfigPaths({ url: parsed.toString() }).length) {
+        throw new MultihogStateError('Image URLs cannot contain credentials.', 'SECRET_VALUE_REJECTED', 400);
+    }
+    return parsed;
+}
+
+/** Fetch a remote image server-side with SSRF protection, bounded redirects, and magic-byte validation. */
+export async function fetchRemoteImage(rawUrl, { fetchImpl = fetch, timeoutMs = 15_000, maxRedirects = 3 } = {}) {
+    let url = parseRemoteImageUrl(rawUrl);
+    const signal = AbortSignal.timeout(timeoutMs);
+    for (let redirects = 0; ; redirects++) {
+        let response;
+        try {
+            response = await fetchImpl(url.toString(), {
+                method: 'GET',
+                redirect: 'manual',
+                size: IMPORT_IMAGE_LIMIT,
+                signal,
+                agent: getUntrustedRequestAgent(),
+            });
+        } catch (error) {
+            if (error?.type === 'max-size') {
+                throw new MultihogStateError('Imported images are limited to 8 MB.', 'IMAGE_TOO_LARGE', 413);
+            }
+            throw new MultihogStateError(`Could not fetch image URL: ${String(error?.message || error).slice(0, 160)}`, 'REMOTE_IMAGE_FETCH_FAILED', 502);
+        }
+        if ([301, 302, 303, 307, 308].includes(response.status)) {
+            response.body?.destroy?.();
+            const location = response.headers?.get?.('location');
+            if (!location || redirects >= maxRedirects) {
+                throw new MultihogStateError('Remote image URL redirected too many times.', 'REMOTE_IMAGE_FETCH_FAILED', 502);
+            }
+            url = parseRemoteImageUrl(new URL(location, url).toString());
+            continue;
+        }
+        if (!response.ok) {
+            response.body?.destroy?.();
+            throw new MultihogStateError(`Remote image host returned HTTP ${response.status}.`, 'REMOTE_IMAGE_FETCH_FAILED', 502);
+        }
+        let content;
+        try {
+            content = Buffer.from(await response.arrayBuffer());
+        } catch (error) {
+            if (error?.type === 'max-size') {
+                throw new MultihogStateError('Imported images are limited to 8 MB.', 'IMAGE_TOO_LARGE', 413);
+            }
+            throw new MultihogStateError(`Could not read remote image: ${String(error?.message || error).slice(0, 160)}`, 'REMOTE_IMAGE_FETCH_FAILED', 502);
+        }
+        if (!content.length) {
+            throw new MultihogStateError('Remote image URL returned an empty response.', 'INVALID_IMAGE_REQUEST', 400);
+        }
+        if (content.length > IMPORT_IMAGE_LIMIT) {
+            throw new MultihogStateError('Imported images are limited to 8 MB.', 'IMAGE_TOO_LARGE', 413);
+        }
+        return { content, contentType: detectImageFormat(content) };
+    }
 }
 
 /** Caller owns the synchronous, recovery-covered transaction. Stale orphans may be reclaimed when hitting quota. */

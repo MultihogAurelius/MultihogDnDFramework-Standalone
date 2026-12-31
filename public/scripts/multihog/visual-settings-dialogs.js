@@ -13,6 +13,7 @@ import { resolveImageSubjectContext } from './visual-subject-client.js';
 import { captureVisualScan } from './visual-catalog.js';
 import { enqueueCampaignVisualWork, getCampaignVisualQueueDepth, runWithVisualConflictRetry } from './visual-generation-queue.js';
 import { refreshDatabaseCampaign } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { importRemoteImageUrl } from '../extensions/multihog/npc-library.js';
 
 export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent = null, options = {}) {
     const refresh = onRefresh || refreshRenderedView;
@@ -560,7 +561,15 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
                 console.error(err);
                 toastr['warning']('Could not crop image.', 'RPG Tracker');
             }
-        } else if (capturedUrl && (capturedUrl.startsWith('data:image/') || /^https?:\/\//i.test(capturedUrl))) {
+        } else if (capturedUrl && /^https?:\/\//i.test(capturedUrl)) {
+            try {
+                const ref = await importRemoteImageUrl(capturedUrl);
+                await localApply(ref);
+            } catch (err) {
+                console.error(err);
+                toastr.error(`Could not import image URL: ${String(err?.message || err).slice(0, 120)}`, 'RPG Tracker');
+            }
+        } else if (capturedUrl && capturedUrl.startsWith('data:image/')) {
             await localApply(capturedUrl);
         } else if (capturedUrl) {
             toastr['warning']('Please enter a valid https:// URL or use the Browse button.', 'RPG Tracker');
@@ -826,7 +835,15 @@ export async function showLocationImageSettingsMenu(locationPath, onRefresh, loc
                 console.error(err);
                 toastr['warning']('Could not crop image.', 'RPG Tracker');
             }
-        } else if (capturedUrl && (capturedUrl.startsWith('data:image/') || /^https?:\/\//i.test(capturedUrl))) {
+        } else if (capturedUrl && /^https?:\/\//i.test(capturedUrl)) {
+            try {
+                const ref = await importRemoteImageUrl(capturedUrl);
+                await localApply(ref);
+            } catch (err) {
+                console.error(err);
+                toastr.error(`Could not import image URL: ${String(err?.message || err).slice(0, 120)}`, 'RPG Tracker');
+            }
+        } else if (capturedUrl && capturedUrl.startsWith('data:image/')) {
             await localApply(capturedUrl);
         } else if (capturedUrl) {
             toastr['warning']('Please enter a valid https:// URL or use the Browse button.', 'RPG Tracker');

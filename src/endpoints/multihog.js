@@ -809,6 +809,14 @@ router.post('/images/reference/reassign', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/images/import-url', async (request, response) => {
+    try {
+        response.json(await repositoryFor(request).images.importMediaFromUrl(request.body || {}));
+    } catch (error) {
+        sendError(response, error);
+    }
+});
+
 router.post('/images/start', (request, response) => {
     try {
         response.status(202).json(repositoryFor(request).images.queue(request.body || {}));

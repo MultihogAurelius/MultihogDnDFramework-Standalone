@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const services = vi.hoisted(() => ({ view: null, commit: vi.fn(), readBytes: vi.fn() }));
+const services = vi.hoisted(() => ({ view: null, commit: vi.fn(), readBytes: vi.fn(), importUrl: vi.fn() }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: () => structuredClone(services.view), commitNpcLibraryOperations: services.commit }));
-vi.mock('../npc-library.js', () => ({ fetchSrcAsDataUrl: services.readBytes }));
+vi.mock('../npc-library.js', () => ({ fetchSrcAsDataUrl: services.readBytes, importRemoteImageUrl: services.importUrl }));
 import { createNpcLibraryEditor } from '../../../multihog/npc-library-editor.js';
 
 describe('inspected immutable NPC library editors', () => {
@@ -55,6 +55,15 @@ describe('inspected immutable NPC library editors', () => {
         await editor.save({ content: 'Admiral' });
         expect(services.commit.mock.calls[1]).toEqual(services.commit.mock.calls[0]);
         expect(editor.read().content).toBe('Admiral');
+    });
+    it('imports external http(s) portrait URLs via the server helper', async () => {
+        const ref = `/api/multihog/images/media/${'b'.repeat(64)}`;
+        services.importUrl.mockResolvedValueOnce(ref);
+        const editor = createNpcLibraryEditor('record-id');
+        await editor.save({ portraitSrc: 'https://cdn.example.com/sera.png' });
+        expect(services.importUrl).toHaveBeenCalledWith('https://cdn.example.com/sera.png');
+        expect(services.readBytes).not.toHaveBeenCalled();
+        expect(services.commit.mock.calls[0][0][0]).toMatchObject({ id: 'record-id', portraitSrc: ref });
     });
     it('deletes the inspected immutable record without an independent media write', async () => {
         const editor = createNpcLibraryEditor('record-id');

@@ -33,6 +33,19 @@ describe('first-party NPC library record requests', () => {
         expect(services.commit.mock.calls[0][0][0]).toMatchObject({ op: 'create', portraitSrc: 'data:image/png;base64,AQID' });
         expect(fetch).not.toHaveBeenCalled();
     });
+    it('imports external http(s) portraits via the server instead of fetching cross-origin in the browser', async () => {
+        const ref = `/api/multihog/images/media/${'a'.repeat(64)}`;
+        const fetchMock = vi.fn().mockImplementation(async (url, init) => {
+            if (url === '/csrf-token') return { ok: true, json: async () => ({ token: 'csrf' }) };
+            expect(url).toBe('/api/multihog/images/import-url');
+            expect(init.method).toBe('POST');
+            expect(JSON.parse(init.body)).toMatchObject({ url: 'https://cdn.example.com/sera.png' });
+            return { ok: true, json: async () => ({ reference: ref }) };
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        await saveNpcToLibrary({ name: 'Other', content: 'Mage', keys: [], portraitSrc: 'https://cdn.example.com/sera.png' });
+        expect(services.commit.mock.calls[0][0][0]).toMatchObject({ op: 'create', portraitSrc: ref });
+    });
     it('does not conceal portrait-read failures or claim a successful record save', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }));
         await expect(saveNpcToLibrary({ name: 'Other', content: 'Mage', portraitSrc: '/missing.png' })).rejects.toThrow('404');
