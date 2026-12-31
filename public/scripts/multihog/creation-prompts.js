@@ -13,7 +13,7 @@ export const STOCK_CREATION = Object.freeze({
     stockCreationSuffix: '{{trackerSuffix}}',
     stockCreationUserPrompt: `{{levelRules}}
 
-Design a complete player character that fits naturally into the current scenario, card, and recent chat history. Be authentic to the setting, era, and tone.{{#initialSetup}}
+Design a complete player character from the player's concept and preferences, fitting naturally into the current scenario, card, and recent chat history where the concept does not conflict. Be authentic to the character first, and to the setting, era, and tone otherwise.{{#initialSetup}}
 
 --- INITIAL SETUP: ---
 {{initialSetup}}
@@ -40,12 +40,13 @@ Appearance:   {{appearance|(invent a memorable appearance)}}
 --- WORLD & SCENARIO CONTEXT (BACKGROUND CONNECTION) ---
 {{world}}
 Encourage plausible connections to this setting — such as a local occupation, membership in an existing faction, personal relationships with established NPCs, a reason for visiting the starting location, or a personal interest in ongoing events.
-PRIORITY RULE: World context provides background only. It must NEVER override the starting level, explicit player preferences, or Initial Setup instructions.{{/world}}
+PRIORITY RULE: World context provides background only. It must NEVER override the starting level, explicit player preferences, Initial Setup instructions, or the character's own identity, gear, technology, and proficiencies — even when the character is anachronistic or thematically mismatched with the world.{{/world}}
 
 --- REQUIREMENTS ---
 {{#name}}• Use the provided name "{{name}}" exactly; do not alter or replace it.
 {{/name}}
-• Fill every blank field above with creative, setting-appropriate content. No field may be empty, "Unknown", "N/A", or a placeholder.
+• Fill every blank field above with creative content consistent with the character concept (and setting-appropriate where it does not conflict). No field may be empty, "Unknown", "N/A", or a placeholder.
+• The character determines its own gear, items, weapons, armor, and proficiencies. If the player is clearly creating an anachronistic or out-of-genre character (e.g., a sci-fi cyborg or modern soldier in a medieval fantasy world), give them equipment authentic to the character — do NOT reskin, downgrade, or replace it with world-era equivalents unless the player explicitly asked to adapt them to the setting.
 • The name must be original and fitting. NEVER write "User" or any variation.
 • Output every currently active state-memo field (enabled stock modules and custom fields): {{blocks}}.{{#hasSpells}} Only include [SPELLS] if the class genuinely uses magic.{{/hasSpells}}
 • Do NOT output a [PARTY] block under any circumstances unless explicitly instructed.
@@ -79,9 +80,9 @@ PRICING RULE: Override generic D&D or module example prices (ignore sample value
 {{combatGuide}}`,
     stockCreationCombat: buildCombatAndSkillScalingHint().trim(),
     stockCreationFantasy: '',
-    stockCreationRealistic: 'CRITICAL REALISM RULE: This is a realistic/non-fantasy setting.{{#hasSpells}} Do NOT output a [SPELLS] block.{{/hasSpells}} Avoid fantasy classes and races. Use realistic currency (e.g. $, USD, GBP). Gear and weapons must be realistic. Firearms on new gear/NPCs/loot: damage ~2–3× D&D/PF norms by common sense (type/caliber); attack bonuses unchanged (not mid-scene conversion).',
-    stockCreationScifi: 'CRITICAL SCI-FI RULE: Science-fiction setting.{{#hasSpells}} No [SPELLS] block.{{/hasSpells}} No fantasy classes or races. Use Credits or equivalent currency. Gear should be futuristic.',
-    stockCreationHorror: 'CRITICAL HORROR RULE: Horror setting.{{#hasSpells}} No [SPELLS] block — occult abilities go in [ABILITIES].{{/hasSpells}} No fantasy classes or races. Use realistic currency. Characters are grounded and vulnerable. Firearms (if any) on new gear/NPCs/loot: damage ~2–3× D&D/PF norms by common sense; attack bonuses unchanged (not mid-scene conversion).',
+    stockCreationRealistic: 'CRITICAL REALISM RULE: This is a realistic/non-fantasy setting. Unless the player explicitly spawns an anachronistic or cross-genre character, {{#hasSpells}}do NOT output a [SPELLS] block, {{/hasSpells}}avoid fantasy classes and races, use realistic currency (e.g. $, USD, GBP), and keep gear and weapons realistic. Firearms on new gear/NPCs/loot: damage ~2–3× D&D/PF norms by common sense (type/caliber); attack bonuses unchanged (not mid-scene conversion).',
+    stockCreationScifi: 'CRITICAL SCI-FI RULE: Science-fiction setting. Unless the player explicitly spawns an anachronistic or cross-genre character, {{#hasSpells}}no [SPELLS] block, {{/hasSpells}}no fantasy classes or races, use Credits or equivalent currency, and keep gear futuristic.',
+    stockCreationHorror: 'CRITICAL HORROR RULE: Horror setting. Unless the player explicitly spawns an anachronistic or cross-genre character, {{#hasSpells}}no [SPELLS] block — occult abilities go in [ABILITIES], {{/hasSpells}}no fantasy classes or races, use realistic currency, and keep characters grounded and vulnerable. Firearms (if any) on new gear/NPCs/loot: damage ~2–3× D&D/PF norms by common sense; attack bonuses unchanged (not mid-scene conversion).',
 });
 
 // Shared by the campaign editor, cartridge payload, client request and queued Tracker plan.

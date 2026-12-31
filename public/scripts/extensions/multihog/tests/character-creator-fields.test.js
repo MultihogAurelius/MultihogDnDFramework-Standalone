@@ -31,6 +31,20 @@ describe('Character Creator fields', () => {
         expect(STOCK_CREATION.stockCreationUserPrompt).toContain('it is disabled — do NOT output that block or its concept');
     });
 
+    it('lets anachronistic characters keep their own gear instead of world-era equivalents', () => {
+        const prompt = creationRequest(
+            { modules: { character: true, inventory: true } },
+            { name: 'T-800', archetype: 'Infiltrator', genre: 'fantasy', level: 14, world: 'Medieval Tristram' },
+        );
+        expect(prompt).toContain('The character determines its own gear, items, weapons, armor, and proficiencies');
+        expect(prompt).toContain('do NOT reskin, downgrade, or replace it with world-era equivalents');
+        expect(prompt).toContain('CHARACTER-FIRST GEAR');
+        expect(prompt).toContain("NEVER override the starting level, explicit player preferences, Initial Setup instructions, or the character's own identity, gear, technology, and proficiencies");
+        expect(STOCK_CREATION.stockCreationRealistic).toContain('anachronistic or cross-genre character');
+        expect(STOCK_CREATION.stockCreationScifi).toContain('anachronistic or cross-genre character');
+        expect(STOCK_CREATION.stockCreationHorror).toContain('anachronistic or cross-genre character');
+    });
+
     it('renders the visible stock templates and honors selective edits and empty overrides', () => {
         const settings = { modules: { character: true, inventory: true, abilities: true, spells: true, time: true, xp: true } };
         const inputs = { name: 'Aster', genre: 'realistic', level: 3, gearTier: 'auto' };

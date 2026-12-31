@@ -1446,7 +1446,9 @@ export function buildStartingGearHint(level, genre, hasInventory, gearTier = 'au
             : '')
         : ' List key equipped items on the CHARACTER Gear: line.';
 
-    return `\n• STARTING GEAR: ${guidance} ${thematic}${magicNaming}${invNote}`;
+    const characterFirstNote = ' CHARACTER-FIRST GEAR: The character concept determines what gear, weapons, armor, and items it carries. If the character is clearly anachronistic or from another genre/era than the world (e.g., sci-fi or modern tech in a medieval fantasy setting), equip it with gear authentic to the character instead of reskinning or downgrading it to match the world.';
+
+    return `\n• STARTING GEAR: ${guidance} ${thematic}${magicNaming}${invNote}${characterFirstNote}`;
 }
 
 /** Prompt fragment for BAB + skill scaling during character creation. */

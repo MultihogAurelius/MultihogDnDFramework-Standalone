@@ -196,7 +196,7 @@ Character-sheet generation sends the model only the active tracker-module instru
 
 Open a chat and go to **State Tracker â†’ Character Creation Prompts**. The D&D templates are visible and editable by default. Change the wording in **Creation request**, or edit just one section such as **Starting level**, **Mechanics**, **Combat & skill scaling guide** or **Horror**. To change firearm damage, check the combat guide as well as the Modern and Horror fields. Clearing a rule leaves it empty. Each D&D reset button restores only its own field.
 
-Open **Preview an example request** to see how the current text expands for a level 3 character. Choose a genre to check its rules. The example uses sample modules and automatic equipment. Live generation also includes the campaign context, actual module settings and any selected progression documents.
+Open **Preview an example request** to see how the current text expands for a level 3 character. Choose a genre to check its rules. The example uses sample modules and automatic equipment. Live generation also includes the campaign context, actual module settings and any selected progression documents. By default, the character concept determines its own gear, proficiencies, and theme; anachronistic or cross-genre characters keep their own equipment instead of being forced into the world's era.
 
 **Use custom creation prompts** switches to a separate set that starts neutral. Switching back preserves both sets of edits. Character Creator and Instant Action both use the selected templates.
 
