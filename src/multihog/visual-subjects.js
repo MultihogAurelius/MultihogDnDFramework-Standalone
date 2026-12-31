@@ -5,6 +5,7 @@ import { buildLocationPath } from '../lorebooks/location-tree.js';
 import { formatEntityBody, readEntryFields } from '../lorebooks/entity-fields.js';
 import { normalizeLocationPath } from '../../public/scripts/multihog/location-path.js';
 import { readChatOccupancyHistory, resolveCommittedLocation } from './spatial-occupancy-store.js';
+import { recordLifecycleEvent } from './lifecycle-events.js';
 export { visualMemoBlocks } from './memo-actors.js';
 
 const invalid = (message, code = 'INVALID_VISUAL_SUBJECT', status = 400) => { throw new MultihogStateError(message, code, status); };
@@ -159,9 +160,19 @@ export function inspectVisualSelector(database, chatId, selector, { allocateMiss
             const nextTracker = { ...campaign.tracker.value, memoActorBindings: nextBindings };
             const payload = JSON.stringify(nextTracker);
             const digest = crypto.createHash('sha256').update(payload).digest('hex');
+            const now = Date.now();
+            const nextRevision = Number(campaign.tracker.revision || 0) + 1;
             database.prepare(`UPDATE multihog_components SET payload = ?, checksum = ?, revision = revision + 1, updated_at = ?
                 WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'tracker'`)
-                .run(payload, digest, Date.now(), chatId);
+                .run(payload, digest, now, chatId);
+            recordLifecycleEvent(database, {
+                type: 'campaign:changed',
+                chatId,
+                componentRevisions: { tracker: nextRevision },
+                mutationId: `memo-actor-bind:${allocatedId}`,
+                payload: { component: 'tracker' },
+                now,
+            });
             sourceKind = 'memo';
             sourceKey = allocatedId;
         } else {
@@ -186,11 +197,14 @@ export function registerVisualSubject(database, chatId, selector) {
 
 function publicSubject(id, kind, sourceKey, source) {
     if (['__proto__', 'prototype', 'constructor'].includes(source.key)) invalid('The visual display key is reserved. Rename this subject before generating art.');
+    const identityPayload = kind === 'memo'
+        ? { kind, sourceKey, category: source.category, label: source.label }
+        : { kind, sourceKey, category: source.category, content: source.content };
     return { id, kind, label: source.label, category: source.category, field: source.field, key: source.key,
         ...(source.actorId ? { actorId: source.actorId } : {}),
         scopeId: source.scopeId, trackerRevision: source.tracker.revision, campaignRevision: source.configuration.revision,
         ...(source.entryId ? { entryId: source.entryId, entryRevision: source.entryRevision, bookRevision: source.bookRevision } : {}),
-        checksum: checksum({ kind, sourceKey, category: source.category, content: source.content }) };
+        checksum: checksum(identityPayload) };
 }
 
 export function readVisualSubject(database, chatId, subjectId) {

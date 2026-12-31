@@ -7,6 +7,8 @@ vi.mock('../../../multihog/visual-state.js', () => ({ readVisualState: () => ser
 vi.mock('../../../chat-state-client.js', () => ({
     getChatIdentity: () => ({ state: 'loaded', chatId: services.chatId, revision: services.revision }),
     getChatViewSignal: () => new AbortController().signal,
+    getChatCampaignSignal: () => new AbortController().signal,
+    waitForLoadedChat: async chatId => ({ state: 'loaded', chatId, revision: services.revision }),
 }));
 vi.mock('../../../multihog/visual-catalog.js', () => ({ captureVisualScan: () => {
     const chatId = services.chatId;

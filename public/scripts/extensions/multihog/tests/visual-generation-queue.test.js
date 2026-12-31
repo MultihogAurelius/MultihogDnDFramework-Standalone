@@ -148,4 +148,15 @@ describe('campaign visual generation queue', () => {
         })).rejects.toBe(refreshConflict);
         expect(operation).toHaveBeenCalledTimes(1);
     });
+
+    it('maps aborted signal errors in catch to CAMPAIGN_CHANGED instead of REVISION_CONFLICT', async () => {
+        const controller = new AbortController();
+        await expect(runWithVisualConflictRetry(async () => {
+            controller.abort();
+            throw Object.assign(new Error('The portrait editor context changed.'), { code: 'REVISION_CONFLICT' });
+        }, {
+            signal: controller.signal,
+            retryDelayMs: 1,
+        })).rejects.toMatchObject({ code: 'CAMPAIGN_CHANGED' });
+    });
 });

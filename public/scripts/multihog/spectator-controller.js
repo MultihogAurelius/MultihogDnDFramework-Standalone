@@ -12,6 +12,7 @@ import { multihogFetch } from './api-fetch.js';
 
 const TAB_ID_STORAGE_KEY = 'multihog_spectator_tab_id';
 const POLL_INTERVAL_MS = 400;
+const MAX_DECISION_CONFLICT_RETRIES = 3;
 
 export function getOrCreateSpectatorTabId(storage = globalThis.sessionStorage) {
     try {
@@ -52,6 +53,8 @@ export function createSpectatorController({
     getViewSignal = getChatViewSignal,
     getHeaders = () => ({}),
     readState,
+    refreshState = async () => {},
+    waitLoadedChat = null,
     flushState = async () => {},
     resolvePilotProfile,
     resolveTurnProfiles,
@@ -301,6 +304,7 @@ export function createSpectatorController({
     }
 
     async function runLoop(chatId, token) {
+        let decisionConflictRetries = 0;
         try {
             while (isCurrentLoop(chatId, token)) {
                 if (!session || (session.status !== 'running' && session.status !== 'stepping') || !session.ownsControl) {
@@ -345,6 +349,7 @@ export function createSpectatorController({
                     // Keep the finished preview visible until the committed player
                     // message is loaded, so its reveal cursor survives the handoff.
                     if (commitResult?.committed && commitResult.generation?.runId) {
+                        decisionConflictRetries = 0;
                         await observeGeneration(commitResult.generation.runId, chatId);
                         if (!isCurrentLoop(chatId, token)) return;
                         if (commitResult.session) session = commitResult.session;
@@ -382,6 +387,13 @@ export function createSpectatorController({
 
                 await flushState();
                 if (!isCurrentLoop(chatId, token)) return;
+                await refreshState(chatId);
+                if (!isCurrentLoop(chatId, token)) return;
+                const preIdentity = getIdentity();
+                if (waitLoadedChat && preIdentity.state === 'loading' && preIdentity.chatId === chatId) {
+                    await waitLoadedChat(chatId);
+                    if (!isCurrentLoop(chatId, token)) return;
+                }
                 const identity = getIdentity();
                 if (identity.state !== 'loaded' || identity.chatId !== chatId || !identity.loadToken) {
                     errorMessage = 'The chat must be loaded before requesting a pilot move.';
@@ -392,21 +404,37 @@ export function createSpectatorController({
                 if (!isCurrentLoop(chatId, token)) return;
                 const revisions = readState();
                 const epoch = session.authorityEpoch;
-                const decideResult = await client.requestSpectatorDecision({
-                    chatId,
-                    controllerId,
-                    authorityEpoch: epoch,
-                    expectedSessionRevision: session.revision,
-                    expectedOrdersRevision: session.ordersRevision,
-                    expectedChatRevision: identity.revision,
-                    loadToken: identity.loadToken,
-                    profileId: pilotProfile.id,
-                    expectedProfileRevision: pilotProfile.revision,
-                    expectedGlobalRevision: revisions.globalRevision,
-                    expectedCampaignRevision: revisions.campaignRevision,
-                    expectedTrackerRevision: revisions.trackerRevision,
-                    mutationId: generateUuid(),
-                }, { headers: getHeaders() });
+                let decideResult;
+                try {
+                    decideResult = await client.requestSpectatorDecision({
+                        chatId,
+                        controllerId,
+                        authorityEpoch: epoch,
+                        expectedSessionRevision: session.revision,
+                        expectedOrdersRevision: session.ordersRevision,
+                        expectedChatRevision: identity.revision,
+                        loadToken: identity.loadToken,
+                        profileId: pilotProfile.id,
+                        expectedProfileRevision: pilotProfile.revision,
+                        expectedGlobalRevision: revisions.globalRevision,
+                        expectedCampaignRevision: revisions.campaignRevision,
+                        expectedTrackerRevision: revisions.trackerRevision,
+                        mutationId: generateUuid(),
+                    }, { headers: getHeaders() });
+                } catch (decideError) {
+                    if (decideError?.code === 'REVISION_CONFLICT' && decisionConflictRetries < MAX_DECISION_CONFLICT_RETRIES) {
+                        decisionConflictRetries++;
+                        if (!isCurrentLoop(chatId, token)) return;
+                        await refreshState(chatId);
+                        if (!isCurrentLoop(chatId, token)) return;
+                        await refreshStatus(chatId);
+                        await cancellableWait(Math.min(pollMs, 200), token);
+                        if (!isCurrentLoop(chatId, token)) return;
+                        continue;
+                    }
+                    throw decideError;
+                }
+                decisionConflictRetries = 0;
                 if (!isCurrentLoop(chatId, token)) return;
                 if (decideResult?.session) session = decideResult.session;
                 emit();
@@ -418,7 +446,21 @@ export function createSpectatorController({
                 return;
             }
             errorMessage = error?.message || 'Direct encountered an error.';
-            await refreshStatus(chatId).catch(() => {});
+            if (session?.ownsControl && (session.status === 'running' || session.status === 'stepping')) {
+                try {
+                    const paused = await client.controlSpectator({
+                        chatId,
+                        action: 'pause',
+                        controllerId,
+                        expectedSessionRevision: session.revision,
+                    }, { headers: getHeaders() });
+                    if (isCurrentLoop(chatId, token) && paused?.session) session = paused.session;
+                } catch {
+                    await refreshStatus(chatId).catch(() => {});
+                }
+            } else {
+                await refreshStatus(chatId).catch(() => {});
+            }
             emit();
         }
     }

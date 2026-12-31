@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -205,6 +206,34 @@ describe('immutable campaign visual subjects', () => {
         expect(resolve({ kind: 'character', label: 'Cormac (Fighter)' }, 'display-pc').subject.kind).toBe('player');
         expect(() => resolve({ kind: 'character', label: 'Unknown' }, 'unknown')).toThrow(expect.objectContaining({ code: 'VISUAL_SUBJECT_UNAVAILABLE' }));
         expect(() => resolve({ kind: 'character', label: 'Sera', content: 'Forged' }, 'forged')).toThrow(expect.objectContaining({ code: 'INVALID_VISUAL_SUBJECT' }));
+    });
+
+    test('memo actor checksum stays stable across combat HP and round updates and allocation emits lifecycle event', () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'combat-memo',
+            operations: [{ type: 'set', path: 'currentMemo', value: '[COMBAT]\nCombat Round 1\nRisen Dead One: 12/12 HP\n[/COMBAT]' }] });
+        const initialTracker = multihog.getComponent('campaign', chat.chatId, 'tracker');
+        // Remove bindings in SQLite directly to exercise legacy allocateMissingActor path and verify lifecycle event emission.
+        const unbound = { ...initialTracker.value };
+        delete unbound.memoActorBindings;
+        const unboundPayload = JSON.stringify(unbound);
+        const unboundDigest = crypto.createHash('sha256').update(unboundPayload).digest('hex');
+        multihog.database.prepare(`UPDATE multihog_components SET payload = ?, checksum = ?
+            WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'tracker'`)
+            .run(unboundPayload, unboundDigest, chat.chatId);
+        const resolved = resolve({ kind: 'character', label: 'Risen Dead One' }, 'alloc-enemy');
+        const subject = resolved.subject;
+        const ev = multihog.database.prepare(`SELECT event_type, chat_id, component_revisions_json FROM multihog_lifecycle_events
+            WHERE chat_id = ? AND mutation_id = ?`).get(chat.chatId, `memo-actor-bind:${subject.actorId}`);
+        expect(ev).toMatchObject({ event_type: 'campaign:changed', chat_id: chat.chatId });
+        expect(JSON.parse(ev.component_revisions_json).tracker).toBe(resolved.subject.trackerRevision);
+
+        queue(subject);
+        const job = multihog.images.claim();
+        const beforeUpdate = multihog.getComponent('campaign', chat.chatId, 'tracker');
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: beforeUpdate.revision, mutationId: 'combat-hp-tick',
+            operations: [{ type: 'set', path: 'currentMemo', value: '[COMBAT]\nCombat Round 2\nRisen Dead One: 4/12 HP\n[/COMBAT]' }] });
+        expect(readVisualSubject(multihog.database, chat.chatId, subject.id).checksum).toBe(subject.checksum);
+        expect(finish(job)).toMatchObject({ status: 'succeeded', output: { applied: true } });
     });
 
     test('memo actor labels can change explicitly without changing actor, subject or portrait identity; undo and redo restore bindings', () => {

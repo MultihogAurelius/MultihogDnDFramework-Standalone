@@ -254,6 +254,66 @@ describe('spectator-controller lifecycle & scrollback', () => {
             action: 'step',
         }), expect.any(Object));
     });
+
+    it('refreshes state before deciding and recovers from transient REVISION_CONFLICT', async () => {
+        const order = [];
+        let trackerRevision = 1;
+        const refreshState = vi.fn(async () => {
+            order.push('refresh');
+            trackerRevision++;
+        });
+        const { controller, client, session } = makeController({
+            refreshState,
+            readState: () => {
+                order.push(`read:${trackerRevision}`);
+                return { globalRevision: 1, campaignRevision: 1, trackerRevision };
+            },
+        });
+        client.requestSpectatorDecision
+            .mockImplementationOnce(async body => {
+                order.push(`decide:${body.expectedTrackerRevision}`);
+                throw Object.assign(new Error('Multihog component revision conflict.'), { code: 'REVISION_CONFLICT', status: 409 });
+            })
+            .mockImplementationOnce(async body => {
+                order.push(`decide:${body.expectedTrackerRevision}`);
+                session.activePilotRunId = 'pilot-2';
+                session.pilotStatus = 'queued';
+                session.revision++;
+                return { pilotRunId: 'pilot-2', session: { ...session } };
+            });
+
+        await controller.open('chat-1');
+        await controller.play();
+        await vi.waitFor(() => expect(client.requestSpectatorDecision).toHaveBeenCalledTimes(2));
+        expect(order.slice(0, 7)).toEqual(['refresh', 'read:2', 'decide:2', 'refresh', 'refresh', 'read:4', 'decide:4']);
+        expect(controller.getState().errorMessage).toBe('');
+        controller.dispose();
+    });
+
+    it('fails closed and pauses the server session when refreshState throws REVISION_CONFLICT or retries exhaust', async () => {
+        const conflict = Object.assign(new Error('Overlapping local draft'), { code: 'REVISION_CONFLICT' });
+        const { controller, client } = makeController({
+            refreshState: vi.fn(async () => { throw conflict; }),
+        });
+        await controller.open('chat-1');
+        await controller.play();
+        await vi.waitFor(() => expect(controller.getState().errorMessage).toBe('Overlapping local draft'));
+        expect(client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({ action: 'pause' }), expect.any(Object));
+        expect(controller.getState().session.status).toBe('paused');
+        controller.dispose();
+
+        const exhausted = makeController({ refreshState: vi.fn(async () => {}) });
+        exhausted.client.requestSpectatorDecision.mockRejectedValue(
+            Object.assign(new Error('Multihog component revision conflict.'), { code: 'REVISION_CONFLICT', status: 409 }),
+        );
+        await exhausted.controller.open('chat-1');
+        await exhausted.controller.play();
+        await vi.waitFor(() => expect(exhausted.controller.getState().errorMessage).toContain('revision conflict'));
+        expect(exhausted.client.requestSpectatorDecision).toHaveBeenCalledTimes(4);
+        expect(exhausted.client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({ action: 'pause' }), expect.any(Object));
+        expect(exhausted.controller.getState().session.status).toBe('paused');
+        exhausted.controller.dispose();
+    });
 });
 
 describe('pilot reveal cursor (Story Mode streaming)', () => {

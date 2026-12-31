@@ -1,7 +1,7 @@
 import { registerAdventureBriefing } from '../../../../multihog/adventure-world-launch.js';
 import { openConnectionsModelsSettings } from './settings-overlay.js';
 import { createSpectatorController } from '../../../../multihog/spectator-controller.js';
-import { getChatIdentity, getChatViewSignal } from '../../../../chat-state-client.js';
+import { getChatIdentity, getChatViewSignal, waitForLoadedChat } from '../../../../chat-state-client.js';
 import {
     isSpectatorScrollPaused,
     observeQueuedGeneration,
@@ -10,7 +10,7 @@ import {
 } from '../../../../chat-submission-service.js';
 import { resolveNativeUtilityProfile } from '../../../../native-generation-profile.js';
 import { createNarratorOptionControl, readNarratorOptions } from '../../../../multihog/narrator-options.js';
-import { flushStateSaves, readStateComponent } from '../state/sqlite-state-store.js';
+import { flushStateSaves, readStateComponent, refreshDatabaseCampaign } from '../state/sqlite-state-store.js';
 
 const STOP_LABELS = Object.freeze({
     'earned-defeat': 'Defeat',
@@ -625,6 +625,8 @@ export function installSpectatorUi({
         getIdentity: getChatIdentity,
         getHeaders,
         readState: readRevisions,
+        refreshState: chatId => refreshDatabaseCampaign(chatId, { includeGlobal: true }),
+        waitLoadedChat: chatId => waitForLoadedChat(chatId),
         flushState: flush,
         resolvePilotProfile,
         resolveTurnProfiles,

@@ -6,6 +6,9 @@ const OUTBOX_STORE = 'pending-mutations';
 
 let current = { chatId: '', name: '', revision: 0, loadToken: '', state: 'unloaded', conflict: null };
 let chatView = new AbortController();
+let campaignView = new AbortController();
+let campaignChatId = '';
+const loadedWaiters = new Set();
 const queues = new Map();
 const redoCounts = new Map();
 
@@ -28,8 +31,61 @@ function replaceChatView() {
     chatView = new AbortController();
 }
 
+function notifyLoadedWaiters() {
+    for (const waiter of [...loadedWaiters]) {
+        waiter();
+    }
+}
+
+function resetCampaignView(nextChatId = '') {
+    campaignView.abort();
+    campaignView = new AbortController();
+    campaignChatId = nextChatId;
+    notifyLoadedWaiters();
+}
+
 export function getChatViewSignal() {
     return chatView.signal;
+}
+
+export function getChatCampaignSignal() {
+    return campaignView.signal;
+}
+
+export function waitForLoadedChat(chatId, signal = campaignView.signal) {
+    const id = String(chatId || '');
+    const changedError = () => Object.assign(new Error('The campaign changed before the chat finished reloading.'), { code: 'CAMPAIGN_CHANGED' });
+    if (!id || signal?.aborted) return Promise.reject(changedError());
+    if (current.state === 'loaded' && current.chatId === id) return Promise.resolve({ ...current });
+    if (current.state !== 'loading' || current.chatId !== id) return Promise.reject(changedError());
+    return new Promise((resolve, reject) => {
+        const cleanup = () => {
+            loadedWaiters.delete(check);
+            signal?.removeEventListener?.('abort', onAbort);
+        };
+        const onAbort = () => {
+            cleanup();
+            reject(changedError());
+        };
+        const check = () => {
+            if (signal?.aborted) {
+                cleanup();
+                reject(changedError());
+                return;
+            }
+            if (current.state === 'loaded' && current.chatId === id) {
+                cleanup();
+                resolve({ ...current });
+                return;
+            }
+            if (current.chatId !== id || (current.state !== 'loading' && current.state !== 'loaded')) {
+                cleanup();
+                reject(changedError());
+            }
+        };
+        loadedWaiters.add(check);
+        signal?.addEventListener?.('abort', onAbort, { once: true });
+    });
 }
 
 export function invalidateChatView() {
@@ -117,7 +173,11 @@ async function post(url, body, headers) {
 
 export function beginChatLoad(name = '', chatId = '') {
     replaceChatView();
-    current = { chatId: String(chatId || ''), name: String(name || ''), revision: 0,
+    const nextChatId = String(chatId || '');
+    if (!nextChatId || nextChatId !== campaignChatId) {
+        resetCampaignView(nextChatId);
+    }
+    current = { chatId: nextChatId, name: String(name || ''), revision: 0,
         loadToken: '', state: 'loading', conflict: null };
 }
 
@@ -125,12 +185,15 @@ export function failChatLoad(error) {
     replaceChatView();
     if (current.chatId) redoCounts.delete(current.chatId);
     current = { ...current, state: 'failed', conflict: error || null, revision: 0, loadToken: '' };
+    resetCampaignView('');
 }
 
 export function setLoadedChatIdentity(identity) {
-    if (current.chatId !== String(identity?.chatId || '')) replaceChatView();
+    const nextChatId = String(identity?.chatId || '');
+    if (current.chatId !== nextChatId) replaceChatView();
+    if (nextChatId !== campaignChatId) resetCampaignView(nextChatId);
     current = {
-        chatId: String(identity?.chatId || ''),
+        chatId: nextChatId,
         name: String(identity?.name || ''),
         revision: Number(identity?.revision || 0),
         loadToken: String(identity?.loadToken || ''),
@@ -140,6 +203,7 @@ export function setLoadedChatIdentity(identity) {
     if (current.chatId && Number.isSafeInteger(identity?.redoCount)) {
         setChatRedoCount(current.chatId, identity.redoCount);
     }
+    notifyLoadedWaiters();
     return getChatIdentity();
 }
 
@@ -147,6 +211,7 @@ export function clearChatIdentity() {
     replaceChatView();
     if (current.chatId) redoCounts.delete(current.chatId);
     current = { chatId: '', name: '', revision: 0, loadToken: '', state: 'unloaded', conflict: null };
+    resetCampaignView('');
 }
 
 export function getChatIdentity() {

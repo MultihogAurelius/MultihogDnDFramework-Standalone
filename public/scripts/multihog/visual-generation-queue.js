@@ -1,4 +1,4 @@
-export const DEFAULT_CONFLICT_RETRIES = 4;
+export const DEFAULT_CONFLICT_RETRIES = 6;
 
 const campaignQueues = new Map();
 
@@ -112,8 +112,10 @@ export async function runWithVisualConflictRetry(operation, {
         try {
             return await operation(attempt);
         } catch (err) {
+            if (signal?.aborted) {
+                throw Object.assign(new Error('The campaign changed before visual generation completed.'), { code: 'CAMPAIGN_CHANGED' });
+            }
             if (!canRetryVisualConflict(err, attempt, { maxRetries })) throw err;
-            if (signal?.aborted) throw err;
             assertCurrent?.();
             if (typeof refreshCampaign === 'function') {
                 try {

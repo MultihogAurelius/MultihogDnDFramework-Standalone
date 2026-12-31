@@ -5,7 +5,7 @@ import { normalizeLocationPath } from '../../multihog/location-path.js';
 import { findMemoActorId, memoActorSelector } from '../../multihog/memo-actor-identity.js';
 import { captureVisualScan, readScopedVisualCatalog } from '../../multihog/visual-catalog.js';
 import { refreshDatabaseCampaign } from './src/state/sqlite-state-store.js';
-import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
+import { getChatCampaignSignal, getChatIdentity, getChatViewSignal, waitForLoadedChat } from '../../chat-state-client.js';
 import { runImageGeneration } from '../../multihog/image-generation-client.js';
 import { promptImageQuotaRecovery } from '../../multihog/image-quota-prompt.js';
 import { resolveImageSubjectContext } from '../../multihog/visual-subject-client.js';
@@ -86,8 +86,8 @@ export const POLLINATIONS_IMAGE_MODELS = [
  * @param {string} entityName
  * @returns {Promise<string>} The generated image prompt text
  */
-export async function generatePortraitPrompt(entityName, context) {
-    return generateVisualPrompt('character', entityName, context);
+export async function generatePortraitPrompt(entityName, context, options) {
+    return generateVisualPrompt('character', entityName, context, options);
 }
 
 /**
@@ -96,8 +96,8 @@ export async function generatePortraitPrompt(entityName, context) {
  * @param {string} entityName - The NPC's display name
  * @returns {Promise<string>} The generated image prompt text
  */
-export async function generateNpcPortraitPrompt(entityName, context) {
-    return generateVisualPrompt('npc', entityName, context);
+export async function generateNpcPortraitPrompt(entityName, context, options) {
+    return generateVisualPrompt('npc', entityName, context, options);
 }
 
 
@@ -178,16 +178,31 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
  * @param {{ signal?: AbortSignal, allowFallback?: boolean, context?: object }} [opts]
  * @returns {Promise<string>} managed image reference
  */
+function captureBackgroundCampaignGuard(sourceChatId) {
+    const signal = getChatCampaignSignal();
+    const assertCurrent = () => {
+        const identity = getChatIdentity();
+        if (signal.aborted
+            || (identity.state !== 'loaded' && identity.state !== 'loading')
+            || identity.chatId !== sourceChatId) {
+            throw Object.assign(new Error('The campaign changed before visual generation completed.'), { code: 'CAMPAIGN_CHANGED' });
+        }
+    };
+    const waitLoaded = () => waitForLoadedChat(sourceChatId, signal);
+    return { signal, assertCurrent, waitLoaded };
+}
+
 export async function generatePortraitDirect(prompt, entityName, opts = {}) {
     const context = opts.context || captureImageContext();
-    const viewSignal = getChatViewSignal();
+    const activeSignal = opts.background ? getChatCampaignSignal() : getChatViewSignal();
     const source = context.source === 'native' ? 'native' : 'pollinations';
     const externalSignal = opts.signal;
     const allowFallback = opts.allowFallback !== false;
 
     if (source === 'pollinations' && !await ensurePollinationsKey()) throw new Error('Pollinations API key is required');
+    if (opts.background && context.chatId) await waitForLoadedChat(context.chatId, activeSignal);
     const identity = getChatIdentity();
-    if (context.chatId && (viewSignal.aborted || identity.state !== 'loaded' || identity.chatId !== context.chatId)) {
+    if (context.chatId && (activeSignal.aborted || identity.state !== 'loaded' || identity.chatId !== context.chatId)) {
         throw Object.assign(new Error('The campaign changed before the image was queued.'), { code: 'CAMPAIGN_CHANGED' });
     }
     const headers = getRequestHeaders();
@@ -551,39 +566,45 @@ export async function autoGeneratePartyPortraits(refresh) {
     let successCount = 0;
 
     const sourceChatId = getActiveChatId();
-    const viewSignal = getChatViewSignal();
-    const assertCurrent = captureVisualScan();
-    const assertCampaignCurrent = () => {
-        assertCurrent?.();
-        if (viewSignal.aborted || getActiveChatId() !== sourceChatId) {
-            throw Object.assign(new Error('The campaign changed before visual generation completed.'), { code: 'CAMPAIGN_CHANGED' });
-        }
-    };
+    const { signal: campaignSignal, assertCurrent: assertCampaignCurrent, waitLoaded } = captureBackgroundCampaignGuard(sourceChatId);
     for (const { name, selector } of toGenerate) {
-        if (viewSignal.aborted || getActiveChatId() !== sourceChatId) break;
+        if (campaignSignal.aborted || getActiveChatId() !== sourceChatId) break;
         try {
+            let cachedPrompt = null;
             const applied = await enqueueCampaignVisualWork(sourceChatId, async () => {
                 assertCampaignCurrent();
                 if (hasPortrait(name, selector)) return false;
                 imageGenToast('info', `Generating for ${name}...`, 'RPG Tracker');
                 await runWithVisualConflictRetry(async () => {
+                    await waitLoaded();
                     assertCampaignCurrent();
                     const context = await resolveImageSubjectContext(selector);
-                    const prompt = await generatePortraitPrompt(name, context);
-                    await generatePortraitDirect(prompt, name, { context });
+                    const promptKey = `${context.target.subjectId}:${context.target.subjectChecksum}`;
+                    let prompt;
+                    if (cachedPrompt?.key === promptKey) {
+                        prompt = cachedPrompt.prompt;
+                    } else {
+                        prompt = await generatePortraitPrompt(name, context, { signal: campaignSignal });
+                        cachedPrompt = { key: promptKey, prompt };
+                    }
+                    await generatePortraitDirect(prompt, name, { context, background: true });
                 }, {
-                    signal: viewSignal,
+                    signal: campaignSignal,
                     assertCurrent: assertCampaignCurrent,
                     refreshCampaign: () => refreshDatabaseCampaign(sourceChatId, { includeGlobal: true }),
                 });
                 return true;
-            }, { signal: viewSignal });
+            }, { signal: campaignSignal });
             if (applied) {
                 successCount++;
                 if (typeof refresh === 'function') refresh();
             }
         } catch (err) {
             if (err?.code === 'CAMPAIGN_CHANGED') break;
+            if (err?.code === 'VISUAL_SUBJECT_UNAVAILABLE') {
+                console.info(`[RPG Tracker] Skipping portrait for "${name}": subject is no longer available.`);
+                continue;
+            }
             toastr['error'](`Failed for ${name}: ${err.message}`, 'RPG Tracker');
         }
     }
@@ -620,39 +641,45 @@ export async function autoGenerateEnemyPortraits(refresh) {
     let successCount = 0;
 
     const sourceChatId = getActiveChatId();
-    const viewSignal = getChatViewSignal();
-    const assertCurrent = captureVisualScan();
-    const assertCampaignCurrent = () => {
-        assertCurrent?.();
-        if (viewSignal.aborted || getActiveChatId() !== sourceChatId) {
-            throw Object.assign(new Error('The campaign changed before visual generation completed.'), { code: 'CAMPAIGN_CHANGED' });
-        }
-    };
+    const { signal: campaignSignal, assertCurrent: assertCampaignCurrent, waitLoaded } = captureBackgroundCampaignGuard(sourceChatId);
     for (const { name, selector } of toGenerate) {
-        if (viewSignal.aborted || getActiveChatId() !== sourceChatId) break;
+        if (campaignSignal.aborted || getActiveChatId() !== sourceChatId) break;
         try {
+            let cachedPrompt = null;
             const applied = await enqueueCampaignVisualWork(sourceChatId, async () => {
                 assertCampaignCurrent();
                 if (hasPortrait(name, selector)) return false;
                 imageGenToast('info', `Generating for enemy ${name}...`, 'RPG Tracker');
                 await runWithVisualConflictRetry(async () => {
+                    await waitLoaded();
                     assertCampaignCurrent();
                     const context = await resolveImageSubjectContext(selector);
-                    const prompt = await generatePortraitPrompt(name, context);
-                    await generatePortraitDirect(prompt, name, { context });
+                    const promptKey = `${context.target.subjectId}:${context.target.subjectChecksum}`;
+                    let prompt;
+                    if (cachedPrompt?.key === promptKey) {
+                        prompt = cachedPrompt.prompt;
+                    } else {
+                        prompt = await generatePortraitPrompt(name, context, { signal: campaignSignal });
+                        cachedPrompt = { key: promptKey, prompt };
+                    }
+                    await generatePortraitDirect(prompt, name, { context, background: true });
                 }, {
-                    signal: viewSignal,
+                    signal: campaignSignal,
                     assertCurrent: assertCampaignCurrent,
                     refreshCampaign: () => refreshDatabaseCampaign(sourceChatId, { includeGlobal: true }),
                 });
                 return true;
-            }, { signal: viewSignal });
+            }, { signal: campaignSignal });
             if (applied) {
                 successCount++;
                 if (typeof refresh === 'function') refresh();
             }
         } catch (err) {
             if (err?.code === 'CAMPAIGN_CHANGED') break;
+            if (err?.code === 'VISUAL_SUBJECT_UNAVAILABLE') {
+                console.info(`[RPG Tracker] Skipping portrait for enemy "${name}": subject is no longer available.`);
+                continue;
+            }
             toastr['error'](`Failed for enemy ${name}: ${err.message}`, 'RPG Tracker');
         }
     }
@@ -741,36 +768,38 @@ export function triggerBackgroundPortraitGeneration(name, refresh, selector = nu
     if (!sourceChatId || alreadyHas) return;
     if (alreadyGenerating) return;
 
-    const assertScanCurrent = captureVisualScan();
-    const viewSignal = getChatViewSignal();
-    const assertCampaignCurrent = () => {
-        assertScanCurrent?.();
-        if (viewSignal.aborted || getChatIdentity().chatId !== sourceChatId) {
-            throw Object.assign(new Error('The campaign changed before visual generation completed.'), { code: 'CAMPAIGN_CHANGED' });
-        }
-    };
+    const { signal: campaignSignal, assertCurrent: assertCampaignCurrent, waitLoaded } = captureBackgroundCampaignGuard(sourceChatId);
     activeGenerations.add(generationKey);
     imageGenToast('info', `Auto-generating portrait for ${name}...`, 'RPG Tracker');
     void enqueueCampaignVisualWork(sourceChatId, async () => {
         try {
             let applied = false;
+            let cachedPrompt = null;
             await runWithVisualConflictRetry(async () => {
+                await waitLoaded();
                 assertCampaignCurrent();
                 if (hasPortrait(name, selector)) return;
                 const context = await resolveImageSubjectContext(selector);
-                const prompt = selector?.kind === 'npc'
-                    ? await generateNpcPortraitPrompt(name, context)
-                    : await generatePortraitPrompt(name, context);
+                const promptKey = `${context.target.subjectId}:${context.target.subjectChecksum}`;
+                let prompt;
+                if (cachedPrompt?.key === promptKey) {
+                    prompt = cachedPrompt.prompt;
+                } else {
+                    prompt = selector?.kind === 'npc'
+                        ? await generateNpcPortraitPrompt(name, context, { signal: campaignSignal })
+                        : await generatePortraitPrompt(name, context, { signal: campaignSignal });
+                    cachedPrompt = { key: promptKey, prompt };
+                }
                 console.log(`[RPG Tracker] Generated prompt for "${name}":`, prompt);
                 if (!prompt) {
                     console.warn(`[RPG Tracker] Could not generate prompt for ${name} - no context found.`);
                     return;
                 }
                 console.log(`[RPG Tracker] Calling generatePortraitDirect for "${name}"...`);
-                await generatePortraitDirect(prompt, name, { context });
+                await generatePortraitDirect(prompt, name, { context, background: true });
                 applied = true;
             }, {
-                signal: viewSignal,
+                signal: campaignSignal,
                 assertCurrent: assertCampaignCurrent,
                 refreshCampaign: () => refreshDatabaseCampaign(sourceChatId, { includeGlobal: true }),
             });
@@ -782,6 +811,10 @@ export function triggerBackgroundPortraitGeneration(name, refresh, selector = nu
             }
         } catch (err) {
             if (err?.code === 'CAMPAIGN_CHANGED') return;
+            if (err?.code === 'VISUAL_SUBJECT_UNAVAILABLE') {
+                console.info(`[RPG Tracker] Skipping portrait for "${name}": subject is no longer available.`);
+                return;
+            }
             console.error(`[RPG Tracker] Background portrait generation failed for ${name}:`, err);
             const errMsg = String(err.message || err);
             const is524 = errMsg.includes('524') || errMsg.includes('timeout') || errMsg.includes('Upstream');
@@ -795,7 +828,7 @@ export function triggerBackgroundPortraitGeneration(name, refresh, selector = nu
                 toastr['error'](`Portrait generation failed for "${name}": ${errMsg.substring(0, 120)}`, 'RPG Tracker');
             }
         }
-    }, { signal: viewSignal }).finally(() => {
+    }, { signal: campaignSignal }).finally(() => {
         activeGenerations.delete(generationKey);
         console.log(`[RPG Tracker] Removed "${name}" from activeGenerations. Remaining:`, Array.from(activeGenerations));
     });
@@ -1177,8 +1210,8 @@ function normalizeCharacterLabel(label) {
  * @param {string} locationPath
  * @returns {Promise<string>}
  */
-export async function generateLocationImagePrompt(locationPath, context) {
-    return generateVisualPrompt('location', locationPath, context);
+export async function generateLocationImagePrompt(locationPath, context, options) {
+    return generateVisualPrompt('location', locationPath, context, options);
 }
 
 // Immutable IDs own deduplication; labels are presentation-only status metadata.
@@ -1206,30 +1239,32 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
     const generationKey = chatId + ':' + (opts.selector?.entryId || normPath);
     const forceReplace = !!opts.forceReplace;
     if ((hasLocationImage(normPath) && !forceReplace) || activeLocationGenerations.has(generationKey)) return;
-    const assertScanCurrent = captureVisualScan();
-    const viewSignal = getChatViewSignal();
-    const assertCampaignCurrent = () => {
-        assertScanCurrent?.();
-        if (viewSignal.aborted || getActiveChatId() !== chatId) {
-            throw Object.assign(new Error('The campaign changed before visual generation completed.'), { code: 'CAMPAIGN_CHANGED' });
-        }
-    };
+    const { signal: campaignSignal, assertCurrent: assertCampaignCurrent, waitLoaded } = captureBackgroundCampaignGuard(chatId);
     activeLocationGenerations.set(generationKey, { chatId, path: normPath });
     const leaf = normPath.split(' :: ').pop() || normPath;
     imageGenToast('info', (forceReplace ? 'Regenerating' : 'Auto-generating') + ' location image for ' + leaf + '...', 'RPG Tracker');
     void enqueueCampaignVisualWork(chatId, async () => {
         try {
             let applied = false;
+            let cachedPrompt = null;
             await runWithVisualConflictRetry(async () => {
+                await waitLoaded();
                 assertCampaignCurrent();
                 if (!forceReplace && hasLocationImage(normPath)) return;
                 const context = await resolveImageSubjectContext(opts.selector || { kind: 'location', label: normPath });
-                const prompt = await generateLocationImagePrompt(normPath, context);
+                const promptKey = `${context.target.subjectId}:${context.target.subjectChecksum}`;
+                let prompt;
+                if (cachedPrompt?.key === promptKey) {
+                    prompt = cachedPrompt.prompt;
+                } else {
+                    prompt = await generateLocationImagePrompt(normPath, context, { signal: campaignSignal });
+                    cachedPrompt = { key: promptKey, prompt };
+                }
                 if (!prompt) return;
-                await generatePortraitDirect(prompt, normPath, { context, allowFallback: true });
+                await generatePortraitDirect(prompt, normPath, { context, allowFallback: true, background: true });
                 applied = true;
             }, {
-                signal: viewSignal,
+                signal: campaignSignal,
                 assertCurrent: assertCampaignCurrent,
                 refreshCampaign: () => refreshDatabaseCampaign(chatId, { includeGlobal: true }),
             });
@@ -1238,10 +1273,14 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
             if (typeof refresh === 'function') refresh();
         } catch (err) {
             if (err?.code === 'CAMPAIGN_CHANGED') return;
+            if (err?.code === 'VISUAL_SUBJECT_UNAVAILABLE') {
+                console.info(`[RPG Tracker] Skipping location image for "${leaf}": subject is no longer available.`);
+                return;
+            }
             console.error('[RPG Tracker] Background location image generation failed:', err);
             toastr.error('Location image generation failed for ' + leaf + ': ' + String(err.message || err).substring(0, 120), 'RPG Tracker');
         }
-    }, { signal: viewSignal }).finally(() => {
+    }, { signal: campaignSignal }).finally(() => {
         activeLocationGenerations.delete(generationKey);
     });
 }

@@ -45,7 +45,9 @@ vi.mock('../../../extensions/multihog/portraits.js', () => ({
 }));
 vi.mock('../../../chat-state-client.js', () => ({
     getChatViewSignal: () => services.signal,
+    getChatCampaignSignal: () => services.signal,
     getChatIdentity: () => services.identity,
+    waitForLoadedChat: async chatId => ({ ...services.identity, chatId, state: 'loaded' }),
 }));
 vi.mock('../../../multihog/memo-actor-rename.js', () => ({ createMemoActorRename: () => null, showMemoActorRename: vi.fn() }));
 vi.mock('../../../extensions/multihog/portrait-storage.js', () => ({ lookupCustomPortraitSrc: () => '' }));
@@ -165,6 +167,7 @@ describe('visual settings dialogs queuing and conflict recovery', () => {
         await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
         expect(services.direct).toHaveBeenCalledWith('portrait prompt for Sera', 'Sera', {
             context: expect.objectContaining({ expectedVisualRevision: 5 }),
+            background: true,
         });
         expect(services.capturePortraitEditor.mock.results[0].value.inspectContext).not.toHaveBeenCalled();
         expect(globalThis.toastr.error).not.toHaveBeenCalled();

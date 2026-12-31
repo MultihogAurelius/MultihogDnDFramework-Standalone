@@ -58,6 +58,28 @@ describe('typed portrait previews', () => {
         });
         await expect(generateVisualPrompt('npc', 'Sera', services.context)).resolves.toBe('A captain in blue.');
     });
+    it('background signal survives view abort, loading state, and visual revision bump but rejects campaign change', async () => {
+        const campaignController = new AbortController();
+        services.run.mockImplementationOnce(async () => {
+            services.signal.aborted = true;
+            services.identity = { state: 'loading', chatId: 'original', revision: 0 };
+            services.visual = { scopeId: 'original', revision: 9 };
+            return { output: { prompt: 'Background prompt.' } };
+        });
+        await expect(generateVisualPrompt('npc', 'Sera', services.context, { signal: campaignController.signal }))
+            .resolves.toBe('Background prompt.');
+        expect(services.run.mock.calls[0][0].signal).toBe(campaignController.signal);
+
+        services.identity = { state: 'loaded', chatId: 'original', revision: 3 };
+        services.signal.aborted = false;
+        services.visual = { scopeId: 'original', revision: 4 };
+        services.run.mockImplementationOnce(async () => {
+            services.identity = { state: 'loaded', chatId: 'other', revision: 1 };
+            return { output: { prompt: 'Late wrong campaign.' } };
+        });
+        await expect(generateVisualPrompt('npc', 'Sera', services.context, { signal: campaignController.signal }))
+            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+    });
     it('failed jobs and missing validated output never fall back to raw content', async () => {
         services.run.mockRejectedValueOnce(new Error('Output truncated'));
         await expect(generateVisualPrompt('npc', 'Sera', services.context)).rejects.toThrow('Output truncated');

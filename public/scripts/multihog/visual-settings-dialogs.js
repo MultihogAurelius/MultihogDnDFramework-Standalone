@@ -1,7 +1,7 @@
 import { callGenericPopup, POPUP_TYPE } from '../popup.js';
 import { readVisualState } from './visual-state.js';
 import { captureImageContext, capturePortraitReferenceEditor, imageGenToast, generateNpcPortraitPrompt, generatePortraitPrompt, generatePortraitDirect, showPortraitPromptPopup, normalizeLocationPath, captureLocationReferenceEditor, resolveLocationImageWithMeta, scaleImageToLandscape, generateLocationImagePrompt } from '../extensions/multihog/portraits.js';
-import { getChatViewSignal, getChatIdentity } from '../chat-state-client.js';
+import { getChatCampaignSignal, getChatViewSignal, getChatIdentity, waitForLoadedChat } from '../chat-state-client.js';
 import { createMemoActorRename, showMemoActorRename } from './memo-actor-rename.js';
 import { lookupCustomPortraitSrc } from '../extensions/multihog/portrait-storage.js';
 import { escapeHtml } from '../extensions/multihog/memo-processor.js';
@@ -409,6 +409,15 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
                 const refreshCampaign = () => refreshDatabaseCampaign(chatId, { includeGlobal: true });
                 assertCampaignCurrent();
                 if (skipPromptDialog) {
+                    const campaignSignal = getChatCampaignSignal();
+                    const assertBackgroundCampaignCurrent = () => {
+                        const identity = getChatIdentity();
+                        if (campaignSignal.aborted || !chatId
+                            || (identity.state !== 'loaded' && identity.state !== 'loading')
+                            || identity.chatId !== chatId) {
+                            throw Object.assign(new Error('The portrait editor context changed. Start again from its original campaign.'), { code: 'CAMPAIGN_CHANGED' });
+                        }
+                    };
                     const queuedMessage = getCampaignVisualQueueDepth(chatId) > 0
                         ? `Queued portrait generation for ${entityName}…`
                         : `Generating portrait for ${entityName} in background…`;
@@ -416,28 +425,37 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
                     void enqueueCampaignVisualWork(chatId, async () => {
                         try {
                             let applied = false;
+                            let cachedPrompt = null;
                             await runWithVisualConflictRetry(async () => {
-                                assertCampaignCurrent();
+                                await waitForLoadedChat(chatId, campaignSignal);
+                                assertBackgroundCampaignCurrent();
                                 const freshContext = await resolveImageSubjectContext(portraitSelector);
-                                assertCampaignCurrent();
-                                const aiPrompt = useNpcPrompt
-                                    ? await generateNpcPortraitPrompt(entityName, freshContext)
-                                    : await generatePortraitPrompt(entityName, freshContext);
+                                assertBackgroundCampaignCurrent();
+                                const promptKey = `${freshContext.target.subjectId}:${freshContext.target.subjectChecksum}`;
+                                let aiPrompt;
+                                if (cachedPrompt?.key === promptKey) {
+                                    aiPrompt = cachedPrompt.prompt;
+                                } else {
+                                    aiPrompt = useNpcPrompt
+                                        ? await generateNpcPortraitPrompt(entityName, freshContext, { signal: campaignSignal })
+                                        : await generatePortraitPrompt(entityName, freshContext, { signal: campaignSignal });
+                                    cachedPrompt = { key: promptKey, prompt: aiPrompt };
+                                }
                                 if (!aiPrompt) {
                                     toastr.warning('Could not generate prompt — no context found.', 'RPG Tracker');
                                     return;
                                 }
-                                assertCampaignCurrent();
+                                assertBackgroundCampaignCurrent();
                                 imageGenToast('info', `Generating image for ${entityName}…`, 'RPG Tracker');
-                                await generatePortraitDirect(aiPrompt, entityName, { context: freshContext });
+                                await generatePortraitDirect(aiPrompt, entityName, { context: freshContext, background: true });
                                 applied = true;
                             }, {
-                                signal: imageViewSignal,
-                                assertCurrent: assertCampaignCurrent,
+                                signal: campaignSignal,
+                                assertCurrent: assertBackgroundCampaignCurrent,
                                 refreshCampaign,
                             });
                             if (!applied) return;
-                            if (!imageViewSignal.aborted && getChatIdentity().chatId === chatId) {
+                            if (!campaignSignal.aborted && getChatIdentity().chatId === chatId) {
                                 refresh();
                                 void refreshCampaignRecordsView().catch(() => { });
                             }
@@ -447,7 +465,7 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
                             console.error('[RPG Tracker] AI portrait error:', err);
                             toastr.error('AI portrait generation failed: ' + (err.message || err), 'RPG Tracker');
                         }
-                    }, { signal: imageViewSignal });
+                    }, { signal: campaignSignal });
                 } else {
                     imageGenToast('info', 'Generating portrait prompt…', 'RPG Tracker');
                     const generated = await runWithVisualConflictRetry(async () => {
@@ -695,6 +713,15 @@ export async function showLocationImageSettingsMenu(locationPath, onRefresh, loc
             const refreshCampaign = () => refreshDatabaseCampaign(chatId, { includeGlobal: true });
             assertCampaignCurrent();
             if (skipPromptDialog) {
+                const campaignSignal = getChatCampaignSignal();
+                const assertBackgroundCampaignCurrent = () => {
+                    const identity = getChatIdentity();
+                    if (campaignSignal.aborted || !chatId
+                        || (identity.state !== 'loaded' && identity.state !== 'loading')
+                        || identity.chatId !== chatId) {
+                        throw Object.assign(new Error('The location image editor context changed. Start again from its original campaign.'), { code: 'CAMPAIGN_CHANGED' });
+                    }
+                };
                 const queuedMessage = getCampaignVisualQueueDepth(chatId) > 0
                     ? `Queued location image generation for ${normPath}…`
                     : `Generating location image for ${normPath} in background…`;
@@ -702,26 +729,35 @@ export async function showLocationImageSettingsMenu(locationPath, onRefresh, loc
                 void enqueueCampaignVisualWork(chatId, async () => {
                     try {
                         let applied = false;
+                        let cachedPrompt = null;
                         await runWithVisualConflictRetry(async () => {
-                            assertCampaignCurrent();
+                            await waitForLoadedChat(chatId, campaignSignal);
+                            assertBackgroundCampaignCurrent();
                             const freshContext = await resolveImageSubjectContext(locationSelector);
-                            assertCampaignCurrent();
-                            const aiPrompt = await generateLocationImagePrompt(normPath, freshContext);
+                            assertBackgroundCampaignCurrent();
+                            const promptKey = `${freshContext.target.subjectId}:${freshContext.target.subjectChecksum}`;
+                            let aiPrompt;
+                            if (cachedPrompt?.key === promptKey) {
+                                aiPrompt = cachedPrompt.prompt;
+                            } else {
+                                aiPrompt = await generateLocationImagePrompt(normPath, freshContext, { signal: campaignSignal });
+                                cachedPrompt = { key: promptKey, prompt: aiPrompt };
+                            }
                             if (!aiPrompt) {
                                 toastr.warning('Could not generate prompt — no context found.', 'RPG Tracker');
                                 return;
                             }
-                            assertCampaignCurrent();
+                            assertBackgroundCampaignCurrent();
                             imageGenToast('info', `Generating image for ${normPath}…`, 'RPG Tracker');
-                            await generatePortraitDirect(aiPrompt, normPath, { context: freshContext });
+                            await generatePortraitDirect(aiPrompt, normPath, { context: freshContext, background: true });
                             applied = true;
                         }, {
-                            signal: imageViewSignal,
-                            assertCurrent: assertCampaignCurrent,
+                            signal: campaignSignal,
+                            assertCurrent: assertBackgroundCampaignCurrent,
                             refreshCampaign,
                         });
                         if (!applied) return;
-                        if (!imageViewSignal.aborted && getChatIdentity().chatId === chatId) {
+                        if (!campaignSignal.aborted && getChatIdentity().chatId === chatId) {
                             refresh();
                             void refreshCampaignRecordsView().catch(() => { });
                         }
@@ -731,7 +767,7 @@ export async function showLocationImageSettingsMenu(locationPath, onRefresh, loc
                         console.error('[RPG Tracker] AI location image error:', err);
                         toastr.error('AI location image generation failed: ' + (err.message || err), 'RPG Tracker');
                     }
-                }, { signal: imageViewSignal });
+                }, { signal: campaignSignal });
             } else {
                 imageGenToast('info', 'Generating location image prompt…', 'RPG Tracker');
                 const generated = await runWithVisualConflictRetry(async () => {
