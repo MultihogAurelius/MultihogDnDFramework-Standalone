@@ -91,6 +91,7 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
     let pilotRevealTarget = '';
     let pilotRevealShown = 0;
     let pilotThoughtBreak = 0;
+    let lastLiveThought = '';
     let pilotRevealTimer = null;
     let pilotEndBeatTimer = null;
     let pilotHolding = false;
@@ -272,8 +273,12 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
         const pilotWaiting = !selected && pilotStream.pending && !pending;
         const caption = (livePilot || pilotWaiting) ? '' : (input?.mes?.trim() || '');
         const isPilot = livePilot || pilotWaiting || Boolean(input?.extra?.spectator?.authoredBy === 'spectator');
+        if (livePilot && pilotStream.thought) lastLiveThought = pilotStream.thought;
         const thought = isPilot && pilotStream.showThoughts !== false
-            ? (livePilot || pilotWaiting ? pilotStream.thought : input?.extra?.spectator?.thought) || '' : '';
+            ? (livePilot ? pilotStream.thought
+                : pilotWaiting ? (pilotStream.thought || lastLiveThought)
+                    : input?.extra?.spectator?.thought) || ''
+            : '';
         // A single reveal cursor keeps the action behind the entire aside even
         // when the provider completes both lines in one frame.
         const { prefix, target: pilotTarget, initialDisplay } = buildPilotRevealTarget({
@@ -331,6 +336,7 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
             pilotRevealTarget = '';
             pilotRevealShown = 0;
             pilotThoughtBreak = 0;
+            lastLiveThought = '';
         }
         const shouldHoldNarrator = Boolean(
             enabled
@@ -436,6 +442,8 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
             stopPilotReveal();
             pilotRevealTarget = '';
             pilotRevealShown = 0;
+            pilotThoughtBreak = 0;
+            lastLiveThought = '';
         }
         if (enabled) render();
     });
