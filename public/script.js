@@ -2962,7 +2962,10 @@ function renderChatStartControls(signal) {
         if (nextMode === currentMode) return;
         currentMode = nextMode;
         panel.attr('data-mode', nextMode);
-        controls.detach();
+        start.detach();
+        opening.detach();
+        guidedToggle.detach();
+        deleteChar.detach();
         guidedPanel.detach();
         setGuidedOpen(false);
         panel.empty().append(...buildPlayModes(), ...(nextMode === 'character-created' ? buildCharacterCreatedContent() : buildOnboardingContent()));
