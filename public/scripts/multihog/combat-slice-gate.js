@@ -198,8 +198,9 @@ export function createCombatSliceGate({ onChange } = {}) {
 
         if (typeof job?.payload?.combatManual === 'boolean') {
             if (state.manualOverride !== null) {
+                // Keep manualOverride for the rest of this run so a stale client-side
+                // campaign-config cache cannot revert the user's in-run toggle.
                 if (job.payload.combatManual === state.manualOverride) {
-                    state.manualOverride = null;
                     state.manual = job.payload.combatManual;
                 }
             } else {
