@@ -223,6 +223,12 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
     }
 
     function render() {
+        const hidden = document.hidden;
+        if (hidden) {
+            stopPilotReveal();
+            pilotRevealShown = pilotRevealTarget.length;
+            syncPilotHold(false);
+        }
         const turns = enabled ? rows() : [];
         if (pilotReload && (!enabled || !turns.length || !current?.isConnected)) {
             if (enabled && !turns.length && holdPilotPage(pilotReload, getChatIdentity(), chat, aside, action)) return;
@@ -354,7 +360,7 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
                     seen: seenPilotKeys.has(key),
                 });
                 pilotRevealTarget = cursor.target;
-                pilotRevealShown = cursor.shown;
+                pilotRevealShown = hidden ? target.length : cursor.shown;
                 if (!livePilot) seenPilotKeys.add(key);
             }
             if (pilotRevealShown < target.length) {
@@ -374,6 +380,7 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
         }
         const shouldHoldNarrator = Boolean(
             enabled
+            && !hidden
             && !selected
             && document.querySelector('#smooth_streaming')?.checked !== false
             && (livePilot || pilotWaiting || pilotAnimating || pilotEndBeatTimer !== null),
@@ -459,6 +466,9 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
     const observer = new MutationObserver(() => {
         if (chat.querySelector('.edit_textarea, .reasoning_edit_textarea')) switchMode(false);
         else render();
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (enabled && document.hidden) render();
     });
     document.addEventListener('rt_spectator_pilot_stream', event => {
         const detail = event?.detail || {};

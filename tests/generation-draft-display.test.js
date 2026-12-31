@@ -211,7 +211,7 @@ test('smooth streaming continues pacing when the document does not have focus', 
     });
     const render = jest.fn();
     const origDocument = global.document;
-    global.document = { hasFocus: () => false };
+    global.document = { hidden: false, hasFocus: () => false };
     try {
         display.show('run', 'Smooth text', '', render, { live: true });
         expect(render).toHaveBeenLastCalledWith('S');
@@ -222,6 +222,59 @@ test('smooth streaming continues pacing when the document does not have focus', 
     } finally {
         global.document = origDocument;
     }
+});
+
+test('hiding the tab drains a pending commit and showing it resumes pacing new text', () => {
+    let hidden = false;
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 0 }),
+        isHidden: () => hidden,
+    });
+    const render = jest.fn();
+    const commit = jest.fn();
+    display.finish('run', () => display.show('run', 'Narrator reply.', '', render), commit);
+    expect(commit).not.toHaveBeenCalled();
+
+    hidden = true;
+    display.flushHidden();
+    expect(render).toHaveBeenLastCalledWith('Narrator reply.');
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(display.isSmoothStreaming()).toBe(false);
+    expect(jest.getTimerCount()).toBe(0);
+
+    const nextCommit = jest.fn();
+    const nextText = 'Narrator reply. Another scene.';
+    display.finish('run', () => display.show('run', nextText, '', render), nextCommit);
+    expect(render).toHaveBeenLastCalledWith(nextText);
+    expect(nextCommit).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+
+    hidden = false;
+    display.show('run', nextText + ' Then they left.', '', render);
+    expect(render).toHaveBeenLastCalledWith(nextText + ' ');
+    expect(display.isSmoothStreaming()).toBe(true);
+});
+
+test('hiding the tab preserves an explicit pause until the player resumes', () => {
+    let hidden = false;
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true }),
+        isHidden: () => hidden,
+    });
+    const render = jest.fn();
+    display.show('run', 'Paused reply.', '', render);
+    display.togglePause();
+    const commit = jest.fn();
+    display.onDrained(commit);
+
+    hidden = true;
+    display.flushHidden();
+    expect(display.isPaused()).toBe(true);
+    expect(commit).not.toHaveBeenCalled();
+
+    display.togglePause();
+    expect(render).toHaveBeenLastCalledWith('Paused reply.');
+    expect(commit).toHaveBeenCalledTimes(1);
 });
 
 test('skip flushes smooth streaming, runs drain callback, and bypasses pacing for the rest of the run', () => {

@@ -715,6 +715,13 @@ describe('story-mode pilot streaming wiring', () => {
         expect(source).toContain('syncPilotHold(shouldHoldNarrator)');
     });
 
+    it('releases the Narrator and catches up the pilot reveal when the tab is hidden', () => {
+        expect(source).toContain("document.addEventListener('visibilitychange'");
+        expect(source).toMatch(/if \(hidden\) \{\s*stopPilotReveal\(\);\s*pilotRevealShown = pilotRevealTarget\.length;\s*syncPilotHold\(false\);/);
+        expect(source).toContain('pilotRevealShown = hidden ? target.length : cursor.shown');
+        expect(source).toMatch(/const shouldHoldNarrator = Boolean\(\s*enabled\s*&& !hidden/);
+    });
+
     it('keeps the thought visible on completed turns with a toggle icon', () => {
         expect(source).toContain('revisit.hidden = !thought || revealThought');
         expect(source).toContain('collapsedThought = expanded ? input : null');

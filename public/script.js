@@ -2094,6 +2094,9 @@ const generationDraftDisplay = createGenerationDraftDisplay({
     },
 });
 document.addEventListener('rt_pilot_smooth_done', () => generationDraftDisplay.resumeHeld());
+document.addEventListener('visibilitychange', () => {
+    if (generationDraftDisplay.isSmoothStreaming()) generationDraftDisplay.flushHidden();
+});
 registerCombatVisibleLengthReader(() => generationDraftDisplay.getVisibleLength());
 document.addEventListener('keydown', (event) => {
     const smoothActive = generationDraftDisplay.isSmoothStreaming();

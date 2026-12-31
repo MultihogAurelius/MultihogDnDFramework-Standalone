@@ -79,6 +79,8 @@ Smooth Streaming paces the reply text independently of how fast the model produc
 
 If the full reply arrives before any preview can be shown, Smooth Streaming reveals it at the same pace as a live preview.
 
+A visible game window keeps its Smooth Streaming pace even while you work in another window. If you switch tabs or minimize the game, buffered Pilot and Narrator text catches up so **Auto** Direct can continue while the browser keeps the page running. New text is paced again when you return. A manual Smooth Streaming pause stays in effect until you resume or skip it.
+
 ## Play and Direct
 
 **Who makes the decisions?** Choose in the empty chat before you build a character, or after character creation. Both modes use the same adventure, party, map and history.

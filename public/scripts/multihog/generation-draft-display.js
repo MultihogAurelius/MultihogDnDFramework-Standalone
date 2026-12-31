@@ -304,7 +304,14 @@ function planChannel(current, target, live, durationMs) {
 }
 
 /** Show live frames smoothly (pacing large provider bursts or honoring Smooth Streaming) or pace checkpoint batches. */
-export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoothStreamingChange = null, onPauseChange = null, onSkipChange = null, isHeld = null } = {}) {
+export function createGenerationDraftDisplay({
+    getSmoothStreaming = null,
+    onSmoothStreamingChange = null,
+    onPauseChange = null,
+    onSkipChange = null,
+    isHeld = null,
+    isHidden = () => globalThis.document?.hidden,
+} = {}) {
     let runId = null;
     let skippedRunId = null;
     let skipped = false;
@@ -495,9 +502,23 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         return true;
     }
 
+    // A hidden tab may throttle character timers. Drain without marking the turn as skipped.
+    function flushHidden() {
+        if (!smoothMode || paused || !isHidden()) return false;
+        clearTimeout(timer);
+        timer = undefined;
+        visible = targetText;
+        if (targetReasoning !== undefined) visibleReasoning = targetReasoning;
+        emitRender(activeRender);
+        setActiveSmooth(false);
+        runDrainCallback();
+        return true;
+    }
+
     function stepSmooth() {
         timer = undefined;
         if (!smoothMode || paused) return;
+        if (flushHidden()) return;
         if (isHeld?.()) return;
         if (flushIfButtonsReached()) return;
         const smooth = getSmoothStreaming?.();
@@ -599,6 +620,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
 
             const hasMoreReasoning = targetReasoning !== undefined && targetReasoning.length > visibleReasoning.length;
             const hasMoreText = targetText.length > visible.length;
+            if (flushHidden()) return;
             if (!isHeld?.() && flushIfButtonsReached()) return;
             if (hasMoreReasoning || hasMoreText) setActiveSmooth(true);
 
@@ -732,6 +754,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         reset,
         skip,
         clearSkip,
+        flushHidden,
         togglePause,
         resumeHeld,
         refreshSettings,
