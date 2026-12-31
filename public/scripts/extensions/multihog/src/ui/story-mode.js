@@ -207,29 +207,37 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
         hud.hidden = !active;
         if (current !== page) {
             const isInitial = current === null;
+            const wasPilotPending = Boolean(current?.classList.contains('rt-story-pilot-pending'));
+            const hadVisibleThought = Boolean(!aside.hidden && bubble.textContent);
             cancelAnimationFrame(scrollFrame);
             scrollFrame = null;
             writing = false;
             lastIndex = -1;
-            current?.classList.remove('rt-story-page', 'rt-story-locked', 'rt-story-levelup-page', 'rt-story-pilot-pending');
+            current?.classList.remove('rt-story-page', 'rt-story-page-steady', 'rt-story-locked', 'rt-story-levelup-page', 'rt-story-pilot-pending');
             current?.querySelectorAll('.rt-story-picked').forEach(el => el.classList.remove('rt-story-picked'));
             current = page;
             aside.remove();
             revisit.remove();
             collapsedThought = null;
-            portraitName = null;
             action.remove();
             action.setAttribute('aria-expanded', 'false');
             levelUpBadge.remove();
             levelUpActions.remove();
             currentLevelUpKey = null;
             if (page) {
+                const steadyHandoff = wasPilotPending && !selected && !isInitial;
+                aside.classList.toggle('rt-story-thought-steady', steadyHandoff && hadVisibleThought);
+                page.classList.toggle('rt-story-page-steady', steadyHandoff);
+                if (!steadyHandoff) portraitName = null;
                 page.prepend(aside, revisit, action);
                 page.classList.add('rt-story-page');
                 page.scrollTop = page === savedPage ? storyTop : (isInitial && !selected && autoScroll() ? page.scrollHeight : 0);
                 lastTop = page.scrollTop;
                 follow = page !== savedPage || page.scrollHeight - page.clientHeight - lastTop <= 10;
                 savedPage = null;
+            } else {
+                aside.classList.remove('rt-story-thought-steady');
+                portraitName = null;
             }
         }
         if (!page) {
@@ -348,8 +356,9 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
             portraitName = name;
             const src = getPortrait(name);
             portrait.hidden = !src;
-            if (src) portrait.src = src;
-            else portrait.removeAttribute('src');
+            if (src) {
+                if (portrait.getAttribute('src') !== src) portrait.src = src;
+            } else portrait.removeAttribute('src');
         }
         const showingThinking = !thought && ((livePilot && !pilotStream.text && !pilotDisplayText) || (pilotWaiting && !pilotDisplayText));
         const labelText = showingThinking

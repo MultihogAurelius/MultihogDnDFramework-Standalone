@@ -15298,7 +15298,7 @@ body:not(.documentstyle, .hideChatAvatars) #chat.rt-story .mes_text > p:first-ch
     box-shadow: inset 3px 0 #bd9be6;
 }
 @media (prefers-reduced-motion: no-preference) {
-    #chat.rt-story .rt-story-page { animation: rt-story-enter .2s ease-out; }
+    #chat.rt-story .rt-story-page:not(.rt-story-page-steady) { animation: rt-story-enter .2s ease-out; }
 }
 @keyframes rt-story-enter { from { opacity: .25; } to { opacity: 1; } }
 html.rt-smooth-streaming #send_textarea::placeholder,
@@ -16786,7 +16786,7 @@ html.rt-cyoa-active #send_textarea::placeholder {
 #chat .rt-story-revisit[hidden] { display: none; }
 #chat .rt-story-revisit:not([hidden]):is(:hover, :focus-visible) { background: rgb(38 122 119 / 42%); }
 @media (prefers-reduced-motion: no-preference) {
-    #chat .rt-story-thought:not([hidden]) { animation: rt-story-enter .2s ease-out; }
+    #chat .rt-story-thought:not([hidden]):not(.rt-story-thought-steady) { animation: rt-story-enter .2s ease-out; }
 }
 #chat .rt-story-page.rt-story-pilot-pending > :not(.rt-story-action, .rt-story-thought) {
     display: none;
