@@ -319,6 +319,7 @@ export function installSpectatorUi({
     let composerLocked = false;
     let lastHydratedKey = '';
     let cyoaSaving = false;
+    let cyoaDefaultedForChatId = null;
     let lastPilotStreamKey = '';
     let openingMessageId = null;
     let pendingOpeningStartChatId = null;
@@ -594,6 +595,15 @@ export function installSpectatorUi({
         }
         syncPresetToggle();
         syncCyoaToggle(disabled);
+        if (active && !getChat().length && state?.chatId && cyoaDefaultedForChatId !== state.chatId) {
+            try {
+                const options = readNarratorOptions();
+                if (options.available) {
+                    if (options.values.CYOA_mode) void disableCyoaIfEnabled(state.chatId);
+                    else cyoaDefaultedForChatId = state.chatId;
+                }
+            } catch { /* Options not ready yet; retry on next render. */ }
+        }
         drawer.hidden = !editing || confirming;
         if (!active) handoff.hidden = true;
         drawerPlayBtn.disabled = disabled || isStopping;
@@ -841,6 +851,20 @@ export function installSpectatorUi({
         }
     }
 
+    async function disableCyoaIfEnabled(chatId) {
+        if (!chatId || cyoaSaving) return false;
+        cyoaDefaultedForChatId = chatId;
+        let cyoaEnabled = false;
+        try {
+            const options = readNarratorOptions();
+            cyoaEnabled = Boolean(options.available && options.values.CYOA_mode);
+        } catch {
+            cyoaEnabled = false;
+        }
+        if (cyoaEnabled) return setCyoaEnabled(false);
+        return false;
+    }
+
     async function openDirect() {
         const before = controller.getState();
         const chatId = before.chatId;
@@ -849,18 +873,12 @@ export function installSpectatorUi({
         const after = controller.getState();
         const isActive = Boolean(after.session && after.session.status !== 'inactive');
         if (!wasActive && isActive && after.chatId === chatId) {
-            let cyoaEnabled = false;
-            try {
-                const options = readNarratorOptions();
-                cyoaEnabled = Boolean(options.available && options.values.CYOA_mode);
-            } catch {
-                cyoaEnabled = false;
-            }
-            if (cyoaEnabled) await setCyoaEnabled(false);
+            await disableCyoaIfEnabled(chatId);
         }
     }
 
     cyoaCheckbox.addEventListener('change', () => {
+        cyoaDefaultedForChatId = controller.getState().chatId || null;
         void setCyoaEnabled(cyoaCheckbox.checked);
     });
 
@@ -914,13 +932,19 @@ export function installSpectatorUi({
     chatEl?.addEventListener('multihog-chat-start', onChatStart);
     return {
         controller,
-        open: chatId => {
+        open: async chatId => {
             openingMessageId = null;
             pendingOpeningStartChatId = null;
+            cyoaDefaultedForChatId = null;
             handoff.hidden = true;
             draftDirty = false;
             lastHydratedKey = '';
-            return controller.open(chatId);
+            await controller.open(chatId);
+            const opened = controller.getState();
+            const isActive = Boolean(opened.session && opened.session.status !== 'inactive');
+            if (isActive && !getChat().length && opened.chatId === chatId) {
+                void disableCyoaIfEnabled(chatId);
+            }
         },
         notifyMessageAdded(messageId) {
             controller.onNewMessage(messageId);
