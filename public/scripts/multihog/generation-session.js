@@ -120,7 +120,8 @@ export function describeGenerationSession({ run = null, error = null, preparing 
                         : job ? `Waiting for ${jobLabel(job.kind)}.` : 'Required work is finishing.';
             const failures = retrying?.error?.message ? [{ kind: jobLabel(retrying.kind), message: retrying.error.message }] : [];
             const waitingRetry = job?.status === 'waiting_retry';
-            return { kind: 'working', text: `${blockedPrefix}The previous reply is saved. ${progress}`, failures,
+            const retryNote = retrying ? ' This is not a bug in the program, but an AI error. A retry will most likely solve it. Do not panic.' : '';
+            return { kind: 'working', text: `${blockedPrefix}The previous reply is saved. ${progress}${retryNote}`, failures,
                 actions: waitingRetry ? ['retry', 'stop'] : ['stop'],
                 ...(waitingRetry ? { retryLabel: 'Retry now' } : {}),
                 stopLabel: 'Stop remaining work', disabled: acting };

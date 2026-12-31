@@ -228,7 +228,7 @@ describe('foreground generation session', () => {
             error: { message: 'Provider sent invalid completion data.' } }] };
 
         expect(describeGenerationSession({ run })).toMatchObject({ kind: 'working',
-            text: 'The previous reply is saved. Waiting to retry Lorebook Agent.',
+            text: 'The previous reply is saved. Waiting to retry Lorebook Agent. This is not a bug in the program, but an AI error. A retry will most likely solve it. Do not panic.',
             actions: ['retry', 'stop'], retryLabel: 'Retry now', stopLabel: 'Stop remaining work' });
     });
 
