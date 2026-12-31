@@ -735,7 +735,8 @@ export function applyRunSnapshotToChatIdentity(run) {
     const identity = getChatIdentity();
     const revision = Number(run?.chatRevision || 0);
     if (identity.state !== 'loaded' || run?.chatId !== identity.chatId
-        || revision < identity.revision || !run?.loadToken) return identity;
+        || revision < identity.revision || !run?.loadToken
+        || (revision === identity.revision && run.loadToken === identity.loadToken)) return identity;
     return setLoadedChatIdentity({ ...identity, revision, loadToken: run.loadToken });
 }
 

@@ -1200,6 +1200,18 @@ function createBannerDomHarness() {
 }
 
 describe('combat-init banner and generation-activity', () => {
+    it('does not read combat memo or mutate the composer for ordinary or unrelated manual progress', () => {
+        const { doc, container, sendForm } = createBannerDomHarness();
+        const getTrackerMemo = vi.fn();
+        const options = { getActiveChatId: () => 'chat', getTrackerMemo };
+        const before = container.children.slice();
+        expect(syncCombatInitBannerFromRun({ id: 'plain', chatId: 'chat', status: 'streaming' }, doc, options)).toBeNull();
+        expect(syncCombatInitBannerFromRun({ id: 'manual', chatId: 'chat', mode: 'manual', status: 'finalized' }, doc, options)).toBeNull();
+        expect(getTrackerMemo).not.toHaveBeenCalled();
+        expect(container.children).toEqual(before);
+        expect(container.children[0]).toBe(sendForm);
+    });
+
     it.each([1, 9])('updates the same banner across combat actions with batch size %i', async batchSize => {
         const { doc } = createBannerDomHarness();
         const progress = { count: 1, batchSize };

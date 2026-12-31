@@ -11,10 +11,10 @@ describe('NPC Manager portrait generation', () => {
 
         expect(creatorStart).toBeGreaterThanOrEqual(0);
         expect(creator).toContain('s.portraitAutoGenerateNpcs');
-        expect(creator).toContain("triggerBackgroundPortraitGeneration(name, refreshAll, { kind: 'npc', entryId: createdEntry.entryId })");
+        expect(creator).toContain("triggerBackgroundPortraitGeneration(name, refreshArtworkViews, { kind: 'npc', entryId: createdEntry.entryId })");
         expect(creator).toContain('await creator.add({ name, content, keywords: keys })');
         expect(creator.indexOf('await creator.add(')).toBeLessThan(
-            creator.indexOf("triggerBackgroundPortraitGeneration(name, refreshAll, { kind: 'npc', entryId: createdEntry.entryId })"),
+            creator.indexOf("triggerBackgroundPortraitGeneration(name, refreshArtworkViews, { kind: 'npc', entryId: createdEntry.entryId })"),
         );
         expect(creator).toContain('if (portraitSrc)');
         expect(creator).toContain('!appliedPortrait');

@@ -12,7 +12,7 @@ vi.mock('../src/ui/panel/card-events.js', () => ({ bindRenderedCardEvents: fixtu
 vi.mock('../character-creator.js', () => ({ showCharacterRollPanel: vi.fn() }));
 vi.mock('../portraits.js', () => ({ checkAndTriggerAutoGenerations: vi.fn() }));
 vi.mock('../immersion.js', () => ({ getCurrentLocationText: vi.fn() }));
-vi.mock('../../../multihog/agent-view-refresh.js', () => ({ refreshAgentManifestIfVisible: vi.fn(async () => {}) }));
+vi.mock('../../../multihog/agent-view-refresh.js', () => ({ isAgentPanelVisible: () => false }));
 vi.mock('../src/ui/panel/panel-scene-view.js', () => ({ refreshImmersionView: vi.fn() }));
 vi.mock('../src/ui/panel/panel-appearance.js', () => ({ refreshDayNightCycleFromMemo: fixture.tint, applyPanelBackgroundToDom: fixture.backdrop }));
 import { refreshRenderedView, syncMemoView, substituteDisplayMacros } from '../../../multihog/tracker-view.js';
@@ -178,16 +178,15 @@ it('offers only Start New Chat when the chat closes with campaign-specific onboa
         dataset: { onboardingChatKey: 'chat-a' },
         innerHTML: '<div class="rt-empty">campaign draft</div>',
         querySelector: sel => (sel === '.rt-empty' ? { querySelector: () => null } : null),
-        appendChild: vi.fn(),
+        replaceChildren: vi.fn(),
     };
     nodes['rpg-tracker-render'] = renderHost;
 
     refreshRenderedView();
 
-    expect(renderHost.innerHTML).toBe('');
     expect(renderHost.dataset.onboardingChatKey).toBeUndefined();
-    expect(renderHost.appendChild).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ className: 'rt-no-chat-empty' }));
-    const [[banner]] = renderHost.appendChild.mock.calls;
+    expect(renderHost.replaceChildren).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ className: 'rt-no-chat-empty' }));
+    const [[banner]] = renderHost.replaceChildren.mock.calls;
     const actions = banner.appendChild.mock.calls.map(([child]) => child).find(child => child.className === 'rt-no-chat-actions');
     expect(actions.insertBefore).not.toHaveBeenCalled();
     expect(actions.appendChild).toHaveBeenCalledOnce();

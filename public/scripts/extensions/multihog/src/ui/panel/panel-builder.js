@@ -45,8 +45,10 @@ import {
     createEmptyTerminalBuffers,
     isValidTerminalTab,
     MANIFEST_REFRESH_SOURCES,
-    renderTerminalPane,
+    createTerminalFeed,
+    createTerminalPaintScheduler,
     resolveTerminalSource,
+    resolveActiveTerminalTab,
 } from './agent-terminal.js';
 import { wireAgentTerminalDirectPrompts } from './agent-terminal-direct.js';
 import { refreshImmersionView, syncAgentImmersionUi, hasActiveDungeonMap } from './panel-scene-view.js';
@@ -510,6 +512,8 @@ async function promptAndCreateMappedLocation({ listMappedEvolutionSites, escapeH
 }
 
 /** CHAT always owns the integrated tracker pane while it is open. */
+let panelActivityListeners;
+
 export function resolveModeAfterAgentAttach(chatOpen, storedMode) {
     return chatOpen ? 'tracker' : (storedMode === 'agent' ? 'agent' : 'tracker');
 }
@@ -621,7 +625,7 @@ export function createPanel(dependencies) {
         openPcSectionEditor,
         parseInWorldTime,
         refreshAgentManifestNow,
-        refreshAll,
+        refreshArtworkViews,
         refreshDayNightCycleFromMemo,
         refreshLorebookAgentViewsNow,
         refreshRenderedView,
@@ -629,6 +633,7 @@ export function createPanel(dependencies) {
         removeAllPortraits,
         renderImmersionViewHtml,
         renderLorebookTerminal,
+        terminalCommitKey,
         resolveLocationImageWithMeta,
         resolvePortraitSrcForPlayerCharacter,
         runMapEvolutionPass,
@@ -1104,7 +1109,7 @@ export function createPanel(dependencies) {
             // Manual NPC/PC Manager writes do not produce a Lorebook Agent
             // finish event, so enqueue this newly saved entry directly.
             if (!appliedPortrait && s.enablePortraits !== false && s.npcPortraits !== false && s.portraitAutoGenerateNpcs) {
-                triggerBackgroundPortraitGeneration(name, refreshAll, { kind: 'npc', entryId: createdEntry.entryId });
+                triggerBackgroundPortraitGeneration(name, refreshArtworkViews, { kind: 'npc', entryId: createdEntry.entryId });
             }
 
             return true;
@@ -2388,13 +2393,17 @@ export function createPanel(dependencies) {
     }
 
     // ── Lorebook Agent History Nav (← [LIVE] →) ─────────────────────────
+    panelActivityListeners?.abort();
+    panelActivityListeners = new AbortController();
+    const activityListener = { signal: panelActivityListeners.signal };
     const agentActivity = wireAgentActivity({
+        listenerOptions: activityListener,
         agentPanel,
         getChat: () => chat,
         renderRouter,
         refreshManifest,
     });
-    const { syncAgentNav, syncLastRunDisplay, updateUndoLabel } = agentActivity;
+    const { syncLastRunDisplay, updateUndoLabel } = agentActivity;
 
     let _terminalSteps = createEmptyTerminalBuffers();
     const expandedCommitKeys = new Set();
@@ -2413,32 +2422,51 @@ export function createPanel(dependencies) {
     const logHistorySection = agentPanel.querySelector('#rt-agent-terminal-log-history');
     const terminalTabButtons = agentPanel.querySelectorAll('.rt-agent-terminal-tab-btn');
 
-    const renderTerminalPaneForSource = (source, { scroll = true, forceScroll = false } = {}) => {
-        const feed = terminalPanes[source];
-        if (!feed) return;
-        const showStream = Boolean(streamToggle?.checked);
-        const prevScrollTop = feed.scrollTop;
-        const wasAtBottom = feed.scrollHeight - feed.clientHeight - prevScrollTop <= 8;
-        feed.classList.toggle('rt-agent-terminal-feed-stream', showStream);
-        if (showStream) {
+    const terminalFeeds = new Map(Object.entries(terminalPanes).filter(([, feed]) => feed).map(([source, feed]) => [
+        source,
+        createTerminalFeed(feed, (step, keys) => renderLorebookTerminal([step], { expandedCommitKeys: keys }), terminalCommitKey),
+    ]));
+    const getActiveTerminalTab = () => resolveActiveTerminalTab(readPanelUi('agentTerminalTab'));
+    const renderTerminalPaneForSource = (source, options) => {
+        if (source !== getActiveTerminalTab()) return;
+        let streamText = null;
+        if (streamToggle?.checked) {
             const frame = terminalStreams.get(source);
             const cleared = clearedStreamFrames.get(source);
             const visibleLength = frame && cleared?.attemptId === frame.attemptId
                 ? Math.max(0, frame.end - cleared.end)
                 : frame?.text.length || 0;
-            feed.textContent = visibleLength ? frame.text.slice(-visibleLength) : '';
-        } else {
-            feed.innerHTML = renderTerminalPane(_terminalSteps[source], steps => renderLorebookTerminal(steps, { expandedCommitKeys }));
+            streamText = visibleLength ? frame.text.slice(-visibleLength) : '';
         }
-        const pane = agentPanel.querySelector(`#rt-agent-terminal-${source}`);
-        if (scroll && pane?.classList.contains('rt-agent-terminal-pane-active')) {
-            if (forceScroll || !showStream || wasAtBottom) {
-                feed.scrollTop = feed.scrollHeight;
-            } else {
-                feed.scrollTop = prevScrollTop;
-            }
-        }
+        terminalFeeds.get(source)?.(_terminalSteps[source], streamText, expandedCommitKeys, options);
     };
+
+    const scheduleTerminalPaint = createTerminalPaintScheduler(() => {
+        const source = getActiveTerminalTab();
+        if (terminalPanes[source]?.getClientRects().length) renderTerminalPaneForSource(source);
+    });
+    let agentVisible = false;
+    let trackerVisible = false;
+    const terminalVisibility = new MutationObserver(() => {
+        if (!agentPanel.isConnected) return;
+        const trackerOpen = panel.style.display !== 'none' && !panel.classList.contains('rt-panel-collapsed');
+        const showTracker = trackerOpen && !panel.classList.contains('rt-panel-mode-agent');
+        if (showTracker && !trackerVisible) refreshRenderedView();
+        trackerVisible = showTracker;
+        const detached = agentPanel.classList.contains('rt-detached-panel');
+        const visible = agentPanel.style.display !== 'none' && !agentPanel.classList.contains('rt-panel-collapsed')
+            && (detached || trackerOpen);
+        if (visible && !agentVisible) {
+            void renderRouter();
+            void refreshManifest().then(syncAgentImmersionUi).catch(() => {});
+        }
+        agentVisible = visible;
+        if (visible) scheduleTerminalPaint();
+    });
+    activityListener.signal.addEventListener('abort', () => terminalVisibility.disconnect(), { once: true });
+    for (const host of [panel, agentPanel]) {
+        terminalVisibility.observe(host, { attributes: true, attributeFilter: ['class', 'style'] });
+    }
 
     AGENT_TERMINAL_TAB_IDS.forEach(source => {
         const feed = terminalPanes[source];
@@ -2458,8 +2486,6 @@ export function createPanel(dependencies) {
             feed.scrollTop = scrollTop;
         });
     });
-
-    const getActiveTerminalTab = () => readPanelUi('agentTerminalTab');
 
     streamToggle?.addEventListener('change', () => {
         setPanelUi('agentTerminalStream', streamToggle.checked);
@@ -2481,7 +2507,7 @@ export function createPanel(dependencies) {
         if (logHistorySection) {
             logHistorySection.style.display = nextTab === 'lorebook_agent' ? 'block' : 'none';
         }
-        renderTerminalPaneForSource(nextTab, { forceScroll: true });
+        scheduleTerminalPaint();
     };
 
     applyTerminalTab(getActiveTerminalTab(), { persist: false });
@@ -2498,30 +2524,27 @@ export function createPanel(dependencies) {
 
     document.addEventListener('rt_map_updater_status', () => {
         updateAgentStatusIndicator(isRouterRunning());
-    });
+    }, activityListener);
     document.addEventListener('rt_map_evolution_status', () => {
         updateAgentStatusIndicator(isRouterRunning());
-    });
+    }, activityListener);
 
     document.addEventListener('rt_lore_agent_step', (e) => {
         const step = (/** @type {CustomEvent} */ (e)).detail;
-        if (!step) return;
+        if (!step || !agentPanel.isConnected) return;
         const source = resolveTerminalSource(step?.metadata);
         const hasAnyPane = AGENT_TERMINAL_TAB_IDS.some(id => terminalPanes[id]);
         if (!hasAnyPane) return;
 
         if (step.type === 'start') {
             _terminalSteps[source] = [];
-            if (source === 'lorebook_agent') {
-                syncAgentNav();
-            }
-            if (AGENT_PANEL_RUNNING_SOURCES.has(source)) {
+            if (!step.metadata?.serverOwned && AGENT_PANEL_RUNNING_SOURCES.has(source)) {
                 updateAgentStatusIndicator(true);
             }
         }
         _terminalSteps[source].push(step);
         if (_terminalSteps[source].length > 120) _terminalSteps[source].shift();
-        if (!streamToggle?.checked) renderTerminalPaneForSource(source);
+        if (!streamToggle?.checked && source === getActiveTerminalTab()) scheduleTerminalPaint();
 
         // Server-owned status never refreshes state or takes ownership of Stop.
         if (step.metadata?.serverOwned) return;
@@ -2536,29 +2559,32 @@ export function createPanel(dependencies) {
                 updateAgentStatusIndicator(false);
             }
             if (step.type === 'finish' && source === 'lorebook_agent') {
-                void checkAndTriggerAutoGenerations(refreshAll).catch(error => {
+                void checkAndTriggerAutoGenerations(refreshArtworkViews).catch(error => {
                     console.error('[RPG Tracker] Automatic artwork scan failed:', error);
                 });
             }
         }
-    });
+    }, activityListener);
 
     document.addEventListener('rt_agent_terminal_stream', (e) => {
         const frame = (/** @type {CustomEvent} */ (e)).detail;
-        if (!isValidTerminalTab(frame?.source) || typeof frame?.text !== 'string') return;
+        if (!agentPanel.isConnected || !isValidTerminalTab(frame?.source) || typeof frame?.text !== 'string') return;
+        const previous = terminalStreams.get(frame.source);
+        if (previous && previous.attemptId === frame.attemptId && previous.end >= frame.end) return;
         terminalStreams.set(frame.source, frame);
-        if (streamToggle?.checked && frame.source === getActiveTerminalTab()) renderTerminalPaneForSource(frame.source);
-    });
+        if (streamToggle?.checked && frame.source === getActiveTerminalTab()) scheduleTerminalPaint();
+    }, activityListener);
 
     document.addEventListener('rt_agent_terminal_reset', () => {
+        if (!agentPanel.isConnected) return;
         terminalStreams.clear();
         clearedStreamFrames.clear();
         expandedCommitKeys.clear();
         for (const source of AGENT_TERMINAL_TAB_IDS) {
             _terminalSteps[source] = _terminalSteps[source].filter(step => !step.metadata?.serverOwned);
-            renderTerminalPaneForSource(source);
         }
-    });
+        scheduleTerminalPaint();
+    }, activityListener);
 
     if (terminalClear) {
         terminalClear.addEventListener('click', () => {
@@ -2689,14 +2715,7 @@ export function createPanel(dependencies) {
         if (agentPanel) {
             agentPanel.style.display = isAgent ? 'flex' : 'none';
         }
-        if (isAgent) {
-            void renderRouter();
-            void Promise.resolve(refreshManifest()).then(() => {
-                syncAgentImmersionUi();
-            });
-        } else {
-            applyViewState();
-        }
+        if (!isAgent) applyViewState();
         updateAgentBtnUI();
         applyPanelCollapseUi();
     }

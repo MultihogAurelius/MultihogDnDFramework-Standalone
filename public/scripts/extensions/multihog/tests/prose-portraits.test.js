@@ -167,7 +167,7 @@ describe('prose portraits', () => {
                         }
                     },
                 };
-                const paragraph = { _textNode: textNode };
+                const paragraph = { textContent: textNode.data, _textNode: textNode, querySelectorAll: () => [] };
                 return {
                     textContent: text,
                     querySelector: () => null,

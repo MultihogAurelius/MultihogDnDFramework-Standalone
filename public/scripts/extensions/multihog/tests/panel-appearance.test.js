@@ -44,7 +44,7 @@ describe('committed panel appearance rendering', () => {
             classList: { add: name => names.add(name), remove: name => names.delete(name),
                 contains: name => names.has(name), toggle: (name, enabled) => enabled ? names.add(name) : names.delete(name),
                 [Symbol.iterator]: () => names[Symbol.iterator]() },
-            style: { setProperty: (key, value) => properties.set(key, value), removeProperty: key => properties.delete(key) },
+            style: { getPropertyValue: key => properties.get(key) || '', setProperty: (key, value) => properties.set(key, value), removeProperty: key => properties.delete(key) },
             properties, names,
         };
     }

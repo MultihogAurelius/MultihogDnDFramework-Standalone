@@ -55,8 +55,9 @@ export function updateAgentStatusIndicator(running = isLorebookTaskRunning(), ro
     const play = root?.getElementById?.('rt-agent-router-manual-run');
     const canStop = isLorebookTaskRunning() || isUpdaterTaskRunning() || serverAgentBusy;
     const busy = running || canStop || serverAgentBusy;
-    if (stop) stop.style.display = canStop ? 'flex' : 'none';
-    if (play) play.style.opacity = busy ? '0.3' : '';
+    if (stop && stop.disabled === canStop) stop.disabled = !canStop;
+    const opacity = busy ? '0.3' : '';
+    if (play && play.style.opacity !== opacity) play.style.opacity = opacity;
     const workingTabs = new Set(serverWorkingTabs);
     if (isLorebookTaskRunning()) workingTabs.add('lorebook_agent');
     if (isUpdaterTaskRunning()) workingTabs.add('map_updater');
@@ -78,17 +79,18 @@ const applyProgress = createServerRunSync({
     setTrackerBusy,
     setAgentBusy(busy) {
         serverAgentBusy = busy;
-        updateAgentStatusIndicator();
     },
     setWorkingTabs(tabs) {
         serverWorkingTabs = new Set(tabs);
-        updateAgentStatusIndicator();
     },
 });
 
 export function syncServerGenerationProgress(run) {
+    const previousBusy = serverAgentBusy;
+    const previousTabs = serverWorkingTabs;
     applyProgress(run);
-    syncCombatInitBannerFromRun(run, globalThis.document, {
+    if (serverAgentBusy !== previousBusy || serverWorkingTabs !== previousTabs) updateAgentStatusIndicator();
+    if (run?.mode !== 'manual' && run?.mode !== 'rebuild') syncCombatInitBannerFromRun(run, globalThis.document, {
         getCombatManual: chatId => {
             try { return readStateComponent('campaign-config', { chatId, fields: ['combatManual'] }).value.combatManual; } catch { return undefined; }
         },
@@ -138,11 +140,9 @@ export function syncServerGenerationProgress(run) {
 export function resetServerGenerationProgress() {
     handledRests.clear();
     deferredLevelUpTriggers.clear();
-    const activeChatId = getActiveDatabaseCampaignId();
-    const wasLevelUpActive = Boolean(activeChatId && isLevelUpAgentActive(activeChatId));
     applyProgress.reset();
     clearLevelUpWorkingState();
     clearCombatInitBanner();
-    if (wasLevelUpActive) updateAgentStatusIndicator();
+    updateAgentStatusIndicator();
     globalThis.document?.dispatchEvent?.(new Event('rt_agent_terminal_reset'));
 }

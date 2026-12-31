@@ -30,13 +30,25 @@ export async function mountFirstPartyWandActions() {
     module.installWandTrackerToggle();
 }
 
-/** Forward server-owned turn progress to the Multihog panels once the subsystem is loaded. */
-export function syncFirstPartyServerRun(run) {
-    if (!initialization) return;
-    void initialization
-        .then(() => import('./generation-progress-view.js'))
-        .then(({ syncServerGenerationProgress }) => syncServerGenerationProgress(run))
-        .catch(error => console.warn('[Multihog] Server turn progress could not be applied:', error));
+let applyServerProgress;
+let progressModule;
+
+/** Forward server-owned progress in order, and fence lazy startup against navigation. */
+export function syncFirstPartyServerRun(run, viewSignal) {
+    if (!initialization || viewSignal?.aborted) return;
+    if (applyServerProgress) {
+        try {
+            applyServerProgress(run);
+        } catch (error) {
+            console.warn('[Multihog] Server turn progress could not be applied:', error);
+        }
+        return;
+    }
+    progressModule ??= initialization.then(() => import('./generation-progress-view.js'))
+        .then(module => { applyServerProgress = module.syncServerGenerationProgress; });
+    void progressModule.then(() => {
+        if (!viewSignal?.aborted) applyServerProgress(run);
+    }).catch(error => console.warn('[Multihog] Server turn progress could not be applied:', error));
 }
 
 /** Captured routing and combat inputs, never the compatibility settings object. */

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createLifecycleFeed, summarizeLifecycleBatch } from '../../../multihog/lifecycle-client.js';
+import { campaignRefreshTargets, createLifecycleFeed, summarizeLifecycleBatch } from '../../../multihog/lifecycle-client.js';
 
 const event = (sequence, type = 'campaign:changed', chatId = 'chat-1') => ({
     sequence, type, chatId, mutationId: `mutation-${sequence}`, componentRevisions: { tracker: sequence },
@@ -110,4 +110,18 @@ describe('committed lifecycle subscriber', () => {
         const otherChatFinalized = { ...event(5, 'image:finalized', 'chat-2'), componentRevisions: { visual: 1 } };
         expect(summarizeLifecycleBatch([otherChatFinalized], 'chat-1')).toMatchObject({ refresh: false, loreChanged: false, visualChanged: false });
     });
+});
+
+it('ignores job-only completions and chat-only commits for campaign refresh purposes', () => {
+    const events = [
+        { chatId: 'chat-1', type: 'generation:finalized' },
+        { chatId: 'chat-1', type: 'image:finalized', componentRevisions: {} },
+        { chatId: 'chat-1', type: 'chat:committed', componentRevisions: {} },
+    ];
+    expect(summarizeLifecycleBatch(events, 'chat-1')).toMatchObject({ refresh: false, visualChanged: false });
+    expect(campaignRefreshTargets({ components: ['companion'] })).toEqual({
+        tracker: false, map: false, artwork: false, records: false, lore: false, config: false, scheduler: false,
+    });
+    expect(campaignRefreshTargets({ components: ['visual'] })).toMatchObject({ artwork: true, tracker: false, records: false, lore: false });
+    expect(campaignRefreshTargets({ components: ['map'] })).toMatchObject({ map: true, tracker: false, records: false, artwork: false });
 });

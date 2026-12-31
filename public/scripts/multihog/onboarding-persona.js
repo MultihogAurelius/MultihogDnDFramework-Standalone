@@ -56,7 +56,7 @@ export async function runOnboardingCharacter(root, instruction, hints, options) 
     try {
         return await actions.run(root, instruction, hints, options);
     } finally {
-        portraits?.endAutoGenerationHold?.(view?.refreshAll || null);
+        portraits?.endAutoGenerationHold?.(view?.refreshArtworkViews || null);
     }
 }
 

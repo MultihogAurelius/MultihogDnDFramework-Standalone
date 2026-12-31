@@ -1045,7 +1045,7 @@ export function bindAdventureWizardEvents(rootEl) {
                 }
             }
         } finally {
-            portraits?.endAutoGenerationHold?.(view?.refreshAll || null);
+            portraits?.endAutoGenerationHold?.(view?.refreshArtworkViews || null);
         }
     }
 

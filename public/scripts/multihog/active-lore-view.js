@@ -11,14 +11,14 @@ export function createActiveLoreView({ readPanel = () => document.getElementById
         refreshManifest: refreshAgentManifestNow, refreshScene: refreshImmersionView }),
 } = {}) {
     const renderers = new WeakMap();
-    return async () => {
+    return async options => {
         const panel = readPanel();
         if (!panel || panel.isConnected === false) return { ok: true, detached: true };
         let renderer = renderers.get(panel);
         if (!renderer) { renderer = createRenderer(panel); renderers.set(panel, renderer); }
-        return renderer();
+        return renderer(options);
     };
 }
 
 const activeLoreView = createActiveLoreView();
-export function renderActiveLoreView() { return activeLoreView(); }
+export function renderActiveLoreView(options) { return activeLoreView(options); }

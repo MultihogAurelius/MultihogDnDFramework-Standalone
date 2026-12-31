@@ -610,6 +610,17 @@ describe('world simulation panel UX', () => {
         expect(runtime.children[0].textContent).toContain('Idle');
     });
 
+    it('preserves the independent simulation headline and technical status across identical polls', async () => {
+        const panel = await openPanel();
+        const runtime = panel.host.querySelector('[data-runtime]');
+        const children = [...runtime.children];
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(runtime.children.length).toBe(children.length);
+        children.forEach((child, index) => expect(runtime.children[index]).toBe(child));
+        panel.popup.close();
+        await panel.promise;
+    });
+
     it('keeps Chronicle evidence open across polling refreshes when timeline is unchanged or updated', async () => {
         const tick1 = {
             id: 'run-1', status: 'finalized', timeLabel: 'Day 1, 16:00',

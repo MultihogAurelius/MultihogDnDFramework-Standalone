@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
-import { closeStreamingEmphasis, createGenerationDraftDisplay, getSmoothStreamingDelay } from '../public/scripts/multihog/generation-draft-display.js';
+import { closeStreamingEmphasis, createAssistantSnapshotFilter, createGenerationDraftDisplay, getSmoothStreamingDelay } from '../public/scripts/multihog/generation-draft-display.js';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -914,4 +914,23 @@ test('skip keeps the trailing Status footer hidden instead of flushing it raw', 
     expect(render.mock.lastCall[0]).toBe(prose);
     expect(render.mock.lastCall[0]).not.toMatch(/\(Status:/i);
     expect(render.mock.lastCall[0]).not.toMatch(/Level 5/i);
+});
+
+test('assistant render inputs ignore job-only snapshots and keep actual draft, combat, and final transitions', () => {
+    const shouldRender = createAssistantSnapshotFilter();
+    const view = new AbortController();
+    const draft = { id: 'run', assistantMessageId: 'assistant', status: 'streaming',
+        draft: { revision: 1, payload: { mes: 'Hold', extra: { reasoning: 'Readying' } } } };
+    expect(shouldRender(view.signal, draft)).toBe(true);
+    expect(shouldRender(view.signal, structuredClone(draft))).toBe(false);
+    expect(shouldRender(view.signal, { ...draft, jobs: [{ kind: 'summarize', status: 'succeeded' }] })).toBe(false);
+    expect(shouldRender(view.signal, { ...draft, draft: { ...draft.draft, revision: 2 } })).toBe(false);
+    expect(shouldRender(view.signal, { ...draft, interruptMessages: [{ message_id: 'tool' }] })).toBe(true);
+    const committed = { ...draft, selectedVariantId: 'variant', status: 'finalized', assistantMessage: { revision: 1 } };
+    expect(shouldRender(view.signal, committed)).toBe(true);
+    expect(shouldRender(view.signal, committed)).toBe(false);
+    expect(shouldRender(view.signal, committed, { forceCommit: true })).toBe(true);
+    view.abort();
+    expect(shouldRender(view.signal, draft, { forceCommit: true })).toBe(false);
+    expect(shouldRender(new AbortController().signal, draft)).toBe(true);
 });

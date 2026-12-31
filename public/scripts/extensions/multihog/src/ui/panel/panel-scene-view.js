@@ -31,7 +31,8 @@ export function createSceneViewController({
 }) {
         if (typeof readPanel !== 'function') throw new TypeError('A scene panel reader is required.');
         let activeMap = null;
-        const resetSceneView = () => { activeMap = null; setChatBackground(''); };
+        let paintedScene;
+        const resetSceneView = () => { activeMap = null; paintedScene = null; setChatBackground(''); };
         const hasActiveDungeonMap = () => Boolean(activeMap && activeMap.panel === readPanel() && activeMap.chatId === readCampaignId() && activeMap.available);
         const runSceneAction = async (action) => {
             try {
@@ -191,15 +192,28 @@ export function createSceneViewController({
                 if (!showImmersion) return;
                 const container = agentPanel.querySelector('#rt-agent-immersion-view');
                 if (!container || agentPanel.style.display === 'none') return;
-                // Rebuilding the scene also recreates the graph's overflow element.
-                // Retain its pan position across Map Updater and other scene refreshes.
+                const markup = renderImmersionViewHtml(scene);
+                if (paintedScene?.container === container && paintedScene.markup === markup
+                    && paintedScene.scene.locationId === scene.locationId && paintedScene.campaignId === campaignId) {
+                    try {
+                        paintedScene.scene.assertCurrent?.();
+                        return;
+                    } catch { /* A new chat or lore scope needs new action closures. */ }
+                }
                 const mapViewport = captureDungeonMapViewport(container);
-                container.innerHTML = renderImmersionViewHtml(scene);
+                container.innerHTML = markup;
                 restoreDungeonMapViewport(container, mapViewport);
                 bindImmersionViewEvents(scene);
+                paintedScene = { container, markup, scene, campaignId };
             } catch (err) {
                 if (err?.code === 'CAMPAIGN_CHANGED' || campaignId !== readCampaignId() || agentPanel !== readPanel()) return;
                 console.error('[RPG Tracker] Scene view refresh failed:', err);
+                if (paintedScene?.campaignId === campaignId) {
+                    try {
+                        paintedScene.scene.assertCurrent?.();
+                        return;
+                    } catch { /* Previous scene is no longer owned by this view. */ }
+                }
                 resetSceneView();
                 syncAgentImmersionUi();
                 const container = agentPanel.querySelector('#rt-agent-immersion-view');

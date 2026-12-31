@@ -28,7 +28,44 @@ export function createRouterViewRenderer({
     reportError = error => console.error('[Multihog] Lore panel failed:', error),
 }) {
     let generation = 0;
-    return async function renderRouterUI() {
+    let actionBusy = false;
+    let lastKeys, lastLog;
+    function paintWorldStatus() {
+        const wpS = readStatus();
+        const wpLabel = wpS.worldProgressionLastFiredPeriodLabel || '';
+        const wpMins = wpLabel ? (parseInWorldTime(wpLabel) ?? -1) : -1;
+        const wpIntervalMins = (wpS.worldProgressionIntervalHours || 24) * 60;
+        function _fmtWP(m) {
+            return formatInWorldTime(m);
+        }
+        const wpLastEl = agentPanel.querySelector('#rt-agent-world-last-fired');
+        const wpNextEl = agentPanel.querySelector('#rt-agent-world-next-fire');
+        const wpBadge = agentPanel.querySelector('#rt-agent-world-enabled-badge');
+        if (wpLastEl && wpLastEl.textContent !== (wpLabel || 'Never')) wpLastEl.textContent = wpLabel || 'Never';
+
+        let wpNextMins = -1;
+        if (wpMins >= 0) {
+            wpNextMins = wpMins + wpIntervalMins;
+        } else {
+            const tMatch = (wpS.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
+            const tStr = tMatch ? extractCurrentTimeStr(tMatch[1]) : '';
+            const tMins = tStr ? (parseInWorldTime(tStr) ?? -1) : -1;
+            if (tMins >= 0) wpNextMins = tMins + wpIntervalMins;
+        }
+        const nextLabel = wpNextMins >= 0 ? _fmtWP(wpNextMins) : '—';
+        if (wpNextEl && wpNextEl.textContent !== nextLabel) wpNextEl.textContent = nextLabel;
+        if (wpBadge && wpBadge.textContent !== (wpS.worldProgressionEnabled ? 'ON' : 'OFF')) {
+            wpBadge.textContent = wpS.worldProgressionEnabled ? 'ON' : 'OFF';
+            wpBadge.style.cssText = wpS.worldProgressionEnabled
+                ? 'font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; background:rgba(52,168,83,0.18); color:#34a853; border:1px solid rgba(52,168,83,0.3);'
+                : 'font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; background:rgba(255,255,255,0.06); color:rgba(255,255,255,0.35); border:1px solid rgba(255,255,255,0.1);';
+        }
+    }
+    return async function renderRouterUI({ statusOnly = false, updateScene = true } = {}) {
+        if (statusOnly) {
+            paintWorldStatus();
+            return { ok: true };
+        }
         const renderGeneration = ++generation;
         const keysContainer = agentPanel.querySelector('#rt-agent-router-active-keys');
         const logContainer = agentPanel.querySelector('#rt-agent-router-log');
@@ -37,10 +74,11 @@ export function createRouterViewRenderer({
         const view = await inspect();
         if (generation !== renderGeneration || agentPanel.isConnected === false || (view && !isCurrent(view))) return { ok: true, detached: true };
         const s = view?.scopeState.value || {};
-        const status = readStatus();
+        paintWorldStatus();
 
         const collapsed = readAgentKeysCollapsed();
-        keysContainer.style.display = collapsed ? 'none' : 'flex';
+        const display = collapsed ? 'none' : 'flex';
+        if (keysContainer.style.display !== display) keysContainer.style.display = display;
         const chevron = agentPanel.querySelector('#rt-agent-keys-chevron');
         if (chevron) {
             chevron.style.transform = collapsed ? 'rotate(-90deg)' : '';
@@ -67,7 +105,7 @@ export function createRouterViewRenderer({
             activeTokensEl.textContent = activeRows.size < activeKeys.length ? '(incomplete)' : `(~${activeTokens}t)`;
         }
 
-        keysContainer.innerHTML = activeKeys.map(k => {
+        const keysHtml = activeKeys.map(k => {
             const row = activeRows.get(k);
             const bookName = row?.book || '';
             const entry = row?.entry;
@@ -106,7 +144,12 @@ export function createRouterViewRenderer({
                 </span>`;
         }).join('') || '<span style="opacity:0.5; font-size:10px;">None</span>';
 
-        logContainer.innerHTML = (s.routerLog || []).map(entry => {
+        if (lastKeys !== keysHtml) {
+            keysContainer.innerHTML = keysHtml;
+            lastKeys = keysHtml;
+        }
+
+        const logHtml = (s.routerLog || []).map(entry => {
             let diffStr = '';
             if (entry.activate?.length) diffStr += `<span style="color:#55ff55;">+${entry.activate.length}</span> `;
             if (entry.deactivate?.length) diffStr += `<span style="color:#ff5555;">-${entry.deactivate.length}</span> `;
@@ -123,7 +166,11 @@ export function createRouterViewRenderer({
                 </div>`;
         }).join('') || '<span style="opacity:0.5; font-size:10px;">No logs yet.</span>';
 
-        let actionBusy = false;
+        if (lastLog !== logHtml) {
+            logContainer.innerHTML = logHtml;
+            lastLog = logHtml;
+        }
+
         async function applyAction(button, operation) {
             if (actionBusy || !view || !isCurrent(view) || generation !== renderGeneration) return;
             actionBusy = true; button.disabled = true;
@@ -142,62 +189,31 @@ export function createRouterViewRenderer({
 
         // Actions own the inspected revision, never the currently visible settings object.
         keysContainer.querySelectorAll('.rt-router-kill-key').forEach(btn => {
-            btn.addEventListener('click', async (e) => {
+            btn.onclick = async (e) => {
                 e.stopPropagation();
                 const target = /** @type {HTMLElement} */ (e.currentTarget);
                 const key = target.getAttribute('data-key');
                 await applyAction(target, { action: 'deactivate', id: key });
-            });
+            };
         });
 
         // Attach unpin handlers (pinned)
         keysContainer.querySelectorAll('.rt-router-unpin-key').forEach(btn => {
-            btn.addEventListener('click', async (e) => {
+            btn.onclick = async (e) => {
                 e.stopPropagation();
                 const target = /** @type {HTMLElement} */ (e.currentTarget);
                 const key = target.getAttribute('data-key');
                 await applyAction(target, { action: 'set-pin', id: key, pinned: false });
-            });
+            };
         });
 
-        // Refresh World Progression status display (reads agentPanel from outer scope)
-        {
-            const wpS = status;
-            const wpLabel = wpS.worldProgressionLastFiredPeriodLabel || '';
-            const wpMins = wpLabel ? (parseInWorldTime(wpLabel) ?? -1) : -1;
-            const wpIntervalMins = (wpS.worldProgressionIntervalHours || 24) * 60;
-            function _fmtWP(m) {
-                return formatInWorldTime(m);
-            }
-            const wpLastEl = agentPanel.querySelector('#rt-agent-world-last-fired');
-            const wpNextEl = agentPanel.querySelector('#rt-agent-world-next-fire');
-            const wpBadge = agentPanel.querySelector('#rt-agent-world-enabled-badge');
-            if (wpLastEl) wpLastEl.textContent = wpLabel || 'Never';
-
-            let wpNextMins = -1;
-            if (wpMins >= 0) {
-                wpNextMins = wpMins + wpIntervalMins;
-            } else {
-                const tMatch = (wpS.currentMemo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i);
-                const tStr = tMatch ? extractCurrentTimeStr(tMatch[1]) : '';
-                const tMins = tStr ? (parseInWorldTime(tStr) ?? -1) : -1;
-                if (tMins >= 0) wpNextMins = tMins + wpIntervalMins;
-            }
-            if (wpNextEl) wpNextEl.textContent = wpNextMins >= 0 ? _fmtWP(wpNextMins) : '—';
-            if (wpBadge) {
-                wpBadge.textContent = wpS.worldProgressionEnabled ? 'ON' : 'OFF';
-                wpBadge.style.cssText = wpS.worldProgressionEnabled
-                    ? 'font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; background:rgba(52,168,83,0.18); color:#34a853; border:1px solid rgba(52,168,83,0.3);'
-                    : 'font-size:0.692em; padding:1px 7px; border-radius:10px; font-weight:bold; background:rgba(255,255,255,0.06); color:rgba(255,255,255,0.35); border:1px solid rgba(255,255,255,0.1);';
-            }
-        }
-
-        if (view && isCurrent(view)) {
+        if (updateScene && view && isCurrent(view)) {
             try { await refreshScene(); } catch (error) { reportError(error); }
         }
         return { ok: true };
         } catch (error) {
             if (generation !== renderGeneration || ['CHAT_CHANGED', 'CAMPAIGN_CHANGED'].includes(error.code)) return { ok: true, detached: true };
+            lastKeys = lastLog = undefined;
             keysContainer.textContent = 'Lore unavailable — refresh or reload.';
             const tokens = agentPanel.querySelector('#rt-agent-active-tokens');
             if (tokens) tokens.textContent = '(unavailable)';

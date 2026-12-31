@@ -12,6 +12,7 @@ vi.mock('../../../multihog/player-card-editor.js', () => ({ createPlayerCardEdit
 vi.mock('../../../multihog/lorebook-actions.js', () => ({ captureLorebookTask: vi.fn() }));
 vi.mock('../../../multihog/world-import-dialog.js', () => ({ showWorldImport: vi.fn() }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({state:'loaded',chatId:f.chat}), getChatViewSignal: () => f.signal }));
+vi.mock('../../../multihog/lore-catalog.js', () => ({ readCampaignLoreContext: () => ({ scopeId: f.chat }), readManifestPinTarget: () => null }));
 vi.mock('../../../multihog/visual-state.js', () => ({ readVisualState: vi.fn() }));
 vi.mock('../../../multihog/scene-state.js', () => ({ readSceneViewState: f.readScene }));
 vi.mock('../../../multihog/campaign-records-view.js', () => ({ readCampaignRecordsView: f.records, readNpcRelationshipView: vi.fn(), readNpcRelationship: vi.fn(), readLocationMappingPreferences: vi.fn() }));
@@ -45,7 +46,7 @@ vi.mock('../../../../script.js', () => ({ substituteParams: value => value }));
 import { mountCampaignRecordsView, refreshCampaignRecordsView } from '../src/ui/panel/campaign-records-controller.js';
 import { showWorldImport } from '../../../multihog/world-import-dialog.js';
 
-function node() { return { style: {}, children: [], innerHTML: 'original', appendChild(child) { this.children.push(child); }, querySelector() { return null; }, setAttribute() {}, addEventListener() {} }; }
+function node() { return { style: {}, children: [], innerHTML: 'original', contains: () => false, replaceChildren: vi.fn(function (fragment) { this.children = fragment.children; }), appendChild(child) { this.children.push(child); }, querySelector() { return null; }, setAttribute() {}, addEventListener() {} }; }
 const findDescendant = (root, predicate) => {
     for (const child of root.children || []) {
         if (predicate(child)) return child;
@@ -56,7 +57,7 @@ const findDescendant = (root, predicate) => {
 };
 function panel() { const list=node();return { list, isConnected:true, style:{display:''}, querySelector: vi.fn(() => list) }; }
 let current;
-beforeEach(() => { vi.clearAllMocks();f.chat='a';f.signal={aborted:false};f.scene.mockResolvedValue();f.readScene.mockReturnValue({locationImages:false});f.records.mockReturnValue({});f.catalog.mockResolvedValue([]);f.groups.mockReturnValue([]);vi.stubGlobal('document',{ getElementById: () => current, createElement: node });current=null; });
+beforeEach(() => { vi.clearAllMocks();f.chat='a';f.signal={aborted:false};f.scene.mockResolvedValue();f.readScene.mockReturnValue({locationImages:false});f.records.mockReturnValue({});f.catalog.mockResolvedValue([]);f.groups.mockReturnValue([]);vi.stubGlobal('document',{ getElementById: () => current, createElement: node, createDocumentFragment: node });current=null; });
 afterEach(() => vi.unstubAllGlobals());
 
 it('owns one renderer per mounted panel and never reads before a connected view is mounted', async () => {
@@ -67,9 +68,9 @@ it('owns one renderer per mounted panel and never reads before a connected view 
 
 it('refreshes only the current mounted owner and preserves manual refresh semantics', async () => {
     current=panel();mountCampaignRecordsView({agentPanel:current});await refreshCampaignRecordsView('manual-button');
-    expect(f.catalog).toHaveBeenCalledWith(false);expect(f.records).toHaveBeenCalledTimes(1);
+    expect(f.catalog).toHaveBeenCalledWith();expect(f.records).toHaveBeenCalledTimes(1);
     current=panel();await refreshCampaignRecordsView();expect(f.catalog).toHaveBeenCalledTimes(1);
-    mountCampaignRecordsView({agentPanel:current});await refreshCampaignRecordsView();expect(f.catalog).toHaveBeenLastCalledWith(true);
+    mountCampaignRecordsView({agentPanel:current});await refreshCampaignRecordsView();expect(f.catalog).toHaveBeenLastCalledWith();
 });
 
 it('loads empty Campaign Records on first open while the scene refresh is pending', async () => {
@@ -80,7 +81,7 @@ it('loads empty Campaign Records on first open while the scene refresh is pendin
     const initialRefresh = view.refresh();
 
     try {
-        await Promise.resolve();
+        await initialRefresh;
         expect(f.scene).toHaveBeenCalledOnce();
         expect(f.groups).toHaveBeenCalledWith([], expect.objectContaining({ ensureNpcs: true }));
         const importButton = findDescendant(current.list, child => child.textContent === 'Expand World');
@@ -151,4 +152,22 @@ it('still refreshes immersion view on auto refresh when hidden or when auto-appl
     });
     await view.refresh('auto');
     expect(f.scene).toHaveBeenCalledOnce();
+});
+
+it('retains the mounted records while new data is pending and skips identical replacement', async () => {
+    current = panel();
+    const view = mountCampaignRecordsView({ agentPanel: current });
+    await view.refresh();
+    const original = current.list.children[0];
+    const pending = Promise.withResolvers();
+    f.catalog.mockReturnValueOnce(pending.promise);
+    const refresh = view.refresh();
+    expect(current.list.children[0]).toBe(original);
+    pending.resolve([]);
+    await refresh;
+    expect(current.list.children[0]).toBe(original);
+    expect(current.list.replaceChildren).toHaveBeenCalledOnce();
+    await view.refresh('artwork');
+    expect(f.catalog).toHaveBeenCalledTimes(2);
+    expect(current.list.replaceChildren).toHaveBeenCalledOnce();
 });

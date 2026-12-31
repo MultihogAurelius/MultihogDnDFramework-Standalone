@@ -15,6 +15,7 @@ export function wireAgentActivity({
     redoHistory = redoLoreHistory,
     refreshManifest,
     undoHistory = undoLoreHistory,
+    listenerOptions,
 }) {
     const agentNavBack = /** @type {HTMLButtonElement|null} */ (agentPanel.querySelector('#rt-agent-nav-back'));
     const agentNavFwd = /** @type {HTMLButtonElement|null} */ (agentPanel.querySelector('#rt-agent-nav-fwd'));
@@ -26,26 +27,33 @@ export function wireAgentActivity({
     const renderAgentNav = () => {
         const undoLen = history.filter(item => item.applied).length;
         const redoLen = history.filter(item => !item.applied).length;
-        if (agentNavBack) agentNavBack.disabled = historyBusy || undoLen === 0;
-        if (agentNavFwd) agentNavFwd.disabled = historyBusy || redoLen === 0;
+        const backDisabled = historyBusy || undoLen === 0;
+        const forwardDisabled = historyBusy || redoLen === 0;
+        if (agentNavBack && agentNavBack.disabled !== backDisabled) agentNavBack.disabled = backDisabled;
+        if (agentNavFwd && agentNavFwd.disabled !== forwardDisabled) agentNavFwd.disabled = forwardDisabled;
         if (agentNavLabel) {
-            if (redoLen === 0) {
-                agentNavLabel.textContent = '[ LIVE ]';
-                agentNavLabel.title = 'Lorebook is at current live state';
-            } else {
-                agentNavLabel.textContent = `[ -${redoLen} ]`;
-                agentNavLabel.title = `Rolled back ${redoLen} agent pass${redoLen !== 1 ? 'es' : ''} — use → to redo`;
-            }
+            const label = redoLen ? `[ -${redoLen} ]` : '[ LIVE ]';
+            const title = redoLen
+                ? `Rolled back ${redoLen} agent pass${redoLen !== 1 ? 'es' : ''} — use → to redo`
+                : 'Lorebook is at current live state';
+            if (agentNavLabel.textContent !== label) agentNavLabel.textContent = label;
+            if (agentNavLabel.title !== title) agentNavLabel.title = title;
             agentNavLabel.classList.remove('clickable');
         }
     };
 
     let historyRequest = 0;
+    let historyView;
     const syncAgentNav = () => {
+        if (agentPanel.isConnected === false) return;
         const request = ++historyRequest;
         const signal = getViewSignal();
-        history = [];
-        historyInspection = null;
+        if (signal !== historyView) {
+            historyView = signal;
+            history = [];
+            historyInspection = null;
+            renderAgentNav();
+        }
         void inspectHistory().then(result => {
             if (signal.aborted || request !== historyRequest) return;
             history = Array.isArray(result?.history) ? result.history : [];
@@ -54,14 +62,11 @@ export function wireAgentActivity({
         }).catch(error => {
             if (signal.aborted || request !== historyRequest) return;
             if (error.code !== 'CHAT_NOT_LOADED') console.warn('[RPG Tracker] Could not refresh lorebook history:', error);
-            history = [];
-            renderAgentNav();
         });
-        renderAgentNav();
     };
 
     async function changeHistory(applied, mutate, source) {
-        if (historyBusy || !history.some(item => item.applied === applied)) return;
+        if (historyBusy || !historyInspection || !history.some(item => item.applied === applied)) return;
         const signal = getViewSignal();
         if (signal.aborted) return;
         historyBusy = true; renderAgentNav();
@@ -141,9 +146,12 @@ export function wireAgentActivity({
         return `${Math.floor(hr / 24)}d ago`;
     }
     function syncLastRunDisplay() {
-        if (!lastRunEl) return;
+        if (!lastRunEl || agentPanel.isConnected === false) return;
         const s = readActivity();
-        if (!s) { lastRunEl.textContent = ''; return; }
+        if (!s) {
+            if (lastRunEl.textContent) lastRunEl.textContent = '';
+            return;
+        }
         const chat = getChat();
         const runEvery = Math.max(1, Number(s.routerRunEvery) || 1);
         const lastRunAt = s.routerLastRunAt || 0;
@@ -161,7 +169,8 @@ export function wireAgentActivity({
                 parts.push('Map: every turn');
             }
         }
-        lastRunEl.textContent = parts.join(' · ');
+        const label = parts.join(' · ');
+        if (lastRunEl.textContent !== label) lastRunEl.textContent = label;
     }
     syncLastRunDisplay();
 
@@ -169,6 +178,7 @@ export function wireAgentActivity({
         // Rollback/redo requests use the manifest's dedicated disk-authoritative
         // list path. Avoid updateWorldInfoList here: it downloads and parses the
         // user's complete settings payload and made event bursts extremely costly.
+        if (agentPanel.isConnected === false) return;
         const signal = getViewSignal();
         try {
             await renderRouter();
@@ -181,18 +191,18 @@ export function wireAgentActivity({
         if (signal.aborted) return;
         updateUndoLabel();
         syncLastRunDisplay();
-    });
+    }, listenerOptions);
 
     document.addEventListener('rt_generation_tick', () => {
         syncLastRunDisplay();
-    });
+    }, listenerOptions);
 
     // Chat loads and server-owned passes change which history applies without
     // a browser-side lore pass, so they only ask the arrows to re-read it.
     document.addEventListener('rt_lore_history_changed', () => {
         syncAgentNav();
         syncLastRunDisplay();
-    });
+    }, listenerOptions);
 
     // ── Lorebook Terminal Logic ──
 

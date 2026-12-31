@@ -8,7 +8,7 @@ function fixture() {
     const nodes = new Map();
     for (const id of ['panel', 'status', 'stop-btn', 'pause-btn', 'pause-banner', 'enable-btn', 'agent']) {
         const classes = new Set(['unrelated']);
-        nodes.set('#rpg-tracker-' + id, { style: {}, classList: { toggle(key, value) { if (value) classes.add(key); else classes.delete(key); }, contains: key => classes.has(key) } });
+        nodes.set('#rpg-tracker-' + id, { style: {}, disabled: id === 'stop-btn', classList: { toggle(key, value) { if (value) classes.add(key); else classes.delete(key); }, contains: key => classes.has(key) } });
     }
     for (const id of ['enabled', 'router_enabled']) nodes.set('#rpg_tracker_' + id, {});
     const header = { style: {} };
@@ -46,13 +46,13 @@ describe('committed runtime status', () => {
         expect(isTrackerBusy()).toBe(true);
         renderRuntimeStatus(root, { state: { ...active, paused: true } });
         expect(root.nodes.get('#rpg-tracker-status').classList.contains('running')).toBe(true);
-        expect(root.nodes.get('#rpg-tracker-stop-btn').style.display).toBe('flex');
+        expect(root.nodes.get('#rpg-tracker-stop-btn').disabled).toBe(false);
         expect(root.nodes.get('#rpg-tracker-pause-banner').textContent).toBe('TRACKER UPDATES PAUSED');
         expect(root.nodes.get('#rpg-tracker-pause-btn').title).toBe('Resume Tracker');
         setTrackerBusy(false, root);
         expect(root.nodes.get('#rpg-tracker-status').classList.contains('running')).toBe(false);
         expect(root.nodes.get('#rpg-tracker-pause-btn').title).toBe('Pause Tracker');
-        expect(root.nodes.get('#rpg-tracker-stop-btn').style.display).toBe('none');
+        expect(root.nodes.get('#rpg-tracker-stop-btn').disabled).toBe(true);
     });
     it('paints whichever controls exist without requiring a tracker panel or pause button', () => {
         const checkbox = {}, agent = { classList: { toggle: vi.fn() } };

@@ -50,12 +50,26 @@ export function renderGenerationStatus(container, status, onAction) {
     } else {
         detachDeferredListener(container);
     }
-    const key = JSON.stringify(effective);
-    if (rendered.get(container) === key) return;
-    rendered.set(container, key);
-    container.hidden = effective.kind === 'idle';
-    container.dataset.status = effective.kind;
-    container.dataset.theme = effective.theme || '';
+    const previous = rendered.get(container);
+    const layout = JSON.stringify([effective.kind, effective.theme, effective.icon, effective.failures, effective.actions]);
+    const updateControls = state => {
+        if (state.text && state.text.textContent !== effective.text) state.text.textContent = effective.text;
+        state.onAction = onAction;
+        for (const [action, button] of state.buttons) {
+            const label = (action === 'stop' && effective.stopLabel) || (action === 'retry' && effective.retryLabel) || labels[action];
+            if (button.textContent !== label) button.textContent = label;
+            if (button.disabled !== Boolean(effective.disabled)) button.disabled = Boolean(effective.disabled);
+        }
+    };
+    if (previous?.layout === layout) {
+        updateControls(previous);
+        return;
+    }
+    const state = { layout, onAction, buttons: new Map() };
+    rendered.set(container, state);
+    if (container.hidden !== (effective.kind === 'idle')) container.hidden = effective.kind === 'idle';
+    if (container.dataset.status !== effective.kind) container.dataset.status = effective.kind;
+    if (container.dataset.theme !== (effective.theme || '')) container.dataset.theme = effective.theme || '';
     container.replaceChildren();
     if (container.hidden) return;
     const document = container.ownerDocument;
@@ -66,7 +80,7 @@ export function renderGenerationStatus(container, status, onAction) {
         container.append(icon, document.createTextNode(' '));
     }
     const text = document.createElement('span');
-    text.textContent = effective.text;
+    state.text = text;
     container.append(text);
     if (effective.failures?.length) {
         const list = document.createElement('ul');
@@ -82,8 +96,8 @@ export function renderGenerationStatus(container, status, onAction) {
     for (const action of effective.actions || []) {
         const button = document.createElement('button');
         button.type = 'button'; button.className = 'menu_button';
-        button.textContent = (action === 'stop' && effective.stopLabel) || (action === 'retry' && effective.retryLabel) || labels[action]; button.disabled = Boolean(effective.disabled);
-        button.addEventListener('click', () => { void onAction(action); });
+        state.buttons.set(action, button);
+        button.addEventListener('click', () => { void state.onAction(action); });
         actions.append(button);
         if (effective.theme === 'map-architect' && action === 'stop') {
             const hint = 'If this often takes too long, use a faster model, use a profile with a lower thinking effort, or set a thinking budget.\n\nTurning off maps just because you don\'t want to wait is highly NOT recommended — they add incredible depth to the simulation, especially with map evolution, which makes things move and generate emergent stories.';
@@ -97,4 +111,5 @@ export function renderGenerationStatus(container, status, onAction) {
         }
     }
     container.append(actions);
+    updateControls(state);
 }

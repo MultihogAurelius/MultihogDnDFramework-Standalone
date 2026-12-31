@@ -63,7 +63,7 @@ describe('panel builder', () => {
     });
     it('routes Player Card editing through the revisioned store and server-owned intent controller', () => {
         const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
-        const pcFlow = source.slice(source.indexOf('// ── Player Character Rendering'), source.indexOf('const forceFullRefresh'));
+        const pcFlow = source.slice(source.indexOf('const playerCardEditor = hasCampaign'), source.indexOf('const renderLoreRecords'));
         expect(pcFlow).toContain('createPlayerCardEditor()');
         expect(pcFlow).toContain('showPlayerCardDetail(false, { editor: pcEditor })');
         const dialog = readFileSync(new URL('../../../multihog/player-card-dialog.js', import.meta.url), 'utf8');
@@ -261,7 +261,7 @@ describe('panel builder', () => {
         const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('../src/ui/panel/campaign-records-controller.js', import.meta.url), 'utf8'));
         expect(source).toContain('dungeonRealityEnabled || !s.locationImages || s.agentImmersionMode');
         expect(source).toContain('void refreshImmersionView()');
-        expect(source).toContain('void Promise.resolve(refreshManifest()).then(() => {');
+        expect(source).toContain('void refreshManifest().then(syncAgentImmersionUi)');
         const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const agentView = readFileSync(new URL('../../../multihog/agent-view-refresh.js', import.meta.url), 'utf8');
         expect(agentView).toContain('Still probe the mapped site so Visuals/Map is ready on first open.');
@@ -386,7 +386,7 @@ describe('panel builder', () => {
         expect(source).toContain("skipped === 'stopped'");
         expect(source).toContain("toastr['info']('Stopped.', 'Map Updater')");
         expect(source).toContain("source === 'lorebook_agent'");
-        expect(source).toContain('checkAndTriggerAutoGenerations(refreshAll)');
+        expect(source).toContain('checkAndTriggerAutoGenerations(refreshArtworkViews)');
         expect(source).toContain('rt-agent-terminal-tabs');
         expect(source).toContain('resolveTerminalSource');
         expect(indexSource).toContain('stopMapUpdaterPass');

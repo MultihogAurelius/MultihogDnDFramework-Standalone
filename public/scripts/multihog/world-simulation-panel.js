@@ -66,11 +66,6 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         <section data-replay class="rt-sim-replay" hidden></section>
         <div class="mh-world rt-sim-preview-chart" data-chart hidden></div>
         <div data-runtime></div>
-        <details class="rt-sim-live-cot" data-live-cot open hidden>
-            <summary data-live-cot-summary>Live chain of thought</summary>
-            <div class="rt-sim-live-cot-tools" data-live-cot-tools hidden></div>
-            <pre class="rt-sim-live-cot-text" data-live-cot-text></pre>
-        </details>
         <section class="rt-sim-start-card" data-start-card hidden>
             <p class="rt-world-library-help">Start an independent simulation copy of this world. Your saved library entry remains untouched until you save evolved state back.</p>
             <button type="button" class="rt-world-library-button is-primary" data-action="start"><i class="fa-solid fa-play" aria-hidden="true"></i>Start Simulation</button>
@@ -86,12 +81,19 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             <div class="rt-world-library-toolbar">
                 <button type="button" class="rt-world-library-button is-primary" data-action="advance"><i class="fa-solid fa-forward-step" aria-hidden="true"></i>Advance World</button>
                 <button type="button" class="rt-world-library-button is-danger" data-action="cancel-tick" hidden><i class="fa-solid fa-ban" aria-hidden="true"></i>Cancel Tick</button>
-                <button type="button" class="rt-world-library-button" data-action="continuous"><i class="fa-solid fa-rotate" aria-hidden="true"></i>Run Continuously</button>
-                <button type="button" class="rt-world-library-button is-danger" data-action="stop-continuous"><i class="fa-solid fa-stop" aria-hidden="true"></i>Stop Continuous</button>
+                <div class="rt-sim-continuous-slot">
+                    <button type="button" class="rt-world-library-button" data-action="continuous"><i class="fa-solid fa-rotate" aria-hidden="true"></i>Run Continuously</button>
+                    <button type="button" class="rt-world-library-button is-danger" data-action="stop-continuous"><i class="fa-solid fa-stop" aria-hidden="true"></i>Stop Continuous</button>
+                </div>
                 <button type="button" class="rt-world-library-button rt-sim-advanced-only" data-action="refresh"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>Refresh</button>
                 <button type="button" class="rt-world-library-button" data-action="export"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>Save to Library</button>
                 <button type="button" class="rt-world-library-button" data-action="launch"><i class="fa-solid fa-person-walking" aria-hidden="true"></i>Play This World</button>
             </div>
+            <details class="rt-sim-live-cot" data-live-cot open hidden>
+                <summary data-live-cot-summary>Live chain of thought</summary>
+                <div class="rt-sim-live-cot-tools" data-live-cot-tools hidden></div>
+                <pre class="rt-sim-live-cot-text" data-live-cot-text></pre>
+            </details>
             <p class="rt-world-library-help">Continuous ticks run on the server and keep running after this panel closes.</p>
             <div class="rt-sim-stack" data-timeline></div>
         </div>
@@ -112,6 +114,7 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
     // One unresolved export/launch operation per action; see operationFence below.
     const operationFences = new Map();
     let lastTimelineSig = '';
+    let lastRuntimeJourneys;
     const reader = createChronicleReader();
     let replay, liveChart, lastChartSig, chartLabels = new Map(), selectedSite = '', latestTimeline = [];
     let closed = false, refreshSerial = 0, profileSerial = 0;
@@ -125,29 +128,48 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
         cotStreamWorldId = '';
         liveStreamProgress = null;
     }
+    const runtime = host.querySelector('[data-runtime]');
+    const runtimeHeadline = node('p', 'rt-simulation-identity');
+    const runtimeJourneys = node('ul', 'rt-sim-journey-strip');
+    const runtimeTechnical = node('p', 'rt-sim-advanced-only rt-world-library-meta');
+    const runtimeSchedule = node('p', 'rt-world-library-help');
+    runtime.append(runtimeHeadline, runtimeJourneys, runtimeTechnical, runtimeSchedule);
+
+    function setText(element, text) {
+        if (element && element.textContent !== text) element.textContent = text;
+    }
+    function setHidden(element, hidden) {
+        if (element && element.hidden !== hidden) element.hidden = hidden;
+    }
     function paintLiveCot() {
         const liveCot = host.querySelector('[data-live-cot]');
         if (!liveCot) return;
         const tickRunning = pendingAction === 'advance' || Boolean(current?.activeRun);
         const progress = liveStreamProgress || current?.liveProgress;
         const showCot = Boolean(simulation) && tickRunning;
-        liveCot.hidden = !showCot;
+        setHidden(liveCot, !showCot);
         if (!showCot) return;
         const summary = host.querySelector('[data-live-cot-summary]');
         const tools = host.querySelector('[data-live-cot-tools]');
         const text = host.querySelector('[data-live-cot-text]');
         const phaseLabel = progress?.phase || 'Waiting for model…';
-        if (summary) summary.textContent = `Live chain of thought · ${phaseLabel}`;
+        setText(summary, `Live chain of thought · ${phaseLabel}`);
         if (tools) {
             const toolList = Array.isArray(progress?.toolCalls) ? progress.toolCalls : [];
-            tools.hidden = !toolList.length;
-            tools.textContent = toolList.length ? `Tools: ${toolList.join(' → ')}` : '';
+            setHidden(tools, !toolList.length);
+            setText(tools, toolList.length ? `Tools: ${toolList.join(' → ')}` : '');
         }
         if (text) {
             const body = progress?.reasoning
                 || (progress?.output ? `(Response preview)\n${progress.output}` : 'Waiting for reasoning or response tokens…');
+            if (text.textContent === body) return;
             const nearBottom = text.scrollHeight - text.clientHeight - text.scrollTop < 48;
-            text.textContent = body;
+            const tail = text.lastChild;
+            if (tail?.nodeType === 3 && tail.data === text.textContent && body.startsWith(tail.data)) {
+                tail.appendData(body.slice(tail.length));
+            } else {
+                text.textContent = body;
+            }
             if (nearBottom) text.scrollTop = text.scrollHeight;
         }
     }
@@ -219,18 +241,20 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
 
     function render() {
         if (closed) return;
-        host.querySelector('[data-library]').textContent = `Source ID: ${library.worldId} · saved revision ${library.revision}`;
-        if (simulation?.title && titleEl) titleEl.textContent = simulation.title;
-        if (startCard) startCard.hidden = Boolean(simulation);
-        if (runtimeControls) runtimeControls.hidden = !simulation;
-        const runtime = host.querySelector('[data-runtime]');
+        setText(host.querySelector('[data-library]'), `Source ID: ${library.worldId} · saved revision ${library.revision}`);
+        if (simulation?.title) setText(titleEl, simulation.title);
+        setHidden(startCard, Boolean(simulation));
+        setHidden(runtimeControls, !simulation);
         const tickRunning = pendingAction === 'advance' || Boolean(current?.activeRun);
         const scheduleEnabled = Boolean(current?.schedule?.enabled);
         const startingSchedule = pendingAction === 'continuous' && !scheduleEnabled;
-        runtime.dataset.working = String(Boolean(simulation) && (tickRunning || scheduleEnabled || startingSchedule));
-        runtime.replaceChildren();
+        const working = String(Boolean(simulation) && (tickRunning || scheduleEnabled || startingSchedule));
+        if (runtime.dataset.working !== working) runtime.dataset.working = working;
+        setHidden(runtimeTechnical, !simulation);
+        setHidden(runtimeSchedule, !scheduleEnabled);
         if (!simulation) {
-            runtime.append(node('p', 'rt-world-library-help', 'No independent runtime started yet for this world.'));
+            setText(runtimeHeadline, 'No independent runtime started yet for this world.');
+            setHidden(runtimeJourneys, true);
         } else {
             const headlineParts = [
                 current?.clock?.label ? `Clock: ${current.clock.label}` : 'Clock: unavailable',
@@ -249,42 +273,44 @@ export async function openIndependentWorldSimulation({ worldId, revision, onChan
             } else if (scheduleEnabled) headlineParts.push('Running continuously');
             else if (startingSchedule) headlineParts.push('Starting continuous simulation…');
             else headlineParts.push('Idle');
-            runtime.append(node('p', 'rt-simulation-identity', headlineParts.join(' · ')));
-            if (journeyCount) {
-                const list = node('ul', 'rt-sim-journey-strip');
-                for (const journey of journeys) list.append(node('li', 'rt-sim-journey-item',
-                    activeJourneyLabel(journey, chartLabels, current?.clock?.minutes)));
-                runtime.append(list);
+            setText(runtimeHeadline, headlineParts.join(' · '));
+            const labels = journeys.map(journey => activeJourneyLabel(journey, chartLabels, current?.clock?.minutes));
+            if (lastRuntimeJourneys?.length !== labels.length || labels.some((label, index) => label !== lastRuntimeJourneys[index])) {
+                runtimeJourneys.replaceChildren(...labels.map(label => node('li', 'rt-sim-journey-item', label)));
+                lastRuntimeJourneys = labels;
             }
-
-            const tech = node('p', 'rt-sim-advanced-only rt-world-library-meta',
+            setHidden(runtimeJourneys, !journeyCount);
+            setText(runtimeTechnical,
                 `${simulation.title} · runtime ${simulation.worldId} · revision ${current?.revision ?? simulation.revision} · ${current?.status || simulation.status} · chat: none`);
-            runtime.append(tech);
         }
-        for (const action of ['start', 'advance', 'continuous', 'stop-continuous', 'refresh', 'export', 'launch']) {
+        const blocked = Boolean(pendingAction) || !simulation;
+        const tickUnavailable = !profile.value || !current || Boolean(current.activeRun);
+        const running = !current || Boolean(current.activeRun);
+        const disabled = {
+            start: Boolean(pendingAction || simulation),
+            advance: blocked || tickUnavailable,
+            continuous: blocked || tickUnavailable || scheduleEnabled,
+            'stop-continuous': blocked || !scheduleEnabled,
+            refresh: blocked,
+            export: blocked || running,
+            launch: blocked || running,
+        };
+        for (const [action, value] of Object.entries(disabled)) {
             const button = host.querySelector(`[data-action="${action}"]`);
-            button.disabled = Boolean(pendingAction) || (action === 'start' && Boolean(simulation)) || (action !== 'start' && !simulation);
+            if (button.disabled !== value) button.disabled = value;
         }
-        host.querySelector('[data-action="advance"]').disabled ||= !profile.value || !current || Boolean(current.activeRun);
-        host.querySelector('[data-action="continuous"]').disabled ||= !profile.value || !current
-            || Boolean(current.activeRun) || Boolean(current.schedule?.enabled);
-        const stopBtn = host.querySelector('[data-action="stop-continuous"]');
-        stopBtn.disabled ||= !current?.schedule?.enabled;
-        stopBtn.hidden = !current?.schedule?.enabled;
-        const contBtn = host.querySelector('[data-action="continuous"]');
-        contBtn.hidden = Boolean(current?.schedule?.enabled);
+        setHidden(host.querySelector('[data-action="stop-continuous"]'), !scheduleEnabled);
+        setHidden(host.querySelector('[data-action="continuous"]'), scheduleEnabled);
         const cancelBtn = host.querySelector('[data-action="cancel-tick"]');
         if (cancelBtn) {
-            const canCancel = Boolean(simulation) && (Boolean(current?.activeRun) || pendingAction === 'advance');
-            cancelBtn.hidden = !canCancel;
-            cancelBtn.disabled = !canCancel || pendingAction === 'cancel-tick';
+            const canCancel = Boolean(simulation) && tickRunning;
+            setHidden(cancelBtn, !canCancel);
+            const cancelDisabled = !canCancel || pendingAction === 'cancel-tick';
+            if (cancelBtn.disabled !== cancelDisabled) cancelBtn.disabled = cancelDisabled;
         }
-        host.querySelector('[data-action="refresh"]').disabled ||= !simulation;
-        host.querySelector('[data-action="export"]').disabled ||= !current || Boolean(current.activeRun);
-        host.querySelector('[data-action="launch"]').disabled ||= !current || Boolean(current.activeRun);
-        if (current?.schedule?.enabled) {
-            runtime.append(node('p', 'rt-world-library-help',
-                `Automatic ticks: +${current.schedule.advanceMinutes / 60} h every ${current.schedule.intervalMs / 1000} real second${current.schedule.intervalMs === 1000 ? '' : 's'}.`));
+        if (scheduleEnabled) {
+            setText(runtimeSchedule,
+                `Automatic ticks: +${current.schedule.advanceMinutes / 60} h every ${current.schedule.intervalMs / 1000} real second${current.schedule.intervalMs === 1000 ? '' : 's'}.`);
         }
         ensureCotStream();
         paintLiveCot();

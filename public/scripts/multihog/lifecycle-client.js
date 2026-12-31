@@ -71,7 +71,7 @@ export function summarizeLifecycleBatch(events, chatId) {
     const relevant = events.filter(event => event.chatId === chatId
         || event.type === 'global:changed'
         || (event.type === 'lore:changed' && !event.chatId && !event.payload?.scopeId));
-    const isVisualEvent = event => event.type === 'image:finalized'
+    const isVisualEvent = event => (event.type === 'image:finalized' && Object.hasOwn(event.componentRevisions || {}, 'visual'))
         || (event.type === 'campaign:changed' && (
             event.payload?.component === 'visual'
             || (!event.payload?.component && Object.keys(event.componentRevisions || {}).includes('visual'))
@@ -79,8 +79,23 @@ export function summarizeLifecycleBatch(events, chatId) {
     return {
         events: relevant,
         refresh: relevant.some(event => ['campaign:changed', 'global:changed', 'lore:changed',
-            'message:variant-selected', 'chat:committed', 'image:finalized'].includes(event.type)),
+            'message:variant-selected'].includes(event.type)
+            || (event.type === 'chat:committed' && Object.keys(event.componentRevisions || {}).length > 0)
+            || isVisualEvent(event)),
         loreChanged: relevant.some(event => event.type === 'lore:changed' || event.type === 'message:variant-selected'),
         visualChanged: relevant.some(isVisualEvent),
+    };
+}
+
+/** Route committed changes to the views that consume those components. */
+export function campaignRefreshTargets({ components = [], loreScopeChanged = false } = {}) {
+    return {
+        tracker: components.includes('tracker'),
+        map: components.includes('map'),
+        artwork: components.includes('visual'),
+        records: loreScopeChanged || components.includes('campaign-config'),
+        lore: loreScopeChanged,
+        config: components.includes('campaign-config'),
+        scheduler: components.includes('scheduler'),
     };
 }

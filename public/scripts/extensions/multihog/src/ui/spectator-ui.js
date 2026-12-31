@@ -121,6 +121,8 @@ export function installSpectatorUi({
     if (!doc) return null;
     const rightSendForm = doc.getElementById('rightSendForm');
     const formSheld = doc.getElementById('form_sheld');
+    const statusAnchor = doc.getElementById('generation-session-status-anchor');
+    const statusStack = doc.getElementById('generation-session-status-stack');
     const statusBanner = doc.getElementById('generation-session-status');
     const sendForm = doc.getElementById('send_form');
     const sendTextarea = doc.getElementById('send_textarea');
@@ -131,6 +133,7 @@ export function installSpectatorUi({
     // Avoid duplicate mounting if re-initialized.
     doc.getElementById('spectator-mode-toggle')?.remove();
     doc.getElementById('spectator-control-strip')?.remove();
+    doc.getElementById('spectator-pilot-stream')?.remove();
 
     const toggleButton = el(doc, 'button', 'fa-solid fa-eye');
     toggleButton.id = 'spectator-mode-toggle';
@@ -204,10 +207,13 @@ export function installSpectatorUi({
     rewindBtn.setAttribute('aria-label', 'Rewind last turn');
     const redoBtn = makeButton(doc, '', { className: 'rt-spectator-icon-btn', icon: 'fa-rotate-right', title: 'Restore last deleted message' });
     redoBtn.setAttribute('aria-label', 'Restore last deleted message');
-    actionsGroup.append(firstUnseenBtn, followLiveBtn, rewindBtn, redoBtn, advanceToggle, nextActionBtn, playPauseBtn, ordersBtn, takeControlBtn);
+    const advanceSlot = el(doc, 'div', 'rt-spectator-advance-slot');
+    advanceSlot.append(nextActionBtn, playPauseBtn);
+    actionsGroup.append(firstUnseenBtn, followLiveBtn, rewindBtn, redoBtn, advanceToggle, advanceSlot, ordersBtn, takeControlBtn);
     bar.append(identityGroup, actionsGroup);
 
     const pilotStreamRow = el(doc, 'div', 'rt-spectator-pilot-stream');
+    pilotStreamRow.id = 'spectator-pilot-stream';
     pilotStreamRow.setAttribute('aria-live', 'polite');
     pilotStreamRow.hidden = true;
 
@@ -308,9 +314,12 @@ export function installSpectatorUi({
     handoffRow.append(takeOverBtn);
     const guidance = el(doc, 'div', 'rt-spectator-guidance');
     drawer.append(metaRow, modeGroup, guidance, objectiveField, ordersField, optionsRow, drawerActions, handoffRow);
-    strip.append(bar, mission, pilotStreamRow, errorRow, stopRow, drawer, handoff);
+    strip.append(bar, mission, errorRow, stopRow, drawer, handoff);
+    if (statusStack) statusStack.append(pilotStreamRow);
+    else strip.insertBefore(pilotStreamRow, errorRow);
 
-    if (statusBanner) formSheld.insertBefore(strip, statusBanner);
+    if (statusAnchor) formSheld.insertBefore(strip, statusAnchor.nextSibling);
+    else if (statusBanner) formSheld.insertBefore(strip, statusBanner);
     else formSheld.prepend(strip);
 
     let draftPreset = 'roleplay';
@@ -391,7 +400,7 @@ export function installSpectatorUi({
 
     function syncComposerLock(locked, statusText = '') {
         if (locked === composerLocked) {
-            if (locked && sendTextarea && statusText) sendTextarea.placeholder = statusText;
+            if (locked && sendTextarea && statusText && sendTextarea.placeholder !== statusText) sendTextarea.placeholder = statusText;
             return;
         }
         composerLocked = locked;
@@ -417,6 +426,14 @@ export function installSpectatorUi({
         }
     }
 
+    function setValue(element, property, value) {
+        if (element[property] !== value) element[property] = value;
+    }
+
+    function setAttribute(element, attribute, value) {
+        if (element.getAttribute(attribute) !== value) element.setAttribute(attribute, value);
+    }
+
     function render(state) {
         const session = state?.session;
         const active = Boolean(session && session.status !== 'inactive');
@@ -425,43 +442,43 @@ export function installSpectatorUi({
         const preparing = active && !getChat().length;
         const editing = Boolean(state?.drawerOpen);
         const confirming = active && !handoff.hidden;
-        toggleButton.disabled = !state?.chatId || state.busy;
-        ordersBtn.setAttribute('aria-expanded', String(editing));
+        setValue(toggleButton, 'disabled', !state?.chatId || state.busy);
+        setAttribute(ordersBtn, 'aria-expanded', String(editing));
         for (const button of chatEl?.querySelectorAll('#chat-start-hint [data-play-spec]') || []) {
-            button.setAttribute('aria-pressed', String(button.dataset.playSpec === (active ? 'direct' : 'play')));
-            button.disabled = state.busy;
+            setAttribute(button, 'aria-pressed', String(button.dataset.playSpec === (active ? 'direct' : 'play')));
+            setValue(button, 'disabled', state.busy);
         }
-        strip.hidden = !visible;
-        toggleButton.setAttribute('aria-pressed', String(active));
+        setValue(strip, 'hidden', !visible);
+        setAttribute(toggleButton, 'aria-pressed', String(active));
         toggleButton.classList.toggle('is-spectating', active);
 
         const charName = state?.character?.name || 'Player';
-        titleEl.textContent = charName;
+        setValue(titleEl, 'textContent', charName);
         const key = active ? JSON.stringify([state.chatId, charName, preparing]) : '';
         if (key !== portraitKey) {
             portraitKey = key;
             const src = active && state.character?.hasPersona ? getPortrait(charName) : '';
-            portrait.hidden = !src;
+            setValue(portrait, 'hidden', !src);
             if (src) portrait.src = src;
             else portrait.removeAttribute('src');
         }
-        question.textContent = `Take control of ${charName}? You’ll choose each action until you return to Direct.`;
+        setValue(question, 'textContent', `Take control of ${charName}? You’ll choose each action until you return to Direct.`);
         const brief = [session?.preset === 'competitive' && session.objective, session?.orders].filter(Boolean).join(' · ');
         const characterReady = chatEl?.querySelector('#chat-start-hint')?.dataset.mode === 'character-created';
         const setupHint = characterReady
             ? 'Choose Start for the opening scene.'
             : 'Create your character in the State Tracker on the left using Instant Action or Character Creator.';
-        missionText.textContent = preparing ? setupHint
-            : brief || (session?.preset === 'competitive' ? 'Pursuing the campaign objective' : 'Following the character’s personality');
-        missionText.title = brief;
-        smoothHint.hidden = !isSmoothStreamingEnabled();
-        mission.hidden = !active || (editing && !preparing);
-        agentMeta.textContent = `Player agent: ${describePilotConnection()}`;
-        charMeta.textContent = `Character: ${charName}${state?.character?.hasPersona ? ' (persona ready)' : ''}`;
+        setValue(missionText, 'textContent', preparing ? setupHint
+            : brief || (session?.preset === 'competitive' ? 'Pursuing the campaign objective' : 'Following the character’s personality'));
+        setValue(missionText, 'title', brief);
+        setValue(smoothHint, 'hidden', !isSmoothStreamingEnabled());
+        setValue(mission, 'hidden', !active || (editing && !preparing));
+        setValue(agentMeta, 'textContent', `Player agent: ${describePilotConnection()}`);
+        setValue(charMeta, 'textContent', `Character: ${charName}${state?.character?.hasPersona ? ' (persona ready)' : ''}`);
 
         const sessionPreset = session?.preset || 'roleplay';
-        presetPill.textContent = sessionPreset === 'competitive' ? 'Competitive' : 'Roleplay';
-        presetPill.dataset.preset = sessionPreset;
+        setValue(presetPill, 'textContent', sessionPreset === 'competitive' ? 'Competitive' : 'Roleplay');
+        setValue(presetPill.dataset, 'preset', sessionPreset);
 
         const isAuto = state?.advanceMode === 'auto';
         let phaseKey = session?.phase || 'manual';
@@ -477,13 +494,13 @@ export function installSpectatorUi({
         } else if (session?.controlledByOther) {
             phaseText = 'Controlled by another tab';
         }
-        phaseEl.textContent = phaseText;
-        phaseEl.dataset.phase = phaseKey;
+        setValue(phaseEl, 'textContent', phaseText);
+        setValue(phaseEl.dataset, 'phase', phaseKey);
 
         const turns = Number(session?.turnsCompleted || 0);
         const limit = session?.turnLimit;
-        turnEl.textContent = limit != null ? `Turn ${turns}/${limit}` : (turns > 0 ? `Turn ${turns}` : '');
-        turnEl.hidden = !turnEl.textContent;
+        setValue(turnEl, 'textContent', limit != null ? `Turn ${turns}/${limit}` : (turns > 0 ? `Turn ${turns}` : ''));
+        setValue(turnEl, 'hidden', !turnEl.textContent);
 
         const isRunning = session?.status === 'running' || session?.status === 'stepping';
         const isStopping = session?.status === 'stopping';
@@ -492,52 +509,52 @@ export function installSpectatorUi({
 
         manualModeBtn.classList.toggle('is-active', !isAuto);
         autoModeBtn.classList.toggle('is-active', isAuto);
-        manualModeBtn.setAttribute('aria-checked', String(!isAuto));
-        autoModeBtn.setAttribute('aria-checked', String(isAuto));
-        manualModeBtn.disabled = disabled || isStopping;
-        autoModeBtn.disabled = disabled || isStopping || Boolean(session?.controlledByOther && !isRunning);
+        setAttribute(manualModeBtn, 'aria-checked', String(!isAuto));
+        setAttribute(autoModeBtn, 'aria-checked', String(isAuto));
+        setValue(manualModeBtn, 'disabled', disabled || isStopping);
+        setValue(autoModeBtn, 'disabled', disabled || isStopping || Boolean(session?.controlledByOther && !isRunning));
 
-        nextActionBtn.disabled = disabled || isRunning || isStopping || Boolean(session?.controlledByOther);
+        setValue(nextActionBtn, 'disabled', disabled || isRunning || isStopping || Boolean(session?.controlledByOther));
 
         const playLabel = isRunning ? 'Pause' : (turns > 0 || isStopped ? 'Resume' : 'Start Pilot');
-        playPauseBtn.querySelector('span').textContent = playLabel;
-        playPauseBtn.querySelector('i').className = `fa-solid ${isRunning ? 'fa-pause' : 'fa-play'} fa-fw`;
-        playPauseBtn.disabled = disabled || isStopping || Boolean(session?.controlledByOther && !isRunning);
-        ordersBtn.disabled = disabled;
-        takeOverBtn.disabled = disabled || isStopping;
-        takeOverBtn.hidden = !active;
-        confirmBtn.disabled = disabled || isStopping;
-        stayBtn.disabled = disabled;
-        actionsGroup.hidden = !active || confirming;
-        autoModeBtn.title = editing || preparing ? 'Select continuous play. The Pilot will wait for you to start.' : 'Start continuous play';
-        nextActionBtn.hidden = isAuto || editing || preparing;
-        playPauseBtn.hidden = (!isAuto && !isRunning) || editing || preparing;
-        if (isRunning) nextActionBtn.hidden = true;
+        setValue(playPauseBtn.querySelector('span'), 'textContent', playLabel);
+        setValue(playPauseBtn.querySelector('i'), 'className', `fa-solid ${isRunning ? 'fa-pause' : 'fa-play'} fa-fw`);
+        setValue(playPauseBtn, 'disabled', disabled || isStopping || Boolean(session?.controlledByOther && !isRunning));
+        setValue(ordersBtn, 'disabled', disabled);
+        setValue(takeOverBtn, 'disabled', disabled || isStopping);
+        setValue(takeOverBtn, 'hidden', !active);
+        setValue(confirmBtn, 'disabled', disabled || isStopping);
+        setValue(stayBtn, 'disabled', disabled);
+        setValue(actionsGroup, 'hidden', !active || confirming);
+        setValue(autoModeBtn, 'title', editing || preparing ? 'Select continuous play. The Pilot will wait for you to start.' : 'Start continuous play');
+        setValue(nextActionBtn, 'hidden', isAuto || editing || preparing || isRunning);
+        setValue(playPauseBtn, 'hidden', (!isAuto && !isRunning) || editing || preparing);
+
         const nativeRedoBtn = doc.getElementById('redo_last_message_btn');
-        rewindBtn.hidden = preparing;
-        redoBtn.hidden = preparing;
-        rewindBtn.disabled = disabled || isRunning || isStopping || !getChat().length || Boolean(session?.controlledByOther);
-        redoBtn.disabled = disabled || isRunning || isStopping || Boolean(session?.controlledByOther) || Boolean(nativeRedoBtn?.disabled);
-        ordersBtn.hidden = false;
-        ordersBtn.setAttribute('aria-expanded', String(editing));
-        ordersBtn.querySelector('span').textContent = editing ? 'Close' : 'Orders & controls';
-        ordersBtn.querySelector('i').className = `fa-solid ${editing ? 'fa-xmark' : 'fa-sliders'} fa-fw`;
-        saveOrdersBtn.querySelector('span').textContent = preparing ? 'Save briefing' : 'Save orders';
-        drawerPlayBtn.querySelector('span').textContent = turns ? 'Resume' : 'Start Pilot';
-        drawerPlayBtn.title = 'Play continuously until you pause or reach a stop';
-        drawerStepBtn.title = 'Play one turn and pause';
-        drawerStepBtn.querySelector('span').textContent = turns ? 'Step' : 'Begin · One turn';
-        drawerPlayBtn.hidden = preparing || !isAuto;
-        drawerStepBtn.hidden = preparing || isAuto;
-        handoffRow.hidden = confirming;
-        takeControlBtn.hidden = !session?.controlledByOther;
-        takeControlBtn.disabled = disabled;
+        setValue(rewindBtn, 'hidden', preparing);
+        setValue(redoBtn, 'hidden', preparing);
+        setValue(rewindBtn, 'disabled', disabled || isRunning || isStopping || !getChat().length || Boolean(session?.controlledByOther));
+        setValue(redoBtn, 'disabled', disabled || isRunning || isStopping || Boolean(session?.controlledByOther) || Boolean(nativeRedoBtn?.disabled));
+        setValue(ordersBtn, 'hidden', false);
+        setAttribute(ordersBtn, 'aria-expanded', String(editing));
+        setValue(ordersBtn.querySelector('span'), 'textContent', editing ? 'Close' : 'Orders & controls');
+        setValue(ordersBtn.querySelector('i'), 'className', `fa-solid ${editing ? 'fa-xmark' : 'fa-sliders'} fa-fw`);
+        setValue(saveOrdersBtn.querySelector('span'), 'textContent', preparing ? 'Save briefing' : 'Save orders');
+        setValue(drawerPlayBtn.querySelector('span'), 'textContent', turns ? 'Resume' : 'Start Pilot');
+        setValue(drawerPlayBtn, 'title', 'Play continuously until you pause or reach a stop');
+        setValue(drawerStepBtn, 'title', 'Play one turn and pause');
+        setValue(drawerStepBtn.querySelector('span'), 'textContent', turns ? 'Step' : 'Begin · One turn');
+        setValue(drawerPlayBtn, 'hidden', preparing || !isAuto);
+        setValue(drawerStepBtn, 'hidden', preparing || isAuto);
+        setValue(handoffRow, 'hidden', confirming);
+        setValue(takeControlBtn, 'hidden', !session?.controlledByOther);
+        setValue(takeControlBtn, 'disabled', disabled);
 
         const storyHistory = Boolean(chatEl?.classList?.contains('rt-story-history'));
-        followLiveBtn.hidden = !(state?.scrolledUp || storyHistory);
-        firstUnseenBtn.hidden = !(Number(state?.unseenCount || 0) > 0);
+        setValue(followLiveBtn, 'hidden', !(state?.scrolledUp || storyHistory));
+        setValue(firstUnseenBtn, 'hidden', !(Number(state?.unseenCount || 0) > 0));
         if (!firstUnseenBtn.hidden) {
-            firstUnseenBtn.querySelector('span').textContent = `First unseen (${state.unseenCount})`;
+            setValue(firstUnseenBtn.querySelector('span'), 'textContent', `First unseen (${state.unseenCount})`);
         }
 
         const streamText = String(session?.pilotStreamText || '');
@@ -554,34 +571,34 @@ export function installSpectatorUi({
         emitPilotStream({ active: streamActive, pending: pilotBusy, text: streamText, thinking: streamThinking, thought, charName });
         const inStoryMode = Boolean(chatEl?.classList?.contains('rt-story'));
         if (streamActive && !inStoryMode) {
-            pilotStreamRow.hidden = false;
+            setValue(pilotStreamRow, 'hidden', false);
             pilotStreamRow.classList.toggle('is-thinking', streamThinking);
             const nextText = thought ? '💭 ' + thought + (streamText ? '\n↳ [Pilot] ' + streamText : '') : streamText ? `↳ [Pilot] ${streamText}` : '↳ [Pilot] Thinking…';
             if (pilotStreamRow.textContent !== nextText) pilotStreamRow.textContent = nextText;
         } else {
-            pilotStreamRow.hidden = true;
+            setValue(pilotStreamRow, 'hidden', true);
             pilotStreamRow.classList.remove('is-thinking');
             if (pilotStreamRow.textContent) pilotStreamRow.textContent = '';
         }
 
         if (state?.errorMessage) {
-            errorRow.textContent = state.errorMessage;
-            errorRow.hidden = false;
+            setValue(errorRow, 'textContent', state.errorMessage);
+            setValue(errorRow, 'hidden', false);
         } else {
-            errorRow.textContent = '';
-            errorRow.hidden = true;
+            setValue(errorRow, 'textContent', '');
+            setValue(errorRow, 'hidden', true);
         }
 
         const stop = session?.stopReason;
         if (isStopped && stop) {
-            stopRow.hidden = false;
-            stopRow.dataset.category = stop.category || 'broken-turn';
-            stopBadge.textContent = STOP_LABELS[stop.category] || 'Stopped';
-            stopMessage.textContent = stop.message || 'Direct stopped.';
-            stopLastAction.textContent = stop.lastActionText ? `Last action: "${stop.lastActionText.slice(0, 120)}"` : '';
-            jumpToExchangeBtn.hidden = !(stop.lastActionMessageId || session.lastActionMessageId);
+            setValue(stopRow, 'hidden', false);
+            setValue(stopRow.dataset, 'category', stop.category || 'broken-turn');
+            setValue(stopBadge, 'textContent', STOP_LABELS[stop.category] || 'Stopped');
+            setValue(stopMessage, 'textContent', stop.message || 'Direct stopped.');
+            setValue(stopLastAction, 'textContent', stop.lastActionText ? `Last action: "${stop.lastActionText.slice(0, 120)}"` : '');
+            setValue(jumpToExchangeBtn, 'hidden', !(stop.lastActionMessageId || session.lastActionMessageId));
         } else {
-            stopRow.hidden = true;
+            setValue(stopRow, 'hidden', true);
         }
 
         const hydrateKey = `${state?.chatId || ''}:${session?.ordersRevision || 0}:${session?.turnLimit ?? ''}:${session?.delayMs ?? ''}`;
@@ -604,12 +621,12 @@ export function installSpectatorUi({
                 }
             } catch { /* Options not ready yet; retry on next render. */ }
         }
-        drawer.hidden = !editing || confirming;
+        setValue(drawer, 'hidden', !editing || confirming);
         if (!active) handoff.hidden = true;
-        drawerPlayBtn.disabled = disabled || isStopping;
-        drawerStepBtn.disabled = disabled || isStopping;
-        saveOrdersBtn.disabled = disabled || isStopping;
-        for (const field of [ordersInput, objectiveInput, turnLimitInput, delayInput, competitiveBtn, roleplayBtn]) field.disabled = disabled;
+        setValue(drawerPlayBtn, 'disabled', disabled || isStopping);
+        setValue(drawerStepBtn, 'disabled', disabled || isStopping);
+        setValue(saveOrdersBtn, 'disabled', disabled || isStopping);
+        for (const field of [ordersInput, objectiveInput, turnLimitInput, delayInput, competitiveBtn, roleplayBtn]) setValue(field, 'disabled', disabled);
 
         sendForm?.classList.toggle('rt-spectator-loading', loading);
         if (active) {
@@ -979,6 +996,7 @@ export function installSpectatorUi({
             controller.dispose();
             toggleButton.remove();
             strip.remove();
+            pilotStreamRow.remove();
             sendForm?.classList.remove('rt-spectator-loading');
             syncComposerLock(false);
         },

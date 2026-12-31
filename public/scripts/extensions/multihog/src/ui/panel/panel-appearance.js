@@ -10,6 +10,7 @@ export function readPanelAppearance() {
     return readStateComponent('global-config', { fields: APPEARANCE_FIELDS });
 }
 
+const paintedDayNightBadges = new WeakMap();
 const DAYNIGHT_PHASE_CLASSES = ['rt-phase-lateNight', 'rt-phase-dawn', 'rt-phase-morning',
     'rt-phase-midday', 'rt-phase-afternoon', 'rt-phase-sunset', 'rt-phase-night'];
 
@@ -24,11 +25,14 @@ export function refreshDayNightCycleFromMemo(memoText = '') {
     for (const panel of document.querySelectorAll('.rpg-tracker-panel')) {
         panel.classList.toggle('rt-daynight-active', cycleActive);
         panel.classList.toggle('rt-bg-night-phase', bgNightPhase);
-        for (const cls of DAYNIGHT_PHASE_CLASSES) panel.classList.remove(cls);
-        if (cycleActive) panel.classList.add(`rt-phase-${phase}`);
+        for (const cls of DAYNIGHT_PHASE_CLASSES) panel.classList.toggle(cls, cycleActive && cls === `rt-phase-${phase}`);
     }
     const slot = document.getElementById('rt-daynight-badge-slot');
-    if (slot) slot.innerHTML = cycleActive ? renderDayNightBadge(currentTimeStr) : '';
+    const badge = cycleActive ? renderDayNightBadge(currentTimeStr) : '';
+    if (slot && paintedDayNightBadges.get(slot) !== badge) {
+        slot.innerHTML = badge;
+        paintedDayNightBadges.set(slot, badge);
+    }
 }
 
 export function refreshDayNightCycleFromCurrentMemo() {
@@ -93,9 +97,13 @@ export function getPanelBgConfig(settings, keys) {
 function applyPanelBackgroundToElement(panel, config) {
     panel.classList.toggle('rt-has-bg-image', config.hasImage);
     if (config.hasImage) {
-        panel.style.setProperty('--rt-user-bg-image', cssUrlFromImageSrc(config.daySrc));
-        panel.style.setProperty('--rt-user-bg-image-night', cssUrlFromImageSrc(config.nightSrc));
-        panel.style.setProperty('--rt-bg-overlay-strength', String(config.strength));
+        for (const [property, value] of [
+            ['--rt-user-bg-image', cssUrlFromImageSrc(config.daySrc)],
+            ['--rt-user-bg-image-night', cssUrlFromImageSrc(config.nightSrc)],
+            ['--rt-bg-overlay-strength', String(config.strength)],
+        ]) {
+            if (panel.style.getPropertyValue(property) !== value) panel.style.setProperty(property, value);
+        }
     } else {
         panel.style.removeProperty('--rt-user-bg-image');
         panel.style.removeProperty('--rt-user-bg-image-night');

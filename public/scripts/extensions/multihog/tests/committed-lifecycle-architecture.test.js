@@ -59,7 +59,7 @@ describe('first-party committed lifecycle boundary', () => {
         expect(entry).toContain('visualChanged: Boolean(deferredRefresh?.visualChanged || summary.visualChanged)');
         expect(entry).toContain('await refresh(false, summary.loreChanged, summary.visualChanged);');
         expect(entry).toContain('void refresh(false, pendingRefresh.loreChanged, pendingRefresh.visualChanged)');
-        expect(entry).toContain('checkAndTriggerAutoGenerations(refreshAll)');
-        expect(entry).toContain("if (components.includes('visual'))");
+        expect(entry).toContain('checkAndTriggerAutoGenerations(refreshArtworkViews)');
+        expect(entry).toContain("if (targets.artwork) refreshArtworkViews()");
     });
 });

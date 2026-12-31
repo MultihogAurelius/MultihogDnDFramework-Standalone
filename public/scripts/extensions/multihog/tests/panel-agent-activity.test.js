@@ -59,7 +59,7 @@ describe('database-owned Lorebook Agent history controls', () => {
             redoHistory: vi.fn(), refreshManifest: vi.fn(), undoHistory: vi.fn(),
         });
         expect(typeof activity.syncAgentNav).toBe('function');
-        expect(globalThis.document.addEventListener).toHaveBeenCalledWith('rt_lore_agent_updated', expect.any(Function));
+        expect(globalThis.document.addEventListener).toHaveBeenCalledWith('rt_lore_agent_updated', expect.any(Function), undefined);
     });
 
     it('counts the Lorebook Agent countdown from the server watermark and redraws on refresh', () => {

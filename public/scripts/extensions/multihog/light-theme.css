@@ -134,7 +134,8 @@ body.rt-theme-light-active #rpg_tracker_light_brightness_row {
     color: #d43b3b;
 }
 
-.rpg-tracker-panel.rt-theme-light .rpg-tracker-stop-btn:hover {
+.rpg-tracker-panel.rt-theme-light .rpg-tracker-stop-btn:hover,
+.rpg-tracker-panel.rt-theme-light .rpg-tracker-stop-btn:focus-visible {
     color: #b02525;
 }
 

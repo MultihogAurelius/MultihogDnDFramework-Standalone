@@ -20,15 +20,37 @@ import { renderCommittedMemo } from './raw-memo-editor.js';
 import { syncEconomyAnchorView } from './economy-anchor-editor.js';
 import { refreshDayNightCycleFromMemo, applyPanelBackgroundToDom } from '../extensions/multihog/src/ui/panel/panel-appearance.js';
 import { sectionPages as _sectionPages } from './tracker-render-state.js';
-import { refreshAgentManifestIfVisible } from './agent-view-refresh.js';
+import { isAgentPanelVisible } from './agent-view-refresh.js';
+import { refreshProsePortraits } from './combat-turns.js';
+import { getChatViewSignal } from '../chat-state-client.js';
 import { refreshImmersionView } from '../extensions/multihog/src/ui/panel/panel-scene-view.js';
 import { isLevelUpAgentActive } from './level-up-working-state.js';
 import { getCombatTrackerDisplayOverride } from './combat-slice-gate.js';
 
-export const refreshAll = () => {
-    refreshRenderedView();
-    void refreshCampaignRecordsView().catch(() => { });
-};
+let artworkFrame;
+export function refreshArtworkViews() {
+    artworkFrame ??= requestAnimationFrame(() => {
+        artworkFrame = null;
+        refreshRenderedView();
+        refreshProsePortraits();
+        if (isAgentPanelVisible()) {
+            void refreshCampaignRecordsView('artwork').catch(() => {});
+        } else {
+            void refreshImmersionView().catch(() => {});
+        }
+    });
+}
+
+const renderedRegions = new WeakMap();
+function updateRegion(element, html, context = '', warning = '', beforeReplace) {
+    const previous = renderedRegions.get(element);
+    if (previous?.html === html && previous.context === context && previous.warning === warning) return false;
+    beforeReplace?.();
+    element.innerHTML = html;
+    showInitiativeWarning(element, warning);
+    renderedRegions.set(element, { html, context, warning });
+    return true;
+}
 
 export function substituteDisplayMacros(text) {
     if (!text) return text;
@@ -123,7 +145,9 @@ export function refreshRenderedView() {
     const currentTime = timeMatch ? extractCurrentTimeStr(timeMatch[1]) : '';
 
     const el = document.getElementById('rpg-tracker-render');
-    if (el) {
+    const panel = document.getElementById('rpg-tracker-panel');
+    if (el && panel?.style.display !== 'none' && !panel?.classList.contains('rt-panel-collapsed')
+        && !panel?.classList.contains('rt-panel-mode-agent')) {
         const onboarding = isOnboardingMemo(memo);
         const existingOnboarding = onboarding ? el.querySelector('.rt-empty') : null;
         const previousOnboardingKey = el.dataset?.onboardingChatKey;
@@ -133,19 +157,20 @@ export function refreshRenderedView() {
         if (!view.chatId) {
             if (preserveActiveFlow) return;
             delete el.dataset?.onboardingChatKey;
-            el.innerHTML = '';
-            el.appendChild(createNoChatBanner({
+            if (renderedRegions.get(el)?.context === 'no-chat') return;
+            el.replaceChildren(createNoChatBanner({
                 variant: 'empty',
                 title: 'No chat open',
                 message: 'Start a new chat to continue.',
             }));
+            renderedRegions.set(el, { context: 'no-chat' });
             const footerTime = document.getElementById('rt-footer-time');
             if (footerTime) footerTime.style.display = 'none';
             return;
         }
         const xpAnimationHost = el;
-        const capturedXp = captureXpGainAnimationState(xpAnimationHost, xpAnimationContext);
-        const capturedBars = captureBarChangeAnimationState(el, xpAnimationContext);
+        let capturedXp, capturedBars;
+        let replaced = false;
         const questsEnabled = s.syspromptModules?.quests !== false && !onboarding;
         const onboardingChatKey = view.chatId;
         const preserveOnboardingDom = Boolean(existingOnboarding) && (
@@ -166,14 +191,16 @@ export function refreshRenderedView() {
                 }
             }
 
-            el.innerHTML = html;
-            showInitiativeWarning(el, warning);
+            replaced = updateRegion(el, html, xpAnimationContext, warning, () => {
+                capturedXp = captureXpGainAnimationState(xpAnimationHost, xpAnimationContext);
+                capturedBars = captureBarChangeAnimationState(el, xpAnimationContext);
+            });
         }
         if (el.dataset) {
-            if (onboarding) el.dataset.onboardingChatKey = onboardingChatKey;
-            else delete el.dataset.onboardingChatKey;
+            if (onboarding && previousOnboardingKey !== onboardingChatKey) el.dataset.onboardingChatKey = onboardingChatKey;
+            else if (!onboarding && previousOnboardingKey) delete el.dataset.onboardingChatKey;
         }
-        if (!preserveOnboardingDom) {
+        if (replaced) {
             playXpGainAnimation(xpAnimationHost, capturedXp, xpAnimationContext);
             playBarChangeAnimations(el, capturedBars, xpAnimationContext);
             bindRenderedCardEvents(el, memo, false);
@@ -193,10 +220,13 @@ export function refreshRenderedView() {
         if (footerTime) {
             if (s.panelLayoutMode === 'tabs' && currentTime) {
                 const { emoji, color } = getTimeOfDayInfo(currentTime);
-                footerTime.style.display = 'inline-flex';
-                footerTime.style.color = color !== 'inherit' ? color : '';
-                footerTime.textContent = emoji ? `${emoji} ${currentTime}` : currentTime;
-                footerTime.title = `Current Time: ${currentTime}`;
+                const label = emoji ? `${emoji} ${currentTime}` : currentTime;
+                const title = `Current Time: ${currentTime}`;
+                const textColor = color !== 'inherit' ? color : '';
+                if (footerTime.style.display !== 'inline-flex') footerTime.style.display = 'inline-flex';
+                if (footerTime.style.color !== textColor) footerTime.style.color = textColor;
+                if (footerTime.textContent !== label) footerTime.textContent = label;
+                if (footerTime.title !== title) footerTime.title = title;
             } else {
                 footerTime.style.display = 'none';
             }
@@ -209,14 +239,14 @@ export function refreshRenderedView() {
         if (panel) {
             const body = panel.querySelector('.rpg-tracker-detached-body');
             if (body) {
-                const capturedXp = captureXpGainAnimationState(body, xpAnimationContext);
-                const capturedBars = captureBarChangeAnimationState(body, xpAnimationContext);
-                if (tag === 'QUESTS') {
-                    body.innerHTML = renderQuestLog(getDisplayQuests(displayMemo, view), currentTime, collapsed, detached, 'QUESTS');
-                } else {
-                    body.innerHTML = renderMemoAsCards(displayMemo, tag, _sectionPages);
-                }
-                if (tag === 'COMBAT') showInitiativeWarning(body, warning);
+                let capturedXp, capturedBars;
+                const html = tag === 'QUESTS'
+                    ? renderQuestLog(getDisplayQuests(displayMemo, view), currentTime, collapsed, detached, 'QUESTS')
+                    : renderMemoAsCards(displayMemo, tag, _sectionPages);
+                if (!updateRegion(body, html, xpAnimationContext, tag === 'COMBAT' ? warning : '', () => {
+                    capturedXp = captureXpGainAnimationState(body, xpAnimationContext);
+                    capturedBars = captureBarChangeAnimationState(body, xpAnimationContext);
+                })) return;
                 playXpGainAnimation(body, capturedXp, xpAnimationContext);
                 playBarChangeAnimations(body, capturedBars, xpAnimationContext);
                 bindRenderedCardEvents(body, memo, true);
@@ -230,20 +260,25 @@ export function refreshRenderedView() {
     if (displayOverride) {
         refreshDayNightCycleFromMemo(memo || '');
     }
+}
 
-    if (historyIndex === -1 && !displayOverride) {
-        const chatId = view.chatId || getActiveChatId();
-        scheduleDeferred(async () => {
-            if (!chatId || chatId !== getActiveChatId() || isLevelUpAgentActive(chatId)) return;
-            try {
-                await checkAndTriggerAutoGenerations(refreshAll);
-            } catch (error) {
-                console.error('[RPG Tracker] Automatic artwork scan failed:', error);
-            }
-        });
-    }
-
-    void refreshAgentManifestIfVisible().catch(() => { });
+let lastArtScan;
+function scheduleMemoArtworkScan(chatId, memo) {
+    const signal = getChatViewSignal();
+    if (!chatId || lastArtScan?.signal === signal && lastArtScan.memo === memo) return;
+    const scan = lastArtScan = { signal, memo };
+    scheduleDeferred(async () => {
+        if (signal.aborted || scan !== lastArtScan || chatId !== getActiveChatId() || isLevelUpAgentActive(chatId)) {
+            if (scan === lastArtScan) lastArtScan = null;
+            return;
+        }
+        try {
+            await checkAndTriggerAutoGenerations(refreshArtworkViews);
+        } catch (error) {
+            if (scan === lastArtScan) lastArtScan = null;
+            console.error('[RPG Tracker] Automatic artwork scan failed:', error);
+        }
+    });
 }
 
 export function syncMemoView() {
@@ -258,7 +293,7 @@ export function syncMemoView() {
     const index = getTrackerHistoryIndex(history);
     const currentPos = index + 1;
 
-    if (getTrackerHistoryIndex() === -1) {
+    if (index === -1) {
         // LIVE stone
         renderCommittedMemo(textarea, view.tracker.currentMemo);
         textarea.readOnly = !view.chatId;
@@ -266,24 +301,20 @@ export function syncMemoView() {
         navLabel.title = 'Current Live State';
     } else {
         // Snapshot stone
-        textarea.value = history.memos[index];
+        if (textarea.value !== history.memos[index]) textarea.value = history.memos[index];
         textarea.readOnly = true;
         navLabel.classList.add('clickable');
         navLabel.title = 'Click to RESTORE this state as LIVE';
     }
 
-    if (currentPos === 0) {
-        navLabel.textContent = '[ LIVE ]';
-    } else {
-        navLabel.textContent = `[ -${currentPos} 🔄 ]`;
-    }
+    const label = currentPos === 0 ? '[ LIVE ]' : `[ -${currentPos} 🔄 ]`;
+    if (navLabel.textContent !== label) navLabel.textContent = label;
 
     if (btnBack) btnBack.disabled = !view.chatId || (!history.stale && currentPos >= history.memos.length);
     if (btnFwd) btnFwd.disabled = currentPos <= 0;
 
-    if (counter) {
-        counter.textContent = `~${Math.round(textarea.value.length / 2.62)} tokens`;
-    }
+    const count = `~${Math.round(textarea.value.length / 2.62)} tokens`;
+    if (counter && counter.textContent !== count) counter.textContent = count;
     syncEconomyAnchorView();
 
     // Update delta panel: always show the diff that created the currently-viewed state
@@ -299,7 +330,7 @@ export function syncMemoView() {
             const previous = history.memos[activeIdx + 1] || '';
             deltaHtml = computeDelta(previous, current);
         }
-        deltaPanel.innerHTML = deltaHtml;
+        updateRegion(deltaPanel, deltaHtml);
     }
 
     // Day/Night Cycle — tint all tracker panels + header sky badge from [TIME].
@@ -307,5 +338,6 @@ export function syncMemoView() {
     applyPanelBackgroundToDom();
 
     refreshRenderedView();
+    if (!getCombatTrackerDisplayOverride(view.chatId)) scheduleMemoArtworkScan(view.chatId, view.tracker.currentMemo);
     void refreshImmersionView();
 }

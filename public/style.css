@@ -858,7 +858,17 @@ body .panelControlBar {
     }
 }
 
+#generation-session-status-anchor { position: relative; z-index: 1; }
+
+#generation-session-status-stack {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    pointer-events: none;
+}
+
 #generation-session-status {
+    pointer-events: auto;
     white-space: normal;
     padding: 8px 12px;
     border: 1px solid var(--SmartThemeBorderColor);
@@ -869,12 +879,13 @@ body .panelControlBar {
 }
 
 #generation-session-status[hidden] { display: none; }
+#generation-session-status:not(:has(button)) { pointer-events: none; }
 #generation-session-status[data-status="blocked"],
 #generation-session-status[data-status="connection-error"] { border-color: #d49b36; }
 .generation-session-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .generation-session-actions .menu_button { width: max-content; white-space: nowrap; flex: none; }
 
-#generation-session-status[data-theme="map-architect"] {
+#generation-session-status[data-theme="map-architect"]:not([hidden]) {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -1064,7 +1075,8 @@ body .panelControlBar {
     transition: opacity var(--animation-duration-2x);
 }
 
-#rightSendForm>div:hover,
+#rightSendForm>div:not(#mes-stop-slot):hover,
+#mes_stop:hover,
 #leftSendForm>div:hover,
 #delete_last_message_btn:hover:enabled,
 #redo_last_message_btn:hover:enabled {
@@ -1076,11 +1088,14 @@ body .panelControlBar {
     order: 2;
 }
 
+#rightSendForm > #mes-stop-slot { flex: 0 0 var(--bottomFormBlockSize); cursor: auto; opacity: 1; }
+
 #send_form .mes_stop {
     display: none;
-    order: 2;
-    padding-right: 2px;
-    place-self: center;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
     transition: var(--animation-duration-2x);
     opacity: 0.7;

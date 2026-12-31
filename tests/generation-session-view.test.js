@@ -50,7 +50,9 @@ describe('actionable generation status region', () => {
         expect(container.replaceChildren).toHaveBeenCalledTimes(1);
         expect(container.children[1].children[0]).toBe(button);
         renderGenerationStatus(container, { ...state, disabled: true }, action);
-        expect(container.children[1].children[0].disabled).toBe(true);
+        expect(container.children[1].children[0]).toBe(button);
+        expect(button.disabled).toBe(true);
+        expect(container.replaceChildren).toHaveBeenCalledTimes(1);
         renderGenerationStatus(container, { kind: 'idle', actions: [] }, action);
         expect(container.hidden).toBe(true); expect(container.children).toEqual([]);
     });

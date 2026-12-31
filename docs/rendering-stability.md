@@ -1,0 +1,23 @@
+# Multihog rendering during background work
+
+## Implemented behavior
+
+Generation snapshots, previews, and committed lifecycle notifications have separate responsibilities. [The generation session](../public/scripts/multihog/generation-session.js) checks the active chat view, run, and draft ordering before applying a snapshot. The [assistant row filter](../public/scripts/multihog/generation-draft-display.js) compares the message inputs after combat reveal gating. Repeated checkpoints and job-only updates can still advance session state without repainting the assistant. Interrupt arrivals, cancellation, canonical replies, and explicit combat release still reach the row renderer.
+
+[The Agent Console](../public/scripts/extensions/multihog/src/ui/panel/agent-terminal.js) reconciles individual buffered rows in one animation frame. A changed row updates without removing its neighbors, and toggling commit details keeps the original button. Token Stream extends the existing text node. The panel retains buffered data for inactive tabs, and the selected tab catches up on opening. The terminal follows new output when already at the bottom.
+
+The generation status, combat banner, and Direct Pilot preview share an anchored status area above the controls. Header and composer Stop controls have reserved space. Direct Step and Pause, and independent simulation's Run and Stop options, share slots. [Generation status](../public/scripts/multihog/generation-session-view.js) preserves action elements across text-only changes and disables them in place while an action is pending. Combat progress takes the live path only when the snapshot has combat data or owns an existing combat presentation. The status area can overlap the lowest part of the chat when expanded.
+
+[Committed lifecycle routing](../public/scripts/multihog/lifecycle-client.js) distinguishes render targets from notifications. Chat-only saves and image completions without a visual commit do not cause a campaign bootstrap. Artwork updates reach the Tracker, prose portraits, and visible records or scene. Map-only changes reach the scene. The active-lore list reads when its scope changes or a prompt changes the active keys. Scheduler and tracker commits can update World Progression labels without inspecting the lore catalog. Campaign Records stage replacement content before swapping it in, reuse inspected records for artwork-only repaints, and retain the current editor while it has focus. Chat view signals and lore scope checks fence asynchronous display work. The authoritative revision, edit, and recovery contracts continue to apply.
+
+Tracker cards, detached displays, day/night badges, scene markup, and independent simulation status nodes skip unchanged writes. The independent panel retains its existing server status and timeline refreshes and paints the live preview from the dedicated stream.
+
+## Offline verification
+
+The extension tests cover terminal row identity, mutable entries, bounded-feed eviction, rapid event bursts and clear, inactive/background routing, preservation of a mounted records view while replacement is loading, and rejection of results from detached chat views. The Jest generation suites cover assistant snapshot deduplication, streaming, interrupts, canonical finalization, cancellation, retries, and reconnection. These are counts of DOM operations and render calls in offline fixtures.
+
+The former terminal handler assigned the whole feed's HTML for each structured step and replaced token text on each frame. In the regression fixture, two new steps and a repeated paint request schedule one frame, render two new rows, and perform zero feed replacements. An identical campaign records refresh in the fixture leaves the original node mounted and performs zero child replacements. The previous renderer cleared and rebuilt the list on each request. Text-only and action-disabled changes to generation status preserve the same controls. These checks do not measure browser layout or frame time.
+
+## Contributor visual checks
+
+Verify the status area at narrow widths in both themes, particularly where combat controls, Pilot output, Map Architect, or recovery actions overlap the last chat message. While Auto Direct and automatic combat advance, check that the composer, navigation and actions keep their positions and that scrolling, selection and editing remain comfortable. Exercise the same interactions with a detached terminal, a collapsed panel, and an independent simulation running continuously. A valid change to a rendered memo card or campaign-record layout can still require rebuilding that region.

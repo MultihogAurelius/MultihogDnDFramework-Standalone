@@ -120,22 +120,37 @@ export function decorateMessagePortraits(root, message, streaming = false) {
     if (activePreview && !activePreview.anchor.isConnected) scheduleHidePreview(activePreview.anchor);
 }
 
+const paragraphPortraits = new WeakMap();
+
 export function refreshProsePortraits() {
-    hidePreviewNow();
     const state = readVisualState();
     const playerNames = playerPortraitNames(state);
+    const match = state.enablePortraits === false || state.prosePortraits === false
+        ? () => [] : prosePortraitMatcher(state, playerNames);
     for (const root of document.querySelectorAll('#chat .mes[is_user="false"]:not([is_system="true"]) .mes_text')) {
-        drafts.delete(root);
-        root.querySelectorAll('.mh-portrait-name').forEach(label => label.replaceWith(label.textContent));
-        root.querySelectorAll(':scope > p').forEach(paragraph => paragraph.normalize());
-        if (!root.querySelector('.mh-combat-turn')) decorateProse(root.querySelectorAll(':scope > p'), state, playerNames);
+        const draft = drafts.get(root);
+        if (draft) Object.assign(draft, { state, playerNames, match });
+        if (!root.querySelector('.mh-combat-turn')) paintProsePortraits(root.querySelectorAll(':scope > p'), match);
     }
+    if (activePreview && !activePreview.anchor.isConnected) hidePreviewNow();
 }
 
 function decorateProse(paragraphs, state, playerNames, draft = {}) {
     if (state.enablePortraits === false || state.prosePortraits === false) return;
-    const match = draft.match ??= prosePortraitMatcher(state, playerNames);
+    paintProsePortraits(paragraphs, draft.match ??= prosePortraitMatcher(state, playerNames));
+}
+
+function paintProsePortraits(paragraphs, match) {
     for (const paragraph of paragraphs) {
+        const signature = JSON.stringify(match(paragraph.textContent || ''));
+        if ((paragraphPortraits.get(paragraph) || '[]') === signature) continue;
+        paragraphPortraits.set(paragraph, signature);
+        const oldLabels = paragraph.querySelectorAll('.mh-portrait-name');
+        if (oldLabels.length) {
+            oldLabels.forEach(label => label.replaceWith(label.textContent));
+            paragraph.normalize();
+        }
+        if (signature === '[]') continue;
         const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
         const nodes = [];
         while (walker.nextNode()) {

@@ -767,3 +767,25 @@ export function createGenerationDraftDisplay({
         drainInterrupts,
     };
 }
+
+/** Compare the inputs consumed by the assistant row, after combat reveal gating. */
+export function createAssistantSnapshotFilter() {
+    let previous;
+    return (view, run, { forceCommit = false } = {}) => {
+        if (view.aborted || !run.assistantMessageId) return false;
+        const canonical = run.assistantMessage;
+        const draft = run.draft;
+        const payload = draft?.payload;
+        const extra = payload?.extra;
+        const interrupts = run.interruptMessages || payload?.interruptMessages || [];
+        const terminal = ['finalized', 'failed', 'aborted', 'barrier_failed'].includes(run.status);
+        const inputs = [
+            view, run.id, run.assistantMessageId, run.selectedVariantId, terminal,
+            Boolean(canonical), canonical?.revision, Boolean(payload), payload?.mes, payload?.name,
+            JSON.stringify(extra), JSON.stringify(interrupts.map(message => message.message_id)),
+        ];
+        if (!forceCommit && previous?.every((value, index) => value === inputs[index])) return false;
+        previous = inputs;
+        return true;
+    };
+}

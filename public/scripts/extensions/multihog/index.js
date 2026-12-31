@@ -6,7 +6,7 @@ import { isAdmin } from '../../user.js';
 import { showSettingsConfirmPopup, withSettingsPopupTheme } from './src/ui/settings-popup.js';
 import { refreshSettingsView } from '../../multihog/settings-view.js';
 import { registerLayoutResetCommand } from '../../multihog/layout-reset-command.js';
-import { refreshAll, refreshRenderedView, syncMemoView } from '../../multihog/tracker-view.js';
+import { refreshArtworkViews, refreshRenderedView, syncMemoView } from '../../multihog/tracker-view.js';
 import { isAgentPanelVisible, scheduleAgentManifestRefresh, refreshAgentManifestNow, refreshLorebookAgentViewsNow } from "../../multihog/agent-view-refresh.js";
 import { showPortraitSettingsMenu, showLocationImageSettingsMenu } from '../../multihog/visual-settings-dialogs.js';
 import { showRelationshipSettings } from '../../multihog/relationship-settings.js';
@@ -53,7 +53,7 @@ import { bindSkeletonSourceControls } from '../../multihog/skeleton-source-contr
 import { bindWorldNextDueControl } from '../../multihog/world-next-due-control.js';
 import { installPromptReleaseUpdates } from '../../multihog/prompt-release-ui.js';
 import { bindNativePromptResets } from '../../multihog/native-prompt-resets.js';
-import { escapeHtmlWithColor, renderLorebookTerminal, MARKER_TYPE_MAP, getMarkerLibraryKeys } from "./renderer.js";
+import { escapeHtmlWithColor, renderLorebookTerminal, terminalCommitKey, MARKER_TYPE_MAP, getMarkerLibraryKeys } from "./renderer.js";
 import { initializeDebugViewer, refreshDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
@@ -143,7 +143,7 @@ import { startPreparation } from '../../multihog/spell-preparation-ui.js';
 import { resumeAfterRest } from '../../../script.js';
 import { restContinuation } from '../../multihog/spell-preparation.js';
 import { refreshImmersionView, resetSceneView } from './src/ui/panel/panel-scene-view.js';
-import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
+import { campaignRefreshTargets, createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
 import { bindRelationshipFeedback } from '../../multihog/relationship-feedback.js';
 import { generateCustomField } from '../../multihog/custom-field-generation-client.js';
 import { renderCustomFieldPreview } from './renderer.js';
@@ -224,7 +224,7 @@ function onNativeConfigurationSaved({ keys = [] } = {}) {
         const auto = ['portraitAutoGeneratePlayer', 'portraitAutoGenerateParty', 'portraitAutoGenerateEnemies', 'portraitAutoGenerateNpcs', 'portraitAutoGenerateLocations'];
         const selected = keys.filter(key => auto.includes(key));
         if (selected.length && Object.values(readStateComponent('global-config', { fields: selected }).value).some(Boolean)) {
-            void forceCheckAutoGenerations(refreshAll).catch(error => console.error('[Multihog] Automatic image check failed:', error));
+            void forceCheckAutoGenerations(refreshArtworkViews).catch(error => console.error('[Multihog] Automatic image check failed:', error));
         }
         if (keys.includes('portraitAutoGenerateSceneView')) {
             const cfg = readStateComponent('global-config', { fields: ['portraitAutoGenerateSceneView', 'locationImages', 'portraitGeneratorSource'] }).value;
@@ -362,6 +362,7 @@ export async function openCommittedChat(identity) {
         if (signal.aborted || getActiveDatabaseCampaignId() !== resolvedId) return;
     }
     displayedChatId = resolvedId;
+    relationshipDisplayChanged();
     resetSceneView();
     resetServerGenerationProgress();
     loadChatState(resolvedId);
@@ -442,42 +443,53 @@ export function installWandTrackerToggle() {
     $(menu).append(wandToggle);
 }
 
+let lastRelationshipPaint;
+function relationshipDisplayChanged() {
+    const chatId = getActiveDatabaseCampaignId();
+    if (!chatId) return false;
+    const signal = getChatViewSignal();
+    const values = readStateComponent('tracker', { chatId, fields: [
+        'npcRelationshipMax', 'npcRelationshipValues', 'npcRelationshipLog',
+    ] }).value;
+    const key = JSON.stringify(values);
+    const changed = lastRelationshipPaint?.signal !== signal || lastRelationshipPaint.key !== key;
+    lastRelationshipPaint = { signal, key };
+    return changed;
+}
+
 /** Re-render the panels that read campaign state a server-owned job just committed. */
-function applyServerCampaignRefresh({ components = [], loreScopeChanged = false } = {}) {
-    if (components.includes('tracker') || components.includes('map')) {
+function applyServerCampaignRefresh(changes) {
+    const targets = campaignRefreshTargets(changes);
+    if (targets.tracker) {
         clearCombatTrackerDisplayOverride(getActiveDatabaseCampaignId());
-        resetTrackerHistorySelection();
         syncMemoView();
         syncPendingLevelUpBanner(document);
         syncLevelUpChoicesRef?.();
     }
-    if (components.includes('campaign-config')) {
-        refreshLevelUpDocsControls(document);
+    if (targets.config) refreshLevelUpDocsControls(document);
+    if (isAgentPanelVisible() && !targets.lore && (targets.config || targets.tracker || targets.scheduler)) {
+        void trackerPanel?.renderRouter({ statusOnly: true });
     }
-    if (components.includes('visual')) {
-        if (!components.includes('tracker') && !components.includes('map')) {
-            refreshRenderedView();
-        }
-        refreshProsePortraits();
+    if (targets.scheduler) trackerPanel?.refreshSchedules();
+    if (targets.artwork) refreshArtworkViews();
+    const relationshipsChanged = targets.tracker && relationshipDisplayChanged();
+    if ((targets.records || relationshipsChanged) && isAgentPanelVisible()) {
+        void refreshLorebookAgentViewsNow().catch(() => {});
+    } else if (!targets.tracker && !targets.artwork && (targets.lore || targets.map)) {
+        void refreshImmersionView().catch(() => {});
     }
-    if (loreScopeChanged || components.some(component => component !== 'tracker')) {
-        void trackerPanel?.renderRouter();
-        if (isAgentPanelVisible()) void refreshLorebookAgentViewsNow();
-        else if (loreScopeChanged || components.includes('visual')) void refreshImmersionView();
-        scheduleAgentManifestRefresh();
-    }
-    if (loreScopeChanged) {
+    if (targets.lore) {
+        if (isAgentPanelVisible()) void trackerPanel?.renderRouter({ updateScene: false });
         document.dispatchEvent(new CustomEvent('rt_lore_history_changed', { detail: { source: 'server-pass' } }));
         setTimeout(() => {
             const chatId = getActiveDatabaseCampaignId();
             if (chatId && !isLevelUpAgentActive(chatId)) {
-                void checkAndTriggerAutoGenerations(refreshAll).catch(error => {
+                void checkAndTriggerAutoGenerations(refreshArtworkViews).catch(error => {
                     console.warn('[Multihog] Post-lore automatic art check failed:', error);
                 });
             }
         }, 0);
     }
-    document.dispatchEvent(new CustomEvent('rt_generation_tick'));
 }
 
 /** Refresh panels after a committed non-generation mutation, such as swipe selection. */
@@ -494,7 +506,6 @@ export async function offerCommittedLevelUps({ chatId, runId }) {
     if (identity.chatId !== chatId || identity.state !== 'loaded') return;
     if (runId) await refreshCommittedCampaign(chatId);
     if (signal.aborted) return;
-    refreshRenderedView();
     syncPendingLevelUpBanner(document);
 }
 
@@ -503,8 +514,9 @@ let handleCommittedGenerationEvents = () => {};
 function startCommittedLifecycleFeed() {
     const refresh = async (force = false, loreChanged = false, visualChanged = false) => {
         const chatId = getActiveDatabaseCampaignId();
+        const signal = getChatViewSignal();
         const result = await refreshDatabaseCampaign(chatId, { includeGlobal: true, force });
-        if (chatId !== getActiveDatabaseCampaignId() || result.eventCursor == null) {
+        if (signal.aborted || chatId !== getActiveDatabaseCampaignId() || result.eventCursor == null) {
             throw new Error('The active chat changed during committed refresh; retrying for the new identity.');
         }
         const components = visualChanged && !result.components.includes('visual')
@@ -519,12 +531,14 @@ function startCommittedLifecycleFeed() {
     let deferredRefresh = null;
     let deferredLevelUpEvents = [];
     let deferredChatId = null;
+    let deferredView = null;
     const flushDeferredLifecycle = event => {
         const activeChatId = getActiveDatabaseCampaignId();
-        if (deferredChatId && activeChatId !== deferredChatId) {
+        if (deferredView?.aborted || (deferredChatId && activeChatId !== deferredChatId)) {
             deferredRefresh = null;
             deferredLevelUpEvents = [];
             deferredChatId = null;
+            deferredView = null;
             return;
         }
         const reason = event?.type === 'rt_combat_reveal_sync' ? event.detail?.reason : null;
@@ -544,12 +558,13 @@ function startCommittedLifecycleFeed() {
         deferredRefresh = null;
         deferredLevelUpEvents = [];
         deferredChatId = null;
+        deferredView = null;
         if (pendingRefresh?.adopted) {
             flushHeldStateViewNotifications();
             if (pendingRefresh.adopted.globalChanged) refreshSettingsView();
             applyServerCampaignRefresh({ components: [...pendingRefresh.adopted.components], loreScopeChanged: pendingRefresh.adopted.loreScopeChanged });
             for (const ev of pendingLevelUps) {
-                void offerCommittedLevelUps({ chatId: ev.chatId, runId: ev.generationId, variantId: ev.variantId })
+                void offerCommittedLevelUps({ chatId: ev.chatId })
                     .catch(error => toastr.error(error.message, 'Level-Up Agent'));
             }
         } else if (pendingRefresh) {
@@ -592,12 +607,14 @@ function startCommittedLifecycleFeed() {
             }
         },
         onEvents: async events => {
+            const batchView = getChatViewSignal();
             const summary = summarizeLifecycleBatch(events, getActiveDatabaseCampaignId());
             const activeChatId = getActiveDatabaseCampaignId();
             const defer = isLifecycleVisualDeferred(activeChatId);
             if (summary.refresh) {
                 if (defer) {
                     deferredChatId = activeChatId;
+                    deferredView = batchView;
                     deferredRefresh = {
                         loreChanged: Boolean(deferredRefresh?.loreChanged || summary.loreChanged),
                         visualChanged: Boolean(deferredRefresh?.visualChanged || summary.visualChanged),
@@ -606,33 +623,48 @@ function startCommittedLifecycleFeed() {
                     // Smooth Streaming only hides prose and tracker text; adopt committed state now so Visuals/Map and the location background switch when generation finishes.
                     if (!isCombatTrackerRefreshDeferred(activeChatId)) {
                         const result = await refreshDatabaseCampaign(activeChatId, { includeGlobal: true, silent: true });
-                        if (activeChatId === getActiveDatabaseCampaignId() && result.eventCursor != null) {
-                            const adopted = deferredRefresh.adopted || { components: new Set(), loreScopeChanged: false, globalChanged: false };
-                            adopted.globalChanged = adopted.globalChanged || Boolean(result.globalChanged);
-                            for (const component of result.components) adopted.components.add(component);
-                            if (summary.visualChanged) adopted.components.add('visual');
-                            adopted.loreScopeChanged = adopted.loreScopeChanged || result.loreScopeChanged || summary.loreChanged;
-                            deferredRefresh.adopted = adopted;
-                            void refreshImmersionView().catch(() => {});
+                        if (!batchView.aborted && activeChatId === getActiveDatabaseCampaignId() && result.eventCursor != null) {
+                            // The last reveal can finish while the read is in flight.
+                            if (!deferredRefresh) {
+                                flushHeldStateViewNotifications();
+                                if (result.globalChanged) refreshSettingsView();
+                                const components = summary.visualChanged ? [...result.components, 'visual'] : result.components;
+                                applyServerCampaignRefresh({ components, loreScopeChanged: result.loreScopeChanged || summary.loreChanged });
+                            } else {
+                                const adopted = deferredRefresh.adopted || { components: new Set(), loreScopeChanged: false, globalChanged: false };
+                                adopted.globalChanged = adopted.globalChanged || Boolean(result.globalChanged);
+                                for (const component of result.components) adopted.components.add(component);
+                                if (summary.visualChanged) adopted.components.add('visual');
+                                adopted.loreScopeChanged = adopted.loreScopeChanged || result.loreScopeChanged || summary.loreChanged;
+                                deferredRefresh.adopted = adopted;
+                                if (adopted.loreScopeChanged || result.components.some(component => ['map', 'tracker', 'visual', 'campaign-config'].includes(component)) || summary.visualChanged) {
+                                    void refreshImmersionView().catch(() => {});
+                                }
+                            }
                         }
                     }
                 } else {
                     await refresh(false, summary.loreChanged, summary.visualChanged);
                 }
             }
+            if (batchView.aborted) throw new Error('The active chat changed during committed refresh; retrying for the new identity.');
             handleCommittedGenerationEvents(summary.events);
             for (const event of summary.events) {
                 if (event.type !== 'turn:barrier-satisfied') continue;
-                if (defer) {
+                if (isLifecycleVisualDeferred(activeChatId)) {
                     deferredChatId = activeChatId;
+                    deferredView = batchView;
                     deferredLevelUpEvents.push(event);
                 } else {
-                    void offerCommittedLevelUps({ chatId: event.chatId, runId: event.generationId, variantId: event.variantId })
+                    void offerCommittedLevelUps({ chatId: event.chatId, runId: summary.refresh ? undefined : event.generationId, variantId: event.variantId })
                         .catch(error => toastr.error(error.message, 'Level-Up Agent'));
                 }
             }
-            if (summary.events.some(event => ['prompt:snapshot-committed', 'generation:finalized', 'generation:failed', 'turn:barrier-satisfied'].includes(event.type))) {
-                void trackerPanel?.renderRouter();
+            if (summary.events.some(event => event.type === 'prompt:snapshot-committed') && !summary.loreChanged && isAgentPanelVisible()) {
+                void trackerPanel?.renderRouter({ updateScene: false });
+            }
+            if (!summary.loreChanged && summary.events.some(event => event.type === 'generation:finalized' || event.type === 'turn:barrier-satisfied')) {
+                document.dispatchEvent(new CustomEvent('rt_generation_tick'));
             }
         },
         onReset: () => {
@@ -640,6 +672,7 @@ function startCommittedLifecycleFeed() {
             deferredRefresh = null;
             deferredLevelUpEvents = [];
             deferredChatId = null;
+            deferredView = null;
             return refresh(true, true);
         },
         onError: error => {
@@ -709,7 +742,7 @@ function createPanel() {
         openPcSectionEditor,
         parseInWorldTime,
         refreshAgentManifestNow,
-        refreshAll,
+        refreshArtworkViews,
         refreshDayNightCycleFromMemo,
         refreshLorebookAgentViewsNow,
         refreshRenderedView,
@@ -717,6 +750,7 @@ function createPanel() {
         removeAllPortraits,
         renderImmersionViewHtml,
         renderLorebookTerminal,
+        terminalCommitKey,
         resolveLocationImageWithMeta,
         resolvePortraitSrcForPlayerCharacter,
         runMapEvolutionPass,

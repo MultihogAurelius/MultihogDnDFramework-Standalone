@@ -746,7 +746,10 @@
     outline: none;
 }
 
-.rpg-tracker-stop-btn:hover {
+.rpg-tracker-stop-btn:disabled { visibility: hidden; }
+
+.rpg-tracker-stop-btn:hover,
+.rpg-tracker-stop-btn:focus-visible {
     opacity: 1;
     color: #ff2222;
     transform: scale(1.1);
@@ -14108,10 +14111,8 @@ dialog.popup.rt-help-popup {
     box-shadow: 0 0 8px rgba(255, 255, 255, 0.4), 0 0 16px rgba(255, 255, 255, 0.18);
     animation: rt-next-actor-pulse 2s ease-in-out infinite;
 }
-.rt-combat-init-banner > .rt-batch-next[hidden] { display: none; }
+.rt-combat-init-banner > .rt-batch-next[hidden] { display: flex; visibility: hidden; }
 .rt-combat-init-banner > .rt-batch-next + .rt-batch-controls { grid-column: 3; justify-self: end; margin-left: 0; }
-.rt-combat-init-banner:has(> .rt-batch-next[hidden]) { display: flex; flex-wrap: wrap; justify-content: flex-start; }
-.rt-combat-init-banner:has(> .rt-batch-next[hidden]) .rt-combat-init-text { flex: 1 1 220px; }
 @keyframes rt-next-actor-pulse {
     0%, 100% {
         border-color: rgba(255, 255, 255, 0.45);
@@ -14140,7 +14141,12 @@ dialog.popup.rt-help-popup {
 .rt-batch-more-menu { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 40; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 6px; border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.25)); background: var(--SmartThemeBlurTintColor, rgba(24, 24, 28, 0.96)); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); backdrop-filter: blur(8px); min-width: max-content; }
 .rt-batch-more-menu .menu_button { display: inline-flex; align-items: center; gap: 6px; width: max-content; white-space: nowrap; margin: 0; }
 .rt-batch-retry-combat { border-color: rgba(248, 113, 113, 0.55); }
-.rt-batch-controls [hidden], .rt-combat-init-spinner[hidden] { display: none; }
+.rt-batch-controls [hidden] { display: none; }
+.rt-batch-controls .rt-batch-next[hidden], .rt-combat-init-spinner[hidden] { display: inline-flex; visibility: hidden; }
+#generation-session-status-stack .rt-combat-init-banner {
+    background: linear-gradient(rgba(239, 68, 68, 0.14), rgba(239, 68, 68, 0.14)), var(--SmartThemeBlurTintColor);
+    pointer-events: auto;
+}
 .rt-batch-mode[aria-pressed="true"] { border-color: #34d399; }
 #chat .mes.rt-levelup-intermediate { display: none !important; }
 .mes_text .rt-levelup-choices.is-resolved button { opacity: 0.58; cursor: default; }
@@ -15053,7 +15059,6 @@ body:not(.documentstyle, .hideChatAvatars) #chat .mh-combat-turn img {
     pointer-events: none;
 }
 
-#sheld:has(#rt-combat-init-banner) #chat:not(.rt-story):has(> .mes)::after,
 body:not(.documentstyle, .hideChatAvatars) #chat:not(.rt-story):has(> .last_mes .mh-combat-turn img)::after {
     flex-basis: calc(var(--avatar-base-width, 50px) + 24px);
 }
@@ -15970,7 +15975,7 @@ html.rt-cyoa-active #send_textarea::placeholder {
 .rt-aw-world-preview { margin: 5px 0 8px; font-size: 11px; line-height: 1.4; opacity: .78; overflow-wrap: anywhere; }
 .rt-independent-simulation [data-runtime] { position: relative; padding: 9px 10px; border-radius: 8px; background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; gap: 4px; }
 .rt-simulation-identity { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-.rt-independent-simulation [data-runtime][data-working="true"] { padding-inline-start: calc(20px + .85em); }
+.rt-independent-simulation [data-runtime] { padding-inline-start: calc(20px + .85em); }
 .rt-independent-simulation [data-runtime][data-working="true"]::before,
 .rt-sim-writing[data-working="true"]::before {
     content: "";
@@ -16369,6 +16374,12 @@ html.rt-cyoa-active #send_textarea::placeholder {
     white-space: nowrap;
 }
 
+.rt-spectator-advance-slot, .rt-sim-continuous-slot { display: inline-grid; }
+.rt-spectator-advance-slot > button, .rt-sim-continuous-slot > button { grid-area: 1 / 1; }
+.rt-spectator-advance-slot > button[hidden],
+.rt-sim-continuous-slot > button[hidden],
+.rt-independent-simulation button[data-action="cancel-tick"][hidden] { display: inline-flex; visibility: hidden; }
+
 .rt-spectator-actions,
 .rt-spectator-drawer-actions {
     display: flex;
@@ -16451,6 +16462,12 @@ html.rt-cyoa-active #send_textarea::placeholder {
     line-height: 1.4;
     white-space: pre-wrap;
     word-break: break-word;
+}
+#generation-session-status-stack > .rt-spectator-pilot-stream {
+    background: linear-gradient(rgba(13, 148, 136, 0.12), rgba(13, 148, 136, 0.12)), var(--SmartThemeBlurTintColor);
+    max-height: min(9em, 25dvh);
+    overflow: auto;
+    pointer-events: auto;
 }
 .rt-spectator-pilot-stream.is-thinking {
     font-style: italic;

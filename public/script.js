@@ -294,7 +294,7 @@ import {
 import { resolveNativeUtilityProfile } from './scripts/native-generation-profile.js';
 import { createGenerationSession } from './scripts/multihog/generation-session.js';
 import { getDistanceUnits } from './scripts/multihog/distance-units.js';
-import { createGenerationDraftDisplay } from './scripts/multihog/generation-draft-display.js';
+import { createAssistantSnapshotFilter, createGenerationDraftDisplay } from './scripts/multihog/generation-draft-display.js';
 import { multihogFetchJson } from './scripts/multihog/api-fetch.js';
 import { getSharedCombatSliceGate } from './scripts/multihog/combat-slice-gate.js';
 import { registerCombatVisibleLengthReader, syncCombatInitBannerFromRun } from './scripts/multihog/combat-init-banner.js';
@@ -2224,13 +2224,15 @@ function syncRedoLastMessageButton() {
 }
 
 let pendingInterruptFlush = null;
+const shouldRenderAssistantSnapshot = createAssistantSnapshotFilter();
 function renderAssistantSnapshot(incomingRun, { livePreview = false, forceCommit = false } = {}) {
     const gateView = combatSliceGate.getView(incomingRun.id);
     const run = gateView?.active && (gateView.gated || gateView.holdFinalCommit)
         ? combatSliceGate.gateRunForDisplay(incomingRun)
         : incomingRun;
-    const previous = chat.find(message => message.message_id === run.assistantMessageId);
+    if (!shouldRenderAssistantSnapshot(getChatViewSignal(), run, { forceCommit })) return;
     const previousIndex = chat.findIndex(message => message.message_id === run.assistantMessageId);
+    const previous = chat[previousIndex];
     const assistantDom = previousIndex >= 0 ? chatElement.find(`.mes[mesid="${previousIndex}"]`).first() : $();
     const beforeIds = new Set(chat.map(message => message?.message_id).filter(Boolean));
     const priorInterruptIndices = chat.reduce((acc, msg, idx) => (
@@ -2447,6 +2449,8 @@ combatSliceGate.subscribe(({ reason, view }) => {
         });
     }
 });
+let generationStatusFrame;
+let latestGenerationStatus;
 const generationSession = createGenerationSession({
     resolveCombatProfile: async () => (await resolveTurnNarrator(await readFirstPartyGenerationConfiguration())).profileId,
     requestOptions: () => ({ headers: getRequestHeaders() }),
@@ -2484,10 +2488,15 @@ const generationSession = createGenerationSession({
                 generationDraftDisplay.reset();
                 combatSliceGate.reset();
             }
+            const previousRunId = activeServerRunId;
             activeServerRunId = isUnresolvedServerRun(run) ? run.id : null;
-            if (!activeServerRunId) void flushPendingChatSaves();
+            if (previousRunId && !activeServerRunId) void flushPendingChatSaves();
             if (activeServerRunId && is_send_press) showStopButton();
-            renderGenerationStatus(document.getElementById('generation-session-status'), status, actOnGenerationSession);
+            latestGenerationStatus = status;
+            generationStatusFrame ??= requestAnimationFrame(() => {
+                generationStatusFrame = null;
+                renderGenerationStatus(document.getElementById('generation-session-status'), latestGenerationStatus, actOnGenerationSession);
+            });
         },
         onQueued(queued, options) {
             if (options.mode && options.mode !== 'append') return;
@@ -2515,7 +2524,7 @@ const generationSession = createGenerationSession({
         },
         onSnapshot(run, { renderMessage, livePreview = false, durableRun = null }) {
             combatSliceGate.observeRun(durableRun || run, { renderMessage, messageRun: run, smoothStreaming: generationDraftDisplay.isSmoothStreaming() });
-            if (durableRun || !livePreview) syncFirstPartyServerRun(durableRun || run);
+            if (durableRun || !livePreview) syncFirstPartyServerRun(durableRun || run, getChatViewSignal());
             if (run?.mode !== 'manual' && run.id && run.id !== lastWorldInfoActivatedRunId) {
                 const activated = run.jobs?.find(job => job.kind === 'prompt-snapshot')?.output?.worldInfoActivated;
                 if (Array.isArray(activated) && activated.length) {
@@ -4933,7 +4942,8 @@ export function isStreamingEnabled() {
 }
 
 function showStopButton() {
-    $('#mes_stop').css({ 'display': 'flex' });
+    const stop = document.getElementById('mes_stop');
+    if (stop && stop.style.display !== 'flex') stop.style.display = 'flex';
 }
 
 function hideStopButton({ emitEnded = true } = {}) {

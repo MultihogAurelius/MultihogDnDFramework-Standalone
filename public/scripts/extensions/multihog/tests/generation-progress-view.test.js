@@ -12,7 +12,7 @@ import { resetServerGenerationProgress, syncServerGenerationProgress, updateAgen
 let stop, play;
 const run = (status, jobs, overrides = {}) => ({ id: 'run-a', chatId: 'chat-a', status, jobs, updatedAt: 1, ...overrides });
 beforeEach(() => {
-    stop = { style: {} }; play = { style: {} };
+    stop = { disabled: true, style: {} }; play = { style: {} };
     vi.stubGlobal('document', { getElementById: id => id === 'rt-agent-stop-btn' ? stop : id === 'rt-agent-router-manual-run' ? play : null });
     fixture.chatId = 'chat-a'; fixture.lore = false; fixture.updater = false; fixture.evolution = false;
     resetServerGenerationProgress(); vi.clearAllMocks();
@@ -24,17 +24,17 @@ it('shows automatic agent activity and offers a Stop button while server jobs ru
         { id: 'lore-a', kind: 'lorebook-cleanup', status: 'waiting_retry' }]));
     expect(fixture.tracker).toHaveBeenLastCalledWith(true);
     expect(fixture.progress).toHaveBeenCalledWith('thought', 'State Tracker: running.', expect.objectContaining({ chatId: 'chat-a', generationId: 'run-a', jobId: 'tracker-a' }));
-    expect(stop.style.display).toBe('flex'); expect(play.style.opacity).toBe('0.3');
-    updateAgentStatusIndicator(false); expect(stop.style.display).toBe('flex');
+    expect(stop.disabled).toBe(false); expect(play.style.opacity).toBe('0.3');
+    updateAgentStatusIndicator(false); expect(stop.disabled).toBe(false);
     syncServerGenerationProgress(run('finalized', [{ id: 'tracker-a', kind: 'state-tracker', status: 'succeeded', output: { changed: true } }], { updatedAt: 2 }));
     expect(fixture.progress).toHaveBeenLastCalledWith('result', 'State Tracker committed an update.', expect.any(Object));
     expect(fixture.tracker).toHaveBeenLastCalledWith(false);
-    expect(stop.style.display).toBe('none'); expect(play.style.opacity).toBe('');
+    expect(stop.disabled).toBe(true); expect(play.style.opacity).toBe('');
 });
 it('ignores other chats and stale run updates, and resets presentation on navigation', () => {
     const jobs = [{ id: 'map-a', kind: 'map-updater', status: 'running' }];
     syncServerGenerationProgress(run('streaming', jobs, { chatId: 'chat-b' }));
-    expect(stop.style.display).toBeUndefined();
+    expect(stop.disabled).toBe(true);
     syncServerGenerationProgress(run('streaming', jobs, { updatedAt: 10 }));
     syncServerGenerationProgress(run('finalized', [], { updatedAt: 9 }));
     expect(play.style.opacity).toBe('0.3');
@@ -63,15 +63,15 @@ it('routes tool phases and updater retry history to separate terminal tabs witho
 });
 it.each(['lore', 'updater'])('includes the %s manual-task owner without a callback registration', owner => {
     fixture[owner] = true; updateAgentStatusIndicator();
-    expect(stop.style.display).toBe('flex'); expect(play.style.opacity).toBe('0.3');
+    expect(stop.disabled).toBe(false); expect(play.style.opacity).toBe('0.3');
     fixture[owner] = false; updateAgentStatusIndicator();
-    expect(stop.style.display).toBe('none');
+    expect(stop.disabled).toBe(true);
 });
 it('keeps the global Stop button hidden during background Map Evolution', () => {
     fixture.evolution = true; updateAgentStatusIndicator();
-    expect(stop.style.display).toBe('none'); expect(play.style.opacity).toBe('');
+    expect(stop.disabled).toBe(true); expect(play.style.opacity).toBe('');
     syncServerGenerationProgress(run('streaming', [{ id: 'evo-a', kind: 'map-evolution', status: 'running' }], { updatedAt: 1 }));
-    expect(stop.style.display).toBe('none'); expect(play.style.opacity).toBe('');
+    expect(stop.disabled).toBe(true); expect(play.style.opacity).toBe('');
 });
 it('highlights the working Terminal/Direct Prompt tab buttons for server and manual agent work', () => {
     const makeTab = id => {

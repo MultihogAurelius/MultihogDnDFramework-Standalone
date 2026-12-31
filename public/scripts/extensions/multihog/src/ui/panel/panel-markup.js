@@ -39,7 +39,7 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass, ui = read
                     <span class="rt-header-title-desktop" title="Multihog Simulation Sandbox: A Systemic Multi-Agent RPG Engine">Multihog Simulation Sandbox: A Systemic Multi-Agent RPG Engine</span>
                     <span class="rt-header-title-mobile" style="display: none;" title="Multihog Simulation Sandbox: A Systemic Multi-Agent RPG Engine">Multihog Simulation Sandbox</span>
                     <div id="rt-daynight-badge-slot"></div>
-                    <button class="rpg-tracker-stop-btn" id="rpg-tracker-stop-btn" title="Stop Generation" style="display:none;">■</button>
+                    <button class="rpg-tracker-stop-btn" id="rpg-tracker-stop-btn" title="Stop Generation" disabled>■</button>
                 </div>
                 <div class="rpg-tracker-header-center" id="rpg-tracker-pause-banner"></div>
                 <div class="rpg-tracker-header-right">
@@ -69,7 +69,7 @@ export function buildPanelMarkup({ settings, agentPanelCollapsedClass, ui = read
                                 <div class="rt-menu-item" id="rt-research-map-evolution"><b>Map Evolution</b><small>Pick maps to evolve now</small></div>
                             </div>
                         </div>
-                        <button class="rpg-tracker-stop-btn" id="rt-agent-stop-btn" title="Stop Agent" style="display:none;">■</button>
+                        <button class="rpg-tracker-stop-btn" id="rt-agent-stop-btn" title="Stop Agent" disabled>■</button>
                         <button class="rpg-tracker-icon-btn" id="rt-agent-router-full-audit-panel" title="Run Full Audit (Chunked)" style="color: #ff5555;"><i class="fa-solid fa-book-journal-whills"></i></button>
                          <div id="rt-cleanup-menu-wrap" style="position:relative; display:inline-flex;">
                              <button class="rpg-tracker-icon-btn" id="rt-agent-router-cleanup" title="Cleanup Menu" style="color: #e67e22;"><i class="fa-solid fa-broom"></i></button>

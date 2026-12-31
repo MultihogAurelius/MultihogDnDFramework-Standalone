@@ -18,16 +18,22 @@ export function renderRuntimeStatus(root = globalThis.document, { state = readRu
     panel?.classList.toggle('is-disabled', !enabled);
     panel?.classList.toggle('is-paused', enabled && paused);
     const header = panel?.querySelector('.rpg-tracker-header');
-    if (header) header.style.pointerEvents = 'auto';
+    if (header && header.style.pointerEvents !== 'auto') header.style.pointerEvents = 'auto';
     const indicator = node('rpg-tracker-status');
     indicator?.classList.toggle('active', enabled);
     indicator?.classList.toggle('running', trackerBusy);
     const stop = node('rpg-tracker-stop-btn');
-    if (stop) stop.style.display = trackerBusy ? 'flex' : 'none';
+    if (stop && stop.disabled === trackerBusy) stop.disabled = !trackerBusy;
     const pause = node('rpg-tracker-pause-btn');
-    if (pause) { pause.textContent = !enabled || paused ? '▶' : '⏸'; pause.title = !enabled || paused ? 'Resume Tracker' : 'Pause Tracker'; }
+    if (pause) {
+        const glyph = !enabled || paused ? '▶' : '⏸';
+        const title = !enabled || paused ? 'Resume Tracker' : 'Pause Tracker';
+        if (pause.textContent !== glyph) pause.textContent = glyph;
+        if (pause.title !== title) pause.title = title;
+    }
     const banner = node('rpg-tracker-pause-banner');
-    if (banner) banner.textContent = enabled && paused ? 'TRACKER UPDATES PAUSED' : '';
+    const bannerText = enabled && paused ? 'TRACKER UPDATES PAUSED' : '';
+    if (banner && banner.textContent !== bannerText) banner.textContent = bannerText;
     const power = node('rpg-tracker-enable-btn');
     if (power) { power.style.opacity = enabled ? '' : '0.35'; power.title = enabled ? 'Disable Multihog Framework' : 'Enable Multihog Framework'; }
     const checkbox = node('rpg_tracker_enabled');
@@ -38,6 +44,7 @@ export function renderRuntimeStatus(root = globalThis.document, { state = readRu
 }
 
 export function setTrackerBusy(busy, root = globalThis.document) {
+    if (trackerBusy === Boolean(busy)) return;
     trackerBusy = Boolean(busy);
     renderRuntimeStatus(root);
 }

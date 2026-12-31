@@ -60,8 +60,8 @@ describe('panel router view', () => {
         expect(keys.textContent).toContain('unavailable'); expect(reportError).toHaveBeenCalledOnce();
     });
     it('unpins through an inspected intent, waits for acknowledgement, and suppresses overlapping actions', async () => {
-        let click, finish;
-        const button = { disabled: false, getAttribute: () => 'NPC:1', addEventListener: (_event, handler) => { click = handler; } };
+        let finish;
+        const button = { disabled: false, getAttribute: () => 'NPC:1' };
         const keys = { style: {}, innerHTML: '', querySelectorAll: selector => selector === '.rt-router-unpin-key' ? [button] : [] };
         const view = { scopeState: { value: { pinnedRouterKeys: ['NPC:1'], activeRouterKeys: ['NPC:2'] } }, entries: [{ id: 'NPC:1', entry: { content: 'Captain', comment: 'Sera' } }] };
         const mutate = vi.fn(() => new Promise(resolve => { finish = resolve; })), refreshManifest = vi.fn(), reportError = vi.fn();
@@ -73,9 +73,9 @@ describe('panel router view', () => {
         expect(keys.innerHTML).toContain('title="Unpin"');
         expect(keys.innerHTML).toContain('title="Deactivate"');
         expect(keys.innerHTML).not.toContain('title="Pin"');
-        const pending = click({ currentTarget: button, stopPropagation() {} });
+        const pending = button.onclick({ currentTarget: button, stopPropagation() {} });
         expect(button.disabled).toBe(true); expect(refreshManifest).not.toHaveBeenCalled();
-        await click({ currentTarget: button, stopPropagation() {} }); expect(mutate).toHaveBeenCalledOnce();
+        await button.onclick({ currentTarget: button, stopPropagation() {} }); expect(mutate).toHaveBeenCalledOnce();
         finish({ changed: true }); await pending;
         expect(mutate).toHaveBeenCalledWith(view, { action: 'set-pin', id: 'NPC:1', pinned: false });
         expect(button.disabled).toBe(false); expect(refreshManifest).toHaveBeenCalledWith('set-pin'); expect(reportError).not.toHaveBeenCalled();

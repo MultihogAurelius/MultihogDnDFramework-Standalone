@@ -105,6 +105,8 @@ Choose **Set up Direct** from the welcome panel to open the briefing. This creat
 - **Revision conflicts:** If chat metadata, orders, or control changes while the Pilot is deciding, Multihog discards the stale action instead of appending it. A same-tab save can refresh and retry; an edit from another tab or repeated conflicts pauses Direct with a visible error. An accepted Narrator turn still settles exactly once.
 - **Recovery:** Reopening Direct reattaches durable Pilot or Narrator work only when its saved identity and revisions still match. Retries reuse that work rather than duplicating a turn. If the turn-barrier status cannot be read, Direct pauses instead of starting another action.
 
+While Direct or another generation job runs, progress and recovery controls appear above the composer. The Agent Console follows new entries when you are already at the bottom. Scroll up to read earlier entries or switch tabs and return to the latest buffered output. Campaign Records keep the current content on screen while fresh records load.
+
 ## The Core Components
 
 1. **The System Prompt** â€” the brain of the Game Master (GM) / Narrator; game logic lives here.

@@ -8,12 +8,9 @@ export function isAgentPanelVisible() {
     if (!el) return false;
     const isDetached = localStorage.getItem('rpg_tracker_agent_detached') === 'true';
     if (isDetached) return el.style.display !== 'none';
-    return getPanelContentMode() === 'agent';
-}
-
-export async function refreshAgentManifestIfVisible() {
-    if (!isAgentPanelVisible()) return;
-    await refreshCampaignRecordsView();
+    const tracker = document.getElementById('rpg-tracker-panel');
+    return getPanelContentMode() === 'agent' && tracker?.style.display !== 'none'
+        && !tracker?.classList.contains('rt-panel-collapsed');
 }
 
 export function scheduleAgentManifestRefresh(force = false) {

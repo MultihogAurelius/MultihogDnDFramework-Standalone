@@ -251,7 +251,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
             toastr.error(`Quick Start failed: ${msg}`, 'Quick Start', { timeOut: 8000 });
         }
     } finally {
-        portraits?.endAutoGenerationHold?.(view?.refreshAll || null);
+        portraits?.endAutoGenerationHold?.(view?.refreshArtworkViews || null);
         _quickStartRunning = false;
         setQuickStartButtonLabel(root, QUICKSTART_BEGIN_LABEL);
         setQuickStartBusy(root, false);

@@ -10,6 +10,7 @@ import { isLorebookTaskRunning as isRouterRunning } from '../../../../../chat-su
 import { createPlayerCardEditor } from '../../../../../multihog/player-card-editor.js';
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 import { showWorldImport } from '../../../../../multihog/world-import-dialog.js';
+import { readCampaignLoreContext, readManifestPinTarget } from '../../../../../multihog/lore-catalog.js';
 import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
 import { readVisualState } from '../../../../../multihog/visual-state.js';
 import { readSceneViewState } from '../../../../../multihog/scene-state.js';
@@ -64,6 +65,8 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
     if (views.has(agentPanel)) return views.get(agentPanel);
     bindWorldButtons(agentPanel);
     let _manifestRenderGen = 0;
+    let renderedRecords;
+    let inspectedRecords;
     const toggleManifestPin = createManifestPinAction({ refreshManifest: source => refreshManifest(source), renderRouter });
     const entryActions = createManifestEntryActions({ refreshManifest: source => refreshManifest(source), renderRouter });
         // Tracks which lorebook folders are open across refreshes
@@ -417,7 +420,8 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
             if (agentPanel.isConnected === false) return;
             const chatId = getChatIdentity().chatId, signal = getChatViewSignal();
             const isCurrent = () => !signal.aborted && agentPanel.isConnected !== false && getChatIdentity().chatId === chatId;
-            if (source === 'auto' && agentPanel.style.display === 'none') {
+            const background = source === 'auto' || source === 'artwork';
+            if (background && agentPanel.style.display === 'none') {
                 void refreshImmersionView().catch(() => {});
                 return;
             }
@@ -431,20 +435,32 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
             const visualsOpen = !!(s.agentImmersionMode && (s.locationImages || hasActiveDungeonMap()));
             if (visualsOpen) return;
 
-            const list = agentPanel.querySelector('#rt-agent-manifest-list');
-            if (!list) return;
+            const host = agentPanel.querySelector('#rt-agent-manifest-list');
+            if (!host) return;
 
             const gen = ++_manifestRenderGen;
-            list.innerHTML = '';
-            // Helper: escape HTML to prevent XSS and rendering issues
-            const escapeHtml = (unsafe) => (unsafe || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
-
             try {
+                const hasCampaign = getChatIdentity().state === 'loaded';
+                const scopeId = hasCampaign ? readCampaignLoreContext()?.scopeId : null;
+                const cached = source === 'artwork' && inspectedRecords?.signal === signal && inspectedRecords.scopeId === scopeId;
+                const manifest = cached ? inspectedRecords.manifest : hasCampaign ? await getLorebookManifest() : [];
+                if (!isCurrent() || gen !== _manifestRenderGen || (hasCampaign && readCampaignLoreContext()?.scopeId !== scopeId)) return;
+                inspectedRecords = { signal, scopeId, manifest };
+
                 const s = readCampaignRecordsView();
                 const prefix = (s.routerCampaignPrefix || '').trim();
-                const hasCampaign = getChatIdentity().state === 'loaded';
-                // ── Player Character Rendering ──
                 const playerCardEditor = hasCampaign ? createPlayerCardEditor() : null;
+                const recordsKey = JSON.stringify([
+                    dungeonRealityEnabled, worldMapsEnabled, _showHiddenLocations, s, playerCardEditor?.card,
+                    manifest.map(item => {
+                        const target = readManifestPinTarget(item);
+                        return [item.id, target?.scopeId, target?.revision, target?.entryRevision, target?.bookRevision,
+                            item.is_active, item.is_pinned, item.is_hidden, item.has_dungeon_map];
+                    }),
+                ]);
+                if (background && renderedRecords?.signal === signal && renderedRecords.key === recordsKey) return;
+                const list = document.createDocumentFragment();
+                // ── Player Character Rendering ──
                 if (playerCardEditor?.card) {
                     const pcEditor = playerCardEditor;
                     let pc = pcEditor.card;
@@ -580,34 +596,12 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                 list.appendChild(topActions);
             }
 
-                const forceFullRefresh = source === 'manual-button'
-                    || source === 'layout-toggle'
-                    || source === 'rollback'
-                    || source === 'redo';
-                const loadingDiv = document.createElement('div');
-                loadingDiv.id = 'rt-agent-manifest-loading';
-                loadingDiv.style.cssText = 'text-align: center; opacity: 0.5; font-size: 0.769em; padding: 10px;';
-                loadingDiv.innerHTML = 'Loading...';
-                list.appendChild(loadingDiv);
-
-                // ── DECOUPLED LOREBOOK RENDER ──
-                // Let the browser paint the PC card and "Loading..." immediately.
-                const lorebookRenderTask = async () => {
-                    try {
-                        if (!isCurrent() || gen !== _manifestRenderGen) return;
-                        const manifest = hasCampaign ? await getLorebookManifest(!forceFullRefresh) : [];
-
-                        if (!isCurrent() || gen !== _manifestRenderGen) return;
-                        const existingLoading = list.querySelector('#rt-agent-manifest-loading');
-                        if (existingLoading) existingLoading.remove();
-
+                const renderLoreRecords = () => {
                         const displayGroups = groupLorebookManifest(manifest, {
                             prefix,
                             ensureNpcs: hasCampaign,
                             ensureLocations: Boolean(hasCampaign && dungeonRealityEnabled),
                         });
-
-                        // list.innerHTML = ''; // DO NOT CLEAR! This wipes the instantly-rendered PC card!
 
                         if (!hasCampaign) {
                             if (!isCurrent() || gen !== _manifestRenderGen) return;
@@ -1468,27 +1462,34 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                             folder.appendChild(folderBody);
                             list.appendChild(folder);
                         }
-                    } catch (e) {
-                        if (!isCurrent() || gen !== _manifestRenderGen) return;
-                        console.error('[RPG Tracker] getLorebookManifest decoupled failed:', e);
-                        const existingLoading = list.querySelector('#rt-agent-manifest-loading');
-                        if (existingLoading) existingLoading.innerHTML = '<span style="color:#ff5555;">Error loading manifest.</span>';
-                    }
                 };
-                await lorebookRenderTask();
+                renderLoreRecords();
+                // Keep the mounted editor through automatic changes while the player uses it.
+                if (background && renderedRecords?.signal === signal && host.contains(document.activeElement)) {
+                    host.addEventListener('focusout', refreshAfterFocus, { once: true });
+                    return;
+                }
+                const scrollTop = host.scrollTop;
+                host.replaceChildren(list);
+                if (host.scrollTop !== scrollTop) host.scrollTop = scrollTop;
+                renderedRecords = { signal, key: recordsKey };
             } catch (e) {
                 if (!isCurrent() || gen !== _manifestRenderGen) return;
                 console.error('[RPG Tracker] refreshManifest failed:', e);
-                list.innerHTML = '<div style="text-align: center; color: #ff5555; font-size: 0.769em; padding: 10px;">Error rendering Player Character.</div>';
+                if (renderedRecords?.signal !== signal) host.textContent = 'Campaign Records could not be loaded.';
             }
         };
+
+        function refreshAfterFocus() {
+            void refreshManifest().catch(() => {});
+        }
 
         const fullRefreshSources = new Set(['manual-button', 'layout-toggle', 'rollback', 'redo']);
         const refreshManifest = createCoalescedRefresh(performManifestRefresh, {
             mergeArgs: (queued, incoming) => {
                 const queuedSource = queued?.[0] || 'auto';
                 const incomingSource = incoming?.[0] || 'auto';
-                return [fullRefreshSources.has(queuedSource) ? queuedSource : incomingSource];
+                return [fullRefreshSources.has(queuedSource) || (incomingSource === 'artwork' && queued) ? queuedSource : incomingSource];
             },
         });
 

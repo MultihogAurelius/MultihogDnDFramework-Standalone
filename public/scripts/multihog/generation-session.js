@@ -262,6 +262,7 @@ export function createGenerationSession({
                         globalThis.document?.dispatchEvent(new CustomEvent('rt_agent_terminal_stream', { detail: event.data }));
                     }
                     if (event.type === 'generation:preview' && event.data?.payload) {
+                        if (Number(event.data.revision) < Number(pendingPreview?.revision || 0)) continue;
                         pendingPreview = event.data;
                         if (typeof requestAnimationFrame !== 'function') paintPreview();
                         else frame ??= requestAnimationFrame(paintPreview);

@@ -45,6 +45,8 @@ Consult [Direct mode](docs/spectator-mode.md) before changing [Play and Direct s
 - For Instant Action Simple and Advanced modes, fresh campaign settings and the saved-world launch pipeline, consult [create-adventure plan](docs/create-adventure-plan.md). It covers independent campaign lore, character creation, Companion openings, inline review, and the shipped saved-world lock that takes world-creation fields away when a saved world is loaded.
 - Consult [visual simulation history and map replay](docs/visual-simulation-history.md) before changing Chronicle controls or prose, entity history, recorded evidence, map replay, or player-visible activity. See [map events and synchronized captions](docs/visual-simulation-history.md#map-events-and-synchronized-captions) for replay timing, recorded map anchors, and how the Visualization Agent's captions cite tick evidence.
 
+- Consult [rendering stability during background work](docs/rendering-stability.md) before changing generation presentation, terminal rendering, or committed lifecycle refresh routing.
+
 Keep authoritative execution on the server. Have browser controllers submit intents and render results. Reuse shared logic when a preview and server execution need the same calculation.
 
 ## Prompts and lore

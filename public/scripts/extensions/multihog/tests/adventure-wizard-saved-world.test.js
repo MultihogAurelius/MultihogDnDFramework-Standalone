@@ -85,7 +85,7 @@ vi.mock('../../../multihog/generation-failure.js', () => ({ isServerGenerationFa
 vi.mock('../../../multihog/calendar-configuration-contract.js', () => ({ CALENDAR_FIELDS: [] }));
 vi.mock('../../../multihog/calendar-configuration.js', () => ({ refreshCalendarConfiguration: f.refreshCalendarConfiguration }));
 vi.mock('../../../multihog/economy-anchor-editor.js', () => ({ syncEconomyAnchorView: vi.fn() }));
-vi.mock('../../../multihog/tracker-view.js', () => ({ refreshRenderedView: vi.fn(), syncMemoView: vi.fn(), refreshAll: vi.fn() }));
+vi.mock('../../../multihog/tracker-view.js', () => ({ refreshRenderedView: vi.fn(), syncMemoView: vi.fn(), refreshArtworkViews: vi.fn() }));
 vi.mock('../portraits.js', () => ({ beginAutoGenerationHold: vi.fn(), endAutoGenerationHold: vi.fn() }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({
     readStateComponent: f.readStateComponent,
