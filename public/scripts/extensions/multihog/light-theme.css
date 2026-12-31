@@ -1598,10 +1598,21 @@ body.rt-theme-light-active .rt-play-mode {
     border-color: #b7c8d6;
 }
 body.rt-theme-light-active .rt-play-mode:has([data-play-spec="direct"]) { --spec-accent: #006960; }
-body.rt-theme-light-active .rt-play-mode:has([aria-pressed="true"]) { border-color: var(--spec-accent); }
+body.rt-theme-light-active .rt-play-mode:has([aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--spec-accent) 9%, #ffffff);
+    border-color: var(--spec-accent);
+    box-shadow:
+        inset 0 3px 0 var(--spec-accent),
+        0 0 0 1px color-mix(in srgb, var(--spec-accent) 32%, transparent),
+        0 6px 18px color-mix(in srgb, var(--spec-accent) 14%, transparent);
+}
 body.rt-theme-light-active .rt-play-mode .rt-spectator-btn { color: var(--spec-accent); }
-body.rt-theme-light-active .rt-play-mode .rt-spectator-btn:is(:hover, :focus-visible, [aria-pressed="true"]) {
+body.rt-theme-light-active .rt-play-mode .rt-spectator-btn:is(:hover, :focus-visible) {
     background: color-mix(in srgb, var(--spec-accent) 12%, transparent);
+    border-color: var(--spec-accent);
+}
+body.rt-theme-light-active .rt-play-mode .rt-spectator-btn[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--spec-accent) 20%, transparent);
     border-color: var(--spec-accent);
 }
 body.rt-theme-light-active .rt-spectator-handoff { border-color: #bdcdd5; }

@@ -16505,11 +16505,22 @@ html.rt-cyoa-active #send_textarea::placeholder {
     border-radius: 12px;
     color: #eef3fa;
     text-align: left;
+    transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
 }
 .rt-play-mode:has([data-play-spec="direct"]) { --spec-accent: #5eead4; }
+.rt-play-mode:has([aria-pressed="false"]) {
+    opacity: 0.68;
+}
+.rt-play-mode:has([aria-pressed="false"]):is(:hover, :focus-within) {
+    opacity: 0.92;
+}
 .rt-play-mode:has([aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--spec-accent) 12%, rgba(8, 12, 19, .92));
     border-color: var(--spec-accent);
-    box-shadow: inset 0 3px var(--spec-accent);
+    box-shadow:
+        inset 0 3px 0 var(--spec-accent),
+        0 0 0 1px color-mix(in srgb, var(--spec-accent) 45%, transparent),
+        0 8px 24px color-mix(in srgb, var(--spec-accent) 18%, transparent);
 }
 .rt-play-mode p { margin: 9px 0 0; font-size: .9em; line-height: 1.45; }
 .rt-play-mode .rt-spectator-btn {
@@ -16520,9 +16531,14 @@ html.rt-cyoa-active #send_textarea::placeholder {
     border-radius: 999px;
     color: var(--spec-accent);
 }
-.rt-play-mode .rt-spectator-btn:is(:hover, :focus-visible, [aria-pressed="true"]) {
+.rt-play-mode .rt-spectator-btn:is(:hover, :focus-visible) {
     border-color: var(--spec-accent);
     background: color-mix(in srgb, var(--spec-accent) 16%, transparent);
+}
+.rt-play-mode .rt-spectator-btn[aria-pressed="true"] {
+    border-color: var(--spec-accent);
+    background: color-mix(in srgb, var(--spec-accent) 26%, transparent);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--spec-accent) 22%, transparent);
 }
 #spectator-control-strip {
     white-space: normal;
