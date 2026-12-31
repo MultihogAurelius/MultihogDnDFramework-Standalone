@@ -1,8 +1,6 @@
 # Multihog — RPG & Simulation Sandbox
 
-*Build a world. Play in it. Watch it evolve.*
-
-Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** built on SillyTavern. Play a campaign with an AI game master, or set the starting conditions and watch a world develop on its own. You can step into that world's history as a character and live with the consequences.
+Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** built on SillyTavern (with heavy debloating and modernization). Play a campaign with an AI game master, or set the starting conditions and watch a world develop on its own. You can step into that world's history as a character and live with the consequences. Or not. Multihog is exactly as direct-controlled as you prefer. A simulation nerd like me can set up an obstacle course for a fun character they created, then just sit back and watch the show. Someone looking for a hands-on RPG can control the character themselves and get a full-fledged RPG experience.
 
 > Early snow closes the only mountain pass. The town has a week's worth of grain. Who gets fed?
 
@@ -10,7 +8,7 @@ Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** bu
 
 **Run the simulation.** Close the pass, advance time, and see how people and factions respond. Follow journeys on the map and read the Chronicle to trace how a delayed shipment might lead to a raid. Try the same world again with the pass open. You can run the whole experiment without creating a character.
 
-**Watch an AI play.** In Spectator Mode, give the AI a goal like “get the grain through at any cost” or ask it to play a character who refuses to steal. Watch its decisions unfold and take over whenever you like.
+**Watch an AI play.** In Spectator Mode, give the AI a goal like “get the grain through at any cost” or ask it to play a character who refuses to steal. Watch its decisions unfold, optionally steer it with instructions.
 
 [Installation](#installation) · [Player guide](public/scripts/extensions/multihog/docs/multihogDnDdoc.md) · [Discord](https://discord.gg/df66uFQYU6) · [Dev blogs](https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions)
 
