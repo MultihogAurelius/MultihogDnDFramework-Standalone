@@ -1666,7 +1666,7 @@ body.rt-theme-light-active #chat .rt-story-revisit:not([hidden]) {
     border-color: rgb(15 118 110 / 26%);
     color: #115e59;
 }
-body.rt-theme-light-active #chat .rt-story-revisit:is(:hover, :focus-visible) {
+body.rt-theme-light-active #chat .rt-story-revisit:not([hidden]):is(:hover, :focus-visible) {
     background: rgb(13 148 136 / 21%);
 }
 body.rt-theme-light-active #chat .rt-story-action-pilot {

@@ -16719,7 +16719,8 @@ html.rt-cyoa-active #send_textarea::placeholder {
     border-radius: 999px;
     cursor: pointer;
 }
-#chat .rt-story-revisit:is(:hover, :focus-visible) { background: rgb(38 122 119 / 42%); }
+#chat .rt-story-revisit[hidden] { display: none; }
+#chat .rt-story-revisit:not([hidden]):is(:hover, :focus-visible) { background: rgb(38 122 119 / 42%); }
 @media (prefers-reduced-motion: no-preference) {
     #chat .rt-story-thought:not([hidden]) { animation: rt-story-enter .2s ease-out; }
 }
