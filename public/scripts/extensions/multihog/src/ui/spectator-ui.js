@@ -299,6 +299,7 @@ export function installSpectatorUi({
     let cyoaSaving = false;
     let lastPilotStreamKey = '';
     let openingMessageId = null;
+    let pendingOpeningStartChatId = null;
 
     function emitPilotStream({ active, pending, text, thinking, thought, charName }) {
         const key = JSON.stringify([active, pending, thinking, text, thought, charName, thoughts.checked]);
@@ -786,12 +787,34 @@ export function installSpectatorUi({
         controller.setDrawerOpen(false);
     });
 
+    function startPilotFromOpening(state) {
+        if (state.busy || state.session?.status !== 'paused' || !state.chatId) return false;
+        if (state.advanceMode === 'manual') return false;
+        if (!getChat().length) return false;
+        pendingOpeningStartChatId = null;
+        const patch = readDraftPatch();
+        draftDirty = false;
+        void controller.play({ configPatch: patch });
+        return true;
+    }
+
     const onStartMode = () => render(controller.getState());
+    const onChatStart = event => {
+        const state = controller.getState();
+        const chatId = event?.detail?.chatId || state.chatId;
+        if (!chatId || state.chatId !== chatId || state.session?.status !== 'paused') return;
+        if (state.advanceMode === 'manual') return;
+        if (!startPilotFromOpening(state)) {
+            pendingOpeningStartChatId = chatId;
+        }
+    };
     chatEl?.addEventListener('multihog-chat-start-mode', onStartMode);
+    chatEl?.addEventListener('multihog-chat-start', onChatStart);
     return {
         controller,
         open: chatId => {
             openingMessageId = null;
+            pendingOpeningStartChatId = null;
             handoff.hidden = true;
             draftDirty = false;
             lastHydratedKey = '';
@@ -803,6 +826,10 @@ export function installSpectatorUi({
             if (state.session?.status === 'paused' && messageId !== openingMessageId
                 && getChat().length === 1 && getChat()[0]?.message_id === messageId) {
                 openingMessageId = messageId;
+                if (pendingOpeningStartChatId && pendingOpeningStartChatId === state.chatId) {
+                    startPilotFromOpening(state);
+                    return;
+                }
                 render(state);
                 void controller.refreshStatus().catch(() => {});
             }
@@ -810,7 +837,9 @@ export function installSpectatorUi({
         isScrollPaused: () => isSpectatorScrollPaused(),
         dispose() {
             unregisterBriefing();
+            pendingOpeningStartChatId = null;
             chatEl?.removeEventListener('multihog-chat-start-mode', onStartMode);
+            chatEl?.removeEventListener('multihog-chat-start', onChatStart);
             doc.removeEventListener('click', chooseMode);
             unregisterScrollGuard();
             chatEl?.removeEventListener('scroll', onScroll);

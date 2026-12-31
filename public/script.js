@@ -2661,15 +2661,22 @@ function renderChatStartControls(signal) {
         }
     }
 
+    const dispatchChatStart = () => {
+        if (signal.aborted) return;
+        const chatId = getChatIdentity().chatId;
+        if (chatId) chatElement[0].dispatchEvent(new CustomEvent('multihog-chat-start', { detail: { chatId } }));
+    };
+
     start.on('click', () => run(async () => {
         const scenario = chat_metadata.multihogScenario;
         const message = scenario?.legacy ? getFirstMessage() : null;
         if (!message?.mes.trim()) {
-            await startEmptyChatOpening({
+            const result = await startEmptyChatOpening({
                 source: 'scenario-start',
                 instruction: 'Begin the adventure. Write the opening scene for the player using the available scenario, lore, and character information.',
                 allowLegacyGreeting: false,
             });
+            if (!result?.detached) dispatchChatStart();
             return;
         }
         if (!openingCommit) {
@@ -2683,6 +2690,7 @@ function renderChatStartControls(signal) {
         openingCommit = undefined;
         await eventSource.emit(event_types.MESSAGE_RECEIVED, 0, 'first_message');
         if (!signal.aborted) await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, 0, 'first_message');
+        dispatchChatStart();
     }));
 
     deleteChar.on('click', () => run(async () => {
