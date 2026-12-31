@@ -4,7 +4,8 @@
  * as base64 so a single `.mnpc.json` file is enough to share an NPC.
  */
 
-import { multihogFetch } from '../../multihog/api-fetch.js';
+import { multihogFetch, multihogFetchJson } from '../../multihog/api-fetch.js';
+import { generateUuid } from '../../multihog/uuid.js';
 import { readStateComponent, commitNpcLibraryOperations } from './src/state/sqlite-state-store.js';
 import { getCardAppearanceSynopsis } from './src/ui/panel/card-synopsis.js';
 import {
@@ -63,6 +64,16 @@ export async function fetchSrcAsDataUrl(src) {
     return dataUrl;
 }
 
+/** Download a remote http(s) image through the server into managed media storage. */
+export async function importRemoteImageUrl(url) {
+    const result = await multihogFetchJson('/api/multihog/images/import-url', {
+        method: 'POST',
+        body: JSON.stringify({ url: String(url), mutationId: generateUuid() }),
+    }, status => `Failed to import image URL (HTTP ${status}).`);
+    if (!result?.reference) throw new Error('Server did not return a stored image reference.');
+    return result.reference;
+}
+
 /** Capture the authoritative catalog before any portrait read. */
 export async function saveNpcToLibrary({ name, content, keys, portraitSrc, notes } = {}, { overwriteId } = {}) {
     const view = readStateComponent('global-config', { fields: ['npcLibrary'] });
@@ -73,7 +84,10 @@ export async function saveNpcToLibrary({ name, content, keys, portraitSrc, notes
         name, content: content || '', keys: keys || [], ...(notes === undefined ? {} : { notes }) };
     if (portraitSrc !== undefined) operation.portraitSrc = portraitSrc
         ? String(portraitSrc).startsWith('/api/multihog/images/media/') || String(portraitSrc).startsWith('data:image/')
-            ? portraitSrc : await fetchSrcAsDataUrl(portraitSrc)
+            ? portraitSrc
+            : /^https?:\/\//i.test(String(portraitSrc))
+                ? await importRemoteImageUrl(portraitSrc)
+                : await fetchSrcAsDataUrl(portraitSrc)
         : '';
     const result = await commitNpcLibraryOperations([operation], { expectedRevision: view.revision });
     return result.records[0];

@@ -1,6 +1,6 @@
 import { generateUuid } from './uuid.js';
 import { readStateComponent, commitNpcLibraryOperations } from '../extensions/multihog/src/state/sqlite-state-store.js';
-import { fetchSrcAsDataUrl } from '../extensions/multihog/npc-library.js';
+import { fetchSrcAsDataUrl, importRemoteImageUrl } from '../extensions/multihog/npc-library.js';
 
 const conflict = () => Object.assign(new Error('The inspected NPC library changed. Reopen its editor.'), { code: 'REVISION_CONFLICT' });
 
@@ -25,7 +25,9 @@ export function createNpcLibraryEditor(id, { expectedRevision } = {}) {
             if (pending && pending.signature !== signature) throw new Error('Retry the pending library change before approving a different one.');
             if (!pending) {
                 if (operation.portraitSrc && !/^(?:data:image\/|\/api\/multihog\/images\/media\/)/.test(operation.portraitSrc)) {
-                    operation.portraitSrc = await fetchSrcAsDataUrl(operation.portraitSrc);
+                    operation.portraitSrc = /^https?:\/\//i.test(String(operation.portraitSrc))
+                        ? await importRemoteImageUrl(operation.portraitSrc)
+                        : await fetchSrcAsDataUrl(operation.portraitSrc);
                 }
                 assertCurrent();
                 pending = { signature, operation, expectedRevision: revision, mutationId: generateUuid() };

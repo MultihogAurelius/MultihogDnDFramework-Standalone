@@ -8,6 +8,7 @@ import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js
 import { readVisualSubject } from './visual-subjects.js';
 import {
     decodeImageImport,
+    fetchRemoteImage,
     storeManagedMedia,
     MAX_MANAGED_MEDIA_LIMIT,
     DEFAULT_PRUNE_TARGET_BYTES,
@@ -78,6 +79,15 @@ export class ImageJobRepository {
 
     importMedia({ dataUrl, mutationId }) {
         const image = decodeImageImport(dataUrl);
+        return this.#mutate(mutationId, { action: 'media.import', checksum: hash(image.content), contentType: image.contentType },
+            () => storeManagedMedia(this.database, image, { limit: this.mediaLimitBytes }));
+    }
+
+    async importMediaFromUrl({ url, mutationId }) {
+        if (typeof mutationId !== 'string' || !mutationId.trim() || mutationId.length > 200) {
+            invalid('A mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        const image = await fetchRemoteImage(url);
         return this.#mutate(mutationId, { action: 'media.import', checksum: hash(image.content), contentType: image.contentType },
             () => storeManagedMedia(this.database, image, { limit: this.mediaLimitBytes }));
     }
