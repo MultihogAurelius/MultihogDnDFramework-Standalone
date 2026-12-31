@@ -642,6 +642,10 @@ const PILOT_CHARACTER_PRESETS = {
         playerCharacter: { name: 'Fenn', bio: 'A cowardly but surviving sellsword who has outlived braver companions by running first. Knows every trick to avoid a fair fight and considers retreat a virtue, not a vice.' },
         characterBlock: '[CHARACTER]\nFenn (Sellsword): 10/10 HP\nGear: shortsword, dagger, smoke bombs (2)\n[/CHARACTER]',
     },
+    romantic: {
+        playerCharacter: { name: 'Cassian', bio: 'A hopeless romantic bard convinced every grim road is the prologue to a love story. Serenades danger, flirts with his adult companions, and treats every crumbling arch as a destined encounter. Believes the Cathedral owes him a romance, and keeps a pressed flower over his heart for luck.' },
+        characterBlock: '[CHARACTER]\nCassian (Bard): 7/9 HP\nGear: lute, rapier, a pressed flower kept over his heart\n[/CHARACTER]',
+    },
     t800: {
         playerCharacter: {
             name: 'T-800',
