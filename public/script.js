@@ -2776,7 +2776,7 @@ function renderChatStartControls(signal) {
             $('<h3>', { class: 'rt-getstarted-title' }).text(t`Who makes the decisions?`),
             $('<div>', { class: 'rt-play-modes', role: 'group', 'aria-label': t`Campaign play mode` }).append(
                 mode('play', 'fa-gamepad', t`Play`, t`A full-fledged D&D adventure where you play the character. Write your own actions and dialogue or pick a suggested move.`, playing),
-                mode('direct', 'fa-eye', t`Direct`, t`Also a full-fledged D&D adventure, but built like an experimentation lab with the AI as your guinea pig. Run a traditional hero or try wild stuff—like dropping a hopeless romantic into Diablo to hit on everyone. Set the mission and pace, watch the AI Pilot think and act, pause to give orders, or take control.`, !playing),
+                mode('direct', 'fa-eye', t`Direct`, t`An AFK/incremental D&D adventure where even the player is an AI agent. Set a mission and pace, then leave it running while the AI Pilot thinks, acts, and plays your hero on its own. Run a classic build or wild experiments—like dropping a hopeless romantic into Diablo to hit on everyone. Pause to give orders or take control anytime.`, !playing),
             ),
         ];
     }
