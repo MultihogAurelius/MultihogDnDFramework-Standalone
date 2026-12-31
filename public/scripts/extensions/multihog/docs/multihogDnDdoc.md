@@ -693,6 +693,10 @@ Multihog Core includes preparation guidance for clerics, druids, wizards, paladi
 
 ### Connection settings
 
+For Multihog agents, the selected connection supplies the model, endpoint, credentials, and routing policy, including OpenRouter provider order and fallback restrictions. A separately selected **Completion Preset** supplies sampling and reasoning settings. Routing fields in a preset’s **Extra Request Parameters** are ignored. Configure custom routing parameters on the connection before saving it.
+
+Multihog refreshes the automatic profiles it uses for agent presets from the selected connection when it prepares new work. Queued runs keep their original profile snapshot. If a saved connection itself has the wrong routing, configure the intended routing in **API Connections**, then use **Replace with current connection** in **Saved generation profiles**.
+
 State Tracker can use Main API or a Connection **Profile** (and Completion Preset). Its **Core Prompt** gives instructions to the tracker. Edit the narrator prompt under **System Prompt Editor** in Custom System Prompt mode.
 
 Adventure Companion has a separate connection selector with the same Main API / Profile choices, so changing the Companion model does not change State Tracker.

@@ -6,6 +6,7 @@ import { isCombatMemoActive } from './multihog/combat-state.js';
 import { readCompletionModel } from './multihog/completion-model.js';
 import { OPENAI_API_FORMATS, normalizeApiFormat, readApiFormat, resolveCustomEndpointUrl, supportsResponsesApiFormat } from './multihog/api-format.js';
 import { getCompletionMediaSupport } from './multihog/completion-media.js';
+import { parseExtraRequestParams } from './multihog/extra-request-params.js';
 import { normalizeTopP } from './multihog/top-p.js';
 import { flushNativeSettingsSource } from './native-settings-source.js';
 
@@ -557,8 +558,9 @@ const COMPLETION_SAMPLER_KEYS = Object.freeze([
     'temp_openai', 'openai_max_tokens', 'pres_pen_openai', 'freq_pen_openai', 'top_p_openai',
     'top_k_openai', 'min_p_openai', 'top_a_openai', 'repetition_penalty_openai',
     'extraRequestParams',
-    'reasoning_effort', 'max_reasoning_effort', 'reasoning_budget', 'tool_reasoning_mode', 'openrouter_providers', 'openrouter_allow_fallbacks',
+    'reasoning_effort', 'max_reasoning_effort', 'reasoning_budget', 'tool_reasoning_mode',
 ]);
+const CONNECTION_REQUEST_PARAM_KEYS = ['provider', 'models', 'route', 'transforms'];
 const PRESET_SAMPLER_NAMES = Object.freeze({
     temp_openai: 'temperature',
     pres_pen_openai: 'presence_penalty',
@@ -604,7 +606,21 @@ export function normalizeServerToolReasoningMode(value) {
     return SERVER_TOOL_REASONING_MODES.has(mode) ? mode : 'disabled';
 }
 
-/** Apply a sampler preset without changing provider, model, endpoint or credentials. */
+function applyPresetExtraRequestParams(connectionParams, presetParams) {
+    const sampler = parseExtraRequestParams(presetParams).value;
+    const connection = parseExtraRequestParams(connectionParams).value;
+    const routingKeys = CONNECTION_REQUEST_PARAM_KEYS.filter(key => Object.hasOwn(connection, key) || Object.hasOwn(sampler, key));
+    if (!routingKeys.length) return typeof presetParams === 'string' && presetParams.trim() ? presetParams : undefined;
+
+    // Dispatch merges these parameters onto the outgoing body, including over explicit routing.
+    for (const key of routingKeys) {
+        if (Object.hasOwn(connection, key)) sampler[key] = connection[key];
+        else delete sampler[key];
+    }
+    return Object.keys(sampler).length ? JSON.stringify(sampler) : undefined;
+}
+
+/** Apply a sampler preset while keeping transport and routing owned by the connection. */
 export function applyCompletionPreset(baseConfig = {}, preset = {}) {
     const config = structuredClone(baseConfig);
     delete config.seed;
@@ -627,11 +643,9 @@ export function applyCompletionPreset(baseConfig = {}, preset = {}) {
         if (value !== undefined) config[target] = value;
     }
     if (Object.hasOwn(preset, 'extraRequestParams')) {
-        if (typeof preset.extraRequestParams === 'string' && preset.extraRequestParams.trim()) {
-            config.extraRequestParams = preset.extraRequestParams;
-        } else {
-            delete config.extraRequestParams;
-        }
+        const extraRequestParams = applyPresetExtraRequestParams(config.extraRequestParams, preset.extraRequestParams);
+        if (extraRequestParams === undefined) delete config.extraRequestParams;
+        else config.extraRequestParams = extraRequestParams;
     }
     if (Object.hasOwn(preset, 'reasoning_effort') || Object.hasOwn(preset, 'reasoning_budget')) {
         const budget = normalizeServerReasoningBudget(preset.reasoning_budget);
@@ -653,12 +667,6 @@ export function applyCompletionPreset(baseConfig = {}, preset = {}) {
         const mode = normalizeServerToolReasoningMode(preset.tool_reasoning_mode);
         if (mode !== 'disabled') config.toolReasoningMode = mode;
         else delete config.toolReasoningMode;
-    }
-    if (Array.isArray(preset.openrouter_providers)) {
-        config.provider = { ...asObject(config.provider), order: preset.openrouter_providers.slice() };
-    }
-    if (preset.openrouter_allow_fallbacks != null) {
-        config.provider = { ...asObject(config.provider), allow_fallbacks: Boolean(preset.openrouter_allow_fallbacks) };
     }
     return config;
 }

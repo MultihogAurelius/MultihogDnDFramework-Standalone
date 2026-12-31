@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { registerNativeSettingsFlusher } from '../public/scripts/native-settings-source.js';
 import { getCompletionMediaSupport } from '../public/scripts/multihog/completion-media.js';
+import { buildProviderRequest } from '../src/multihog/provider-dispatch.js';
 
 import {
     applyRunSnapshotToMessages,
@@ -8,6 +9,7 @@ import {
     applyCompletionPreset,
     buildGenerationProfileDraft,
     canStartServerGeneration,
+    captureCompletionSampler,
     followGenerationEvents,
     isCombatMemoActive,
     isNarratorCommitted,
@@ -666,6 +668,107 @@ describe('browser generation subscriber', () => {
         });
         expect(requests.map(request => request.url)).not.toContain('/profile');
         expect(requests.map(request => request.url)).not.toContain('/preset');
+    });
+
+    test.each([true, false])('keeps the connection fallback policy (%s) when applying a preset', allowFallbacks => {
+        const preset = {
+            openrouter_providers: ['preset-endpoint'],
+            openrouter_allow_fallbacks: !allowFallbacks,
+            reasoning_effort: 'medium',
+        };
+        const base = {
+            model: 'saved/model',
+            provider: { order: ['connection-endpoint'], allow_fallbacks: allowFallbacks, data_collection: 'deny' },
+        };
+        const sampler = captureCompletionSampler(preset);
+        expect(sampler).toEqual({ reasoning_effort: 'medium' });
+        for (const override of [sampler, preset]) {
+            expect(applyCompletionPreset(base, override)).toEqual({
+                ...base, reasoning: { effort: 'medium', exclude: false },
+            });
+        }
+    });
+
+    test('a cross-provider utility preset keeps the custom endpoint, model and secret reference', async () => {
+        const connection = {
+            id: 'local', name: 'Local', revision: 3, provider: 'custom',
+            config: { endpoint: 'http://localhost:8080/v1/chat/completions', model: 'local-model' },
+            secretRefs: { apiKey: 'api_key_custom' },
+        };
+        const profile = await resolveUtilityGenerationProfile({
+            settings: { connectionSource: 'profile', connectionProfileId: connection.id, completionPresetId: 'Reasoning' },
+            context: { getPresetManager: () => ({ getCompletionPresetByName: () => ({
+                reasoning_effort: 'medium', chat_completion_source: 'openrouter', openrouter_model: 'remote/model',
+                openrouter_providers: ['preset-endpoint'], openrouter_allow_fallbacks: false,
+                extraRequestParams: '{"provider":{"order":["preset-endpoint"]},"models":["other/model"],"route":"fallback","min_p":0.1}',
+            }) }) },
+            fetchImpl: async (url, init) => url === '/api/multihog/profiles'
+                ? jsonResponse(200, { profiles: [connection] })
+                : jsonResponse(200, { ...JSON.parse(init.body), revision: 1 }),
+        });
+        expect(profile).toMatchObject({
+            provider: connection.provider,
+            secretRefs: connection.secretRefs,
+            config: { ...connection.config, reasoning: { effort: 'medium', exclude: false } },
+        });
+        expect(profile.config).not.toHaveProperty('provider');
+        expect(JSON.parse(profile.config.extraRequestParams)).toEqual({ min_p: 0.1 });
+    });
+
+    test.each([
+        ['{"provider":{"allow_fallbacks":true},"min_p":0.1}', { min_p: 0.1 }],
+        ['', {}],
+    ])(
+        'preserves connection routing in Extra Request Parameters with preset value %s', (extraRequestParams, sampler) => {
+            const provider = { allow_fallbacks: false, only: ['connection-endpoint'] };
+            const models = ['connection/backup'];
+            const base = { model: 'connection/model', extraRequestParams: JSON.stringify({ provider, models, min_p: 0.2 }) };
+            const config = applyCompletionPreset(base, { extraRequestParams });
+            expect(JSON.parse(config.extraRequestParams)).toEqual({ provider, models, ...sampler });
+            const request = buildProviderRequest({
+                profile: { provider: 'openrouter', config }, secrets: { apiKey: 'fixture-key' }, messages: [],
+            });
+            expect(request.body).toMatchObject({ model: base.model, provider, models, ...sampler });
+        },
+    );
+
+    test('refreshes a contaminated Combat Narrator snapshot from the current saved connection', async () => {
+        const selected = {
+            ...SERVER_PROFILES.find(profile => profile.id === 'combat-fast'),
+            config: { model: 'fast/model', stream: false, provider: { order: ['connection-endpoint'], allow_fallbacks: true } },
+        };
+        const preset = { reasoning_effort: 'medium', openrouter_providers: ['preset-endpoint'], openrouter_allow_fallbacks: false };
+        let derived = {
+            ...selected, id: 'st-combat-narrator', name: 'Combat Narrator: Fast combat', revision: 2,
+            config: { ...selected.config, stream: true, reasoning: { effort: 'medium', exclude: false },
+                provider: { order: ['preset-endpoint'], allow_fallbacks: false } },
+        };
+        const writes = [];
+        const fetchImpl = async (url, init) => {
+            if (url === '/api/multihog/profiles') return jsonResponse(200, { profiles: [selected, derived] });
+            const body = JSON.parse(init.body);
+            writes.push(body);
+            derived = { ...body, revision: body.expectedRevision + 1 };
+            return jsonResponse(200, derived);
+        };
+        const resolve = () => resolveNarratorGenerationProfile({
+            settings: { enabled: true, combatProfileAutoSwitch: true, currentMemo: '[COMBAT] Enemy [/COMBAT]',
+                combatConnectionProfileId: selected.id, combatCompletionPresetId: 'Reasoning' },
+            presetsByName: { Reasoning: preset }, fetchImpl,
+        });
+        await expect(resolve()).resolves.toBe(derived.id);
+        await expect(resolve()).resolves.toBe(derived.id);
+        expect(writes).toHaveLength(1);
+        expect(writes[0]).toMatchObject({
+            id: derived.id, expectedRevision: 2,
+            config: { ...selected.config, stream: true, reasoning: { effort: 'medium', exclude: false } },
+        });
+
+        selected.config = { ...selected.config, provider: { order: ['reconfigured-endpoint'], allow_fallbacks: false } };
+        selected.revision++;
+        await expect(resolve()).resolves.toBe(derived.id);
+        expect(writes).toHaveLength(2);
+        expect(writes[1]).toMatchObject({ id: derived.id, expectedRevision: 3, config: { ...selected.config, stream: true } });
     });
 
     test('ignores auxiliary profiles when resolving the normal Narrator connection', async () => {
