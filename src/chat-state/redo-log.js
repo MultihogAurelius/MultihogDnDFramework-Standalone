@@ -13,15 +13,83 @@ function hash(value) {
     return crypto.createHash('sha256').update(value).digest('hex');
 }
 
+const LOCK_WAIT_MS = 10;
+const LOCK_TIMEOUT_MS = 5000;
+const LOCK_STALE_MS = 30000;
+const WAIT_BUFFER = new globalThis.Int32Array(new globalThis.SharedArrayBuffer(4));
+
 export class UserStateRedoLog {
     constructor(userRoot, floorSequence = 0) {
         this.directory = path.join(userRoot, 'backups', 'user-state-recovery');
         this.filePath = path.join(this.directory, 'current.redo');
         this.coveragePath = `${this.filePath}.coverage.json`;
+        this.lockPath = `${this.filePath}.lock`;
         fs.mkdirSync(this.directory, { recursive: true });
+        this.frames = [];
+        this.coveredThrough = 0;
+        this.pendingPrepared = new Map();
+        this.lastHash = '0'.repeat(64);
+        this.nextSequence = (Number(floorSequence) || 0) + 1;
+        this.diskStat = null;
+        this.#withLock(() => this.#reloadFromDisk(floorSequence));
+    }
+
+    #withLock(operation) {
+        const deadline = Date.now() + LOCK_TIMEOUT_MS;
+        let descriptor = null;
+        while (descriptor === null) {
+            try {
+                descriptor = fs.openSync(this.lockPath, 'wx');
+                fs.writeSync(descriptor, `${process.pid}\n${Date.now()}\n`);
+            } catch (error) {
+                if (error?.code !== 'EEXIST') throw error;
+                try {
+                    const stats = fs.statSync(this.lockPath);
+                    if (Date.now() - stats.mtimeMs > LOCK_STALE_MS) {
+                        fs.rmSync(this.lockPath, { force: true });
+                        continue;
+                    }
+                } catch (statError) {
+                    if (statError?.code === 'ENOENT') continue;
+                }
+                if (Date.now() >= deadline) {
+                    throw new Error('Timed out waiting for the user-state recovery log lock.');
+                }
+                globalThis.Atomics.wait(WAIT_BUFFER, 0, 0, LOCK_WAIT_MS);
+            }
+        }
+        try {
+            return operation();
+        } finally {
+            try { fs.closeSync(descriptor); } catch { /* already closed */ }
+            try { fs.unlinkSync(this.lockPath); } catch { /* already removed */ }
+        }
+    }
+
+    #readDiskStat() {
+        try {
+            const stats = fs.statSync(this.filePath, { bigint: true });
+            return { size: stats.size, ino: stats.ino, mtimeNs: stats.mtimeNs };
+        } catch (error) {
+            if (error?.code === 'ENOENT') return null;
+            throw error;
+        }
+    }
+
+    #statMatches(current, previous) {
+        if (current === null && previous === null) return true;
+        if (current === null || previous === null) return false;
+        return current.size === previous.size
+            && current.ino === previous.ino
+            && current.mtimeNs === previous.mtimeNs;
+    }
+
+    #reloadFromDisk(floorSequence = 0) {
         this.frames = this.#readFrames();
-        try { this.coveredThrough = Number(JSON.parse(fs.readFileSync(this.coveragePath, 'utf8')).sequence || 0); }
-        catch { this.coveredThrough = 0; }
+        try {
+            const diskCoverage = Number(JSON.parse(fs.readFileSync(this.coveragePath, 'utf8')).sequence || 0);
+            this.coveredThrough = Math.max(this.coveredThrough, diskCoverage);
+        } catch { /* missing or unreadable coverage sidecar keeps current floor */ }
         this.pendingPrepared = new Map();
         for (const frame of this.frames) {
             if (frame.kind === 'PREPARED' && Number(frame.sequence) > this.coveredThrough) {
@@ -31,8 +99,16 @@ export class UserStateRedoLog {
             }
         }
         this.lastHash = this.frames.at(-1)?.frameHash || '0'.repeat(64);
-        this.nextSequence = Math.max(Number(floorSequence) || 0,
-            this.frames.reduce((value, frame) => Math.max(value, Number(frame.sequence) || 0), 0)) + 1;
+        const maxFrameSequence = this.frames.reduce((value, frame) => Math.max(value, Number(frame.sequence) || 0), 0);
+        this.nextSequence = Math.max(this.nextSequence, Math.max(Number(floorSequence) || 0, maxFrameSequence) + 1);
+        this.diskStat = this.#readDiskStat();
+    }
+
+    #syncFromDisk() {
+        const current = this.#readDiskStat();
+        if (!this.#statMatches(current, this.diskStat)) {
+            this.#reloadFromDisk();
+        }
     }
 
     #readFrames() {
@@ -59,22 +135,26 @@ export class UserStateRedoLog {
     }
 
     #append(frame) {
-        const unsigned = { ...frame, previousHash: this.lastHash };
-        const complete = { ...unsigned, frameHash: hash(stableJson(unsigned)) };
-        const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(complete)), { level: 6 });
-        const header = Buffer.allocUnsafe(4);
-        header.writeUInt32BE(compressed.length);
-        const descriptor = fs.openSync(this.filePath, 'a');
-        try {
-            fs.writeSync(descriptor, header);
-            fs.writeSync(descriptor, compressed);
-            fs.fsyncSync(descriptor);
-        } finally {
-            fs.closeSync(descriptor);
-        }
-        this.frames.push(complete);
-        this.lastHash = complete.frameHash;
-        return complete;
+        return this.#withLock(() => {
+            this.#syncFromDisk();
+            const unsigned = { ...frame, previousHash: this.lastHash };
+            const complete = { ...unsigned, frameHash: hash(stableJson(unsigned)) };
+            const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(complete)), { level: 6 });
+            const header = Buffer.allocUnsafe(4);
+            header.writeUInt32BE(compressed.length);
+            const descriptor = fs.openSync(this.filePath, 'a');
+            try {
+                fs.writeSync(descriptor, header);
+                fs.writeSync(descriptor, compressed);
+                fs.fsyncSync(descriptor);
+            } finally {
+                fs.closeSync(descriptor);
+            }
+            this.frames.push(complete);
+            this.lastHash = complete.frameHash;
+            this.diskStat = this.#readDiskStat();
+            return complete;
+        });
     }
 
     reserveSequence() {
@@ -143,32 +223,48 @@ export class UserStateRedoLog {
     }
 
     pruneThrough(sequence) {
-        const floor = Number(sequence) || 0;
-        const remaining = this.frames.filter(frame => Number(frame.sequence) > floor);
-        let previousHash = '0'.repeat(64);
-        const buffers = [];
-        const rewritten = remaining.map(frame => {
-            const unsigned = { ...frame, previousHash };
-            delete unsigned.frameHash;
-            const complete = { ...unsigned, frameHash: hash(stableJson(unsigned)) };
-            previousHash = complete.frameHash;
-            const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(complete)), { level: 6 });
-            const header = Buffer.allocUnsafe(4);
-            header.writeUInt32BE(compressed.length);
-            buffers.push(header, compressed);
-            return complete;
+        return this.#withLock(() => {
+            this.#syncFromDisk();
+            const floor = Number(sequence) || 0;
+            const remaining = this.frames.filter(frame => Number(frame.sequence) > floor);
+            let previousHash = '0'.repeat(64);
+            const buffers = [];
+            const rewritten = remaining.map(frame => {
+                const unsigned = { ...frame, previousHash };
+                delete unsigned.frameHash;
+                const complete = { ...unsigned, frameHash: hash(stableJson(unsigned)) };
+                previousHash = complete.frameHash;
+                const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(complete)), { level: 6 });
+                const header = Buffer.allocUnsafe(4);
+                header.writeUInt32BE(compressed.length);
+                buffers.push(header, compressed);
+                return complete;
+            });
+            const temporary = `${this.filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+            try {
+                fs.writeFileSync(temporary, Buffer.concat(buffers), { flush: true });
+                fs.renameSync(temporary, this.filePath);
+            } catch (error) {
+                fs.rmSync(temporary, { force: true });
+                throw error;
+            }
+            this.coveredThrough = Math.max(this.coveredThrough, floor);
+            const coverageTemp = `${this.coveragePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+            try {
+                fs.writeFileSync(coverageTemp, JSON.stringify({ sequence: this.coveredThrough, at: Date.now() }), { flush: true });
+                fs.renameSync(coverageTemp, this.coveragePath);
+            } catch (error) {
+                fs.rmSync(coverageTemp, { force: true });
+                throw error;
+            }
+            this.frames = rewritten;
+            for (const pendingSequence of this.pendingPrepared.keys()) {
+                if (pendingSequence <= floor) this.pendingPrepared.delete(pendingSequence);
+            }
+            this.lastHash = rewritten.at(-1)?.frameHash || '0'.repeat(64);
+            this.diskStat = this.#readDiskStat();
+            return { prunedThrough: floor, remainingFrames: rewritten.length };
         });
-        const temporary = `${this.filePath}.tmp`;
-        fs.writeFileSync(temporary, Buffer.concat(buffers), { flush: true });
-        fs.renameSync(temporary, this.filePath);
-        this.coveredThrough = Math.max(this.coveredThrough, floor);
-        fs.writeFileSync(this.coveragePath, JSON.stringify({ sequence: this.coveredThrough, at: Date.now() }), { flush: true });
-        this.frames = rewritten;
-        for (const sequence of this.pendingPrepared.keys()) {
-            if (sequence <= floor) this.pendingPrepared.delete(sequence);
-        }
-        this.lastHash = rewritten.at(-1)?.frameHash || '0'.repeat(64);
-        return { prunedThrough: floor, remainingFrames: rewritten.length };
     }
 
     getStatus() {

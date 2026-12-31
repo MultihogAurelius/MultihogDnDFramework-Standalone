@@ -226,3 +226,45 @@ describe('campaign image maps', () => {
         fs.rmSync(root, { recursive: true, force: true });
     });
 });
+
+describe('UserStateRedoLog cross-instance safety', () => {
+    test('preserves frames and checksum chain across interleaved appends and prunes', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-redo-sync-'));
+        try {
+            const first = new UserStateRedoLog(root);
+            const second = new UserStateRedoLog(root);
+
+            first.prepare(1, 'm-1', 'req-1', []);
+            first.commit(1, 'm-1', 'res-1');
+            first.prepare(2, 'm-2', 'req-2', []);
+            first.commit(2, 'm-2', 'res-2');
+
+            // Second instance appends after first loaded and wrote 1–2.
+            second.prepare(3, 'm-3', 'req-3', []);
+            second.commit(3, 'm-3', 'res-3');
+
+            // First instance prunes using its previously stale in-memory state;
+            // it must reload and preserve sequence 3.
+            const pruned = first.pruneThrough(1);
+            expect(pruned.prunedThrough).toBe(1);
+            expect(pruned.remainingFrames).toBe(4); // PREPARED+COMMITTED for 2 and 3
+
+            // Second instance appends after prune; it must reload and chain
+            // onto the re-hashed tail instead of its deleted pre-prune lastHash.
+            second.prepare(4, 'm-4', 'req-4', []);
+            second.commit(4, 'm-4', 'res-4');
+
+            // Fresh load must verify the full checksum chain and see 2, 3, and 4.
+            const reopened = new UserStateRedoLog(root);
+            expect(reopened.frames.map(frame => `${frame.kind}:${frame.sequence}`)).toEqual([
+                'PREPARED:2', 'COMMITTED:2',
+                'PREPARED:3', 'COMMITTED:3',
+                'PREPARED:4', 'COMMITTED:4',
+            ]);
+            expect(reopened.coveredThrough).toBe(1);
+            expect(reopened.nextSequence).toBe(5);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
