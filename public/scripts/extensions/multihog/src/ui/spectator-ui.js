@@ -408,7 +408,7 @@ export function installSpectatorUi({
         }
         question.textContent = `Take control of ${charName}? You’ll choose each action until you return to Direct.`;
         const brief = [session?.preset === 'competitive' && session.objective, session?.orders].filter(Boolean).join(' · ');
-        mission.textContent = preparing ? 'Start your adventure above. The Pilot waits for your first command.'
+        mission.textContent = preparing ? 'Create your character in the State Tracker on the left using Instant Action or Character Creator. The Pilot waits for your first command.'
             : brief || (session?.preset === 'competitive' ? 'Pursuing the campaign objective' : 'Following the character’s personality');
         mission.hidden = !active || (editing && !preparing);
         mission.title = brief;
