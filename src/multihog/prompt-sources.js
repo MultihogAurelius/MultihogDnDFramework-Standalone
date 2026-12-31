@@ -436,6 +436,16 @@ function loadReplyFormatting(settings, macroContext) {
 }
 
 /** Character, player identity, Prompt Manager text, and evaluated native World Info. Never copies secret values. */
+function isDirectModeActive(database, chatId) {
+    if (!database || !chatId) return false;
+    try {
+        const row = database.prepare('SELECT status FROM multihog_spectator_sessions WHERE chat_id = ?').get(chatId);
+        return Boolean(row && row.status && row.status !== 'inactive');
+    } catch {
+        return false;
+    }
+}
+
 export function loadPromptSources({ userRoot, chat, database, components = {}, messages = [], spatial, scopeId, mode = 'normal', dryRun = false, spatialOccupancy = undefined }) {
     if (!database) throw new Error('Prompt sources require the authoritative user database.');
     const document = database.prepare(`SELECT revision, payload FROM documents
@@ -522,8 +532,10 @@ export function loadPromptSources({ userRoot, chat, database, components = {}, m
     const summaryception = loadSummaryceptionPrompt(settings, metadata);
     const authorsNote = loadAuthorsNote(settings, metadata, chatMessagesForWI);
     const replyFormatting = loadReplyFormatting(settings, macroContext);
+    const directMode = isDirectModeActive(database, row.id);
     return {
         promptManager,
+        ...(directMode ? { directMode: true } : {}),
         ...(spatial ? { spatialScene: spatialScene(database, scopeId, spatial, messages, { chatId: row.id, spatialOccupancy }) } : {}),
         ...(maxContext ? { maxContext } : {}),
         ...(Object.keys(variables).length ? { variables } : {}),

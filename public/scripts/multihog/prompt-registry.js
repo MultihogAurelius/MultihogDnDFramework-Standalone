@@ -27,6 +27,7 @@ import { creationProfile, creationRequest, creationSystem, expandCreationTemplat
 import { GAMEPLAY_PROMPT_DEFAULTS } from './gameplay-prompts.js';
 import { COMPANION_ACTION_CONTRACT } from './companion-contract.js';
 import { SPECTATOR_PLAYER_CONTRACT } from './spectator-pilot.js';
+import { DIRECT_MODE_POV_RULE } from './prompt-snapshot.js';
 import { buildManagedMainPrompt } from './managed-main.js';
 import { extractTopLevelSections } from './prompt-sections.js';
 import { findActiveUnlockedBaseOverride } from '../extensions/multihog/src/state/section-enabled.js';
@@ -1350,6 +1351,16 @@ function buildStaticEntries() {
             whenSent: 'Appended to every Pilot decision in Direct.',
             readonlyReason: 'Enforces fair play and prevents hidden maps, undiscovered lore, or author instructions from leaking to the player seat.',
             getText: () => SPECTATOR_PLAYER_CONTRACT,
+        }),
+        makeReadonlyEntry({
+            id: 'readonly.directModePov',
+            name: 'Direct Mode Third-Person POV',
+            category: 'narrator',
+            subcategory: 'Fixed Technical Contracts',
+            purpose: 'Instructs the Narrator to write all narration in third person when the user is watching in Direct mode.',
+            whenSent: 'Included in the Narrator system prompt whenever a Direct session is active for the chat.',
+            readonlyReason: 'Keeps Direct mode narration consistent with watching the AI Pilot rather than playing as "you".',
+            getText: () => DIRECT_MODE_POV_RULE,
         }),
         makeReadonlyEntry({
             id: 'readonly.shadowSpatialJudge',

@@ -48,8 +48,10 @@ export const RNG_QUEUE_VERSION = 'v7.0';
 export const RNG_QUEUE_TAG_D20 = `[RNG_QUEUE ${RNG_QUEUE_VERSION}]`;
 export const RNG_QUEUE_TAG_D100 = `[RNG_QUEUE_d100 ${RNG_QUEUE_VERSION}]`;
 
+export const DIRECT_MODE_POV_RULE = '## Point of View (Direct Mode)\nThe user is watching this adventure unfold as a spectator while an AI Pilot controls the player character. Write ALL narration in THIRD PERSON using the player character’s name and pronouns (e.g. "she", "he", "they") — NEVER address the player character as "you" or "your" in narration. Quoted dialogue may still use first/second person naturally.';
+
 export const SYSTEM_CONTRIBUTION_KINDS = Object.freeze([
-    'managed-main', 'character', 'scenario-context', 'persona', 'world-instructions',
+    'managed-main', 'character', 'scenario-context', 'persona', 'world-instructions', 'direct-mode-pov',
 ]);
 export const POST_HISTORY_CONTRIBUTION_KINDS = Object.freeze(['jailbreak', 'bench-returns']);
 const NATIVE_WORLD_INFO_KINDS = new Set([
@@ -575,6 +577,9 @@ export function composePromptContributions(snapshot, options = {}) {
     if (enabled && worldGuidance) {
         const rule = text(settings.worldInstructionsPrompt) || GAMEPLAY_GLOBAL_PROMPT_DEFAULTS.worldInstructionsPrompt;
         contributions.push(contribution('world-instructions', `${rule}\n\nCampaign\n${worldGuidance}`));
+    }
+    if (enabled && source.directMode) {
+        add('direct-mode-pov', DIRECT_MODE_POV_RULE);
     }
     add('jailbreak', source.promptManager?.jailbreak);
     const legacy = legacyPromptContributions(source, value => expandPromptMacros(value, source, { random, now }));
