@@ -170,7 +170,6 @@ import {
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_STATE } from './scripts/constants.js';
 import { appStateClient, notifyAppStateInspectionFailure } from './scripts/app-state-client.js';
 import { fetchCsrfToken, registerCsrfTokenSource } from './scripts/multihog/api-fetch.js';
-import { chooseChatScenario, saveLegacyFieldsAsScenario } from './scripts/multihog/scenario-library.js';
 import { runApplicationStartup } from './scripts/startup-failure.js';
 import { RevisionedSaveQueue } from './scripts/revisioned-save-queue.js';
 import { createNativeSettingsSaveScheduler, registerNativeSettingsFlusher } from './scripts/native-settings-source.js';
@@ -182,7 +181,6 @@ import {
     discardChatOutboxMutations,
     ensureStableMessageIds,
     createSqliteChatMessageAppend,
-    createSqliteChatMetadataPatch,
     failChatLoad,
     getChatIdentity,
     getChatRedoCount,
@@ -2633,58 +2631,27 @@ function openStartingOption(selector) {
 function renderChatStartControls(signal) {
     if (signal.aborted || chatElement.children('#chat-start-hint').length) return;
     const panel = $('<div>', { id: 'chat-start-hint' });
-    const choose = $('<button>', { type: 'button', class: 'menu_button', id: 'choose-chat-scenario' });
     const start = $('<button>', { type: 'button', class: 'menu_button', id: 'start-chat-narrative', text: t`Start` });
     const deleteChar = $('<button>', { type: 'button', class: 'menu_button redWarningBG', id: 'delete-chat-character', text: t`Delete Character & Empty Memo` });
     const available = () => !signal.aborted && getChatIdentity().state === 'loaded' && !chat.length && !is_send_press;
-    const controls = () => choose.add(start).add(deleteChar);
+    const controls = start.add(deleteChar);
     let working = false;
     let openingCommit;
-    let scenarioCommit;
     let currentMode = '';
-
-    function renderSelection() {
-        const scenario = chat_metadata.multihogScenario;
-        const title = scenario?.legacy ? t`Narrator’s First Message` : scenario?.title;
-        choose.text(title ? t`Scenario: ${title}` : t`Choose Scenario`);
-    }
 
     async function run(action) {
         if (working || !available()) return;
         working = true;
-        controls().prop('disabled', true);
+        controls.prop('disabled', true);
         try {
             await action();
         } catch (error) {
             if (!signal.aborted && error.name !== 'AbortError') toastr.error(error.message);
         } finally {
             working = false;
-            controls().prop('disabled', false);
+            controls.prop('disabled', false);
         }
     }
-
-    choose.on('click', () => run(async () => {
-        await chooseChatScenario({
-            current: chat_metadata.multihogScenario,
-            hasLegacyOpening: Boolean(getFirstMessage().mes),
-            async apply(scenario) {
-                if (!available()) throw new Error(t`The chat has changed. Reopen it before choosing a scenario.`);
-                if (JSON.stringify(scenario) === JSON.stringify(chat_metadata.multihogScenario ?? null)) return;
-                const key = JSON.stringify(scenario);
-                if (scenarioCommit?.key !== key) {
-                    scenarioCommit = { key, task: createSqliteChatMetadataPatch({
-                        patch: { multihogScenario: scenario }, headers: getRequestHeaders(), signal,
-                    }) };
-                }
-                const result = await scenarioCommit.task.commit();
-                if (result.detached) return;
-                chat_metadata.multihogScenario = scenario;
-                openingCommit = undefined;
-                scenarioCommit = undefined;
-                renderSelection();
-            },
-        });
-    }));
 
     start.on('click', () => run(async () => {
         const scenario = chat_metadata.multihogScenario;
@@ -2793,11 +2760,7 @@ function renderChatStartControls(signal) {
                     $('<p>').text(extra),
                 ),
             ))),
-            $('<p>', { class: 'rt-getstarted-scenario-note' }).text(
-                t`Or start with a scenario. It sets the opening message without adding lore.`,
-            ),
-            $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(choose, start),
-            $('<p>', { class: 'rt-getstarted-scenario-note rt-getstarted-help-note' }).append(
+            $('<p>', { class: 'rt-getstarted-help-note' }).append(
                 document.createTextNode(t`Need help? Ask the `),
                 $('<a>', { href: '#', class: 'rt-getstarted-link', id: 'open-adventure-companion-help', title: t`Open Adventure Companion` })
                     .text(t`Adventure Companion`)
@@ -2832,7 +2795,6 @@ function renderChatStartControls(signal) {
                 $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text('🎲'),
                 $('<div>', { class: 'rt-getstarted-body' }).append(
                     $('<p>').text(t`Choose Start for an opening scene. In Play mode, you can also write your own opening.`),
-                    $('<p>').text(t`If you want to save a beginning scenario for repeated use, use the scenario system by clicking Choose Scenario.`),
                     $('<p>').append(
                         document.createTextNode(t`To edit your character sheet manually, switch to `),
                         rawViewLink,
@@ -2840,7 +2802,7 @@ function renderChatStartControls(signal) {
                     ),
                 ),
             ),
-            $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(choose, start, deleteChar),
+            $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(start, deleteChar),
         ];
     }
 
@@ -2862,13 +2824,13 @@ function renderChatStartControls(signal) {
         if (nextMode === currentMode) return;
         currentMode = nextMode;
         panel.attr('data-mode', nextMode);
-        choose.add(start).add(deleteChar).detach();
+        controls.detach();
         panel.empty().append(...buildPlayModes(), ...(nextMode === 'character-created' ? buildCharacterCreatedContent() : buildOnboardingContent()));
-        renderSelection();
+        chatElement[0].dispatchEvent(new Event('multihog-chat-start-mode'));
     }
 
-    syncMode();
     chatElement.prepend(panel);
+    syncMode();
     const onRawMemoInput = (event) => {
         if (event.target instanceof HTMLTextAreaElement && event.target.id === 'rpg-tracker-memo') {
             if (signal.aborted || !panel[0]?.isConnected) {
@@ -10946,18 +10908,6 @@ jQuery(async function () {
         create_save.name = String($('#character_name_pole').val());
         create_save.description = String($('#description_textarea').val());
         create_save.first_message = String($('#firstmessage_textarea').val());
-    });
-    $('#save_narrator_fields_as_scenario').on('click', async () => {
-        try {
-            const saved = await saveLegacyFieldsAsScenario({
-                title: String($('#character_name_pole').val()),
-                openingScene: String($('#firstmessage_textarea').val()),
-                context: String($('#description_textarea').val()),
-            });
-            if (saved) toastr.success(t`Saved to Scenario Library.`);
-        } catch (error) {
-            toastr.error(error.message);
-        }
     });
     $(document).on('click', '.renameChatButton', async function (e) {
         e.stopPropagation();

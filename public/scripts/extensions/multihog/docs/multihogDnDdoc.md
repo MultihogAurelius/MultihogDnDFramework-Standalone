@@ -57,7 +57,7 @@ Multihog keeps SillyTavern's familiar shape while adding its own simulation spin
 - **Player Card replaces Persona for campaign PCs:** Campaign player identity comes from Multihog's **PC Card** in Lorebook Agent, or from the State Tracker `[CHARACTER]` block when there is no PC Card. Use **Narrator Configuration** and **Narrator Library** for narrator cards; import existing SillyTavern cards through the Multihog managers.
 - **Dedicated Multihog Lore Editor:** The **open-book button** (**Multihog Lore Editor**) in the top bar lets you edit Multihog's lore recorded by the Lorebook Agent as well as view and edit map data (in addition to viewing it through Lorebook Agent). SillyTavern **World Info** (the atlas/globe book icon) continues to work alongside it as a separate system: globally selected, character-linked (`data.extensions.world` and extra character lore), chat-bound, and persona-linked unscoped books are evaluated server-side for the Narrator and populate `worldInfoBefore`, `worldInfoAfter`, and depth/position prompt slots. Multihog campaign-scoped books remain separate from native World Info.
 - **Bulk Deletion in Chat History:** The **Manage chat files** ("Chat History") menu now includes a **Bulk Delete** button to select and delete multiple chats at once.
-- **Narrator Configuration:** Set the narratorâ€™s name and picture, or open **Narrator Library** to switch narrators. Use **Choose Scenario** in an empty chat as an optional alternative to **Instant Action → Advanced** to generate an initial chat message without creating lore entries or remaining permanent in context.
+- **Narrator Configuration:** Set the narratorâ€™s name and picture, or open **Narrator Library** to switch narrators.
 
 The full development and release history is in [GitHub Releases](https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework/releases). [GitHub Discussions](https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions) contains selected post-fork development blogs, not the complete history.
 
@@ -86,7 +86,7 @@ If the full reply arrives before any preview can be shown, Smooth Streaming reve
 - **Play** puts you in the character’s shoes. Write what you say and do or choose a suggested action.
 - **Direct** gives the character to the AI Pilot. You set the mission and pace, watch the Pilot’s decisions and revise orders as events unfold. For example, try “Recover the sword, but bring Gwen home even if you have to leave it behind.”
 
-Choose **Set up Direct** from the welcome panel to open the briefing. This creates an empty campaign if none is loaded. In an existing adventure the **eye** beside the composer also opens Direct. Choose **Pilot model** to change the shared AI Pilot connection. Choose a behavior below, set any turn limit or reading delay, and **Save briefing**. To start your adventure, create a character in the **State Tracker** on the left using **Instant Action** or **Character Creator**. For a scenario, choose **Start** in the chat. Launching a saved world from this empty chat carries the briefing into the new adventure. The Pilot waits for you to start playback.
+Choose **Set up Direct** from the welcome panel to open the briefing. This creates an empty campaign if none is loaded. In an existing adventure the **eye** beside the composer also opens Direct. Choose **Pilot model** to change the shared AI Pilot connection. Choose a behavior below, set any turn limit or reading delay, and **Save briefing**. To start your adventure, create a character in the **State Tracker** on the left using **Instant Action** or **Character Creator**. Once **Character created!** appears, choose **Start** in the chat for the opening scene. Launching a saved world from this empty chat carries the briefing into the new adventure. The Pilot waits for you to start playback.
 
 - **Roleplay Mode** inhabits the character you've been given using their persona, voice, knowledge, and commitments. Orders are optional — the character's existing persona is enough to start.
 - **Competitive Mode** frames play around achieving the stated campaign objective efficiently within the rules. Supply or refine the **Campaign Objective** in the briefing drawer.
@@ -149,7 +149,7 @@ Multihog ships with a D&D-inspired ruleset built for any setting. Unlike a 1-on-
 
 ### Narrator Configuration (formerly Character Cards)
 
-Use **Narrator Configuration** in the right-hand panel to set the narratorâ€™s **name** and **picture**. Open **Narrator Library** to create or switch narrators. The **Legacy SillyTavern Prompt Fields** drawer lets you edit the cardâ€™s Description and First Message. **Save as Scenario** copies those fields into a new scenario.
+Use **Narrator Configuration** in the right-hand panel to set the narratorâ€™s **name** and **picture**. Open **Narrator Library** to create or switch narrators. The **Legacy SillyTavern Prompt Fields** drawer lets you edit the cardâ€™s Description and First Message.
 
 Use **AI Response Configuration â†’ System Prompt Editor** to inspect the assembled prompt (or edit it manually when Custom System Prompt mode is active).
 
@@ -161,11 +161,7 @@ Campaign-scoped settings and setup flows require an open chat. When no chat is o
 
 If **Instant Action** is running or Advanced is open as a new chat opens, the tracker keeps the in-progress setup visible through the transition.
 
-Once a character exists in the tracker memo on an empty chat, the starting options are replaced by a **Character created!** screen. Type `Begin` or a beginning scenario directly in chat to start, or click **Choose Scenario** to use or save a reusable scenario. Click **Raw View** (or the **≡** button in the tracker header) to edit the character sheet manually, or use **Delete Character & Empty Memo** to clear the tracker memo (and optionally remove a linked PC Card) and return to the setup options.
-
-#### Scenario Library
-
-Open a new chat, then use **Choose Scenario** to pick or write a scenario as an optional alternative to **Instant Action → Advanced**. Scenarios do not create any Lorebook Agent lore entriesâ€”they only inject **Initial Scenario / Lore** into the Game Masterâ€™s prompt to generate that initial chat message, and do not remain permanent in the context on later turns. You can still create your character after applying one. Press **Start** to have the Game Master write the opening, or send your own first action. **Narratorâ€™s First Message** is the option for playing a legacy SillyTavern greeting as written.
+Once a character exists in the tracker memo on an empty chat, the starting options are replaced by a **Character created!** screen. Choose **Start** for an opening scene. In Play mode you can also write your own opening. Click **Raw View** (or the **≡** button in the tracker header) to edit the character sheet manually, or use **Delete Character & Empty Memo** to clear the tracker memo (and optionally remove a linked PC Card) and return to the setup options.
 
 #### Instant Action
 
@@ -930,7 +926,7 @@ The flag marks the default entrance in **Reveal All**. In **Edit Map**, select a
 
 In new **The Salt Below** worlds, the provisioner saves camping supplies for the party. Background sales cannot spend them. Package authors can set `partyReserve: true` on a stationary counted OBJECT or LOOT asset to protect it from automatic removal, relocation and depletion. Confirmed party transfers can spend it. Seeing the goods alone does not reveal the exact balance.
 
-**Create or Manage Worlds** opens the saved World Library, where you can create, import, preview (with an interactive world map), rename, duplicate, export, or delete explicitly saved worlds. Choose **Create world** to pick between **Generate with AI** (creates connected sites, roads, factions, and lore via the World Generation / Map Architect connection with a live map preview), **Starter World** (**The Salt Below** ready to simulate or play), or **Blank Scaffold** (minimal placeholder regions and sites without AI). Validation errors stay inside the dialog without clearing your inputs. From a campaign's **World Map** header or campaign **Simulate a World**, choose **Export World As…** to save a reusable copy into the library. The Scenario Library still provides opening text independently.
+**Create or Manage Worlds** opens the saved World Library, where you can create, import, preview (with an interactive world map), rename, duplicate, export, or delete explicitly saved worlds. Choose **Create world** to pick between **Generate with AI** (creates connected sites, roads, factions, and lore via the World Generation / Map Architect connection with a live map preview), **Starter World** (**The Salt Below** ready to simulate or play), or **Blank Scaffold** (minimal placeholder regions and sites without AI). Validation errors stay inside the dialog without clearing your inputs. From a campaign's **World Map** header or campaign **Simulate a World**, choose **Export World As…** to save a reusable copy into the library.
 
 An imported world can report a missing or outdated entrance link for a nested map. The world still imports, and the Narrator skips the preview for that connection. With a valid link, the GM receives a private preview of the opposite threshold when the party reaches a gateway, including current physical features, hazards and occupants. For deeper crossings, sibling entrances, or return trips within the same turn, the Narrator can also call the private read-only connected-map lookup without moving the party, revealing secrets, creating maps, or advancing time; approach prose streams cleanly into the same reply. Looking through a threshold and crossing it are separate actions.
 

@@ -226,7 +226,7 @@ Show an estimated model call count before launch. The default full run expects e
 
 Show elapsed time, the current operation and entity progress. Allow cancellation between operations. Permit at most one automatic retry per failed generation batch, retaining successful work. After that, stop for manual retry. Reconcile uncertain writes before retrying and never automatically replay an opening message.
 
-Retain the existing manual **Choose Scenario** functionality for users who prefer it. The generated wizard opening should be an alternative to selecting a persistent Scenario.
+Saved worlds now provide reusable starting settings. The empty chat in [public/script.js](../public/script.js) offers **Start** after character creation. The standalone Scenario Library picker and narrator shortcut have been retired. Existing chat metadata remains readable.
 
 Keep button labels on one line and allow control groups to wrap on narrow screens.
 
@@ -269,7 +269,7 @@ Capture the target chat and lore scope throughout the pipeline. Abort on chat ch
 - The opening includes the scenario once, with subsequent generations free of wizard-specific prompt injection.
 - Lorebook Agent activation works through ordinary narrative references without permanent pins.
 - Review, cancellation, partial import failure, retries, duplicate clicks, chat switching and revision conflicts behave safely.
-- Existing Instant Action, manual Scenario selection and ordinary world import remain functional.
+- Verify Instant Action, saved-world launch and ordinary world import.
 - Run the extension test suite, relevant server-side generation and storage tests, ESLint on changed JavaScript files, and `git diff --check`. Restart the server for integration testing.
 
 ### Deferred features

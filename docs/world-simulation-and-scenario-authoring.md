@@ -32,7 +32,7 @@ The demonstration succeeds if someone can explain what happened from the interfa
 
 The [player guide](../public/scripts/extensions/multihog/docs/multihogDnDdoc.md) describes the shared map inspector, graph, Reveal All, editable raw JSON, site-specific Map Updater prompt, Evolution history, Run Now and Map Evolution Sandbox. Evolution already supports per-site intervals. Build the authoring workflow around these tools.
 
-The current Scenario Library supplies an opening or greeting. Keep that lightweight workflow. A packaged world needs to establish durable starting facts before the first turn and remain usable even if nobody requests an opening.
+Saved worlds have replaced the standalone Scenario Library in onboarding. Existing chats retain their opening metadata. A packaged world needs to establish durable starting facts before the first turn and remain usable even if nobody requests an opening.
 
 The largest unknown is how World Progression, Map Evolution and [cross-map transit](cross-map-transit-spec.md) coordinate when time advances independently of play. Trace that handoff in the dyno before promising unattended world simulation.
 
@@ -269,7 +269,7 @@ node scripts/test-transit-prompt.js --case winter_purchase --save node_modules/.
 | 3. Granular map editing | The entrance editor slice has browser and HTTP verification for save/reopen, player fog, default and explicit arrivals, placement, movement, locks and replay. Finish integrated checks for real map roads, endpoint validity, conflicts, deletion and travel, switching locations, room population/lore/visibility, and both themes. |
 | 4. AI-assisted editing | Additive proposals have visual review. Run the five-room infirmary on a selected wing through the real utility job. Verify provider settings, constrained IDs and links, unchanged exits and unrelated rooms, stale target, retry, rejection, undo and audit. Controlled revisions and removals still need explicit review and implementation. |
 | 5. Portable map templates | Tests cover round-trip, isolated wing edits, remapped containers, patrols, locks and positions, and rejecting references normalization would change. Verify standalone reuse and how instructions accompany templates. |
-| 6. World packages | Tests cover independent installs, bad references, rollback, premise-only install, opening audience and selected-map baseline reinstallation. Verify authored preview, native browser import/export and review, artwork, settings, lore, relationships and quests. Keep greeting-only Scenario Library behavior. |
+| 6. World packages | Tests cover independent installs, bad references, rollback, premise-only install, opening audience and selected-map baseline reinstallation. Verify authored preview, native browser import/export and review, artwork, settings, lore, relationships and quests. Preserve existing chats’ opening metadata. |
 | 7. World simulation and release | Verify the release entry points in no-chat, empty and existing campaigns. Smoke-test the transition back to play and verify player knowledge. Complete the winter purchase and repeated expedition, bell destruction, clearance and supply-road comparisons. Also verify in-transit encounters, frozen areas, and ordering of regional reports versus local effects across stop/resume. |
 
 ### Validation

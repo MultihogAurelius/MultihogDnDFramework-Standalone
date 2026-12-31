@@ -27,9 +27,9 @@ async function showSillyTavernChangesNotice() {
             <p>Multihog removed the Text Completion interface and its “A” button. The settings from that menu that apply to Chat Completion are now under <strong>Chat Formatting</strong> at the top of <strong>User Settings</strong>.</p>
         </article>
         <article class="rt-help-article">
-            <h4>Scenario Library</h4>
-            <p>Open a new chat and select <strong>Choose Scenario</strong> to pick or create a scenario. Initial Scenario / Lore goes into the Game Master’s prompt. Set up your character, then press <strong>Start</strong> to have the Game Master write the opening, or send your own first action.</p>
-            <p>To edit a narrator’s original Description or First Message, open <strong>Legacy SillyTavern Prompt Fields</strong> in Narrator Configuration. Use <strong>Save as Scenario</strong> to copy those fields to the library.</p>
+            <h4>Starting an adventure</h4>
+            <p>Choose a saved world in the State Tracker or start fresh. Create your character with <strong>Instant Action</strong> or <strong>Character Creator</strong>, then choose <strong>Start</strong> for an opening scene.</p>
+            <p>To edit a narrator’s original Description or First Message, open <strong>Legacy SillyTavern Prompt Fields</strong> in Narrator Configuration.</p>
         </article>
         <article class="rt-help-article">
             <h4>SillyTavern’s menus have been heavily debloated</h4>
