@@ -36,7 +36,7 @@ Ask the user on a case-by-case basis whether they want a simulation feature test
 
 ## Where to work
 
-Consult [Spectator Mode (Ant Farm)](docs/spectator-mode.md) before changing delegated player turns, live spectator controls, visibility boundaries, or handoff between a human and an AI player. First-release single-seat Spectator Mode is shipped; multiplayer seats, unattended background play, automated batch playtesting, and dedicated debrief remain proposals.
+Consult [Spectator Mode (Ant Farm)](docs/spectator-mode.md) before changing delegated player turns, [Pilot thoughts and memory](docs/spectator-mode.md#pilot-thoughts), live spectator controls, visibility boundaries, or handoff between a human and an AI player. First-release single-seat Spectator Mode is shipped; multiplayer seats, unattended background play, automated batch playtesting, and dedicated debrief remain proposals.
 
 - `public/scripts/extensions/multihog/` contains the extension entry point, feature modules, player docs, and Vitest suite.
 - `public/scripts/multihog/` contains browser controllers, API clients, and shared modules. Check server imports before introducing browser-only dependencies here.
@@ -133,7 +133,7 @@ Before committing, check that intended tests pass, run `git diff --check`, and i
 
 Use headless CLI harnesses in `scripts/test-*-prompt.js` only to evaluate behavior in the simulation layer: how the world changes over time, whether agents behave coherently, and whether causes produce durable and inspectable consequences. Extend the existing harness for the simulation area (e.g. `scripts/test-spatial-prompt.js`) and keep offline contract/mock tests in `tests/`. UI controls, screens, layout, and other presentation behavior are outside dyno scope.
 
-Consult [the spatial navigation dyno](docs/spatial-navigation-dyno.md) when testing hosted-map occupancy, Narrator Location repair, relay consistency, or duplicate-map prevention.
+Consult [the spatial navigation dyno](docs/spatial-navigation-dyno.md) when [comparing Pilot decisions](docs/spatial-navigation-dyno.md#spectator-pilot-decisions) or testing hosted-map occupancy, Narrator Location repair, relay consistency, or duplicate-map prevention.
 
 Consult [the campaign-balancing dyno](docs/campaign-balance-dyno.md) when evaluating whether shipped campaign content is appropriately tuned for a given party power level — completion rates, HP attrition, resource depletion, recruitment outcomes, and resting pressure across party sizes and archetypes. The running [campaign balancing log](docs/campaign-balance-log.md) records experimental conditions, results, identified problems, changes, and rejected approaches for the Cathedral of Ash balance effort.
 

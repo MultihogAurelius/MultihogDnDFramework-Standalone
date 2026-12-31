@@ -2649,7 +2649,7 @@ export class MultihogRepository {
             .get(String(runId || ''));
         if (row?.caller_id !== 'spectator-pilot' || row.status !== 'running' || row.lease_token !== leaseToken) return;
         const text = String(content || '');
-        const bounded = Buffer.byteLength(text) <= 16 * 1024 ? text : text.slice(-16 * 1024);
+        const bounded = text.slice(0, 16 * 1024);
         this.spectatorPilotStreams.set(String(runId), {
             reasoning: Boolean(reasoning && !bounded),
             content: bounded,

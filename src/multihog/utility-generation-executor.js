@@ -230,6 +230,7 @@ export async function executeUtilityGeneration({
             output = {
                 content: sanitized.text,
                 action: sanitized.text,
+                thought: sanitized.thought,
                 finishReason: output.finishReason,
             };
         }

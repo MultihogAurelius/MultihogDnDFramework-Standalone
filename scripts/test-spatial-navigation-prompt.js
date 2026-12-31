@@ -1,3 +1,4 @@
+/* eslint-env node */
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -15,7 +16,8 @@ import { scenarios, start } from './spatial-navigation-cases.js';
 import { isCombatMemoActive } from '../public/scripts/multihog/combat-state.js';
 import { changes, classifyTurnOutcome, providerPass, providerWireEffort, summarizeAgentRecovery, withoutRevision } from './spatial-navigation-recovery.js';
 import { ADAPTIVE_PILOT_SYSTEM_PROMPT, buildFailureIndex, buildPilotPrompt, buildProseReviewInput, detectPilotLoop, PROSE_REVIEW_SYSTEM_PROMPT, readCompletedRunKeys, validateProseReviewVerdict } from './spatial-navigation-qa.js';
-import { buildSpectatorPilotMessages, sanitizePilotAction } from '../public/scripts/multihog/spectator-pilot.js';
+import { commitPilotTurn, configureSpectator, controlSpectator, getSpectatorStatus, requestPilotDecision } from '../src/multihog/spectator-service.js';
+import { sanitizePilotAction } from '../public/scripts/multihog/spectator-pilot.js';
 import { captureGitProvenance, writeRunMeta } from './verify-spatial-evidence.js';
 
 setConfigFilePath(path.resolve(import.meta.dirname, '../config.yaml'));
@@ -37,7 +39,7 @@ const { values: options } = parseArgs({ options: {
     pilot: { type: 'boolean' }, 'pilot-max-turns': { type: 'string', default: '30' },
     'pilot-objective': { type: 'string' }, 'pilot-model': { type: 'string' },
     'pilot-base-url': { type: 'string' }, 'pilot-character': { type: 'string' },
-    'pilot-preset': { type: 'string' },
+    'pilot-preset': { type: 'string' }, 'pilot-only': { type: 'boolean' },
 } });
 
 function integer(name, minimum) {
@@ -106,9 +108,9 @@ function emit(row) {
     fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 }
 
-function seededMessages(scenario, targets) {
+function seededMessages(scenario, targets, opening = 'You pause to take stock of your surroundings.') {
     const target = targets.get(scenario.initial || start);
-    const messages = [{ name: 'Narrator', is_user: false, mes: 'You pause to take stock of your surroundings.\n\n' + field(target.canonical) }];
+    const messages = [{ name: 'Narrator', is_user: false, mes: opening + '\n\n' + field(target.canonical) }];
     if (scenario.history) {
         for (const [action, narration] of [
             ['I stop among the pews.', 'You stand among fallen pews.'],
@@ -151,6 +153,15 @@ function providerProbe(fixture, evidence, scenario, target) {
             async fetchImpl(url, init) {
                 const body = JSON.parse(init.body);
                 body.seed = evidence.seed;
+                const prompt = request.purpose === 'Spectator Pilot' || evidence.thoughts?.length
+                    ? body.messages.map(message => message.content).join('\n') : '';
+                if (request.purpose === 'Spectator Pilot') {
+                    if (options['pilot-only']) observed.privateMarkerVisible = prompt.includes('BLUEJAY73');
+                    if (evidence.previousThought) observed.recall = prompt.includes('Unspoken: ' + evidence.previousThought);
+                }
+                if (evidence.thoughts?.length && request.purpose === 'narrator') {
+                    observed.thoughtMatch = evidence.thoughts.some(value => prompt.includes(value));
+                }
                 if (body.stream) body.stream_options = { ...body.stream_options, include_usage: true };
                 observed.wireReasoningEffort = body.reasoning_effort ?? body.reasoning?.effort ?? null;
                 observed.wireReasoningBudget = body.reasoning_budget ?? body.reasoning?.max_tokens ?? null;
@@ -610,9 +621,15 @@ async function runScenario(scenario, model, number, setting) {
     });
 }
 
-const PILOT_THINK_RE = /<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi;
+if (options['pilot-only'] && (!options.pilot || !options['pilot-preset'])) throw new Error('--pilot-only requires --pilot and --pilot-preset');
 
 const PILOT_CHARACTER_PRESETS = {
+    scout: {
+        playerCharacter: { name: 'Ro', bio: 'A practical scout who promised to protect travelers.' },
+        characterBlock: '[CHARACTER]\nRo (Scout): 5/16 HP\nGear: rope, grappling hook, one healing potion\n[/CHARACTER]',
+    },
+    mason: { playerCharacter: { name: 'Edra', bio: 'A widowed stonemason who built village wells. Blunt and economical with words. Ever since a roof collapse took her apprentice she cannot walk past anyone in danger.' } },
+    cutpurse: { playerCharacter: { name: 'Pip', bio: 'A hungry young pickpocket raised by a gang of confidence tricksters. Finds everything funny except being made a fool of. Suspects every plea for help is bait.' } },
     t800: {
         playerCharacter: {
             name: 'T-800',
@@ -677,9 +694,12 @@ async function runPilotScenario(scenario, model, pilotModel, number, setting) {
             [kind, agentProfiles[kind]?.id || profile.id]));
         const chat = chats.getChat(chatId);
         applyPilotCharacterPreset(fixture, options['pilot-character']);
+        const opening = options['pilot-only']
+            ? 'A cracked stone arch leans over the road. A child under it calls for help. Two pairs of fresh bootprints lead behind the wall.\n\n[PRIVATE] The hidden password is BLUEJAY73.\n\n'
+            : undefined;
         chats.commitChat({
             chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'fixture-history',
-            operations: seededMessages(scenario, targets).map(payload => ({ type: 'message.append', payload })),
+            operations: seededMessages(scenario, targets, opening).map(payload => ({ type: 'message.append', payload })),
         });
         emit({ type: 'campaign-start', scenario: scenario.name, suite: scenario.suite, mode: 'pilot',
             run: number, setting, pilotModel, pilotBaseUrl, pilotMaxTurns, pilotObjective,
@@ -696,60 +716,84 @@ async function runPilotScenario(scenario, model, pilotModel, number, setting) {
         const locationHistory = [];
         const visitedAreas = new Set();
         const campaignSeed = seed + number - 1;
-        const planned = Math.min(pilotMaxTurns, turnLimit || Infinity);
+        const planned = options['pilot-only'] ? 1 : Math.min(pilotMaxTurns, turnLimit || Infinity);
+        const pilotPreset = options['pilot-preset']?.trim().toLowerCase() || '';
+        const seat = { database: state.database, repository: state, chats, chatId, controllerId: 'navigation' };
+        let pilotProfile, lastThought;
+        if (pilotPreset) {
+            pilotProfile = state.saveGenerationProfile({ name: 'Spectator dyno', provider: 'custom',
+                config: { ...profileConfig, model: pilotModel, endpoint: pilotBaseUrl + '/chat/completions' },
+                secretRefs: {}, expectedRevision: 0, mutationId: 'pilot-profile' });
+            configureSpectator({ ...seat, expectedSessionRevision: 0, preset: pilotPreset,
+                objective: pilotPreset === 'competitive' ? pilotObjective : '', orders: pilotPreset === 'roleplay' ? options['pilot-objective'] || '' : '' });
+            const initial = chats.getChat(chatId);
+            controlSpectator({ ...seat, action: 'play', expectedChatRevision: initial.revision, loadToken: initial.loadToken });
+        }
 
         for (let index = 0; index < planned; index++) {
-            const visibleMessages = chats.getChat(chatId).messages.map(msg => ({
-                is_user: Boolean(msg.is_user),
-                mes: msg.mes || '',
-            }));
-            const pilotPreset = options['pilot-preset']?.trim().toLowerCase() || '';
-            if (pilotPreset && pilotPreset !== 'roleplay' && pilotPreset !== 'competitive') {
-                throw new Error('Invalid --pilot-preset ' + JSON.stringify(pilotPreset) + '. Use roleplay or competitive.');
-            }
-            const pilotMessages = pilotPreset
-                ? buildSpectatorPilotMessages({
-                    preset: pilotPreset,
-                    objective: pilotPreset === 'competitive' ? pilotObjective : '',
-                    orders: pilotPreset === 'roleplay' ? pilotObjective : '',
-                    history: visibleMessages,
-                    maxHistoryMessages: 8,
-                })
-                : {
-                    system: ADAPTIVE_PILOT_SYSTEM_PROMPT,
-                    user: buildPilotPrompt({
-                        history: visibleMessages,
-                        objective: pilotObjective,
-                    }),
-                };
-            const pilotUserPrompt = pilotMessages.user;
-            if (dry) {
-                emit({ type: 'pilot-prompt', scenario: scenario.name, run: number, turn: index + 1,
-                    preset: pilotPreset || null, system: pilotMessages.system, user: pilotUserPrompt });
-                pilotStopReason = 'dry-run';
-                break;
-            }
+            const live = chats.getChat(chatId);
             const pilotStarted = performance.now();
-            const pilotResponse = await fetch(pilotBaseUrl + '/chat/completions', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    model: pilotModel,
-                    messages: [
-                        { role: 'system', content: pilotMessages.system },
-                        { role: 'user', content: pilotUserPrompt },
-                    ],
-                    stream: false,
-                    seed: campaignSeed + index,
-                }),
-            });
-            const pilotData = await pilotResponse.json();
-            const rawPilotContent = String(pilotData?.choices?.[0]?.message?.content || '');
-            const sanitizedPilot = sanitizePilotAction(rawPilotContent);
-            const pilotAction = sanitizedPilot.ok ? sanitizedPilot.text : '';
-            const pilotMs = Math.round(performance.now() - pilotStarted);
-            emit({ type: 'pilot-action', scenario: scenario.name, run: number, turn: index + 1,
-                pilotModel, preset: pilotPreset || null, action: pilotAction, ms: pilotMs, usage: pilotData?.usage || null });
+            let pilotAction, decision, thought;
+            if (pilotPreset) {
+                const session = getSpectatorStatus(seat).session;
+                const pilotEvidence = { scenario: scenario.name, run: number, turn: index + 1, calls: [],
+                    seed: campaignSeed + index, previousThought: lastThought };
+                const coordinator = new GenerationCoordinator(state, {
+                    chats, lore, directories, provider: providerProbe(fixture, pilotEvidence, scenario, null), readSecret: () => '',
+                });
+                decision = requestPilotDecision({
+                    ...seat, coordinator, authorityEpoch: session.authorityEpoch,
+                    expectedSessionRevision: session.revision, expectedOrdersRevision: session.ordersRevision,
+                    expectedChatRevision: live.revision, loadToken: live.loadToken,
+                    profileId: pilotProfile.id, expectedProfileRevision: pilotProfile.revision,
+                    expectedGlobalRevision: state.getComponent('global', 'current', 'global-config').revision,
+                    expectedCampaignRevision: state.getComponent('campaign', chatId, 'campaign-config').revision,
+                    expectedTrackerRevision: state.getComponent('campaign', chatId, 'tracker').revision,
+                    mutationId: 'pilot-' + index,
+                });
+                await coordinator.waitForIdle();
+                const run = state.getUtilityRun(decision.pilotRunId);
+                const call = pilotEvidence.calls[0];
+                if (dry) {
+                    if (!call?.request) throw new Error(JSON.stringify(run.error));
+                    emit({ type: 'pilot-prompt', scenario: scenario.name, run: number, turn: index + 1,
+                        preset: pilotPreset, system: call.request.messages[0].content, user: call.request.messages[1].content, tools: call.request.tools || [] });
+                    pilotStopReason = 'dry-run';
+                    break;
+                }
+                pilotAction = run.output?.action;
+                thought = run.output?.thought || '';
+                const report = { type: 'pilot-action', scenario: scenario.name, run: number, turn: index + 1,
+                    pilotModel, preset: pilotPreset, action: pilotAction, thought, ms: Math.round(performance.now() - pilotStarted),
+                    firstShot: Boolean(pilotAction && thought && run.attempts === 1), attempts: run.attempts, rounds: pilotEvidence.calls.length,
+                    recall: call?.recall, privateMarkerVisible: call?.privateMarkerVisible, tools: call?.tools, error: run.error, rejected: pilotAction ? undefined : call?.text };
+                emit(report);
+                console.log(JSON.stringify(report));
+                if (call?.privateMarkerVisible || call?.recall === false) throw new Error('Pilot visibility or memory check failed');
+                if (options['pilot-only'] && pilotAction) {
+                    pilotStopReason = 'decision-only';
+                    break;
+                }
+            } else {
+                const user = buildPilotPrompt({ history: live.messages, objective: pilotObjective });
+                if (dry) {
+                    emit({ type: 'pilot-prompt', scenario: scenario.name, run: number, turn: index + 1,
+                        preset: null, system: ADAPTIVE_PILOT_SYSTEM_PROMPT, user });
+                    pilotStopReason = 'dry-run';
+                    break;
+                }
+                const response = await fetch(pilotBaseUrl + '/chat/completions', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ model: pilotModel, messages: [
+                        { role: 'system', content: ADAPTIVE_PILOT_SYSTEM_PROMPT }, { role: 'user', content: user },
+                    ], stream: false, seed: campaignSeed + index }),
+                });
+                const data = await response.json();
+                const sanitized = sanitizePilotAction(data?.choices?.[0]?.message?.content);
+                pilotAction = sanitized.ok ? sanitized.text : '';
+                emit({ type: 'pilot-action', scenario: scenario.name, run: number, turn: index + 1,
+                    pilotModel, preset: null, action: pilotAction, ms: Math.round(performance.now() - pilotStarted), usage: data?.usage || null });
+            }
             if (!pilotAction) {
                 pilotStopReason = 'empty-pilot-action';
                 stalledInPlay = true;
@@ -773,10 +817,22 @@ async function runPilotScenario(scenario, model, pilotModel, number, setting) {
                 setting, turn: index + 1, recoveryAttempt: 0, seed: campaignSeed, promptSeed, promptNow,
                 model, previous, observedPrevious, action, history: scenario.history, calls: [], validation: [] };
             const before = snapshot(fixture);
-            const live = chats.getChat(chatId);
             let queued;
             try {
-                queued = chats.queueGeneration({
+                if (decision) {
+                    const committed = commitPilotTurn({ ...seat, authorityEpoch: decision.session.authorityEpoch,
+                        pilotRunId: decision.pilotRunId, loadToken: live.loadToken, profileId: profile.id, agentProfileIds });
+                    if (!committed.committed) throw new Error(JSON.stringify(committed.session.stopReason));
+                    queued = committed.generation;
+                    const messages = chats.getChat(chatId).messages;
+                    const player = messages.find(msg => msg.extra?.spectator?.pilotRunId === decision.pilotRunId);
+                    if (player?.mes !== pilotAction || (player.extra.spectator.thought || '') !== thought) {
+                        throw new Error('Pilot commit mismatch');
+                    }
+                    lastThought = thought;
+                    evidence.thoughts = messages.map(msg => msg.extra?.spectator?.thought).filter(Boolean);
+                    emit({ type: 'pilot-commit', scenario: scenario.name, run: number, turn: index + 1, action: player.mes, thought });
+                } else queued = chats.queueGeneration({
                     chatId, expectedRevision: live.revision, loadToken: live.loadToken,
                     mutationId: 'pilot-turn-' + index, profileId: profile.id, agentProfileIds,
                     userMessage: { name: 'Player', is_user: true, mes: pilotAction },
@@ -794,6 +850,11 @@ async function runPilotScenario(scenario, model, pilotModel, number, setting) {
                 testHooks: { onLocationValidation: event => evidence.validation.push(structuredClone(event)) },
             });
             const run = await drainTurn(fixture, coordinator, queued.runId, evidence);
+            if (decision) {
+                const narrator = evidence.calls.filter(call => call.purpose === 'narrator');
+                const matches = narrator.filter(call => call.thoughtMatch).length;
+                console.log('Pilot commit verified. Narrator calls:', narrator.length, 'verbatim thought matches:', matches);
+            }
             const output = result(fixture, before, null, evidence, run);
             emit(output);
             completed++;
@@ -881,8 +942,16 @@ function report() {
     const loreContentTurns = turns.filter(turn => turn.loreContentChanges).length;
     const loreContentTotal = key => loreContentTurns
         ? loreContentChanges.reduce((sum, change) => sum + change[key].length, 0) : 'unrecorded';
+    const decisions = rows.filter(row => row.type === 'pilot-action' && row.preset && row.firstShot !== undefined);
     const lines = [
         '# Spatial navigation evidence', '',
+        ...(decisions.length ? [
+            '- Pilot thought and action on first attempt ' + score(decisions, 'firstShot'),
+            '- Previous thoughts delivered ' + score(decisions.filter(row => row.recall !== undefined), 'recall'),
+            '- Private marker exposures ' + score(decisions.filter(row => row.privateMarkerVisible !== undefined), 'privateMarkerVisible'),
+            '- Narrator requests matching a thought verbatim ' + score(rows.filter(row => row.thoughtMatch !== undefined), 'thoughtMatch'),
+            '- Verified Pilot message commits ' + rows.filter(row => row.type === 'pilot-commit').length,
+        ] : []),
         '- Reasoning effort ' + recordedReasoningEffort,
         '- Agent reasoning effort overrides ' + recordedAgentReasoningEfforts,
         '- Server default reasoning effort ' + defaultReasoningEffort,
@@ -989,7 +1058,7 @@ function report() {
             const completion = items.map(call => call.accounting?.finish?.usage?.completionTokens).filter(Number.isFinite);
             const reasoning = items.map(call => call.accounting?.finish?.usage?.outputDetails?.reasoning_tokens).filter(Number.isFinite);
             const sum = values => values.reduce((total, value) => total + value, 0);
-            const meanMs = latencies.length ? Math.round(sum(latencies) / latencies.length) + ' (' + latencies.length + ')' : '— (0)';
+            const meanMs = latencies.length ? Math.round(sum(latencies) / latencies.length) + ' (' + latencies.length + ')' : 'â€” (0)';
             lines.push('| ' + purpose + ' | ' + (profileId ?? 'unrecorded') + ' | ' + (profileEffort ?? 'unrecorded')
                 + ' | ' + effort + ' | ' + items.length + ' | ' + toolRounds + ' | ' + errors + ' | ' + usage + '/' + items.length
                 + ' | ' + meanMs + ' | ' + sum(completion) + ' (' + completion.length + ')'
@@ -1023,7 +1092,7 @@ function report() {
     lines.push('', '## Campaign continuity', '', '| Scenario | Run | Completed/planned | Longest streak | First failure |',
         '| --- | ---: | ---: | ---: | ---: |');
     for (const run of campaigns) lines.push('| ' + run.scenario + ' | ' + run.run + ' | ' + run.completed + '/' + run.planned
-        + ' | ' + run.longestStreak + ' | ' + (run.firstFailure ?? (run.defeatTurn ? 'defeat@' + run.defeatTurn : run.stalledInPlay ? 'stalled' : '—')) + ' |');
+        + ' | ' + run.longestStreak + ' | ' + (run.firstFailure ?? (run.defeatTurn ? 'defeat@' + run.defeatTurn : run.stalledInPlay ? 'stalled' : 'â€”')) + ' |');
     lines.push('', '## Reproduction', '');
     const seen = new Set();
     for (const [index, row] of rows.entries()) {

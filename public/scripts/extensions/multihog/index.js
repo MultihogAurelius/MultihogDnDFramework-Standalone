@@ -904,6 +904,7 @@ export const multihogReady = (async function init() {
     applyTrackerThemeToDom();
 
     const storyMode = installStoryMode({
+        getPortrait: name => resolvePortraitSrcForPlayerCharacter(null, name),
         getChat: () => chat,
         showMoreMessages,
         autoScroll: () => power_user.auto_scroll_chat_to_bottom,

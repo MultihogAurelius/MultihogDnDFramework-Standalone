@@ -44,6 +44,20 @@ The CLI appends provider calls and committed turns to `evidence.jsonl` and write
 
 Recovery evidence distinguishes provider passes from final job outcomes. Each row can retain scenario, run, turn, run/job/pass IDs, site and pass mode, profile ID, configured effort and actual wire effort. Correction and tool-error detection inspect only the latest outbound message; pass-mode detection uses user messages rather than system-prompt mentions. Reports separate first-shot success, correction recovery, scheduled retries and normal tool rounds. They also separate actual map-document modifications from book-revision-only rows and record hosted-identity changes. Before/after Lorebook snapshots capture real repository content and fields, with additions, modifications and removals; older evidence without snapshots reports `unrecorded`, not zero. These measurements do not treat `ok:true, changed:false` restraint as a failure, or a final successful job as proof that its first pass was valid.
 
+## Spectator Pilot decisions
+
+Use [the existing runner](../scripts/test-spatial-navigation-prompt.js) with `--pilot --pilot-preset roleplay` or `competitive` to queue a real Spectator utility decision. Without a preset, the original adaptive benchmark still uses its own action-only instructions. Each run starts in an isolated campaign. The preset path uses the stored player, memo, visible map and history. An explicit `--pilot-objective` is a private order in Roleplay and a victory condition in Competitive.
+
+```sh
+node scripts/test-spatial-navigation-prompt.js --case cathedral --pilot --pilot-preset roleplay --pilot-character mason --pilot-only --seed 91 --runs 2 --save
+node scripts/test-spatial-navigation-prompt.js --case cathedral --pilot --pilot-preset competitive --pilot-character scout --pilot-only --pilot-objective "Rescue the child without losing HP." --seed 91 --runs 2 --save
+node scripts/test-spatial-navigation-prompt.js --case cathedral --pilot --pilot-preset roleplay --pilot-character cutpurse --pilot-max-turns 4 --save
+```
+
+With `--pilot-only`, the opening scene includes a child under a damaged arch, tracks and a private marker. The run stops after the utility decision, before chat submission. Compare the mason and cutpurse at the same seed. For the injured scout, change only the goal and compare rescue, pursuit and avoiding combat. Inspect the thought and action for character voice, relevant tradeoffs and invented clues. A successful parse alone says nothing about these.
+
+Omit `--pilot-only` for the campaign. Each turn goes through the production commit and Narrator barrier. The runner checks the stored action and thought against the utility output. Inspect `pilot-action` and `pilot-commit` rows in `evidence.jsonl` and the totals in `report.md`. Recall checks delivery of the preceding aside. A verbatim Narrator match is a review flag, since dialogue might independently repeat a phrase. The Pilot has one production attempt. Narrator retries remain separate. Use `--dry-run` to capture the request without local inference.
+
 ## Interpret the results
 
 The oracle derives ancestry, mapped gateway names, room IDs and connections from the package before launch. The production resolver supplies the observed IDs. The corpus separately checks exact canonical strings, same-room restoration, corrections required, settings bypasses and known semantic controls. Its rows include deliberate unsupported input, so overall pass rate measures agreement with the stated contract, including known failures.

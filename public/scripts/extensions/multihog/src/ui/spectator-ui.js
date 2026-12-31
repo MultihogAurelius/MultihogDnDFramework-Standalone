@@ -247,7 +247,14 @@ export function installSpectatorUi({
     const cyoaCheckbox = el(doc, 'input');
     cyoaCheckbox.type = 'checkbox';
     cyoaField.append(cyoaCheckbox, el(doc, 'span', 'rt-spectator-field-label', 'CYOA choices'));
-    optionsRow.append(turnLimitField, delayField, cyoaField);
+    const thoughtField = el(doc, 'label', 'rt-spectator-field rt-spectator-checkbox-field');
+    thoughtField.title = 'Show the Pilot’s unspoken thoughts before actions. Hiding them only changes the display.';
+    const thoughts = el(doc, 'input');
+    thoughts.type = 'checkbox';
+    thoughts.checked = true;
+    try { thoughts.checked = localStorage.getItem('rt_spectator_thoughts') !== 'off'; } catch { /* Optional display preference. */ }
+    thoughtField.append(thoughts, el(doc, 'span', 'rt-spectator-field-label', 'Thoughts'));
+    optionsRow.append(turnLimitField, delayField, cyoaField, thoughtField);
 
     const drawerActions = el(doc, 'div', 'rt-spectator-drawer-actions');
     const saveOrdersBtn = makeButton(doc, 'Save orders', { icon: 'fa-floppy-disk' });
@@ -270,13 +277,13 @@ export function installSpectatorUi({
     let cyoaSaving = false;
     let lastPilotStreamKey = '';
 
-    function emitPilotStream({ active, pending, text, thinking }) {
-        const key = `${active ? 1 : 0}:${pending ? 1 : 0}:${thinking ? 1 : 0}:${text}`;
+    function emitPilotStream({ active, pending, text, thinking, thought, charName }) {
+        const key = JSON.stringify([active, pending, thinking, text, thought, charName, thoughts.checked]);
         if (key === lastPilotStreamKey) return;
         lastPilotStreamKey = key;
         if (typeof CustomEvent === 'function') {
             doc.dispatchEvent(new CustomEvent('rt_spectator_pilot_stream', {
-                detail: { active, pending, text, thinking },
+                detail: { active, pending, text, thinking, thought, charName, showThoughts: thoughts.checked },
             }));
         }
     }
@@ -417,6 +424,7 @@ export function installSpectatorUi({
         }
 
         const streamText = String(session?.pilotStreamText || '');
+        const thought = thoughts.checked ? session?.pilotStreamThought || '' : '';
         const streamThinking = Boolean(session?.pilotStreamReasoning && !streamText);
         const pilotBusy = Boolean(
             active
@@ -425,13 +433,13 @@ export function installSpectatorUi({
                 || session?.pilotStatus === 'succeeded'
                 || session?.phase === 'pilot-deciding'),
         );
-        const streamActive = Boolean(active && session?.pilotStatus === 'running' && (streamText || streamThinking));
-        emitPilotStream({ active: streamActive, pending: pilotBusy, text: streamText, thinking: streamThinking });
+        const streamActive = Boolean(active && pilotBusy && (streamText || streamThinking || thought));
+        emitPilotStream({ active: streamActive, pending: pilotBusy, text: streamText, thinking: streamThinking, thought, charName });
         const inStoryMode = Boolean(chatEl?.classList?.contains('rt-story'));
         if (streamActive && !inStoryMode) {
             pilotStreamRow.hidden = false;
             pilotStreamRow.classList.toggle('is-thinking', streamThinking);
-            const nextText = streamText ? `↳ [Pilot] ${streamText}` : '↳ [Pilot] Thinking…';
+            const nextText = thought ? '💭 ' + thought + (streamText ? '\n↳ [Pilot] ' + streamText : '') : streamText ? `↳ [Pilot] ${streamText}` : '↳ [Pilot] Thinking…';
             if (pilotStreamRow.textContent !== nextText) pilotStreamRow.textContent = nextText;
         } else {
             pilotStreamRow.hidden = true;
@@ -558,6 +566,10 @@ export function installSpectatorUi({
     ordersInput.addEventListener('input', () => { draftDirty = true; });
     turnLimitInput.addEventListener('input', () => { draftDirty = true; });
     delayInput.addEventListener('input', () => { draftDirty = true; });
+    thoughts.addEventListener('change', () => {
+        try { localStorage.setItem('rt_spectator_thoughts', thoughts.checked ? 'on' : 'off'); } catch { /* Optional. */ }
+        render(controller.getState());
+    });
     cyoaCheckbox.addEventListener('change', async () => {
         const nextEnabled = cyoaCheckbox.checked;
         cyoaSaving = true;

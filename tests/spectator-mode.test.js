@@ -204,7 +204,7 @@ describe('Spectator Mode (Ant Farm) server integration', () => {
         expect(opened.session.orders).toBe('');
 
         const mock1 = mockProvider({
-            pilotReply: 'I check the lantern and lead us inside the nave.',
+            pilotReply: 'Thought: I promised Elin a sunrise.\nAction: I check the lantern and lead us inside the nave.',
             pilotReasoning: 'SECRET_CHAIN_OF_THOUGHT_DO_NOT_LEAK',
             narratorReply: 'You step into the nave. A skeletal sentinel rises between the pews!',
         });
@@ -250,6 +250,9 @@ describe('Spectator Mode (Ant Farm) server integration', () => {
         expect(afterTurn1.session.turnsCompleted).toBe(1);
         const messagesAfter1 = chats.getChat(chat.chatId).messages;
         const playerMsg = messagesAfter1.find(m => m.is_user);
+        expect(playerMsg.extra.spectator.thought).toBe('I promised Elin a sunrise.');
+        const narrator = mock1.calls.find(c => c.purpose === 'narrator');
+        expect(JSON.stringify(narrator.messages)).not.toContain('I promised Elin');
         expect(playerMsg.mes).toBe('I check the lantern and lead us inside the nave.');
         expect(playerMsg.extra.spectator).toMatchObject({ authoredBy: 'spectator', preset: 'roleplay' });
         expect(JSON.stringify(playerMsg)).not.toContain('SECRET_CHAIN_OF_THOUGHT');
@@ -275,10 +278,38 @@ describe('Spectator Mode (Ant Farm) server integration', () => {
         });
         await coord2.waitForIdle();
 
+        expect(JSON.stringify(mock2.calls[0].messages)).toContain('Unspoken: I promised Elin a sunrise.');
         const pilotTurn2Prompt = mock2.calls.find(c => c.purpose === 'Spectator Pilot').messages;
         expect(pilotTurn2Prompt[0].content).toContain(DEFAULT_SPECTATOR_ROLEPLAY_PROMPT);
         expect(pilotTurn2Prompt[1].content).toContain('sworn knight');
         expect(pilotTurn2Prompt[1].content).toContain('skeletal sentinel rises between the pews');
+    });
+
+    test('remembers older impressions once, scoped to this character and playstyle', async () => {
+        const past = (thought, name = 'Aldric', preset = 'roleplay') => ({
+            type: 'message.append',
+            payload: { name, is_user: true, mes: 'I wait.', extra: { spectator: { authoredBy: 'spectator', preset, thought } } },
+        });
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'old-thoughts',
+            operations: [...Array.from({ length: 34 }, (_, i) => past('Doubt #' + i + '.')),
+                past('Other hero', 'Pip'), past('Other mode', 'Aldric', 'competitive'),
+                { type: 'message.append', payload: { name: 'Narrator', is_user: false, mes: 'The bell rings.' } }],
+        });
+        const seat = { database: state.database, repository: state, chats, chatId: chat.chatId, controllerId: 'memory' };
+        const rev = revisions();
+        const { session } = controlSpectator({ ...seat, ...rev, action: 'step' });
+        const mock = mockProvider();
+        const coordinator = makeCoordinator(mock.provider);
+        requestPilotDecision({ ...seat, ...rev, coordinator, authorityEpoch: session.authorityEpoch,
+            expectedSessionRevision: session.revision, expectedOrdersRevision: session.ordersRevision,
+            profileId: profile.id, expectedProfileRevision: profile.revision, mutationId: 'remember' });
+        await coordinator.waitForIdle();
+        const prompt = mock.calls[0].messages[1].content;
+        expect(prompt).not.toMatch(/Doubt #[01]\.|Other hero|Other mode/);
+        expect(prompt.match(/Doubt #/g)).toHaveLength(32);
+        expect(prompt).toContain('- Doubt #2.');
+        expect(prompt).toContain('Unspoken: Doubt #33.');
     });
 
     test('burial sword dilemma changes ONLY pilot instructions while Narrator receives identical inputs', async () => {

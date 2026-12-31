@@ -4,7 +4,7 @@ import { getSmoothStreamingDelay } from '../../../../multihog/generation-draft-d
 const STORY_MODE_KEY = 'rpg_tracker_story_mode';
 
 /** A view over native message nodes. Never replace the transcript or its composer. */
-export function installStoryMode({ getChat, showMoreMessages, autoScroll = () => true, isGenerating = () => false, undoPending = null }) {
+export function installStoryMode({ getChat, getPortrait = () => '', showMoreMessages, autoScroll = () => true, isGenerating = () => false, undoPending = null }) {
     const chat = document.querySelector('#chat');
     const toolbar = document.querySelector('#top-settings-holder');
     if (!chat || !toolbar || document.querySelector('#rt-story-toggle')) return;
@@ -71,6 +71,19 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
     let writing = false;
     let scrollFrame = null;
     let lastTop = 0;
+    const aside = document.createElement('div');
+    aside.className = 'rt-story-thought';
+    aside.innerHTML = '<img alt="" hidden><span></span>';
+    const portrait = aside.firstElementChild;
+    portrait.onerror = () => { portrait.hidden = true; };
+    const bubble = aside.lastElementChild;
+    const revisit = document.createElement('button');
+    revisit.type = 'button';
+    revisit.className = 'rt-story-revisit fa-regular fa-comment';
+    revisit.title = 'Pilot thought';
+    revisit.setAttribute('aria-label', revisit.title);
+    let expandedThought = null;
+    let portraitName;
     let pilotStream = { active: false, pending: false, text: '', thinking: false };
     let pilotRevealTarget = '';
     let pilotRevealShown = 0;
@@ -97,7 +110,7 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
 
     function stopPilotReveal() {
         if (pilotRevealTimer !== null) {
-            clearTimeout(pilotRevealTimer);
+            cancelAnimationFrame(pilotRevealTimer);
             pilotRevealTimer = null;
         }
         if (pilotEndBeatTimer !== null) {
@@ -108,25 +121,21 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
 
     function schedulePilotReveal() {
         if (pilotRevealTimer !== null) return;
-        const speed = readSmoothSpeed();
-        const remaining = Array.from(pilotRevealTarget.slice(pilotRevealShown));
-        if (!remaining.length) return;
-        const first = remaining[0];
-        let delayMs = getSmoothStreamingDelay(first, speed);
-        let stepChars = first.length;
-        if (delayMs < 4) {
-            const maxChars = Math.max(1, Math.round(4 / Math.max(delayMs, 0.1)));
-            stepChars = 0;
-            for (let i = 0; i < remaining.length && i < maxChars; i++) {
-                stepChars += remaining[i].length;
-                delayMs = getSmoothStreamingDelay(remaining[i], speed);
-                if (delayMs >= 4) break;
-            }
-        }
-        pilotRevealTimer = setTimeout(() => {
+        let due = performance.now();
+        const reveal = now => {
             pilotRevealTimer = null;
             if (!enabled || selected) return;
-            pilotRevealShown = Math.min(pilotRevealTarget.length, pilotRevealShown + stepChars);
+            const speed = readSmoothSpeed();
+            // Count elapsed time across frames so fast speeds can reveal
+            // multiple characters, without skipping ahead on tab resume.
+            if (now - due > 1500) due = now - 50;
+            while (pilotRevealShown < pilotRevealTarget.length) {
+                const char = String.fromCodePoint(pilotRevealTarget.codePointAt(pilotRevealShown));
+                const next = due + getSmoothStreamingDelay(char, speed);
+                if (next > now) break;
+                due = next;
+                pilotRevealShown += char.length;
+            }
             if (pilotRevealShown >= pilotRevealTarget.length && !pilotStream.active && !pilotStream.pending && pilotEndBeatTimer === null) {
                 const beatMs = Math.min(600, Math.max(150, getSmoothStreamingDelay(pilotRevealTarget.slice(-1), readSmoothSpeed())));
                 pilotEndBeatTimer = setTimeout(() => {
@@ -134,11 +143,10 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
                     if (enabled) render();
                 }, beatMs);
             }
+            if (pilotRevealShown < pilotRevealTarget.length) pilotRevealTimer = requestAnimationFrame(reveal);
             render();
-            if (pilotRevealShown < pilotRevealTarget.length) {
-                schedulePilotReveal();
-            }
-        }, Math.max(4, delayMs));
+        };
+        pilotRevealTimer = requestAnimationFrame(reveal);
     }
 
     // The turn itself scrolls in Story Mode. Ignore our own scroll events even
@@ -200,13 +208,17 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             current?.classList.remove('rt-story-page', 'rt-story-locked', 'rt-story-levelup-page', 'rt-story-pilot-pending');
             current?.querySelectorAll('.rt-story-picked').forEach(el => el.classList.remove('rt-story-picked'));
             current = page;
+            aside.remove();
+            revisit.remove();
+            expandedThought = null;
+            portraitName = null;
             action.remove();
             action.setAttribute('aria-expanded', 'false');
             levelUpBadge.remove();
             levelUpActions.remove();
             currentLevelUpKey = null;
             if (page) {
-                page.prepend(action);
+                page.prepend(aside, revisit, action);
                 page.classList.add('rt-story-page');
                 page.scrollTop = page === savedPage ? storyTop : (isInitial && !selected && autoScroll() ? page.scrollHeight : 0);
                 lastTop = page.scrollTop;
@@ -215,8 +227,10 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             }
         }
         if (!page) {
-            stopPilotReveal();
-            syncPilotHold(false);
+            if (!enabled || !pilotStream.pending) {
+                stopPilotReveal();
+                syncPilotHold(false);
+            }
             hud.replaceChildren();
             footer = null;
             return;
@@ -240,13 +254,18 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
         const after = messages[index + 1];
         const pending = !selected && after?.is_user;
         const input = pending ? after : before?.is_user ? before : null;
-        const livePilot = !selected && pilotStream.active && (pilotStream.text || pilotStream.thinking);
+        const livePilot = !selected && pilotStream.active && (pilotStream.text || pilotStream.thought || pilotStream.thinking);
         const pilotWaiting = !selected && pilotStream.pending && !pending;
         const caption = (livePilot || pilotWaiting) ? '' : (input?.mes?.trim() || '');
         const isPilot = livePilot || pilotWaiting || Boolean(input?.extra?.spectator?.authoredBy === 'spectator');
-        let pilotDisplayText = caption;
+        const thought = isPilot && pilotStream.showThoughts !== false
+            ? (livePilot || pilotWaiting ? pilotStream.thought : input?.extra?.spectator?.thought) || '' : '';
+        // A single reveal cursor keeps the action behind the entire aside even
+        // when the provider completes both lines in one frame.
+        const prefix = thought && (caption || pilotStream.text) ? thought + '\n' : thought;
+        let pilotDisplayText = prefix + caption;
         let pilotAnimating = false;
-        if ((livePilot && !pilotStream.text) || (pilotWaiting && !livePilot)) {
+        if ((livePilot && !pilotStream.text && !thought) || (pilotWaiting && !livePilot)) {
             if (!pilotRevealTarget) {
                 stopPilotReveal();
                 pilotRevealShown = 0;
@@ -259,7 +278,7 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
                 }
             }
         } else if (isPilot && !selected) {
-            const target = livePilot ? pilotStream.text : caption;
+            const target = prefix + (livePilot ? pilotStream.text : caption);
             const key = livePilot ? '__live__' : (input?.message_id || `idx:${index + (pending ? 1 : -1)}:${caption}`);
             if (target !== pilotRevealTarget) {
                 if (pilotEndBeatTimer !== null && pilotRevealShown < target.length) {
@@ -287,7 +306,7 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
                 schedulePilotReveal();
             } else {
                 pilotDisplayText = target;
-                if (!livePilot) stopPilotReveal();
+                if (!livePilot && pilotEndBeatTimer === null) stopPilotReveal();
             }
         } else {
             stopPilotReveal();
@@ -301,10 +320,30 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             && (livePilot || pilotWaiting || pilotAnimating || pilotEndBeatTimer !== null),
         );
         syncPilotHold(shouldHoldNarrator);
-        const showingThinking = (livePilot && !pilotStream.text && !pilotDisplayText) || (pilotWaiting && !pilotDisplayText);
+        const revealThought = Boolean(livePilot || pilotWaiting || (pending && isPilot) || shouldHoldNarrator || pilotAnimating);
+        const shownThought = pilotDisplayText.slice(0, thought.length);
+        pilotDisplayText = pilotDisplayText.slice(prefix.length);
+        revisit.hidden = !thought || revealThought;
+        const expanded = Boolean(thought && (revealThought || expandedThought === input));
+        revisit.setAttribute('aria-expanded', String(expanded));
+        revisit.onclick = () => {
+            expandedThought = expanded ? null : input;
+            render();
+        };
+        aside.hidden = !expanded || !shownThought;
+        if (bubble.textContent !== shownThought) bubble.textContent = shownThought;
+        const name = livePilot || pilotWaiting ? pilotStream.charName : input?.name;
+        if (expanded && name && portraitName !== name) {
+            portraitName = name;
+            const src = getPortrait(name);
+            portrait.hidden = !src;
+            if (src) portrait.src = src;
+            else portrait.removeAttribute('src');
+        }
+        const showingThinking = !thought && ((livePilot && !pilotStream.text && !pilotDisplayText) || (pilotWaiting && !pilotDisplayText));
         const labelText = showingThinking
             ? '↳ [Pilot] Thinking…'
-            : (pilotDisplayText ? (isPilot ? '↳ [Pilot] ' + pilotDisplayText : '↳ ' + pilotDisplayText) : (isPilot && pilotAnimating ? '↳ [Pilot] ' : ''));
+            : (pilotDisplayText ? (isPilot ? '↳ [Pilot] ' + pilotDisplayText : '↳ ' + pilotDisplayText) : (isPilot && pilotAnimating && !thought ? '↳ [Pilot] ' : ''));
         action.hidden = !labelText;
         action.classList.toggle('rt-story-action-pilot', isPilot);
         action.classList.toggle('rt-story-action-streaming', Boolean(livePilot || pilotWaiting || pilotAnimating));
@@ -368,9 +407,12 @@ export function installStoryMode({ getChat, showMoreMessages, autoScroll = () =>
             active: Boolean(detail.active),
             pending: Boolean(detail.pending),
             text: String(detail.text || ''),
+            thought: String(detail.thought || ''),
+            charName: detail.charName,
+            showThoughts: detail.showThoughts,
             thinking: Boolean(detail.thinking),
         };
-        if (pilotStream.pending && !wasPending && !pilotStream.text) {
+        if (pilotStream.pending && !wasPending) {
             stopPilotReveal();
             pilotRevealTarget = '';
             pilotRevealShown = 0;

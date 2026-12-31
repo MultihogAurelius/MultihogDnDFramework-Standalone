@@ -1595,6 +1595,15 @@ body.rt-theme-light-active .rt-spectator-badge {
     background: rgba(13, 148, 136, 0.12);
     color: #115e59;
 }
+body.rt-theme-light-active #chat .rt-story-thought span,
+body.rt-theme-light-active #chat .rt-story-revisit:not([hidden]) {
+    background: rgb(13 148 136 / 9%);
+    border-color: rgb(15 118 110 / 26%);
+    color: #115e59;
+}
+body.rt-theme-light-active #chat .rt-story-revisit:is(:hover, :focus-visible) {
+    background: rgb(13 148 136 / 21%);
+}
 body.rt-theme-light-active #chat .rt-story-action-pilot {
     color: #0f766e;
 }

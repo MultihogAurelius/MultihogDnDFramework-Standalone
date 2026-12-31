@@ -16507,6 +16507,48 @@ html.rt-cyoa-active #send_textarea::placeholder {
     margin-left: 2px;
     opacity: 0.75;
 }
-#chat .rt-story-page.rt-story-pilot-pending > :not(.rt-story-action) {
+#chat .rt-story-thought:not([hidden]) {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    width: min(100%, 78ch);
+    margin: 0 auto 1em;
+}
+#chat .rt-story-thought img:not([hidden]) {
+    width: clamp(42px, 9vw, 72px);
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 50%;
+    border: 1px solid rgb(153 246 228 / 35%);
+}
+#chat .rt-story-thought span {
+    background: rgb(38 122 119 / 19%);
+    color: #ccfbf1;
+    border: 1px solid rgb(153 246 228 / 26%);
+    border-radius: 20px 20px 20px 5px;
+    padding: .8em 1.15em;
+    font-style: italic;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+#chat .rt-story-revisit:not([hidden]) {
+    float: left;
+    margin-right: .4em;
+    padding: .45em .65em;
+    border: 1px solid rgb(153 246 228 / 26%);
+    background: rgb(38 122 119 / 19%);
+    color: #99f6e4;
+    font-size: .9em;
+    font-weight: 400;
+    line-height: 1.3;
+    white-space: nowrap;
+    border-radius: 999px;
+    cursor: pointer;
+}
+#chat .rt-story-revisit:is(:hover, :focus-visible) { background: rgb(38 122 119 / 42%); }
+@media (prefers-reduced-motion: no-preference) {
+    #chat .rt-story-thought:not([hidden]) { animation: rt-story-enter .2s ease-out; }
+}
+#chat .rt-story-page.rt-story-pilot-pending > :not(.rt-story-action, .rt-story-thought) {
     display: none;
 }

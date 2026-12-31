@@ -10,7 +10,7 @@ import {
     normalizeSpectatorPreset,
     sanitizePilotAction,
     SPECTATOR_PRESETS,
-    stripHiddenMarkup,
+    pilotPreview,
 } from '../../public/scripts/multihog/spectator-pilot.js';
 
 const CONTROL_CHAR_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f]/;
@@ -173,12 +173,9 @@ function serializeSession(row, { database, repository, controllerId = null, chat
     const livePilotStream = pilotRun?.status === 'running'
         ? repository.readSpectatorPilotStream?.(effective.active_pilot_run_id) || null
         : null;
-    const pilotStreamText = livePilotStream?.content
-        ? stripHiddenMarkup(livePilotStream.content)
-            .replace(/^(?:player|action|move|your action|my action)\s*:\s*/i, '')
-            .replace(/^["“]+/, '')
-            .trim()
-        : '';
+    const { text: pilotStreamText, thought: pilotStreamThought } = pilotRun?.status === 'succeeded'
+        ? { text: pilotRun.output?.action || '', thought: pilotRun.output?.thought || '' }
+        : pilotPreview(livePilotStream?.content);
     const pilotStreamReasoning = Boolean(livePilotStream?.reasoning && !pilotStreamText);
 
     return {
@@ -202,6 +199,7 @@ function serializeSession(row, { database, repository, controllerId = null, chat
         pilotStatus: pilotRun?.status || null,
         pilotError: pilotRun?.error || null,
         pilotStreamText,
+        pilotStreamThought,
         pilotStreamReasoning,
         generationStatus: generationRun?.status || null,
         pendingSubmission: pending ? {
@@ -966,6 +964,7 @@ export function commitPilotTurn({
             done: false,
             pending,
             actionText,
+            thought: pilotRun.output?.thought,
             nextActionHistory,
             preset: normalizeSpectatorPreset(current.preset),
             ordersRevision: Number(current.orders_revision),
@@ -996,6 +995,7 @@ export function commitPilotTurn({
                 spectator: {
                     authoredBy: 'spectator',
                     preset: checked.preset,
+                    ...(checked.thought ? { thought: checked.thought } : {}),
                     ordersRevision: checked.ordersRevision,
                     pilotRunId: cleanPilotRunId,
                 },

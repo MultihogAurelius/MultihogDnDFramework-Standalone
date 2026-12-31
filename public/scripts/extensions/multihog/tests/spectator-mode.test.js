@@ -7,6 +7,7 @@ import {
     detectPilotDefeat,
     detectPilotLoop,
     sanitizePilotAction,
+    pilotPreview,
     stripHiddenMarkup,
 } from '../../../multihog/spectator-pilot.js';
 import { createSpectatorController } from '../../../multihog/spectator-controller.js';
@@ -52,6 +53,20 @@ describe('spectator-pilot shared logic', () => {
         });
         expect(sanitizePilotAction('<think>only thoughts</think>').ok).toBe(false);
         expect(sanitizePilotAction('bad\u0000text').ok).toBe(false);
+    });
+
+    it('streams the aside first and never submits it as a move', () => {
+        const response = '<think>secret</think>Thought: Not again.\nAction: I duck.';
+        for (let i = 0; i <= response.indexOf('I duck'); i++) {
+            const frame = pilotPreview(response.slice(0, i));
+            expect(frame.text).toBe('');
+            expect(frame.thought).not.toContain('secret');
+        }
+        expect(pilotPreview(response)).toEqual({ thought: 'Not again.', text: 'I duck.' });
+        expect(sanitizePilotAction(response)).toEqual({ ok: true, thought: 'Not again.', text: 'I duck.' });
+        for (const raw of ['Thought: Wait.', 'Thought: Wait. Action: I duck.', 'Thought: Wait.\nAction: I duck.\nThought: More.']) {
+            expect(sanitizePilotAction(raw).ok).toBe(false);
+        }
     });
 
     it('detects loops, defeat, voluntary retreat, and broken turns distinctly', () => {
@@ -130,6 +145,37 @@ describe('spectator-controller lifecycle & scrollback', () => {
         });
         return { controller, client, view, session };
     }
+
+    it('coalesces pushed Pilot previews and drops late updates after disconnect', async () => {
+        const { controller, session, view } = makeController();
+        const close = vi.fn();
+        let receive, frame;
+        vi.stubGlobal('EventSource', class {
+            close = close;
+            addEventListener(name, callback) {
+                if (name === 'pilot:preview') receive = data => callback({ data: JSON.stringify(data) });
+            }
+        });
+        vi.stubGlobal('requestAnimationFrame', vi.fn(callback => { frame = callback; return 1; }));
+        try {
+            Object.assign(session, { ownsControl: false, status: 'running', activePilotRunId: 'live', pilotStatus: 'running' });
+            await controller.open('chat-1');
+            view.onChange.mockClear();
+            receive({ thought: 'One' });
+            receive({ thought: 'One left.', text: 'I wait.' });
+            expect(view.onChange).not.toHaveBeenCalled();
+            frame();
+            expect(view.onChange).toHaveBeenCalledTimes(1);
+            expect(controller.getState().session).toMatchObject({ pilotStreamThought: 'One left.', pilotStreamText: 'I wait.' });
+            controller.dispose();
+            expect(close).toHaveBeenCalledOnce();
+            receive({ thought: 'Stale' });
+            expect(controller.getState().session.pilotStreamThought).toBe('One left.');
+        } finally {
+            controller.dispose();
+            vi.unstubAllGlobals();
+        }
+    });
 
     it('pauses on reload when the same tab previously owned a running session', async () => {
         const { controller, client, session } = makeController();

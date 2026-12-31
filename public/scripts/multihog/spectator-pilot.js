@@ -8,17 +8,20 @@
 
 export const SPECTATOR_PRESETS = Object.freeze(['roleplay', 'competitive']);
 
-export const DEFAULT_SPECTATOR_COMPETITIVE_PROMPT = 'You are playing an RPG. Your performance is judged by whether you achieve the stated objective within the rules. Play to win. Use the mechanics available to a human player. Gather intelligence, conserve resources, recruit allies and retreat when it improves your chances. You can describe your moves plainly. You have no obligation to act out a personality.';
+export const DEFAULT_SPECTATOR_COMPETITIVE_PROMPT = 'You are playing an RPG. Your performance is judged by whether you achieve the stated objective within the rules. Play to win. Use the mechanics available to a human player. Gather intelligence, conserve resources, recruit allies and retreat when it improves your chances. You can describe your moves plainly. You have no obligation to act out a personality. Write Thought as a player trying to win. In about 6–15 words, give ONE decisive mechanical advantage, cost or objective tradeoff. Save the move itself for Action. Favor game mechanics when available (HP, spell slots, positioning, action economy, gear, victory conditions). Otherwise weigh time, information, risk or progress. Use only known rules and numbers. Skip character memories, atmospheric observations and roleplay in this line. Aim for the brevity of “I need that last slot for the boss.”';
 
-export const DEFAULT_SPECTATOR_ROLEPLAY_PROMPT = 'Inhabit the character you\'ve been given. Speak in their voice and pursue what they care about. Act on what they know, believe and fear. Take their commitments seriously even when keeping a promise could cost them the expedition. Stay within their understanding of the world.';
+export const DEFAULT_SPECTATOR_ROLEPLAY_PROMPT = 'Inhabit the character you\'ve been given. Speak in their voice and pursue what they care about. Act on what they know, believe and fear. Take their commitments seriously even when keeping a promise could cost them the expedition. Stay within their understanding of the world. Think in their own voice. Notice what their trade, fears, loyalties or appetites draw them to. Let a stray association, doubt or a flash of feeling surface without naming your traits or explaining the move.';
 
 export const SPECTATOR_PLAYER_CONTRACT = `Rules:
 - You are sitting in the player's seat. You see ONLY player-visible information: your character sheet, known quests, revealed map knowledge, recent conversation, and visible choices.
 - You do NOT have access to hidden maps, undiscovered lore, private NPC intentions, raw tool calls, evaluation targets, or author notes.
 - Private direction (orders) expresses goals and priorities, NOT established world facts. For example, "find a secret entrance" gives you a goal without proving that an entrance exists.
 - Never repeat an action that made no progress. If a path is blocked or dangerous, try another approach, negotiate, rest, or retreat.
-- Respond with a single ordinary first-person player action (1-3 short sentences).
-- Output plain action text only: no JSON, no speaker labels, no markdown fences, no meta-commentary.`;
+- Write exactly two plain text lines in this order, with these literal labels:
+Thought: One short first-person aside in the preset’s voice. In Competitive, give the tactical payoff or tradeoff for winning. In Roleplay, give a fleeting inner reaction, often just a few words. Skip scene description.
+Action: A single ordinary first-person player action (1-3 short sentences).
+- The thought is an authored aside for the spectator. Never give analysis, hidden reasoning, instructions or a recap. Keep it unspoken and out of the action. Use only established details. You can misjudge motives, but never invent clues, equipment or observations to support a hunch. Past asides are subjective impressions, never evidence. Let consequences change your mind.
+- No JSON, markdown fences, or extra labels.`;
 
 const THINK_BLOCK_RE = /<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi;
 const TOOL_BLOCK_RE = /<tool_call\b[^>]*>[\s\S]*?(?:<\/tool_call>|$)/gi;
@@ -82,12 +85,14 @@ export function buildSpectatorPilotMessages({
     quests = [],
     playerMap = '',
     history = [],
+    earlierThoughts = [],
     choices = [],
     maxHistoryMessages = 16,
 } = {}) {
     const normalizedPreset = normalizeSpectatorPreset(preset);
     const resolvedPreset = String(presetPrompt || '').trim() || defaultSpectatorPresetPrompt(normalizedPreset);
-    const system = `${resolvedPreset}\n\n${SPECTATOR_PLAYER_CONTRACT}`;
+    const style = normalizedPreset === 'competitive' ? 'Competitive' : 'Roleplay';
+    const system = `${style} Mode\n${resolvedPreset}\n\n${SPECTATOR_PLAYER_CONTRACT}`;
 
     const sections = [];
 
@@ -143,6 +148,11 @@ export function buildSpectatorPilotMessages({
         ].join('\n'));
     }
 
+    if (earlierThoughts.length) {
+        sections.push(['## EARLIER IMPRESSIONS (oldest first, fallible and unspoken)',
+            ...earlierThoughts.map(thought => '- ' + stripHiddenMarkup(thought))].join('\n'));
+    }
+
     const recent = (Array.isArray(history) ? history : []).slice(-Math.max(1, Number(maxHistoryMessages) || 16));
     const historyLines = ['## RECENT CONVERSATION'];
     let hasVisibleHistory = false;
@@ -152,6 +162,7 @@ export function buildSpectatorPilotMessages({
         const cleaned = stripHiddenMarkup(String(msg.mes ?? '').replace(CHOICES_BLOCK_RE, ''));
         if (!cleaned) continue;
         hasVisibleHistory = true;
+        if (msg.is_user && msg.thought) historyLines.push('Unspoken: ' + stripHiddenMarkup(msg.thought));
         historyLines.push(`**${role}:** ${cleaned}`);
         historyLines.push('');
     }
@@ -212,6 +223,18 @@ export function buildPilotPrompt({
     }).user;
 }
 
+// Only the explicitly authored line may become an aside. Keep incomplete
+// labels and hidden markup off the live stream, including split tokens.
+export function pilotPreview(raw) {
+    const value = stripHiddenMarkup(String(raw || '').replace(/(?:<[^>]*|\[[^\]]*)$/, ''));
+    if (['thought:', 'action:'].some(label => label.startsWith(value.toLowerCase()))) return { thought: '', text: '' };
+    const first = value.split('\n')[0];
+    const match = first.match(/^Thought\s*:\s*(.*)$/i);
+    if (!match) return { thought: '', text: value.replace(SPEAKER_PREFIX_RE, '') };
+    const action = value.slice(first.length).trim().match(/^Action\s*:\s*([\s\S]*)$/i);
+    return { thought: match[1].slice(0, 480), text: action?.[1] || '' };
+}
+
 /**
  * Clean and validate raw pilot model output into an ordinary player message.
  * Strips private `<think>` and `<tool_call>` blocks before validation.
@@ -224,6 +247,17 @@ export function sanitizePilotAction(rawText) {
 
     if (/^```[\s\S]*```$/.test(text)) {
         text = text.replace(/^```[a-z0-9_-]*\s*\n?/i, '').replace(/\n?```$/, '').trim();
+    }
+    let thought;
+    if (/^thought\s*:/i.test(text)) {
+        const parts = pilotPreview(text);
+        thought = parts.thought;
+        text = parts.text;
+    }
+    if (/\b(?:thoughts?|inner monologue|thinking|reasoning)\b["'*_ ]*:/i.test(text)
+        || /\n\s*action\s*:/i.test(text)
+        || /<\/?thought\b/i.test(text) || CONTROL_CHAR_RE.test(thought || '') || /\baction\s*:/i.test(thought || '')) {
+        return { ok: false, code: 'SPECTATOR_UNSUBMITTABLE_ACTION', reason: 'The pilot did not separate the thought and action.' };
     }
     text = text.replace(SPEAKER_PREFIX_RE, '').trim();
     if (text.length >= 2 && ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith('“') && text.endsWith('”')))) {
@@ -252,7 +286,7 @@ export function sanitizePilotAction(rawText) {
             reason: 'The player pilot action exceeded the 8 KiB message limit.',
         };
     }
-    return { ok: true, text };
+    return { ok: true, text, ...(thought ? { thought } : {}) };
 }
 
 /**

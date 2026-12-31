@@ -67,7 +67,7 @@ Pausing play and pausing [recorded map replay](visual-simulation-history.md) are
 
 ## From the adaptive pilot to a live campaign
 
-The [spatial navigation dyno](spatial-navigation-dyno.md) already exercises the key handoff. In [runPilotScenario](../scripts/test-spatial-navigation-prompt.js), inspect the call to `buildPilotPrompt`, the loop check and the ordinary `userMessage` submitted to the coordinator. The runner owns a disposable fixture and drains jobs for evidence. The missing piece is a player seat in a real, persistent campaign with live controls and reliable handoff.
+The [spatial navigation dyno](spatial-navigation-dyno.md#spectator-pilot-decisions) uses the production player seat for preset runs. The original adaptive benchmark without a preset still sends an action directly. Both use a disposable campaign.
 
 1. Extract the reusable player decision logic so the harness and production can exercise the same roleplay contract. Use configured generation profiles for production. Keep fixture setup, oracle checks and batch reporting in the CLI.
 2. Have the browser submit intents against the current chat UUID. The server grants one controller authority to submit the next action. Capture that authority, the chat revision and the current orders before asking the pilot to act.
@@ -121,8 +121,16 @@ The single-seat live Spectator Mode workflow is implemented and backed by SQLite
 - **Browser UI & core hooks:** [spectator-client.js](../public/scripts/multihog/spectator-client.js), [spectator-controller.js](../public/scripts/multihog/spectator-controller.js), and [spectator-ui.js](../public/scripts/extensions/multihog/src/ui/spectator-ui.js) mounted in [index.js](../public/scripts/extensions/multihog/index.js) with dark and light theme styles in [style.css](../public/scripts/extensions/multihog/style.css) and [light-theme.css](../public/scripts/extensions/multihog/light-theme.css). Core hooks in [chat-submission-service.js](../public/scripts/chat-submission-service.js), [script.js](../public/script.js), and [story-mode.js](../public/scripts/extensions/multihog/src/ui/story-mode.js) mark agent-authored messages with a `Pilot` badge, reuse the existing turn profile resolver, and honor independent scrollback / **Follow live**.
 - **Unfinished proposals (not yet shipped):** Multi-seat players, unattended background play across disconnects/reloads, automated parallel batch playtesting runner, and dedicated post-campaign debrief view.
 
+### Pilot thoughts
+
+The two preset defaults and the read-only player contract in [spectator-pilot.js](../public/scripts/multihog/spectator-pilot.js) are shared with the Prompt Library. Roleplay expresses the character’s subjective reaction. Competitive favors mechanics or progress toward the goal. The model writes a short `Thought:` line followed by `Action:` in one completion. Provider reasoning stays private. Legacy plain actions still work. An incomplete thought without a move stops submission.
+
+[The utility executor](../src/multihog/utility-generation-executor.js) separates the two fields. [The server](../src/multihog/spectator-service.js) commits the action as `mes` and the aside as `extra.spectator.thought` under the same message UUID. Only the action enters the Narrator conversation, loop detection and stop history. The aside is saved chat metadata, so anyone with the underlying chat can read it. [Pilot context](../src/multihog/spectator-context.js) reads up to 32 impressions totaling at most 6,000 characters, newest first for selection, chronological for delivery. It matches the current player name and preset within this chat. A rename can therefore interrupt recall. Earlier impressions precede the last 16 messages, whose asides stay with their actions. A thought is never a confirmed fact.
+
+The utility preview SSE route pushes the two fields to [the controller](../public/scripts/multihog/spectator-controller.js). [Story Mode](../public/scripts/extensions/multihog/src/ui/story-mode.js) uses one reveal cursor for the thought followed by the action. The Narrator waits for smooth reveal. The aside collapses to a speech bubble on completed turns. The **Thoughts** checkbox defaults on and stores only a browser display preference. The transcript view shows the live aside in its Spectator strip.
+
 ### Verification
 
 - `npm --prefix public/scripts/extensions/multihog test`
 - `npm --prefix tests run test:unit -- --runTestsByPath spectator-mode.test.js branch-state.test.js companion-executor.test.js prompt-library-server-assembly.test.js`
-- `node scripts/test-spatial-navigation-prompt.js --dry-run --case cathedral-approach` (verifies shared pilot import)
+- `node scripts/test-spatial-navigation-prompt.js --dry-run --case cathedral --pilot --pilot-preset roleplay --pilot-character mason --pilot-only` (captures the production Pilot request)

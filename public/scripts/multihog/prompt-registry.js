@@ -1346,7 +1346,7 @@ function buildStaticEntries() {
             name: 'Spectator Player Visibility Contract',
             category: 'tools',
             subcategory: 'Fixed Technical Contracts',
-            purpose: 'Enforces the player-only context boundary, orders-vs-facts separation, and plain-action output format for Spectator Mode.',
+            purpose: 'Enforces the player-only context boundary, orders-vs-facts separation, and separate thought and action lines for Spectator Mode.',
             whenSent: 'Appended to every Spectator Mode pilot decision.',
             readonlyReason: 'Enforces fair play and prevents hidden maps, undiscovered lore, or author instructions from leaking to the player seat.',
             getText: () => SPECTATOR_PLAYER_CONTRACT,

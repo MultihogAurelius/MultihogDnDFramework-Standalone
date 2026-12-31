@@ -111,7 +111,29 @@ export function createSpectatorController({
         };
     }
 
+    let source, streamRun, previewFrame;
+    function syncStream(runId) {
+        if (streamRun === runId || !globalThis.EventSource) return;
+        source?.close();
+        if (previewFrame != null) cancelAnimationFrame(previewFrame);
+        previewFrame = null;
+        streamRun = runId;
+        if (!runId) return;
+        source = new EventSource('/api/multihog/utility/' + encodeURIComponent(runId) + '/preview');
+        source.addEventListener('pilot:preview', event => {
+            if (streamRun !== runId || session?.activePilotRunId !== runId || disposed) return;
+            const { thought, text, thinking } = JSON.parse(event.data);
+            session = { ...session, pilotStatus: 'running', pilotStreamText: text,
+                pilotStreamThought: thought, pilotStreamReasoning: thinking };
+            previewFrame ??= requestAnimationFrame(() => {
+                previewFrame = null;
+                emit();
+            });
+        });
+    }
+
     function emit() {
+        syncStream(!disposed && ['queued', 'running'].includes(session?.pilotStatus) ? session.activePilotRunId : null);
         if (!disposed) view.onChange?.(snapshot());
     }
 
@@ -295,8 +317,7 @@ export function createSpectatorController({
                     const pilotRunId = session.activePilotRunId;
                     const epoch = session.authorityEpoch;
                     if (session.pilotStatus === 'queued' || session.pilotStatus === 'running' || session.pilotStatus === 'waiting_retry' || !session.pilotStatus) {
-                        const waitMs = session.pilotStatus === 'running' ? Math.min(pollMs, 100) : pollMs;
-                        await cancellableWait(waitMs, token);
+                        await cancellableWait(pollMs, token);
                         if (!isCurrentLoop(chatId, token)) return;
                         await refreshStatus(chatId);
                         continue;
@@ -318,12 +339,13 @@ export function createSpectatorController({
                         combatPrefetch: turnProfiles.combatPrefetch,
                     }, { headers: getHeaders() });
                     if (!isCurrentLoop(chatId, token)) return;
-                    if (commitResult?.session) session = commitResult.session;
-                    emit();
-
+                    // Keep the finished preview visible until the committed player
+                    // message is loaded, so its reveal cursor survives the handoff.
                     if (commitResult?.committed && commitResult.generation?.runId) {
                         await observeGeneration(commitResult.generation.runId, chatId);
                         if (!isCurrentLoop(chatId, token)) return;
+                        if (commitResult.session) session = commitResult.session;
+                        emit();
                         // Wait for the committed Narrator turn and required post-turn barrier to finish.
                         while (isCurrentLoop(chatId, token) && session?.activeGenerationRunId) {
                             await cancellableWait(pollMs, token);
@@ -339,6 +361,8 @@ export function createSpectatorController({
                         }
                         continue;
                     }
+                    if (commitResult?.session) session = commitResult.session;
+                    emit();
                     if (commitResult?.pending) {
                         await cancellableWait(pollMs, token);
                         if (!isCurrentLoop(chatId, token)) return;
@@ -407,6 +431,7 @@ export function createSpectatorController({
                 controllerId,
             }, { headers: getHeaders() }).catch(() => {});
         }
+        syncStream(null);
         activeChatId = chatId || null;
         session = null;
         errorMessage = '';
@@ -685,6 +710,7 @@ export function createSpectatorController({
 
     function dispose() {
         disposed = true;
+        syncStream(null);
         cancelLoop();
     }
 

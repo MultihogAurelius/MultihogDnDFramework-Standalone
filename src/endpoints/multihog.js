@@ -5,6 +5,7 @@ import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-regist
 import { MultihogStateError } from '../multihog/errors.js';
 import { simulationBranches, simulationTimeline } from '../multihog/simulation-timeline.js';
 import { companionRunStatus } from '../multihog/companion-run.js';
+import { pilotPreview } from '../../public/scripts/multihog/spectator-pilot.js';
 import { openEventStream, startPreviewFrames, writeEvent } from '../multihog/generation-event-stream.js';
 import { readConnectionCatalog } from '../multihog/connection-catalog.js';
 import { readNativeGenerationProfile } from '../multihog/native-profile-capture.js';
@@ -726,16 +727,21 @@ router.get('/utility/:runId/preview', (request, response) => {
     try {
         const repository = repositoryFor(request);
         const run = repository.getUtilityRun(request.params.runId);
-        if (run.callerId !== 'companion-turn') return response.sendStatus(404);
+        const pilot = run.callerId === 'spectator-pilot';
+        if (!pilot && run.callerId !== 'companion-turn') return response.sendStatus(404);
         if (['succeeded', 'cancelled', 'failed'].includes(run.status)) return response.sendStatus(204);
         openEventStream(response);
         let lastContent;
         const stopPreviews = startPreviewFrames(() => {
             if (response.writableNeedDrain) return;
-            const content = repository.readCompanionStream(run.id);
+            const content = pilot ? repository.readSpectatorPilotStream(run.id) : repository.readCompanionStream(run.id);
             if (content === lastContent) return;
             lastContent = content;
-            writeEvent(response, 'companion:preview', content);
+            if (pilot) {
+                if (content) writeEvent(response, 'pilot:preview', { ...pilotPreview(content.content), thinking: content.reasoning });
+            } else {
+                writeEvent(response, 'companion:preview', content);
+            }
         });
         const heartbeat = setInterval(() => {
             if (response.writableNeedDrain) return;
