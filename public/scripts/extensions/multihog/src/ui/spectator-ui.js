@@ -150,6 +150,7 @@ export function installSpectatorUi({
     const bar = el(doc, 'div', 'rt-spectator-bar');
     const identityGroup = el(doc, 'div', 'rt-spectator-identity');
     const optionsMenuBtn = makeButton(doc, '', { className: 'rt-spectator-icon-btn', icon: 'fa-bars', title: 'Options menu (Close chat, New chat, etc.)' });
+    optionsMenuBtn.id = 'spectator-options-menu-btn';
     optionsMenuBtn.setAttribute('aria-label', 'Options menu');
     const wandMenuBtn = makeButton(doc, '', { className: 'rt-spectator-icon-btn', icon: 'fa-wand-magic-sparkles', title: 'Extensions menu' });
     wandMenuBtn.setAttribute('aria-label', 'Extensions menu');

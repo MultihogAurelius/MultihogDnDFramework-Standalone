@@ -11047,7 +11047,9 @@ jQuery(async function () {
     }
 
     function isMouseOverButtonOrMenu() {
-        return menu.is(':hover, :focus-within') || button.is(':hover, :focus');
+        return menu.is(':hover, :focus-within')
+            || button.is(':hover, :focus')
+            || $('#spectator-options-menu-btn').is(':hover, :focus');
     }
 
     button.on('click', function () {
