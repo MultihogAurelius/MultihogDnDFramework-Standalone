@@ -2,7 +2,7 @@
 
 ## Shipped welcome screen
 
-[Campaign play modes](spectator-mode.md#a-spec-and-b-spec) apply to both creation paths. The empty chat offers direct play and a paused AI briefing. For saved worlds, the setup launch passes the briefing to the new campaign before opening its chat. Verify with `campaign-play-mode.test.js` and `adventure-world-launch.test.js`.
+[Campaign play modes](spectator-mode.md#play-and-direct) apply to both creation paths. The empty chat offers direct play and a paused AI briefing. For saved worlds, the setup launch passes the briefing to the new campaign before opening its chat. Verify with `campaign-play-mode.test.js` and `adventure-world-launch.test.js`.
 
 The shared **World** bar owns selection, creation and simulation. With no saved world selected, **Manage / Create → Fresh campaign settings** edits the next custom launch. [The library manager](../public/scripts/multihog/world-library-manager.js) temporarily hosts the existing bound controls and returns them when the dialog closes. This preserves imports and draft edits without adding a second configuration source. Creating reusable library entries remains a separate action.
 

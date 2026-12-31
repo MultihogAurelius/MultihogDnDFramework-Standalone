@@ -40,7 +40,7 @@ function defaultIsSmoothStreaming() {
 }
 
 /**
- * Browser-side Spectator Mode controller.
+ * Browser-side Direct controller.
  *
  * SQLite holds authoritative session status, orders, and turn locks.
  * This controller owns only the tab-scoped controller ID, cancellable polling
@@ -279,7 +279,7 @@ export function createSpectatorController({
                 scheduleSettlePoll(chatId, token);
             }).catch(err => {
                 if (!isCurrentLoop(chatId, token)) return;
-                errorMessage = err?.message || 'Could not refresh Spectator status.';
+                errorMessage = err?.message || 'Could not refresh Pilot status.';
                 emit();
             });
         }, pollMs);
@@ -417,7 +417,7 @@ export function createSpectatorController({
                 await refreshStatus(chatId).catch(() => {});
                 return;
             }
-            errorMessage = error?.message || 'Spectator Mode encountered an error.';
+            errorMessage = error?.message || 'Direct encountered an error.';
             await refreshStatus(chatId).catch(() => {});
             emit();
         }
@@ -480,7 +480,7 @@ export function createSpectatorController({
         } catch (error) {
             if (!isCurrentLoop(activeChatId, token)) return null;
             busy = false;
-            errorMessage = error?.message || 'Could not load Spectator Mode status.';
+            errorMessage = error?.message || 'Could not load Direct status.';
             emit();
             return null;
         }
@@ -506,8 +506,8 @@ export function createSpectatorController({
                 writeSavedDrawerOpen(activeChatId, true);
             } catch (error) {
                 if (epoch !== viewEpoch) return false;
-                errorMessage = error?.message || 'Could not open Spectator Mode.';
-                globalThis.toastr?.error?.(errorMessage, 'Spectator Mode');
+                errorMessage = error?.message || 'Could not open Direct.';
+                globalThis.toastr?.error?.(errorMessage, 'Direct');
             } finally {
                 if (epoch === viewEpoch) {
                     busy = false;
@@ -548,7 +548,7 @@ export function createSpectatorController({
             return true;
         } catch (error) {
             if (epoch !== viewEpoch) return false;
-            errorMessage = error?.message || 'Could not save Spectator orders.';
+            errorMessage = error?.message || 'Could not save Pilot orders.';
             await refreshStatus(activeChatId).catch(() => {});
             return false;
         } finally {
@@ -579,7 +579,7 @@ export function createSpectatorController({
             }
             const identity = getIdentity();
             if (identity.state !== 'loaded' || identity.chatId !== activeChatId || !identity.loadToken) {
-                throw new Error('Load a campaign chat before starting Spectator Mode.');
+                throw new Error('Load a campaign chat before starting Direct.');
             }
             const response = await client.controlSpectator({
                 chatId: activeChatId,
@@ -601,7 +601,7 @@ export function createSpectatorController({
             return true;
         } catch (error) {
             if (epoch !== viewEpoch) return false;
-            errorMessage = error?.message || 'Could not start Spectator Mode.';
+            errorMessage = error?.message || 'Could not start Direct.';
             await refreshStatus(activeChatId).catch(() => {});
             if (epoch !== viewEpoch) return false;
             busy = false;
@@ -631,7 +631,7 @@ export function createSpectatorController({
             return true;
         } catch (error) {
             if (epoch !== viewEpoch) return false;
-            errorMessage = error?.message || 'Could not pause Spectator Mode.';
+            errorMessage = error?.message || 'Could not pause Direct.';
             await refreshStatus(activeChatId).catch(() => {});
             return false;
         } finally {

@@ -746,7 +746,7 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
     },
     {
         id: 'spectator',
-        label: 'Spectator Mode',
+        label: 'Direct',
         description: 'Competitive and Roleplay pilot preset instructions (the player-only visibility contract remains fixed)',
         keys: ['spectatorCompetitivePrompt', 'spectatorRoleplayPrompt'],
     },

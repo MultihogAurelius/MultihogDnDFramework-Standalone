@@ -248,7 +248,7 @@ export const AGENT_CONNECTION_SETUPS = [
     },
     {
         key: 'spectator_pilot',
-        label: 'Spectator Pilot',
+        label: 'AI Pilot',
         settingsKeys: {
             connectionSource: 'spectatorPilotConnectionSource',
             connectionProfileId: 'spectatorPilotConnectionProfileId',

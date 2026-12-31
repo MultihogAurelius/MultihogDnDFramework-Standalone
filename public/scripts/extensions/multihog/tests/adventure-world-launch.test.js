@@ -168,7 +168,7 @@ it('aborts an in-flight chat opening when a newer launch fails', async () => {
     expect(state.open).toHaveBeenCalledTimes(1);
 });
 
-it('installs only a paused briefing before opening a new B-Spec adventure, once across reopen', async () => {
+it('installs only a paused briefing before opening a new Direct adventure, once across reopen', async () => {
     const input = { worldId: 'world', revision: 1, name: 'Expedition', ownerKey: 'GM', characterSetup: true };
     const briefing = { preset: 'competitive', objective: 'Rescue Gwen', orders: 'Avoid combat', delayMs: 2000, turnLimit: 12 };
     const onInstalled = vi.fn();

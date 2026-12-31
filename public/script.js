@@ -2753,7 +2753,7 @@ function renderChatStartControls(signal) {
     }));
 
     function buildPlayModes() {
-        const direct = !chatElement.hasClass('rt-spectator-locked');
+        const playing = !chatElement.hasClass('rt-spectator-locked');
         const mode = (spec, icon, name, description, selected) => $('<div>', { class: 'rt-play-mode' }).append(
             $('<button>', {
                 type: 'button', class: 'rt-spectator-btn', 'data-play-spec': spec, 'aria-pressed': String(selected),
@@ -2763,8 +2763,8 @@ function renderChatStartControls(signal) {
         return [
             $('<h3>', { class: 'rt-getstarted-title' }).text(t`Who makes the decisions?`),
             $('<div>', { class: 'rt-play-modes', role: 'group', 'aria-label': t`Campaign play mode` }).append(
-                mode('a', 'fa-gamepad', t`A-Spec · Play`, t`You play the character. Write your own actions and dialogue or pick a suggested move.`, direct),
-                mode('b', 'fa-eye', t`B-Spec · Manage`, t`You set the mission and pace. Watch the AI Pilot think and act, pause to give orders, or take control.`, !direct),
+                mode('play', 'fa-gamepad', t`Play`, t`You play the character. Write your own actions and dialogue or pick a suggested move.`, playing),
+                mode('direct', 'fa-eye', t`Direct`, t`You set the mission and pace. Watch the AI Pilot think and act, pause to give orders, or take control.`, !playing),
             ),
         ];
     }
@@ -2831,7 +2831,7 @@ function renderChatStartControls(signal) {
             $('<div>', { class: 'rt-getstarted-card rt-getstarted-ready' }).append(
                 $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text('🎲'),
                 $('<div>', { class: 'rt-getstarted-body' }).append(
-                    $('<p>').text(t`Choose Start for an opening scene. In A-Spec you can also write your own opening.`),
+                    $('<p>').text(t`Choose Start for an opening scene. In Play mode, you can also write your own opening.`),
                     $('<p>').text(t`If you want to save a beginning scenario for repeated use, use the scenario system by clicking Choose Scenario.`),
                     $('<p>').append(
                         document.createTextNode(t`To edit your character sheet manually, switch to `),

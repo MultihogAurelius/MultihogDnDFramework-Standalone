@@ -83,8 +83,8 @@ function isScrolledNearBottom(chatEl) {
 }
 
 /**
- * Mount the Spectate button beside the composer controls and the compact
- * Spectator Mode control strip + briefing drawer above the generation banner.
+ * Mount the Direct button beside the composer controls and the compact
+ * Direct control strip + briefing drawer above the generation banner.
  */
 export function installSpectatorUi({
     doc = globalThis.document,
@@ -134,8 +134,8 @@ export function installSpectatorUi({
     const toggleButton = el(doc, 'button', 'fa-solid fa-eye');
     toggleButton.id = 'spectator-mode-toggle';
     toggleButton.type = 'button';
-    toggleButton.title = 'B-Spec · Spectator Mode';
-    toggleButton.setAttribute('aria-label', 'B-Spec · Spectator Mode');
+    toggleButton.title = 'Direct · Give orders to the AI Pilot';
+    toggleButton.setAttribute('aria-label', 'Direct · Give orders to the AI Pilot');
     toggleButton.setAttribute('aria-pressed', 'false');
     const deleteBtn = doc.getElementById('delete_last_message_btn');
     if (deleteBtn) rightSendForm.insertBefore(toggleButton, deleteBtn);
@@ -143,16 +143,16 @@ export function installSpectatorUi({
 
     const strip = el(doc, 'section', 'rt-spectator-strip');
     strip.id = 'spectator-control-strip';
-    strip.setAttribute('aria-label', 'Spectator Mode controls');
+    strip.setAttribute('aria-label', 'Direct controls');
     strip.hidden = true;
 
     const bar = el(doc, 'div', 'rt-spectator-bar');
     const identityGroup = el(doc, 'div', 'rt-spectator-identity');
-    const titleEl = el(doc, 'span', 'rt-spectator-title', 'Spectating');
+    const titleEl = el(doc, 'span', 'rt-spectator-title', 'Direct');
     const presetPill = el(doc, 'span', 'rt-spectator-pill rt-spectator-pill-preset', 'Roleplay');
     const phaseEl = el(doc, 'span', 'rt-spectator-phase', 'Paused');
     const turnEl = el(doc, 'span', 'rt-spectator-turns');
-    const spec = el(doc, 'span', 'rt-spectator-pill rt-spec-label', 'B-SPEC');
+    const spec = el(doc, 'span', 'rt-spectator-pill rt-spec-label', 'DIRECT');
     const portrait = el(doc, 'img', 'rt-spectator-portrait');
     portrait.alt = '';
     portrait.hidden = true;
@@ -172,11 +172,11 @@ export function installSpectatorUi({
     advanceToggle.append(manualModeBtn, autoModeBtn);
 
     const nextActionBtn = makeButton(doc, 'Step', { className: 'rt-spectator-btn-primary', icon: 'fa-forward-step', title: 'Ask the pilot for the next action and run one turn' });
-    const playPauseBtn = makeButton(doc, 'Play', { className: 'rt-spectator-btn-primary', icon: 'fa-play' });
-    const ordersBtn = makeButton(doc, 'Orders & controls', { icon: 'fa-sliders', title: 'Open Spectator Mode settings and orders' });
+    const playPauseBtn = makeButton(doc, 'Start Pilot', { className: 'rt-spectator-btn-primary', icon: 'fa-play' });
+    const ordersBtn = makeButton(doc, 'Orders & controls', { icon: 'fa-sliders', title: 'Open Direct settings and orders' });
     const takeControlBtn = makeButton(doc, 'Use this tab', { className: 'rt-spectator-btn-accent', icon: 'fa-right-to-bracket', title: 'Take control from the other tab' });
     takeControlBtn.hidden = true;
-    const takeOverBtn = makeButton(doc, 'Take direct control', { className: 'rt-spectator-btn-danger', icon: 'fa-hand', title: 'Turn off Spectator Mode and resume manual play' });
+    const takeOverBtn = makeButton(doc, 'Take control', { className: 'rt-spectator-btn-danger', icon: 'fa-hand', title: 'Switch to Play and choose your own actions' });
     const followLiveBtn = makeButton(doc, 'Follow live', { className: 'rt-spectator-btn-accent', icon: 'fa-angles-down', title: 'Catch up to the latest message without advancing time' });
     followLiveBtn.hidden = true;
     const firstUnseenBtn = makeButton(doc, 'First unseen', { className: 'rt-spectator-btn-accent', icon: 'fa-eye', title: 'Jump to the first unseen action' });
@@ -206,7 +206,7 @@ export function installSpectatorUi({
     const metaRow = el(doc, 'div', 'rt-spectator-drawer-meta');
     const agentMeta = el(doc, 'span', 'rt-spectator-meta-item');
     const charMeta = el(doc, 'span', 'rt-spectator-meta-item');
-    const modelBtn = makeButton(doc, 'Pilot model', { icon: 'fa-plug', title: 'Configure the Spectator Pilot connection for all campaigns',
+    const modelBtn = makeButton(doc, 'Pilot model', { icon: 'fa-plug', title: 'Configure the AI Pilot connection for all campaigns',
         onClick: () => openConnectionsModelsSettings('spectator_pilot') });
     metaRow.append(charMeta, agentMeta, modelBtn);
 
@@ -255,7 +255,7 @@ export function installSpectatorUi({
     delayField.append(delayInput);
 
     const cyoaField = el(doc, 'label', 'rt-spectator-field rt-spectator-checkbox-field');
-    cyoaField.title = 'Toggle campaign CYOA choice blocks (<choices>) for both the Narrator and Spectator pilot.';
+    cyoaField.title = 'Toggle campaign CYOA choice blocks (<choices>) for both the Narrator and AI Pilot.';
     const cyoaCheckbox = el(doc, 'input');
     cyoaCheckbox.type = 'checkbox';
     cyoaField.append(cyoaCheckbox, el(doc, 'span', 'rt-spectator-field-label', 'CYOA choices'));
@@ -271,15 +271,15 @@ export function installSpectatorUi({
 
     const drawerActions = el(doc, 'div', 'rt-spectator-drawer-actions');
     const saveOrdersBtn = makeButton(doc, 'Save orders', { icon: 'fa-floppy-disk' });
-    const drawerPlayBtn = makeButton(doc, 'Play', { className: 'rt-spectator-btn-primary', icon: 'fa-play' });
+    const drawerPlayBtn = makeButton(doc, 'Start Pilot', { className: 'rt-spectator-btn-primary', icon: 'fa-play' });
     const drawerStepBtn = makeButton(doc, 'Step', { icon: 'fa-forward-step' });
     const closeDrawerBtn = makeButton(doc, 'Close', { icon: 'fa-xmark' });
     drawerActions.append(saveOrdersBtn, drawerPlayBtn, drawerStepBtn, closeDrawerBtn);
 
     const handoff = el(doc, 'div', 'rt-spectator-handoff');
     const question = el(doc, 'span');
-    const stayBtn = makeButton(doc, 'Keep spectating', { icon: 'fa-eye' });
-    const confirmBtn = makeButton(doc, 'Switch to A-Spec', { icon: 'fa-gamepad', className: 'rt-spectator-btn-danger' });
+    const stayBtn = makeButton(doc, 'Keep directing', { icon: 'fa-eye' });
+    const confirmBtn = makeButton(doc, 'Switch to Play', { icon: 'fa-gamepad', className: 'rt-spectator-btn-danger' });
     handoff.append(question, stayBtn, confirmBtn);
     handoff.hidden = true;
     const handoffRow = el(doc, 'div', 'rt-spectator-handoff');
@@ -366,7 +366,7 @@ export function installSpectatorUi({
             if (locked) {
                 savedPlaceholder = sendTextarea.placeholder;
                 sendTextarea.disabled = true;
-                sendTextarea.placeholder = statusText || 'Spectator Mode active — Take over to speak manually.';
+                sendTextarea.placeholder = statusText || 'Direct is active. Switch to Play to speak for your character.';
             } else {
                 sendTextarea.disabled = false;
                 sendTextarea.placeholder = savedPlaceholder;
@@ -389,7 +389,7 @@ export function installSpectatorUi({
         toggleButton.disabled = !state?.chatId || state.busy;
         ordersBtn.setAttribute('aria-expanded', String(editing));
         for (const button of chatEl?.querySelectorAll('#chat-start-hint [data-play-spec]') || []) {
-            button.setAttribute('aria-pressed', String(button.dataset.playSpec === (active ? 'b' : 'a')));
+            button.setAttribute('aria-pressed', String(button.dataset.playSpec === (active ? 'direct' : 'play')));
             button.disabled = state.busy;
         }
         strip.hidden = !visible;
@@ -406,7 +406,7 @@ export function installSpectatorUi({
             if (src) portrait.src = src;
             else portrait.removeAttribute('src');
         }
-        question.textContent = `Take control of ${charName}? You’ll choose each action until you return to B-Spec.`;
+        question.textContent = `Take control of ${charName}? You’ll choose each action until you return to Direct.`;
         const brief = [session?.preset === 'competitive' && session.objective, session?.orders].filter(Boolean).join(' · ');
         mission.textContent = preparing ? 'Start your adventure above. The Pilot waits for your first command.'
             : brief || (session?.preset === 'competitive' ? 'Pursuing the campaign objective' : 'Following the character’s personality');
@@ -455,7 +455,7 @@ export function installSpectatorUi({
 
         nextActionBtn.disabled = disabled || isRunning || isStopping || Boolean(session?.controlledByOther);
 
-        const playLabel = isRunning ? 'Pause' : (turns > 0 || isStopped ? 'Resume' : 'Play');
+        const playLabel = isRunning ? 'Pause' : (turns > 0 || isStopped ? 'Resume' : 'Start Pilot');
         playPauseBtn.querySelector('span').textContent = playLabel;
         playPauseBtn.querySelector('i').className = `fa-solid ${isRunning ? 'fa-pause' : 'fa-play'} fa-fw`;
         playPauseBtn.disabled = disabled || isStopping || Boolean(session?.controlledByOther && !isRunning);
@@ -471,7 +471,7 @@ export function installSpectatorUi({
         if (isRunning) nextActionBtn.hidden = true;
         ordersBtn.hidden = editing;
         saveOrdersBtn.querySelector('span').textContent = preparing ? 'Save briefing' : 'Save orders';
-        drawerPlayBtn.querySelector('span').textContent = turns ? 'Resume' : 'Begin spectating';
+        drawerPlayBtn.querySelector('span').textContent = turns ? 'Resume' : 'Start Pilot';
         drawerPlayBtn.title = 'Play continuously until you pause or reach a stop';
         drawerStepBtn.title = 'Play one turn and pause';
         drawerStepBtn.querySelector('span').textContent = turns ? 'Step' : 'Begin · One turn';
@@ -525,7 +525,7 @@ export function installSpectatorUi({
             stopRow.hidden = false;
             stopRow.dataset.category = stop.category || 'broken-turn';
             stopBadge.textContent = STOP_LABELS[stop.category] || 'Stopped';
-            stopMessage.textContent = stop.message || 'Spectator Mode stopped.';
+            stopMessage.textContent = stop.message || 'Direct stopped.';
             stopLastAction.textContent = stop.lastActionText ? `Last action: "${stop.lastActionText.slice(0, 120)}"` : '';
             jumpToExchangeBtn.hidden = !(stop.lastActionMessageId || session.lastActionMessageId);
         } else {
@@ -555,7 +555,7 @@ export function installSpectatorUi({
         if (active) {
             syncComposerLock(true, isStopping
                 ? 'Finishing accepted turn before restoring manual input…'
-                : 'Spectator Mode active — Take over to speak manually.');
+                : 'Direct is active. Switch to Play to speak for your character.');
         } else {
             syncComposerLock(false);
         }
@@ -627,12 +627,12 @@ export function installSpectatorUi({
             const signal = getChatViewSignal();
             try {
                 const { openGameMasterCampaign } = await import('./game-master-card.js');
-                const created = await openGameMasterCampaign(signal, 'B-Spec Campaign');
+                const created = await openGameMasterCampaign(signal, 'Direct Campaign');
                 if (getChatIdentity().chatId !== created.chatId) return;
                 await controller.open(created.chatId);
                 if (getChatIdentity().chatId !== created.chatId) return;
             } catch (error) {
-                if (error.name !== 'AbortError') globalThis.toastr?.error?.(error.message, 'B-Spec');
+                if (error.name !== 'AbortError') globalThis.toastr?.error?.(error.message, 'Direct');
                 return;
             } finally {
                 button.disabled = false;
@@ -641,7 +641,7 @@ export function installSpectatorUi({
         const state = controller.getState();
         if (state.busy || !state.chatId || state.chatId !== getChatIdentity().chatId) return;
         const active = state.session && state.session.status !== 'inactive';
-        if (button.dataset.playSpec === 'a') {
+        if (button.dataset.playSpec === 'play') {
             if (active) requestHandoff();
             else doc.querySelector('#chat-start-hint .rt-getstarted-list .rt-getstarted-link, #start-chat-narrative')?.focus();
         } else if (active) {
@@ -711,7 +711,7 @@ export function installSpectatorUi({
             cyoaCheckbox.checked = !nextEnabled;
             errorRow.textContent = error?.message || 'Could not update CYOA setting.';
             errorRow.hidden = false;
-            globalThis.toastr?.error?.(error?.message || 'Could not update CYOA setting.', 'Spectator Mode');
+            globalThis.toastr?.error?.(error?.message || 'Could not update CYOA setting.', 'Direct');
         } finally {
             cyoaSaving = false;
             syncCyoaToggle(Boolean(controller.getState().busy));

@@ -6,11 +6,9 @@ Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** bu
 
 > Early snow closes the only mountain pass. The town has a week's worth of grain. Who gets fed?
 
-**A-Spec · Play the campaign.** Recruit a guide, bargain with the merchants, or lead a caravan over the pass yourself. Describe what you try in your own words. The Narrator judges the attempt, Multihog rolls the dice, and your party's wounds, supplies, spells, and relationships carry forward. Use the default mix of D&D rules or describe your own system in plain language.
+**Play.** Recruit a guide, bargain with the merchants, or lead a caravan over the pass yourself. Describe what you try in your own words. The Narrator judges the attempt, Multihog rolls the dice, and your party's wounds, supplies, spells, and relationships carry forward. Use the default mix of D&D rules or describe your own system in plain language.
 
-**B-Spec · Manage the expedition.** Give the AI Pilot a mission like “get the grain through without hurting anyone.” Watch your character weigh the risks and act. Pause to change orders, or take direct control if the caravan gets into trouble.
-
-**Run the simulation.** Close the pass, advance time, and see how people and factions respond. Follow journeys on the map and read the Chronicle to trace how a delayed shipment might lead to a raid. Try the same world again with the pass open. You can run the whole experiment without creating a character.
+**Direct.** Give the AI Pilot a mission like “get the grain through without hurting anyone.” Watch your character weigh the risks and act. Pause to change orders, or take direct control if the caravan gets into trouble.
 
 [Installation](#installation) · [Player guide](public/scripts/extensions/multihog/docs/multihogDnDdoc.md) · [Discord](https://discord.gg/df66uFQYU6) · [Dev blogs](https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions)
 
@@ -45,8 +43,9 @@ https://github.com/user-attachments/assets/d60295d1-c54d-44da-9702-b6c27e6232d0
 
 On the welcome screen, use the **World** bar to select a saved world, or open **Manage / Create** to pick a starter world, generate one, or import a shared world.
 
-- Choose **Instant Action** for a quick start or **Character Creator** to build your character in detail. Choose A-Spec to play yourself or brief an AI Pilot in [B-Spec (Spectator Mode)](public/scripts/extensions/multihog/docs/multihogDnDdoc.md#spectator-mode-ant-farm).
-- Choose **Simulate** to advance a saved world. Try adding an event like *Early snow closes the mountain pass* and advancing one day.
+Choose [Play or Direct](public/scripts/extensions/multihog/docs/multihogDnDdoc.md#play-and-direct) in an empty chat. Use **Instant Action** for a quick start or **Character Creator** to build your character in detail.
+
+You can also experiment with a saved world in **Simulate (beta)** before starting a campaign. Close the pass, advance time by a week and check the Chronicle to see how the town coped.
 
 ## Updates
 

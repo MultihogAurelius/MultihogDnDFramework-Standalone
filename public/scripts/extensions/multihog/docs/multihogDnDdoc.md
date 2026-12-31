@@ -79,24 +79,24 @@ Smooth Streaming paces the reply text independently of how fast the model produc
 
 If the full reply arrives before any preview can be shown, Smooth Streaming reveals it at the same pace as a live preview.
 
-## Spectator Mode (Ant Farm)
+## Play and Direct
 
 **Who makes the decisions?** Choose in the empty chat before you build a character, or after character creation. Both modes use the same adventure, party, map and history.
 
-- **A-Spec · Play** puts you in the character’s shoes. Write what you say and do or choose a suggested action.
-- **B-Spec · Manage** gives the character to the AI Pilot. You set the mission and pace, watch the Pilot’s decisions and revise orders as events unfold. For example, try “Recover the sword, but bring Gwen home even if you have to leave it behind.”
+- **Play** puts you in the character’s shoes. Write what you say and do or choose a suggested action.
+- **Direct** gives the character to the AI Pilot. You set the mission and pace, watch the Pilot’s decisions and revise orders as events unfold. For example, try “Recover the sword, but bring Gwen home even if you have to leave it behind.”
 
-Choose **Set up B-Spec** from the welcome panel to open the briefing. This creates an empty campaign if none is loaded. In an existing adventure the **eye** beside the composer also opens B-Spec. Choose **Pilot model** to change the shared Spectator Pilot connection. Choose a behavior below, set any turn limit or reading delay, and **Save briefing**. Start your adventure with either creation path or **Start** for a scenario. Launching a saved world from this empty chat carries the briefing into the new adventure. The Pilot waits for you to start playback.
+Choose **Set up Direct** from the welcome panel to open the briefing. This creates an empty campaign if none is loaded. In an existing adventure the **eye** beside the composer also opens Direct. Choose **Pilot model** to change the shared AI Pilot connection. Choose a behavior below, set any turn limit or reading delay, and **Save briefing**. Start your adventure with either creation path or **Start** for a scenario. Launching a saved world from this empty chat carries the briefing into the new adventure. The Pilot waits for you to start playback.
 
 - **Roleplay Mode** inhabits the character you've been given using their persona, voice, knowledge, and commitments. Orders are optional — the character's existing persona is enough to start.
 - **Competitive Mode** frames play around achieving the stated campaign objective efficiently within the rules. Supply or refine the **Campaign Objective** in the briefing drawer.
-- **Playback** replaces the message box. Choose **Manual** for one **Step** at a time or **Auto** for continuous play. In the briefing, selecting Auto only sets the pace. After the opening, **Begin spectating** starts continuous play from the briefing. Selecting **Auto** directly on the live console starts playback. **Pause** lets an accepted turn finish.
-- **Orders & controls** pauses play so you can change the mission or settings. Saving orders or closing the drawer keeps you in B-Spec. To speak and act yourself, select **Take direct control** and confirm **Switch to A-Spec**. **Keep spectating** cancels the handoff.
-- **Thoughts** is on by default on the B-Spec console. Story Mode shows a thought beside the player portrait when available, then the Pilot’s action, then the Narrator’s response. Use the speech bubble beside a past action to reread it. Smooth Streaming controls the pace. Turn Thoughts off to hide the asides without changing how the Pilot plays.
+- **Playback** replaces the message box. Choose **Manual** for one **Step** at a time or **Auto** for continuous play. In the briefing, selecting Auto only sets the pace. After the opening, **Start Pilot** starts continuous play from the briefing. Selecting **Auto** directly on the live console starts playback. **Pause** lets an accepted turn finish.
+- **Orders & controls** pauses play so you can change the mission or settings. Saving orders or closing the drawer keeps you in Direct. To speak and act yourself, select **Take control** and confirm **Switch to Play**. **Keep directing** cancels the handoff.
+- **Thoughts** is on by default on the Direct console. Story Mode shows a thought beside the player portrait when available, then the Pilot’s action, then the Narrator’s response. Use the speech bubble beside a past action to reread it. Smooth Streaming controls the pace. Turn Thoughts off to hide the asides without changing how the Pilot plays.
 - In **Roleplay**, the thought is the character’s own reaction. In **Competitive**, expect a player’s tactical assessment of costs, resources and progress toward the objective. These are written for you. They can be mistaken. The Pilot remembers up to 32 recent thoughts for the same character name and preset in this chat. They stay with the saved action and out of the Narrator’s input.
 - **Visibility boundary:** The pilot sees only player-visible information — character sheet, known quests, revealed map knowledge, recent conversation, and visible choices. Hidden maps, unrevealed exits marked `[PRIVATE]`, inactive lore, author instructions, raw tool payloads, and provider reasoning are excluded. Private orders guide priorities without establishing world facts.
 - **Reading history:** Scroll up during play to pause auto-scroll without stopping the game. **First unseen** jumps to the first new action since you scrolled up, and **Follow live** catches up to the bottom without advancing time.
-- **Connection:** Configure the pilot's model under **Connections & Models → Companion & Tools → Spectator Pilot**. Preset instructions are editable in the Prompt Library under **Spectator Mode**.
+- **Connection:** Configure the pilot's model under **Connections & Models → Companion & Tools → AI Pilot**. Preset instructions are editable in the Prompt Library under **Direct**.
 - **Stops & safety:** Only one tab may drive a campaign at a time. Reloading or switching chats pauses further pilot decisions until you explicitly resume. Stops distinguish earned defeat, voluntary retreat, stuck loops, turn limits, and broken turns.
 
 ## The Core Components

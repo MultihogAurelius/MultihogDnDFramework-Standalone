@@ -32,7 +32,7 @@ describe('campaign play mode', () => {
         expect(controller.getState()).toMatchObject({ drawerOpen: false, session: { status: 'inactive' } });
     });
 
-    it('does not let a stale status restore B-Spec after a confirmed takeover', async () => {
+    it('does not let a stale status restore Direct after a confirmed takeover', async () => {
         const { controller, client } = setup();
         await controller.open('a');
         await controller.openSpectatorPanel();

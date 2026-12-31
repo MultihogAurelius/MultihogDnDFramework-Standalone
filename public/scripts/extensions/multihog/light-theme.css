@@ -1597,7 +1597,7 @@ body.rt-theme-light-active .rt-play-mode {
     background: rgba(255,255,255,.94);
     border-color: #b7c8d6;
 }
-body.rt-theme-light-active .rt-play-mode:has([data-play-spec="b"]) { --spec-accent: #006960; }
+body.rt-theme-light-active .rt-play-mode:has([data-play-spec="direct"]) { --spec-accent: #006960; }
 body.rt-theme-light-active .rt-play-mode:has([aria-pressed="true"]) { border-color: var(--spec-accent); }
 body.rt-theme-light-active .rt-play-mode .rt-spectator-btn { color: var(--spec-accent); }
 body.rt-theme-light-active .rt-play-mode .rt-spectator-btn:is(:hover, :focus-visible, [aria-pressed="true"]) {

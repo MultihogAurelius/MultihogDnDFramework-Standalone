@@ -2208,9 +2208,9 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 </section>
                 <div class="rt-onboarding-hero">
                     <div class="rt-campaign-spec">
-                        <span><b>A-Spec</b> · Play your character yourself</span>
-                        <span><b>B-Spec</b> · Give orders and watch the AI Pilot play</span>
-                        <button type="button" class="rt-spectator-btn rt-spectator-btn-primary" data-brief-pilot title="Open a paused briefing. Creates an empty campaign if none is loaded."><i class="fa-solid fa-eye" aria-hidden="true"></i>Set up B-Spec</button>
+                        <span><b>Play</b> · Choose your character’s words and actions</span>
+                        <span><b>Direct</b> · Give orders and watch the AI Pilot play</span>
+                        <button type="button" class="rt-spectator-btn rt-spectator-btn-primary" data-brief-pilot title="Open a paused briefing. Creates an empty campaign if none is loaded."><i class="fa-solid fa-eye" aria-hidden="true"></i>Set up Direct</button>
                     </div>
                     <button type="button" class="rt-onboarding-hero-btn rt-random-char-btn" data-archetype="char_roll">🎲 Character Creator</button>
                     <div class="rt-onboarding-hero-sub">Build your character step by step — presets, Lorebook Player Card, and full stat generation.</div>

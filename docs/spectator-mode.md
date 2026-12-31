@@ -1,24 +1,24 @@
-# Spectator Mode (Ant Farm)
+# Direct (formerly Spectator Mode)
 
-**First release shipped · Future proposals separated below.** Spectator Mode is a first-class way to play Multihog. You cast a character, give them a purpose and watch them play the campaign in the same interface you use to play it yourself. You can spend the entire adventure watching, from the opening scene to the credits, without ever writing a line of dialogue.
+**First release shipped · Future proposals separated below.** Direct is a first-class way to play Multihog. You cast a character, give them a purpose and watch them play the campaign in the same interface you use to play it yourself. You can spend the entire adventure watching, from the opening scene to the credits, without ever writing a line of dialogue.
 
 The pleasure is in making a plan and seeing what someone else does with it. An order to recover a burial sword might lead to a firefight in the nave. The moment worth watching might come ten minutes later, when the heavily armed intruder decides to talk their way past a seal.
 
-## A-Spec and B-Spec
+## Play and Direct
 
-The empty chat in [public/script.js](../public/script.js) presents **A-Spec · Play** and **B-Spec · Manage** before creation and after the character is ready. A-Spec is the default. The welcome panel also offers **Set up B-Spec**, creating an empty campaign if needed. The existing eye remains a shortcut during direct play.
+The empty chat in [public/script.js](../public/script.js) presents **Play** and **Direct** before creation and after the character is ready. Play is the default. The welcome panel also offers **Set up Direct**, creating an empty campaign if needed. The existing eye remains a shortcut during direct play.
 
-[The B-Spec console](../public/scripts/extensions/multihog/src/ui/spectator-ui.js) replaces the composer while the SQLite session is active, including pauses and stops. A briefing can set the Pilot profile through Connections, behavior, private orders, pacing, reading delay and turn limit. The profile is global. The pace is a per-tab preference. Selecting Auto during setup spends no turn. Opening Orders pauses play. Closing it retains B-Spec. Taking direct control requires an explicit confirmation, and accepted turns settle before the composer returns.
+[The Direct console](../public/scripts/extensions/multihog/src/ui/spectator-ui.js) replaces the composer while the SQLite session is active, including pauses and stops. A briefing can set the Pilot profile through Connections, behavior, private orders, pacing, reading delay and turn limit. The profile is global. The pace is a per-tab preference. Selecting Auto during setup spends no turn. Opening Orders pauses play. Closing it retains Direct. Taking direct control requires an explicit confirmation, and accepted turns settle before the composer returns.
 
 [The launch controller](../public/scripts/multihog/adventure-world-launch.js) carries the empty chat’s briefing only on character setup into a newly installed saved world. It configures the destination at revision zero before opening it. An uncertain retry can accept an identical paused briefing. Independent simulation launches and existing chats stay isolated. Verify with the campaign-play-mode, adventure-world-launch and spectator-mode extension tests and the server spectator-mode suite. The tests cover lifecycle and data flow. Visual layout remains unverified.
 
 ## The first expedition
 
-Choose **B-Spec · Manage** in an empty chat or use the eye in an existing adventure. Keep the current chat, party, character sheet and world. Show the player agent, its character, a choice of **Competitive Mode** or **Roleplay Mode**, and editable instructions. In Roleplay Mode the character's existing persona is enough to start.
+Choose **Direct** in an empty chat or use the eye in an existing adventure. Keep the current chat, party, character sheet and world. Show the player agent, its character, a choice of **Competitive Mode** or **Roleplay Mode**, and editable instructions. In Roleplay Mode the character's existing persona is enough to start.
 
 > Recover the burial sword. Bring everyone home. Avoid a fight if you can. If the expedition loses its healer, turn back.
 
-Choose **Auto** in the briefing and press **Begin spectating** after the opening. The first thing you see is the character deciding how to enter the cathedral. Their words appear in the usual player message, marked as agent-authored. The Narrator responds in the same chat. When the party moves, follow it on the ordinary map. Open the sheet to see what the fight cost. Scroll back to read the negotiation without being dragged to the newest message. **Follow live** catches up without advancing time.
+Choose **Auto** in the briefing and press **Start Pilot** after the opening. The first thing you see is the character deciding how to enter the cathedral. Their words appear in the usual player message, marked as agent-authored. The Narrator responds in the same chat. When the party moves, follow it on the ordinary map. Open the sheet to see what the fight cost. Scroll back to read the negotiation without being dragged to the newest message. **Follow live** catches up without advancing time.
 
 The agent may decide the mission is too dangerous and head home empty-handed. That can be excellent roleplay. Let the spectator decide whether to rewrite the orders, take over, or watch the consequences unfold.
 
@@ -65,11 +65,11 @@ Keep a compact control strip available in the campaign. Show who has the next mo
 
 | Control | Promise |
 | --- | --- |
-| **Play / Resume** | Continue making decisions until paused, blocked or finished. Offer an optional turn limit and a reading delay between turns. |
+| **Start Pilot / Resume** | Continue making decisions until paused, blocked or finished. Offer an optional turn limit and a reading delay between turns. |
 | **Pause** | Prevent the next player submission immediately. Discard an unsubmitted decision. Let an accepted turn settle and show that it is finishing. |
 | **Step** | From pause, play one player action and its consequences. Return to pause before another decision. |
 | **Edit orders** | Pause, revise the briefing and use it on the next decision. Preserve earlier actions. |
-| **Take over** | Revoke the pilot's turn authority. Enable ordinary input once any accepted turn settles. Hand the seat back later in the same chat. |
+| **Take control** | Revoke the pilot's turn authority. Enable ordinary input once any accepted turn settles. Hand the seat back later in the same chat. |
 
 Pausing play and pausing [recorded map replay](visual-simulation-history.md) are separate operations. Browsing history never submits a turn. After an absence, offer a way to jump to the first unseen action. At a stop, show the last action, the outcome if known and a link back to the exchange. A later debrief can summarize objectives, losses, discoveries and unresolved questions with links to the underlying events.
 
@@ -121,10 +121,10 @@ Cover control races and persistence with offline tests. Use the [spatial benchma
 
 ## Shipped in first release
 
-The single-seat live Spectator Mode workflow is implemented and backed by SQLite state, revision checks, and the ordinary player turn path:
+The single-seat live Direct mode workflow is implemented and backed by SQLite state, revision checks, and the ordinary player turn path:
 
 - **Shared pilot module:** [spectator-pilot.js](../public/scripts/multihog/spectator-pilot.js) exports the default Roleplay and Competitive preset prompts, fixed `SPECTATOR_PLAYER_CONTRACT`, markup/private redaction, `buildSpectatorPilotMessages`, `buildPilotPrompt`, `sanitizePilotAction`, `detectPilotLoop`, `detectPilotDefeat`, and `classifySpectatorStop`. Reused by [spatial-navigation-qa.js](../scripts/spatial-navigation-qa.js) and [test-spatial-navigation-prompt.js](../scripts/test-spatial-navigation-prompt.js) (`--pilot-preset roleplay|competitive`).
-- **Prompt Library & connection slot:** Registered `spectatorCompetitivePrompt`, `spectatorRoleplayPrompt`, and read-only `readonly.spectatorPlayerContract` in [gameplay-prompts.js](../public/scripts/multihog/gameplay-prompts.js), [prompt-registry.js](../public/scripts/multihog/prompt-registry.js), and [factory-and-diff.js](../public/scripts/extensions/multihog/src/state/factory-and-diff.js). Added the **Spectator Pilot** connection slot in [connection-setups.js](../public/scripts/extensions/multihog/src/state/connection-setups.js), [schema-registry.js](../public/scripts/multihog/schema-registry.js), [defaults.js](../public/scripts/extensions/multihog/src/state/defaults.js), and [settings.html](../public/scripts/extensions/multihog/settings.html).
+- **Prompt Library & connection slot:** Registered `spectatorCompetitivePrompt`, `spectatorRoleplayPrompt`, and read-only `readonly.spectatorPlayerContract` in [gameplay-prompts.js](../public/scripts/multihog/gameplay-prompts.js), [prompt-registry.js](../public/scripts/multihog/prompt-registry.js), and [factory-and-diff.js](../public/scripts/extensions/multihog/src/state/factory-and-diff.js). Added the **AI Pilot** connection slot in [connection-setups.js](../public/scripts/extensions/multihog/src/state/connection-setups.js), [schema-registry.js](../public/scripts/multihog/schema-registry.js), [defaults.js](../public/scripts/extensions/multihog/src/state/defaults.js), and [settings.html](../public/scripts/extensions/multihog/settings.html).
 - **SQLite authority & player-only context:** Added `multihog_spectator_sessions` in [schema.js](../src/multihog/schema.js), strictly redacted context building in [spectator-context.js](../src/multihog/spectator-context.js) (excludes `worldInstructions`, inactive lore, hidden maps, `[PRIVATE]`-only unrevealed exits, tool calls, and reasoning), utility registration in [utility-intents.js](../src/multihog/utility-intents.js) and [utility-generation-executor.js](../src/multihog/utility-generation-executor.js) (`maxAttempts: 1`, reasoning stripped), transactional lifecycle/triple-check submission in [spectator-service.js](../src/multihog/spectator-service.js), branch isolation in [branch-state.js](../src/multihog/branch-state.js), and HTTP endpoints under `/api/multihog/spectator/*` in [multihog.js](../src/endpoints/multihog.js).
 - **Browser UI & core hooks:** [spectator-client.js](../public/scripts/multihog/spectator-client.js), [spectator-controller.js](../public/scripts/multihog/spectator-controller.js), and [spectator-ui.js](../public/scripts/extensions/multihog/src/ui/spectator-ui.js) mounted in [index.js](../public/scripts/extensions/multihog/index.js) with dark and light theme styles in [style.css](../public/scripts/extensions/multihog/style.css) and [light-theme.css](../public/scripts/extensions/multihog/light-theme.css). Core hooks in [chat-submission-service.js](../public/scripts/chat-submission-service.js), [script.js](../public/script.js), and [story-mode.js](../public/scripts/extensions/multihog/src/ui/story-mode.js) mark agent-authored messages with a `Pilot` badge, reuse the existing turn profile resolver, and honor independent scrollback / **Follow live**.
 - **Unfinished proposals (not yet shipped):** Multi-seat players, unattended background play across disconnects/reloads, automated parallel batch playtesting runner, and dedicated post-campaign debrief view.

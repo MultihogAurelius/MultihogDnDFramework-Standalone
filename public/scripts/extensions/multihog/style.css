@@ -16504,7 +16504,7 @@ html.rt-cyoa-active #send_textarea::placeholder {
     color: #eef3fa;
     text-align: left;
 }
-.rt-play-mode:has([data-play-spec="b"]) { --spec-accent: #5eead4; }
+.rt-play-mode:has([data-play-spec="direct"]) { --spec-accent: #5eead4; }
 .rt-play-mode:has([aria-pressed="true"]) {
     border-color: var(--spec-accent);
     box-shadow: inset 0 3px var(--spec-accent);

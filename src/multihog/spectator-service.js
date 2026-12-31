@@ -563,7 +563,7 @@ export function controlSpectator({
             if (isPromotingActiveStep) {
                 const activeRun = repository.getActiveGenerationRun(chat.id);
                 if (activeRun?.status === 'barrier_failed') {
-                    throw new MultihogStateError('Required turn processing failed. Retry or continue from the turn status banner before resuming Spectator Mode.', 'TURN_BARRIER_FAILED', 409, { runId: activeRun.id });
+                    throw new MultihogStateError('Required turn processing failed. Retry or continue from the turn status banner before resuming Direct.', 'TURN_BARRIER_FAILED', 409, { runId: activeRun.id });
                 }
                 database.prepare(`UPDATE multihog_spectator_sessions SET
                     revision = revision + 1,
@@ -577,14 +577,14 @@ export function controlSpectator({
             const activeRun = repository.getActiveGenerationRun(chat.id);
             if (activeRun) {
                 if (activeRun.status === 'barrier_failed') {
-                    throw new MultihogStateError('Required turn processing failed. Retry or continue from the turn status banner before resuming Spectator Mode.', 'TURN_BARRIER_FAILED', 409, { runId: activeRun.id });
+                    throw new MultihogStateError('Required turn processing failed. Retry or continue from the turn status banner before resuming Direct.', 'TURN_BARRIER_FAILED', 409, { runId: activeRun.id });
                 }
                 throw new MultihogStateError('Wait for the current turn to finish before starting the player pilot.', 'GENERATION_IN_PROGRESS', 409, { runId: activeRun.id });
             }
             if (current.controller_id && current.controller_id !== cleanController
                 && (current.status === 'running' || current.status === 'stepping')
                 && !takeControl) {
-                throw new MultihogStateError('Another tab is currently controlling Spectator Mode for this chat.', 'SPECTATOR_AUTHORITY_CONFLICT', 409);
+                throw new MultihogStateError('Another tab is currently controlling Direct for this chat.', 'SPECTATOR_AUTHORITY_CONFLICT', 409);
             }
             if (current.active_pilot_run_id) {
                 abortedPilotRunId = current.active_pilot_run_id;
@@ -699,7 +699,7 @@ export function requestPilotDecision({
         chats.validateLoadedChat({ chatId: chat.id, expectedRevision: expectedChatRevision, loadToken });
         const current = reconcileRow(database, repository, chat.id, now);
         if (!current || (current.status !== 'running' && current.status !== 'stepping')) {
-            throw new MultihogStateError('Spectator Mode is not running.', 'SPECTATOR_NOT_RUNNING', 409);
+            throw new MultihogStateError('Direct is not running.', 'SPECTATOR_NOT_RUNNING', 409);
         }
         if (current.controller_id !== cleanController || Number(current.authority_epoch) !== Number(authorityEpoch)) {
             throw new MultihogStateError('Spectator turn authority has changed.', 'SPECTATOR_AUTHORITY_CONFLICT', 409);

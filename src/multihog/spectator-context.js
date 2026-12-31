@@ -47,7 +47,7 @@ const fail = message => { throw new MultihogStateError(message, 'INVALID_SPECTAT
  * Clients may pass authority/briefing metadata only — never prompts, history, maps, or tools.
  */
 export function validateSpectatorPilotIntent(intent, scope = 'campaign') {
-    if (scope !== 'campaign') fail('Spectator Mode requires an active campaign chat.');
+    if (scope !== 'campaign') fail('Direct requires an active campaign chat.');
     if (!intent || typeof intent !== 'object' || Array.isArray(intent)
         || intent.kind !== 'spectator-pilot'
         || Object.keys(intent).some(key => !ALLOWED_INTENT_KEYS.includes(key))) {
