@@ -862,6 +862,10 @@ export function commitPilotTurn({
             };
         }
 
+        const freshChat = database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(chat.id);
+        if (!freshChat) {
+            throw new MultihogStateError('Chat not found.', 'CHAT_NOT_FOUND', 404);
+        }
         const pending = parseJson(current.pending_submission_json, null);
         const authorityOk = (current.status === 'running' || current.status === 'stepping')
             && current.controller_id === cleanController
@@ -869,7 +873,7 @@ export function commitPilotTurn({
         const ordersOk = Boolean(pending)
             && pending.pilotRunId === cleanPilotRunId
             && Number(current.orders_revision) === Number(pending.ordersRevision);
-        const revisionOk = Boolean(pending) && chat.revision === Number(pending.chatRevision);
+        const revisionOk = Boolean(pending) && Number(freshChat.revision) === Number(pending.chatRevision);
 
         if (!authorityOk || !ordersOk || !revisionOk) {
             if (current.active_pilot_run_id === cleanPilotRunId || pending?.pilotRunId === cleanPilotRunId) {
@@ -976,32 +980,57 @@ export function commitPilotTurn({
     if (checked.done) return checked.result;
 
     // Phase 2: Submit through the ordinary player turn path (owns its own SQLite transaction).
-    const queued = chats.queueGeneration({
-        chatId: chat.id,
-        expectedRevision: Number(checked.pending.chatRevision),
-        loadToken,
-        mutationId: checked.pending.mutationId,
-        userMessageId: checked.pending.messageId,
-        profileId,
-        agentProfileIds,
-        ...(mapDistanceMode === 'imperial' ? { mapDistanceMode } : {}),
-        ...(combatPrefetch ? { combatPrefetch: true } : {}),
-        userMessage: {
-            name: checked.playerName,
-            is_user: true,
-            mes: checked.actionText,
-            extra: {
-                multihogPlayer: true,
-                spectator: {
-                    authoredBy: 'spectator',
-                    preset: checked.preset,
-                    ...(checked.thought ? { thought: checked.thought } : {}),
-                    ordersRevision: checked.ordersRevision,
-                    pilotRunId: cleanPilotRunId,
+    let queued;
+    try {
+        queued = chats.queueGeneration({
+            chatId: chat.id,
+            expectedRevision: Number(checked.pending.chatRevision),
+            loadToken,
+            mutationId: checked.pending.mutationId,
+            userMessageId: checked.pending.messageId,
+            profileId,
+            agentProfileIds,
+            ...(mapDistanceMode === 'imperial' ? { mapDistanceMode } : {}),
+            ...(combatPrefetch ? { combatPrefetch: true } : {}),
+            userMessage: {
+                name: checked.playerName,
+                is_user: true,
+                mes: checked.actionText,
+                extra: {
+                    multihogPlayer: true,
+                    spectator: {
+                        authoredBy: 'spectator',
+                        preset: checked.preset,
+                        ...(checked.thought ? { thought: checked.thought } : {}),
+                        ordersRevision: checked.ordersRevision,
+                        pilotRunId: cleanPilotRunId,
+                    },
                 },
             },
-        },
-    });
+        });
+    } catch (error) {
+        if (error?.code === 'REVISION_CONFLICT') {
+            runInTx(database, () => {
+                const current = readRow(database, chat.id);
+                const pending = parseJson(current?.pending_submission_json, null);
+                if (current && (current.active_pilot_run_id === cleanPilotRunId || pending?.pilotRunId === cleanPilotRunId)) {
+                    database.prepare(`UPDATE multihog_spectator_sessions SET
+                        revision = revision + 1,
+                        active_pilot_run_id = NULL,
+                        pending_submission_json = NULL,
+                        updated_at = ?
+                        WHERE chat_id = ?`).run(now, chat.id);
+                }
+            });
+            throw new MultihogStateError(
+                'This pilot decision is stale and was discarded because control, orders, or the chat changed.',
+                'SPECTATOR_STALE_DECISION',
+                409,
+                { reason: 'chat-revision' },
+            );
+        }
+        throw error;
+    }
 
     // Phase 3: Advance the spectator session to observe the queued Narrator run.
     const updated = runInTx(database, () => {

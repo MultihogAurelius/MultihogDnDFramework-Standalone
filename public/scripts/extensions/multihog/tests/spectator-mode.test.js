@@ -314,6 +314,199 @@ describe('spectator-controller lifecycle & scrollback', () => {
         expect(exhausted.controller.getState().session.status).toBe('paused');
         exhausted.controller.dispose();
     });
+
+    it('recovers from transient chat-revision SPECTATOR_STALE_DECISION on commit-turn by re-deciding', async () => {
+        let chatRevision = 1;
+        let loadToken = 'tok-1';
+        let decideCalls = 0;
+        let commitCalls = 0;
+        const { controller, client, session } = makeController({
+            getIdentity: () => ({ state: 'loaded', chatId: 'chat-1', revision: chatRevision, loadToken }),
+            refreshState: vi.fn(async () => {}),
+            observeGeneration: vi.fn(async () => {}),
+        });
+        client.requestSpectatorDecision.mockImplementation(async body => {
+            decideCalls++;
+            const runId = `pilot-${decideCalls}`;
+            session.activePilotRunId = runId;
+            session.pilotStatus = 'succeeded';
+            session.revision++;
+            return { pilotRunId: runId, session: { ...session }, seenChatRevision: body.expectedChatRevision, seenToken: body.loadToken };
+        });
+        client.commitSpectatorTurn.mockImplementation(async () => {
+            commitCalls++;
+            if (commitCalls === 1) {
+                chatRevision = 2;
+                loadToken = 'tok-2';
+                session.activePilotRunId = null;
+                session.pilotStatus = null;
+                session.revision++;
+                throw Object.assign(
+                    new Error('This pilot decision is stale and was discarded because control, orders, or the chat changed.'),
+                    { code: 'SPECTATOR_STALE_DECISION', status: 409, details: { reason: 'chat-revision' } },
+                );
+            }
+            session.activePilotRunId = null;
+            session.activeGenerationRunId = 'gen-2';
+            session.revision++;
+            return { committed: true, generation: { runId: 'gen-2' }, session: { ...session } };
+        });
+        client.getSpectatorStatus.mockImplementation(async () => {
+            if (session.activeGenerationRunId === 'gen-2') {
+                session.activeGenerationRunId = null;
+                session.status = 'paused';
+                session.revision++;
+            }
+            return { session: { ...session }, character: { name: 'Aldric', hasPersona: true }, suggestedObjective: '' };
+        });
+
+        await controller.open('chat-1');
+        await controller.play();
+        await vi.waitFor(() => expect(commitCalls).toBe(2));
+        expect(decideCalls).toBe(2);
+        expect(client.requestSpectatorDecision).toHaveBeenNthCalledWith(1, expect.objectContaining({
+            expectedChatRevision: 1,
+            loadToken: 'tok-1',
+        }), expect.any(Object));
+        expect(client.requestSpectatorDecision).toHaveBeenNthCalledWith(2, expect.objectContaining({
+            expectedChatRevision: 2,
+            loadToken: 'tok-2',
+        }), expect.any(Object));
+        expect(controller.getState().errorMessage).toBe('');
+        controller.dispose();
+    });
+
+    it('fails closed and pauses with refreshed session revision when chat-revision stale commit retries exhaust', async () => {
+        const { controller, client, session } = makeController({
+            refreshState: vi.fn(async () => {}),
+        });
+        let decideCalls = 0;
+        client.requestSpectatorDecision.mockImplementation(async () => {
+            decideCalls++;
+            session.activePilotRunId = `pilot-${decideCalls}`;
+            session.pilotStatus = 'succeeded';
+            session.revision++;
+            return { pilotRunId: session.activePilotRunId, session: { ...session } };
+        });
+        client.commitSpectatorTurn.mockImplementation(async () => {
+            session.activePilotRunId = null;
+            session.pilotStatus = null;
+            session.revision += 2;
+            throw Object.assign(
+                new Error('This pilot decision is stale and was discarded because control, orders, or the chat changed.'),
+                { code: 'SPECTATOR_STALE_DECISION', status: 409, details: { reason: 'chat-revision' } },
+            );
+        });
+
+        await controller.open('chat-1');
+        await controller.play();
+        await vi.waitFor(() => expect(client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({
+            action: 'pause',
+            expectedSessionRevision: session.revision - 1,
+        }), expect.any(Object)));
+        expect(client.commitSpectatorTurn).toHaveBeenCalledTimes(4);
+        expect(controller.getState().errorMessage).toContain('stale');
+        expect(controller.getState().session.status).toBe('paused');
+        controller.dispose();
+    });
+
+    it('exits silently without pausing when SPECTATOR_STALE_DECISION reflects a server-side pause', async () => {
+        const { controller, client, session } = makeController({
+            refreshState: vi.fn(async () => {}),
+        });
+        client.requestSpectatorDecision.mockImplementation(async () => {
+            session.activePilotRunId = 'pilot-1';
+            session.pilotStatus = 'succeeded';
+            session.revision++;
+            return { pilotRunId: 'pilot-1', session: { ...session } };
+        });
+        client.commitSpectatorTurn.mockImplementation(async () => {
+            session.activePilotRunId = null;
+            session.pilotStatus = null;
+            session.status = 'paused';
+            session.revision++;
+            throw Object.assign(
+                new Error('This pilot decision is stale and was discarded because control, orders, or the chat changed.'),
+                { code: 'SPECTATOR_STALE_DECISION', status: 409, details: { reason: 'authority' } },
+            );
+        });
+
+        await controller.open('chat-1');
+        await controller.play();
+        await vi.waitFor(() => expect(client.commitSpectatorTurn).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() => expect(controller.getState().session.status).toBe('paused'));
+        expect(controller.getState().errorMessage).toBe('');
+        expect(client.controlSpectator).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'pause' }), expect.any(Object));
+        controller.dispose();
+    });
+
+    it('waits for loading chat before committing and pauses server session if chat is unloaded', async () => {
+        let identity = { state: 'loaded', chatId: 'chat-1', revision: 1, loadToken: 'tok-initial' };
+        const waitLoadedChat = vi.fn(async () => {
+            identity = { state: 'loaded', chatId: 'chat-1', revision: 1, loadToken: 'tok-ready' };
+            return identity;
+        });
+        const loading = makeController({
+            getIdentity: () => identity,
+            waitLoadedChat,
+            resolveTurnProfiles: async () => {
+                identity = { state: 'loading', chatId: 'chat-1', revision: 0, loadToken: '' };
+                return { profileId: 'prof-1', agentProfileIds: {} };
+            },
+        });
+        loading.client.requestSpectatorDecision.mockImplementation(async () => {
+            loading.session.activePilotRunId = 'pilot-1';
+            loading.session.pilotStatus = 'succeeded';
+            loading.session.revision++;
+            return { pilotRunId: 'pilot-1', session: { ...loading.session } };
+        });
+        await loading.controller.open('chat-1');
+        await loading.controller.play();
+        await vi.waitFor(() => expect(loading.client.commitSpectatorTurn).toHaveBeenCalledWith(expect.objectContaining({
+            loadToken: 'tok-ready',
+        }), expect.any(Object)));
+        expect(waitLoadedChat).toHaveBeenCalledWith('chat-1');
+        loading.controller.dispose();
+
+        // Unloaded before commit pauses cleanly instead of stalling.
+        let commitReady = false;
+        const unloadedCommit = makeController({
+            getIdentity: () => (commitReady
+                ? { state: 'unloaded', chatId: '', revision: 0, loadToken: '' }
+                : { state: 'loaded', chatId: 'chat-1', revision: 1, loadToken: 'tok' }),
+            resolveTurnProfiles: async () => {
+                commitReady = true;
+                return { profileId: 'prof-1', agentProfileIds: {} };
+            },
+        });
+        unloadedCommit.client.requestSpectatorDecision.mockImplementation(async () => {
+            unloadedCommit.session.activePilotRunId = 'pilot-1';
+            unloadedCommit.session.pilotStatus = 'succeeded';
+            unloadedCommit.session.revision++;
+            return { pilotRunId: 'pilot-1', session: { ...unloadedCommit.session } };
+        });
+        await unloadedCommit.controller.open('chat-1');
+        await unloadedCommit.controller.play();
+        await vi.waitFor(() => expect(unloadedCommit.controller.getState().session.status).toBe('paused'));
+        expect(unloadedCommit.controller.getState().errorMessage).toContain('loaded before submitting');
+        expect(unloadedCommit.client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({ action: 'pause' }), expect.any(Object));
+        unloadedCommit.controller.dispose();
+
+        // Unloaded before decide pauses cleanly instead of stalling.
+        let decideReady = false;
+        const unloadedDecide = makeController({
+            getIdentity: () => (decideReady
+                ? { state: 'unloaded', chatId: '', revision: 0, loadToken: '' }
+                : { state: 'loaded', chatId: 'chat-1', revision: 1, loadToken: 'tok' }),
+            refreshState: async () => { decideReady = true; },
+        });
+        await unloadedDecide.controller.open('chat-1');
+        await unloadedDecide.controller.play();
+        await vi.waitFor(() => expect(unloadedDecide.controller.getState().session.status).toBe('paused'));
+        expect(unloadedDecide.controller.getState().errorMessage).toContain('loaded before requesting');
+        expect(unloadedDecide.client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({ action: 'pause' }), expect.any(Object));
+        unloadedDecide.controller.dispose();
+    });
 });
 
 describe('pilot reveal cursor (Story Mode streaming)', () => {

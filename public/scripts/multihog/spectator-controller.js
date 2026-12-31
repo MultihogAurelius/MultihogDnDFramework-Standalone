@@ -293,9 +293,7 @@ export function createSpectatorController({
             const status = await getJobsStatus(chatId, { headers: getHeaders(), signal: getViewSignal?.() });
             if (!isCurrentLoop(chatId, token)) return false;
             if (status?.failed?.length) {
-                errorMessage = 'Required post-turn work failed. Resolve it from the turn status banner before resuming.';
-                await refreshStatus(chatId);
-                return false;
+                throw new Error('Required post-turn work failed. Resolve it from the turn status banner before resuming.');
             }
             if (!status || status.generationReady) return true;
             await cancellableWait(pollMs, token);
@@ -330,21 +328,48 @@ export function createSpectatorController({
                         continue;
                     }
                     // Pilot finished; resolve turn profiles and submit through ordinary player turn path.
-                    const identity = getIdentity();
-                    if (identity.state !== 'loaded' || identity.chatId !== chatId) return;
                     const turnProfiles = await resolveTurnProfiles();
                     if (!isCurrentLoop(chatId, token)) return;
-                    const commitResult = await client.commitSpectatorTurn({
-                        chatId,
-                        controllerId,
-                        authorityEpoch: epoch,
-                        pilotRunId,
-                        loadToken: identity.loadToken,
-                        profileId: turnProfiles.profileId,
-                        agentProfileIds: turnProfiles.agentProfileIds,
-                        mapDistanceMode: turnProfiles.mapDistanceMode,
-                        combatPrefetch: turnProfiles.combatPrefetch,
-                    }, { headers: getHeaders() });
+                    const preCommitIdentity = getIdentity();
+                    if (waitLoadedChat && preCommitIdentity.state === 'loading' && preCommitIdentity.chatId === chatId) {
+                        await waitLoadedChat(chatId);
+                        if (!isCurrentLoop(chatId, token)) return;
+                    }
+                    const identity = getIdentity();
+                    if (identity.state !== 'loaded' || identity.chatId !== chatId || !identity.loadToken) {
+                        throw new Error('The chat must be loaded before submitting a pilot move.');
+                    }
+                    let commitResult;
+                    try {
+                        commitResult = await client.commitSpectatorTurn({
+                            chatId,
+                            controllerId,
+                            authorityEpoch: epoch,
+                            pilotRunId,
+                            loadToken: identity.loadToken,
+                            profileId: turnProfiles.profileId,
+                            agentProfileIds: turnProfiles.agentProfileIds,
+                            mapDistanceMode: turnProfiles.mapDistanceMode,
+                            combatPrefetch: turnProfiles.combatPrefetch,
+                        }, { headers: getHeaders() });
+                    } catch (commitError) {
+                        if (commitError?.code === 'SPECTATOR_STALE_DECISION'
+                            && commitError?.details?.reason === 'chat-revision'
+                            && decisionConflictRetries < MAX_DECISION_CONFLICT_RETRIES) {
+                            decisionConflictRetries++;
+                            await refreshStatus(chatId);
+                            if (!isCurrentLoop(chatId, token)) return;
+                            if (!session || !session.ownsControl || (session.status !== 'running' && session.status !== 'stepping')) {
+                                return;
+                            }
+                            await refreshState(chatId);
+                            if (!isCurrentLoop(chatId, token)) return;
+                            await cancellableWait(Math.min(pollMs, 200), token);
+                            if (!isCurrentLoop(chatId, token)) return;
+                            continue;
+                        }
+                        throw commitError;
+                    }
                     if (!isCurrentLoop(chatId, token)) return;
                     // Keep the finished preview visible until the committed player
                     // message is loaded, so its reveal cursor survives the handoff.
@@ -352,7 +377,9 @@ export function createSpectatorController({
                         decisionConflictRetries = 0;
                         await observeGeneration(commitResult.generation.runId, chatId);
                         if (!isCurrentLoop(chatId, token)) return;
-                        if (commitResult.session) session = commitResult.session;
+                        if (commitResult.session && (!session || commitResult.session.revision >= session.revision)) {
+                            session = commitResult.session;
+                        }
                         emit();
                         // Wait for the committed Narrator turn and required post-turn barrier to finish.
                         while (isCurrentLoop(chatId, token) && session?.activeGenerationRunId) {
@@ -396,9 +423,7 @@ export function createSpectatorController({
                 }
                 const identity = getIdentity();
                 if (identity.state !== 'loaded' || identity.chatId !== chatId || !identity.loadToken) {
-                    errorMessage = 'The chat must be loaded before requesting a pilot move.';
-                    emit();
-                    return;
+                    throw new Error('The chat must be loaded before requesting a pilot move.');
                 }
                 const pilotProfile = await resolvePilotProfile();
                 if (!isCurrentLoop(chatId, token)) return;
@@ -434,19 +459,20 @@ export function createSpectatorController({
                     }
                     throw decideError;
                 }
-                decisionConflictRetries = 0;
                 if (!isCurrentLoop(chatId, token)) return;
                 if (decideResult?.session) session = decideResult.session;
                 emit();
             }
         } catch (error) {
             if (!isCurrentLoop(chatId, token)) return;
-            if (error?.code === 'SPECTATOR_STALE_DECISION' || error?.code === 'SPECTATOR_NOT_RUNNING') {
-                await refreshStatus(chatId).catch(() => {});
+            await refreshStatus(chatId).catch(() => {});
+            if (!isCurrentLoop(chatId, token)) return;
+            const stillRunning = Boolean(session?.ownsControl && (session.status === 'running' || session.status === 'stepping'));
+            if ((error?.code === 'SPECTATOR_STALE_DECISION' || error?.code === 'SPECTATOR_NOT_RUNNING') && !stillRunning) {
                 return;
             }
             errorMessage = error?.message || 'Direct encountered an error.';
-            if (session?.ownsControl && (session.status === 'running' || session.status === 'stepping')) {
+            if (stillRunning) {
                 try {
                     const paused = await client.controlSpectator({
                         chatId,
@@ -458,8 +484,6 @@ export function createSpectatorController({
                 } catch {
                     await refreshStatus(chatId).catch(() => {});
                 }
-            } else {
-                await refreshStatus(chatId).catch(() => {});
             }
             emit();
         }

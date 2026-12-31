@@ -977,4 +977,111 @@ describe('Spectator Mode (Ant Farm) server integration', () => {
         expect(branchStatus.session.controllerId).toBeNull();
         expect(branchStatus.session.authorityEpoch).toBe(1);
     });
+
+    test('chat metadata mutation during pilot decision throws SPECTATOR_STALE_DECISION chat-revision, clears pending run, and allows re-decide', async () => {
+        const rev = revisions();
+        const started = controlSpectator({
+            database: state.database,
+            repository: state,
+            chats,
+            chatId: chat.chatId,
+            action: 'play',
+            controllerId: 'tab-a',
+            expectedChatRevision: rev.expectedChatRevision,
+            loadToken: rev.loadToken,
+        });
+        const mock = mockProvider({ pilotReply: 'I advance carefully.' });
+        const coord = makeCoordinator(mock.provider);
+        const decided = requestPilotDecision({
+            database: state.database,
+            repository: state,
+            coordinator: coord,
+            chats,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+            authorityEpoch: started.session.authorityEpoch,
+            expectedSessionRevision: started.session.revision,
+            expectedOrdersRevision: started.session.ordersRevision,
+            profileId: profile.id,
+            expectedProfileRevision: profile.revision,
+            mutationId: 'decide-before-meta-patch',
+            ...rev,
+        });
+        await coord.waitForIdle();
+
+        // Simulate a concurrent client metadata save advancing chats.revision.
+        chats.commitChat({
+            chatId: chat.chatId,
+            expectedRevision: rev.expectedChatRevision,
+            loadToken: rev.loadToken,
+            mutationId: 'bg-meta-patch',
+            operations: [{ type: 'metadata.patch', patch: { bgTimestamp: 12345 } }],
+        });
+
+        let caught;
+        try {
+            commitPilotTurn({
+                database: state.database,
+                repository: state,
+                chats,
+                chatId: chat.chatId,
+                controllerId: 'tab-a',
+                authorityEpoch: started.session.authorityEpoch,
+                pilotRunId: decided.pilotRunId,
+                loadToken: chats.getChat(chat.chatId).loadToken,
+                profileId: profile.id,
+            });
+        } catch (error) {
+            caught = error;
+        }
+        expect(caught).toMatchObject({
+            code: 'SPECTATOR_STALE_DECISION',
+            status: 409,
+            details: { reason: 'chat-revision' },
+        });
+
+        const afterStale = getSpectatorStatus({
+            database: state.database,
+            repository: state,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+        });
+        expect(afterStale.session.status).toBe('running');
+        expect(afterStale.session.activePilotRunId).toBeNull();
+        expect(afterStale.session.pendingSubmission).toBeNull();
+
+        // Re-deciding and committing at the new chat revision succeeds cleanly.
+        const rev2 = revisions();
+        const decided2 = requestPilotDecision({
+            database: state.database,
+            repository: state,
+            coordinator: coord,
+            chats,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+            authorityEpoch: afterStale.session.authorityEpoch,
+            expectedSessionRevision: afterStale.session.revision,
+            expectedOrdersRevision: afterStale.session.ordersRevision,
+            profileId: profile.id,
+            expectedProfileRevision: profile.revision,
+            mutationId: 'decide-after-meta-patch',
+            ...rev2,
+        });
+        await coord.waitForIdle();
+
+        const committed = commitPilotTurn({
+            database: state.database,
+            repository: state,
+            chats,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+            authorityEpoch: afterStale.session.authorityEpoch,
+            pilotRunId: decided2.pilotRunId,
+            loadToken: rev2.loadToken,
+            profileId: profile.id,
+        });
+        expect(committed.committed).toBe(true);
+        await coord.waitForIdle();
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(3);
+    });
 });
