@@ -312,32 +312,29 @@ describe('Spectator Mode (Ant Farm) server integration', () => {
         expect(prompt).toContain('Unspoken: Doubt #33.');
     });
 
-    test('caps remembered impressions by the 6,000-character budget before the count cap', async () => {
-        // Each thought is exactly 480 chars (the per-thought truncation cap).
-        // 12 × 480 = 5,760 ≤ 6,000; the 13th (480 > 240 remaining) stops retention.
-        const longThought = i => String(i).padStart(2, '0') + 'x'.repeat(478);
-        const past = i => ({
+    test('preserves long impressions in full with no truncation', async () => {
+        // Markers sit past the old 480-char cap; any truncation would cut them off.
+        const longThought = 'a'.repeat(600) + ' MIDMARKER ' + 'b'.repeat(600) + ' ENDMARKER ' + 'c'.repeat(600);
+        const past = {
             type: 'message.append',
-            payload: { name: 'Aldric', is_user: true, mes: 'I wait.', extra: { spectator: { authoredBy: 'spectator', preset: 'roleplay', thought: longThought(i) } } },
-        });
+            payload: { name: 'Aldric', is_user: true, mes: 'I wait.', extra: { spectator: { authoredBy: 'spectator', preset: 'roleplay', thought: longThought } } },
+        };
         chats.commitChat({
             chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'long-thoughts',
-            operations: Array.from({ length: 20 }, (_, i) => past(i)),
+            operations: [past],
         });
-        const seat = { database: state.database, repository: state, chats, chatId: chat.chatId, controllerId: 'memory-budget' };
+        const seat = { database: state.database, repository: state, chats, chatId: chat.chatId, controllerId: 'memory-nocap' };
         const rev = revisions();
         const { session } = controlSpectator({ ...seat, ...rev, action: 'step' });
         const mock = mockProvider();
         const coordinator = makeCoordinator(mock.provider);
         requestPilotDecision({ ...seat, ...rev, coordinator, authorityEpoch: session.authorityEpoch,
             expectedSessionRevision: session.revision, expectedOrdersRevision: session.ordersRevision,
-            profileId: profile.id, expectedProfileRevision: profile.revision, mutationId: 'remember-budget' });
+            profileId: profile.id, expectedProfileRevision: profile.revision, mutationId: 'remember-nocap' });
         await coordinator.waitForIdle();
         const prompt = mock.calls[0].messages[1].content;
-        expect(prompt.match(/x{478}/g)).toHaveLength(12);
-        expect(prompt).toContain(longThought(19)); // newest retained
-        expect(prompt).toContain(longThought(8)); // oldest retained (20 − 12)
-        expect(prompt).not.toContain(longThought(7)); // dropped when the budget ran out
+        expect(prompt).toContain('MIDMARKER'); // past char 600 — proves no 480 cutoff
+        expect(prompt).toContain('ENDMARKER'); // near the end — proves the full text survives
     });
 
     test('burial sword dilemma changes ONLY pilot instructions while Narrator receives identical inputs', async () => {

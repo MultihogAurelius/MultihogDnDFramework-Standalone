@@ -37,7 +37,6 @@ const MAX_OBJECTIVE_BYTES = 4000;
 const MAX_ORDERS_BYTES = 8000;
 const MAX_HISTORY_MESSAGES = 16;
 const MAX_THOUGHTS = 32;
-const MAX_THOUGHT_CHARS = 6000;
 
 const checksum = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = message => { throw new MultihogStateError(message, 'INVALID_SPECTATOR_INTENT', 400); };
@@ -152,17 +151,14 @@ export function buildSpectatorPilotPayload(intent, values, _main, { database, sc
     });
     const recent = visibleMessages.slice(-MAX_HISTORY_MESSAGES);
     const remembered = new Map();
-    let remaining = MAX_THOUGHT_CHARS;
     for (let i = visibleMessages.length - 1; i >= 0 && remembered.size < MAX_THOUGHTS; i--) {
         const message = visibleMessages[i];
         const pilot = message.extra?.spectator;
         if (!message.is_user || pilot?.authoredBy !== 'spectator' || pilot.preset !== preset
             || message.name !== (character.name || 'Player') || typeof pilot.thought !== 'string') continue;
-        const thought = stripHiddenMarkup(pilot.thought.slice(0, 480)).replace(/\s+/g, ' ');
+        const thought = stripHiddenMarkup(pilot.thought).replace(/\s+/g, ' ');
         if (!thought) continue;
-        if (thought.length > remaining) break;
         remembered.set(message.id, thought);
-        remaining -= thought.length;
     }
     const older = visibleMessages.slice(0, -MAX_HISTORY_MESSAGES).filter(message => remembered.has(message.id));
     const history = recent.map(message => ({
