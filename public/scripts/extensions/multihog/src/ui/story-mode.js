@@ -3,8 +3,8 @@ import { getSmoothStreamingDelay } from '../../../../multihog/generation-draft-d
 import { advancePilotRevealCursor, buildPilotRevealTarget } from '../../../../multihog/spectator-pilot.js';
 
 const STORY_MODE_KEY = 'rpg_tracker_story_mode';
-const PILOT_THOUGHT_PAUSE_MS = 1000;
-const PILOT_ACTION_END_PAUSE_MS = 1000;
+const PILOT_THOUGHT_PAUSE_MS = 2000;
+const PILOT_ACTION_END_PAUSE_MS = 2000;
 
 /** A view over native message nodes. Never replace the transcript or its composer. */
 export function installStoryMode({ getChat, getPortrait = () => '', showMoreMessages, autoScroll = () => true, isGenerating = () => false, undoPending = null }) {
@@ -132,7 +132,7 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
             const speed = readSmoothSpeed();
             // Count elapsed time across frames so fast speeds can reveal
             // multiple characters, without skipping ahead on tab resume.
-            if (now - due > 1500) due = now - 50;
+            if (now - due > PILOT_THOUGHT_PAUSE_MS + 1000) due = now - 50;
             while (pilotRevealShown < pilotRevealTarget.length) {
                 const char = String.fromCodePoint(pilotRevealTarget.codePointAt(pilotRevealShown));
                 const delayMs = pilotThoughtBreak > 0 && pilotRevealShown === pilotThoughtBreak
