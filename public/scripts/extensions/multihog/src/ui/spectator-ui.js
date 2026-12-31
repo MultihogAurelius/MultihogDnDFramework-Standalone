@@ -648,10 +648,10 @@ export function installSpectatorUi({
             if (['running', 'stepping'].includes(state.session.status)) void controller.pause();
             handoff.hidden = true;
             controller.setDrawerOpen(true);
-        } else void controller.openSpectatorPanel();
+        } else void openDirect();
     }
     doc.addEventListener('click', chooseMode);
-    toggleButton.addEventListener('click', () => { void controller.openSpectatorPanel(); });
+    toggleButton.addEventListener('click', () => { void openDirect(); });
     function selectPacing(mode) {
         const state = controller.getState();
         void controller.setAdvanceMode(mode, { start: !state.drawerOpen && getChat().length > 0 });
@@ -700,22 +700,48 @@ export function installSpectatorUi({
         try { localStorage.setItem('rt_spectator_thoughts', thoughts.checked ? 'on' : 'off'); } catch { /* Optional. */ }
         render(controller.getState());
     });
-    cyoaCheckbox.addEventListener('change', async () => {
-        const nextEnabled = cyoaCheckbox.checked;
+    async function setCyoaEnabled(nextEnabled) {
+        if (cyoaSaving) return false;
         cyoaSaving = true;
+        cyoaCheckbox.checked = nextEnabled;
         cyoaCheckbox.disabled = true;
         try {
             const control = createNarratorOptionControl();
             await control.set('CYOA_mode', nextEnabled);
+            return true;
         } catch (error) {
             cyoaCheckbox.checked = !nextEnabled;
             errorRow.textContent = error?.message || 'Could not update CYOA setting.';
             errorRow.hidden = false;
             globalThis.toastr?.error?.(error?.message || 'Could not update CYOA setting.', 'Direct');
+            return false;
         } finally {
             cyoaSaving = false;
             syncCyoaToggle(Boolean(controller.getState().busy));
         }
+    }
+
+    async function openDirect() {
+        const before = controller.getState();
+        const chatId = before.chatId;
+        const wasActive = Boolean(before.session && before.session.status !== 'inactive');
+        await controller.openSpectatorPanel();
+        const after = controller.getState();
+        const isActive = Boolean(after.session && after.session.status !== 'inactive');
+        if (!wasActive && isActive && after.chatId === chatId) {
+            let cyoaEnabled = false;
+            try {
+                const options = readNarratorOptions();
+                cyoaEnabled = Boolean(options.available && options.values.CYOA_mode);
+            } catch {
+                cyoaEnabled = false;
+            }
+            if (cyoaEnabled) await setCyoaEnabled(false);
+        }
+    }
+
+    cyoaCheckbox.addEventListener('change', () => {
+        void setCyoaEnabled(cyoaCheckbox.checked);
     });
 
     saveOrdersBtn.addEventListener('click', async () => {
