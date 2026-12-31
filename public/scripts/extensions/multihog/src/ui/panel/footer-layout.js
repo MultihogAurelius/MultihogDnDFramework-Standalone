@@ -1,3 +1,5 @@
+import { matchAwardEnd } from '../../../../../multihog/xp-awards.js';
+
 // Shared by preview validation, the Control Room reducer and chat rendering.
 export const footerIcons = ['heart', 'bolt', 'gem', 'star', 'shield', 'brain', 'coins', 'clock', 'location-dot', 'fire', 'droplet', 'moon', 'sun', 'battery-half', 'eye', 'skull', 'dice', 'circle'];
 export const footerColors = ['red', 'gold', 'blue', 'green', 'violet', 'muted'];
@@ -54,6 +56,7 @@ export function parseFlexibleFooter(source, layout) {
     if (!source || source.length > 4096) return null;
     const fields = validFooterLayout(layout) ? [...layout.fields].sort((a, b) => b.label.length - a.label.length) : [];
     const text = source.trim();
+    if (matchAwardEnd(text, 0) > 0) return null;
     const wrapped = text.match(/^\[status\]([\s\S]+?)\[\/status\]$/i);
     if (!wrapped && /\[\/?status\]/i.test(text)) return null;
     // Some prompts wrap several pipe-separated fields inside one (Status: ...) group.

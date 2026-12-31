@@ -23,8 +23,7 @@ describe('GM status footer', () => {
     });
 
     it.each([sample.split('\n')[0], sample + '\nMore prose', sample.replace('34/34', 'Wounded'),
-        sample.replace('6,500', '0'), sample.replace('3,025', '3,25'), sample.replace('11:40', '13:65')])
-    ('leaves incomplete or unfamiliar text alone (%s)', text => {
+        sample.replace('6,500', '0'), sample.replace('3,025', '3,25'), sample.replace('11:40', '13:65')])('leaves incomplete or unfamiliar text alone (%s)', text => {
         expect(parseStatusFooter(text)).toBeNull();
     });
 });
@@ -46,7 +45,8 @@ describe('flexible footer', () => {
         expect(items.map(i => i.ratio)).toEqual([0.45, null, null, null]);
         expect(items.map(i => i.value)).toEqual(['45%', '3/0', 'Waning', '???']);
     });
-    it.each(['She said nothing.\nHP: 2/8 | CP: 9', 'They spent 2/3 of the day.', 'Name: Ben | Role: Hero',
+    it.each(['(XP: PARTY +100 | Found the Ruined Vestry)\n(Status: 68/68 HP) | (XP: 36,100/48,000)',
+        'She said nothing.\nHP: 2/8 | CP: 9', 'They spent 2/3 of the day.', 'Name: Ben | Role: Hero',
         '[status]HP: 8/10 | FP: 8', 'HP: 3/8 | FP: 7\nA new scene.'])('leaves prose intact: %s', text => {
         expect(parseFlexibleFooter(text)).toBeNull();
     });

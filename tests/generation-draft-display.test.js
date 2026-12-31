@@ -456,6 +456,16 @@ test('smooth streaming reveals complete XP awards atomically and holds back part
     }
     expect(render).toHaveBeenLastCalledWith(alt);
 
+    const award = '(XP: PARTY +100 | Found the Ruined Vestry and the fallen pack\'s drag-cache)';
+    const reply = 'Done.\n\n' + award + '\n\n(Status: 68/68 HP) | (XP: 36,100/48,000)';
+    render.mockClear();
+    display.show('xp-vestry', reply, '', render, { live: true });
+    jest.runAllTimers();
+    for (const [shown] of render.mock.calls) {
+        expect(shown).not.toMatch(/\(XP: PARTY[^)]*$/);
+    }
+    expect(render.mock.calls.some(([shown]) => shown.includes(award))).toBe(true);
+
     // Live split mid-XP tag never flashes raw syntax.
     render.mockClear();
     display.show('xp-3', 'Win! [XP:PARTY:150|Found', '', render, { live: true });

@@ -211,6 +211,8 @@ it('awards only the player in Player-only mode', () => {
 });
 
 it.each([
+    ['(XP: PARTY +100 | Found the Ruined Vestry)', 100, 'Found the Ruined Vestry'],
+    ['[XP: PARTY +100 | Found the Ruined Vestry]', 100, 'Found the Ruined Vestry'],
     ['*(Party XP +50: Goblin medicine chest thief defeated)*', 50, 'Goblin medicine chest thief defeated'],
     ['(Party XP +50: Goblin medicine chest thief defeated)', 50, 'Goblin medicine chest thief defeated'],
     ['_(Party XP: +50 — Defeated Klarg (bugbear))_', 50, 'Defeated Klarg (bugbear)'],
