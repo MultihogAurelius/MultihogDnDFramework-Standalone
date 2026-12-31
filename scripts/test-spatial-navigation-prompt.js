@@ -630,6 +630,18 @@ const PILOT_CHARACTER_PRESETS = {
     },
     mason: { playerCharacter: { name: 'Edra', bio: 'A widowed stonemason who built village wells. Blunt and economical with words. Ever since a roof collapse took her apprentice she cannot walk past anyone in danger.' } },
     cutpurse: { playerCharacter: { name: 'Pip', bio: 'A hungry young pickpocket raised by a gang of confidence tricksters. Finds everything funny except being made a fool of. Suspects every plea for help is bait.' } },
+    noble: {
+        playerCharacter: { name: 'Lord Aldric', bio: 'A minor noble who inherited a title and a debt. Vain, cautious, and terrified of looking foolish in front of commoners. Would rather lose the mission than lose face.' },
+        characterBlock: '[CHARACTER]\nLord Aldric (Noble): 8/8 HP\nGear: rapier, signet ring, 12 silver coins\n[/CHARACTER]',
+    },
+    priest: {
+        playerCharacter: { name: 'Sister Maren', bio: 'A young priest of the Light who still believes every word of her creed. Compassionate to a fault, slow to suspect malice, and haunted by the one person she failed to save.' },
+        characterBlock: '[CHARACTER]\nSister Maren (Priest): 6/10 HP\nGear: holy symbol, mace, 2 healing potions\nSpells: 2/2 first-level (bless, cure wounds)\n[/CHARACTER]',
+    },
+    coward: {
+        playerCharacter: { name: 'Fenn', bio: 'A cowardly but surviving sellsword who has outlived braver companions by running first. Knows every trick to avoid a fair fight and considers retreat a virtue, not a vice.' },
+        characterBlock: '[CHARACTER]\nFenn (Sellsword): 10/10 HP\nGear: shortsword, dagger, smoke bombs (2)\n[/CHARACTER]',
+    },
     t800: {
         playerCharacter: {
             name: 'T-800',
