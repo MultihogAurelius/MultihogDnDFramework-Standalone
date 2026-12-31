@@ -450,7 +450,7 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         if (!render) return;
         const shown = smoothMode
             ? closeStreamingEmphasis(hideTrailingPartialSyntax(visible, completeEnd), targetText, getTargetSpans())
-            : visible;
+            : visible.replace(PARTIAL_STATUS_FOOTER, '');
         if (targetReasoning !== undefined) render(shown, visibleReasoning);
         else render(shown);
     }
@@ -640,9 +640,10 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         }
         if (skipped && (!live || BUTTON_TAG.test(text))) {
             visible = text;
+            const shown = visible.replace(PARTIAL_STATUS_FOOTER, '');
             if (reasoning !== undefined) visibleReasoning = reasoning;
-            if (reasoning !== undefined) render(visible, visibleReasoning);
-            else render(visible);
+            if (reasoning !== undefined) render(shown, visibleReasoning);
+            else render(shown);
             return;
         }
         const durationMs = live ? LIVE_REVEAL_MS : REVEAL_MS;
@@ -652,8 +653,9 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
         if (reasoning !== undefined) visibleReasoning = reasoningPlan.immediate;
 
         if (!textPlan.remaining && !reasoningPlan.remaining) {
-            if (reasoning !== undefined) render(visible, visibleReasoning);
-            else render(visible);
+            const shown = visible.replace(PARTIAL_STATUS_FOOTER, '');
+            if (reasoning !== undefined) render(shown, visibleReasoning);
+            else render(shown);
             return;
         }
 
@@ -668,8 +670,9 @@ export function createGenerationDraftDisplay({ getSmoothStreaming = null, onSmoo
                 visibleReasoning += reasoningPlan.remaining.slice(reasoningOffset, reasoningOffset + reasoningPlan.step).join('');
                 reasoningOffset += reasoningPlan.step;
             }
-            if (reasoning !== undefined) render(visible, visibleReasoning);
-            else render(visible);
+            const shown = visible.replace(PARTIAL_STATUS_FOOTER, '');
+            if (reasoning !== undefined) render(shown, visibleReasoning);
+            else render(shown);
             const hasMoreText = textPlan.remaining && textOffset < textPlan.remaining.length;
             const hasMoreReasoning = reasoningPlan.remaining && reasoningOffset < reasoningPlan.remaining.length;
             if (hasMoreText || hasMoreReasoning) timer = setTimeout(frame, FRAME_MS);

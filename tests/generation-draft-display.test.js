@@ -847,3 +847,18 @@ test('smooth streaming hides the trailing Status footer while streaming and pres
     }
     expect(rendered.at(-1).trimEnd()).toBe(prose);
 });
+
+test('skip keeps the trailing Status footer hidden instead of flushing it raw', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 50 }),
+    });
+    const render = jest.fn();
+    const prose = 'He glances at the warpick.';
+    const full = `${prose}\n\n*(Status: 43/43 HP) | (XP: 6,500/14,000) | (Location: Khanduras, Tristram, Village Square)*\n*Level 5 | 8:00 AM, Day 1*`;
+
+    display.show('run-skip-footer', full, '', render, { live: true });
+    expect(display.skip()).toBe(true);
+    expect(render.mock.lastCall[0]).toBe(prose);
+    expect(render.mock.lastCall[0]).not.toMatch(/\(Status:/i);
+    expect(render.mock.lastCall[0]).not.toMatch(/Level 5/i);
+});
