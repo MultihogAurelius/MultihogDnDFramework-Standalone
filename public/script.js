@@ -2763,8 +2763,8 @@ function renderChatStartControls(signal) {
         return [
             $('<h3>', { class: 'rt-getstarted-title' }).text(t`Who makes the decisions?`),
             $('<div>', { class: 'rt-play-modes', role: 'group', 'aria-label': t`Campaign play mode` }).append(
-                mode('play', 'fa-gamepad', t`Play`, t`You play the character. Write your own actions and dialogue or pick a suggested move.`, playing),
-                mode('direct', 'fa-eye', t`Direct`, t`You set the mission and pace. Watch the AI Pilot think and act, pause to give orders, or take control.`, !playing),
+                mode('play', 'fa-gamepad', t`Play`, t`A full-fledged D&D adventure where you play the character. Write your own actions and dialogue or pick a suggested move.`, playing),
+                mode('direct', 'fa-eye', t`Direct`, t`Also a full-fledged D&D adventure, but built like an experimentation lab with the AI as your guinea pig. Set the mission and pace, watch the AI Pilot think and act, pause to give orders, or take control.`, !playing),
             ),
         ];
     }
