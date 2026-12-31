@@ -3,6 +3,7 @@ import { MultihogRevisionConflictError, MultihogStateError } from './errors.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { resolveCampaignPlayer } from '../../public/scripts/extensions/multihog/src/state/player-identity.js';
 import { resolveCommittedLocation } from './spatial-occupancy-store.js';
+import { buildSpectatorPilotPayload } from './spectator-context.js';
 import {
     classifySpectatorStop,
     detectPilotDefeat,
@@ -80,14 +81,56 @@ function ensureRow(database, chatId, now = Date.now()) {
 
 function readUtilityStatus(database, runId) {
     if (!runId) return null;
-    const row = database.prepare('SELECT id, status, output_json, error_json FROM multihog_utility_runs WHERE id = ?').get(runId);
+    const row = database.prepare('SELECT id, status, output_json, error_json, input_revisions_json FROM multihog_utility_runs WHERE id = ?').get(runId);
     if (!row) return null;
     return {
         id: row.id,
         status: row.status,
         output: parseJson(row.output_json, null),
         error: parseJson(row.error_json, null),
+        inputRevisions: parseJson(row.input_revisions_json, null),
     };
+}
+
+/** Rebuild the exact player-visible fingerprint captured when Pilot was queued. */
+function capturePilotContext(database, repository, chatId, session, controllerId, authorityEpoch, excludeMessageId = null) {
+    const global = repository.getComponent('global', 'current', MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+    const campaign = repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+    const tracker = repository.getComponent('campaign', chatId, MULTIHOG_COMPONENTS.TRACKER);
+    const inputRevisions = {};
+    buildSpectatorPilotPayload({
+        kind: 'spectator-pilot',
+        controllerId,
+        authorityEpoch: Number(authorityEpoch),
+        ordersRevision: Number(session.orders_revision),
+        preset: session.preset,
+        objective: session.objective || '',
+        orders: session.orders || '',
+    }, { ...global.value, ...campaign.value }, null, {
+        database,
+        scope: 'campaign',
+        chatId,
+        components: {
+            [MULTIHOG_COMPONENTS.GLOBAL_CONFIG]: global,
+            [MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG]: campaign,
+            [MULTIHOG_COMPONENTS.TRACKER]: tracker,
+        },
+        inputRevisions,
+        excludeMessageId,
+    });
+    return {
+        globalConfig: Number(global.revision),
+        campaignConfig: Number(campaign.revision),
+        tracker: Number(tracker.revision),
+        spectatorContextChecksum: inputRevisions.spectatorContextChecksum,
+    };
+}
+
+function pilotContextMismatch(pilotRun, current) {
+    const expected = pilotRun.inputRevisions || {};
+    const fields = ['globalConfig', 'campaignConfig', 'tracker', 'spectatorContextChecksum']
+        .filter(key => expected[key] !== current[key]);
+    return fields;
 }
 
 function readGenerationSummary(repository, runId) {
@@ -109,12 +152,12 @@ function readGenerationSummary(repository, runId) {
     }
 }
 
-function staleDecision(reason) {
+function staleDecision(reason, details = {}) {
     return new MultihogStateError(
         'This pilot decision is stale and was discarded because control, orders, or the chat changed.',
         'SPECTATOR_STALE_DECISION',
         409,
-        { reason },
+        { reason, ...details },
     );
 }
 
@@ -313,7 +356,7 @@ function serializeSession(row, { database, repository, controllerId = null, chat
     };
 }
 
-function recoverOrphanedPilot(database, chatId, now) {
+function recoverOrphanedPilot(database, repository, chatId, now) {
     const row = readRow(database, chatId);
     if (!row || row.active_pilot_run_id || row.active_generation_run_id || row.pending_submission_json
         || (row.status !== 'running' && row.status !== 'stepping') || !row.controller_id) return row;
@@ -328,6 +371,8 @@ function recoverOrphanedPilot(database, chatId, now) {
         || Number(policy.authorityEpoch) !== Number(row.authority_epoch)
         || Number(policy.ordersRevision) !== Number(row.orders_revision)
         || Number(input.chat) !== Number(chat.revision)) return row;
+    const context = capturePilotContext(database, repository, chatId, row, row.controller_id, row.authority_epoch);
+    if (pilotContextMismatch({ inputRevisions: input }, context).length) return row;
     const pending = {
         pilotRunId: candidate.id,
         controllerId: row.controller_id,
@@ -391,7 +436,7 @@ function recoverOrphanedGeneration(database, chatId, now) {
  * Must run inside an active SQLite transaction.
  */
 function reconcileRow(database, repository, chatId, now = Date.now()) {
-    recoverOrphanedPilot(database, chatId, now);
+    recoverOrphanedPilot(database, repository, chatId, now);
     const row = recoverOrphanedGeneration(database, chatId, now);
     if (!row) return null;
 
@@ -996,6 +1041,7 @@ export function commitPilotTurn({
 
     const now = Date.now();
     let staleError = null;
+    let completedPilotRun = null;
     // Phase 1: Reconcile, triple-check authority/orders/chat revision, validate output, check loops.
     const checked = runInTx(database, () => {
         const current = reconcileRow(database, repository, chat.id, now);
@@ -1091,6 +1137,15 @@ export function commitPilotTurn({
             return { done: true, result: { committed: false, session: serializeSession(current, { database, repository, controllerId: cleanController, chatId: chat.id }) } };
         }
 
+        completedPilotRun = pilotRun;
+        const context = capturePilotContext(database, repository, chat.id, current, cleanController, authorityEpoch);
+        const contextFields = pilotContextMismatch(pilotRun, context);
+        if (contextFields.length) {
+            discardPilotSubmission(database, chat.id, cleanPilotRunId, now);
+            staleError = staleDecision('context-revision', { fields: contextFields });
+            return { done: true, result: null };
+        }
+
         const sanitized = sanitizePilotAction(pilotRun.output?.action ?? pilotRun.output?.content ?? '');
         if (!sanitized.ok) {
             database.prepare(`UPDATE multihog_spectator_sessions SET
@@ -1166,6 +1221,12 @@ export function commitPilotTurn({
             ...(mapDistanceMode === 'imperial' ? { mapDistanceMode } : {}),
             ...(combatPrefetch ? { combatPrefetch: true } : {}),
             onGenerationQueued: ({ database: queueDatabase, generation }) => {
+                // Recheck the actual Pilot inputs under the queue write lock. Exclude only
+                // the pending player message so it cannot invalidate its own decision.
+                const queueContext = capturePilotContext(queueDatabase, repository, chat.id,
+                    readRow(queueDatabase, chat.id), cleanController, authorityEpoch, checked.pending.messageId);
+                const queueFields = pilotContextMismatch(completedPilotRun, queueContext);
+                if (queueFields.length) throw staleDecision('context-revision', { fields: queueFields });
                 const attached = attachSpectatorGeneration({
                     database: queueDatabase,
                     chatId: chat.id,

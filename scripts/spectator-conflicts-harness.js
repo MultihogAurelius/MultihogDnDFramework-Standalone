@@ -283,6 +283,13 @@ export function createScriptedProvider(behavior = {}) {
             if (failure) {
                 throw typeof failure === 'function' ? failure(index, request) : failure;
             }
+            const purposeOutput = behavior.outputs?.[request.purpose] ?? behavior.purposeOutputs?.[request.purpose];
+            if (purposeOutput !== undefined) {
+                const text = typeof purposeOutput === 'function' ? purposeOutput(index, request) : purposeOutput;
+                if (text) yield emit({ type: 'delta', text });
+                yield emit({ type: 'done', finishReason: 'stop' });
+                return;
+            }
             if (request.purpose === 'Spectator Pilot') {
                 const text = typeof behavior.pilot === 'function'
                     ? behavior.pilot(index, request)
@@ -310,8 +317,11 @@ export function createScriptedProvider(behavior = {}) {
  * options.providerBehavior feeds createScriptedProvider (offline mode).
  * options.provider overrides the provider entirely (live mode).
  */
-export function createFixture({ seed = 42, providerBehavior = {}, provider = null, profileSpec = null, coordinatorOptions = {} } = {}) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'spectator-conflicts-'));
+export function createFixture({
+    seed = 42, providerBehavior = {}, provider = null, profileSpec = null, coordinatorOptions = {},
+    root: existingRoot = null, chatId: existingChatId = null, profileId: existingProfileId = null, initialize = true,
+} = {}) {
+    const root = existingRoot || fs.mkdtempSync(path.join(os.tmpdir(), 'spectator-conflicts-'));
     const directories = {
         root,
         chats: path.join(root, 'chats'),
@@ -326,7 +336,7 @@ export function createFixture({ seed = 42, providerBehavior = {}, provider = nul
     const chats = new ChatStateRepository(directories, { importExisting: false, reconcileProjections: false });
     const state = new MultihogRepository(directories.root);
 
-    const chat = chats.createChat({
+    const chat = initialize ? chats.createChat({
         kind: 'character',
         ownerKey: 'narrator',
         name: 'Cathedral Expedition',
@@ -336,17 +346,18 @@ export function createFixture({ seed = 42, providerBehavior = {}, provider = nul
             name: 'Narrator',
             mes: 'Rain lashes the steps of the Cathedral of Ash. Inside, the healer coughs softly beside the lantern.',
         }],
-    });
+    }) : chats.getChat(existingChatId);
     const chatId = chat.chatId;
 
-    const profile = state.saveGenerationProfile({
+    const profile = initialize ? state.saveGenerationProfile({
         name: profileSpec?.name || 'Spectator Conflicts Model',
         provider: profileSpec?.provider || 'openrouter',
         config: profileSpec?.config || { model: 'test/pilot' },
         secretRefs: profileSpec?.secretRefs || { apiKey: 'api_key_openrouter' },
         expectedRevision: 0,
         mutationId: `create-profile-${seed}`,
-    });
+    }) : state.listGenerationProfiles().find(candidate => candidate.id === existingProfileId);
+    if (!profile) throw new Error('The disposable fixture profile could not be reopened.');
 
     function setComponent(component, key, value) {
         const scope = component === 'global-config' ? 'global' : 'campaign';
@@ -360,13 +371,15 @@ export function createFixture({ seed = 42, providerBehavior = {}, provider = nul
             operations: [{ type: 'set', path: key, value }],
         });
     }
-    setComponent('tracker', 'playerCharacter', { name: 'Aldric', bio: PLAYER_BIO });
-    setComponent('tracker', 'currentMemo', COMBAT_MEMO);
-    setComponent('global-config', 'enabled', false);
-    setComponent('global-config', 'routerEnabled', false);
+    if (initialize) {
+        setComponent('tracker', 'playerCharacter', { name: 'Aldric', bio: PLAYER_BIO });
+        setComponent('tracker', 'currentMemo', COMBAT_MEMO);
+        setComponent('global-config', 'enabled', false);
+        setComponent('global-config', 'routerEnabled', false);
+    }
 
     const scriptedProvider = provider || createScriptedProvider(providerBehavior);
-    const coordinator = new GenerationCoordinator(state, {
+    let coordinator = new GenerationCoordinator(state, {
         chats,
         lore,
         directories,
@@ -395,7 +408,9 @@ export function createFixture({ seed = 42, providerBehavior = {}, provider = nul
         chatId,
         profile,
         provider: scriptedProvider,
+        providerBehavior,
         coordinator,
+        coordinatorOptions,
         seed,
         setComponent,
         seat(controllerId = 'tab-a') {
@@ -422,16 +437,54 @@ export function createFixture({ seed = 42, providerBehavior = {}, provider = nul
         trackerValue() {
             return state.getComponent('campaign', chatId, 'tracker').value || {};
         },
-        close() {
+        restartCoordinator({ start = false } = {}) {
+            coordinator.stop();
+            coordinator = new GenerationCoordinator(state, {
+                chats,
+                lore,
+                directories,
+                provider: scriptedProvider,
+                readSecret: () => 'fixture-secret',
+                pollIntervalMs: 25,
+                ...coordinatorOptions,
+            });
+            fixture.coordinator = coordinator;
+            if (start) coordinator.start();
+            return coordinator;
+        },
+        close({ removeRoot = true } = {}) {
             try { coordinator.stop(); } catch { /* already stopped */ }
             try { state.close(); } catch { /* already closed */ }
             try { chats.close(); } catch { /* already closed */ }
             try { lore.close(); } catch { /* already closed */ }
             try { app.close(); } catch { /* already closed */ }
-            fs.rmSync(root, { recursive: true, force: true });
+            if (removeRoot) fs.rmSync(root, { recursive: true, force: true });
         },
     };
     return fixture;
+}
+
+/** Reopen the same disposable root after a simulated server process crash. */
+export function reopenFixture(fixture) {
+    const options = {
+        seed: fixture.seed,
+        root: fixture.root,
+        chatId: fixture.chatId,
+        profileId: fixture.profile.id,
+        initialize: false,
+        provider: fixture.provider,
+        providerBehavior: fixture.providerBehavior,
+        coordinatorOptions: fixture.coordinatorOptions,
+    };
+    fixture.close({ removeRoot: false });
+    return createFixture(options);
+}
+
+/** Age durable leases to model the timeout elapsed while a server was down. */
+export function expireFixtureLeases(fixture) {
+    for (const table of ['multihog_generation_jobs', 'multihog_utility_runs', 'multihog_image_jobs']) {
+        fixture.database.prepare(`UPDATE ${table} SET lease_expires_at = 0 WHERE status = 'running'`).run();
+    }
 }
 
 function jsonResponse(status, body) {
@@ -707,6 +760,14 @@ export function inspectDatabase(fixture) {
         `SELECT id, status, caller_id, purpose, mutation_id, input_revisions_json, output_json
         FROM multihog_utility_runs WHERE chat_id = ? ORDER BY created_at, rowid`,
     ).all(chatId);
+    const imageJobs = database.prepare(
+        `SELECT id, status, mutation_id, request_json, output_json, error_json, revision, attempt_count
+        FROM multihog_image_jobs WHERE chat_id = ? ORDER BY created_at, rowid`,
+    ).all(chatId);
+    const componentRows = database.prepare(
+        `SELECT component_name, revision, payload FROM multihog_components
+        WHERE scope_type = 'campaign' AND scope_id = ? ORDER BY component_name`,
+    ).all(chatId);
     const jobs = fixture.state.getJobsStatus({ chatId });
 
     const zombies = [];
@@ -794,6 +855,19 @@ export function inspectDatabase(fixture) {
             inputRevisions: parseJson(run.input_revisions_json, {}),
             output: parseJson(run.output_json, null),
         })),
+        imageJobs: imageJobs.map(job => ({
+            id: job.id,
+            status: job.status,
+            mutationId: job.mutation_id,
+            revision: Number(job.revision),
+            attempts: Number(job.attempt_count),
+            request: parseJson(job.request_json, {}),
+            output: parseJson(job.output_json, null),
+            error: parseJson(job.error_json, null),
+        })),
+        components: Object.fromEntries(componentRows.map(row => [row.component_name, {
+            revision: Number(row.revision), value: parseJson(row.payload, {}),
+        }])),
         jobs: {
             generationReady: jobs.generationReady,
             failed: jobs.failed.map(job => ({ kind: job.kind, status: job.status })),

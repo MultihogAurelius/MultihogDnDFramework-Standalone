@@ -71,6 +71,76 @@ describe('durable non-blocking image jobs', () => {
         expect(multihog.getJobsStatus({ chatId: chat.chatId }).jobs).toEqual([]);
         expect(multihog.database.prepare('SELECT count(*) AS n FROM multihog_image_jobs').get().n).toBe(1);
     });
+    test('independent artwork completion never becomes a Narrator turn barrier', () => {
+        queue({ mutationId: 'artwork-during-context' });
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'queue-before-artwork', userMessage: { name: 'Sera', is_user: true, mes: 'Hold the line.' },
+        });
+        const completed = finish(multihog.images.claim());
+        expect(completed.error).toBeNull();
+        expect(completed).toMatchObject({ status: 'succeeded', output: { applied: true } });
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').revision).toBe(1);
+
+        const prePrompt = multihog.claimNextJob({ kinds: ['pre-prompt-context'] });
+        expect(() => multihog.completePrePromptContextJob({
+            jobId: prePrompt.id, leaseToken: prePrompt.leaseToken,
+        })).not.toThrow();
+        const snapshot = multihog.claimNextJob({ kinds: ['prompt-snapshot'] });
+        expect(() => multihog.completePromptSnapshotJob({
+            jobId: snapshot.id, leaseToken: snapshot.leaseToken,
+        })).not.toThrow();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.inputRevisions.visual).toBe(0); // Queue-time audit fingerprint is preserved.
+        expect(run.promptSnapshot.components.visual.revision).toBe(1);
+        expect(run.jobs.find(job => job.kind === 'prompt-snapshot').status).toBe('succeeded');
+        expect(run.jobs.find(job => job.kind === 'narrator').status).toBe('queued');
+    });
+
+    test('artwork between context validation and prompt snapshot cannot poison the turn retry', () => {
+        queue({ mutationId: 'artwork-before-snapshot' });
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'queue-before-snapshot-artwork', userMessage: { name: 'Sera', is_user: true, mes: 'Hold the line.' },
+        });
+        const prePrompt = multihog.claimNextJob({ kinds: ['pre-prompt-context'] });
+        multihog.completePrePromptContextJob({ jobId: prePrompt.id, leaseToken: prePrompt.leaseToken });
+        const snapshot = multihog.claimNextJob({ kinds: ['prompt-snapshot'] });
+        const completed = finish(multihog.images.claim());
+        expect(completed).toMatchObject({ status: 'succeeded', output: { applied: true } });
+        expect(() => multihog.completePromptSnapshotJob({
+            jobId: snapshot.id, leaseToken: snapshot.leaseToken,
+        })).not.toThrow();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.status).toBe('queued');
+        expect(run.jobs.find(job => job.kind === 'prompt-snapshot').status).toBe('succeeded');
+        expect(run.jobs.find(job => job.kind === 'narrator').status).toBe('queued');
+    });
+
+    test('a presentation-only visual edit does not invalidate queued Narrator context', () => {
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            mutationId: 'queue-before-visual-edit', userMessage: { name: 'Sera', is_user: true, mes: 'Hold the line.' },
+        });
+        multihog.commitComponent({
+            scope: 'campaign', scopeId: chat.chatId, component: 'visual', expectedRevision: 0,
+            mutationId: 'user-visual-edit-during-context',
+            operations: [{ type: 'set', path: 'sceneArtCadence', value: { subjectId: 'manual-edit' } }],
+        });
+        const prePrompt = multihog.claimNextJob({ kinds: ['pre-prompt-context'] });
+        expect(() => multihog.completePrePromptContextJob({
+            jobId: prePrompt.id, leaseToken: prePrompt.leaseToken,
+        })).not.toThrow();
+        const snapshot = multihog.claimNextJob({ kinds: ['prompt-snapshot'] });
+        expect(() => multihog.completePromptSnapshotJob({
+            jobId: snapshot.id, leaseToken: snapshot.leaseToken,
+        })).not.toThrow();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.inputRevisions.visual).toBe(0);
+        expect(run.promptSnapshot.components.visual.revision).toBe(1);
+        expect(run.jobs.find(job => job.kind === 'narrator').status).toBe('queued');
+    });
+
     test('an old UUID-target job with name-keyed base semantics cannot apply its bytes', () => {
         const queued = queue();
         const row = multihog.database.prepare('SELECT request_json FROM multihog_image_jobs WHERE id = ?').get(queued.jobId);

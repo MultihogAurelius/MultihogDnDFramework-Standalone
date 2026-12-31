@@ -98,6 +98,7 @@ export function createSpectatorController({
     let pollTimer = null;
     let delayCancel = null;
     let disposed = false;
+    let disconnectBeaconSent = false;
 
     // Independent scrollback state — browsing history never advances time or submits a turn.
     let scrolledUp = false;
@@ -366,10 +367,20 @@ export function createSpectatorController({
                     // Pilot finished; resolve turn profiles and submit through ordinary player turn path.
                     const turnProfiles = await resolveTurnProfiles();
                     if (!isCurrentLoop(chatId, token)) return;
-                    const identity = await requireLoadedIdentity(chatId, token, 'submitting a pilot move');
+                    let identity = await requireLoadedIdentity(chatId, token, 'submitting a pilot move');
                     if (!identity) return;
                     // Profile resolution can yield to a status poll. Never submit the
                     // captured Pilot/epoch if the authoritative session moved on.
+                    if (session?.activePilotRunId !== pilotRunId || session?.authorityEpoch !== epoch) {
+                        await refreshStatus(chatId);
+                        continue;
+                    }
+                    // Summaryception may begin after the decision barrier. Do not commit
+                    // across that save, and re-read identity/authority after it settles.
+                    await waitForSummaryChecks(chatId);
+                    if (!isCurrentLoop(chatId, token)) return;
+                    identity = await requireLoadedIdentity(chatId, token, 'submitting a pilot move');
+                    if (!identity) return;
                     if (session?.activePilotRunId !== pilotRunId || session?.authorityEpoch !== epoch) {
                         await refreshStatus(chatId);
                         continue;
@@ -389,7 +400,7 @@ export function createSpectatorController({
                         }, { headers: getHeaders() });
                     } catch (commitError) {
                         if (commitError?.code === 'SPECTATOR_STALE_DECISION'
-                            && commitError?.details?.reason === 'chat-revision'
+                            && ['chat-revision', 'context-revision'].includes(commitError?.details?.reason)
                             && decisionConflictRetries < MAX_DECISION_CONFLICT_RETRIES) {
                             decisionConflictRetries++;
                             await refreshStatus(chatId);
@@ -536,6 +547,7 @@ export function createSpectatorController({
     }
 
     async function open(chatId) {
+        disconnectBeaconSent = false;
         cancelLoop();
         viewEpoch++;
         busy = Boolean(chatId);
@@ -673,6 +685,7 @@ export function createSpectatorController({
 
     async function startAction(action, { takeControl = false, configPatch = null } = {}) {
         if (!activeChatId || busy) return false;
+        disconnectBeaconSent = false;
         cancelLoop();
         const epoch = viewEpoch;
         busy = true;
@@ -793,9 +806,10 @@ export function createSpectatorController({
     }
 
     function handlePageHide() {
-        if (!activeChatId || !session?.ownsControl) return;
+        if (disposed || disconnectBeaconSent || !activeChatId || !session?.ownsControl) return;
         if (session.status !== 'running' && session.status !== 'stepping') return;
         cancelLoop();
+        disconnectBeaconSent = true;
         client.sendSpectatorDisconnectBeacon({
             chatId: activeChatId,
             action: 'disconnect',
@@ -854,6 +868,11 @@ export function createSpectatorController({
     }
 
     function dispose() {
+        if (disposed) return;
+        // The UI removes its pagehide listener before disposal. Reuse the same
+        // best-effort disconnect so disabling/closing the view cannot leave an
+        // unattended Auto session running with no controller able to commit it.
+        handlePageHide();
         disposed = true;
         syncStream(null);
         cancelLoop();

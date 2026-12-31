@@ -416,7 +416,7 @@ describe('Spectator Mode (Ant Farm) server integration', () => {
         expect(roleplay.narratorMessages).toEqual(competitive.narratorMessages);
     });
 
-    test('excludes hidden exits, unrevealed rooms, private details, worldInstructions, and inactive lore from pilot context', async () => {
+    test('excludes hidden Pilot context and rejects a map edit after the decision freezes', async () => {
         setComponent('campaign-config', 'worldInstructions', {
             campaign: 'AUTHOR_SECRET_CAMPAIGN_NOTE: The bishop is the traitor.',
         });
@@ -499,7 +499,7 @@ describe('Spectator Mode (Ant Farm) server integration', () => {
         });
         const mock = mockProvider({ pilotReply: 'I search the charred pews.' });
         const coord = makeCoordinator(mock.provider);
-        requestPilotDecision({
+        const decided = requestPilotDecision({
             database: state.database,
             repository: state,
             coordinator: coord,
@@ -531,6 +531,23 @@ describe('Spectator Mode (Ant Farm) server integration', () => {
         ]) {
             expect(userPrompt).not.toContain(secret);
         }
+
+        const editedMap = structuredClone(lore.getMap(mapEntryId).document);
+        editedMap.areas.find(area => area.id === 'nave').geometry.push('Fresh map edit after Pilot.');
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'map-edit-after-pilot', operations: [
+            { op: 'setMap', id: mapEntryId, document: editedMap },
+        ] });
+        expect(chats.getChat(chat.chatId).revision).toBe(rev.expectedChatRevision);
+        expect(() => commitPilotTurn({
+            database: state.database, repository: state, chats,
+            chatId: chat.chatId, controllerId: 'tab-a',
+            authorityEpoch: started.session.authorityEpoch,
+            pilotRunId: decided.pilotRunId, loadToken: rev.loadToken, profileId: profile.id,
+        })).toThrow(expect.objectContaining({
+            code: 'SPECTATOR_STALE_DECISION', status: 409,
+            details: expect.objectContaining({ reason: 'context-revision', fields: ['spectatorContextChecksum'] }),
+        }));
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
     });
 
     test('pause during slow pilot discards late decision; pause during accepted Narrator turn settles exactly once', async () => {
@@ -1081,6 +1098,67 @@ describe('Spectator Mode (Ant Farm) server integration', () => {
             profileId: profile.id,
         });
         expect(committed.committed).toBe(true);
+        await coord.waitForIdle();
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(3);
+    });
+
+    test('tracker mutation after Pilot context freezes rejects the stale action without a chat revision change', async () => {
+        const rev = revisions();
+        const started = controlSpectator({
+            database: state.database, repository: state, chats,
+            chatId: chat.chatId, action: 'play', controllerId: 'tab-a',
+            expectedChatRevision: rev.expectedChatRevision, loadToken: rev.loadToken,
+        });
+        const mock = mockProvider({ pilotReply: 'I advance carefully.' });
+        const coord = makeCoordinator(mock.provider);
+        const decided = requestPilotDecision({
+            database: state.database, repository: state, coordinator: coord, chats,
+            chatId: chat.chatId, controllerId: 'tab-a',
+            authorityEpoch: started.session.authorityEpoch,
+            expectedSessionRevision: started.session.revision,
+            expectedOrdersRevision: started.session.ordersRevision,
+            profileId: profile.id, expectedProfileRevision: profile.revision,
+            mutationId: 'decide-before-tracker-edit', ...rev,
+        });
+        await coord.waitForIdle();
+        setComponent('tracker', 'currentMemo', '[COMBAT]\\nRound: 99\\n[/COMBAT]');
+        expect(chats.getChat(chat.chatId).revision).toBe(rev.expectedChatRevision);
+
+        expect(() => commitPilotTurn({
+            database: state.database, repository: state, chats,
+            chatId: chat.chatId, controllerId: 'tab-a',
+            authorityEpoch: started.session.authorityEpoch,
+            pilotRunId: decided.pilotRunId,
+            loadToken: rev.loadToken, profileId: profile.id,
+        })).toThrow(expect.objectContaining({
+            code: 'SPECTATOR_STALE_DECISION', status: 409,
+            details: expect.objectContaining({ reason: 'context-revision' }),
+        }));
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
+        expect(state.database.prepare('SELECT count(*) AS n FROM multihog_generation_runs WHERE chat_id = ?')
+            .get(chat.chatId).n).toBe(0);
+
+        const afterStale = getSpectatorStatus({
+            database: state.database, repository: state, chatId: chat.chatId, controllerId: 'tab-a',
+        });
+        expect(afterStale.session).toMatchObject({ status: 'running', activePilotRunId: null, pendingSubmission: null });
+        const rev2 = revisions();
+        const decided2 = requestPilotDecision({
+            database: state.database, repository: state, coordinator: coord, chats,
+            chatId: chat.chatId, controllerId: 'tab-a',
+            authorityEpoch: afterStale.session.authorityEpoch,
+            expectedSessionRevision: afterStale.session.revision,
+            expectedOrdersRevision: afterStale.session.ordersRevision,
+            profileId: profile.id, expectedProfileRevision: profile.revision,
+            mutationId: 'decide-after-tracker-edit', ...rev2,
+        });
+        await coord.waitForIdle();
+        expect(commitPilotTurn({
+            database: state.database, repository: state, chats,
+            chatId: chat.chatId, controllerId: 'tab-a',
+            authorityEpoch: afterStale.session.authorityEpoch,
+            pilotRunId: decided2.pilotRunId, loadToken: rev2.loadToken, profileId: profile.id,
+        }).committed).toBe(true);
         await coord.waitForIdle();
         expect(chats.getChat(chat.chatId).messages).toHaveLength(3);
     });

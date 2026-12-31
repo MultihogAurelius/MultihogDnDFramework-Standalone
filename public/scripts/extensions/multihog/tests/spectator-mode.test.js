@@ -211,6 +211,33 @@ describe('spectator-controller lifecycle & scrollback', () => {
         expect(controller.getState().advanceMode).toBe('auto');
     });
 
+    it('disconnects an owned running session when disposed without a pagehide event', async () => {
+        const { controller, client } = makeController();
+        await controller.open('chat-1');
+        await controller.play();
+        controller.dispose();
+        expect(client.sendSpectatorDisconnectBeacon).toHaveBeenCalledOnce();
+        expect(client.sendSpectatorDisconnectBeacon).toHaveBeenCalledWith({
+            chatId: 'chat-1', action: 'disconnect', controllerId: 'tab-1',
+        }, expect.any(Object));
+    });
+
+    it('does not duplicate the disconnect beacon when pagehide precedes disposal', async () => {
+        const { controller, client } = makeController();
+        await controller.open('chat-1');
+        await controller.play();
+        controller.handlePageHide();
+        controller.dispose();
+        expect(client.sendSpectatorDisconnectBeacon).toHaveBeenCalledOnce();
+    });
+
+    it('does not send a disconnect beacon when a paused controller is disposed', async () => {
+        const { controller, client } = makeController();
+        await controller.open('chat-1');
+        controller.dispose();
+        expect(client.sendSpectatorDisconnectBeacon).not.toHaveBeenCalled();
+    });
+
     it('pauses auto-scroll when scrolled up and never submits turns from Follow live or First unseen', async () => {
         const { controller, client, view } = makeController();
         await controller.open('chat-1');
@@ -276,6 +303,42 @@ describe('spectator-controller lifecycle & scrollback', () => {
         }
     });
 
+    it('waits for a summary that arrives after decision but before Pilot commit', async () => {
+        let finishSummary = null;
+        let profilesResolved = null;
+        const profilesReady = new Promise(resolve => { profilesResolved = resolve; });
+        const { controller, client, session } = makeController({
+            resolveTurnProfiles: async () => {
+                profilesResolved();
+                return { profileId: 'prof-1', agentProfileIds: {} };
+            },
+        });
+        client.requestSpectatorDecision.mockImplementation(async () => {
+            session.activePilotRunId = 'pilot-summary';
+            session.pilotStatus = 'succeeded';
+            session.revision++;
+            finishSummary = beginSummaryCheck('chat-1');
+            return { pilotRunId: 'pilot-summary', session: { ...session } };
+        });
+        client.commitSpectatorTurn.mockImplementation(async () => {
+            session.activePilotRunId = null;
+            session.status = 'paused';
+            return { committed: false, session: { ...session } };
+        });
+        try {
+            await controller.open('chat-1');
+            await controller.play();
+            await profilesReady;
+            await new Promise(resolve => setTimeout(resolve, 20));
+            expect(client.commitSpectatorTurn).not.toHaveBeenCalled();
+            finishSummary();
+            await vi.waitFor(() => expect(client.commitSpectatorTurn).toHaveBeenCalledOnce());
+        } finally {
+            finishSummary?.();
+            controller.dispose();
+        }
+    });
+
     it('refreshes state before deciding and recovers from transient REVISION_CONFLICT', async () => {
         const order = [];
         let trackerRevision = 1;
@@ -336,7 +399,7 @@ describe('spectator-controller lifecycle & scrollback', () => {
         exhausted.controller.dispose();
     });
 
-    it('recovers from transient chat-revision SPECTATOR_STALE_DECISION on commit-turn by re-deciding', async () => {
+    it.each(['chat-revision', 'context-revision'])('recovers from transient %s SPECTATOR_STALE_DECISION on commit-turn by re-deciding', async reason => {
         let chatRevision = 1;
         let loadToken = 'tok-1';
         let decideCalls = 0;
@@ -364,7 +427,7 @@ describe('spectator-controller lifecycle & scrollback', () => {
                 session.revision++;
                 throw Object.assign(
                     new Error('This pilot decision is stale and was discarded because control, orders, or the chat changed.'),
-                    { code: 'SPECTATOR_STALE_DECISION', status: 409, details: { reason: 'chat-revision' } },
+                    { code: 'SPECTATOR_STALE_DECISION', status: 409, details: { reason } },
                 );
             }
             session.activePilotRunId = null;
@@ -397,7 +460,7 @@ describe('spectator-controller lifecycle & scrollback', () => {
         controller.dispose();
     });
 
-    it('fails closed and pauses with refreshed session revision when chat-revision stale commit retries exhaust', async () => {
+    it.each(['chat-revision', 'context-revision'])('fails closed and pauses with refreshed session revision when %s stale commit retries exhaust', async reason => {
         const { controller, client, session } = makeController({
             refreshState: vi.fn(async () => {}),
         });
@@ -415,7 +478,7 @@ describe('spectator-controller lifecycle & scrollback', () => {
             session.revision += 2;
             throw Object.assign(
                 new Error('This pilot decision is stale and was discarded because control, orders, or the chat changed.'),
-                { code: 'SPECTATOR_STALE_DECISION', status: 409, details: { reason: 'chat-revision' } },
+                { code: 'SPECTATOR_STALE_DECISION', status: 409, details: { reason } },
             );
         });
 

@@ -3076,6 +3076,16 @@ export class MultihogRepository {
         return { revisions: actual, scopeId };
     }
 
+    #generationInputsMatch(expected, actual) {
+        // Visual references and scene-art cadence are presentation-only. Image jobs are
+        // explicitly independent of the turn barrier, so a late artwork write must not
+        // invalidate Narrator context or repeat forever on retry. Every prompt-authoritative
+        // input (chat, profile, tracker, config, map, companion, and lore scope) stays strict.
+        const comparable = revisions => Object.fromEntries(Object.entries(revisions || {})
+            .filter(([component]) => component !== MULTIHOG_COMPONENTS.VISUAL));
+        return serialize(comparable(actual)) === serialize(comparable(expected));
+    }
+
     completePrePromptContextJob({ jobId, leaseToken }) {
         const job = this.database.prepare(`SELECT * FROM multihog_generation_jobs
             WHERE id = ? AND kind = 'pre-prompt-context'`).get(String(jobId || ''));
@@ -3084,7 +3094,7 @@ export class MultihogRepository {
         const run = this.database.prepare('SELECT profile_snapshot_json FROM multihog_generation_runs WHERE id = ?').get(job.run_id);
         const profile = parse(run?.profile_snapshot_json, {});
         const { revisions: actual, scopeId } = this.#generationInputRevisions(job.chat_id, profile.revision);
-        if (serialize(actual) !== serialize(expected)) {
+        if (!this.#generationInputsMatch(expected, actual)) {
             throw new MultihogStateError('Generation inputs changed before prompt construction.',
                 'GENERATION_INPUT_REVISION_CONFLICT', 409, { expected, actual });
         }
@@ -3143,7 +3153,7 @@ export class MultihogRepository {
                 const expectedInputs = parse(run.input_revisions_json, {});
                 const profile = parse(run.profile_snapshot_json, {});
                 const actualInputs = this.#generationInputRevisions(chat.id, profile.revision).revisions;
-                if (serialize(actualInputs) !== serialize(expectedInputs)) {
+                if (!this.#generationInputsMatch(expectedInputs, actualInputs)) {
                     throw new MultihogStateError('Generation inputs changed before prompt snapshot commit.',
                         'GENERATION_INPUT_REVISION_CONFLICT', 409, { expected: expectedInputs, actual: actualInputs });
                 }

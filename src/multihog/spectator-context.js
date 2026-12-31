@@ -128,7 +128,7 @@ function extractVisibleChoices(settings, tail) {
  * Excludes worldInstructions, inactive/raw lorebook entries, GM notes, hidden maps,
  * unrevealed exits marked [PRIVATE], tool payloads, and provider reasoning.
  */
-export function buildSpectatorPilotPayload(intent, values, _main, { database, scope = 'campaign', chatId, components, inputRevisions }) {
+export function buildSpectatorPilotPayload(intent, values, _main, { database, scope = 'campaign', chatId, components, inputRevisions, excludeMessageId = null }) {
     validateSpectatorPilotIntent(intent, scope);
     const settings = resolvePromptSettings(values);
     const preset = normalizeSpectatorPreset(intent.preset);
@@ -140,8 +140,9 @@ export function buildSpectatorPilotPayload(intent, values, _main, { database, sc
     const memo = memoForGmContext(trackerValue.currentMemo || '', { modules: settings.modules || {} });
     const quests = extractPlayerQuests(trackerValue);
 
-    const rawMessages = database.prepare('SELECT message_id AS id, revision, payload_json FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
-        .all(chatId)
+    const rawMessages = database.prepare(`SELECT message_id AS id, revision, payload_json FROM chat_messages
+        WHERE chat_id = ? AND (? IS NULL OR message_id <> ?) ORDER BY ordinal`)
+        .all(chatId, excludeMessageId, excludeMessageId)
         .map(row => ({ ...JSON.parse(row.payload_json), id: row.id, revision: Number(row.revision) }));
 
     const visibleMessages = rawMessages.filter(message => {
@@ -175,7 +176,8 @@ export function buildSpectatorPilotPayload(intent, values, _main, { database, sc
     const choices = extractVisibleChoices(settings, tail);
 
     const scopeId = String(components?.['campaign-config']?.value?.lorebookScopeId || chatId);
-    const committedLoc = resolveCommittedLocation(database, { chatId, scopeId });
+    const committedLoc = resolveCommittedLocation(database, { chatId, scopeId,
+        ...(excludeMessageId ? { excludeMessageId } : {}) });
     const location = committedLoc.locationText || '';
     const mapEntries = database.prepare(`SELECT e.id AS row_id, e.public_id, e.label, e.revision FROM entries e
         JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? ORDER BY e.id`).all(scopeId);
