@@ -87,6 +87,7 @@ function isScrolledNearBottom(chatEl) {
  * Direct control strip + briefing drawer above the generation banner.
  */
 export function installSpectatorUi({
+    storyMode,
     doc = globalThis.document,
     getChat = () => [],
     getPortrait = () => '',
@@ -588,7 +589,14 @@ export function installSpectatorUi({
         flushState: flush,
         resolvePilotProfile,
         resolveTurnProfiles,
-        observeGeneration: (runId, chatId) => observeQueuedGeneration(runId, chatId),
+        async observeGeneration(runId, chatId) {
+            const finish = storyMode?.beginPilotReload(chatId);
+            try {
+                await observeQueuedGeneration(runId, chatId);
+            } finally {
+                finish?.();
+            }
+        },
         view: {
             onChange: render,
             scrollToBottom() {

@@ -1,10 +1,26 @@
 import { installSmoothStreamingMenu } from './story-smooth-streaming.js';
+import { getChatIdentity } from '../../../../chat-state-client.js';
 import { getSmoothStreamingDelay } from '../../../../multihog/generation-draft-display.js';
 import { advancePilotRevealCursor, buildPilotRevealTarget } from '../../../../multihog/spectator-pilot.js';
 
 const STORY_MODE_KEY = 'rpg_tracker_story_mode';
 const PILOT_THOUGHT_PAUSE_MS = 2000;
 const PILOT_ACTION_END_PAUSE_MS = 2000;
+
+// A queued Pilot turn clears native rows before loading the committed chat.
+// The temporary page carries only the existing reveal controls, never a .mes.
+export function holdPilotPage(reload, identity, chat, aside, action) {
+    if (identity.chatId !== reload.chatId || !['loading', 'loaded'].includes(identity.state)) return false;
+    if (!reload.page) {
+        const page = chat.ownerDocument.createElement('div');
+        page.className = 'rt-story-page rt-story-page-steady rt-story-pilot-pending';
+        aside.classList.add('rt-story-thought-steady');
+        page.append(aside, action);
+        reload.page = page;
+    }
+    if (!reload.page.isConnected) chat.append(reload.page);
+    return true;
+}
 
 /** A view over native message nodes. Never replace the transcript or its composer. */
 export function installStoryMode({ getChat, getPortrait = () => '', showMoreMessages, autoScroll = () => true, isGenerating = () => false, undoPending = null }) {
@@ -193,8 +209,26 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
     }
     levelUpOk.addEventListener('click', dismissCurrentLevelUp);
 
+    let pilotReload = null;
+    function beginPilotReload(chatId) {
+        if (!enabled || !chatId || !current?.classList.contains('rt-story-pilot-pending')) return;
+        const reload = { chatId, page: null };
+        pilotReload = reload;
+        return () => {
+            if (pilotReload !== reload) return;
+            pilotReload = null;
+            reload.page?.remove();
+            render();
+        };
+    }
+
     function render() {
         const turns = enabled ? rows() : [];
+        if (pilotReload && (!enabled || !turns.length || !current?.isConnected)) {
+            if (enabled && !turns.length && holdPilotPage(pilotReload, getChatIdentity(), chat, aside, action)) return;
+            pilotReload.page?.remove();
+            pilotReload = null;
+        }
         const latest = turns.at(-1);
         const turnInFlight = Boolean(streaming() || isGenerating() || pilotStream.pending || pilotStream.active);
         // Keep the last scene visible until the new draft actually contains prose.
@@ -558,5 +592,5 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
             }
         }
     });
-    return { render };
+    return { render, beginPilotReload };
 }

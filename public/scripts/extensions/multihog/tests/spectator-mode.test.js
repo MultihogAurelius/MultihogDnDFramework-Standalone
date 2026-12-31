@@ -14,6 +14,7 @@ import {
     stripHiddenMarkup,
 } from '../../../multihog/spectator-pilot.js';
 import { createSpectatorController } from '../../../multihog/spectator-controller.js';
+import { holdPilotPage } from '../src/ui/story-mode.js';
 
 describe('spectator-pilot shared logic', () => {
     it('strips hidden markup and keeps orders distinct from established facts', () => {
@@ -367,6 +368,26 @@ describe('pilot reveal cursor (Story Mode streaming)', () => {
 
 describe('story-mode pilot streaming wiring', () => {
     const source = readFileSync(new URL('../src/ui/story-mode.js', import.meta.url), 'utf8');
+
+    it('keeps the same Pilot controls through the empty loading and loaded frames', () => {
+        const reload = { chatId: 'original' };
+        const page = { append: vi.fn() };
+        const chat = {
+            ownerDocument: { createElement: () => page },
+            append: vi.fn(node => { node.isConnected = true; }),
+        };
+        const aside = { classList: { add: vi.fn() } };
+        const action = {};
+        for (const state of ['loading', 'loaded']) {
+            expect(holdPilotPage(reload, { chatId: 'original', state }, chat, aside, action)).toBe(true);
+        }
+        expect(chat.append).toHaveBeenCalledTimes(1);
+        expect(page.append).toHaveBeenCalledExactlyOnceWith(aside, action);
+        expect(page.className).toContain('rt-story-page-steady');
+        expect(aside.classList.add).toHaveBeenCalledWith('rt-story-thought-steady');
+        expect(holdPilotPage(reload, { chatId: 'other', state: 'loading' }, chat, aside, action)).toBe(false);
+        expect(holdPilotPage(reload, { chatId: 'original', state: 'failed' }, chat, aside, action)).toBe(false);
+    });
 
     it('uses the shared pure reveal functions', () => {
         expect(source).toContain('buildPilotRevealTarget');

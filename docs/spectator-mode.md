@@ -131,6 +131,8 @@ The single-seat live Direct mode workflow is implemented and backed by SQLite st
 
 ### Pilot thoughts
 
+When the Pilot commits, [the Direct console](../public/scripts/extensions/multihog/src/ui/spectator-ui.js) brackets the queued generation reload with `beginPilotReload`. While native message rows are absent, [Story Mode](../public/scripts/extensions/multihog/src/ui/story-mode.js) keeps the turn bar and status panel visible and moves the existing thought and action into a temporary page for the same chat UUID. The page carries no transcript data. It is removed when rows return or the reload ends, including on failure. Run the extension’s `spectator-mode` tests to check control reuse and rejection of other chats and failed loads.
+
 The two preset defaults and the read-only player contract in [spectator-pilot.js](../public/scripts/multihog/spectator-pilot.js) are shared with the Prompt Library. Roleplay expresses the character’s subjective reaction. Competitive favors mechanics or progress toward the goal. The model writes a short `Thought:` line followed by `Action:` in one completion. Provider reasoning stays private. Legacy plain actions still work. An incomplete thought without a move stops submission.
 
 The preset boundary is structural, not just prompt-level: the character **bio** (personality and backstory) is delivered only in Roleplay Mode. Competitive Mode receives the character **name** and the **sheet/memo** (HP, class, gear, stats) — the mechanical facts — but never the bio, so backstory cannot leak into competitive play by construction. Capability context belongs in the sheet, not the bio.

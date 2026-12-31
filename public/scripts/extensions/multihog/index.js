@@ -912,6 +912,7 @@ export const multihogReady = (async function init() {
         undoPending: deleteChatFrom,
     });
     spectatorUi = installSpectatorUi({
+        storyMode,
         getPortrait: name => resolvePortraitSrcForPlayerCharacter(null, name),
         getChat: () => chat,
         getHeaders: getRequestHeaders,
