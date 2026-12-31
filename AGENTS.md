@@ -121,7 +121,7 @@ An older, delayed, failed, or misdirected save must never overwrite a newer chat
 
 ## Validation
 
-Use Node.js `>=24.19 <25` per the root `package.json`. Run these commands from the repository root.
+Use Node.js `>=24.12 <25` per the root `package.json`. Run these commands from the repository root.
 
 - For extension changes, run `npm --prefix public/scripts/extensions/multihog test` (Vitest).
 - For server or shared code, run relevant Jest suites with `npm --prefix tests run test:unit`. To target specific files, append e.g. `-- --runTestsByPath generation-prompt-composer.test.js native-world-info.test.js`.

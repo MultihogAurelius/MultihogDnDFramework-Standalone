@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/d60295d1-c54d-44da-9702-b6c27e6232d0
 
 ## Installation
 
-1. Install **Git** and **Node.js 24 LTS** (24.19 or later in the 24.x series).
+1. Install **Git** and **Node.js 24 LTS** (24.12 or later in the 24.x series).
 2. Clone the repository in a terminal.
 
    ~~~sh
