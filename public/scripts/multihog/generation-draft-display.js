@@ -15,6 +15,7 @@ const PARTIAL_XP_TAG = /(?:\*{1,3}|_{1,3})?\[XP(?::[^[\]\r\n]*)?\]?(?:\*{0,2}|_{
 const PARTIAL_COMBAT_TURN_TAG = /(?:^|(?<=\n))[ \t]*\*\*⚔\uFE0F?(?:[ \t]+[^\r\n*]*)?\*?$/u;
 const COMBAT_TURN_HEADING = /\*\*⚔\uFE0F?[ \t]+([^\r\n*]+?)\*\*(?=[ \t]*(?:\r?\n|$))/uy;
 const PARTIAL_ROLL_TAG = /(?:^|(?<=\s))(?:\*{1,3}|_{1,3})$|(?:\*{1,3}|_{1,3})\((?:Roll|Attack|Damage):[^)\r\n]*\)?(?:\*{0,3}|_{0,3})$|(?:\*{1,3}|_{1,3})\((?:(?:R(?:o(?:l(?:l)?)?)?|A(?:t(?:t(?:a(?:c(?:k)?)?)?)?)?|D(?:a(?:m(?:a(?:g(?:e)?)?)?)?)?)|[\p{L}][\p{L}\p{M} '’-]{0,59}(?::\s*(?:D(?:C(?:\s+\d{0,3}(?:\s*[,;—–-][^)\r\n]*)?)?)?)?)?)?\)?(?:\*{0,3}|_{0,3})$|(?:\*{1,3}|_{1,3})\([\p{L}][\p{L}\p{M} '’-]{0,59}:\s*DC\s+\d{1,3}(?:\s*[,;—–-][^)\r\n]*)?\)(?:\*{1,3}|_{1,3})\s*(?:<br\s*\/?>\s*)*(?:(?:\*{1,3}|_{1,3})(?:\((?:R(?:o(?:l(?:l(?::[^)\r\n]*)?)?)?)?)?)?|\((?:R(?:o(?:l(?:l(?::[^)\r\n]*)?)?)?)?)?)?\)?(?:\*{0,3}|_{0,3})$|(?:\*{1,3}|_{1,3})\([^:|→()\r\n]{1,60}:[^|\r\n]*→[^)\r\n]*\)?(?:\*{0,3}|_{0,3})$/iu;
+const PARTIAL_STATUS_FOOTER = /(?:^|(?:\r?\n)+)[ \t]*(?:\*{1,2}|_{1,2})?(?:\((?:S(?:t(?:a(?:t(?:u(?:s(?::[\s\S]*)?)?)?)?)?)?)?|\[(?:S(?:t(?:a(?:t(?:u(?:s(?::[\s\S]*)?)?)?)?)?)?)?)$/i;
 
 /** If a standalone combat turn heading (`**⚔ Name**` / `**⚔️ Name**`) starts at `start`, return its exclusive end index; otherwise -1. */
 export function matchCombatTurnEnd(text, start) {
@@ -258,6 +259,7 @@ function hideTrailingPartialSyntax(text, safeEnd = 0) {
     const prefix = text.slice(0, safeEnd);
     const tail = text.slice(safeEnd)
         .replace(PARTIAL_CHOICE_TAG, '')
+        .replace(PARTIAL_STATUS_FOOTER, '')
         .replace(PARTIAL_XP_TAG, '')
         .replace(PARTIAL_COMBAT_TURN_TAG, '')
         .replace(PARTIAL_ROLL_TAG, '');

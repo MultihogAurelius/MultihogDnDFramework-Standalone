@@ -827,3 +827,23 @@ test('isHeld holds smooth streaming output and commit until released via resumeH
     expect(render).toHaveBeenLastCalledWith('Narrator reply.');
     expect(commit).toHaveBeenCalledTimes(1);
 });
+
+test('smooth streaming hides the trailing Status footer while streaming and preserves normal prose', () => {
+    const display = createGenerationDraftDisplay({
+        getSmoothStreaming: () => ({ enabled: true, speed: 100 }),
+    });
+    const rendered = [];
+    const render = jest.fn(text => rendered.push(text));
+    const prose = 'The dead do not rest under any seal I know.';
+    const full = `${prose}\n\n*(Status: 43/43 HP) | (XP: 6,500/14,000) | (Location: Khanduras, Tristram, Village Square)*\n*Level 5 | 8:00 AM, Day 1*`;
+
+    display.show('run-footer', full, '', render, { live: true });
+    jest.runAllTimers();
+
+    expect(rendered.length).toBeGreaterThan(0);
+    for (const frame of rendered) {
+        expect(frame).not.toMatch(/\(Status:/i);
+        expect(frame).not.toMatch(/Level 5/i);
+    }
+    expect(rendered.at(-1).trimEnd()).toBe(prose);
+});
