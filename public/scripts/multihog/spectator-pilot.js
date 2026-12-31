@@ -236,6 +236,66 @@ export function pilotPreview(raw) {
 }
 
 /**
+ * Build the Story Mode reveal target for a pilot turn. The thought always
+ * precedes the action (separated by a newline) so the aside reveals first,
+ * even when the provider completes both lines in one frame. Pure and shared
+ * so the ordering invariant is testable offline.
+ *
+ * `caption` is the committed action text, `streamedText` the live preview
+ * text, and `live` selects which one the target follows. The initial display
+ * always uses the caption so a committed message never shows stale stream
+ * text before its reveal starts.
+ */
+export function buildPilotRevealTarget({ thought = '', caption = '', streamedText = '', live = false } = {}) {
+    const cleanThought = String(thought ?? '');
+    const cleanCaption = String(caption ?? '');
+    const cleanStreamed = String(streamedText ?? '');
+    const prefix = cleanThought && (cleanCaption || cleanStreamed) ? `${cleanThought}\n` : cleanThought;
+    const action = live ? cleanStreamed : cleanCaption;
+    return { prefix, target: prefix + action, initialDisplay: prefix + cleanCaption };
+}
+
+/**
+ * Advance the Story Mode pilot reveal cursor when the reveal target changes.
+ * Pure state machine shared by the browser UI and offline tests:
+ * - An unchanged target leaves the cursor untouched.
+ * - A target that starts with the previous one (a growing live stream, or the
+ *   committed message continuing the streamed text) keeps the cursor position,
+ *   so the live-to-committed handoff never restarts or skips the reveal.
+ * - A discontinuous live target restarts at 0 with smooth streaming, or
+ *   completes instantly without it.
+ * - A discontinuous committed target completes instantly when the message was
+ *   already committed, its key was already animated, or smooth streaming is
+ *   off; otherwise it restarts at 0 for a one-time reveal. Historical turns
+ *   therefore never re-animate.
+ */
+export function advancePilotRevealCursor({
+    target = '',
+    previousTarget = '',
+    shown = 0,
+    live = false,
+    smooth = true,
+    alreadyCommitted = false,
+    seen = false,
+} = {}) {
+    const next = String(target ?? '');
+    const previous = String(previousTarget ?? '');
+    if (next === previous) {
+        return { target: next, shown, continues: true, changed: false };
+    }
+    const continues = Boolean(previous && next.startsWith(previous));
+    let nextShown = shown;
+    if (!continues) {
+        if (live) {
+            nextShown = smooth ? 0 : next.length;
+        } else {
+            nextShown = (alreadyCommitted || seen || !smooth) ? next.length : 0;
+        }
+    }
+    return { target: next, shown: nextShown, continues, changed: true };
+}
+
+/**
  * Clean and validate raw pilot model output into an ordinary player message.
  * Strips private `<think>` and `<tool_call>` blocks before validation.
  */

@@ -1,5 +1,6 @@
 import { installSmoothStreamingMenu } from './story-smooth-streaming.js';
 import { getSmoothStreamingDelay } from '../../../../multihog/generation-draft-display.js';
+import { advancePilotRevealCursor, buildPilotRevealTarget } from '../../../../multihog/spectator-pilot.js';
 
 const STORY_MODE_KEY = 'rpg_tracker_story_mode';
 
@@ -262,8 +263,13 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
             ? (livePilot || pilotWaiting ? pilotStream.thought : input?.extra?.spectator?.thought) || '' : '';
         // A single reveal cursor keeps the action behind the entire aside even
         // when the provider completes both lines in one frame.
-        const prefix = thought && (caption || pilotStream.text) ? thought + '\n' : thought;
-        let pilotDisplayText = prefix + caption;
+        const { prefix, target: pilotTarget, initialDisplay } = buildPilotRevealTarget({
+            thought,
+            caption,
+            streamedText: pilotStream.text,
+            live: livePilot,
+        });
+        let pilotDisplayText = initialDisplay;
         let pilotAnimating = false;
         if ((livePilot && !pilotStream.text && !thought) || (pilotWaiting && !livePilot)) {
             if (!pilotRevealTarget) {
@@ -278,26 +284,24 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
                 }
             }
         } else if (isPilot && !selected) {
-            const target = prefix + (livePilot ? pilotStream.text : caption);
+            const target = pilotTarget;
             const key = livePilot ? '__live__' : (input?.message_id || `idx:${index + (pending ? 1 : -1)}:${caption}`);
             if (target !== pilotRevealTarget) {
                 if (pilotEndBeatTimer !== null && pilotRevealShown < target.length) {
                     clearTimeout(pilotEndBeatTimer);
                     pilotEndBeatTimer = null;
                 }
-                const continues = Boolean(pilotRevealTarget && target.startsWith(pilotRevealTarget));
-                const smoothOn = document.querySelector('#smooth_streaming')?.checked !== false;
-                const alreadyCommitted = !livePilot && !pending && !streaming();
-                pilotRevealTarget = target;
-                if (livePilot && !continues) {
-                    pilotRevealShown = smoothOn ? 0 : target.length;
-                } else if (!livePilot && !continues) {
-                    if (alreadyCommitted || seenPilotKeys.has(key) || !smoothOn) {
-                        pilotRevealShown = target.length;
-                    } else {
-                        pilotRevealShown = 0;
-                    }
-                }
+                const cursor = advancePilotRevealCursor({
+                    target,
+                    previousTarget: pilotRevealTarget,
+                    shown: pilotRevealShown,
+                    live: livePilot,
+                    smooth: document.querySelector('#smooth_streaming')?.checked !== false,
+                    alreadyCommitted: !livePilot && !pending && !streaming(),
+                    seen: seenPilotKeys.has(key),
+                });
+                pilotRevealTarget = cursor.target;
+                pilotRevealShown = cursor.shown;
                 if (!livePilot) seenPilotKeys.add(key);
             }
             if (pilotRevealShown < target.length) {

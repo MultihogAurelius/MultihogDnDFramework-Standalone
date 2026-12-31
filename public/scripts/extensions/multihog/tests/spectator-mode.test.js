@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
+    advancePilotRevealCursor,
+    buildPilotRevealTarget,
     buildSpectatorPilotMessages,
     classifySpectatorStop,
     DEFAULT_SPECTATOR_COMPETITIVE_PROMPT,
@@ -234,5 +237,146 @@ describe('spectator-controller lifecycle & scrollback', () => {
         expect(client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({
             action: 'step',
         }), expect.any(Object));
+    });
+});
+
+describe('pilot reveal cursor (Story Mode streaming)', () => {
+    it('builds the reveal target with the thought always before the action', () => {
+        const { prefix, target, initialDisplay } = buildPilotRevealTarget({
+            thought: 'Not again.',
+            caption: 'I duck.',
+        });
+        expect(prefix).toBe('Not again.\n');
+        expect(target).toBe('Not again.\nI duck.');
+        expect(initialDisplay).toBe('Not again.\nI duck.');
+        // At every reveal position inside the prefix, no action text has leaked.
+        for (let i = 0; i < prefix.length; i++) {
+            expect(target.slice(0, i)).not.toContain('I duck');
+        }
+        expect(target.slice(0, prefix.length)).toBe(prefix);
+    });
+
+    it('handles thought-only, action-only, and empty targets', () => {
+        expect(buildPilotRevealTarget({ thought: 'Hmm.' })).toEqual({
+            prefix: 'Hmm.', target: 'Hmm.', initialDisplay: 'Hmm.',
+        });
+        expect(buildPilotRevealTarget({ caption: 'I duck.' })).toEqual({
+            prefix: '', target: 'I duck.', initialDisplay: 'I duck.',
+        });
+        expect(buildPilotRevealTarget({})).toEqual({ prefix: '', target: '', initialDisplay: '' });
+    });
+
+    it('follows the streamed text while live and the caption once committed', () => {
+        const live = buildPilotRevealTarget({
+            thought: 'Not again.', caption: '', streamedText: 'I du', live: true,
+        });
+        expect(live.target).toBe('Not again.\nI du');
+        expect(live.initialDisplay).toBe('Not again.\n');
+        const committed = buildPilotRevealTarget({
+            thought: 'Not again.', caption: 'I duck.', streamedText: 'I du', live: false,
+        });
+        expect(committed.target).toBe('Not again.\nI duck.');
+    });
+
+    it('keeps the cursor when a live stream grows continuously', () => {
+        const first = advancePilotRevealCursor({
+            target: 'Not again.\nI', previousTarget: '', shown: 0, live: true, smooth: true,
+        });
+        expect(first.shown).toBe(0);
+        expect(first.continues).toBe(false);
+        const grown = advancePilotRevealCursor({
+            target: 'Not again.\nI du', previousTarget: first.target, shown: 5, live: true, smooth: true,
+        });
+        expect(grown.shown).toBe(5);
+        expect(grown.continues).toBe(true);
+        expect(grown.changed).toBe(true);
+    });
+
+    it('preserves the cursor across the live-to-committed handoff', () => {
+        // The committed message continues the streamed text: no restart, no skip.
+        const handoff = advancePilotRevealCursor({
+            target: 'Not again.\nI duck.',
+            previousTarget: 'Not again.\nI du',
+            shown: 14,
+            live: false,
+            smooth: true,
+            alreadyCommitted: false,
+            seen: false,
+        });
+        expect(handoff.continues).toBe(true);
+        expect(handoff.shown).toBe(14);
+    });
+
+    it('restarts a discontinuous live target only when smooth streaming is on', () => {
+        const smooth = advancePilotRevealCursor({
+            target: 'Different.', previousTarget: 'Not again.', shown: 4, live: true, smooth: true,
+        });
+        expect(smooth.shown).toBe(0);
+        const instant = advancePilotRevealCursor({
+            target: 'Different.', previousTarget: 'Not again.', shown: 4, live: true, smooth: false,
+        });
+        expect(instant.shown).toBe('Different.'.length);
+    });
+
+    it('reveals a fresh committed target once, then never re-animates it', () => {
+        const fresh = advancePilotRevealCursor({
+            target: 'Not again.\nI duck.', previousTarget: '', shown: 0,
+            live: false, smooth: true, alreadyCommitted: false, seen: false,
+        });
+        expect(fresh.shown).toBe(0);
+        // Historical navigation: the same key was already animated.
+        const seen = advancePilotRevealCursor({
+            target: 'Not again.\nI duck.', previousTarget: 'Other.', shown: 0,
+            live: false, smooth: true, alreadyCommitted: false, seen: true,
+        });
+        expect(seen.shown).toBe('Not again.\nI duck.'.length);
+    });
+
+    it('completes instantly for already-committed history or when smooth is off', () => {
+        const target = 'Not again.\nI duck.';
+        expect(advancePilotRevealCursor({
+            target, previousTarget: 'Other.', shown: 0, live: false, smooth: true, alreadyCommitted: true,
+        }).shown).toBe(target.length);
+        expect(advancePilotRevealCursor({
+            target, previousTarget: 'Other.', shown: 0, live: false, smooth: false,
+        }).shown).toBe(target.length);
+    });
+
+    it('leaves the cursor untouched when the target is unchanged', () => {
+        const result = advancePilotRevealCursor({
+            target: 'Same.', previousTarget: 'Same.', shown: 3, live: true, smooth: true,
+        });
+        expect(result).toEqual({ target: 'Same.', shown: 3, continues: true, changed: false });
+    });
+});
+
+describe('story-mode pilot streaming wiring', () => {
+    const source = readFileSync(new URL('../src/ui/story-mode.js', import.meta.url), 'utf8');
+
+    it('uses the shared pure reveal functions', () => {
+        expect(source).toContain('buildPilotRevealTarget');
+        expect(source).toContain('advancePilotRevealCursor');
+    });
+
+    it('completes the reveal instantly on skip and releases the Narrator hold', () => {
+        const skip = source.slice(source.indexOf('rt_pilot_smooth_skip'));
+        expect(skip).toContain('pilotRevealShown = pilotRevealTarget.length');
+        expect(skip).toContain('syncPilotHold(false)');
+    });
+
+    it('holds the Narrator until the pilot reveal finishes', () => {
+        expect(source).toContain('livePilot || pilotWaiting || pilotAnimating || pilotEndBeatTimer !== null');
+        expect(source).toContain('syncPilotHold(shouldHoldNarrator)');
+    });
+
+    it('collapses the thought to a recoverable icon on completed turns', () => {
+        expect(source).toContain('revisit.hidden = !thought || revealThought');
+        expect(source).toContain('expandedThought = expanded ? null : input');
+    });
+
+    it('resets the reveal cursor when a new pilot decision starts', () => {
+        const stream = source.slice(source.indexOf('rt_spectator_pilot_stream'));
+        expect(stream).toContain('pilotRevealTarget = ');
+        expect(stream).toContain('pilotRevealShown = 0');
     });
 });
