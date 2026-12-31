@@ -15210,15 +15210,19 @@ body:not(.documentstyle, .hideChatAvatars) #chat:not(.rt-story):has(> .last_mes 
     -webkit-line-clamp: 3;
     white-space: normal;
     overflow-wrap: anywhere;
-    margin: 0 auto 1em;
+    margin: 0 auto 1.15em;
     width: min(100%, 88ch);
-    padding: 0;
-    border: solid transparent;
-    border-width: 8px clamp(4px, 1vw, 12px);
+    padding: 8px clamp(10px, 1.4vw, 16px);
+    border: 1px solid rgb(255 255 255 / 12%);
+    border-left: 3px solid rgb(167 139 250 / 70%);
+    border-radius: 6px 10px 10px 6px;
+    background: rgb(255 255 255 / 5%);
     text-align: left;
-    font-size: .9em;
-    line-height: 1.45;
-    opacity: .78;
+    font-size: .95em;
+    font-weight: 500;
+    line-height: 1.5;
+    color: #eef2ff;
+    opacity: 1;
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -15226,8 +15230,7 @@ body:not(.documentstyle, .hideChatAvatars) #chat:not(.rt-story):has(> .last_mes 
     display: block;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    padding: 8px clamp(4px, 1vw, 12px);
-    border: none;
+    padding: 8px clamp(10px, 1.4vw, 16px);
     max-height: 20dvh;
     overflow-y: auto;
 }
@@ -16674,7 +16677,10 @@ html.rt-cyoa-active #send_textarea::placeholder {
 }
 
 #chat .rt-story-action-pilot {
-    color: #99f6e4;
+    color: #ccfbf1;
+    border-color: rgb(94 234 212 / 24%);
+    border-left-color: #2dd4bf;
+    background: rgb(20 184 166 / 12%);
 }
 #chat .rt-story-action-streaming::after {
     content: '▍';

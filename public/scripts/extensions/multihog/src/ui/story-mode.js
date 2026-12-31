@@ -83,7 +83,7 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
     revisit.className = 'rt-story-revisit fa-regular fa-comment';
     revisit.title = 'Pilot thought';
     revisit.setAttribute('aria-label', revisit.title);
-    let expandedThought = null;
+    let collapsedThought = null;
     let portraitName;
     let pilotStream = { active: false, pending: false, text: '', thinking: false };
     let pilotRevealTarget = '';
@@ -211,7 +211,7 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
             current = page;
             aside.remove();
             revisit.remove();
-            expandedThought = null;
+            collapsedThought = null;
             portraitName = null;
             action.remove();
             action.setAttribute('aria-expanded', 'false');
@@ -328,10 +328,10 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
         const shownThought = pilotDisplayText.slice(0, thought.length);
         pilotDisplayText = pilotDisplayText.slice(prefix.length);
         revisit.hidden = !thought || revealThought;
-        const expanded = Boolean(thought && (revealThought || expandedThought === input));
+        const expanded = Boolean(thought && (revealThought || collapsedThought !== input));
         revisit.setAttribute('aria-expanded', String(expanded));
         revisit.onclick = () => {
-            expandedThought = expanded ? null : input;
+            collapsedThought = expanded ? input : null;
             render();
         };
         aside.hidden = !expanded || !shownThought;

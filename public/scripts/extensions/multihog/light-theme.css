@@ -1669,8 +1669,17 @@ body.rt-theme-light-active #chat .rt-story-revisit:not([hidden]) {
 body.rt-theme-light-active #chat .rt-story-revisit:not([hidden]):is(:hover, :focus-visible) {
     background: rgb(13 148 136 / 21%);
 }
+body.rt-theme-light-active #chat .rt-story-action:not([hidden]) {
+    color: #1e293b;
+    border-color: rgba(15, 23, 42, 0.14);
+    border-left-color: rgba(109, 40, 217, 0.65);
+    background: rgba(15, 23, 42, 0.05);
+}
 body.rt-theme-light-active #chat .rt-story-action-pilot {
-    color: #0f766e;
+    color: #0f524d;
+    border-color: rgb(15 118 110 / 26%);
+    border-left-color: #0d9488;
+    background: rgb(13 148 136 / 10%);
 }
 
 .rpg-tracker-panel.rt-theme-light .rt-instant-mode button {
