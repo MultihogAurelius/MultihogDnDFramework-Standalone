@@ -449,7 +449,7 @@ export function installSpectatorUi({
         const brief = [session?.preset === 'competitive' && session.objective, session?.orders].filter(Boolean).join(' · ');
         const characterReady = chatEl?.querySelector('#chat-start-hint')?.dataset.mode === 'character-created';
         const setupHint = characterReady
-            ? 'Choose Start for the opening scene. The Pilot waits for your first command.'
+            ? 'Choose Start for the opening scene.'
             : 'Create your character in the State Tracker on the left using Instant Action or Character Creator.';
         missionText.textContent = preparing ? setupHint
             : brief || (session?.preset === 'competitive' ? 'Pursuing the campaign objective' : 'Following the character’s personality');
