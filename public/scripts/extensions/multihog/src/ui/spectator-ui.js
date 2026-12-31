@@ -715,17 +715,22 @@ export function installSpectatorUi({
         if (s?.status === 'running' || s?.status === 'stepping') void controller.pause();
         else void controller.play();
     });
-    ordersBtn.addEventListener('click', () => {
+    ordersBtn.addEventListener('click', async () => {
         const opening = !controller.getState().drawerOpen;
         if (opening) {
             const s = controller.getState().session;
             if (s?.status === 'running' || s?.status === 'stepping') void controller.pause();
             lastHydratedKey = '';
-        } else {
-            draftDirty = false;
-            lastHydratedKey = '';
+            controller.setDrawerOpen(true);
+            return;
         }
-        controller.setDrawerOpen(opening);
+        if (draftDirty) {
+            const ok = await controller.saveConfig(readDraftPatch());
+            if (!ok) return;
+        }
+        draftDirty = false;
+        lastHydratedKey = '';
+        controller.setDrawerOpen(false);
     });
     takeControlBtn.addEventListener('click', () => { void controller.takeControl(); });
     takeOverBtn.addEventListener('click', requestHandoff);
