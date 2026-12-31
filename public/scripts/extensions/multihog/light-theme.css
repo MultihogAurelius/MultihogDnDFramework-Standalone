@@ -1644,6 +1644,14 @@ body.rt-theme-light-active .rt-spectator-pilot-stream {
     background: rgba(204, 251, 241, 0.65);
     color: #0f766e;
 }
+/* The anchored status stack paints an opaque backdrop over the chat. The dark
+   stack rule in style.css carries an ID, so this light override must too,
+   otherwise the stream keeps the light text color on a dark SmartTheme backdrop. */
+body.rt-theme-light-active #generation-session-status-stack > .rt-spectator-pilot-stream {
+    border-color: rgba(15, 118, 110, 0.28);
+    background: linear-gradient(rgba(13, 148, 136, 0.1), rgba(13, 148, 136, 0.1)), rgba(204, 251, 241, 0.96);
+    color: #0f766e;
+}
 body.rt-theme-light-active .rt-spectator-error {
     border-color: rgba(185, 28, 28, 0.42);
     background: rgba(254, 226, 226, 0.9);

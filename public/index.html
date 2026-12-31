@@ -6302,14 +6302,15 @@
         <div id="chat">
         </div>
         <div id="form_sheld">
-            <div id="dialogue_del_mes">
-                <div id="dialogue_del_mes_ok" data-i18n="Delete" class="menu_button">Delete</div>
-                <div id="dialogue_del_mes_cancel" data-i18n="Cancel" class="menu_button">Cancel</div>
-            </div>
+            <!-- First child: the bottom-anchored status stack may only overlay the chat above #form_sheld, never the controls inside it. -->
             <div id="generation-session-status-anchor">
                 <div id="generation-session-status-stack">
                     <div id="generation-session-status" role="status" aria-live="polite" hidden></div>
                 </div>
+            </div>
+            <div id="dialogue_del_mes">
+                <div id="dialogue_del_mes_ok" data-i18n="Delete" class="menu_button">Delete</div>
+                <div id="dialogue_del_mes_cancel" data-i18n="Cancel" class="menu_button">Cancel</div>
             </div>
             <div id="send_form" class="no-connection">
                 <input id="chat_media_picker" type="file" accept="image/*,audio/*,video/*" multiple hidden>

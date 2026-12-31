@@ -318,7 +318,10 @@ export function installSpectatorUi({
     if (statusStack) statusStack.append(pilotStreamRow);
     else strip.insertBefore(pilotStreamRow, errorRow);
 
-    if (statusAnchor) formSheld.insertBefore(strip, statusAnchor.nextSibling);
+    // Keep the strip directly above the composer, below the anchored status stack
+    // and the delete-confirmation bar, so the overlay never covers it.
+    if (sendForm?.parentElement === formSheld) formSheld.insertBefore(strip, sendForm);
+    else if (statusAnchor) formSheld.insertBefore(strip, statusAnchor.nextSibling);
     else if (statusBanner) formSheld.insertBefore(strip, statusBanner);
     else formSheld.prepend(strip);
 
