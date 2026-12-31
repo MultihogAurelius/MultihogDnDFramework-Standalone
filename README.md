@@ -1,4 +1,6 @@
-# Multihog Simulation Sandbox
+# Multihog — RPG & Simulation Sandbox
+
+*Build a world. Play in it. Watch it evolve.*
 
 Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** built on SillyTavern. Play a campaign with an AI game master, or set the starting conditions and watch a world develop on its own. You can step into that world's history as a character and live with the consequences.
 
