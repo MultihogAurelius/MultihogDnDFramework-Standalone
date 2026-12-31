@@ -16650,11 +16650,34 @@ html.rt-cyoa-active #send_textarea::placeholder {
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    margin: 0;
+    padding: 3px 8px 3px 5px;
+    border-radius: 999px;
+    border: 1px solid rgba(94, 234, 212, 0.24);
+    background: rgba(20, 184, 166, 0.08);
+    font-family: inherit;
     font-size: 11px;
+    font-weight: 500;
     line-height: 1.25;
-    color: rgba(204, 251, 241, 0.72);
+    color: rgba(204, 251, 241, 0.8);
     white-space: nowrap;
     flex: none;
+    cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.rt-spectator-smooth-hint:hover,
+.rt-spectator-smooth-hint:focus-visible {
+    border-color: rgba(94, 234, 212, 0.55);
+    background: rgba(20, 184, 166, 0.18);
+    color: #ccfbf1;
+    outline: none;
+}
+.rt-spectator-smooth-hint:focus-visible {
+    outline: 2px solid #5eead4;
+    outline-offset: 2px;
+}
+.rt-spectator-smooth-hint:active {
+    background: rgba(20, 184, 166, 0.26);
 }
 .rt-spectator-smooth-hint[hidden] { display: none; }
 .rt-spectator-smooth-hint kbd {

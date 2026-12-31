@@ -162,10 +162,16 @@ export function installSpectatorUi({
 
     const mission = el(doc, 'div', 'rt-spectator-mission');
     const missionText = el(doc, 'span', 'rt-spectator-mission-text');
-    const smoothHint = el(doc, 'span', 'rt-spectator-smooth-hint');
+    const smoothHint = el(doc, 'button', 'rt-spectator-smooth-hint');
+    smoothHint.type = 'button';
     const smoothKey = el(doc, 'kbd', null, 'R');
     smoothHint.append(smoothKey, doc.createTextNode('Skip / replay smooth streaming'));
-    smoothHint.title = 'Press R to skip active Smooth Streaming or replay the last streamed turn';
+    smoothHint.title = 'Tap or press R to skip active Smooth Streaming or replay the last streamed turn';
+    smoothHint.addEventListener('click', () => {
+        if (typeof KeyboardEvent === 'function') {
+            doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', bubbles: true, cancelable: true }));
+        }
+    });
     mission.append(missionText, smoothHint);
     const isSmoothStreamingEnabled = () => Boolean(doc.querySelector('#smooth_streaming')?.checked);
     const actionsGroup = el(doc, 'div', 'rt-spectator-actions');

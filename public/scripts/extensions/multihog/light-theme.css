@@ -1655,7 +1655,20 @@ body.rt-theme-light-active .rt-spectator-handoff { border-color: #bdcdd5; }
 body.rt-theme-light-active .rt-spec-label { color: #006960; }
 body.rt-theme-light-active .rt-spectator-mission,
 body.rt-theme-light-active .rt-spectator-portrait { border-color: #007469; }
-body.rt-theme-light-active .rt-spectator-smooth-hint { color: rgba(15, 82, 77, 0.78); }
+body.rt-theme-light-active .rt-spectator-smooth-hint {
+    border-color: rgba(15, 118, 110, 0.26);
+    background: rgba(13, 148, 136, 0.07);
+    color: rgba(15, 82, 77, 0.84);
+}
+body.rt-theme-light-active .rt-spectator-smooth-hint:hover,
+body.rt-theme-light-active .rt-spectator-smooth-hint:focus-visible {
+    border-color: rgba(15, 118, 110, 0.55);
+    background: rgba(13, 148, 136, 0.16);
+    color: #0f524d;
+}
+body.rt-theme-light-active .rt-spectator-smooth-hint:active {
+    background: rgba(13, 148, 136, 0.24);
+}
 body.rt-theme-light-active .rt-spectator-smooth-hint kbd {
     border-color: rgba(15, 118, 110, 0.36);
     background: rgba(13, 148, 136, 0.1);
