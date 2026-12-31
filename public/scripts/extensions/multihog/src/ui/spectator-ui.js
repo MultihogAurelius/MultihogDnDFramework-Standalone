@@ -149,6 +149,10 @@ export function installSpectatorUi({
 
     const bar = el(doc, 'div', 'rt-spectator-bar');
     const identityGroup = el(doc, 'div', 'rt-spectator-identity');
+    const optionsMenuBtn = makeButton(doc, '', { className: 'rt-spectator-icon-btn', icon: 'fa-bars', title: 'Options menu (Close chat, New chat, etc.)' });
+    optionsMenuBtn.setAttribute('aria-label', 'Options menu');
+    const wandMenuBtn = makeButton(doc, '', { className: 'rt-spectator-icon-btn', icon: 'fa-wand-magic-sparkles', title: 'Extensions menu' });
+    wandMenuBtn.setAttribute('aria-label', 'Extensions menu');
     const titleEl = el(doc, 'span', 'rt-spectator-title', 'Direct');
     const presetPill = el(doc, 'span', 'rt-spectator-pill rt-spectator-pill-preset', 'Roleplay');
     const phaseEl = el(doc, 'span', 'rt-spectator-phase', 'Paused');
@@ -159,7 +163,7 @@ export function installSpectatorUi({
     portrait.hidden = true;
     portrait.onerror = () => { portrait.hidden = true; };
     let portraitKey = '';
-    identityGroup.append(portrait, spec, titleEl, presetPill, phaseEl, turnEl);
+    identityGroup.append(optionsMenuBtn, wandMenuBtn, portrait, spec, titleEl, presetPill, phaseEl, turnEl);
 
     const mission = el(doc, 'div', 'rt-spectator-mission');
     const missionText = el(doc, 'span', 'rt-spectator-mission-text');
@@ -372,6 +376,17 @@ export function installSpectatorUi({
             : 'Orders / Instructions (optional — the character\'s persona is enough to start)';
     }
 
+    function clearMenuAnchorStyles(menuId) {
+        const menu = doc.getElementById(menuId);
+        if (!menu) return;
+        menu.style.position = '';
+        menu.style.left = '';
+        menu.style.bottom = '';
+        menu.style.top = '';
+        menu.style.right = '';
+        menu.style.transform = '';
+    }
+
     function syncComposerLock(locked, statusText = '') {
         if (locked === composerLocked) {
             if (locked && sendTextarea && statusText) sendTextarea.placeholder = statusText;
@@ -393,6 +408,10 @@ export function installSpectatorUi({
         if (sendButton) {
             sendButton.classList.toggle('disabled', locked);
             sendButton.setAttribute('aria-disabled', String(locked));
+        }
+        if (!locked) {
+            clearMenuAnchorStyles('options');
+            clearMenuAnchorStyles('extensionsMenu');
         }
     }
 
@@ -747,6 +766,32 @@ export function installSpectatorUi({
     });
     followLiveBtn.addEventListener('click', () => controller.followLive());
     firstUnseenBtn.addEventListener('click', () => controller.jumpToFirstUnseen());
+    const toggleNativeMenu = (event, buttonId, menuId, anchor) => {
+        event.stopPropagation();
+        const nativeBtn = doc.getElementById(buttonId);
+        const menu = doc.getElementById(menuId);
+        if (!nativeBtn || !menu) return;
+        const rect = anchor.getBoundingClientRect();
+        nativeBtn.click();
+        const place = () => {
+            if (!menu || menu.style.display === 'none') return;
+            const win = doc.defaultView || globalThis;
+            const vh = win.innerHeight || 0;
+            const vw = win.innerWidth || 0;
+            const left = Math.max(8, Math.min(rect.left, Math.max(8, vw - (menu.offsetWidth || 220) - 8)));
+            const bottom = Math.max(8, vh - rect.top + 6);
+            menu.style.position = 'fixed';
+            menu.style.left = `${Math.round(left)}px`;
+            menu.style.bottom = `${Math.round(bottom)}px`;
+            menu.style.top = 'auto';
+            menu.style.right = 'auto';
+            menu.style.transform = 'none';
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(place);
+        else place();
+    };
+    optionsMenuBtn.addEventListener('click', event => toggleNativeMenu(event, 'options_button', 'options', optionsMenuBtn));
+    wandMenuBtn.addEventListener('click', event => toggleNativeMenu(event, 'extensionsMenuButton', 'extensionsMenu', wandMenuBtn));
     rewindBtn.addEventListener('click', () => {
         const s = controller.getState().session;
         if (s?.status === 'running' || s?.status === 'stepping' || s?.status === 'stopping') return;
@@ -893,6 +938,8 @@ export function installSpectatorUi({
         isScrollPaused: () => isSpectatorScrollPaused(),
         dispose() {
             unregisterBriefing();
+            clearMenuAnchorStyles('options');
+            clearMenuAnchorStyles('extensionsMenu');
             redoObserver?.disconnect();
             pendingOpeningStartChatId = null;
             doc.removeEventListener('input', onSmoothSettingInput);
