@@ -2,7 +2,7 @@
 
 *Build a world. Play in it. Watch it evolve.*
 
-Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** built on SillyTavern. Play a campaign with an AI game master, or set the starting conditions and watch a world develop on its own. You can step into that world's history as a character and live with the consequences.
+Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** built on SillyTavern (with heavy debloating and modernization). Play a campaign with an AI game master, or set the starting conditions and watch a world develop on its own. You can step into that world's history as a character and live with the consequences. Or not. Multihog is exactly as direct-controlled as you prefer. A simulation nerd like me can set up an obstacle course for a fun character they created, then just sit back and watch the show. Someone looking for a hands-on RPG can control the character themselves and get a full-fledged RPG experience.
 
 > Early snow closes the only mountain pass. The town has a week's worth of grain. Who gets fed?
 
