@@ -2393,15 +2393,27 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         <label class="rt-aw-select-field" for="rt-instant-goal">
                             <span>Generate</span>
                             <select class="text_pole" id="rt-instant-goal">
-                                <option value="opening">Campaign and opening</option>
+                                <option value="opening">Custom stages</option>
                                 <option value="character">Character only</option>
                             </select>
                         </label>
                         <div class="rt-aw-pane" data-aw-pane="character">
+                            <label data-opening class="rt-aw-check-row" for="rt-aw-create-lore">
+                                <input type="checkbox" id="rt-aw-create-lore" checked />
+                                <span>Generate campaign lore</span>
+                            </label>
+                            <label data-opening id="rt-aw-lore-field">Lorebook Agent instructions
+                                <textarea id="rt-aw-lore-request" class="text_pole rt-aw-textarea" maxlength="8000" rows="3" placeholder="Create two rival guilds, their leaders and a dispute over the harbor."></textarea>
+                                <small class="rt-aw-muted">Leave blank to use Fresh campaign settings or keep a selected world as it is. Instructions replace fresh imports, entity batches and economy generation.</small>
+                            </label>
                             <label data-opening class="rt-aw-check-row" for="rt-aw-create-character">
                                 <input type="checkbox" id="rt-aw-create-character" checked />
                                 <span>Create character</span>
-                                <small class="rt-aw-muted">Uncheck to prepare the campaign and build your character later.</small>
+                            </label>
+                            <label data-opening class="rt-aw-check-row" for="rt-aw-create-opening">
+                                <input type="checkbox" id="rt-aw-create-opening" checked />
+                                <span>Generate opening scene</span>
+                                <small class="rt-aw-muted">Requires a new or existing character. For lore alone, uncheck both character and opening.</small>
                             </label>
 
                             <div id="rt-aw-char-fields" class="rt-aw-char-fields">

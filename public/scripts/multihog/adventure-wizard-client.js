@@ -12,7 +12,7 @@ import { listGenerationProfiles, selectableGenerationProfiles } from './generati
 import { readCampaignLoreCatalog, readCampaignLoreContext } from './lore-catalog.js';
 import { estimateWorldImportChunks } from './world-import-client.js';
 import { ADVENTURE_ENTITY_BATCH_LIMIT } from '../extensions/multihog/adventure-wizard-prompts.js';
-import { DEFAULT_ADVENTURE_OPENING_INSTRUCTION_PROMPT, expandPromptTemplate } from './gameplay-prompts.js';
+export { buildWizardOpeningInstruction } from './campaign-opening.js';
 
 export const WIZARD_CONNECTION_GLOBAL_FIELDS = Object.freeze([
     'connectionSource', 'connectionProfileId', 'completionPresetId',
@@ -23,8 +23,6 @@ export const WIZARD_CONNECTION_GLOBAL_FIELDS = Object.freeze([
 ]);
 
 const MAX_WORLD_CONTEXT_CHARS = 7_500;
-const MAX_OPENING_INSTRUCTION_BYTES = 24 * 1024;
-const encoder = new TextEncoder();
 
 export function readLiveNarratorConnectionInfo() {
     try {
@@ -294,7 +292,8 @@ export function estimateAdventureModelCalls({
     batchLimit = ADVENTURE_ENTITY_BATCH_LIMIT,
     includeEconomy = true,
     includeCharacter = true,
-    includeOpening = true,
+    includeOpening = includeCharacter,
+    includeScenario = includeCharacter,
 } = {}) {
     const limit = Math.max(1, Number(batchLimit) || ADVENTURE_ENTITY_BATCH_LIMIT);
     const loc = Math.max(0, Math.min(20, Math.floor(Number(counts?.LOC) || 0)));
@@ -308,9 +307,9 @@ export function estimateAdventureModelCalls({
     const entities = locBatches + facBatches + npcBatches;
     const integration = (loc + fac + npc) > 0 ? 1 : 0;
     const economy = includeEconomy ? 1 : 0;
-    const scenario = includeCharacter ? 1 : 0;
+    const scenario = includeScenario ? 1 : 0;
     const character = includeCharacter ? 2 : 0; // Character Sheet + Player Card
-    const opening = (includeCharacter && includeOpening) ? 1 : 0;
+    const opening = includeOpening ? 1 : 0;
     const total = importEst.chunks + entities + integration + economy + scenario + character + opening;
 
     return {
@@ -347,70 +346,6 @@ export function buildCharacterWorldContext({ scenario = null, openingLoreEntries
     }
     const text = parts.join('\n\n').trim();
     return text.length > MAX_WORLD_CONTEXT_CHARS ? `${text.slice(0, MAX_WORLD_CONTEXT_CHARS - 1)}…` : text;
-}
-
-/** Build bounded one-time narrator instruction for Stage 8 Opening Narration. */
-export function buildWizardOpeningInstruction({
-    scenario = null,
-    characterName = '',
-    characterMemo = '',
-    playerBio = '',
-    openingLoreEntries = [],
-    openingInstructions = '',
-    connectToWorld = false,
-    economyAnchor = '',
-    openingDirectionsTemplate,
-    economyPricingRule,
-} = {}) {
-    const directions = expandPromptTemplate(
-        openingDirectionsTemplate ?? DEFAULT_ADVENTURE_OPENING_INSTRUCTION_PROMPT,
-        { connectToWorld: Boolean(connectToWorld) },
-    ).trim();
-
-    const sections = [
-        `Begin the adventure by writing the opening scene directly in natural, immersive narration.`,
-        ...(directions ? [`NARRATOR DIRECTION:\n${directions}`] : []),
-    ];
-
-    if (scenario?.scenario) {
-        sections.push(`OPENING SCENARIO${scenario.title ? ` — ${scenario.title}` : ''}:\n${String(scenario.scenario).trim()}`);
-    }
-
-    const charLines = [];
-    if (characterName) charLines.push(`Name: ${characterName}`);
-    if (playerBio) charLines.push(`Player Card:\n${String(playerBio).trim().slice(0, 2800)}`);
-    else if (characterMemo) charLines.push(`Character Sheet:\n${String(characterMemo).trim().slice(0, 2800)}`);
-    if (charLines.length) {
-        sections.push(`PLAYER CHARACTER:\n${charLines.join('\n\n')}`);
-    }
-
-    if (Array.isArray(openingLoreEntries) && openingLoreEntries.length) {
-        const loreBlocks = openingLoreEntries.slice(0, 10).map(entry => {
-            const label = entry.category === 'LOC' ? (entry.path || entry.label) : entry.label;
-            const body = String(entry.body || entry.renderedCore || entry.content || '').trim().slice(0, 900);
-            return `• [${entry.id}] (${entry.category}) ${label}\n${body}`;
-        });
-        sections.push(`OPENING LORE (narrator reference):\n${loreBlocks.join('\n\n')}`);
-    }
-
-    const extra = String(openingInstructions || '').trim();
-    if (extra) {
-        sections.push(`USER OPENING INSTRUCTIONS:\n${extra.slice(0, 3000)}`);
-    }
-
-    const cleanEconomyAnchor = String(economyAnchor || '').trim();
-    if (cleanEconomyAnchor) {
-        const rule = economyPricingRule === undefined
-            ? 'Override generic RPG/D&D prices with these benchmarks for all item worths, bribes, wages, and payouts.'
-            : String(economyPricingRule || '').trim();
-        sections.push(`ECONOMY ANCHOR (AUTHORITATIVE PRICING):\n${cleanEconomyAnchor.slice(0, 1600)}${rule ? `\n${rule}` : ''}`);
-    }
-
-    let result = sections.join('\n\n');
-    while (encoder.encode(result).length > MAX_OPENING_INSTRUCTION_BYTES && result.length > 256) {
-        result = result.slice(0, Math.floor(result.length * 0.9));
-    }
-    return result;
 }
 
 export async function inspectAdventureScopeState({ headers = getRequestHeaders(), fetchImpl } = {}) {

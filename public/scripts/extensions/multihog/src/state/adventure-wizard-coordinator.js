@@ -103,6 +103,8 @@ export function createAdventureWizardCoordinator(deps) {
         generateScenario,
         rollArchetype,
         createCharacter,
+        generateLore,
+        readCharacter,
         createPlayerCard,
         commitPlayerCard,
         startOpening,
@@ -121,6 +123,7 @@ export function createAdventureWizardCoordinator(deps) {
         chatId: null,
         scopeId: null,
         session: null,
+        committedLore: '',
         importDone: false,
         importFingerprint: '',
         importedIds: [],
@@ -158,6 +161,7 @@ export function createAdventureWizardCoordinator(deps) {
             phase: state.phase,
             chatId: state.chatId,
             scopeId: state.scopeId,
+            directLoreDone: Boolean(state.committedLore),
             importDone: state.importDone,
             importedIds: [...state.importedIds],
             importArtwork: state.importArtwork,
@@ -307,6 +311,7 @@ export function createAdventureWizardCoordinator(deps) {
             startingCircumstances: config.startingCircumstances || '',
             extraInstructions: config.adventureInstructions || '',
             libraryWorld: config.libraryWorld ? { ...config.libraryWorld } : null,
+            loreInstruction: state.committedLore,
             importedIds: state.importedIds,
             generatedIds: state.generatedEntities.map(e => e.id),
         });
@@ -735,7 +740,18 @@ export function createAdventureWizardCoordinator(deps) {
 
         let currentStage = 'setup';
         try {
+            const wantsOpening = config.generateOpening ?? (config.createCharacter !== false);
+            if (!wantsOpening && config.createCharacter === false && config.generateLore === false) {
+                throw new Error('Choose at least one stage.');
+            }
             await ensureTargetSession(config, signal);
+            if (wantsOpening && config.createCharacter === false) {
+                state.character = readCharacter?.(state.chatId);
+                if (!state.character) throw new Error('Select Create character or open a chat with a character.');
+                config = { ...config, connectToWorld: true, adventureInstructions: [
+                    config.adventureInstructions, state.character.charName, state.character.bio || state.character.memo,
+                ].filter(Boolean).join('\n').slice(0, 4000) };
+            }
 
             if (config.createCharacter !== false) {
                 const character = { ...config.character };
@@ -764,36 +780,56 @@ export function createAdventureWizardCoordinator(deps) {
                 return { ok: true, paused: true, state: snapshot() };
             }
 
-            currentStage = 'import';
-            await runStage2Import(config, signal);
+            if (config.generateLore !== false && config.loreInstruction) {
+                currentStage = 'lore';
+                if (state.committedLore !== config.loreInstruction) {
+                    await assertScopeSafe(signal);
+                    setOperation('Generating campaign lore…');
+                    await generateLore({ instruction: config.loreInstruction, targetChatId: state.chatId, signal });
+                    state.committedLore = config.loreInstruction;
+                    await assertScopeSafe(signal);
+                    await refreshManifest();
+                }
+            } else if (config.generateLore !== false) {
+                currentStage = 'import';
+                await runStage2Import(config, signal);
 
-            currentStage = 'entities';
-            await runStage3Entities(config, signal);
+                currentStage = 'entities';
+                await runStage3Entities(config, signal);
 
-            currentStage = 'integration';
-            await runStage4Integration(config, signal);
+                currentStage = 'integration';
+                await runStage4Integration(config, signal);
 
-            currentStage = 'economy';
-            await runStage5Economy(config, signal);
+                currentStage = 'economy';
+                await runStage5Economy(config, signal);
+            }
 
-            if (config.createCharacter === false) {
+            if (config.createCharacter === false && !wantsOpening) {
                 state.phase = 'completed';
                 state.finishedAt = now();
-                state.currentOperation = 'World ready — create your character to begin.';
+                state.currentOperation = 'Campaign lore ready.';
                 return { ok: true, completed: true, worldOnly: true, state: snapshot() };
             }
 
-            currentStage = 'scenario';
-            await runStage6Scenario(config, signal);
+            if (wantsOpening || config.generateLore !== false) {
+                currentStage = 'scenario';
+                await runStage6Scenario(config, signal);
+            }
 
-            if (stopAfter === 'scenario' || (config.reviewBeforeContinuing && !state.character && stopAfter !== 'character' && stopAfter !== 'opening')) {
+            if (stopAfter === 'scenario' || (state.scenario && config.reviewBeforeContinuing && !state.character && stopAfter !== 'character' && stopAfter !== 'opening')) {
                 state.phase = 'checkpoint-scenario';
                 state.currentOperation = 'Checkpoint 1 — Review world and scenario before creating your character.';
                 return { ok: true, paused: true, checkpoint: 'post-scenario', state: snapshot() };
             }
 
             currentStage = 'character';
-            await runStage7Character(config, signal);
+            if (config.createCharacter !== false) await runStage7Character(config, signal);
+            if (!wantsOpening) {
+                state.phase = 'completed';
+                state.finishedAt = now();
+                state.currentOperation = 'Character ready.';
+                return { ok: true, completed: true, state: snapshot() };
+            }
 
             if (stopAfter === 'character' || (config.reviewBeforeContinuing && stopAfter !== 'opening')) {
                 state.phase = 'checkpoint-character';
@@ -846,7 +882,7 @@ export function createAdventureWizardCoordinator(deps) {
             abortController = null;
             Object.assign(state, {
                 running: false, startedAt: null, finishedAt: null, currentOperation: '', phase: 'idle',
-                chatId: null, scopeId: null, session: null, importDone: false, importFingerprint: '',
+                chatId: null, scopeId: null, session: null, committedLore: '', importDone: false, importFingerprint: '',
                 importedIds: [], importArtwork: null, generatedEntities: [], generatedCounts: { LOC: 0, FAC: 0, NPC: 0 },
                 requestedCounts: { LOC: 4, FAC: 2, NPC: 6 }, entitiesDone: false, integrationDone: false,
                 integratedEntityCount: 0, economyDone: false, economyAnchor: '', scenario: null,

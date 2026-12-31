@@ -131,7 +131,7 @@ function validateOptionalText(value, maxLength, label, code) {
     return value.trim();
 }
 
-function readVisibleScopedCatalog(database, scopeId) {
+export function readVisibleScopedCatalog(database, scopeId, { opening = false } = {}) {
     const rows = database.prepare(`
         SELECT e.id, e.public_id, e.label, e.category, e.revision, e.parent_id,
                e.search_keywords, e.content, b.id AS book_id, b.name AS book_name, b.revision AS book_revision
@@ -140,8 +140,9 @@ function readVisibleScopedCatalog(database, scopeId) {
         JOIN scope_books s ON s.lorebook_id = b.id
         WHERE s.scope_id = ?
           AND coalesce(json_type(e.extra_json, '$.extensions.rpgSkeleton'), '') != 'true'
+          AND (? = 0 OR (e.category != 'PC' AND coalesce(json_type(e.extra_json, '$.extensions.rpgReferenceOnly'), '') != 'true'))
         ORDER BY e.id ASC
-    `).all(scopeId);
+    `).all(scopeId, Number(opening));
 
     const byNumericId = new Map(rows.map(row => [Number(row.id), row]));
     const pathFor = (row, seen = new Set()) => {
@@ -152,7 +153,7 @@ function readVisibleScopedCatalog(database, scopeId) {
         return parent ? `${pathFor(parent, seen)} :: ${row.label}` : row.label;
     };
 
-    return rows.map(row => {
+    return (opening ? rows.slice(-10) : rows).map(row => {
         const fields = readEntryFields(database, row.id);
         const keys = database.prepare('SELECT value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal')
             .all(row.id).map(item => item.value);

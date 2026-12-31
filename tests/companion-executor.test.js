@@ -152,6 +152,44 @@ describe('durable server Companion loop', () => {
         expect(state.getUtilityRun(queued.runId).status).toBe('succeeded');
         expect(state.database.prepare('SELECT count(*) AS n FROM multihog_generation_runs').get().n).toBe(1);
     });
+    test('a combined request opens with the newly committed lore', async () => {
+        chat = chats.createChat({ kind: 'character', ownerKey: 'narrator', name: 'Combined', mutationId: 'combined-chat', messages: [] });
+        field('tracker', 'currentMemo', '[CHARACTER]\nName: Mara\n[/CHARACTER]');
+        npc = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'ally', operations: [
+            { op: 'create', book: 'Allies', category: 'NPC', label: 'Kestrel', content: 'A stranger.', keys: ['Kestrel'] },
+        ] }).created[0].id;
+        field('global-config', 'adventureOpeningInstructionPrompt', 'Open with a weather report.');
+        const queued = queue('Make Kestrel an ally and open the scene.');
+        const provider = model(null);
+        await worker({ async *dispatch(request) {
+            if (request.purpose === 'Adventure Companion') {
+                yield { type: 'delta', text: '<companion_action type="lorebook_agent">Make Kestrel an ally.</companion_action><companion_action type="generate_opening">Start at dawn.</companion_action>' };
+                yield { type: 'done', finishReason: 'stop' };
+            } else if (request.purpose === 'lorebook-agent') yield* provider.dispatch(request);
+            else yield { type: 'delta', text: 'Dawn breaks.' };
+        } }).waitForIdle();
+        const run = state.getUtilityRun(queued.runId);
+        expect(run.output.actions.map(action => action.action)).toEqual(['Lorebook Agent', 'Opening scene']);
+        const { instruction } = state.getGenerationRun(run.output.generationRunId).promptSnapshot;
+        expect(instruction).toContain('A trusted ally.');
+        expect(instruction).toContain('Open with a weather report.');
+    });
+    test('opening uses the existing sheet and scoped lore without submitting a player turn', async () => {
+        chat = chats.createChat({ kind: 'character', ownerKey: 'narrator', name: 'Opening', mutationId: 'opening-chat', messages: [] });
+        field('tracker', 'currentMemo', '[CHARACTER]\nName: Mara\n[/CHARACTER]');
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'intro-lore', operations: [
+            { op: 'create', book: 'Opening NPCs', category: 'NPC', label: 'Kestrel', content: 'A ferryman.', keys: ['Kestrel'] },
+        ] });
+        const queued = queue('Write my opening.');
+        await step(model({ name: 'generate_opening', args: { instruction: 'Start at dawn.' } }));
+        await step(model(null));
+        const run = state.getUtilityRun(queued.runId);
+        expect(run).toMatchObject({ status: 'succeeded', output: { generationRunId: expect.any(String) } });
+        const prompt = JSON.stringify(state.getGenerationRun(run.output.generationRunId));
+        for (const text of ['Mara', 'Kestrel', 'Start at dawn.', 'What You Know']) expect(prompt).toContain(text);
+        expect(prompt).not.toContain('A captain.');
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(0);
+    });
     test('player action and final Companion reply commit atomically using the frozen Narrator profile', async () => {
         const queued = queue('Choose for me.');
         await step(model({ name: 'act_for_user', args: { choice_index: 1, commentary: 'Quiet feet, sharp eyes.' } }));

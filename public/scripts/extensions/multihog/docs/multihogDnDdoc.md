@@ -16,14 +16,16 @@ Companion replies stream into the chat as they are generated, with a **Cancel** 
 
 Adventure Companion has its own **Connection Settings** drawer and can use Main API or a Connection **Profile** (and Completion Preset) independently from State Tracker. The same drawer mirrors all CHAT options: Tutorial Mode, story lookback count / All, Lorebook Agent lore injection, State Tracker memo injection, and current site map injection.
 
-The **Adventure Companion can perform exactly four actions** when ordinary conversational language shows clear intent â€” and nothing else:
+The **Adventure Companion can perform five kinds of actions** when ordinary conversational language shows clear intent â€” and nothing else:
 
 1. Send a direct command to the **State Tracker** to correct or update mechanical campaign state.
 2. Send a direct command to the **Lorebook Agent** to create or update campaign lore (NPCs, factions, quests, readable history â€” not private `[MAP]` occupancy).
 3. Send a direct command to the **Map Updater** to correct active-site map occupancy (remove mistaken assets, mark kills `DESTROYED` when remains stay, `REMOVE_ASSET` when nothing lasting remains, move assets, fix building contents).
 4. **Act for the player** by submitting their next turn. When CYOA mode is active, it may choose one of the current CYOA buttons or type a player action through the normal chat input. When CYOA mode is inactive, it submits through the normal chat input.
 
-Those four are the hard limit. The Companion cannot operate Multihog UI controls (settings drawers, relationship editors, NPC card panels, inventory UIs, module toggles, invented menu paths). Campaign state goes to State Tracker; lore goes to Lorebook Agent; map occupancy goes to Map Updater â€” not imagined UI steps. If it is unsure whether a control exists, it must say so or use one of the four actions â€” never invent buttons, tabs, or editors.
+5. **Generate an opening scene** with the Narrator in an empty chat with a character. Try “Create rival ferry guilds and their leaders in this campaign, then generate my opening at dawn.” The Companion waits for the Lorebook Agent to finish before requesting the scene.
+
+The Companion can run up to four actions per request. The Companion cannot operate Multihog UI controls (settings drawers, relationship editors, NPC card panels, inventory UIs, module toggles, invented menu paths). Campaign state goes to State Tracker; lore goes to Lorebook Agent; map occupancy goes to Map Updater â€” not imagined UI steps. If it is unsure whether a control exists, it must say so or use one of the five actions â€” never invent buttons, tabs, or editors.
 
 Players do not need exact command strings, magic phrases, imperative wording, or the subsystem names. Polite questions, indirect requests, and requests to show, test, or demonstrate the capability count as action intent. For an underspecified demo, the Companion may choose one small, harmless, clearly labeled demo addition.
 
@@ -165,7 +167,7 @@ Campaign-scoped settings and setup flows require an open chat. When no chat is o
 
 If **Instant Action** is running or Advanced is open as a new chat opens, the tracker keeps the in-progress setup visible through the transition.
 
-Once a character exists in the tracker memo on an empty chat, the starting options are replaced by a **Character created!** screen. Choose **Start** for an opening scene. In Play mode you can also write your own opening. Click **Raw View** (or the **≡** button in the tracker header) to edit the character sheet manually, or use **Delete Character & Empty Memo** to clear the tracker memo (and optionally remove a linked PC Card) and return to the setup options.
+Once a character exists in the tracker memo on an empty chat, the starting options are replaced by a **Character created!** screen. Choose **Start** for a quick opening or **Generate Opening Scene** for the narrated **Who You Are** and **What You Know** briefing. Leave automatic starter messages off if you want to choose later. In Play mode you can also write your own opening. Click **Raw View** (or the **≡** button in the tracker header) to edit the character sheet manually, or use **Delete Character & Empty Memo** to clear the tracker memo (and optionally remove a linked PC Card) and return to the setup options.
 
 #### Instant Action
 
@@ -175,7 +177,9 @@ Choose **Starting level** from 1–20 or **N/A — No Levels**. **Random Level?*
 
 #### Advanced
 
-Under **Instant Action → Advanced**, choose an archetype, level and gear tier. **Connect character to world** ties your background to the setting. Use **Initial Setup** for preferences, **Starting Circumstances** for the situation and **Additional Opening Narration Instructions** for one-time direction. **Review before continuing** pauses for the scenario and character before narration. Uncheck **Create character** to prepare the campaign first.
+Under **Instant Action → Advanced**, choose an archetype, level and gear tier. **Connect character to world** ties your background to the setting. Use **Initial Setup** for preferences, **Starting Circumstances** for the situation and **Additional Opening Narration Instructions** for one-time direction. **Review before continuing** pauses for the scenario and character before narration. Under **Custom stages**, choose **Generate campaign lore**, **Create character** and **Generate opening scene** independently. For lore alone, leave only the first checked. Type what you want the Lorebook Agent to create. No saved world is required. A direct request replaces the fresh imports, entity batches and economy generation. Leave it blank to use Fresh campaign settings or keep a selected world unchanged. Opening requires a character.
+
+With a character already in an empty chat, you can also use the Terminal to ask the Lorebook Agent for lore, then choose **Generate Opening Scene**. Lore stays in the campaign's lorebooks. The briefing tells you what your character knows.
 
 **Fill for Me** drafts the setup. Add instructions for a specific idea, or select a section and use **Fill Section** to revise it alone. For fresh worlds, inspect the premise and generation settings under **Manage / Create → Fresh campaign settings**. Generation uses your configured connections.
 
@@ -1151,7 +1155,7 @@ Export/import a portable setup (`multihog-game-cartridge` format), organized int
 - **Map Architect**: topology, placement, briefs, Stage A classifier, occupancy updater, Map Evolution prompt/authority rules/curveballs, and compression prompt
 - **World Progression**: report generation prompt, runtime contract, skeleton prompt, consolidation prompt, skeleton source extractor, and drift settings
 - **Adventure Wizard**: entity, integration, scenario, economy anchor generator, and opening narration direction prompts
-- **Adventure Companion**: Companion persona and conversational guidance (the 4-action security boundary remains fixed)
+- **Adventure Companion**: Companion persona and conversational guidance (the 5-action security boundary remains fixed)
 
 Loading a cartridge merges game systems, tracker modules and prompt sections into the shared libraries. The selected groups change which items are active in the current campaign. Other campaigns keep their selections, including Game System Wizard creations. Re-imports reuse progression documents with identical titles and text, even if the IDs have changed.
 

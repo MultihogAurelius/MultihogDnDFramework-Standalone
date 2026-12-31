@@ -298,7 +298,7 @@ import { createGenerationDraftDisplay } from './scripts/multihog/generation-draf
 import { multihogFetchJson } from './scripts/multihog/api-fetch.js';
 import { getSharedCombatSliceGate } from './scripts/multihog/combat-slice-gate.js';
 import { registerCombatVisibleLengthReader, syncCombatInitBannerFromRun } from './scripts/multihog/combat-init-banner.js';
-import { onStateViewsChanged, readStateComponent } from './scripts/extensions/multihog/src/state/sqlite-state-store.js';
+import { flushStateSaves, onStateViewsChanged, readStateComponent } from './scripts/extensions/multihog/src/state/sqlite-state-store.js';
 import { createTrackerTaskController } from './scripts/multihog/tracker-task-controller.js';
 import { createManualTaskController } from './scripts/multihog/manual-task-controller.js';
 import { renderGenerationStatus } from './scripts/multihog/generation-session-view.js';
@@ -2639,13 +2639,18 @@ function renderChatStartControls(signal) {
         class: 'rt-spectator-btn rt-spectator-btn-primary rt-getstarted-action-btn rt-getstarted-start-btn',
         id: 'start-chat-narrative',
     }).append($('<i>', { class: 'fa-solid fa-play', 'aria-hidden': 'true' }), document.createTextNode(t`Start`));
+    const opening = $('<button>', {
+        type: 'button',
+        class: 'rt-spectator-btn rt-getstarted-action-btn rt-getstarted-opening-btn',
+        id: 'generate-opening-scene',
+    }).append($('<i>', { class: 'fa-solid fa-book-open', 'aria-hidden': 'true' }), document.createTextNode(t`Generate Opening Scene`));
     const deleteChar = $('<button>', {
         type: 'button',
         class: 'rt-spectator-btn rt-spectator-btn-danger rt-getstarted-action-btn rt-getstarted-delete-btn',
         id: 'delete-chat-character',
     }).append($('<i>', { class: 'fa-solid fa-trash-can', 'aria-hidden': 'true' }), document.createTextNode(t`Delete Character & Empty Memo`));
     const available = () => !signal.aborted && getChatIdentity().state === 'loaded' && !chat.length && !is_send_press;
-    const controls = start.add(deleteChar);
+    const controls = start.add(opening).add(deleteChar);
     let working = false;
     let openingCommit;
     let currentMode = '';
@@ -2694,6 +2699,27 @@ function renderChatStartControls(signal) {
         await eventSource.emit(event_types.MESSAGE_RECEIVED, 0, 'first_message');
         if (!signal.aborted) await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, 0, 'first_message');
         dispatchChatStart();
+    }));
+
+    opening.on('click', () => run(async () => {
+        const chatId = getChatIdentity().chatId;
+        const [{ campaignOpeningInstruction, openingEntries }, { readCampaignLoreSelection }] = await Promise.all([
+            import('./scripts/multihog/campaign-opening.js'), import('./scripts/multihog/lore-catalog.js'), flushStateSaves(),
+        ]);
+        signal.throwIfAborted();
+        const { rows } = await readCampaignLoreSelection(entries => openingEntries(entries).map(entry => entry.id));
+        signal.throwIfAborted();
+        if (!available() || getChatIdentity().chatId !== chatId) return;
+        const instruction = campaignOpeningInstruction({
+            tracker: readStateComponent('tracker', { chatId, fields: ['currentMemo', 'playerCharacter'] }).value,
+            config: readStateComponent('campaign-config', { chatId, fields: ['economyAnchor'] }).value,
+            scenario: chat_metadata.multihogScenario,
+            openingDirectionsTemplate: readStateComponent('global-config', { fields: ['adventureOpeningInstructionPrompt'] }).value.adventureOpeningInstructionPrompt?.trim() || undefined,
+            entries: rows.map(row => ({ id: row.id, category: row.category, label: row.entry.comment,
+                body: [row.renderedCore, row.entry.content].filter(Boolean).join('\n') })),
+        });
+        const result = await startEmptyChatOpening({ instruction, source: 'adventure-wizard-opening', callerSignal: signal, targetChatId: chatId });
+        if (!result?.detached) dispatchChatStart();
     }));
 
     deleteChar.on('click', () => run(async () => {
@@ -2835,7 +2861,7 @@ function renderChatStartControls(signal) {
             $('<div>', { class: 'rt-getstarted-card rt-getstarted-ready' }).append(
                 $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text('🎲'),
                 $('<div>', { class: 'rt-getstarted-body' }).append(
-                    $('<p>').text(t`Choose Start for an opening scene. In Play mode, you can also write your own opening.`),
+                    $('<p>').text(t`Choose Start for a quick opening or Generate Opening Scene for a briefing on who you are and what you know. In Play mode, you can also write your own opening.`),
                     $('<p>').append(
                         document.createTextNode(t`To edit your character sheet manually, switch to `),
                         rawViewLink,
@@ -2850,7 +2876,7 @@ function renderChatStartControls(signal) {
                 portraitSettingsLink,
                 document.createTextNode(t` in Multihog.`),
             ),
-            $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(start, deleteChar),
+            $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(start, opening, deleteChar),
         ];
     }
 

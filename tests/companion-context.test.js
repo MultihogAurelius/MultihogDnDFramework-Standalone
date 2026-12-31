@@ -106,7 +106,7 @@ describe('committed Companion prompt context', () => {
         expect(run.tools).toEqual([]);
         expect(run.policy.temporary).toBe(true);
         expect(run.policy.allowedActions).toEqual({
-            command_state_tracker: false, command_lorebook_agent: false, command_map_updater: false, act_for_user: false,
+            command_state_tracker: false, command_lorebook_agent: false, command_map_updater: false, act_for_user: false, generate_opening: false,
         });
         expect(run.messages[0].content).toContain('--- DOCUMENTATION ---');
         expect(run.messages[0].content).toContain('--- TEMPORARY CHAT MODE ---');

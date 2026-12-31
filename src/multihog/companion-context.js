@@ -89,6 +89,7 @@ export function buildCompanionPayload(intent, values, _main, { database, scope =
                     command_lorebook_agent: false,
                     command_map_updater: false,
                     act_for_user: false,
+                    generate_opening: false,
                 },
             },
         };
@@ -144,6 +145,8 @@ export function buildCompanionPayload(intent, values, _main, { database, scope =
         ? `Player-facing knowledge only: unrevealed rooms, traps and occupants are unknown.\n${formatDungeonMapForPlayer(maps[0].document, location)}`
         : 'The party is not inside a mapped site right now.');
     const tail = messages.at(-1);
+    append('OPENING SCENE', tail ? 'Unavailable because this campaign already has messages.'
+        : 'This chat is empty. The Narrator can open it once a character exists.');
     const choiceBlock = isCyoaEnabled(settings) && tail && !tail.is_user && !tail.is_system
         ? String(tail.mes || tail.content || '').match(/<choices\b[^>]*>([\s\S]*?)<\/choices>/i)?.[1] : '';
     const choices = choiceBlock ? [...choiceBlock.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)]
@@ -164,10 +167,11 @@ export function buildCompanionPayload(intent, values, _main, { database, scope =
             config: JSON.parse(row.config_json), secretRefs: JSON.parse(row.secret_refs_json) };
     }
     return { messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: intent.text.trim() }],
-        tools: structuredClone(COMPANION_ACTION_TOOLS), policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true,
+        tools: structuredClone(COMPANION_ACTION_TOOLS.filter(tool => !tail || tool.function.name !== 'generate_opening')), policy: { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true,
             resultContract: COMPANION_CONTRACT, companionRevision: components.companion.revision + 1, profiles,
             allowedActions: { command_state_tracker: settings.enabled && !settings.paused,
                 command_lorebook_agent: isLorebookAgentRuntimeActive(settings) && !settings.paused,
-                command_map_updater: isLocationMappingEnabled(settings) && !settings.paused, act_for_user: true },
+                command_map_updater: isLocationMappingEnabled(settings) && !settings.paused, act_for_user: true,
+                generate_opening: !tail },
             choiceSnapshot, playerName: resolveCampaignPlayer(components.tracker.value).name || 'Player' } };
 }

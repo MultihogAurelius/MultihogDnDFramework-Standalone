@@ -1561,6 +1561,16 @@ body.rt-theme-light-active .rt-spectator-btn-danger:focus-visible:enabled {
     background: rgba(239, 68, 68, 0.18);
     border-color: rgba(185, 28, 28, 0.68);
 }
+body.rt-theme-light-active .rt-getstarted-actions .rt-getstarted-opening-btn {
+    color: #532785;
+    background: rgba(149, 95, 220, 0.18);
+    border-color: rgba(160, 110, 225, 0.72);
+}
+body.rt-theme-light-active .rt-getstarted-actions .rt-getstarted-opening-btn:hover:enabled,
+body.rt-theme-light-active .rt-getstarted-actions .rt-getstarted-opening-btn:focus-visible:enabled {
+    background: rgba(149, 95, 220, 0.33);
+    border-color: currentColor;
+}
 body.rt-theme-light-active .rt-getstarted-actions .rt-getstarted-start-btn {
     border-color: rgba(15, 118, 110, 0.64);
     background: rgba(13, 148, 136, 0.16);

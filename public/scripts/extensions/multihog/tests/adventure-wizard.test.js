@@ -232,6 +232,38 @@ describe('Create Adventure coordinator — pipeline paths, retries, checkpoints,
         expect(result.state.scenario).toBeNull();
     });
 
+    it('runs a direct lore request once without generating a character or an opening', async () => {
+        const generateLore = vi.fn();
+        const h = makeHarness({ generateLore });
+        const config = { loreInstruction: 'Create rival guilds', createCharacter: false, generateOpening: false };
+        expect((await h.coordinator.runFull(config)).worldOnly).toBe(true);
+        expect(generateLore).toHaveBeenCalledWith(expect.objectContaining({ instruction: config.loreInstruction, targetChatId: 'chat-1' }));
+        expect(h.calls).toEqual(['time:seed']);
+    });
+
+    it('keeps direct lore through an opening retry and refuses an empty stage selection', async () => {
+        const generateLore = vi.fn();
+        const h = makeHarness({ generateLore, startOpening: vi.fn().mockRejectedValueOnce(new Error('Interrupted')) });
+        const config = { loreInstruction: 'Create a ferryman' };
+        expect((await h.coordinator.runFull(config)).failedStage.stage).toBe('opening');
+        expect((await h.coordinator.retryFailedStage(config)).completed).toBe(true);
+        expect(generateLore).toHaveBeenCalledTimes(1);
+        const empty = makeHarness();
+        expect((await empty.coordinator.runFull({ generateLore: false, createCharacter: false, generateOpening: false })).ok).toBe(false);
+        expect(empty.deps.ensureSession).not.toHaveBeenCalled();
+    });
+
+    it('can stop after character creation or use an existing character for an opening', async () => {
+        const h = makeHarness();
+        await h.coordinator.runFull({ generateLore: false, generateOpening: false });
+        expect(h.calls).toEqual(['time:seed', 'character:sheet', 'character:card']);
+        const existing = { charName: 'Mara', memo: 'A ferry pilot' };
+        const ready = makeHarness({ readCharacter: () => existing });
+        await ready.coordinator.runFull({ generateLore: false, createCharacter: false, generateOpening: true });
+        expect(ready.calls).toEqual(['time:seed', 'scenario', 'opening']);
+        expect(ready.deps.startOpening).toHaveBeenCalledWith(expect.objectContaining({ character: existing }));
+    });
+
     it('runs all remaining pipeline paths with zero model calls for skipped stages', async () => {
         // Path 2: Import with additions
         const h2 = makeHarness();

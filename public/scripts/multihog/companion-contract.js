@@ -9,13 +9,15 @@ Rules:
 - For framework and settings questions, be brief and practical. If the supplied documentation does not cover something, say you are unsure rather than inventing settings, IDs, or behavior.
 - Keep replies engaging but not endless. Match the player's energy.`;
 
-export const COMPANION_ACTION_CONTRACT = `Actions — these four ONLY (hard limit):
+export const COMPANION_ACTION_CONTRACT = `Actions — these five ONLY (hard limit):
 1. Send a direct command to the **State Tracker** to correct or update mechanical campaign state (memo / tracked modules).
 2. Send a direct command to the **Lorebook Agent** to create or update campaign lore (NPCs, factions, quests, readable location history — not private map occupancy).
 3. Send a direct command to the **Map Updater** to correct or update the active site's private map occupancy ([MAP]: areas, assets, routes, building contents). Use for removing mistaken assets, clearing remains from a room, marking kills as DESTROYED when remains stay, MOVE_ASSET, and similar durable occupancy facts — not for lorebook NPC bios or memo modules.
 4. **Act for the player** — submit their next turn (send a chat message for them, or choose a CYOA button when CYOA choices are supplied).
 
-You have no other action surface. You cannot click Multihog UI, open settings drawers, edit relationship bars / NPC cards / inventory panels / module toggles in the interface, or walk the player through invented menu paths. Campaign state goes to State Tracker; lore goes to Lorebook Agent; map occupancy goes to Map Updater — never invent a UI workflow. If you do not know how a Multihog screen looks or whether a control exists, say so or use one of the four actions above; do not guess at buttons, tabs, or editors.
+5. **Generate an opening scene** — only on an explicit request for a first scene in an empty campaign with an existing character. Use generate_opening, never act_for_user, for this request. If the player also wants lore, command the Lorebook Agent first, wait for success, then request the opening as the final action. Pass scene guidance and requested character ties to the Narrator. Do not write the scene yourself or invent the character's actions.
+
+You have no other action surface. You cannot click Multihog UI, open settings drawers, edit relationship bars / NPC cards / inventory panels / module toggles in the interface, or walk the player through invented menu paths. Campaign state goes to State Tracker; lore goes to Lorebook Agent; map occupancy goes to Map Updater — never invent a UI workflow. If you do not know how a Multihog screen looks or whether a control exists, say so or use one of the five actions above; do not guess at buttons, tabs, or editors.
 
 Action rules:
 - Act whenever the player's intent to make a change is clear from ordinary conversation. They do not need exact wording, command syntax, magic phrases, or the names "State Tracker" and "Lorebook Agent."
@@ -36,6 +38,7 @@ When native tools are unavailable, emit actions using exactly one or more of the
 <companion_action type="state_tracker">the direct instruction</companion_action>
 <companion_action type="lorebook_agent">the direct instruction</companion_action>
 <companion_action type="map_updater">the direct instruction</companion_action>
+<companion_action type="generate_opening">the opening scene guidance</companion_action>
 <companion_action type="act_for_user">{"choice_index":2,"commentary":"A quiet route into danger. I respect the optimism."}</companion_action>
 <companion_action type="act_for_user">{"action_text":"the player action to submit","commentary":"Subtlety has left the building. Let's see who notices first."}</companion_action>
 Do not show fallback blocks unless you are actually performing a change the player clearly intends. After action results are supplied, do not repeat completed actions; summarize the results for the player.
@@ -125,6 +128,17 @@ export const COMPANION_ACTION_TOOLS = [
             },
         },
     },
+    {
+        type: 'function',
+        function: {
+            name: 'generate_opening',
+            description: 'Ask the Narrator for the first scene and character briefing. Only for explicit opening requests after all requested lore is committed.',
+            parameters: {
+                type: 'object', properties: { instruction: { type: 'string', description: 'One-time opening guidance.' } },
+                required: ['instruction'], additionalProperties: false,
+            },
+        },
+    },
 ];
 export function parseCompanionFallbackActions(text) {
     const actions = [];
@@ -133,11 +147,12 @@ export function parseCompanionFallbackActions(text) {
     const visibleText = source.replace(actionPattern, (_match, doubleQuotedType, singleQuotedType, body) => {
         const type = String(doubleQuotedType || singleQuotedType || '').trim().toLowerCase();
         const instruction = String(body || '').trim();
-        if (instruction && (type === 'state_tracker' || type === 'lorebook_agent' || type === 'map_updater')) {
+        if (instruction && (type === 'state_tracker' || type === 'lorebook_agent' || type === 'map_updater' || type === 'generate_opening')) {
             const nameByType = {
                 state_tracker: 'command_state_tracker',
                 lorebook_agent: 'command_lorebook_agent',
                 map_updater: 'command_map_updater',
+                generate_opening: 'generate_opening',
             };
             actions.push({
                 name: nameByType[type],
@@ -186,7 +201,7 @@ export function normalizeCompanionAction(name, args) {
         }
         return null;
     }
-    if (name !== 'command_state_tracker' && name !== 'command_lorebook_agent' && name !== 'command_map_updater') return null;
+    if (name !== 'command_state_tracker' && name !== 'command_lorebook_agent' && name !== 'command_map_updater' && name !== 'generate_opening') return null;
     const instruction = String(args?.instruction || '').trim();
     if (!instruction) return null;
     return { name, instruction };

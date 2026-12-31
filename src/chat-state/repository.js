@@ -2145,13 +2145,13 @@ export class ChatStateRepository {
             } });
     }
 
-    queueCompanionPlayerTurn({ runId, leaseToken }) {
+    queueCompanionPlayerTurn({ runId, leaseToken, opening = null }) {
         const { row, policy, progress } = owningCompanionRun(this.database, runId, leaseToken);
         const action = progress?.actions?.[progress.actionIndex];
-        if (progress?.phase !== 'actions' || action?.name !== 'act_for_user') throw new ChatStateError('The saved Companion player action is invalid.', 'INVALID_COMPANION_ACTION', 409);
+        if (progress?.phase !== 'actions' || action?.name !== (opening ? 'generate_opening' : 'act_for_user') || (opening && !policy.allowedActions?.generate_opening)) throw new ChatStateError('The saved Companion player action is invalid.', 'INVALID_COMPANION_ACTION', 409);
         if (!policy.profiles.narrator) throw new ChatStateError('No frozen Narrator profile was supplied.', 'COMPANION_PROFILE_REQUIRED', 409);
         let text = action.action_text;
-        if (!text) {
+        if (!opening && !text) {
             const choice = policy.choiceSnapshot;
             const message = choice && this.database.prepare('SELECT revision FROM chat_messages WHERE chat_id = ? AND message_id = ?').get(row.chat_id, choice.messageId);
             const selected = choice && this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?').get(choice.messageId)?.variant_id || null;
@@ -2162,6 +2162,12 @@ export class ChatStateRepository {
         const expectedRevision = JSON.parse(row.input_revisions_json).chat;
         const profile = structuredClone(policy.profiles.narrator);
         profile.agentProfiles = Object.fromEntries(Object.entries(policy.profiles).filter(([kind]) => isGenerationAgentKind(kind)));
+        if (opening) {
+            const receipt = { action: 'Opening scene', success: true, status: 'submitted', terminal: true, message: 'The Narrator is preparing the opening scene.' };
+            return this.queueGeneration({ chatId: row.chat_id, expectedRevision, loadToken: this.#loadToken(row.chat_id, expectedRevision),
+                mutationId: `companion-opening:${runId}:${progress.actionCount}`, profileId: profile.id, mode: 'reply', instruction: opening },
+            { runId, leaseToken, profile, progress: { ...progress, results: [...progress.results, receipt] }, content: receipt.message });
+        }
         const result = { action: 'Player turn', success: true, status: 'submitted', terminal: true, message: 'The player turn was committed and queued.' };
         const finished = { ...progress, results: [...progress.results, result] };
         const content = formatPlayerTurnCommentary(action, progress.modelText, finished.results);

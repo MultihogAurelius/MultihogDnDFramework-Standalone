@@ -10,6 +10,10 @@ The shared **World** bar owns selection, creation and simulation. With no saved 
 
 **Advanced** replaces Other Ways to Begin. It combines character and opening fields, section autofill and inline review. Its Character only option reuses the short-description path in [card-events.js](../public/scripts/extensions/multihog/src/ui/panel/card-events.js). The coordinator still runs the stages below, using configured connections without per-run model selectors. Verify the welcome markup with [onboarding-persona-options.test.js](../public/scripts/extensions/multihog/tests/onboarding-persona-options.test.js) and the library handoff with the saved-world tests below.
 
+**Custom stages** in Advanced lets the [coordinator](../public/scripts/extensions/multihog/src/state/adventure-wizard-coordinator.js) run campaign lore, character and narration independently. Blank lore instructions retain the fresh settings or the saved-world lock. An explicit request uses the manual Lorebook Agent on the launched chat instead of structured generation. Retrying downstream stages reuses acknowledged lore.
+
+The empty-chat **Generate Opening Scene** and Companion's final `generate_opening` action share [the briefing builder](../public/scripts/multihog/campaign-opening.js). They use the existing character and up to ten recent campaign entries. Companion reads committed lore after earlier actions succeed. Verify stage selection in `adventure-wizard.test.js` and chat ownership, the scoped prompt and absence of a player message in `tests/companion-executor.test.js`.
+
 ## Original design
 
 The separate panel and tab navigation described in this proposal have been retired.
@@ -226,7 +230,7 @@ Show an estimated model call count before launch. The default full run expects e
 
 Show elapsed time, the current operation and entity progress. Allow cancellation between operations. Permit at most one automatic retry per failed generation batch, retaining successful work. After that, stop for manual retry. Reconcile uncertain writes before retrying and never automatically replay an opening message.
 
-Saved worlds now provide reusable starting settings. The empty chat in [public/script.js](../public/script.js) offers **Start** after character creation. The standalone Scenario Library picker and narrator shortcut have been retired. Existing chat metadata remains readable.
+Saved worlds now provide reusable starting settings. The empty chat in [public/script.js](../public/script.js) offers **Start** and **Generate Opening Scene** after character creation. The standalone Scenario Library picker and narrator shortcut have been retired. Existing chat metadata remains readable.
 
 Keep button labels on one line and allow control groups to wrap on narrow screens.
 

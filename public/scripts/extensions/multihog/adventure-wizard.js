@@ -5,6 +5,7 @@ import { saveCharacterCreatorValues } from '../../multihog/character-creator-edi
 import { ensureCharacterSetupSession } from '../../multihog/character-setup-client.js';
 import { formatFriendlyWorldLabel, getSelectedSavedWorld, setSelectedSavedWorld } from '../../multihog/selected-world-state.js';
 import { refreshAgentManifestNow } from '../../multihog/agent-view-refresh.js';
+import { existingCharacter } from './src/state/player-identity.js';
 import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
 import { attachCardArtwork, createWorldImportControls, executeWorldImport } from '../../multihog/world-import-client.js';
 import {
@@ -150,6 +151,13 @@ function buildLiveCoordinator(rootEl, onStateChange) {
                 { component: 'tracker', chatId: tracker.scopeId, expectedRevision: tracker.revision },
             );
         },
+        readCharacter: chatId => existingCharacter(readStateComponent('tracker', { chatId, fields: ['currentMemo', 'playerCharacter'] }).value),
+        generateLore: async ({ instruction, targetChatId, signal }) => {
+            const result = await captureLorebookTask({ notifyError: () => {} }).run(
+                { mode: 'direct', instruction }, { targetChatId, stopSignal: signal });
+            signal.throwIfAborted();
+            if (!result.success) throw new Error(result.message || 'Lorebook Agent did not complete.');
+        },
         readScopeState: () => inspectAdventureScopeState(),
         readLoreEntries: ids => readAdventureLoreEntries(ids),
         runWorldImport: async (input, { connectionSettings, targetChatId, stopSignal }) => {
@@ -226,6 +234,7 @@ function buildLiveCoordinator(rootEl, onStateChange) {
         commitPlayerCard: (charName, bio, wordCount) => addPlayerCardToLorebookAgent(charName, bio, wordCount),
         startOpening: async ({ targetChatId, scenario, character, connectToWorld, economyAnchor, openingLoreEntries, openingInstructions, signal }) => {
             const instruction = buildWizardOpeningInstruction({
+                openingDirectionsTemplate: readStateComponent('global-config', { fields: ['adventureOpeningInstructionPrompt'] }).value.adventureOpeningInstructionPrompt?.trim() || undefined,
                 scenario,
                 characterName: character?.charName || '',
                 characterMemo: character?.memo || '',
@@ -500,6 +509,9 @@ export function bindAdventureWizardEvents(rootEl) {
     const economyAnchorCb = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-economy-anchor'));
 
     // Character controls
+    const loreCb = section.querySelector('#rt-aw-create-lore');
+    const loreRequest = section.querySelector('#rt-aw-lore-request');
+    const openingCb = section.querySelector('#rt-aw-create-opening');
     const createCharCb = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-create-character'));
     const charFieldsEl = /** @type {HTMLElement|null} */ (section.querySelector('#rt-aw-char-fields'));
     const guideWorldCb = /** @type {HTMLInputElement|null} */ (section.querySelector('#rt-aw-guide-world'));
@@ -622,6 +634,7 @@ export function bindAdventureWizardEvents(rootEl) {
             autofillExpandedFields: [...expandedFields].join(','),
             premise: premiseInput?.value || '',
             countsTouchedByUser,
+            generateLore: loreCb?.checked, generateOpening: openingCb?.checked, loreInstruction: loreRequest?.value || '',
             countFac: clampCount(facCountInput?.value),
             countNpc: clampCount(npcCountInput?.value),
             worldInstructions: worldInstructionsInput?.value || '',
@@ -657,19 +670,28 @@ export function bindAdventureWizardEvents(rootEl) {
         }
     }
 
+    function stages() {
+        const loreInstruction = loreCb?.checked === false ? '' : loreRequest?.value.trim() || '';
+        const generateLore = loreCb?.checked !== false && (!worldSelection || Boolean(loreInstruction));
+        const includeCharacter = createCharCb?.checked ?? true;
+        const includeOpening = openingCb?.checked ?? includeCharacter;
+        return { generateLore, loreInstruction, includeCharacter, includeOpening,
+            includeScenario: includeOpening || (includeCharacter && generateLore) };
+    }
+
     function refreshMeta() {
+        const { generateLore, loreInstruction, includeCharacter, includeOpening, includeScenario } = stages();
         const { counts, importInput, includeEconomy } = neutralizeWorldCreationInputs({
-            worldSelected: Boolean(worldSelection),
+            worldSelected: !generateLore || Boolean(loreInstruction),
             counts: readCounts(),
             importInput: importControls?.hasSource() ? importControls.getValue() : null,
             includeEconomy: economyAnchorCb ? Boolean(economyAnchorCb.checked) : true,
         });
-        const includeCharacter = createCharCb ? Boolean(createCharCb.checked) : true;
-        const estimate = estimateAdventureModelCalls({ importInput, counts, includeEconomy, includeCharacter });
+        const estimate = estimateAdventureModelCalls({ importInput, counts, includeEconomy, includeCharacter, includeScenario, includeOpening });
         if (callEstimateEl) {
-            const approx = estimate.uncertain ? '~' : '';
+            const approx = estimate.uncertain || loreInstruction ? '~' : '';
             const suffix = estimate.uncertain ? ' (estimated — includes import chunks)' : '';
-            callEstimateEl.textContent = `Estimated model calls: ${approx}${estimate.total}${suffix}`;
+            callEstimateEl.textContent = `Estimated model calls: ${approx}${estimate.total + (loreInstruction ? 1 : 0)}${suffix}`;
         }
 
         const totalEntities = counts.LOC + counts.FAC + counts.NPC;
@@ -682,9 +704,9 @@ export function bindAdventureWizardEvents(rootEl) {
             enabledStages: {
                 import: Boolean(importInput),
                 world: totalEntities > 0 || includeEconomy,
-                scenario: includeCharacter,
+                scenario: includeScenario,
                 character: includeCharacter,
-                opening: includeCharacter,
+                opening: includeOpening,
             },
         });
         latestResolvedConnections = resolved;
@@ -734,15 +756,15 @@ export function bindAdventureWizardEvents(rootEl) {
     }
 
     function readWizardConfig() {
+        const { generateLore, loreInstruction, includeCharacter, includeOpening, includeScenario } = stages();
         const { counts, importInput, includeEconomy, premise, worldInstructions } = neutralizeWorldCreationInputs({
-            worldSelected: Boolean(worldSelection),
+            worldSelected: !generateLore || Boolean(loreInstruction),
             counts: readCounts(),
             importInput: importControls?.hasSource() ? importControls.getValue() : null,
             includeEconomy: economyAnchorCb ? Boolean(economyAnchorCb.checked) : true,
             premise: premiseInput?.value?.trim() || '',
             worldInstructions: worldInstructionsInput?.value?.trim() || '',
         });
-        const includeCharacter = createCharCb ? Boolean(createCharCb.checked) : true;
         const totalEntities = counts.LOC + counts.FAC + counts.NPC;
         const resolved = latestResolvedConnections || resolveAdventureStageConnections({
             worldChoice: 'agent:lorebook',
@@ -753,9 +775,9 @@ export function bindAdventureWizardEvents(rootEl) {
             enabledStages: {
                 import: Boolean(importInput),
                 world: totalEntities > 0 || includeEconomy,
-                scenario: includeCharacter,
+                scenario: includeScenario,
                 character: includeCharacter,
-                opening: includeCharacter,
+                opening: includeOpening,
             },
         });
         return {
@@ -767,6 +789,7 @@ export function bindAdventureWizardEvents(rootEl) {
             importInput,
             counts,
             economyAnchor: includeEconomy,
+            generateLore, loreInstruction, generateOpening: includeOpening,
             createCharacter: includeCharacter,
             guideWorldWithCharacter: !worldSelection && Boolean(guideWorldCb?.checked),
             connectToWorld: connectWorldCb ? Boolean(connectWorldCb.checked) : true,
@@ -816,13 +839,14 @@ export function bindAdventureWizardEvents(rootEl) {
         if (picker) picker.disabled = busy || worldLocked;
         if (createWorldBtn) createWorldBtn.disabled = busy || worldLocked;
         const canLaunch = Boolean(latestResolvedConnections?.canLaunch ?? true);
-        const includeCharacter = createCharCb ? Boolean(createCharCb.checked) : true;
-
+        const { generateLore, includeCharacter, includeOpening } = stages();
+        const loreField = section.querySelector('#rt-aw-lore-field');
+        if (loreField) loreField.hidden = loreCb?.checked === false;
         if (generateBtn) {
             generateBtn.hidden = Boolean(s?.phase?.startsWith('checkpoint-'));
-            generateBtn.disabled = busy || !canLaunch || Boolean(s?.openingDone) || generateBtn.hidden;
-            generateBtn.textContent = !includeCharacter
-                ? '🗺️ Prepare Adventure'
+            generateBtn.disabled = busy || !canLaunch || Boolean(s?.openingDone) || generateBtn.hidden || !(generateLore || includeCharacter || includeOpening);
+            generateBtn.textContent = !includeOpening
+                ? (includeCharacter ? 'Create Character' : 'Generate Lore')
                 : (reviewModeCb?.checked ? '🗺️ Generate & Review' : '🗺️ Generate & Play');
         }
         if (fillMeBtn) fillMeBtn.disabled = busy || Boolean(s?.openingDone);
@@ -900,8 +924,10 @@ export function bindAdventureWizardEvents(rootEl) {
         if (reviewWorldSummary) {
             const importedCount = s.importedIds.length;
             const gen = s.generatedEntities;
-            if (!importedCount && !gen.length) {
-                reviewWorldSummary.innerHTML = '<div class="rt-aw-muted">No world entries committed yet.</div>';
+            if (s.directLoreDone) {
+                reviewWorldSummary.textContent = 'The Lorebook Agent completed your campaign lore request.';
+            } else if (!importedCount && !gen.length) {
+                reviewWorldSummary.textContent = worldSelection ? 'Using the selected world.' : 'No new lore generated.';
             } else {
                 const items = gen.map(e => `<li><strong>[${escapeHtml(e.category)}]</strong> ${escapeHtml(e.path || e.label)}</li>`).join('');
                 reviewWorldSummary.innerHTML = `
@@ -936,8 +962,8 @@ export function bindAdventureWizardEvents(rootEl) {
                     ? '<div class="rt-aw-muted">Character not generated yet.</div>'
                     : '<div class="rt-aw-muted">Character creation skipped — use the Character Creator to build your character.</div>';
             } else {
-                reviewCharEl.innerHTML = `<div><strong>${escapeHtml(s.character.charName)}</strong> (${s.character.wordCount}w Player Card)</div>
-                    <div class="rt-aw-char-preview">${escapeHtml(s.character.bio)}</div>`;
+                reviewCharEl.innerHTML = `<div><strong>${escapeHtml(s.character.charName)}</strong> ${s.character.wordCount ? `(${s.character.wordCount}w Player Card)` : ''}</div>
+                    <div class="rt-aw-char-preview">${escapeHtml(s.character.bio || s.character.memo || '')}</div>`;
             }
         }
     }
@@ -975,7 +1001,16 @@ export function bindAdventureWizardEvents(rootEl) {
             toastr.error(latestResolvedConnections?.unavailableStages?.[0]?.error || 'Select an available generation profile before launching.', 'Instant Action Advanced');
             return;
         }
-        if (!worldSelection && importControls?.hasSource()) {
+        const { includeCharacter, includeOpening, generateLore, loreInstruction } = stages();
+        if (!includeCharacter && includeOpening) {
+            const chatId = getChatIdentity()?.chatId;
+            if (!chatId || (worldSelection && !coordinator.getState().chatId)
+                || !existingCharacter(readStateComponent('tracker', { chatId, fields: ['currentMemo', 'playerCharacter'] }).value)) {
+                toastr.info('Select Create character for an opening, or uncheck Generate opening scene to prepare lore alone.');
+                return;
+            }
+        }
+        if (generateLore && !loreInstruction && importControls?.hasSource()) {
             const check = importControls.validate({ allowEmpty: false });
             if (!check.ok) {
                 if (campaignSettings) campaignSettings.open = true;
@@ -998,7 +1033,7 @@ export function bindAdventureWizardEvents(rootEl) {
                 resetAllTextareaHeights();
                 if (outcome.worldOnly) {
                     view?.syncMemoView?.();
-                    toastr.success('Adventure ready. Create your character to begin.', 'Instant Action Advanced');
+                    toastr.success('Campaign lore ready.', 'Instant Action Advanced');
                 } else {
                     toastr.success(`Adventure ready: ${outcome.state?.character?.charName || 'Begin'}`, 'Instant Action Advanced');
                 }
@@ -1066,7 +1101,7 @@ export function bindAdventureWizardEvents(rootEl) {
         refreshMeta();
         saveWizardDraft();
     });
-    createCharCb?.addEventListener('change', () => {
+    for (const control of [createCharCb, loreCb, openingCb, loreRequest]) control?.addEventListener(control === loreRequest ? 'input' : 'change', () => {
         refreshMeta();
         renderReview(latestState || coordinator.getState());
         saveWizardDraft();
@@ -1218,6 +1253,9 @@ export function bindAdventureWizardEvents(rootEl) {
         if (facCountInput) facCountInput.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_COUNTS.FAC);
         if (npcCountInput) npcCountInput.value = hasImport ? '0' : String(ADVENTURE_DEFAULT_COUNTS.NPC);
         if (economyAnchorCb) economyAnchorCb.checked = true;
+        if (loreCb) loreCb.checked = true;
+        if (openingCb) openingCb.checked = true;
+        if (loreRequest) loreRequest.value = '';
         if (createCharCb) createCharCb.checked = true;
         if (connectWorldCb) connectWorldCb.checked = true;
         if (guideWorldCb) guideWorldCb.checked = false;
@@ -1403,6 +1441,9 @@ export function bindAdventureWizardEvents(rootEl) {
         if (npcCountInput && typeof savedDraft.countNpc === 'number') npcCountInput.value = String(clampCount(savedDraft.countNpc));
         if (worldInstructionsInput && typeof savedDraft.worldInstructions === 'string') worldInstructionsInput.value = savedDraft.worldInstructions;
         if (economyAnchorCb && typeof savedDraft.economyAnchor === 'boolean') economyAnchorCb.checked = savedDraft.economyAnchor;
+        if (loreCb) loreCb.checked = savedDraft.generateLore ?? true;
+        if (openingCb) openingCb.checked = savedDraft.generateOpening ?? savedDraft.createCharacter ?? true;
+        if (loreRequest) loreRequest.value = savedDraft.loreInstruction || '';
         if (createCharCb && typeof savedDraft.createCharacter === 'boolean') createCharCb.checked = savedDraft.createCharacter;
         if (guideWorldCb) guideWorldCb.checked = savedDraft.guideWorldWithCharacter === true;
         if (connectWorldCb && typeof savedDraft.connectToWorld === 'boolean') connectWorldCb.checked = savedDraft.connectToWorld;

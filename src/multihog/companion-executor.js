@@ -5,14 +5,17 @@ import { redactSecrets } from './provider-dispatch.js';
 import { companionActionArgs, normalizeCompanionAction, parseCompanionFallbackActions,
     formatCompanionActionReceipt } from '../../public/scripts/multihog/companion-contract.js';
 
-const labels = { command_state_tracker: 'State Tracker', command_lorebook_agent: 'Lorebook Agent', command_map_updater: 'Map Updater', act_for_user: 'Player turn' };
-const unavailable = new Set(['COMPANION_PROFILE_REQUIRED', 'COMPANION_CHOICE_CONFLICT', 'MAP_SITE_REQUIRED', 'MAP_SITE_AMBIGUOUS', 'MAP_SCOPE_CONFLICT']);
+import { campaignOpeningInstruction } from '../../public/scripts/multihog/campaign-opening.js';
+import { readVisibleScopedCatalog } from './adventure-generation.js';
+
+const labels = { generate_opening: 'Opening scene', command_state_tracker: 'State Tracker', command_lorebook_agent: 'Lorebook Agent', command_map_updater: 'Map Updater', act_for_user: 'Player turn' };
+const unavailable = new Set(['CHARACTER_REQUIRED', 'COMPANION_PROFILE_REQUIRED', 'COMPANION_CHOICE_CONFLICT', 'MAP_SITE_REQUIRED', 'MAP_SITE_AMBIGUOUS', 'MAP_SCOPE_CONFLICT']);
 const invalid = message => new MultihogStateError(message, 'INVALID_COMPANION_OUTPUT', 422);
 
 function validateAction(action) {
     if (!action || !labels[action.name] || (action.instruction && Buffer.byteLength(action.instruction) > 32 * 1024)
         || (action.action_text && Buffer.byteLength(action.action_text) > 32 * 1024)
-        || (action.commentary && Buffer.byteLength(action.commentary) > 32 * 1024)) throw invalid('Use one of the four declared Companion actions. Keep instruction, action_text, and commentary under 32 KiB each.');
+        || (action.commentary && Buffer.byteLength(action.commentary) > 32 * 1024)) throw invalid('Use one of the five declared Companion actions. Keep instruction, action_text, and commentary under 32 KiB each.');
 }
 
 /** One durable step, never a browser-owned tool loop or an HTTP request to ourselves. */
@@ -52,10 +55,25 @@ export async function executeCompanionStep({ repository, chats, run, provider, r
         validateAction(action);
         if (run.policy.allowedActions?.[action.name] === false) {
             return consume({ action: labels[action.name], success: false, status: 'unavailable',
-                message: run.policy.temporary ? 'This action requires an active chat.' : 'This component is disabled or paused.' });
+                message: run.policy.temporary ? 'This action requires an active chat.'
+                    : action.name === 'generate_opening' ? 'Opening scenes require an empty chat.' : 'This component is disabled or paused.' });
         }
-        try { return action.name === 'act_for_user' ? chats.queueCompanionPlayerTurn({ runId: run.id, leaseToken: run.leaseToken })
-            : chats.queueCompanionCommand({ runId: run.id, leaseToken: run.leaseToken }); }
+        try {
+            const owner = { runId: run.id, leaseToken: run.leaseToken };
+            if (action.name === 'generate_opening') {
+                if (!run.policy.allowedActions?.generate_opening || progress.results.some(result => !result.success)) {
+                    return finish('Opening skipped. Check the campaign and earlier action results.');
+                }
+                const tracker = repository.getComponent('campaign', run.chatId, 'tracker').value;
+                const config = repository.getComponent('campaign', run.chatId, 'campaign-config').value;
+                const entries = readVisibleScopedCatalog(repository.database, config.lorebookScopeId || run.chatId, { opening: true });
+                const settings = repository.getComponent('global', 'current', 'global-config').value;
+                const opening = campaignOpeningInstruction({ tracker, config, entries, instructions: action.instruction,
+                    openingDirectionsTemplate: settings.adventureOpeningInstructionPrompt?.trim() || undefined });
+                return chats.queueCompanionPlayerTurn({ ...owner, opening });
+            }
+            return action.name === 'act_for_user' ? chats.queueCompanionPlayerTurn(owner) : chats.queueCompanionCommand(owner);
+        }
         catch (error) {
             if (!unavailable.has(error.code)) throw error;
             return consume({ action: labels[action.name], success: false, status: 'unavailable', message: error.message });
@@ -107,6 +125,10 @@ export async function executeCompanionStep({ repository, chats, run, provider, r
     const fallback = native ? { actions: [], visibleText: output.content.trim() } : parseCompanionFallbackActions(output.content);
     const actions = native ? [native] : fallback.actions;
     actions.forEach(validateAction);
+    if (actions.some(action => action.name === 'generate_opening')
+        && (actions.at(-1).name !== 'generate_opening' || actions.slice(0, -1).some(action => ['generate_opening', 'act_for_user'].includes(action.name)))) {
+        throw invalid('Request a single opening as the last action, without a player turn.');
+    }
     if (!actions.length) return finish(fallback.visibleText || '(No response from the model.)');
     if (progress.actionCount + actions.length > 4) return finish(`${progress.results.length ? `${formatCompanionActionReceipt(progress.results)}\n\n` : ''}I stopped before running more commands because this request exceeded the Companion action limit. Please split it into smaller requests.`);
     const assistant = native ? {

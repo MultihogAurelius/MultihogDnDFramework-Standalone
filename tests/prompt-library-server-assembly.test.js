@@ -187,7 +187,7 @@ test('spell preparation respects edited rules, eligibility, and advisor prompts'
     expect(payload.messages[0].content).not.toContain('2014 D&D 5e');
 });
 
-test('Companion uses edited persona while preserving the fixed 4-action security boundary', () => {
+test('Companion uses edited persona while preserving the fixed 5-action security boundary', () => {
     const payload = buildCompanionPayload(
         { kind: 'companion-turn', text: 'Hello', history: [] },
         { companionPersonaPrompt: 'You are HAL, calm and concise.' },
@@ -201,6 +201,6 @@ test('Companion uses edited persona while preserving the fixed 4-action security
         },
     );
     expect(payload.messages[0].content).toContain('You are HAL, calm and concise.');
-    expect(payload.messages[0].content).toContain('Actions — these four ONLY (hard limit):');
+    expect(payload.messages[0].content).toContain('Actions — these five ONLY (hard limit):');
     expect(payload.messages[0].content).not.toContain('witty, imaginative friend');
 });

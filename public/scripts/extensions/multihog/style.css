@@ -13923,6 +13923,16 @@ dialog.popup.rt-help-popup {
     outline: 2px solid currentColor;
     outline-offset: 2px;
 }
+.rt-getstarted-actions .rt-getstarted-opening-btn {
+    color: #e9d5ff;
+    background: rgba(149, 95, 220, 0.18);
+    border-color: rgba(160, 110, 225, 0.72);
+}
+.rt-getstarted-actions .rt-getstarted-opening-btn:hover:enabled,
+.rt-getstarted-actions .rt-getstarted-opening-btn:focus-visible:enabled {
+    background: rgba(149, 95, 220, 0.33);
+    border-color: currentColor;
+}
 .rt-getstarted-actions .rt-getstarted-start-btn {
     border-color: rgba(94, 234, 212, 0.72);
     background: rgba(20, 184, 166, 0.28);

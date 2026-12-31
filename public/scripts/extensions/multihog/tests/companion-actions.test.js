@@ -4,7 +4,7 @@ describe('Adventure Companion fallback actions', () => {
     it('treats natural requests and underspecified demos as action intent', async () => {
         const { COMPANION_PERSONA, COMPANION_ACTION_TOOLS } = await import('../../../multihog/companion-contract.js');
 
-        expect(COMPANION_PERSONA).toContain('Actions — these four ONLY (hard limit):');
+        expect(COMPANION_PERSONA).toContain('Actions — these five ONLY (hard limit):');
         expect(COMPANION_PERSONA).toContain('Map Updater');
         expect(COMPANION_PERSONA).toContain('You have no other action surface.');
         expect(COMPANION_PERSONA).toContain('never invent a UI workflow');
@@ -16,7 +16,8 @@ describe('Adventure Companion fallback actions', () => {
         expect(COMPANION_ACTION_TOOLS[1].function.description).toContain('ordinary conversational language');
         expect(COMPANION_ACTION_TOOLS[2].function.name).toBe('command_map_updater');
         expect(COMPANION_ACTION_TOOLS[3].function.name).toBe('act_for_user');
-        expect(COMPANION_ACTION_TOOLS).toHaveLength(4);
+        expect(COMPANION_ACTION_TOOLS[4].function.name).toBe('generate_opening');
+        expect(COMPANION_ACTION_TOOLS).toHaveLength(5);
     });
 
     it('extracts Map Updater commands from fallback tags', async () => {

@@ -741,7 +741,7 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
     {
         id: 'companion',
         label: 'Adventure Companion',
-        description: 'Companion persona and conversational guidance (the 4-action security contract remains fixed)',
+        description: 'Companion persona and conversational guidance (the 5-action security contract remains fixed)',
         keys: ['companionPersonaPrompt'],
     },
     {

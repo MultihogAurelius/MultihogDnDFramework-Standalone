@@ -24,3 +24,10 @@ export function resolveCampaignPlayer(tracker) {
         bio: String(card?.bio || '').trim(),
     };
 }
+
+export function existingCharacter(tracker) {
+    const { name, bio } = resolveCampaignPlayer(tracker);
+    const memo = String(tracker.currentMemo || '').trim();
+    if (!name && !bio && !memo.replace(/\[TIME\][\s\S]*?\[\/TIME\]/gi, '').trim()) return null;
+    return { charName: name, bio, memo };
+}
