@@ -26,14 +26,20 @@ export function getOrCreateSpectatorTabId(storage = globalThis.sessionStorage) {
     }
 }
 
-function defaultGetJobsStatus(chatId, { headers, fetchImpl, signal } = {}) {
-    return multihogFetch(`/api/multihog/jobs/status?chatId=${encodeURIComponent(chatId)}`, {
+async function defaultGetJobsStatus(chatId, { headers, fetchImpl, signal } = {}) {
+    const response = await multihogFetch(`/api/multihog/jobs/status?chatId=${encodeURIComponent(chatId)}`, {
         method: 'GET',
         cache: 'no-store',
         headers,
         fetchImpl,
         signal,
-    }).then(response => response.ok ? response.json() : null).catch(() => null);
+    });
+    if (!response.ok) throw new Error(`Could not read the turn barrier (HTTP ${response.status}).`);
+    const status = await response.json();
+    if (!status || typeof status.generationReady !== 'boolean' || !Array.isArray(status.failed)) {
+        throw new Error('The turn barrier returned an invalid status response.');
+    }
+    return status;
 }
 
 function defaultIsSmoothStreaming() {
@@ -84,6 +90,7 @@ export function createSpectatorController({
     let busy = false;
     let viewEpoch = 0;
     let errorMessage = '';
+    let settlePollErrorMessage = '';
     let advanceMode = 'manual';
     let waitingSmoothStream = false;
     let loopToken = 0;
@@ -241,7 +248,11 @@ export function createSpectatorController({
     }
 
     function applyStatusResponse(response) {
-        if (response?.session) session = response.session;
+        if (!response?.session || typeof response.session.status !== 'string'
+            || !Number.isFinite(Number(response.session.revision))) {
+            throw new Error('Direct status returned an invalid response.');
+        }
+        session = response.session;
         if (session?.status === 'running') {
             advanceMode = 'auto';
             writeSavedAdvanceMode(session.chatId || activeChatId, 'auto');
@@ -252,6 +263,19 @@ export function createSpectatorController({
 
     function isCurrentLoop(chatId, token) {
         return !disposed && token === loopToken && activeChatId === chatId;
+    }
+
+    async function requireLoadedIdentity(chatId, token, purpose) {
+        let identity = getIdentity();
+        if (waitLoadedChat && identity?.state === 'loading' && identity.chatId === chatId) {
+            await waitLoadedChat(chatId);
+            if (!isCurrentLoop(chatId, token)) return null;
+        }
+        identity = getIdentity();
+        if (identity?.state !== 'loaded' || identity.chatId !== chatId || !identity.loadToken) {
+            throw new Error(`The chat must be loaded before ${purpose}.`);
+        }
+        return identity;
     }
 
     async function refreshStatus(chatId = activeChatId) {
@@ -279,11 +303,19 @@ export function createSpectatorController({
             pollTimer = null;
             if (!isCurrentLoop(chatId, token)) return;
             void refreshStatus(chatId).then(() => {
+                if (!isCurrentLoop(chatId, token)) return;
+                // A successful authoritative refresh clears only the transient polling
+                // error, not a separate action error raised while the poll was in flight.
+                if (settlePollErrorMessage && errorMessage === settlePollErrorMessage) errorMessage = '';
+                settlePollErrorMessage = '';
                 scheduleSettlePoll(chatId, token);
             }).catch(err => {
                 if (!isCurrentLoop(chatId, token)) return;
                 errorMessage = err?.message || 'Could not refresh Pilot status.';
+                settlePollErrorMessage = errorMessage;
                 emit();
+                // Keep the reconciliation lane alive across transient transport failures.
+                scheduleSettlePoll(chatId, token);
             });
         }, pollMs);
     }
@@ -292,10 +324,13 @@ export function createSpectatorController({
         while (isCurrentLoop(chatId, token)) {
             const status = await getJobsStatus(chatId, { headers: getHeaders(), signal: getViewSignal?.() });
             if (!isCurrentLoop(chatId, token)) return false;
-            if (status?.failed?.length) {
+            if (!status || typeof status.generationReady !== 'boolean' || !Array.isArray(status.failed)) {
+                throw new Error('The turn barrier returned an invalid status response.');
+            }
+            if (status.failed.length) {
                 throw new Error('Required post-turn work failed. Resolve it from the turn status banner before resuming.');
             }
-            if (!status || status.generationReady) return true;
+            if (status.generationReady) return true;
             await cancellableWait(pollMs, token);
         }
         return false;
@@ -330,14 +365,13 @@ export function createSpectatorController({
                     // Pilot finished; resolve turn profiles and submit through ordinary player turn path.
                     const turnProfiles = await resolveTurnProfiles();
                     if (!isCurrentLoop(chatId, token)) return;
-                    const preCommitIdentity = getIdentity();
-                    if (waitLoadedChat && preCommitIdentity.state === 'loading' && preCommitIdentity.chatId === chatId) {
-                        await waitLoadedChat(chatId);
-                        if (!isCurrentLoop(chatId, token)) return;
-                    }
-                    const identity = getIdentity();
-                    if (identity.state !== 'loaded' || identity.chatId !== chatId || !identity.loadToken) {
-                        throw new Error('The chat must be loaded before submitting a pilot move.');
+                    const identity = await requireLoadedIdentity(chatId, token, 'submitting a pilot move');
+                    if (!identity) return;
+                    // Profile resolution can yield to a status poll. Never submit the
+                    // captured Pilot/epoch if the authoritative session moved on.
+                    if (session?.activePilotRunId !== pilotRunId || session?.authorityEpoch !== epoch) {
+                        await refreshStatus(chatId);
+                        continue;
                     }
                     let commitResult;
                     try {
@@ -371,6 +405,13 @@ export function createSpectatorController({
                         throw commitError;
                     }
                     if (!isCurrentLoop(chatId, token)) return;
+                    const validCommitResult = commitResult && typeof commitResult === 'object'
+                        && ((commitResult.committed === true && typeof commitResult.generation?.runId === 'string')
+                            || (commitResult.committed === false && typeof commitResult.session?.status === 'string'));
+                    if (!validCommitResult || (commitResult.committed === false && !commitResult.pending
+                        && ['running', 'stepping'].includes(commitResult.session?.status))) {
+                        throw new Error('The Pilot commit endpoint returned an invalid response.');
+                    }
                     // Keep the finished preview visible until the committed player
                     // message is loaded, so its reveal cursor survives the handoff.
                     if (commitResult?.committed && commitResult.generation?.runId) {
@@ -416,17 +457,14 @@ export function createSpectatorController({
                 if (!isCurrentLoop(chatId, token)) return;
                 await refreshState(chatId);
                 if (!isCurrentLoop(chatId, token)) return;
-                const preIdentity = getIdentity();
-                if (waitLoadedChat && preIdentity.state === 'loading' && preIdentity.chatId === chatId) {
-                    await waitLoadedChat(chatId);
-                    if (!isCurrentLoop(chatId, token)) return;
-                }
-                const identity = getIdentity();
-                if (identity.state !== 'loaded' || identity.chatId !== chatId || !identity.loadToken) {
-                    throw new Error('The chat must be loaded before requesting a pilot move.');
-                }
                 const pilotProfile = await resolvePilotProfile();
                 if (!isCurrentLoop(chatId, token)) return;
+                const identity = await requireLoadedIdentity(chatId, token, 'requesting a pilot move');
+                if (!identity) return;
+                if (!session || (session.status !== 'running' && session.status !== 'stepping') || !session.ownsControl) {
+                    await refreshStatus(chatId);
+                    continue;
+                }
                 const revisions = readState();
                 const epoch = session.authorityEpoch;
                 let decideResult;
@@ -460,6 +498,11 @@ export function createSpectatorController({
                     throw decideError;
                 }
                 if (!isCurrentLoop(chatId, token)) return;
+                if (!decideResult || typeof decideResult.pilotRunId !== 'string' || !decideResult.pilotRunId
+                    || typeof decideResult.session?.status !== 'string'
+                    || decideResult.session.activePilotRunId !== decideResult.pilotRunId) {
+                    throw new Error('The Pilot decision endpoint returned an invalid response.');
+                }
                 if (decideResult?.session) session = decideResult.session;
                 emit();
             }

@@ -3007,7 +3007,7 @@ export class MultihogRepository {
         const interruptMessages = draftInterrupts?.length ? draftInterrupts
             : committedInterrupts?.length ? committedInterrupts : undefined;
         return {
-            id: run.id, chatId: run.chat_id, userMessageId: run.user_message_id,
+            id: run.id, chatId: run.chat_id, userMessageId: run.user_message_id, mutationId: run.mutation_id,
             providerAccounting: readProviderAccounting(this.database, 'generation', run.id),
             mode: parse(run.prompt_snapshot_json, {}).mode || 'append',
             assistantMessageId: run.assistant_message_id, selectedVariantId: run.selected_variant_id,

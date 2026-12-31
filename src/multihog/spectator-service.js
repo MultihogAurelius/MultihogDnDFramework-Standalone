@@ -94,10 +94,11 @@ function readGenerationSummary(repository, runId) {
     if (!runId) return null;
     try {
         const run = repository.getGenerationRun(runId);
+        const mutation = run.mutationId ? null : repository.database?.prepare?.('SELECT mutation_id FROM multihog_generation_runs WHERE id = ?')?.get(runId);
         return {
             id: run.id,
             status: run.status,
-            mutationId: run.mutationId,
+            mutationId: run.mutationId || mutation?.mutation_id || null,
             userMessageId: run.userMessageId || null,
             assistantMessageId: run.assistantMessageId || null,
             selectedVariantId: run.selectedVariantId || null,
@@ -106,6 +107,103 @@ function readGenerationSummary(repository, runId) {
     } catch {
         return null;
     }
+}
+
+function staleDecision(reason) {
+    return new MultihogStateError(
+        'This pilot decision is stale and was discarded because control, orders, or the chat changed.',
+        'SPECTATOR_STALE_DECISION',
+        409,
+        { reason },
+    );
+}
+
+function discardPilotSubmission(database, chatId, pilotRunId, now = Date.now()) {
+    const current = readRow(database, chatId);
+    const pending = parseJson(current?.pending_submission_json, null);
+    if (!current || (current.active_pilot_run_id !== pilotRunId && pending?.pilotRunId !== pilotRunId)) return false;
+    database.prepare(`UPDATE multihog_spectator_sessions SET
+        revision = revision + 1,
+        active_pilot_run_id = NULL,
+        pending_submission_json = NULL,
+        updated_at = ?
+        WHERE chat_id = ? AND (active_pilot_run_id = ? OR json_extract(pending_submission_json, '$.pilotRunId') = ?)`)
+        .run(now, chatId, pilotRunId, pilotRunId);
+    return true;
+}
+
+/**
+ * Attach a queued Narrator run to its Pilot decision. In strict mode this runs
+ * inside ChatStateRepository.queueGeneration's transaction and throws to roll
+ * back both writes when authority changed. Non-strict mode is the compatibility
+ * path for older repositories and never overwrites a newer session state.
+ */
+function attachSpectatorGeneration({
+    database,
+    chatId,
+    controllerId,
+    authorityEpoch,
+    pilotRunId,
+    pending,
+    actionText,
+    nextActionHistory,
+    generation,
+    now,
+    strict = true,
+}) {
+    const current = readRow(database, chatId);
+    if (!current) throw staleDecision('authority');
+    if (current.active_generation_run_id === generation.runId) {
+        const currentPending = parseJson(current.pending_submission_json, null);
+        if (current.active_pilot_run_id === pilotRunId || currentPending?.pilotRunId === pilotRunId) {
+            database.prepare(`UPDATE multihog_spectator_sessions SET
+                revision = revision + 1, active_pilot_run_id = NULL, pending_submission_json = NULL, updated_at = ?
+                WHERE chat_id = ?`).run(now, chatId);
+            return readRow(database, chatId);
+        }
+        return current;
+    }
+
+    const currentPending = parseJson(current.pending_submission_json, null);
+    const pendingMatches = Boolean(currentPending)
+        && currentPending.pilotRunId === pilotRunId
+        && currentPending.mutationId === pending.mutationId
+        && currentPending.messageId === pending.messageId
+        && Number(currentPending.chatRevision) === Number(pending.chatRevision)
+        && Number(currentPending.ordersRevision) === Number(pending.ordersRevision)
+        && Number(currentPending.authorityEpoch) === Number(pending.authorityEpoch);
+    const authorityOk = (current.status === 'running' || current.status === 'stepping')
+        && current.controller_id === controllerId
+        && Number(current.authority_epoch) === Number(authorityEpoch)
+        && Number(current.authority_epoch) === Number(pending.authorityEpoch);
+    const ordersOk = pendingMatches && Number(current.orders_revision) === Number(pending.ordersRevision);
+    const revisionOk = pendingMatches && Number(generation.revision) === Number(pending.chatRevision) + 1;
+    const pilotOk = pendingMatches && current.active_pilot_run_id === pilotRunId && !current.active_generation_run_id;
+    if (!authorityOk || !ordersOk || !revisionOk || !pilotOk) {
+        if (!strict) return current;
+        const reason = !authorityOk ? 'authority' : (!ordersOk ? 'orders' : 'chat-revision');
+        throw staleDecision(reason);
+    }
+
+    const result = database.prepare(`UPDATE multihog_spectator_sessions SET
+        revision = revision + 1,
+        active_pilot_run_id = NULL,
+        active_generation_run_id = ?,
+        pending_submission_json = NULL,
+        last_action_message_id = ?,
+        last_action_text = ?,
+        action_history_json = ?,
+        turns_completed = turns_completed + 1,
+        updated_at = ?
+        WHERE chat_id = ? AND active_pilot_run_id = ? AND active_generation_run_id IS NULL
+            AND pending_submission_json = ?`)
+        .run(generation.runId, generation.userMessageId, actionText, JSON.stringify(nextActionHistory), now,
+            chatId, pilotRunId, current.pending_submission_json);
+    if (result.changes !== 1) {
+        if (!strict) return readRow(database, chatId);
+        throw staleDecision('authority');
+    }
+    return readRow(database, chatId);
 }
 
 function appendBounded(list, value, max = MAX_HISTORY_ITEMS) {
@@ -215,12 +313,86 @@ function serializeSession(row, { database, repository, controllerId = null, chat
     };
 }
 
+function recoverOrphanedPilot(database, chatId, now) {
+    const row = readRow(database, chatId);
+    if (!row || row.active_pilot_run_id || row.active_generation_run_id || row.pending_submission_json
+        || (row.status !== 'running' && row.status !== 'stepping') || !row.controller_id) return row;
+    const candidate = database.prepare(`SELECT id, policy_json, input_revisions_json FROM multihog_utility_runs
+        WHERE chat_id = ? AND caller_id = 'spectator-pilot'
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(chatId);
+    if (!candidate) return row;
+    const policy = parseJson(candidate.policy_json, null);
+    const input = parseJson(candidate.input_revisions_json, null);
+    const chat = database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(chatId);
+    if (!chat || !policy || !input
+        || Number(policy.authorityEpoch) !== Number(row.authority_epoch)
+        || Number(policy.ordersRevision) !== Number(row.orders_revision)
+        || Number(input.chat) !== Number(chat.revision)) return row;
+    const pending = {
+        pilotRunId: candidate.id,
+        controllerId: row.controller_id,
+        authorityEpoch: Number(row.authority_epoch),
+        ordersRevision: Number(row.orders_revision),
+        chatRevision: Number(chat.revision),
+        messageId: crypto.randomUUID(),
+        mutationId: `spectator-turn:${candidate.id}`,
+    };
+    database.prepare(`UPDATE multihog_spectator_sessions SET
+        revision = revision + 1, active_pilot_run_id = ?, pending_submission_json = ?, updated_at = ?
+        WHERE chat_id = ? AND active_pilot_run_id IS NULL AND active_generation_run_id IS NULL
+            AND pending_submission_json IS NULL`)
+        .run(candidate.id, JSON.stringify(pending), now, chatId);
+    return readRow(database, chatId);
+}
+
+function recoverOrphanedGeneration(database, chatId, now) {
+    const row = readRow(database, chatId);
+    const pending = parseJson(row?.pending_submission_json, null);
+    if (!row || row.active_generation_run_id || !pending?.pilotRunId || !pending?.mutationId) return row;
+    if (row.active_pilot_run_id && row.active_pilot_run_id !== pending.pilotRunId) return row;
+    const run = database.prepare(`SELECT id, user_message_id, assistant_message_id, mutation_id, created_at
+        FROM multihog_generation_runs WHERE chat_id = ? AND mutation_id = ?`).get(chatId, pending.mutationId);
+    if (!run?.user_message_id || run.mutation_id !== `spectator-turn:${pending.pilotRunId}`) return row;
+    const latest = database.prepare(`SELECT id FROM multihog_generation_runs
+        WHERE chat_id = ? AND mutation_id LIKE 'spectator-turn:%'
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(chatId);
+    if (latest?.id !== run.id) return row;
+    const message = database.prepare('SELECT ordinal, payload_json FROM chat_messages WHERE chat_id = ? AND message_id = ?')
+        .get(chatId, run.user_message_id);
+    const payload = parseJson(message?.payload_json, null);
+    if (!message || payload?.extra?.spectator?.pilotRunId !== pending.pilotRunId) return row;
+    if (row.last_action_message_id && row.last_action_message_id !== run.user_message_id) {
+        const last = database.prepare('SELECT ordinal FROM chat_messages WHERE chat_id = ? AND message_id = ?')
+            .get(chatId, row.last_action_message_id);
+        if (last && Number(last.ordinal) > Number(message.ordinal)) return row;
+    }
+    const alreadyCounted = row.last_action_message_id === run.user_message_id;
+    const actionText = String(payload.mes || row.last_action_text || '');
+    const history = asArray(parseJson(row.action_history_json, []));
+    const nextHistory = alreadyCounted ? history : appendBounded(history, actionText);
+    database.prepare(`UPDATE multihog_spectator_sessions SET
+        revision = revision + 1,
+        active_pilot_run_id = NULL,
+        active_generation_run_id = ?,
+        pending_submission_json = NULL,
+        last_action_message_id = ?,
+        last_action_text = ?,
+        action_history_json = ?,
+        turns_completed = turns_completed + ?,
+        updated_at = ?
+        WHERE chat_id = ? AND active_generation_run_id IS NULL AND pending_submission_json = ?`)
+        .run(run.id, run.user_message_id, actionText, JSON.stringify(nextHistory), alreadyCounted ? 0 : 1,
+            now, chatId, row.pending_submission_json);
+    return readRow(database, chatId);
+}
+
 /**
  * Reconcile any settled pilot or Narrator run attached to this spectator row.
  * Must run inside an active SQLite transaction.
  */
 function reconcileRow(database, repository, chatId, now = Date.now()) {
-    const row = readRow(database, chatId);
+    recoverOrphanedPilot(database, chatId, now);
+    const row = recoverOrphanedGeneration(database, chatId, now);
     if (!row) return null;
 
     let changed = false;
@@ -981,6 +1153,7 @@ export function commitPilotTurn({
 
     // Phase 2: Submit through the ordinary player turn path (owns its own SQLite transaction).
     let queued;
+    let attachedInQueue = false;
     try {
         queued = chats.queueGeneration({
             chatId: chat.id,
@@ -992,6 +1165,22 @@ export function commitPilotTurn({
             agentProfileIds,
             ...(mapDistanceMode === 'imperial' ? { mapDistanceMode } : {}),
             ...(combatPrefetch ? { combatPrefetch: true } : {}),
+            onGenerationQueued: ({ database: queueDatabase, generation }) => {
+                const attached = attachSpectatorGeneration({
+                    database: queueDatabase,
+                    chatId: chat.id,
+                    controllerId: cleanController,
+                    authorityEpoch,
+                    pilotRunId: cleanPilotRunId,
+                    pending: checked.pending,
+                    actionText: checked.actionText,
+                    nextActionHistory: checked.nextActionHistory,
+                    generation,
+                    now,
+                    strict: true,
+                });
+                attachedInQueue = attached?.active_generation_run_id === generation.runId;
+            },
             userMessage: {
                 name: checked.playerName,
                 is_user: true,
@@ -1009,44 +1198,31 @@ export function commitPilotTurn({
             },
         });
     } catch (error) {
-        if (error?.code === 'REVISION_CONFLICT') {
-            runInTx(database, () => {
-                const current = readRow(database, chat.id);
-                const pending = parseJson(current?.pending_submission_json, null);
-                if (current && (current.active_pilot_run_id === cleanPilotRunId || pending?.pilotRunId === cleanPilotRunId)) {
-                    database.prepare(`UPDATE multihog_spectator_sessions SET
-                        revision = revision + 1,
-                        active_pilot_run_id = NULL,
-                        pending_submission_json = NULL,
-                        updated_at = ?
-                        WHERE chat_id = ?`).run(now, chat.id);
-                }
-            });
-            throw new MultihogStateError(
-                'This pilot decision is stale and was discarded because control, orders, or the chat changed.',
-                'SPECTATOR_STALE_DECISION',
-                409,
-                { reason: 'chat-revision' },
-            );
+        if (error?.code === 'REVISION_CONFLICT' || error?.code === 'SPECTATOR_STALE_DECISION') {
+            runInTx(database, () => discardPilotSubmission(database, chat.id, cleanPilotRunId, now));
+            if (error.code === 'SPECTATOR_STALE_DECISION') throw error;
+            throw staleDecision('chat-revision');
         }
         throw error;
     }
 
-    // Phase 3: Advance the spectator session to observe the queued Narrator run.
+    // Phase 3 is idempotent for older queue implementations and for a retry whose
+    // acknowledgement was interrupted. The normal path already attached in phase 2.
     const updated = runInTx(database, () => {
-        database.prepare(`UPDATE multihog_spectator_sessions SET
-            revision = revision + 1,
-            active_pilot_run_id = NULL,
-            active_generation_run_id = ?,
-            pending_submission_json = NULL,
-            last_action_message_id = ?,
-            last_action_text = ?,
-            action_history_json = ?,
-            turns_completed = turns_completed + 1,
-            updated_at = ?
-            WHERE chat_id = ?`)
-            .run(queued.runId, queued.userMessageId, checked.actionText, JSON.stringify(checked.nextActionHistory), now, chat.id);
-        return readRow(database, chat.id);
+        if (attachedInQueue) return readRow(database, chat.id);
+        return attachSpectatorGeneration({
+            database,
+            chatId: chat.id,
+            controllerId: cleanController,
+            authorityEpoch,
+            pilotRunId: cleanPilotRunId,
+            pending: checked.pending,
+            actionText: checked.actionText,
+            nextActionHistory: checked.nextActionHistory,
+            generation: queued,
+            now,
+            strict: false,
+        });
     });
 
     return {

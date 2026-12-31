@@ -440,6 +440,63 @@ describe('spectator-controller lifecycle & scrollback', () => {
         controller.dispose();
     });
 
+    it('pauses instead of spinning on a malformed Pilot decision response', async () => {
+        const { controller, client } = makeController();
+        client.requestSpectatorDecision.mockResolvedValue({});
+        await controller.open('chat-1');
+        await controller.play();
+        await vi.waitFor(() => expect(controller.getState().errorMessage).toContain('invalid response'));
+        expect(client.requestSpectatorDecision).toHaveBeenCalledTimes(1);
+        expect(client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({ action: 'pause' }), expect.any(Object));
+        expect(controller.getState().session.status).toBe('paused');
+        controller.dispose();
+    });
+
+    it('keeps settle polling alive after a transient status failure', async () => {
+        const { controller, client, session } = makeController();
+        session.status = 'stopping';
+        session.activeGenerationRunId = 'gen-1';
+        let statusCalls = 0;
+        client.getSpectatorStatus.mockImplementation(async () => {
+            statusCalls++;
+            if (statusCalls === 2) throw new Error('temporary status transport failure');
+            if (statusCalls >= 3) {
+                session.activeGenerationRunId = null;
+                session.status = 'paused';
+                session.revision++;
+            }
+            return { session: { ...session }, character: { name: 'Aldric', hasPersona: true }, suggestedObjective: '' };
+        });
+        await controller.open('chat-1');
+        await vi.waitFor(() => expect(statusCalls).toBeGreaterThanOrEqual(3));
+        expect(controller.getState().session.status).toBe('paused');
+        expect(controller.getState().errorMessage).toBe('');
+        controller.dispose();
+    });
+
+    it('fails closed when the jobs barrier cannot be read', async () => {
+        const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: 'unavailable' }), {
+            status: 503,
+            headers: { 'content-type': 'application/json' },
+        }));
+        vi.stubGlobal('fetch', fetchMock);
+        const { controller, client } = makeController({
+            getJobsStatus: undefined,
+            getViewSignal: () => new AbortController().signal,
+        });
+        try {
+            await controller.open('chat-1');
+            await controller.play();
+            await vi.waitFor(() => expect(controller.getState().errorMessage).toContain('turn barrier'));
+            expect(client.requestSpectatorDecision).not.toHaveBeenCalled();
+            expect(client.controlSpectator).toHaveBeenCalledWith(expect.objectContaining({ action: 'pause' }), expect.any(Object));
+            expect(controller.getState().session.status).toBe('paused');
+        } finally {
+            controller.dispose();
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('waits for loading chat before committing and pauses server session if chat is unloaded', async () => {
         let identity = { state: 'loaded', chatId: 'chat-1', revision: 1, loadToken: 'tok-initial' };
         const waitLoadedChat = vi.fn(async () => {

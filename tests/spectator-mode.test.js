@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
@@ -1078,6 +1078,354 @@ describe('Spectator Mode (Ant Farm) server integration', () => {
             authorityEpoch: afterStale.session.authorityEpoch,
             pilotRunId: decided2.pilotRunId,
             loadToken: rev2.loadToken,
+            profileId: profile.id,
+        });
+        expect(committed.committed).toBe(true);
+        await coord.waitForIdle();
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(3);
+    });
+
+    test.each([
+        ['pause', 'paused'],
+        ['takeover', 'inactive'],
+    ])('rolls back the whole turn when %s lands after validation but before queueing', async (action, expectedStatus) => {
+        const rev = revisions();
+        const started = controlSpectator({
+            database: state.database,
+            repository: state,
+            chats,
+            chatId: chat.chatId,
+            action: 'play',
+            controllerId: 'tab-a',
+            expectedChatRevision: rev.expectedChatRevision,
+            loadToken: rev.loadToken,
+        });
+        const mock = mockProvider({ pilotReply: 'I enter the nave.' });
+        const coord = makeCoordinator(mock.provider);
+        const decided = requestPilotDecision({
+            database: state.database,
+            repository: state,
+            coordinator: coord,
+            chats,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+            authorityEpoch: started.session.authorityEpoch,
+            expectedSessionRevision: started.session.revision,
+            expectedOrdersRevision: started.session.ordersRevision,
+            profileId: profile.id,
+            expectedProfileRevision: profile.revision,
+            mutationId: `decide-pre-queue-${action}`,
+            ...rev,
+        });
+        await coord.waitForIdle();
+
+        const originalQueue = chats.queueGeneration;
+        chats.queueGeneration = function queueWithAuthorityRace(options) {
+            controlSpectator({
+                database: state.database,
+                repository: state,
+                chats,
+                chatId: chat.chatId,
+                action,
+                controllerId: 'tab-a',
+            });
+            return originalQueue.call(this, options);
+        };
+        let conflict;
+        try {
+            commitPilotTurn({
+                database: state.database,
+                repository: state,
+                chats,
+                chatId: chat.chatId,
+                controllerId: 'tab-a',
+                authorityEpoch: started.session.authorityEpoch,
+                pilotRunId: decided.pilotRunId,
+                loadToken: rev.loadToken,
+                profileId: profile.id,
+            });
+        } catch (error) {
+            conflict = error;
+        } finally {
+            chats.queueGeneration = originalQueue;
+        }
+
+        expect(conflict).toMatchObject({
+            code: 'SPECTATOR_STALE_DECISION',
+            status: 409,
+            details: { reason: 'authority' },
+        });
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
+        expect(state.database.prepare('SELECT id FROM multihog_generation_runs WHERE mutation_id = ?')
+            .get(`spectator-turn:${decided.pilotRunId}`)).toBeUndefined();
+        const settled = getSpectatorStatus({
+            database: state.database,
+            repository: state,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+        }).session;
+        expect(settled).toMatchObject({
+            status: expectedStatus,
+            activePilotRunId: null,
+            activeGenerationRunId: null,
+            pendingSubmission: null,
+            turnsCompleted: 0,
+        });
+    });
+
+    test('recovers a durable generation when the spectator attachment acknowledgement is interrupted', async () => {
+        const rev = revisions();
+        const started = controlSpectator({
+            database: state.database,
+            repository: state,
+            chats,
+            chatId: chat.chatId,
+            action: 'play',
+            controllerId: 'tab-a',
+            expectedChatRevision: rev.expectedChatRevision,
+            loadToken: rev.loadToken,
+        });
+        const mock = mockProvider({ pilotReply: 'I enter the nave.' });
+        const coord = makeCoordinator(mock.provider);
+        const decided = requestPilotDecision({
+            database: state.database,
+            repository: state,
+            coordinator: coord,
+            chats,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+            authorityEpoch: started.session.authorityEpoch,
+            expectedSessionRevision: started.session.revision,
+            expectedOrdersRevision: started.session.ordersRevision,
+            profileId: profile.id,
+            expectedProfileRevision: profile.revision,
+            mutationId: 'decide-interrupted-attachment',
+            ...rev,
+        });
+        await coord.waitForIdle();
+
+        const originalAfterCommit = chats.testHooks.afterCommit;
+        const afterCommit = jest.fn(originalAfterCommit);
+        afterCommit.mockImplementationOnce(() => {
+            throw new Error('injected post-queue acknowledgement failure');
+        });
+        chats.testHooks.afterCommit = afterCommit;
+        let interruption;
+        try {
+            commitPilotTurn({
+                database: state.database,
+                repository: state,
+                chats,
+                chatId: chat.chatId,
+                controllerId: 'tab-a',
+                authorityEpoch: started.session.authorityEpoch,
+                pilotRunId: decided.pilotRunId,
+                loadToken: rev.loadToken,
+                profileId: profile.id,
+            });
+        } catch (error) {
+            interruption = error;
+        } finally {
+            chats.testHooks.afterCommit = originalAfterCommit;
+        }
+        expect(interruption?.message).toBe('injected post-queue acknowledgement failure');
+        const durable = state.database.prepare('SELECT id, user_message_id FROM multihog_generation_runs WHERE mutation_id = ?')
+            .get(`spectator-turn:${decided.pilotRunId}`);
+        expect(durable).toBeTruthy();
+
+        const recovered = getSpectatorStatus({
+            database: state.database,
+            repository: state,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+        });
+        expect(recovered.session.activeGenerationRunId).toBe(durable.id);
+        expect(recovered.session.activePilotRunId).toBeNull();
+        expect(recovered.session.pendingSubmission).toBeNull();
+        expect(recovered.session.turnsCompleted).toBe(1);
+
+        const retry = commitPilotTurn({
+            database: state.database,
+            repository: state,
+            chats,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+            authorityEpoch: started.session.authorityEpoch,
+            pilotRunId: decided.pilotRunId,
+            loadToken: rev.loadToken,
+            profileId: profile.id,
+        });
+        expect(retry).toMatchObject({ committed: true, reused: true, generation: { runId: durable.id } });
+        await coord.waitForIdle();
+        const settled = getSpectatorStatus({
+            database: state.database,
+            repository: state,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+        });
+        expect(settled.session.turnsCompleted).toBe(1);
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(3);
+    });
+
+    test('reattaches a legacy orphaned generation by stable mutation identity', async () => {
+        const rev = revisions();
+        const started = controlSpectator({
+            database: state.database,
+            repository: state,
+            chats,
+            chatId: chat.chatId,
+            action: 'play',
+            controllerId: 'tab-a',
+            expectedChatRevision: rev.expectedChatRevision,
+            loadToken: rev.loadToken,
+        });
+        const mock = mockProvider({ pilotReply: 'I enter the nave.' });
+        const coord = makeCoordinator(mock.provider);
+        const decided = requestPilotDecision({
+            database: state.database,
+            repository: state,
+            coordinator: coord,
+            chats,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+            authorityEpoch: started.session.authorityEpoch,
+            expectedSessionRevision: started.session.revision,
+            expectedOrdersRevision: started.session.ordersRevision,
+            profileId: profile.id,
+            expectedProfileRevision: profile.revision,
+            mutationId: 'decide-legacy-orphan',
+            ...rev,
+        });
+        await coord.waitForIdle();
+
+        const originalQueue = chats.queueGeneration;
+        chats.queueGeneration = function queueWithoutAttachment(options) {
+            originalQueue.call(this, { ...options, onGenerationQueued: null });
+            throw new Error('injected legacy acknowledgement loss');
+        };
+        let interruption;
+        try {
+            commitPilotTurn({
+                database: state.database,
+                repository: state,
+                chats,
+                chatId: chat.chatId,
+                controllerId: 'tab-a',
+                authorityEpoch: started.session.authorityEpoch,
+                pilotRunId: decided.pilotRunId,
+                loadToken: rev.loadToken,
+                profileId: profile.id,
+            });
+        } catch (error) {
+            interruption = error;
+        } finally {
+            chats.queueGeneration = originalQueue;
+        }
+        expect(interruption?.message).toBe('injected legacy acknowledgement loss');
+        const durable = state.database.prepare('SELECT id, user_message_id FROM multihog_generation_runs WHERE mutation_id = ?')
+            .get(`spectator-turn:${decided.pilotRunId}`);
+        expect(durable).toBeTruthy();
+
+        const recovered = getSpectatorStatus({
+            database: state.database,
+            repository: state,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+        }).session;
+        expect(recovered).toMatchObject({
+            activeGenerationRunId: durable.id,
+            activePilotRunId: null,
+            pendingSubmission: null,
+            turnsCompleted: 1,
+        });
+        const retry = commitPilotTurn({
+            database: state.database,
+            repository: state,
+            chats,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+            authorityEpoch: started.session.authorityEpoch,
+            pilotRunId: decided.pilotRunId,
+            loadToken: rev.loadToken,
+            profileId: profile.id,
+        });
+        expect(retry).toMatchObject({ committed: true, reused: true, generation: { runId: durable.id } });
+        await coord.waitForIdle();
+        expect(getSpectatorStatus({
+            database: state.database,
+            repository: state,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+        }).session.turnsCompleted).toBe(1);
+        expect(chats.getChat(chat.chatId).messages).toHaveLength(3);
+    });
+
+    test('reattaches an orphaned Pilot utility run only when its authority and input revisions still match', async () => {
+        const rev = revisions();
+        const started = controlSpectator({
+            database: state.database,
+            repository: state,
+            chats,
+            chatId: chat.chatId,
+            action: 'play',
+            controllerId: 'tab-a',
+            expectedChatRevision: rev.expectedChatRevision,
+            loadToken: rev.loadToken,
+        });
+        const mock = mockProvider({ pilotReply: 'I enter the nave.' });
+        const coord = makeCoordinator(mock.provider);
+        const originalQueue = state.queueUtilityRun;
+        state.queueUtilityRun = function queueWithLostAttachment(options) {
+            originalQueue.call(this, options);
+            throw new Error('injected pilot attachment loss');
+        };
+        let interruption;
+        let decided;
+        try {
+            decided = requestPilotDecision({
+                database: state.database,
+                repository: state,
+                coordinator: coord,
+                chats,
+                chatId: chat.chatId,
+                controllerId: 'tab-a',
+                authorityEpoch: started.session.authorityEpoch,
+                expectedSessionRevision: started.session.revision,
+                expectedOrdersRevision: started.session.ordersRevision,
+                profileId: profile.id,
+                expectedProfileRevision: profile.revision,
+                mutationId: 'decide-utility-orphan',
+                ...rev,
+            });
+        } catch (error) {
+            interruption = error;
+        } finally {
+            state.queueUtilityRun = originalQueue;
+        }
+        expect(interruption?.message).toBe('injected pilot attachment loss');
+        expect(decided).toBeUndefined();
+        const durable = state.database.prepare('SELECT id FROM multihog_utility_runs WHERE mutation_id = ?')
+            .get('decide-utility-orphan');
+        expect(durable).toBeTruthy();
+
+        const recovered = getSpectatorStatus({
+            database: state.database,
+            repository: state,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+        }).session;
+        expect(recovered.activePilotRunId).toBe(durable.id);
+        expect(recovered.pendingSubmission).toMatchObject({ pilotRunId: durable.id });
+        await coord.waitForIdle();
+        const committed = commitPilotTurn({
+            database: state.database,
+            repository: state,
+            chats,
+            chatId: chat.chatId,
+            controllerId: 'tab-a',
+            authorityEpoch: started.session.authorityEpoch,
+            pilotRunId: durable.id,
+            loadToken: rev.loadToken,
             profileId: profile.id,
         });
         expect(committed.committed).toBe(true);

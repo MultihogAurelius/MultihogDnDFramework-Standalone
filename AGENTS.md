@@ -135,6 +135,8 @@ Use headless CLI harnesses in `scripts/test-*-prompt.js` only to evaluate behavi
 
 Consult [the spatial navigation dyno](docs/spatial-navigation-dyno.md) when [comparing Pilot decisions](docs/spatial-navigation-dyno.md#spectator-pilot-decisions) or testing hosted-map occupancy, Narrator Location repair, relay consistency, or duplicate-map prevention.
 
+Consult the [Direct conflict torture harness](docs/spectator-mode.md#spectator-conflict-torture-harness) when changing Spectator revision checks, authority transitions, Pilot/Narrator attachment recovery, or browser stall handling. It exercises the real server and browser controller stack against disposable databases.
+
 Consult [the campaign-balancing dyno](docs/campaign-balance-dyno.md) when evaluating whether shipped campaign content is appropriately tuned for a given party power level — completion rates, HP attrition, resource depletion, recruitment outcomes, and resting pressure across party sizes and archetypes. The running [campaign balancing log](docs/campaign-balance-log.md) records experimental conditions, results, identified problems, changes, and rejected approaches for the Cathedral of Ash balance effort.
 
 Consult the [causal divergence dyno assignment](docs/causal-divergence-dyno.md) when building the independent Diablo Bootleg world-history benchmark or comparing local and OpenRouter simulation cohorts.

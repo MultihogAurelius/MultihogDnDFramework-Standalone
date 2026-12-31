@@ -98,6 +98,8 @@ Choose **Set up Direct** from the welcome panel to open the briefing. This creat
 - **Reading history:** Scroll up during play to pause auto-scroll without stopping the game. **First unseen** jumps to the first new action since you scrolled up, and **Follow live** catches up to the bottom without advancing time.
 - **Connection:** Configure the pilot's model under **Connections & Models → Companion & Tools → AI Pilot**. Preset instructions are editable in the Prompt Library under **Direct**.
 - **Stops & safety:** Only one tab may drive a campaign at a time. Reloading or switching chats pauses further pilot decisions until you explicitly resume. Stops distinguish earned defeat, voluntary retreat, stuck loops, turn limits, and broken turns.
+- **Revision conflicts:** If chat metadata, orders, or control changes while the Pilot is deciding, Multihog discards the stale action instead of appending it. A same-tab save can refresh and retry; an edit from another tab or repeated conflicts pauses Direct with a visible error. An accepted Narrator turn still settles exactly once.
+- **Recovery:** Reopening Direct reattaches durable Pilot or Narrator work only when its saved identity and revisions still match. Retries reuse that work rather than duplicating a turn. If the turn-barrier status cannot be read, Direct pauses instead of starting another action.
 
 ## The Core Components
 

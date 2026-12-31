@@ -88,7 +88,7 @@ const RECOVERY_TABLES = Object.freeze([
     'multihog_migration_issues',
     'multihog_bench_timers', 'multihog_bench_returns', 'multihog_bench_departures',
     'multihog_narrator_tools', 'multihog_provider_accounting',
-    'multihog_utility_runs', 'multihog_image_jobs',
+    'multihog_utility_runs', 'multihog_image_jobs', 'multihog_spectator_sessions',
     'multihog_visual_subjects',
     'multihog_variant_selection', 'multihog_variant_slots', 'multihog_variant_tombstones',
     'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_stale_waivers', 'multihog_evolution_history',
@@ -2173,7 +2173,8 @@ export class ChatStateRepository {
 
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,
         userMessageId: requestedUserMessageId, mode = 'append', targetMessageId = null,
-        profileId = null, agentProfileIds = {}, instruction, continuationPrefix, skipWIAN, combatPrefetch, speakerAvatar, extensionPrompts, mapDistanceMode }, companion = null) {
+        profileId = null, agentProfileIds = {}, instruction, continuationPrefix, skipWIAN, combatPrefetch, speakerAvatar, extensionPrompts, mapDistanceMode,
+        onGenerationQueued = null }, companion = null) {
         const id = String(chatId || '');
         if (!Number.isInteger(expectedRevision) || !['append', 'swipe', 'continue', 'reply'].includes(mode)
             || (mode === 'append' && (!userMessage || typeof userMessage !== 'object'))
@@ -2196,6 +2197,9 @@ export class ChatStateRepository {
         }
         if (combatPrefetch !== undefined && typeof combatPrefetch !== 'boolean') {
             throw new ChatStateError('Invalid combat prefetch option.', 'INVALID_GENERATION_OPTIONS', 400);
+        }
+        if (onGenerationQueued !== null && typeof onGenerationQueued !== 'function') {
+            throw new ChatStateError('Invalid generation queued callback.', 'INVALID_GENERATION_OPTIONS', 400);
         }
         if (speakerAvatar !== undefined && (typeof speakerAvatar !== 'string' || !['append', 'reply'].includes(mode))) {
             throw new ChatStateError('Invalid group speaker request.', 'INVALID_GROUP_SPEAKER', 400);
@@ -2369,9 +2373,15 @@ export class ChatStateRepository {
             ) VALUES ('generation:queued', ?, ?, ?, ?, ?, ?, ?, ?)`)
                 .run(id, userMessageId, runId, nextRevision, json(inputRevisions), mutationId,
                     json({ prePromptJobId, promptSnapshotJobId, narratorJobId, draftId }), now);
-            return { chatId: id, revision: nextRevision, redoCount: 0, runId, prePromptJobId, promptSnapshotJobId, narratorJobId, draftId,
+            const queued = { chatId: id, revision: nextRevision, redoCount: 0, runId, prePromptJobId, promptSnapshotJobId, narratorJobId, draftId,
                 userMessageId, assistantMessageId, mode, inputRevisions, status: 'queued',
                 ...(storedUserMessage ? { userMessage: { message_id: userMessageId, ...storedUserMessage } } : {}) };
+            // Spectator attachment must share this transaction: a durable player turn without
+            // its generation attachment would otherwise strand Direct after an acknowledgement
+            // failure. The callback is synchronous and receives the queue connection so it can
+            // revalidate and update the spectator row before this transaction commits.
+            onGenerationQueued?.({ database: this.database, generation: queued });
+            return queued;
         } });
         this.#projectSafely(id);
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
