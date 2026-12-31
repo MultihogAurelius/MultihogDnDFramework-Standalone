@@ -13905,8 +13905,60 @@ dialog.popup.rt-help-popup {
 .rt-getstarted-link:hover { color: var(--rt-accent, var(--SmartThemeQuoteColor, #4fd1a5)); }
 .rt-getstarted-ready { max-width: 760px; margin: 0 auto 12px; text-align: left; }
 .rt-getstarted-ready .rt-getstarted-body p:first-child { margin-top: 0; }
-.rt-getstarted-actions { flex-wrap: wrap; gap: 6px; }
+.rt-getstarted-actions { max-width: 760px; margin: 18px auto 0; flex-wrap: wrap; gap: 12px; }
 .rt-getstarted-actions .menu_button { white-space: nowrap; flex: 0 0 auto; }
+.rt-getstarted-actions .rt-getstarted-action-btn {
+    gap: 8px;
+    padding: 10px 22px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.3;
+    white-space: nowrap;
+    flex: 0 0 auto;
+    backdrop-filter: blur(4px);
+    transition: background 140ms ease, border-color 140ms ease, box-shadow 160ms ease, opacity 140ms ease;
+}
+.rt-getstarted-actions .rt-getstarted-action-btn:focus-visible:enabled {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+.rt-getstarted-actions .rt-getstarted-start-btn {
+    border-color: rgba(94, 234, 212, 0.72);
+    background: rgba(20, 184, 166, 0.28);
+    color: #e6fffb;
+    box-shadow:
+        0 0 0 1px rgba(94, 234, 212, 0.35),
+        0 0 18px rgba(45, 212, 191, 0.36),
+        0 6px 20px rgba(13, 148, 136, 0.24);
+}
+.rt-getstarted-actions .rt-getstarted-start-btn:hover:enabled,
+.rt-getstarted-actions .rt-getstarted-start-btn:focus-visible:enabled {
+    border-color: rgba(153, 246, 228, 0.92);
+    background: rgba(20, 184, 166, 0.42);
+    box-shadow:
+        0 0 0 1px rgba(153, 246, 228, 0.5),
+        0 0 26px rgba(45, 212, 191, 0.54),
+        0 8px 26px rgba(13, 148, 136, 0.34);
+}
+.rt-getstarted-actions .rt-getstarted-delete-btn {
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(239, 68, 68, 0.2);
+    color: #fee2e2;
+    box-shadow:
+        0 0 0 1px rgba(248, 113, 113, 0.28),
+        0 0 16px rgba(248, 113, 113, 0.3),
+        0 6px 18px rgba(185, 28, 28, 0.2);
+}
+.rt-getstarted-actions .rt-getstarted-delete-btn:hover:enabled,
+.rt-getstarted-actions .rt-getstarted-delete-btn:focus-visible:enabled {
+    border-color: rgba(252, 165, 165, 0.9);
+    background: rgba(239, 68, 68, 0.32);
+    box-shadow:
+        0 0 0 1px rgba(252, 165, 165, 0.46),
+        0 0 24px rgba(248, 113, 113, 0.48),
+        0 8px 24px rgba(185, 28, 28, 0.3);
+}
 
 /* ── Level-Up Agent Reference Docs & Pending Banner ── */
 .rt-levelup-docs-container { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }

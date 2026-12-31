@@ -2631,8 +2631,16 @@ function openStartingOption(selector) {
 function renderChatStartControls(signal) {
     if (signal.aborted || chatElement.children('#chat-start-hint').length) return;
     const panel = $('<div>', { id: 'chat-start-hint' });
-    const start = $('<button>', { type: 'button', class: 'menu_button', id: 'start-chat-narrative', text: t`Start` });
-    const deleteChar = $('<button>', { type: 'button', class: 'menu_button redWarningBG', id: 'delete-chat-character', text: t`Delete Character & Empty Memo` });
+    const start = $('<button>', {
+        type: 'button',
+        class: 'rt-spectator-btn rt-spectator-btn-primary rt-getstarted-action-btn rt-getstarted-start-btn',
+        id: 'start-chat-narrative',
+    }).append($('<i>', { class: 'fa-solid fa-play', 'aria-hidden': 'true' }), document.createTextNode(t`Start`));
+    const deleteChar = $('<button>', {
+        type: 'button',
+        class: 'rt-spectator-btn rt-spectator-btn-danger rt-getstarted-action-btn rt-getstarted-delete-btn',
+        id: 'delete-chat-character',
+    }).append($('<i>', { class: 'fa-solid fa-trash-can', 'aria-hidden': 'true' }), document.createTextNode(t`Delete Character & Empty Memo`));
     const available = () => !signal.aborted && getChatIdentity().state === 'loaded' && !chat.length && !is_send_press;
     const controls = start.add(deleteChar);
     let working = false;
@@ -2824,7 +2832,6 @@ function renderChatStartControls(signal) {
                     ),
                 ),
             ),
-            $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(start, deleteChar),
             $('<p>', { class: 'rt-getstarted-help-note' }).append(
                 document.createTextNode(t`💡 If you want portraits to be auto-generated (recommended), set up the `),
                 imageGenLink,
@@ -2832,6 +2839,7 @@ function renderChatStartControls(signal) {
                 portraitSettingsLink,
                 document.createTextNode(t` in Multihog.`),
             ),
+            $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(start, deleteChar),
         ];
     }
 

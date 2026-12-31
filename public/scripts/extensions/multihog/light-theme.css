@@ -1561,6 +1561,42 @@ body.rt-theme-light-active .rt-spectator-btn-danger:focus-visible:enabled {
     background: rgba(239, 68, 68, 0.18);
     border-color: rgba(185, 28, 28, 0.68);
 }
+body.rt-theme-light-active .rt-getstarted-actions .rt-getstarted-start-btn {
+    border-color: rgba(15, 118, 110, 0.64);
+    background: rgba(13, 148, 136, 0.16);
+    color: #0f524d;
+    box-shadow:
+        0 0 0 1px rgba(15, 118, 110, 0.24),
+        0 0 16px rgba(13, 148, 136, 0.24),
+        0 4px 14px rgba(15, 118, 110, 0.14);
+}
+body.rt-theme-light-active .rt-getstarted-actions .rt-getstarted-start-btn:hover:enabled,
+body.rt-theme-light-active .rt-getstarted-actions .rt-getstarted-start-btn:focus-visible:enabled {
+    border-color: rgba(15, 118, 110, 0.85);
+    background: rgba(13, 148, 136, 0.26);
+    box-shadow:
+        0 0 0 1px rgba(15, 118, 110, 0.36),
+        0 0 22px rgba(13, 148, 136, 0.36),
+        0 6px 18px rgba(15, 118, 110, 0.2);
+}
+body.rt-theme-light-active .rt-getstarted-actions .rt-getstarted-delete-btn {
+    border-color: rgba(185, 28, 28, 0.56);
+    background: rgba(239, 68, 68, 0.12);
+    color: #7f1d1d;
+    box-shadow:
+        0 0 0 1px rgba(185, 28, 28, 0.2),
+        0 0 14px rgba(220, 38, 38, 0.2),
+        0 4px 14px rgba(185, 28, 28, 0.12);
+}
+body.rt-theme-light-active .rt-getstarted-actions .rt-getstarted-delete-btn:hover:enabled,
+body.rt-theme-light-active .rt-getstarted-actions .rt-getstarted-delete-btn:focus-visible:enabled {
+    border-color: rgba(185, 28, 28, 0.82);
+    background: rgba(239, 68, 68, 0.22);
+    box-shadow:
+        0 0 0 1px rgba(185, 28, 28, 0.32),
+        0 0 20px rgba(220, 38, 38, 0.32),
+        0 6px 18px rgba(185, 28, 28, 0.18);
+}
 body.rt-theme-light-active .rt-spectator-pilot-stream {
     border-color: rgba(15, 118, 110, 0.28);
     background: rgba(204, 251, 241, 0.65);
