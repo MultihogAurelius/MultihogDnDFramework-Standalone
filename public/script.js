@@ -2789,6 +2789,28 @@ function renderChatStartControls(signal) {
                     if (!signal.aborted) toastr.error(error.message);
                 }
             });
+        const imageGenLink = $('<a>', { href: '#', class: 'rt-getstarted-link', id: 'open-image-gen-settings', title: t`Open Image Generation extension settings` })
+            .text(t`Image Generation extension`)
+            .on('click', async (event) => {
+                event.preventDefault();
+                try {
+                    const { openImageGenerationSettings } = await import('./scripts/multihog/image-generation-settings-link.js');
+                    await openImageGenerationSettings({ openDrawer: doNavbarIconClick, closeOverlay: () => {} });
+                } catch (error) {
+                    if (!signal.aborted) toastr.error(error.message);
+                }
+            });
+        const portraitSettingsLink = $('<a>', { href: '#', class: 'rt-getstarted-link', id: 'open-portrait-settings', title: t`Open Multihog Portrait settings` })
+            .text(t`Portrait settings`)
+            .on('click', async (event) => {
+                event.preventDefault();
+                try {
+                    const { openSettingsOverlay } = await import('./scripts/extensions/multihog/src/ui/settings-overlay.js');
+                    openSettingsOverlay('portraits');
+                } catch (error) {
+                    if (!signal.aborted) toastr.error(error.message);
+                }
+            });
         return [
             $('<h3>', { class: 'rt-getstarted-title' }).text(t`✅ Character created!`),
             $('<div>', { class: 'rt-getstarted-card rt-getstarted-ready' }).append(
@@ -2803,6 +2825,13 @@ function renderChatStartControls(signal) {
                 ),
             ),
             $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(start, deleteChar),
+            $('<p>', { class: 'rt-getstarted-help-note' }).append(
+                document.createTextNode(t`💡 If you want portraits to be auto-generated (recommended), set up the `),
+                imageGenLink,
+                document.createTextNode(t`, then adjust `),
+                portraitSettingsLink,
+                document.createTextNode(t` in Multihog.`),
+            ),
         ];
     }
 
