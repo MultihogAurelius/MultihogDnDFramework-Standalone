@@ -230,7 +230,7 @@ Show an estimated model call count before launch. The default full run expects e
 
 Show elapsed time, the current operation and entity progress. Allow cancellation between operations. Permit at most one automatic retry per failed generation batch, retaining successful work. After that, stop for manual retry. Reconcile uncertain writes before retrying and never automatically replay an opening message.
 
-Saved worlds now provide reusable starting settings. The empty chat in [public/script.js](../public/script.js) offers **Start** and **Generate Opening Scene** after character creation. The standalone Scenario Library picker and narrator shortcut have been retired. Existing chat metadata remains readable.
+Saved worlds now provide reusable starting settings. The empty chat in [public/script.js](../public/script.js) offers **Start**, **Generate Opening Scene**, and **Guided Opener** (expandable one-time opening instructions passed to `campaignOpeningInstruction`) after character creation. The standalone Scenario Library picker and narrator shortcut have been retired. Existing chat metadata remains readable.
 
 Keep button labels on one line and allow control groups to wrap on narrow screens.
 

@@ -169,7 +169,7 @@ Campaign-scoped settings and setup flows require an open chat. When no chat is o
 
 If **Instant Action** is running or Advanced is open as a new chat opens, the tracker keeps the in-progress setup visible through the transition.
 
-Once a character exists in the tracker memo on an empty chat, the starting options are replaced by a **Character created!** screen. Choose **Start** for a quick opening or **Generate Opening Scene** for the narrated **Who You Are** and **What You Know** briefing. Leave automatic starter messages off if you want to choose later. In Play mode you can also write your own opening. Click **Raw View** (or the **≡** button in the tracker header) to edit the character sheet manually, or use **Delete Character & Empty Memo** to clear the tracker memo (and optionally remove a linked PC Card) and return to the setup options.
+Once a character exists in the tracker memo on an empty chat, the starting options are replaced by a **Character created!** screen. Choose **Start** for a quick opening, **Generate Opening Scene** for the narrated **Who You Are** and **What You Know** briefing, or **Guided Opener** to expand an instructions box and add one-time guidance (sent only for that opening scene, never saved to later turns). Leave automatic starter messages off if you want to choose later. In Play mode you can also write your own opening. Click **Raw View** (or the **≡** button in the tracker header) to edit the character sheet manually, or use **Delete Character & Empty Memo** to clear the tracker memo (and optionally remove a linked PC Card) and return to the setup options.
 
 #### Instant Action
 

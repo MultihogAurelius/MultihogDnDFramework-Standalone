@@ -13933,6 +13933,60 @@ dialog.popup.rt-help-popup {
     background: rgba(149, 95, 220, 0.33);
     border-color: currentColor;
 }
+.rt-getstarted-actions .rt-getstarted-guided-btn {
+    color: #fde68a;
+    background: rgba(245, 158, 11, 0.16);
+    border-color: rgba(251, 191, 36, 0.65);
+}
+.rt-getstarted-actions .rt-getstarted-guided-btn:hover:enabled,
+.rt-getstarted-actions .rt-getstarted-guided-btn:focus-visible:enabled,
+.rt-getstarted-actions .rt-getstarted-guided-btn[aria-expanded="true"] {
+    background: rgba(245, 158, 11, 0.3);
+    border-color: currentColor;
+}
+.rt-getstarted-actions .rt-getstarted-cancel-btn {
+    color: #e2e8f0;
+    background: rgba(148, 163, 184, 0.14);
+    border-color: rgba(148, 163, 184, 0.5);
+}
+.rt-getstarted-actions .rt-getstarted-cancel-btn:hover:enabled,
+.rt-getstarted-actions .rt-getstarted-cancel-btn:focus-visible:enabled {
+    background: rgba(148, 163, 184, 0.28);
+    border-color: currentColor;
+}
+.rt-getstarted-guided {
+    max-width: 760px;
+    margin: 12px auto 0;
+    padding: 12px 14px;
+    border: 1px solid rgba(251, 191, 36, 0.45);
+    border-radius: 10px;
+    background: rgba(8, 10, 14, 0.8);
+    backdrop-filter: blur(4px);
+    text-align: left;
+}
+.rt-getstarted-guided[hidden] { display: none; }
+.rt-getstarted-guided-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #fde68a;
+}
+.rt-getstarted-guided-label small {
+    font-size: 12px;
+    font-weight: 400;
+    color: rgba(226, 232, 240, 0.78);
+}
+.rt-getstarted-guided-input {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    min-height: 68px;
+    margin: 0;
+}
+.rt-getstarted-guided-actions { margin-top: 10px; }
 .rt-getstarted-actions .rt-getstarted-start-btn {
     border-color: rgba(94, 234, 212, 0.72);
     background: rgba(20, 184, 166, 0.28);

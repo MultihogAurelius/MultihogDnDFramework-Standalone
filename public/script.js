@@ -2644,16 +2644,60 @@ function renderChatStartControls(signal) {
         class: 'rt-spectator-btn rt-getstarted-action-btn rt-getstarted-opening-btn',
         id: 'generate-opening-scene',
     }).append($('<i>', { class: 'fa-solid fa-book-open', 'aria-hidden': 'true' }), document.createTextNode(t`Generate Opening Scene`));
+    const guidedToggle = $('<button>', {
+        type: 'button',
+        class: 'rt-spectator-btn rt-getstarted-action-btn rt-getstarted-guided-btn',
+        id: 'guided-opening-scene',
+        'aria-expanded': 'false',
+        'aria-controls': 'guided-opening-panel',
+    }).append($('<i>', { class: 'fa-solid fa-wand-magic-sparkles', 'aria-hidden': 'true' }), document.createTextNode(t`Guided Opener`));
+    const guidedInput = $('<textarea>', {
+        id: 'guided-opening-instructions',
+        class: 'text_pole rt-getstarted-guided-input',
+        rows: 3,
+        maxlength: 3000,
+        placeholder: t`e.g. Open in media res at dusk in the tavern yard, arriving with a sealed letter for the guildmaster.`,
+    });
+    const guidedSubmit = $('<button>', {
+        type: 'button',
+        class: 'rt-spectator-btn rt-getstarted-action-btn rt-getstarted-opening-btn',
+        id: 'guided-opening-submit',
+    }).append($('<i>', { class: 'fa-solid fa-book-open', 'aria-hidden': 'true' }), document.createTextNode(t`Generate Opening Scene`));
+    const guidedCancel = $('<button>', {
+        type: 'button',
+        class: 'rt-spectator-btn rt-getstarted-action-btn rt-getstarted-cancel-btn',
+        id: 'guided-opening-cancel',
+    }).text(t`Cancel`);
+    const guidedPanel = $('<div>', {
+        id: 'guided-opening-panel',
+        class: 'rt-getstarted-guided',
+        hidden: true,
+    }).append(
+        $('<label>', { class: 'rt-getstarted-guided-label', for: 'guided-opening-instructions' }).append(
+            $('<span>').text(t`Opening Narration Instructions`),
+            $('<small>').text(t`One-time guidance for the opening scene only — never saved to later turns.`),
+        ),
+        guidedInput,
+        $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions rt-getstarted-guided-actions' }).append(guidedSubmit, guidedCancel),
+    );
     const deleteChar = $('<button>', {
         type: 'button',
         class: 'rt-spectator-btn rt-spectator-btn-danger rt-getstarted-action-btn rt-getstarted-delete-btn',
         id: 'delete-chat-character',
     }).append($('<i>', { class: 'fa-solid fa-trash-can', 'aria-hidden': 'true' }), document.createTextNode(t`Delete Character & Empty Memo`));
     const available = () => !signal.aborted && getChatIdentity().state === 'loaded' && !chat.length && !is_send_press;
-    const controls = start.add(opening).add(deleteChar);
+    const controls = start.add(opening).add(guidedToggle).add(guidedSubmit).add(guidedCancel).add(guidedInput).add(deleteChar);
     let working = false;
     let openingCommit;
     let currentMode = '';
+
+    function setGuidedOpen(open, { focus = false } = {}) {
+        guidedPanel.prop('hidden', !open);
+        guidedToggle.attr('aria-expanded', String(open));
+        if (focus) {
+            (open ? guidedInput : guidedToggle)[0]?.focus();
+        }
+    }
 
     async function run(action) {
         if (working || !available()) return;
@@ -2701,7 +2745,7 @@ function renderChatStartControls(signal) {
         dispatchChatStart();
     }));
 
-    opening.on('click', () => run(async () => {
+    async function runOpening(instructions = '') {
         const chatId = getChatIdentity().chatId;
         const [{ campaignOpeningInstruction, openingEntries }, { readCampaignLoreSelection }] = await Promise.all([
             import('./scripts/multihog/campaign-opening.js'), import('./scripts/multihog/lore-catalog.js'), flushStateSaves(),
@@ -2714,13 +2758,32 @@ function renderChatStartControls(signal) {
             tracker: readStateComponent('tracker', { chatId, fields: ['currentMemo', 'playerCharacter'] }).value,
             config: readStateComponent('campaign-config', { chatId, fields: ['economyAnchor'] }).value,
             scenario: chat_metadata.multihogScenario,
+            instructions: String(instructions || '').trim(),
             openingDirectionsTemplate: readStateComponent('global-config', { fields: ['adventureOpeningInstructionPrompt'] }).value.adventureOpeningInstructionPrompt?.trim() || undefined,
             entries: rows.map(row => ({ id: row.id, category: row.category, label: row.entry.comment,
                 body: [row.renderedCore, row.entry.content].filter(Boolean).join('\n') })),
         });
         const result = await startEmptyChatOpening({ instruction, source: 'adventure-wizard-opening', callerSignal: signal, targetChatId: chatId });
         if (!result?.detached) dispatchChatStart();
-    }));
+    }
+
+    opening.on('click', () => run(() => runOpening()));
+    guidedToggle.on('click', () => {
+        if (working || !available()) return;
+        const nextOpen = guidedPanel.prop('hidden');
+        setGuidedOpen(nextOpen, { focus: true });
+    });
+    guidedCancel.on('click', () => setGuidedOpen(false, { focus: true }));
+    guidedSubmit.on('click', () => run(() => runOpening(guidedInput.val())));
+    guidedInput.on('keydown', (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+            event.preventDefault();
+            run(() => runOpening(guidedInput.val()));
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            setGuidedOpen(false, { focus: true });
+        }
+    });
 
     deleteChar.on('click', () => run(async () => {
         const identity = getChatIdentity();
@@ -2861,7 +2924,7 @@ function renderChatStartControls(signal) {
             $('<div>', { class: 'rt-getstarted-card rt-getstarted-ready' }).append(
                 $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text('🎲'),
                 $('<div>', { class: 'rt-getstarted-body' }).append(
-                    $('<p>').text(t`Choose Start for a quick opening or Generate Opening Scene for a briefing on who you are and what you know. In Play mode, you can also write your own opening.`),
+                    $('<p>').text(t`Choose Start for a quick opening, Generate Opening Scene for a briefing on who you are and what you know, or Guided Opener to add one-time instructions. In Play mode, you can also write your own opening.`),
                     $('<p>').append(
                         document.createTextNode(t`To edit your character sheet manually, switch to `),
                         rawViewLink,
@@ -2876,7 +2939,8 @@ function renderChatStartControls(signal) {
                 portraitSettingsLink,
                 document.createTextNode(t` in Multihog.`),
             ),
-            $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(start, opening, deleteChar),
+            $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(start, opening, guidedToggle, deleteChar),
+            guidedPanel,
         ];
     }
 
@@ -2899,6 +2963,8 @@ function renderChatStartControls(signal) {
         currentMode = nextMode;
         panel.attr('data-mode', nextMode);
         controls.detach();
+        guidedPanel.detach();
+        setGuidedOpen(false);
         panel.empty().append(...buildPlayModes(), ...(nextMode === 'character-created' ? buildCharacterCreatedContent() : buildOnboardingContent()));
         chatElement[0].dispatchEvent(new Event('multihog-chat-start-mode'));
     }
