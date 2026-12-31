@@ -1,14 +1,14 @@
 # Multihog — RPG & Simulation Sandbox
 
-*Build a world. Play in it. Watch it evolve.*
-
 Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** built on SillyTavern (with heavy debloating and modernization). Play a campaign with an AI game master, or set the starting conditions and watch a world develop on its own. You can step into that world's history as a character and live with the consequences. Or not. Multihog is exactly as direct-controlled as you prefer. A simulation nerd like me can set up an obstacle course for a fun character they created, then just sit back and watch the show. Someone looking for a hands-on RPG can control the character themselves and get a full-fledged RPG experience.
 
 > Early snow closes the only mountain pass. The town has a week's worth of grain. Who gets fed?
 
-**Play.** Recruit a guide, bargain with the merchants, or lead a caravan over the pass yourself. Describe what you try in your own words. The Narrator judges the attempt, Multihog rolls the dice, and your party's wounds, supplies, spells, and relationships carry forward. Use the default mix of D&D rules or describe your own system in plain language.
+**Play the campaign.** Recruit a guide, bargain with the merchants, or lead a caravan over the pass yourself. Describe what you try in your own words. The Narrator judges the attempt, Multihog rolls the dice, and your party's wounds, supplies, spells, and relationships carry forward. Use the default mix of D&D rules or describe your own system in plain language.
 
-**Direct.** Give the AI Pilot a mission like “get the grain through without hurting anyone.” Watch your character weigh the risks and act. Pause to change orders, or take direct control if the caravan gets into trouble.
+**Run the simulation.** Close the pass, advance time, and see how people and factions respond. Follow journeys on the map and read the Chronicle to trace how a delayed shipment might lead to a raid. Try the same world again with the pass open. You can run the whole experiment without creating a character.
+
+**Watch an AI play.** In Spectator Mode, give the AI a goal like “get the grain through at any cost” or ask it to play a character who refuses to steal. Watch its decisions unfold, optionally steer it with instructions.
 
 [Installation](#installation) · [Player guide](public/scripts/extensions/multihog/docs/multihogDnDdoc.md) · [Discord](https://discord.gg/df66uFQYU6) · [Dev blogs](https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions)
 
@@ -43,9 +43,8 @@ https://github.com/user-attachments/assets/d60295d1-c54d-44da-9702-b6c27e6232d0
 
 On the welcome screen, use the **World** bar to select a saved world, or open **Manage / Create** to pick a starter world, generate one, or import a shared world.
 
-Choose [Play or Direct](public/scripts/extensions/multihog/docs/multihogDnDdoc.md#play-and-direct) in an empty chat. Use **Instant Action** for a quick start or **Character Creator** to build your character in detail.
-
-You can also experiment with a saved world in **Simulate (beta)** before starting a campaign. Close the pass, advance time by a week and check the Chronicle to see how the town coped.
+- Choose **Instant Action** for a quick start or **Character Creator** to build your character in detail. Once in play, you can hand the character to the AI in [Spectator Mode](public/scripts/extensions/multihog/docs/multihogDnDdoc.md#spectator-mode-ant-farm).
+- Choose **Simulate** to advance a saved world. Try adding an event like *Early snow closes the mountain pass* and advancing one day.
 
 ## Updates
 
