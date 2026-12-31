@@ -273,8 +273,7 @@ export function installSpectatorUi({
     const saveOrdersBtn = makeButton(doc, 'Save orders', { icon: 'fa-floppy-disk' });
     const drawerPlayBtn = makeButton(doc, 'Start Pilot', { className: 'rt-spectator-btn-primary', icon: 'fa-play' });
     const drawerStepBtn = makeButton(doc, 'Step', { icon: 'fa-forward-step' });
-    const closeDrawerBtn = makeButton(doc, 'Close', { icon: 'fa-xmark' });
-    drawerActions.append(saveOrdersBtn, drawerPlayBtn, drawerStepBtn, closeDrawerBtn);
+    drawerActions.append(saveOrdersBtn, drawerPlayBtn, drawerStepBtn);
 
     const handoff = el(doc, 'div', 'rt-spectator-handoff');
     const question = el(doc, 'span');
@@ -474,7 +473,10 @@ export function installSpectatorUi({
         nextActionBtn.hidden = isAuto || editing || preparing;
         playPauseBtn.hidden = (!isAuto && !isRunning) || editing || preparing;
         if (isRunning) nextActionBtn.hidden = true;
-        ordersBtn.hidden = editing;
+        ordersBtn.hidden = false;
+        ordersBtn.setAttribute('aria-expanded', String(editing));
+        ordersBtn.querySelector('span').textContent = editing ? 'Close' : 'Orders & controls';
+        ordersBtn.querySelector('i').className = `fa-solid ${editing ? 'fa-xmark' : 'fa-sliders'} fa-fw`;
         saveOrdersBtn.querySelector('span').textContent = preparing ? 'Save briefing' : 'Save orders';
         drawerPlayBtn.querySelector('span').textContent = turns ? 'Resume' : 'Start Pilot';
         drawerPlayBtn.title = 'Play continuously until you pause or reach a stop';
@@ -549,7 +551,6 @@ export function installSpectatorUi({
         syncPresetToggle();
         syncCyoaToggle(disabled);
         drawer.hidden = !editing || confirming;
-        closeDrawerBtn.disabled = disabled;
         if (!active) handoff.hidden = true;
         drawerPlayBtn.disabled = disabled || isStopping;
         drawerStepBtn.disabled = disabled || isStopping;
@@ -689,6 +690,9 @@ export function installSpectatorUi({
             const s = controller.getState().session;
             if (s?.status === 'running' || s?.status === 'stepping') void controller.pause();
             lastHydratedKey = '';
+        } else {
+            draftDirty = false;
+            lastHydratedKey = '';
         }
         controller.setDrawerOpen(opening);
     });
@@ -780,11 +784,6 @@ export function installSpectatorUi({
         const patch = readDraftPatch();
         draftDirty = false;
         await controller.step({ configPatch: patch });
-    });
-    closeDrawerBtn.addEventListener('click', () => {
-        draftDirty = false;
-        lastHydratedKey = '';
-        controller.setDrawerOpen(false);
     });
 
     function startPilotFromOpening(state) {
