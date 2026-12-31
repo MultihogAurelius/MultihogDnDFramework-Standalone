@@ -3,6 +3,8 @@ import { getSmoothStreamingDelay } from '../../../../multihog/generation-draft-d
 import { advancePilotRevealCursor, buildPilotRevealTarget } from '../../../../multihog/spectator-pilot.js';
 
 const STORY_MODE_KEY = 'rpg_tracker_story_mode';
+const PILOT_THOUGHT_PAUSE_MS = 1000;
+const PILOT_ACTION_END_PAUSE_MS = 1000;
 
 /** A view over native message nodes. Never replace the transcript or its composer. */
 export function installStoryMode({ getChat, getPortrait = () => '', showMoreMessages, autoScroll = () => true, isGenerating = () => false, undoPending = null }) {
@@ -88,6 +90,7 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
     let pilotStream = { active: false, pending: false, text: '', thinking: false };
     let pilotRevealTarget = '';
     let pilotRevealShown = 0;
+    let pilotThoughtBreak = 0;
     let pilotRevealTimer = null;
     let pilotEndBeatTimer = null;
     let pilotHolding = false;
@@ -132,17 +135,19 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
             if (now - due > 1500) due = now - 50;
             while (pilotRevealShown < pilotRevealTarget.length) {
                 const char = String.fromCodePoint(pilotRevealTarget.codePointAt(pilotRevealShown));
-                const next = due + getSmoothStreamingDelay(char, speed);
+                const delayMs = pilotThoughtBreak > 0 && pilotRevealShown === pilotThoughtBreak
+                    ? PILOT_THOUGHT_PAUSE_MS
+                    : getSmoothStreamingDelay(char, speed);
+                const next = due + delayMs;
                 if (next > now) break;
                 due = next;
                 pilotRevealShown += char.length;
             }
             if (pilotRevealShown >= pilotRevealTarget.length && !pilotStream.active && !pilotStream.pending && pilotEndBeatTimer === null) {
-                const beatMs = Math.min(600, Math.max(150, getSmoothStreamingDelay(pilotRevealTarget.slice(-1), readSmoothSpeed())));
                 pilotEndBeatTimer = setTimeout(() => {
                     pilotEndBeatTimer = null;
                     if (enabled) render();
-                }, beatMs);
+                }, PILOT_ACTION_END_PAUSE_MS);
             }
             if (pilotRevealShown < pilotRevealTarget.length) pilotRevealTimer = requestAnimationFrame(reveal);
             render();
@@ -271,6 +276,7 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
         });
         let pilotDisplayText = initialDisplay;
         let pilotAnimating = false;
+        pilotThoughtBreak = thought && prefix.endsWith('\n') ? thought.length : 0;
         if ((livePilot && !pilotStream.text && !thought) || (pilotWaiting && !livePilot)) {
             if (!pilotRevealTarget) {
                 stopPilotReveal();
@@ -316,6 +322,7 @@ export function installStoryMode({ getChat, getPortrait = () => '', showMoreMess
             stopPilotReveal();
             pilotRevealTarget = '';
             pilotRevealShown = 0;
+            pilotThoughtBreak = 0;
         }
         const shouldHoldNarrator = Boolean(
             enabled
