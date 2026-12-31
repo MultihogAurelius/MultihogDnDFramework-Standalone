@@ -620,7 +620,9 @@ export function installSpectatorUi({
     }
 
     async function chooseMode(event) {
-        const button = event.target.closest?.('#chat > #chat-start-hint [data-play-spec], .rpg-tracker-panel .rt-onboarding-hero [data-brief-pilot]');
+        const card = event.target.closest?.('#chat > #chat-start-hint .rt-play-mode');
+        const button = event.target.closest?.('#chat > #chat-start-hint [data-play-spec], .rpg-tracker-panel .rt-onboarding-hero [data-brief-pilot]')
+            || card?.querySelector('[data-play-spec]');
         if (!button || button.disabled || button.closest('.mes')) return;
         if (getChatIdentity().state === 'unloaded' && button.hasAttribute('data-brief-pilot')) {
             button.disabled = true;
@@ -642,8 +644,20 @@ export function installSpectatorUi({
         if (state.busy || !state.chatId || state.chatId !== getChatIdentity().chatId) return;
         const active = state.session && state.session.status !== 'inactive';
         if (button.dataset.playSpec === 'play') {
-            if (active) requestHandoff();
-            else doc.querySelector('#chat-start-hint .rt-getstarted-list .rt-getstarted-link, #start-chat-narrative')?.focus();
+            if (active) {
+                const canSwitchImmediately = !getChat().length
+                    && !['running', 'stepping', 'stopping'].includes(state.session.status);
+                if (canSwitchImmediately) {
+                    handoff.hidden = true;
+                    draftDirty = false;
+                    lastHydratedKey = '';
+                    await controller.takeOver();
+                } else {
+                    requestHandoff();
+                }
+            } else {
+                doc.querySelector('#chat-start-hint .rt-getstarted-list .rt-getstarted-link, #start-chat-narrative')?.focus();
+            }
         } else if (active) {
             if (['running', 'stepping'].includes(state.session.status)) void controller.pause();
             handoff.hidden = true;

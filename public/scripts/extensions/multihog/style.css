@@ -16505,6 +16505,7 @@ html.rt-cyoa-active #send_textarea::placeholder {
     border-radius: 12px;
     color: #eef3fa;
     text-align: left;
+    cursor: pointer;
     transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
 }
 .rt-play-mode:has([data-play-spec="direct"]) { --spec-accent: #5eead4; }
