@@ -78,6 +78,24 @@ describe('format-independent EXACT patches', () => {
         expect(apply([exact('CHARACTER', 'HP: 11/11', '[/CHARACTER]')]).applied).toBe(0);
         expect(extractTrackerPatches(fatigue, false, true).error).toBeTruthy();
     });
+
+    test('normalizes bracketed section names and skips no-op EXACT patches', () => {
+        const bracketed = exact('[CHARACTER]', 'FP: 11/11', 'FP: 9/11');
+        const spaced = exact('[ MANA ]', '| Fire | 3 |', '| Fire | 2 |');
+        const noop = exact('CHARACTER', 'HP: 11/11', 'HP: 11/11');
+        const result = apply([bracketed, spaced, noop]);
+        expect(result.applied).toBe(2);
+        expect(result.memo).toBe(original.replace('FP: 11', 'FP: 9').replace('Fire | 3', 'Fire | 2'));
+
+        const onlyNoop = extractTrackerPatches(noop, true);
+        expect(onlyNoop.error).toBeUndefined();
+        expect(onlyNoop.requests).toEqual([]);
+        expect(onlyNoop.memo).toBe('');
+
+        expect(extractTrackerPatches(exact('[]', 'FP: 11/11', 'FP: 9/11'), true).error).toContain('bare section name');
+        expect(extractTrackerPatches(exact('CH[AR]', 'FP: 11/11', 'FP: 9/11'), true).error).toContain('bare section name');
+        expect(extractTrackerPatches(fatigue + '\n' + fatigue, true).error).toContain('bare section name');
+    });
 });
 
 const modules = { character: true, party: true, spells: true };

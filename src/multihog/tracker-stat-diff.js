@@ -188,10 +188,15 @@ export function extractTrackerPatches(response, enabled, xpEnabled = false) {
         }
         if (lineEdit) {
             const old = data.Old ?? data.After;
-            const section = data.Section.toUpperCase();
+            const section = data.Section.replace(/^\[(.*)\]$/, '$1').trim().toUpperCase();
             const key = JSON.stringify([section, old, context]);
-            if (selectors.has(key) || old === data.New || /[[\]]/.test(section)) {
+            if (!section || selectors.has(key) || /[[\]]/.test(section)) {
                 addError(`${patchLabel(patchNumber)}: Use one change per line with a bare section name.`);
+                continue;
+            }
+            if (action === 'EXACT' && old === data.New) {
+                memo += response.slice(end, start);
+                end = after;
                 continue;
             }
             selectors.add(key);
