@@ -14,7 +14,7 @@ import { lookupCustomPortraitSrc, resolvePortraitSrcForPlayerCharacter } from '.
 describe('saving campaign cards to the library', () => {
     beforeEach(() => {
         vi.resetAllMocks();
-        vi.stubGlobal('toastr', { success: vi.fn(), error: vi.fn() });
+        vi.stubGlobal('toastr', { success: vi.fn(), warning: vi.fn(), error: vi.fn() });
         readNpcLibrary.mockReturnValue([]);
         resolvePortraitSrcForPlayerCharacter.mockReturnValue('/player.png');
     });
@@ -41,5 +41,17 @@ describe('saving campaign cards to the library', () => {
     it('saves the player portrait for a player card', async () => {
         await saveCampaignNpcToLibrary({ name: 'Sera' }, { isPlayer: true });
         expect(saveNpcToLibrary.mock.calls[0][0]).toMatchObject({ name: 'Sera', portraitSrc: '/player.png' });
+    });
+
+    it('still saves the card without its portrait when an external URL cannot be downloaded', async () => {
+        lookupCustomPortraitSrc.mockReturnValue('https://stardewvalleywiki.com/mediawiki/images/en/8/88/Abigail.png');
+        saveNpcToLibrary
+            .mockRejectedValueOnce(new Error('Remote image host returned HTTP 403.'))
+            .mockResolvedValueOnce({ id: 'saved-id', name: 'Abigail' });
+        await saveCampaignNpcToLibrary({ label: 'Abigail', id: 7 });
+        expect(saveNpcToLibrary).toHaveBeenCalledTimes(2);
+        expect(saveNpcToLibrary.mock.calls[1][0]).not.toHaveProperty('portraitSrc');
+        expect(toastr.warning).toHaveBeenCalledWith(expect.stringContaining('without its remote portrait'), 'Library');
+        expect(toastr.error).not.toHaveBeenCalled();
     });
 });

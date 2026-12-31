@@ -330,10 +330,10 @@ describe('SQLite managed image imports', () => {
         })).rejects.toMatchObject({ code: 'INVALID_IMAGE_REQUEST', status: 400 });
         await expect(fetchRemoteImage('https://cdn.example.com/404', {
             fetchImpl: async () => ({ status: 404, ok: false, body: { destroy() {} } }),
-        })).rejects.toMatchObject({ code: 'REMOTE_IMAGE_FETCH_FAILED', status: 502 });
+        })).rejects.toMatchObject({ code: 'REMOTE_IMAGE_FETCH_FAILED', status: 422 });
         await expect(fetchRemoteImage('https://cdn.example.com/loop', {
             fetchImpl: async () => ({ status: 302, ok: false, headers: { get: () => 'https://cdn.example.com/loop' }, body: { destroy() {} } }),
             maxRedirects: 2,
-        })).rejects.toMatchObject({ code: 'REMOTE_IMAGE_FETCH_FAILED', status: 502 });
+        })).rejects.toMatchObject({ code: 'REMOTE_IMAGE_FETCH_FAILED', status: 422 });
     });
 });

@@ -228,20 +228,20 @@ export async function fetchRemoteImage(rawUrl, { fetchImpl = fetch, timeoutMs = 
             if (error?.type === 'max-size') {
                 throw new MultihogStateError('Imported images are limited to 8 MB.', 'IMAGE_TOO_LARGE', 413);
             }
-            throw new MultihogStateError(`Could not fetch image URL: ${String(error?.message || error).slice(0, 160)}`, 'REMOTE_IMAGE_FETCH_FAILED', 502);
+            throw new MultihogStateError(`Could not fetch image URL: ${String(error?.message || error).slice(0, 160)}`, 'REMOTE_IMAGE_FETCH_FAILED', 422);
         }
         if ([301, 302, 303, 307, 308].includes(response.status)) {
             response.body?.destroy?.();
             const location = response.headers?.get?.('location');
             if (!location || redirects >= maxRedirects) {
-                throw new MultihogStateError('Remote image URL redirected too many times.', 'REMOTE_IMAGE_FETCH_FAILED', 502);
+                throw new MultihogStateError('Remote image URL redirected too many times.', 'REMOTE_IMAGE_FETCH_FAILED', 422);
             }
             url = parseRemoteImageUrl(new URL(location, url).toString());
             continue;
         }
         if (!response.ok) {
             response.body?.destroy?.();
-            throw new MultihogStateError(`Remote image host returned HTTP ${response.status}.`, 'REMOTE_IMAGE_FETCH_FAILED', 502);
+            throw new MultihogStateError(`Remote image host returned HTTP ${response.status}.`, 'REMOTE_IMAGE_FETCH_FAILED', 422);
         }
         let content;
         try {
@@ -250,7 +250,7 @@ export async function fetchRemoteImage(rawUrl, { fetchImpl = fetch, timeoutMs = 
             if (error?.type === 'max-size') {
                 throw new MultihogStateError('Imported images are limited to 8 MB.', 'IMAGE_TOO_LARGE', 413);
             }
-            throw new MultihogStateError(`Could not read remote image: ${String(error?.message || error).slice(0, 160)}`, 'REMOTE_IMAGE_FETCH_FAILED', 502);
+            throw new MultihogStateError(`Could not read remote image: ${String(error?.message || error).slice(0, 160)}`, 'REMOTE_IMAGE_FETCH_FAILED', 422);
         }
         if (!content.length) {
             throw new MultihogStateError('Remote image URL returned an empty response.', 'INVALID_IMAGE_REQUEST', 400);
