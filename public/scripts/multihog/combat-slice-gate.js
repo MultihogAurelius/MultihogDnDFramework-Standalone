@@ -71,12 +71,16 @@ export function createCombatSliceGate({ onChange } = {}) {
         const waitingForNext = Boolean(state.manual && hasNextSlice);
         const textEnd = gated ? (state.slices[state.revealedIndex]?.end ?? null) : null;
         const holdFinalCommit = Boolean(state.finalized && !state.finalReleased && state.manual && hasNextSlice);
-        const revealedSlice = state.slices[state.revealedIndex];
-        const bannerLabel = revealedSlice?.label
-            ? revealedSlice.label
-            : (state.currentSlice?.index === state.revealedIndex && state.currentSlice?.label
+        const displayIndex = state.manual
+            ? state.revealedIndex
+            : Math.min(Math.max(0, state.settledSliceIndex + 1), Math.max(0, committedCount - 1));
+        const streamingNextCommitted = !state.manual && state.settledSliceIndex + 1 < committedCount;
+        const activeSlice = state.slices[displayIndex];
+        const bannerLabel = streamingNextCommitted && activeSlice?.label
+            ? activeSlice.label
+            : (!state.manual && state.currentSlice?.label && state.currentSlice.index > state.settledSliceIndex
                 ? state.currentSlice.label
-                : '');
+                : (activeSlice?.label || (state.currentSlice?.index === state.revealedIndex ? state.currentSlice?.label : '') || ''));
         const deferTrackerRefresh = Boolean(
             state.active
             && !state.finalReleased

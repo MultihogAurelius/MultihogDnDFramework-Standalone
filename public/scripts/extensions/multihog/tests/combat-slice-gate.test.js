@@ -399,4 +399,29 @@ describe('combat-slice-gate', () => {
         gate.advanceSlice();
         expect(gate.gateRunForDisplay(finalizedRun).interruptMessages.map(m => m.message_id)).toEqual(['int-start', 'int-later']);
     });
+
+    it('advances bannerLabel across actors in Auto mode as slices settle and stream', () => {
+        const gate = createCombatSliceGate();
+        gate.beginRun('run-auto-banner', { chatId: 'chat-1' });
+        const slices = [
+            { index: 0, start: 0, end: 10, label: 'Round 1 — Dagmar Sterling’s turn' },
+            { index: 1, start: 12, end: 22, label: 'Round 1 — Brother Aldric’s turn' },
+            { index: 2, start: 24, end: 34, label: 'Round 1 — Goatman Three’s turn' },
+        ];
+        const run = makeRun({
+            id: 'run-auto-banner',
+            combatManual: false,
+            slices,
+            currentSlice: { index: 2, start: 24, label: 'Round 1 — Goatman Three’s turn' },
+            mes: '0123456789\n\n0123456789\n\n0123456789',
+        });
+
+        expect(gate.observeRun(run, { smoothStreaming: true }).bannerLabel).toBe('Round 1 — Dagmar Sterling’s turn');
+        gate.observeVisibleLength(10);
+        expect(gate.getView('run-auto-banner').bannerLabel).toBe('Round 1 — Brother Aldric’s turn');
+        gate.observeVisibleLength(22);
+        expect(gate.getView('run-auto-banner').bannerLabel).toBe('Round 1 — Goatman Three’s turn');
+        gate.observeVisibleLength(34);
+        expect(gate.getView('run-auto-banner').bannerLabel).toBe('Round 1 — Goatman Three’s turn');
+    });
 });
