@@ -1,6 +1,6 @@
 # Multihog — RPG & Simulation Sandbox
 
-Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** built on SillyTavern (with heavy debloating and modernization). Play a campaign with an AI game master, or set the starting conditions and watch a world develop on its own. You can step into that world's history as a character and live with the consequences. Or not. Multihog is exactly as direct-controlled as you prefer. A simulation nerd like me can set up an obstacle course for a fun character they created, then just sit back and watch the show. Someone looking for a hands-on RPG can control the character themselves and get a full-fledged RPG experience.
+Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** built on SillyTavern. Play a campaign with an AI game master, watch a world develop on its own, or give a character a mission and see how far they get without you.
 
 > Early snow closes the only mountain pass. The town has a week's worth of grain. Who gets fed?
 
@@ -8,7 +8,15 @@ Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** bu
 
 **Run the simulation.** Close the pass, advance time, and see how people and factions respond. Follow journeys on the map and read the Chronicle to trace how a delayed shipment might lead to a raid. Try the same world again with the pass open. You can run the whole experiment without creating a character.
 
-**Watch an AI play.** In Spectator Mode, give the AI a goal like “get the grain through at any cost” or ask it to play a character who refuses to steal. Watch its decisions unfold, optionally steer it with instructions.
+**Watch the campaign like a TV show.** Choose **Direct**, give the AI Pilot a goal like “get the grain through at any cost,” and turn on **Auto**. Follow every decision and dice roll, pause to give new orders, or take over yourself.
+
+**Or treat it like an AFK game.** Leave the campaign open on a second monitor like an ant farm while you do something else. Glance over now and then to see how far the caravan’s made it. When you notice the guide is down to 3 HP, scroll back to find out what happened.
+
+![Direct mode on Auto showing the T-800 fighting two skeleton archers, with the combat tracker on the left and the catacombs map on the right](docs/direct-catacombs.png)
+
+*The mission was “Terminate every creature in the dungeon under Tristram.” It’s turn 14. The T-800 has 55 HP left.*
+
+**Run it locally without API fees.** Multihog works with models as modest as **Qwen 35B A3B**. A mid-range GPU can be enough with a quantized model and enough system RAM. Speed depends on how much of the model fits in VRAM and how much context you use.
 
 [Installation](#installation) · [Player guide](public/scripts/extensions/multihog/docs/multihogDnDdoc.md) · [Discord](https://discord.gg/df66uFQYU6) · [Dev blogs](https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions)
 
@@ -43,7 +51,7 @@ https://github.com/user-attachments/assets/d60295d1-c54d-44da-9702-b6c27e6232d0
 
 On the welcome screen, use the **World** bar to select a saved world, or open **Manage / Create** to pick a starter world, generate one, or import a shared world.
 
-- Choose **Instant Action** for a quick start or **Character Creator** to build your character in detail. Once in play, you can hand the character to the AI in [Spectator Mode](public/scripts/extensions/multihog/docs/multihogDnDdoc.md#spectator-mode-ant-farm).
+- Choose **Instant Action** for a quick start or **Character Creator** to build your character in detail. Once in play, you can hand the character to the AI in [Direct mode](public/scripts/extensions/multihog/docs/multihogDnDdoc.md#play-and-direct).
 - Choose **Simulate** to advance a saved world. Try adding an event like *Early snow closes the mountain pass* and advancing one day.
 
 ## Updates
