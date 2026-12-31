@@ -4,7 +4,10 @@ const state = vi.hoisted(() => ({ launch: vi.fn(), open: vi.fn(), identity: { st
 vi.mock('../../../multihog/world-library-client.js', () => ({ launchSavedWorld: state.launch }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => state.identity }));
 
-import { createAdventureWorldLauncher } from '../../../multihog/adventure-world-launch.js';
+const spectator = vi.hoisted(() => ({ configureSpectator: vi.fn(), getSpectatorStatus: vi.fn() }));
+vi.mock('../../../multihog/spectator-client.js', () => spectator);
+
+import { createAdventureWorldLauncher, registerAdventureBriefing } from '../../../multihog/adventure-world-launch.js';
 
 beforeEach(() => {
     state.launch.mockReset();
@@ -163,4 +166,44 @@ it('aborts an in-flight chat opening when a newer launch fails', async () => {
     await expect(firstA).rejects.toMatchObject({ name: 'AbortError' });
     expect(state.identity).toEqual({ state: 'unloaded', chatId: '' });
     expect(state.open).toHaveBeenCalledTimes(1);
+});
+
+it('installs only a paused briefing before opening a new B-Spec adventure, once across reopen', async () => {
+    const input = { worldId: 'world', revision: 1, name: 'Expedition', ownerKey: 'GM', characterSetup: true };
+    const briefing = { preset: 'competitive', objective: 'Rescue Gwen', orders: 'Avoid combat', delayMs: 2000, turnLimit: 12 };
+    const onInstalled = vi.fn();
+    const unregister = registerAdventureBriefing(() => ({ config: briefing, onInstalled }));
+    try {
+        spectator.configureSpectator.mockReset().mockResolvedValue({});
+        state.launch.mockResolvedValueOnce({ chatId: 'new-campaign' });
+        state.open.mockRejectedValueOnce(new Error('offline'));
+        const launcher = createAdventureWorldLauncher({ openChat: state.open });
+        await expect(launcher.launch(input)).rejects.toThrow('offline');
+        await launcher.launch(input);
+        expect(spectator.configureSpectator).toHaveBeenCalledExactlyOnceWith({
+            ...briefing, expectedSessionRevision: 0, chatId: 'new-campaign',
+        }, expect.any(Object));
+        expect(spectator.configureSpectator).toHaveBeenCalledBefore(state.open);
+        expect(onInstalled).toHaveBeenCalledExactlyOnceWith('new-campaign');
+        state.launch.mockResolvedValueOnce({ chatId: 'independent' });
+        await launcher.launch({ ...input, characterSetup: false });
+        expect(spectator.configureSpectator).toHaveBeenCalledTimes(1);
+    } finally { unregister(); }
+});
+
+it('recovers a lost briefing acknowledgement only for an identical paused session', async () => {
+    const input = { worldId: 'world', revision: 1, ownerKey: 'GM', characterSetup: true };
+    const unregister = registerAdventureBriefing(() => ({ config: { orders: 'Scout' } }));
+    try {
+        spectator.configureSpectator.mockReset().mockRejectedValue(Object.assign(new Error('conflict'), { status: 409 }));
+        spectator.getSpectatorStatus.mockResolvedValueOnce({ session: { status: 'paused', orders: 'Escape' } })
+            .mockResolvedValueOnce({ session: { status: 'paused', orders: 'Scout' } });
+        state.launch.mockResolvedValueOnce({ chatId: 'new-campaign' });
+        const launcher = createAdventureWorldLauncher({ openChat: state.open });
+        await expect(launcher.launch(input)).rejects.toThrow('conflict');
+        expect(state.open).not.toHaveBeenCalled();
+        await launcher.launch(input);
+        expect(state.open).toHaveBeenCalledOnce();
+        expect(state.launch).toHaveBeenCalledOnce();
+    } finally { unregister(); }
 });

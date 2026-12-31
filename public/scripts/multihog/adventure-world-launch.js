@@ -3,6 +3,13 @@ import { generateUuid } from './uuid.js';
 import { launchSavedWorld } from './world-library-client.js';
 import { isDefinitiveMutationError } from './mutation-envelope.js';
 
+// Only explicit character setup launches can carry the empty chat's briefing.
+let readBriefing;
+export function registerAdventureBriefing(reader) {
+    readBriefing = reader;
+    return () => { if (readBriefing === reader) readBriefing = null; };
+}
+
 function navigationAbort(message = 'The adventure launch was superseded.') {
     return Object.assign(new Error(message), { name: 'AbortError', code: 'ABORTED' });
 }
@@ -37,14 +44,14 @@ export function createAdventureWorldLauncher({ openChat, fetchImpl } = {}) {
     }
 
     return {
-        async launch({ worldId, revision, name, ownerKey, avatar = '', chatId, reuseFreshChat = false,
+        async launch({ worldId, revision, name, ownerKey, avatar = '', chatId, reuseFreshChat = false, characterSetup = false,
             expectedChatRevision, loadToken, signal } = {}) {
             if (!worldId || !Number.isInteger(revision) || revision < 1) throw new Error('Select a saved world revision first.');
             if (!ownerKey) throw new Error('Choose a Narrator before launching the adventure.');
             if (reuseFreshChat && !chatId) throw new Error('Choose the fresh chat to reuse before launching the adventure.');
             signal?.throwIfAborted();
             const campaignName = String(name || 'Adventure').trim().slice(0, 200);
-            const key = JSON.stringify([worldId, revision, campaignName, ownerKey, chatId || null, reuseFreshChat]);
+            const key = JSON.stringify([worldId, revision, campaignName, ownerKey, chatId || null, reuseFreshChat, characterSetup]);
             const existing = flights.get(key);
             if (existing && activeKey === key && existing.generation === generation && !existing.controller.signal.aborted) {
                 return existing.promise;
@@ -60,9 +67,10 @@ export function createAdventureWorldLauncher({ openChat, fetchImpl } = {}) {
             signal?.addEventListener('abort', forwardAbort, { once: true });
             if (signal?.aborted) forwardAbort();
             const flightSignal = controller.signal;
+            const briefing = characterSetup && !chatId ? readBriefing?.(getChatIdentity()) : null;
             let request = pending.get(key);
             if (!request) {
-                request = { key, chatId: chatId || generateUuid(), mutationId: generateUuid(), created: null,
+                request = { key, briefing, chatId: chatId || generateUuid(), mutationId: generateUuid(), created: null,
                     reuseFreshChat, expectedChatRevision, loadToken };
                 pending.set(key, request);
             }
@@ -82,6 +90,24 @@ export function createAdventureWorldLauncher({ openChat, fetchImpl } = {}) {
                         request.created = launched;
                     }
                     assertCurrent(key, expectedGeneration, flightSignal);
+                    if (request.briefing) {
+                        const { config, onInstalled } = request.briefing;
+                        const { configureSpectator, getSpectatorStatus } = await import('./spectator-client.js');
+                        const target = request.created.chatId;
+                        const options = { signal: flightSignal, fetchImpl };
+                        assertCurrent(key, expectedGeneration, flightSignal);
+                        try {
+                            await configureSpectator({ ...config, chatId: target, expectedSessionRevision: 0 }, options);
+                        } catch (error) {
+                            // A lost response may have already installed this exact paused briefing.
+                            if (error.status !== 409) throw error;
+                            const { session } = await getSpectatorStatus(target, options);
+                            if (session?.status !== 'paused' || !Object.entries(config).every(([k, v]) => session[k] === v)) throw error;
+                        }
+                        onInstalled?.(target);
+                        request.briefing = null;
+                        assertCurrent(key, expectedGeneration, flightSignal);
+                    }
                     const opened = await openInstalled(request.created, avatar, { key, expectedGeneration, signal: flightSignal });
                     assertCurrent(key, expectedGeneration, flightSignal);
                     const identity = getChatIdentity();

@@ -2,6 +2,8 @@
 
 ## Shipped welcome screen
 
+[Campaign play modes](spectator-mode.md#a-spec-and-b-spec) apply to both creation paths. The empty chat offers direct play and a paused AI briefing. For saved worlds, the setup launch passes the briefing to the new campaign before opening its chat. Verify with `campaign-play-mode.test.js` and `adventure-world-launch.test.js`.
+
 The shared **World** bar owns selection, creation and simulation. With no saved world selected, **Manage / Create → Fresh campaign settings** edits the next custom launch. [The library manager](../public/scripts/multihog/world-library-manager.js) temporarily hosts the existing bound controls and returns them when the dialog closes. This preserves imports and draft edits without adding a second configuration source. Creating reusable library entries remains a separate action.
 
 [Instant Action](../public/scripts/extensions/multihog/quickstart.js) opens in Simple mode by default. The existing onboarding draft remembers the mode. Simple and Advanced share a single set of genre, name, setup, level and Player Card controls. [Starting level resolution](../public/scripts/extensions/multihog/src/state/instant-action-instructions.js) handles levels 1–20, a 1–10 roll and level-free systems. Verify the values sent to generation with [quickstart-owner.test.js](../public/scripts/extensions/multihog/tests/quickstart-owner.test.js).

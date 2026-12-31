@@ -110,7 +110,7 @@ export function installCyoaKeyboardNav({ doc = document } = {}) {
 
     doc.addEventListener('keydown', event => {
         if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-        if (doc.querySelector('dialog[open]')) return;
+        if (doc.querySelector('dialog[open]') || chat.classList.contains('rt-spectator-locked')) return;
         const rootEl = doc.documentElement;
         if (rootEl.classList.contains('rt-smooth-streaming') || rootEl.classList.contains('rt-combat-waiting')) return;
 

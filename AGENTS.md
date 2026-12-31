@@ -36,7 +36,7 @@ Ask the user on a case-by-case basis whether they want a simulation feature test
 
 ## Where to work
 
-Consult [Spectator Mode (Ant Farm)](docs/spectator-mode.md) before changing delegated player turns, [Pilot thoughts and memory](docs/spectator-mode.md#pilot-thoughts), live spectator controls, visibility boundaries, or handoff between a human and an AI player. First-release single-seat Spectator Mode is shipped; multiplayer seats, unattended background play, automated batch playtesting, and dedicated debrief remain proposals.
+Consult [Spectator Mode (Ant Farm)](docs/spectator-mode.md) before changing [A-Spec and B-Spec setup](docs/spectator-mode.md#a-spec-and-b-spec), delegated player turns, [Pilot thoughts and memory](docs/spectator-mode.md#pilot-thoughts), live spectator controls, visibility boundaries, or handoff between a human and an AI player. First-release single-seat Spectator Mode is shipped; multiplayer seats, unattended background play, automated batch playtesting, and dedicated debrief remain proposals.
 
 - `public/scripts/extensions/multihog/` contains the extension entry point, feature modules, player docs, and Vitest suite.
 - `public/scripts/multihog/` contains browser controllers, API clients, and shared modules. Check server imports before introducing browser-only dependencies here.

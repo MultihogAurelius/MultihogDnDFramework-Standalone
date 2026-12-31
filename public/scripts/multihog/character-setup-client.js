@@ -66,6 +66,7 @@ export async function ensureCharacterSetupSession({ genre, prepare, expectedChat
             // Do not pass the outgoing chat view signal into launch(): openCharacterChat() clears
             // and aborts the previous view while switching to the newly installed world chat.
             const created = await createAdventureWorldLauncher().launch({
+                characterSetup: true,
                 worldId: savedWorld.worldId,
                 revision: savedWorld.revision,
                 name: `${savedWorld.title || 'Saved World'} Adventure`,

@@ -1930,6 +1930,7 @@ export async function reloadCurrentChatUnsafe() {
  * Send the message currently typed into the chat box.
  */
 export async function sendTextareaMessage({ inputText } = {}) {
+    if (chatElement.hasClass('rt-spectator-locked')) return;
     // don't proceed during swipeGenerate()
     if (swipeState == SWIPE_STATE.EDITING) {
         toastr.warning(t`Confirm the edit to start a generation.`, t`You cannot send a message during a swipe-edit.`);
@@ -2751,16 +2752,33 @@ function renderChatStartControls(signal) {
         syncMode();
     }));
 
+    function buildPlayModes() {
+        const direct = !chatElement.hasClass('rt-spectator-locked');
+        const mode = (spec, icon, name, description, selected) => $('<div>', { class: 'rt-play-mode' }).append(
+            $('<button>', {
+                type: 'button', class: 'rt-spectator-btn', 'data-play-spec': spec, 'aria-pressed': String(selected),
+            }).append($('<i>', { class: `fa-solid ${icon}`, 'aria-hidden': 'true' }), name),
+            $('<p>').text(description),
+        );
+        return [
+            $('<h3>', { class: 'rt-getstarted-title' }).text(t`Who makes the decisions?`),
+            $('<div>', { class: 'rt-play-modes', role: 'group', 'aria-label': t`Campaign play mode` }).append(
+                mode('a', 'fa-gamepad', t`A-Spec · Play`, t`You play the character. Write your own actions and dialogue or pick a suggested move.`, direct),
+                mode('b', 'fa-eye', t`B-Spec · Manage`, t`You set the mission and pace. Watch the AI Pilot think and act, pause to give orders, or take control.`, !direct),
+            ),
+        ];
+    }
+
     function buildOnboardingContent() {
         return [
-            $('<h3>', { class: 'rt-getstarted-title' }).text(t`🧭 To get started, you have various options`),
+            $('<h3>', { class: 'rt-getstarted-title' }).text(t`Start your adventure`),
             $('<ol>', { class: 'rt-getstarted-list' }).append(...[
                 ['⚡', t`Instant Action`, t`Simple or Advanced`,
-                    t`Jump into the selected world or start fresh.`,
-                    t`Pick a level and start quickly, or switch to Advanced to customize your character and opening.`, '#rt-onboarding-instant-toggle'],
+                    t`Start quickly with a level and an archetype.`,
+                    t`Use Advanced to customize the opening.`, '#rt-onboarding-instant-toggle'],
                 ['🎭', t`Character Creator`, t`Granular control`,
-                    t`Allows granular control over your character.`,
-                    t`Build your character for the world selected above.`, '.rt-onboarding-hero-btn'],
+                    t`Build your character in detail.`,
+                    t`Both options use your selected world or start fresh.`, '.rt-onboarding-hero-btn'],
             ].map(([icon, name, badge, main, extra, target], index) => $('<li>', { class: 'rt-getstarted-card' }).append(
                 $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text(icon),
                 $('<div>', { class: 'rt-getstarted-body' }).append(
@@ -2776,11 +2794,11 @@ function renderChatStartControls(signal) {
                 ),
             ))),
             $('<p>', { class: 'rt-getstarted-scenario-note' }).text(
-                t`💡 The scenario options below are another way to begin. They don't create any lore entries, just an initial chat message.`,
+                t`Or start with a scenario. It sets the opening message without adding lore.`,
             ),
             $('<div>', { class: 'flex-container justifyCenter rt-getstarted-actions' }).append(choose, start),
             $('<p>', { class: 'rt-getstarted-scenario-note rt-getstarted-help-note' }).append(
-                document.createTextNode(t`❓ Have questions? Ask the `),
+                document.createTextNode(t`Need help? Ask the `),
                 $('<a>', { href: '#', class: 'rt-getstarted-link', id: 'open-adventure-companion-help', title: t`Open Adventure Companion` })
                     .text(t`Adventure Companion`)
                     .on('click', async (event) => {
@@ -2791,7 +2809,7 @@ function renderChatStartControls(signal) {
                             if (!signal.aborted) toastr.error(error.message);
                         }
                     }),
-                document.createTextNode(t` bot — it has detailed docs for every Multihog feature and can usually answer you right away.`),
+                document.createTextNode(t`.`),
             ),
         ];
     }
@@ -2813,7 +2831,7 @@ function renderChatStartControls(signal) {
             $('<div>', { class: 'rt-getstarted-card rt-getstarted-ready' }).append(
                 $('<span>', { class: 'rt-getstarted-icon', 'aria-hidden': 'true' }).text('🎲'),
                 $('<div>', { class: 'rt-getstarted-body' }).append(
-                    $('<p>').text(t`To get started, just type 'Begin' in the chat, or type a beginning scenario.`),
+                    $('<p>').text(t`Choose Start for an opening scene. In A-Spec you can also write your own opening.`),
                     $('<p>').text(t`If you want to save a beginning scenario for repeated use, use the scenario system by clicking Choose Scenario.`),
                     $('<p>').append(
                         document.createTextNode(t`To edit your character sheet manually, switch to `),
@@ -2845,7 +2863,7 @@ function renderChatStartControls(signal) {
         currentMode = nextMode;
         panel.attr('data-mode', nextMode);
         choose.add(start).add(deleteChar).detach();
-        panel.empty().append(...(nextMode === 'character-created' ? buildCharacterCreatedContent() : buildOnboardingContent()));
+        panel.empty().append(...buildPlayModes(), ...(nextMode === 'character-created' ? buildCharacterCreatedContent() : buildOnboardingContent()));
         renderSelection();
     }
 

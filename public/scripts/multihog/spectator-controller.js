@@ -79,6 +79,7 @@ export function createSpectatorController({
     let activeChatId = null;
     let drawerOpen = false;
     let busy = false;
+    let viewEpoch = 0;
     let errorMessage = '';
     let advanceMode = 'manual';
     let waitingSmoothStream = false;
@@ -252,11 +253,13 @@ export function createSpectatorController({
 
     async function refreshStatus(chatId = activeChatId) {
         if (!chatId) return null;
+        const epoch = viewEpoch;
         const response = await client.getSpectatorStatus(chatId, {
             controllerId,
             headers: getHeaders(),
         });
-        if (activeChatId !== chatId || disposed) return null;
+        if (epoch !== viewEpoch || activeChatId !== chatId || disposed) return null;
+        if (response?.session?.revision < session?.revision) return session;
         applyStatusResponse(response);
         emit();
         return session;
@@ -422,6 +425,10 @@ export function createSpectatorController({
 
     async function open(chatId) {
         cancelLoop();
+        viewEpoch++;
+        busy = Boolean(chatId);
+        character = { name: 'Player', hasPersona: false };
+        suggestedObjective = '';
         const previousChatId = activeChatId;
         if (previousChatId && previousChatId !== chatId && session?.ownsControl
             && (session.status === 'running' || session.status === 'stepping')) {
@@ -439,12 +446,10 @@ export function createSpectatorController({
         firstUnseenMessageId = null;
         unseenCount = 0;
         seenUnseenIds.clear();
-        drawerOpen = readSavedDrawerOpen(activeChatId);
+        drawerOpen = false;
         advanceMode = readSavedAdvanceMode(activeChatId) || 'manual';
-        if (!activeChatId) {
-            emit();
-            return null;
-        }
+        emit();
+        if (!activeChatId) return null;
         const token = ++loopToken;
         try {
             const response = await client.getSpectatorStatus(activeChatId, {
@@ -453,6 +458,7 @@ export function createSpectatorController({
             });
             if (!isCurrentLoop(activeChatId, token)) return null;
             applyStatusResponse(response);
+            drawerOpen = session?.status !== 'inactive' && readSavedDrawerOpen(activeChatId);
             // Reload safety: pause further decisions if this same tab reloaded while running/stepping.
             if (session?.ownsControl && (session.status === 'running' || session.status === 'stepping')) {
                 if (session.status === 'running') {
@@ -467,11 +473,13 @@ export function createSpectatorController({
                 if (!isCurrentLoop(activeChatId, token)) return null;
                 if (paused?.session) session = paused.session;
             }
+            busy = false;
             emit();
             scheduleSettlePoll(activeChatId, token);
             return session;
         } catch (error) {
             if (!isCurrentLoop(activeChatId, token)) return null;
+            busy = false;
             errorMessage = error?.message || 'Could not load Spectator Mode status.';
             emit();
             return null;
@@ -482,6 +490,7 @@ export function createSpectatorController({
         if (!activeChatId || busy) return;
         errorMessage = '';
         if (!session || session.status === 'inactive') {
+            const epoch = viewEpoch;
             busy = true;
             emit();
             try {
@@ -491,15 +500,19 @@ export function createSpectatorController({
                     controllerId,
                     expectedSessionRevision: session?.revision,
                 }, { headers: getHeaders() });
+                if (epoch !== viewEpoch) return false;
                 if (response?.session) session = response.session;
                 drawerOpen = true;
                 writeSavedDrawerOpen(activeChatId, true);
             } catch (error) {
+                if (epoch !== viewEpoch) return false;
                 errorMessage = error?.message || 'Could not open Spectator Mode.';
                 globalThis.toastr?.error?.(errorMessage, 'Spectator Mode');
             } finally {
-                busy = false;
-                emit();
+                if (epoch === viewEpoch) {
+                    busy = false;
+                    emit();
+                }
             }
             return;
         }
@@ -517,6 +530,7 @@ export function createSpectatorController({
     async function saveConfig(patch = {}) {
         if (!activeChatId || busy) return false;
         cancelLoop();
+        const epoch = viewEpoch;
         busy = true;
         errorMessage = '';
         emit();
@@ -527,23 +541,28 @@ export function createSpectatorController({
                 expectedSessionRevision: session?.revision,
                 ...patch,
             }, { headers: getHeaders() });
+            if (epoch !== viewEpoch) return false;
             if (response?.session) session = response.session;
             const token = loopToken;
             scheduleSettlePoll(activeChatId, token);
             return true;
         } catch (error) {
+            if (epoch !== viewEpoch) return false;
             errorMessage = error?.message || 'Could not save Spectator orders.';
             await refreshStatus(activeChatId).catch(() => {});
             return false;
         } finally {
-            busy = false;
-            emit();
+            if (epoch === viewEpoch) {
+                busy = false;
+                emit();
+            }
         }
     }
 
     async function startAction(action, { takeControl = false, configPatch = null } = {}) {
         if (!activeChatId || busy) return false;
         cancelLoop();
+        const epoch = viewEpoch;
         busy = true;
         errorMessage = '';
         emit();
@@ -555,6 +574,7 @@ export function createSpectatorController({
                     expectedSessionRevision: session?.revision,
                     ...configPatch,
                 }, { headers: getHeaders() });
+                if (epoch !== viewEpoch) return false;
                 if (configured?.session) session = configured.session;
             }
             const identity = getIdentity();
@@ -570,6 +590,7 @@ export function createSpectatorController({
                 loadToken: identity.loadToken,
                 takeControl,
             }, { headers: getHeaders() });
+            if (epoch !== viewEpoch) return false;
             if (response?.session) session = response.session;
             drawerOpen = false;
             writeSavedDrawerOpen(activeChatId, false);
@@ -579,8 +600,10 @@ export function createSpectatorController({
             void runLoop(activeChatId, token);
             return true;
         } catch (error) {
+            if (epoch !== viewEpoch) return false;
             errorMessage = error?.message || 'Could not start Spectator Mode.';
             await refreshStatus(activeChatId).catch(() => {});
+            if (epoch !== viewEpoch) return false;
             busy = false;
             emit();
             return false;
@@ -590,6 +613,7 @@ export function createSpectatorController({
     async function pause() {
         if (!activeChatId || busy) return false;
         cancelLoop();
+        const epoch = viewEpoch;
         busy = true;
         errorMessage = '';
         emit();
@@ -600,23 +624,28 @@ export function createSpectatorController({
                 controllerId,
                 expectedSessionRevision: session?.revision,
             }, { headers: getHeaders() });
+            if (epoch !== viewEpoch) return false;
             if (response?.session) session = response.session;
             const token = loopToken;
             scheduleSettlePoll(activeChatId, token);
             return true;
         } catch (error) {
+            if (epoch !== viewEpoch) return false;
             errorMessage = error?.message || 'Could not pause Spectator Mode.';
             await refreshStatus(activeChatId).catch(() => {});
             return false;
         } finally {
-            busy = false;
-            emit();
+            if (epoch === viewEpoch) {
+                busy = false;
+                emit();
+            }
         }
     }
 
     async function takeOver() {
         if (!activeChatId || busy) return false;
         cancelLoop();
+        const epoch = viewEpoch;
         busy = true;
         errorMessage = '';
         emit();
@@ -627,6 +656,7 @@ export function createSpectatorController({
                 controllerId,
                 expectedSessionRevision: session?.revision,
             }, { headers: getHeaders() });
+            if (epoch !== viewEpoch) return false;
             if (response?.session) session = response.session;
             drawerOpen = false;
             writeSavedDrawerOpen(activeChatId, false);
@@ -638,12 +668,15 @@ export function createSpectatorController({
             scheduleSettlePoll(activeChatId, token);
             return true;
         } catch (error) {
+            if (epoch !== viewEpoch) return false;
             errorMessage = error?.message || 'Could not take over control.';
             await refreshStatus(activeChatId).catch(() => {});
             return false;
         } finally {
-            busy = false;
-            emit();
+            if (epoch === viewEpoch) {
+                busy = false;
+                emit();
+            }
         }
     }
 
@@ -714,8 +747,14 @@ export function createSpectatorController({
         cancelLoop();
     }
 
-    async function setAdvanceMode(mode) {
+    async function setAdvanceMode(mode, { start = true } = {}) {
         const nextMode = mode === 'auto' ? 'auto' : 'manual';
+        if (!start) {
+            advanceMode = nextMode;
+            writeSavedAdvanceMode(activeChatId, nextMode);
+            emit();
+            return true;
+        }
         if (nextMode === advanceMode) {
             if (nextMode === 'auto' && session && session.status !== 'running' && session.status !== 'stopping' && !session.controlledByOther) {
                 return startAction('play');
@@ -743,10 +782,15 @@ export function createSpectatorController({
         openSpectatorPanel,
         setDrawerOpen,
         setAdvanceMode,
+        rememberPacing: writeSavedAdvanceMode,
         refreshStatus,
         saveConfig,
         play: options => { advanceMode = 'auto'; writeSavedAdvanceMode(activeChatId, 'auto'); return startAction('play', options); },
-        step: options => startAction('step', options),
+        step: options => {
+            advanceMode = 'manual';
+            writeSavedAdvanceMode(activeChatId, 'manual');
+            return startAction('step', options);
+        },
         nextAction: options => startAction('step', options),
         takeControl: () => { advanceMode = 'auto'; writeSavedAdvanceMode(activeChatId, 'auto'); return startAction('play', { takeControl: true }); },
         pause,

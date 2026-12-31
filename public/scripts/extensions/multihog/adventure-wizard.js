@@ -121,6 +121,7 @@ function buildLiveCoordinator(rootEl, onStateChange) {
             adventureWorldLauncher ??= createAdventureWorldLauncher();
             try {
                 const launched = await adventureWorldLauncher.launch({
+                    characterSetup: true,
                     worldId: world.worldId, revision: world.revision, name: `${title} Adventure`,
                     ownerKey: avatar.replace(/\.png$/i, ''), avatar, signal,
                 });
@@ -459,6 +460,7 @@ export function bindAdventureWizardEvents(rootEl) {
             const { createAdventureWorldLauncher } = await import('../../multihog/adventure-world-launch.js');
             directWorldLauncher ??= createAdventureWorldLauncher();
             await directWorldLauncher.launch({
+                characterSetup: true,
                 worldId: worldSelection.worldId,
                 revision: worldSelection.revision,
                 name: `${worldSelection.title} Adventure`,

@@ -4,13 +4,21 @@
 
 The pleasure is in making a plan and seeing what someone else does with it. An order to recover a burial sword might lead to a firefight in the nave. The moment worth watching might come ten minutes later, when the heavily armed intruder decides to talk their way past a seal.
 
+## A-Spec and B-Spec
+
+The empty chat in [public/script.js](../public/script.js) presents **A-Spec · Play** and **B-Spec · Manage** before creation and after the character is ready. A-Spec is the default. The welcome panel also offers **Set up B-Spec**, creating an empty campaign if needed. The existing eye remains a shortcut during direct play.
+
+[The B-Spec console](../public/scripts/extensions/multihog/src/ui/spectator-ui.js) replaces the composer while the SQLite session is active, including pauses and stops. A briefing can set the Pilot profile through Connections, behavior, private orders, pacing, reading delay and turn limit. The profile is global. The pace is a per-tab preference. Selecting Auto during setup spends no turn. Opening Orders pauses play. Closing it retains B-Spec. Taking direct control requires an explicit confirmation, and accepted turns settle before the composer returns.
+
+[The launch controller](../public/scripts/multihog/adventure-world-launch.js) carries the empty chat’s briefing only on character setup into a newly installed saved world. It configures the destination at revision zero before opening it. An uncertain retry can accept an identical paused briefing. Independent simulation launches and existing chats stay isolated. Verify with the campaign-play-mode, adventure-world-launch and spectator-mode extension tests and the server spectator-mode suite. The tests cover lifecycle and data flow. Visual layout remains unverified.
+
 ## The first expedition
 
-Open a new or existing adventure and choose **Spectate** beside the ordinary player controls. Keep the current chat, party, character sheet and world. Show the player agent, its character, a choice of **Competitive Mode** or **Roleplay Mode**, and editable instructions. In Roleplay Mode the character's existing persona is enough to start.
+Choose **B-Spec · Manage** in an empty chat or use the eye in an existing adventure. Keep the current chat, party, character sheet and world. Show the player agent, its character, a choice of **Competitive Mode** or **Roleplay Mode**, and editable instructions. In Roleplay Mode the character's existing persona is enough to start.
 
 > Recover the burial sword. Bring everyone home. Avoid a fight if you can. If the expedition loses its healer, turn back.
 
-Press **Play**. The first thing you see is the character deciding how to enter the cathedral. Their words appear in the usual player message, marked as agent-authored. The Narrator responds in the same chat. When the party moves, follow it on the ordinary map. Open the sheet to see what the fight cost. Scroll back to read the negotiation without being dragged to the newest message. **Follow live** catches up without advancing time.
+Choose **Auto** in the briefing and press **Begin spectating** after the opening. The first thing you see is the character deciding how to enter the cathedral. Their words appear in the usual player message, marked as agent-authored. The Narrator responds in the same chat. When the party moves, follow it on the ordinary map. Open the sheet to see what the fight cost. Scroll back to read the negotiation without being dragged to the newest message. **Follow live** catches up without advancing time.
 
 The agent may decide the mission is too dangerous and head home empty-handed. That can be excellent roleplay. Let the spectator decide whether to rewrite the orders, take over, or watch the consequences unfold.
 

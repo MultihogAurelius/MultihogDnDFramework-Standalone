@@ -1590,6 +1590,24 @@ body.rt-theme-light-active .rt-spectator-textarea {
     background: #ffffff;
     color: #0f172a;
 }
+body.rt-theme-light-active .rt-campaign-spec b { color: #006960; }
+body.rt-theme-light-active .rt-play-mode {
+    --spec-accent: #934412;
+    color: #1b2b3d;
+    background: rgba(255,255,255,.94);
+    border-color: #b7c8d6;
+}
+body.rt-theme-light-active .rt-play-mode:has([data-play-spec="b"]) { --spec-accent: #006960; }
+body.rt-theme-light-active .rt-play-mode:has([aria-pressed="true"]) { border-color: var(--spec-accent); }
+body.rt-theme-light-active .rt-play-mode .rt-spectator-btn { color: var(--spec-accent); }
+body.rt-theme-light-active .rt-play-mode .rt-spectator-btn:is(:hover, :focus-visible, [aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--spec-accent) 12%, transparent);
+    border-color: var(--spec-accent);
+}
+body.rt-theme-light-active .rt-spectator-handoff { border-color: #bdcdd5; }
+body.rt-theme-light-active .rt-spec-label { color: #006960; }
+body.rt-theme-light-active .rt-spectator-mission,
+body.rt-theme-light-active .rt-spectator-portrait { border-color: #007469; }
 body.rt-theme-light-active .rt-spectator-badge {
     border-color: rgba(15, 118, 110, 0.4);
     background: rgba(13, 148, 136, 0.12);

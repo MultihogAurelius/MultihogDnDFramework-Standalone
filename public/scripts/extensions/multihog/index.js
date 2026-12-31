@@ -912,6 +912,7 @@ export const multihogReady = (async function init() {
         undoPending: deleteChatFrom,
     });
     spectatorUi = installSpectatorUi({
+        getPortrait: name => resolvePortraitSrcForPlayerCharacter(null, name),
         getChat: () => chat,
         getHeaders: getRequestHeaders,
     });
@@ -1843,6 +1844,7 @@ export const multihogReady = (async function init() {
                     btn.addEventListener('click', (e) => {
                         e.preventDefault();
                         e.stopPropagation();
+                        if (btn.closest('.rt-spectator-locked')) return;
                         const clickText = (btn.dataset.cyoaRaw || btn.textContent || '').trim();
                         if (!clickText) return;
                         void submitUserMessage(clickText, { source: 'multihog:cyoa' }).catch((error) => {
