@@ -384,9 +384,9 @@ describe('story-mode pilot streaming wiring', () => {
         expect(source).toContain('syncPilotHold(shouldHoldNarrator)');
     });
 
-    it('collapses the thought to a recoverable icon on completed turns', () => {
+    it('keeps the thought visible on completed turns with a toggle icon', () => {
         expect(source).toContain('revisit.hidden = !thought || revealThought');
-        expect(source).toContain('expandedThought = expanded ? null : input');
+        expect(source).toContain('collapsedThought = expanded ? input : null');
     });
 
     it('resets the reveal cursor when a new pilot decision starts', () => {
