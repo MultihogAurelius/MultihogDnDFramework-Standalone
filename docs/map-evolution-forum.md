@@ -67,9 +67,27 @@ The integrated forum provides horizontal communication among existing site passe
 
 ## Dedicated discussion rounds
 
-**Proposed for independent worlds.** Give the same site GM two distinct tasks. In the room it can speak freely or stay silent. During evolution it decides what happens locally and returns only the ordinary map response. A conversation that changes no map can be a successful outcome. Prioritize reliable recovery and an interesting exchange over minimizing calls.
+**Shipped as opt-in for independent worlds** (`1451a36b7`). Enable with `dedicated: true` in `setForum`. The integrated path remains the default and experimental control. One discussion round runs before map evolution; multiple rounds, Run Discussion Round, and crash-recovery resume are proposed follow-ups.
 
-### First implementation
+### What shipped
+
+- **Schema.** Posts carry `cycle_id` and `round`. New `multihog_evolution_forum_rounds` (cycle/round state, cutoff, world time, knowledge policy) and `multihog_evolution_forum_receipts` (per-site outcome: posted, silent, invalid, failed, timeout) tables. The posts UNIQUE constraint changed from `(world_id, site_id, minutes)` to `(world_id, site_id, cycle_id, round)`. Integrated-path posts use `jobId` as `cycle_id`.
+- **Dedicated inference.** Each eligible site gets its own forum-only call with a neutral prompt ([forum-round-prompt.js](../public/scripts/multihog/forum-round-prompt.js)): "You are the GM for {site}. Other site GMs in this world share this discussion board. You may start a thread, reply to a message or remain silent." No map tools, no map operations, no instructions to be entertaining or collaborative.
+- **Conversational memory.** Each GM receives their own recent posts, direct replies to their threads, and a sample of wider discussion ([forum-rounds.js](../src/multihog/forum-rounds.js) `buildDiscussionContext`).
+- **Independent publication.** Accepted posts commit in their own transaction via `publishDiscussionRound`, before map evolution. A map failure preserves published discussion. One failed speaker does not discard others. Observer notifications fire after commit via `notifyForumPublished`.
+- **Map handoff.** Map passes read published discussion as quoted inbox context. In dedicated mode they produce no forum output. Bounded mode appends only the knowledge boundary to the map system prompt; Open mode appends nothing.
+- **Knowledge policy.** `knowledge_boundary` (default: bounded) is independent of `dedicated`. Both policies work with both architectures.
+- **Dyno.** `--dedicated` flag on [test-evolution-forum.js](../scripts/test-evolution-forum.js). `room_interrupted` and `room_rollback` are skipped in dedicated mode (they test integrated-path atomicity).
+
+### Proposed (not yet implemented)
+
+- Multiple discussion rounds per cycle (round 2 reads round 1's published posts).
+- Run Discussion Round author control (no clock advancement, no map evolution).
+- Crash recovery: resume only missing speakers on lease reclaim.
+- Separate forum connection profile with World Evolution fallback.
+- Compressed long-term GM memory beyond the 256-post retention window.
+
+### First implementation (original proposal)
 
 1. **Prepare.** Reuse the independent runtime’s single active run per world. Pin a cycle ID, committed world time and revision, eligible site IDs, knowledge policy, prompt versions, profile choices and round count. Use sites due for the ordinary final pass, including quiet sites. Exclude direct edits and intermediate arrival passes. Off bypasses the entire phase. Start with one round.
 2. **Discuss.** Give each eligible site one dedicated call per round, with its own validation and retry budget. All sites see the same board cutoff and committed world snapshot, even on a sequential provider. No GM sees a peer’s draft or same-round response. No map tools or map operations in this call.
