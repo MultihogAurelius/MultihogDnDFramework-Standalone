@@ -63,7 +63,7 @@ it.each(['04 Jul 2026', '4 July 2026', '04/07/2026', '2026-07-04'])(
     },
 );
 
-it('uses canonical Map Evolution labels while preserving elapsed minutes from legacy watermarks', () => {
+it('uses canonical World Evolution labels while preserving elapsed minutes from legacy watermarks', () => {
     expect(describeEvolutionTimeWindow('03/07/2026, 22:00', '04 Jul 2026, 08:00')).toMatchObject({
         lastEvolved: '03 Jul 2026, 22:00',
         currentTime: '04 Jul 2026, 08:00',

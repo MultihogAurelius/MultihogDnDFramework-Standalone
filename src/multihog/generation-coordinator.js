@@ -224,7 +224,7 @@ export class GenerationCoordinator {
                 kinds: WORLD_PROGRESSION_JOB_KINDS, leaseMs: WORLD_PROGRESSION_LEASE_MS,
             });
             if (job) {
-                this.#launchJob(job, executeWorldProgressionJob, 'World Progression', 'WORLD_PROGRESSION_EXECUTION_FAILED');
+                this.#launchJob(job, executeWorldProgressionJob, 'World Currents', 'WORLD_PROGRESSION_EXECUTION_FAILED');
                 completed++;
             }
         }
@@ -233,7 +233,7 @@ export class GenerationCoordinator {
                 kinds: [MAP_EVOLUTION_JOB_KIND], leaseMs: MAP_EVOLUTION_LEASE_MS,
             });
             if (job) {
-                this.#launchJob(job, executeMapEvolutionJob, 'Map Evolution', 'MAP_EVOLUTION_EXECUTION_FAILED');
+                this.#launchJob(job, executeMapEvolutionJob, 'World Evolution', 'MAP_EVOLUTION_EXECUTION_FAILED');
                 completed++;
             }
         }

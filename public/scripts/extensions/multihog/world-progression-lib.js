@@ -1,7 +1,7 @@
 /**
- * Pure helpers for location-centric World Progression.
+ * Pure helpers for location-centric World Currents.
  *
- * World Progression may read entity lore as context for a place, but locations
+ * World Currents may read entity lore as context for a place, but locations
  * and wider currents are its only simulation subjects. Hidden [MAP] data never
  * crosses this boundary.
  */
@@ -127,7 +127,7 @@ export function buildWorldProgressionLocationDossiers(archiveBooks, {
 
     // Skeleton entries are only unrealized seeds. Once normal campaign lore
     // contains the same named subject, the live record is authoritative and
-    // the Day-0 seed leaves World Progression's readable context entirely.
+    // the Day-0 seed leaves World Currents's readable context entirely.
     const materializedLabels = new Set(
         [...locationRecords, ...contextualRecords]
             .filter(record => !record.skeleton)

@@ -9,7 +9,7 @@ beforeEach(() => {
     hydrateRuntimeView(runtime);
 });
 
-describe('Map Evolution queue settings', () => {
+describe('World Evolution queue settings', () => {
     it('uses the current factory queue size for a fresh state document', () => {
         expect(rendererSettings.mapEvolutionTickCount).toBe(2);
     });

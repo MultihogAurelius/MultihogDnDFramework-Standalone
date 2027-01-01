@@ -100,7 +100,7 @@ export function renderGenerationStatus(container, status, onAction) {
         button.addEventListener('click', () => { void state.onAction(action); });
         actions.append(button);
         if (effective.theme === 'map-architect' && action === 'stop') {
-            const hint = 'If this often takes too long, use a faster model, use a profile with a lower thinking effort, or set a thinking budget.\n\nTurning off maps just because you don\'t want to wait is highly NOT recommended — they add incredible depth to the simulation, especially with map evolution, which makes things move and generate emergent stories.';
+            const hint = 'If this often takes too long, use a faster model, use a profile with a lower thinking effort, or set a thinking budget.\n\nTurning off maps just because you don\'t want to wait is highly NOT recommended — they add incredible depth to the simulation, especially with World Evolution, which makes things move and generate emergent stories.';
             const help = document.createElement('button');
             help.type = 'button';
             help.className = 'menu_button generation-session-help';

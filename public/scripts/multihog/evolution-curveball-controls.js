@@ -95,7 +95,7 @@ export function wireEvolutionCurveballs(root, { savePolicy, readState = readEvol
 
     async function save(policy, { refreshFields = true } = {}) {
         if (!validEvolutionCurveballSettings(policy)) {
-            toastr.error('Set a mean interval of at least 0.01 hours and make the category weights total 100%. Use up to two decimals per weight.', 'Map Evolution');
+            toastr.error('Set a mean interval of at least 0.01 hours and make the category weights total 100%. Use up to two decimals per weight.', 'World Evolution');
             return;
         }
         if (saving) return;

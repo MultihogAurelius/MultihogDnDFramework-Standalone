@@ -10,7 +10,7 @@ const bindings = new WeakMap();
 export function bindEvolutionNextDueControl(button, { identity = getChatIdentity, signal = getChatViewSignal,
     flush = flushStateSaves, open = openEvolutionSiteEditor, parse = parseInWorldTime,
     prompt = promptScheduleTime, render = renderEvolutionScheduleStatus,
-    notify = () => globalThis.toastr?.success('Evolution next-tick override saved; Last Evolved is unchanged.', 'Map Evolution'),
+    notify = () => globalThis.toastr?.success('Evolution next-tick override saved; Last Evolved is unchanged.', 'World Evolution'),
     report = error => globalThis.toastr?.error(error.message, 'Evolution schedule was not changed'),
 } = {}) {
     if (!button) return null;

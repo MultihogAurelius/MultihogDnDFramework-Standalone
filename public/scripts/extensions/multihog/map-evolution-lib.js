@@ -1,6 +1,6 @@
 import { normalizeCalendarDates } from '../../multihog/calendar-date.js';
 /**
- * Pure Map Evolution helpers: scheduled site selection, digest, player bubble, interval due.
+ * Pure World Evolution helpers: scheduled site selection, digest, player bubble, interval due.
  * Kept out of map-evolution.js so filters stay testable without the LLM pass / router.
  */
 import { normalizeDungeonLabel, pickActiveSiteForLocation, resolveCurrentMapPlacement } from './dungeon-reality.js';
@@ -9,7 +9,7 @@ import { findNthUserMessageStartIdx, formatAgentChatLogFromIndex, parseInWorldTi
 export const DEFAULT_MAP_EVOLUTION_LOOKBACK = 20;
 
 /**
- * Clamp Map Evolution story lookback to 0–100 user turns.
+ * Clamp World Evolution story lookback to 0–100 user turns.
  * 0 means skip recent story entirely (do not treat as "from the start of chat").
  */
 export function normalizeMapEvolutionLookback(value, fallback = DEFAULT_MAP_EVOLUTION_LOOKBACK) {
@@ -28,7 +28,7 @@ export function resolveMapEvolutionLookback(settings, lookback = null) {
 }
 
 /**
- * Recent chat supplied to Map Evolution. Empty when lookback is 0.
+ * Recent chat supplied to World Evolution. Empty when lookback is 0.
  * Every due site receives the same window; the prompt filters to facts for THIS map.
  * @param {any[]} chat
  * @param {object} [settings]
@@ -362,7 +362,7 @@ function normalizeEvolutionBacklogEntry(value) {
 }
 
 /**
- * Append one successful Map Evolution outcome to a bounded, per-site ledger.
+ * Append one successful World Evolution outcome to a bounded, per-site ledger.
  * Quiet checkpoints are retained because they let frequent short intervals
  * accumulate into a meaningful unattended trajectory. Commit operation IDs are
  * de-duplicated so idempotent transaction retries do not become fake history.
@@ -407,7 +407,7 @@ export function appendEvolutionBacklogEntry(backlogBySite, siteRoot, entry, {
             ...normalized,
             elapsedMinutes: previous.elapsedMinutes + normalized.elapsedMinutes,
             passes: previous.passes + normalized.passes,
-            summary: `${previous.passes + normalized.passes} consecutive Map Evolution passes committed no material change.`,
+            summary: `${previous.passes + normalized.passes} consecutive World Evolution passes committed no material change.`,
         };
         next[key] = prior.slice(-boundedLimit);
         return next;
@@ -445,7 +445,7 @@ export function clearEvolutionHistoryForSite({
 }
 
 /**
- * Build the trajectory supplied to one Map Evolution request. The current gap
+ * Build the trajectory supplied to one World Evolution request. The current gap
  * is included in cumulative and post-commit quiet time even though its outcome
  * has not been recorded yet.
  */
@@ -498,7 +498,7 @@ export function describeEvolutionBacklog(backlogBySite, siteRoot, currentElapsed
 }
 
 /**
- * Build the authoritative per-site time window supplied to Map Evolution.
+ * Build the authoritative per-site time window supplied to World Evolution.
  * Last Evolved is the scheduler watermark for this exact map, not the UI's
  * aggregate most-recent timestamp across all maps.
  */
@@ -542,7 +542,7 @@ export function describeEvolutionTimeWindow(lastEvolvedLabel, currentTimeLabel) 
 }
 
 /**
- * WP-style last/next readout for Map Evolution's per-site interval clocks.
+ * WP-style last/next readout for World Evolution's per-site interval clocks.
  * Last = most recent site stamp. Next = soonest last+interval, or current+interval if none.
  */
 export function summarizeMapEvolutionSchedule(lastFiredBySite, {

@@ -9,7 +9,7 @@
 1. **Recommended:** Complete the [contributor play checks](#contributor-checks-still-open) to confirm replay readability and quiet-tick behavior in a real session, then proceed to Stage 6.
 2. **If waiving or deferring Stage 5 play checks:** Proceed directly to **[Stage 6: Paint the World Map during ordinary play](#6-paint-the-world-map-during-ordinary-play)**.
 
-Fixed constraints that remain in force: keep **20,000 input tokens** as the default and hard ceiling, leave context packing unchanged unless a concrete failure at 20k warrants reopening it, and keep Chronicle/visualization strictly isolated from Map Evolution and the Narrator. No model lookup tools, new settings, or changes to Map Evolution are needed for Stage 5.
+Fixed constraints that remain in force: keep **20,000 input tokens** as the default and hard ceiling, leave context packing unchanged unless a concrete failure at 20k warrants reopening it, and keep Chronicle/visualization strictly isolated from World Evolution and the Narrator. No model lookup tools, new settings, or changes to World Evolution are needed for Stage 5.
 
 ### Progress on this branch
 
@@ -46,7 +46,7 @@ Once the contributor clears Stage 5 (or explicitly waives its live checks), star
 
 **Shipped in `3d7942a94` and live-dyno verified on `Qwen4-35B-A3B-Unbound v2.0` (contributor play review still open).** Both failures are fixed:
 
-1. The Visualization Agent prompt (`chronicleSystemPrompt`, `chronicle-v3`, `formatVersion: 2`) now lets the model classify routine local records via an additive `routineSources` array beside `sources` and `beats` without keyword rules or changes to Map Evolution, while explicitly requiring non-empty current numeric refs in `places[].sources` (including refs also listed in `routineSources`). Measured prompt size is `446` `cl100k_base` tokens (`+9` over `3d7942a94`'s `437`, `+33` over the previous `413`).
+1. The Visualization Agent prompt (`chronicleSystemPrompt`, `chronicle-v3`, `formatVersion: 2`) now lets the model classify routine local records via an additive `routineSources` array beside `sources` and `beats` without keyword rules or changes to World Evolution, while explicitly requiring non-empty current numeric refs in `places[].sources` (including refs also listed in `routineSources`). Measured prompt size is `446` `cl100k_base` tokens (`+9` over `3d7942a94`'s `437`, `+33` over the previous `413`).
 2. `readChronicle`, `validateAndMergeChronicleBatches`, `createChronicleReader`, `simulationSchedule`, `replayable`, `appendSimulationActivity`, `createSimulationReplay`, and both author panels enforce the distinction end to end:
 
 | Interpretation for this event | Map and timeline | Chronicle and entity history |
@@ -210,7 +210,7 @@ The release test is to answer **who did what, where, when, what changed for them
 | Ordinary play | Offer an opt-in **World Map activity** setting, off by default. Show only learned developments, last known positions and a **Replay since last viewed** action. Never interrupt narration or advance time by opening the map. |
 | Explicit GM view | Show author evidence in the existing privileged view. Returning to player view drops the author projection immediately. A player setting cannot grant author access. |
 
-Keep the world open-ended. A visual vocabulary describes how to draw an occurrence. It imposes no new action types, gameplay decisions, required explanations or reporting instructions on Map Evolution. XP, directed autonomy, chat reconciliation, and changes to casualty rules are separate projects.
+Keep the world open-ended. A visual vocabulary describes how to draw an occurrence. It imposes no new action types, gameplay decisions, required explanations or reporting instructions on World Evolution. XP, directed autonomy, chat reconciliation, and changes to casualty rules are separate projects.
 
 ## Historical audit before implementation
 
@@ -222,7 +222,7 @@ Read this alongside [world simulation and scenario authoring](world-simulation-a
 
 | Stage and source | Already available | Loss or limitation |
 | --- | --- | --- |
-| [Map Evolution executor](../src/multihog/map-evolution-executor.js), site loop and `complete` | Parses and validates a transaction, reconciles casualties, appends journeys and returns site names, IDs, operation ID, changed flag, departure count, clash results and adjustments where present. Simulation diagnostics can include attempts and rejections. | The site result is not an ordered list of accepted operations. A departure count cannot identify a traveler. Multiple edits to one asset can cancel in the final diff. A retry or sealed roll is not proof of a committed event. |
+| [World Evolution executor](../src/multihog/map-evolution-executor.js), site loop and `complete` | Parses and validates a transaction, reconciles casualties, appends journeys and returns site names, IDs, operation ID, changed flag, departure count, clash results and adjustments where present. Simulation diagnostics can include attempts and rejections. | The site result is not an ordered list of accepted operations. A departure count cannot identify a traveler. Multiple edits to one asset can cancel in the final diff. A retry or sealed roll is not proof of a committed event. |
 | [Evolution digests and threads](../public/scripts/extensions/multihog/map-evolution-lib.js) | `summarizeEvolutionDigest` can use existing actor and cause text. The executor builds a digest for later work. Campaign backlog and threads retain selected context and can be compressed. | Independent mode skips those campaign backlog and thread updates. Digest text mixes IDs and prose. Neither the digest nor evolving memory is a complete permanent account. Capture useful accepted explanations before summarization and compaction. |
 | [Road crossings](../public/scripts/extensions/multihog/map-enroute-lib.js) and executor phases for crossings and arrivals | Crossing calculation knows absolute minute and route fraction. Output includes route, time, distance from start, parties, missed or met result, and, where applicable, summary, transfers and clashes. Arrivals have journey, site, local carrier/cargo IDs, entry area and arrival minute. | The crossing output omits the computed fraction. Landing clears the journey payload and keeps a stock manifest. Local IDs can change. A trip can begin and end before the next poll. Missed encounters are not meetings. Arrival labels can reflect the batch maximum, so use each arrival's numeric time. |
 | [Campaign commit](../src/multihog/repository.js) and [job summaries](../src/multihog/job-commit-summary.js) | Before/after maps and threads are available during commit. Job output can include a human summary capped at 32 items with clipped text. Location review may follow. | Summaries are diagnostics, can truncate, and do not supply a durable trajectory. The evolution undo capture is gated on manual mode. Background play cannot depend on it. A later review is a separate commit. |
@@ -252,7 +252,7 @@ Stages 1–4 below preserve the original design and acceptance criteria. Some ta
 
 ### 2. Capture compact committed evidence
 
-Use one shared server extractor for manual, scheduled and background Map Evolution. Add no new dependency. In the executor collect a transient, allowlisted list of accepted operations after validation and reconciliation. Associate resolved creation IDs, actor/cause snippets, departures, landed payload identities and crossing fractions while still available. Keep each attempt private until accepted. Pass this list internally to the two completion paths, outside provider messages and client-visible raw output.
+Use one shared server extractor for manual, scheduled and background World Evolution. Add no new dependency. In the executor collect a transient, allowlisted list of accepted operations after validation and reconciliation. Associate resolved creation IDs, actor/cause snippets, departures, landed payload identities and crossing fractions while still available. Keep each attempt private until accepted. Pass this list internally to the two completion paths, outside provider messages and client-visible raw output.
 
 Inside the existing per-user SQLite write transaction compare the actual touched pre/post records and successful receipts. Reuse the campaign commit's map collections and independent leaf capture. For ordinary play capture only touched map and journey inputs when enabled, without turning on manual undo. Capture motion through an interval even when no journey row changed. Distinguish a validated operation's stated reason from measured outcomes. Omit rejected, duplicate, superseded or uncorroborated effects. Record corrections from a later committed review separately only if they materially change the account.
 
@@ -325,7 +325,7 @@ Run the extension's `chronicle-reader.test.js`, `world-library-ux.test.js` and `
 
 **Historical regression case, fixed in `a8b323ad4`.** At `d05b8c887` the following case failed. Give [simulation-replay.js](../public/scripts/multihog/simulation-replay.js) a positive-duration activity with no legs and one `changed` event at a known site. [simulation-activity.js](../src/multihog/simulation-activity.js) records a site ID and label for the map diff, generally without a point or exact minute. `replayable` requires a leg or an in-range endpoint event. Even if the button were enabled, `simulationSceneAt`, event stepping and holds at that revision use timed events. [chronicle-reader.js](../public/scripts/multihog/chronicle-reader.js) returns only prose and sources to the card. [world-chart.js](../public/scripts/multihog/world-chart.js) draws dots with hover titles. No part of this path turns a repair into a visible replay caption.
 
-**Isolation is a release condition.** Never add reporting text, tools, output fields or extra reasoning to the Evolution prompt. Never feed an account, icon, priority or history summary back to the Narrator, Map Evolution, World Progression, lore, memory or map. Reuse server provider resolution and generation profiles, with a distinct selectable profile and a matching Prompt Library entry. No world mutation tools. No dependency from simulation completion to visualization completion.
+**Isolation is a release condition.** Never add reporting text, tools, output fields or extra reasoning to the Evolution prompt. Never feed an account, icon, priority or history summary back to the Narrator, World Evolution, World Currents, lore, memory or map. Reuse server provider resolution and generation profiles, with a distinct selectable profile and a matching Prompt Library entry. No world mutation tools. No dependency from simulation completion to visualization completion.
 
 **Implementation sequence for reference**
 
@@ -403,7 +403,7 @@ Extend `chronicle-reader.test.js`, `world-library-ux.test.js`, `world-simulation
 
 ### 6. Paint the World Map during ordinary play
 
-Start with committed background Map Evolution and its journeys. Do not mine chat text or silently expand to every Narrator, Map Updater or editor mutation. Reuse existing campaign settings for the opt-in. When disabled, stop new background presentation work and clear player overlays. Author simulation remains independently usable. Mark the beginning of available coverage when enabled partway through play.
+Start with committed background World Evolution and its journeys. Do not mine chat text or silently expand to every Narrator, Map Updater or editor mutation. Reuse existing campaign settings for the opt-in. When disabled, stop new background presentation work and clear player overlays. Author simulation remains independently usable. Mark the beginning of available coverage when enabled partway through play.
 
 1. Trace the existing player projection, observations, discovery and travel contact at implementation time. Write a visibility matrix for names, positions, paths, times, subjects, outcomes and causes. Knowing a site exists does not reveal what happens there. If there is no evidence the player learned a fact, omit it. Start with positively observed cases even if that means a sparse map.
 2. Filter on the server **before** serialization, summarization, counts, significance ranking and agent input. Use separate audience-specific evidence, references and caches. Never summarize an omniscient account for the player. A private casualty cannot leak through a title, animation, tooltip, hidden DOM, count, citation, route endpoint or response metadata.

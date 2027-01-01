@@ -1315,7 +1315,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                         dungeonMapDeleteBtn.addEventListener('click', async (e) => {
                                             e.stopPropagation();
                                             const label = node.item.label || node.name;
-                                            if (!confirm(`Remove the private map from "${label}"?\n\nThe Location entry and CORE stay. Map Evolution history for this site is cleared.`)) return;
+                                            if (!confirm(`Remove the private map from "${label}"?\n\nThe Location entry and CORE stay. World Evolution history for this site is cleared.`)) return;
                                             const result = await deleteDungeonMapFromLocationEntry(node.item.id);
                                             if (result?.ok) {
                                                 await refreshManifest();

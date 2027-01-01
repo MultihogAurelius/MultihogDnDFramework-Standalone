@@ -19,7 +19,7 @@ export function validateManualWorldOptions(value = {}) {
             || !Number.isSafeInteger(value.lookback) || value.lookback < 0 || value.lookback > 100))
         || (value.instruction !== undefined && typeof value.instruction !== 'string')
         || Buffer.byteLength(value.instruction || '', 'utf8') > 64 * 1024) {
-        throw new ChatStateError('Only a bounded World Progression instruction is accepted.', 'INVALID_AGENT_OPTIONS', 400);
+        throw new ChatStateError('Only a bounded World Currents instruction is accepted.', 'INVALID_AGENT_OPTIONS', 400);
     }
     if (value.mode === 'skeleton') return { mode: 'skeleton', append: value.append ?? false };
     if (value.mode === 'source') return { mode: 'source', lookback: value.lookback ?? 30 };
@@ -55,6 +55,6 @@ export function composeManualWorldPlan(database, chatId, intent) {
     const time = extractCurrentTimeStr(String(memo || '').match(/\[TIME\]([\s\S]*?)\[\/TIME\]/i)?.[1] || '');
     const minutes = parseInWorldTime(time);
     if (!time || !Number.isFinite(minutes)) throw new ChatStateError(
-        'World Progression requires a committed in-world time in the State Memo.', 'WORLD_TIME_REQUIRED', 409);
+        'World Currents requires a committed in-world time in the State Memo.', 'WORLD_TIME_REQUIRED', 409);
     return { ...intent, periodLabel: formatCampaignTime(database, chatId, minutes), trackerRevision: Number(tracker.revision) };
 }

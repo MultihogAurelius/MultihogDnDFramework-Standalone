@@ -1464,7 +1464,7 @@ Area: Ossuary Behind Rotten Tapestry
         expect(formatDungeonMapForEvolution(fixture('Until Day 2, 4:40 AM'))).not.toContain('## CURRENT AREA GEOMETRY');
     });
 
-    it('lists living occupants for Map Evolution and flags same-room crowding', () => {
+    it('lists living occupants for World Evolution and flags same-room crowding', () => {
         const snapshot = formatDungeonMapForEvolution({
             version: 3,
             site: 'Abbey Undercroft',

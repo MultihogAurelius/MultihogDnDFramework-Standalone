@@ -6,15 +6,15 @@ import { refreshNativeScheduleControls } from '../../../../../multihog/native-sc
 import { captureWorldTask } from '../../../../../multihog/world-actions.js';
 import { wireExternalDrift } from '../../../../../multihog/world-drift-controls.js';
 
-/** Wires the Lorebook Agent's World Progression controls and status readout. */
+/** Wires the Lorebook Agent's World Currents controls and status readout. */
 export function wireAgentWorldProgression({
     agentPanel,
     confirmAndPurgeWorldHistory,
 }) {
         const editors = new Map();
         const report = error => {
-            console.error('[Multihog] Could not save World Progression:', error);
-            toastr.error(error.message, 'World Progression change was not saved');
+            console.error('[Multihog] Could not save World Currents:', error);
+            toastr.error(error.message, 'World Currents change was not saved');
         };
         const editor = component => {
             if (!editors.get(component)?.isCurrent()) editors.set(component, createWorldPanelEditor(component, {
@@ -62,7 +62,7 @@ export function wireAgentWorldProgression({
             });
         }
 
-        // ── Agent World Progression status display helper ──
+        // ── Agent World Currents status display helper ──
         function updateAgentWorldStatus() {
             const state = readWorldPanelState();
             renderWorldScheduleStatus(agentPanel, { state });
@@ -107,9 +107,9 @@ export function wireAgentWorldProgression({
                     const result = await task.run({ forceDevelopment: drift.forceDevelopment() });
                     if (!result.success) return;
                     updateAgentWorldStatus();
-                    toastr['success']('World Progression report generated.', 'World Progression');
+                    toastr['success']('World Currents report generated.', 'World Currents');
                 } catch (e) {
-                    toastr['error'](`World Progression error: ${e.message}`, 'World Progression');
+                    toastr['error'](`World Currents error: ${e.message}`, 'World Currents');
                 } finally {
                     release();
                 }
@@ -126,7 +126,7 @@ export function wireAgentWorldProgression({
                     <div style="display:flex; flex-direction:column; gap:10px; width:100%; box-sizing:border-box;">
                         <div style="font-size:13px; opacity:0.9; font-weight:bold;">🌍 Fire with Extra Instructions</div>
                         <div style="font-size:11px; opacity:0.7; line-height:1.4;">
-                            Enter extra instructions to append to the World Progression system prompt for this run only (e.g., "make things pick up", "get more chaotic").
+                            Enter extra instructions to append to the World Currents system prompt for this run only (e.g., "make things pick up", "get more chaotic").
                         </div>
                         <textarea id="rt_wp_extra_instructions_agent" rows="4" class="text_pole"
                             style="font-size:12px; resize:vertical; width:100%;"
@@ -142,7 +142,7 @@ export function wireAgentWorldProgression({
                     }
                 }, 100);
 
-                const choice = await Popup.show.confirm('World Progression', popupBody, { okButton: 'Fire', cancelButton: 'Cancel' });
+                const choice = await Popup.show.confirm('World Currents', popupBody, { okButton: 'Fire', cancelButton: 'Cancel' });
                 if (!choice || !task.isCurrent()) return;
                 const release = holdScheduleControl(worldFireExtraBtn, undefined, () => {
                     worldFireExtraBtn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Fire with Extra Instructions';
@@ -152,9 +152,9 @@ export function wireAgentWorldProgression({
                     const result = await task.run({ instruction: extraInstructions, forceDevelopment: drift.forceDevelopment() });
                     if (!result.success) return;
                     updateAgentWorldStatus();
-                    toastr['success']('World Progression report generated.', 'World Progression');
+                    toastr['success']('World Currents report generated.', 'World Currents');
                 } catch (e) {
-                    toastr['error'](`World Progression error: ${e.message}`, 'World Progression');
+                    toastr['error'](`World Currents error: ${e.message}`, 'World Currents');
                 } finally {
                     release();
                 }
@@ -171,7 +171,7 @@ export function wireAgentWorldProgression({
                     const target = editor('scheduler');
                     await target.save({ worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '', worldProgressionNextDueAtMinutes: -1 });
                     if (!target.isCurrent()) return;
-                    toastr.info('World Progression timeline reset. Next report will start from the current time.', 'World Progression');
+                    toastr.info('World Currents timeline reset. Next report will start from the current time.', 'World Currents');
                 } catch { /* No success notification after a failed reset. */ }
                 finally { release(); }
             });
@@ -182,7 +182,7 @@ export function wireAgentWorldProgression({
             worldPurgeBtn.addEventListener('click', () => { void confirmAndPurgeWorldHistory(); });
         }
 
-        // ── Agent World Progression Toggle ──
+        // ── Agent World Currents Toggle ──
 
     return { updateStatus: updateAgentWorldStatus };
 }

@@ -587,7 +587,7 @@ Affection is not necessarily limited to explicitly romantic actions.
 </narrative>
 
 <world_progression>
-Context includes "World Progression" reports (background/off-screen macro events).
+Context includes "World Currents" reports (background/off-screen macro events).
 - Bleed-in: reflect macro shifts passively via scenery/weather/tension if relevant to the current area.
 - Hostile Initiative: an explicit rival/faction plot or strike may collide with the scene immediately (ambush, lockdown, interception) — no need to wait for investigation.
 - Organic Intersection: a report event touching {{user}}'s surroundings/inventory can alter the local environment (patrols, panic, structural changes).
@@ -856,7 +856,7 @@ Affection is not necessarily limited to explicitly romantic actions.
 </narrative>
 
 <world_progression>
-Context includes "World Progression" reports (background/off-screen macro events).
+Context includes "World Currents" reports (background/off-screen macro events).
 - Bleed-in: reflect macro shifts passively via scenery/weather/tension if relevant to the current area.
 - Hostile Initiative: an explicit rival/faction plot or strike may collide with the scene immediately (ambush, lockdown, interception) — no need to wait for investigation.
 - Organic Intersection: a report event touching {{user}}'s surroundings/inventory can alter the local environment (patrols, panic, structural changes).

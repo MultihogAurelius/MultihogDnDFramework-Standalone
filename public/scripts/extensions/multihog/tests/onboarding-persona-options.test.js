@@ -62,7 +62,7 @@ describe('onboarding Player Card options', () => {
         const noteIndex = html.indexOf('class="rt-onboarding-prompt-backup-note"');
         const howIndex = html.indexOf('class="rt-onboarding-how-it-works"');
         const autoIndex = html.indexOf('Auto-Tracking:');
-        const mapEvoIndex = html.indexOf('Map Evolution');
+        const mapEvoIndex = html.indexOf('World Evolution');
         const setupHeadingIndex = html.indexOf('<span>Setup Guide</span>');
         const helpHeadingIndex = html.indexOf('<span>Need Help?</span>');
         const helpIndex = html.indexOf('class="rt-onboarding-chat-tip"');

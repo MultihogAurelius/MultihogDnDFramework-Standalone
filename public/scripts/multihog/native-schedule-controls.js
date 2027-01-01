@@ -35,8 +35,8 @@ const controls = [
     ['rpg_map_evolution_tick_randomize', 'mapEvolutionTickRandomize', 'checkbox'],
 ];
 const resets = [
-    ['rpg_world_progression_reset_timeline', { worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '', worldProgressionNextDueAtMinutes: -1 }, 'World Progression'],
-    ['rpg_map_evolution_reset_timeline', { mapEvolutionLastFiredBySite: {}, mapEvolutionNextDueBySite: {} }, 'Map Evolution'],
+    ['rpg_world_progression_reset_timeline', { worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '', worldProgressionNextDueAtMinutes: -1 }, 'World Currents'],
+    ['rpg_map_evolution_reset_timeline', { mapEvolutionLastFiredBySite: {}, mapEvolutionNextDueBySite: {} }, 'World Evolution'],
 ];
 const bindings = new WeakMap();
 export function refreshNativeScheduleControls(root = globalThis.document) { bindings.get(root)?.refresh(); }

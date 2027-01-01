@@ -3206,7 +3206,7 @@ registerTrackerTaskController(createTrackerTaskController({
 }));
 
 registerEvolutionTaskController(createManualTaskController({
-    session: generationSession, submitTask: options => generationSession.submitEvolution(options), label: 'Map Evolution', kind: 'map-evolution',
+    session: generationSession, submitTask: options => generationSession.submitEvolution(options), label: 'World Evolution', kind: 'map-evolution',
     flush: flushFirstPartyMultihogState,
     readConnection: () => readFirstPartyAgentConnection('map-evolution'),
     resolveProfile: settings => resolveNativeUtilityProfile({ settings, profileKey: 'manual-map-evolution' }),
@@ -3249,7 +3249,7 @@ registerArchitectTaskController({ ...createManualTaskController({
 }), references: identity => getServerArchitectReferences({ identity, headers: getRequestHeaders() }) });
 
 registerWorldTaskController(createManualTaskController({
-    session: generationSession, submitTask: options => generationSession.submitWorld(options), label: 'World Progression', kind: 'world-progression',
+    session: generationSession, submitTask: options => generationSession.submitWorld(options), label: 'World Currents', kind: 'world-progression',
     flush: flushFirstPartyMultihogState,
     readConnection: () => readFirstPartyAgentConnection('world-progression'),
     resolveProfile: settings => resolveNativeUtilityProfile({ settings, profileKey: 'manual-world-progression' }),

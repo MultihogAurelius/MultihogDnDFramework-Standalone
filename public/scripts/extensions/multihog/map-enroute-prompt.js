@@ -1,6 +1,6 @@
 /**
  * Dedicated prompt for resolving mid-transit overland encounters between two
- * traveling Map Evolution journeys on the same route.
+ * traveling World Evolution journeys on the same route.
  * Shared by the server executor and the Prompt Library registry.
  */
 

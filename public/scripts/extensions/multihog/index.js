@@ -270,9 +270,9 @@ async function confirmAndPurgeWorldHistory({ skeletonOnly = false } = {}) {
             ? `Delete all ${inspection.skeletonCleared} skeleton premises in this campaign? World Reports and ordinary campaign lore will be kept.`
             : `
             <div style="text-align:left; font-size:13px; line-height:1.5;">
-                <p>Remove the inspected World Progression history from this campaign?</p>
+                <p>Remove the inspected World Currents history from this campaign?</p>
                 <ul style="margin:8px 0; padding-left:20px;">
-                    <li>${inspection.worldCleared} metadata-tagged World Progression report(s)</li>
+                    <li>${inspection.worldCleared} metadata-tagged World Currents report(s)</li>
                     <li>${inspection.skeletonCleared} metadata-tagged Skeleton seed entries</li>
                     <li>The campaign's World timer, location advancement clocks, Skeleton summary and report-application references</li>
                 </ul>
@@ -286,7 +286,7 @@ async function confirmAndPurgeWorldHistory({ skeletonOnly = false } = {}) {
         if (result.detached || !task.isCurrent()) return;
         acknowledged = result.ok === true;
         if (result.refreshRequired) {
-            toastr.warning(`${subject} was removed, but the view could not refresh. Reload before editing.`, 'World Progression');
+            toastr.warning(`${subject} was removed, but the view could not refresh. Reload before editing.`, 'World Currents');
             return;
         }
         renderWorldScheduleStatus();
@@ -295,12 +295,12 @@ async function confirmAndPurgeWorldHistory({ skeletonOnly = false } = {}) {
         scheduleAgentManifestRefresh(true);
         const message = skeletonOnly ? `Deleted ${result.skeletonCleared} skeleton entries.`
             : `Purged ${result.worldCleared} report(s) and ${result.skeletonCleared} skeleton entries.`;
-        if (result.projection?.healthy === false) toastr.warning(`${message} Compatibility projections still require repair.`, 'World Progression');
-        else toastr.success(message, 'World Progression');
+        if (result.projection?.healthy === false) toastr.warning(`${message} Compatibility projections still require repair.`, 'World Currents');
+        else toastr.success(message, 'World Currents');
     } catch (error) {
         if (task.isCurrent()) toastr.error(acknowledged
             ? `${subject} was removed, but its display could not refresh: ${error.message}`
-            : `Purge failed: ${error.message}`, 'World Progression');
+            : `Purge failed: ${error.message}`, 'World Currents');
     }
 }
 
@@ -850,8 +850,8 @@ const CONNECTION_SETTINGS_UI = [
     { key: 'game_system_wizard', control: '#rpg_gs_wizard_connection_source', slot: '#rpg_connection_slot_game_system_wizard', label: 'Game System Wizard' },
     { key: 'map_architect', control: '#rpg_map_architect_connection_source', slot: '#rpg_connection_slot_map_architect', label: 'Map Architect' },
     { key: 'map_runtime', control: '#rpg_map_runtime_connection_source', slot: '#rpg_connection_slot_map_runtime', label: 'Map Updater' },
-    { key: 'map_evolution', control: '#rpg_map_evolution_connection_source', slot: '#rpg_connection_slot_map_evolution', label: 'Map Evolution' },
-    { key: 'world_progression', control: '#rpg_world_connection_source', slot: '#rpg_connection_slot_world_progression', label: 'World Progression' },
+    { key: 'map_evolution', control: '#rpg_map_evolution_connection_source', slot: '#rpg_connection_slot_map_evolution', label: 'World Evolution' },
+    { key: 'world_progression', control: '#rpg_world_connection_source', slot: '#rpg_connection_slot_world_progression', label: 'World Currents' },
     { key: 'portraits', control: '#rpg_portrait_connection_source', slot: '#rpg_connection_slot_portraits', label: 'Portrait Generation' },
 ];
 
@@ -2129,7 +2129,7 @@ export const multihogReady = (async function init() {
 
         refreshNativeAgentConfiguration();
 
-        // ── World Progression settings ─────────────────────────────────────────
+        // ── World Currents settings ─────────────────────────────────────────
         const $wpGenerateNow = $('#rpg_world_progression_generate_now');
         function updateWorldProgressionLastFiredDisplay() { renderWorldScheduleStatus(); }
         updateWorldProgressionLastFiredDisplay();
@@ -2144,9 +2144,9 @@ export const multihogReady = (async function init() {
                 const result = await task.run({ forceDevelopment: scheduleControls.forceDevelopment() });
                 if (!result.success) return;
                 updateWorldProgressionLastFiredDisplay();
-                toastr['success']('World Progression report generated.', 'World Progression');
+                toastr['success']('World Currents report generated.', 'World Currents');
             } catch (e) {
-                toastr['error'](`World Progression error: ${e.message}`, 'World Progression');
+                toastr['error'](`World Currents error: ${e.message}`, 'World Currents');
             } finally {
                 $wpGenerateNow.prop('disabled', false).html('<i class="fa-solid fa-globe"></i> Generate Now (current period)');
             }
@@ -2160,7 +2160,7 @@ export const multihogReady = (async function init() {
                 <div style="display:flex; flex-direction:column; gap:10px; width:100%; box-sizing:border-box;">
                     <div style="font-size:13px; opacity:0.9; font-weight:bold;">🌍 Fire with Extra Instructions</div>
                     <div style="font-size:11px; opacity:0.7; line-height:1.4;">
-                        Enter extra instructions to append to the World Progression system prompt for this run only (e.g., "make things pick up", "get more chaotic").
+                        Enter extra instructions to append to the World Currents system prompt for this run only (e.g., "make things pick up", "get more chaotic").
                     </div>
                     <textarea id="rt_wp_extra_instructions_settings" rows="4" class="text_pole"
                         style="font-size:12px; resize:vertical; width:100%;"
@@ -2176,16 +2176,16 @@ export const multihogReady = (async function init() {
                 }
             }, 100);
 
-            const choice = await showSettingsConfirmPopup('World Progression', popupBody, { okButton: 'Fire', cancelButton: 'Cancel' });
+            const choice = await showSettingsConfirmPopup('World Currents', popupBody, { okButton: 'Fire', cancelButton: 'Cancel' });
             if (!choice || !task.isCurrent()) return;
             $wpFireWithInstructions.prop('disabled', true).text('Generating…');
             try {
                 const result = await task.run({ instruction: extraInstructions, forceDevelopment: scheduleControls.forceDevelopment() });
                 if (!result.success) return;
                 updateWorldProgressionLastFiredDisplay();
-                toastr['success']('World Progression report generated.', 'World Progression');
+                toastr['success']('World Currents report generated.', 'World Currents');
             } catch (e) {
-                toastr['error'](`World Progression error: ${e.message}`, 'World Progression');
+                toastr['error'](`World Currents error: ${e.message}`, 'World Currents');
             } finally {
                 $wpFireWithInstructions.prop('disabled', false).html('<i class="fa-solid fa-wand-magic-sparkles"></i> Fire with Extra Instructions');
             }
@@ -2201,7 +2201,7 @@ export const multihogReady = (async function init() {
             const task = captureWorldTask();
             const count = parseInt(String($wpConsolidateCount.val() || '')) || 7;
             if (count < 2 || count > 128) {
-                toastr['warning']('Please enter between 2 and 128 reports to consolidate.', 'World Progression');
+                toastr['warning']('Please enter between 2 and 128 reports to consolidate.', 'World Currents');
                 return;
             }
             if (!confirm(`Are you sure you want to consolidate the oldest ${count} raw reports right now?`)) {
@@ -2213,9 +2213,9 @@ export const multihogReady = (async function init() {
             try {
                 const result = await task.run({ mode: 'consolidate', count });
                 if (!result.success) return;
-                toastr['success'](`Consolidated ${result.count} reports into "${result.periodLabel}".`, 'World Progression');
+                toastr['success'](`Consolidated ${result.count} reports into "${result.periodLabel}".`, 'World Currents');
             } catch (e) {
-                toastr['error'](`Consolidation error: ${e.message}`, 'World Progression');
+                toastr['error'](`Consolidation error: ${e.message}`, 'World Currents');
             } finally {
                 $wpConsolidateNow.prop('disabled', false).html('<i class="fa-solid fa-compress"></i> Consolidate Now');
             }
@@ -2285,7 +2285,7 @@ export const multihogReady = (async function init() {
 
         // Populate status on load
         updateSkeletonStatus();
-        // ── End World Progression settings ─────────────────────────────────────
+        // ── End World Currents settings ─────────────────────────────────────
 
 
         $('#rpg_tracker_btn_update').on('click', async function () {

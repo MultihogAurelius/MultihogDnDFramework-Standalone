@@ -58,7 +58,7 @@ describe('External world drift rolls', () => {
     });
 });
 
-describe('World Progression inspected completion', () => {
+describe('World Currents inspected completion', () => {
     let directories, app, chats, lore, state, chat, queued, job, oldReportId;
     const bookName = 'Reports can be renamed';
     function field(key, value) {

@@ -180,7 +180,7 @@ const docks = { entryId: 'LOC:3',
     },
 };
 
-describe('Map Evolution', () => {
+describe('World Evolution', () => {
     it('keeps operation and subject types in thread lines without dropping legacy formats', () => {
         expect(formatEvolutionThreadLine({
             at: 'Day 1, 08:10', status: 'open', op: 'SET_AREA',
@@ -236,7 +236,7 @@ describe('Map Evolution', () => {
     });
 
     it('ships a dedicated prompt that occupancy never sees', () => {
-        expect(DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).toContain('You are Map Evolution');
+        expect(DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).toContain('You are World Evolution');
         expect(DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).toContain('evidence "EVOLVED"');
         expect(DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).toContain('PLAYER BUBBLE');
         expect(DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT).toContain('Do not ADD_AREA');
@@ -257,7 +257,7 @@ describe('Map Evolution', () => {
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('ONE GROUP with count');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('"count":5');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).toContain('actor: "party"');
-        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).not.toContain('Map Evolution');
+        expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).not.toContain('World Evolution');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).not.toContain('EVOLVED');
         expect(DEFAULT_MAP_UPDATER_SYSTEM_PROMPT).not.toContain('World Report');
     });
@@ -1059,7 +1059,7 @@ describe('Map Evolution', () => {
         expect(next).not.toContain('Day 1, 08:00');
     });
 
-    it('summarizes last/next Evolution times like World Progression', () => {
+    it('summarizes last/next Evolution times like World Currents', () => {
         expect(summarizeMapEvolutionSchedule({}, { intervalHours: 4, currentMinutes: 8 * 60 })).toEqual({
             lastMins: -1,
             nextMins: 12 * 60,
@@ -1381,10 +1381,10 @@ describe('Map Evolution', () => {
         expect(hooks).not.toContain('maybeRollbackMapEvolutionForSwipe');
         expect(hooks).toContain('stopMapEvolutionPass()');
 
-        expect(settingsMarkup).toContain('<b>Map Evolution</b>');
+        expect(settingsMarkup).toContain('<b>World Evolution</b>');
         expect(settingsMarkup).toContain('id="rpg_map_evolution_enabled"');
         expect(settingsMarkup).toContain('id="rpg_map_evolution_connection_source"');
-        expect(settingsMarkup).toContain('Uses the Map Evolution connection');
+        expect(settingsMarkup).toContain('Uses the World Evolution connection');
         expect(settingsMarkup).not.toContain('Map Updater &amp; Evolution');
         expect(settingsMarkup).toContain('id="rpg_map_evolution_interval_hours"');
         expect(settingsMarkup).toContain('id="rpg_map_evolution_onsite_interval_hours"');
@@ -1430,7 +1430,7 @@ describe('Map Evolution', () => {
         expect(settingsMarkup).toContain('id="rpg_map_evolution_compress_enabled"');
         expect(settingsMarkup).toMatch(/id="rpg_map_evolution_compress_threshold"[^>]*value="3500"/);
         expect(settingsMarkup).toMatch(/id="rpg_map_evolution_narrator_commit_tokens"[^>]*value="2000"/);
-        expect(settingsMarkup).toContain('Map Evolution memory');
+        expect(settingsMarkup).toContain('World Evolution memory');
         expect(settingsMarkup).toContain('transferred to the <b>narrator</b>');
         expect(defaultsSource).toContain('mapEvolutionLookback: 20');
         expect(defaultsSource).toContain('mapEvolutionCompressThreshold: 3500');
@@ -1453,7 +1453,7 @@ describe('Map Evolution', () => {
         expect(executor).toContain('compressEvolutionThreads');
         expect(evolution).toContain('mapEvolutionCompressThreshold');
         expect(memory).toContain('MAP_EVOLUTION_COMPRESSION_INVALID');
-        expect(DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT).toContain('You are Map Evolution History Compression');
+        expect(DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT).toContain('You are World Evolution History Compression');
         expect(DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT).toContain('Open threads must survive unchanged');
         expect(DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT).toContain('do not rewrite them');
         expect(browserEvolution).not.toContain('connectionProfileId');

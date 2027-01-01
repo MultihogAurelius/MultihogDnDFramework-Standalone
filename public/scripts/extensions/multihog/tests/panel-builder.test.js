@@ -213,7 +213,7 @@ describe('panel builder', () => {
         expect(source).toContain('rt-loc-maps-guide-btn');
         expect(source).toContain('Maps Guide');
         expect(source).toContain('What Are Maps?');
-        expect(source).toContain('World Progression and Map Evolution interaction');
+        expect(source).toContain('World Currents and World Evolution interaction');
         expect(source).toContain('promptAndCreateMappedLocation');
         expect(source).toContain('requireNew: true');
         expect(source).toContain('locationKeys');
@@ -305,10 +305,10 @@ describe('panel builder', () => {
         expect(css).toContain('.rt-dungeon-graph-asset-tip');
         expect(css).toMatch(/\.rt-dungeon-map-popup\s*\{[^}]*text-align:\s*left;/);
         expect(css).toMatch(/\.rt-dungeon-map-raw\s*\{[\s\S]*?text-align:\s*left;[\s\S]*?white-space:\s*pre;/);
-        expect(source).toContain('Map Evolution History');
-        expect(source).toContain('Map Evolution: Run Now');
+        expect(source).toContain('World Evolution History');
+        expect(source).toContain('World Evolution: Run Now');
         const settings = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
-        expect(settings).toMatch(/id="rpg_map_evolution_testing_ground"[^>]*>\s*<i[^>]*><\/i>\s*Map Evolution Sandbox\s*<\/button>/);
+        expect(settings).toMatch(/id="rpg_map_evolution_testing_ground"[^>]*>\s*<i[^>]*><\/i>\s*World Evolution Sandbox\s*<\/button>/);
         expect(source).toContain('data-map-graph');
         expect(source).toContain('await revealEditor.set(enabled)');
         expect(source).not.toContain('persistDungeonMapRevealAll');
@@ -347,7 +347,7 @@ describe('panel builder', () => {
                 },
                 {
                     kind: 'quiet', at: 'Day 2, 09:00', elapsedMinutes: 60, passes: 2,
-                    summary: '2 consecutive Map Evolution passes committed no material change.',
+                    summary: '2 consecutive World Evolution passes committed no material change.',
                 },
             ],
         };
@@ -374,7 +374,7 @@ describe('panel builder', () => {
         expect(source).toContain('listMappedEvolutionSites');
         expect(source).toContain("toastr['info']('Starting Lorebook Agent pass...')");
         expect(source).toContain("toastr['info']('Starting Map Updater pass...')");
-        expect(source).toContain("toastr['info']('Starting Map Evolution pass...')");
+        expect(source).toContain("toastr['info']('Starting World Evolution pass...')");
     });
 
     it('shares Stop and tabbed Agent Console with Map Updater without NPC auto-portraits', () => {

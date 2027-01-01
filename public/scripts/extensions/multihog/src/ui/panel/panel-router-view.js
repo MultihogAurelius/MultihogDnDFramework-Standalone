@@ -11,7 +11,7 @@ export function formatRouterLogTime(value) {
 }
 
 /**
- * Renders the Lorebook Agent's active-key pills, router log, and World Progression status.
+ * Renders the Lorebook Agent's active-key pills, router log, and World Currents status.
  */
 export function createRouterViewRenderer({
     agentPanel,

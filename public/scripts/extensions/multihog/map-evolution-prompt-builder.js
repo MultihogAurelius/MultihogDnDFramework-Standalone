@@ -1,4 +1,4 @@
-/** Pure Map Evolution prompt composition shared by server-owned jobs. */
+/** Pure World Evolution prompt composition shared by server-owned jobs. */
 import { formatDungeonMapForEvolution, normalizeMapSiteKind } from './dungeon-reality.js';
 import { formatClashReceiptsForCorrection } from './map-clash-lib.js';
 import { evolutionAttentionHint, evolutionClockLandmarks, formatEvolutionThreadLine, formatEvolutionElapsedMinutes, stripEvolutionDigestSitePrefix } from './map-evolution-lib.js';
@@ -92,7 +92,7 @@ function formatEvolutionBacklog(backlog, siteRoot = '') {
     });
     const history = lines.length
         ? lines.join('\n')
-        : '(No prior Map Evolution checkpoints are retained for this site.)';
+        : '(No prior World Evolution checkpoints are retained for this site.)';
     return `Recent trajectory represented, including the current gap: ${backlog.representedElapsed}
 Quiet time accumulated since the most recent material commit, including the current gap: ${backlog.quietElapsed}
 ${backlog.truncated ? '(Only the most recent bounded portion of the trajectory is shown.)\n' : ''}${history}`;
@@ -120,7 +120,7 @@ function kindPolicy(kind) {
 
 function triggerHeadline(trigger) {
     if (trigger === 'site_exit') return 'SITE EXIT RESTOCK / DECAY';
-    if (trigger === 'manual') return 'MANUAL MAP EVOLUTION';
+    if (trigger === 'manual') return 'MANUAL WORLD EVOLUTION';
     return 'INTERVAL RESTLESSNESS';
 }
 
@@ -141,7 +141,7 @@ function formatRecentStoryBlock(recentStory) {
 ${recentStory || '(None — lookback is 0 or chat is empty.)'}
 ${OFFERED_OPTIONS_EVIDENCE_RULE}
 Independent off-screen simulation is limited to EVOLVED causes derived from map, time, and established state; never use an offered option or player intent as the cause or as player knowledge.
-This block may be empty. When present, it is global recent play — not pre-filtered to this site. Apply only facts that belong to THIS map: occupants who left, went elsewhere, joined the party away from here, died off-map, or other contradictions with CURRENT MAP. Ignore unrelated events on other maps. Map Updater runs only on the party's current map; Map Evolution runs on every due map and must reconcile stale ACTIVE occupancy when play says someone is gone. Do not restage events in the frozen bubble. When empty, evolve from the map, time window, backlog, threads, and World Reports only.`;
+This block may be empty. When present, it is global recent play — not pre-filtered to this site. Apply only facts that belong to THIS map: occupants who left, went elsewhere, joined the party away from here, died off-map, or other contradictions with CURRENT MAP. Ignore unrelated events on other maps. Map Updater runs only on the party's current map; World Evolution runs on every due map and must reconcile stale ACTIVE occupancy when play says someone is gone. Do not restage events in the frozen bubble. When empty, evolve from the map, time window, backlog, threads, and World Reports only.`;
 }
 
 function formatInboundJourneys(journeys) {
@@ -248,7 +248,7 @@ FROZEN AREA CORRECTION
 ${frozen.map(error => `${error.path}: ${error.hint}`).join('\n')}
 Drop dependent operations and chronicles too. Keep independent valid changes. Never change evidence to bypass the freeze. If nothing valid remains, return {"noop":true}.` : '';
     return `CORRECTION PASS ${attempt}
-Your previous map evolution was rejected. Return a complete corrected JSON object, not a patch. Reuse the same operation_id unless the error says to mint a new one.
+Your previous World Evolution response was rejected. Return a complete corrected JSON object, not a patch. Reuse the same operation_id unless the error says to mint a new one.
 
 Requested site: ${site.siteRoot}
 

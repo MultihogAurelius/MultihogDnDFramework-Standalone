@@ -842,7 +842,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                 let args = parseArguments(call);
                 validateCommit(args, commitOperations);
                 if (locationReview && Object.keys(args).some(key => key !== 'location_fields')) {
-                    invalidCommit('Map Evolution reviews accept only location_fields.', 'location_review_operation', 'commit');
+                    invalidCommit('World Evolution reviews accept only location_fields.', 'location_review_operation', 'commit');
                 }
                 const overviewOperations = prepareLocationOverviews({ items: args.location_fields, inspected: inspectedLocations, source: overviewSource, args });
                 if (locationReview) {
@@ -911,7 +911,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                 });
             }
             const observations = [];
-            if (locationReview) invalidCommit('Finish a Map Evolution Overview review with commit.', 'location_review_operation', 'tool');
+            if (locationReview) invalidCommit('Finish a World Evolution Overview review with commit.', 'location_review_operation', 'tool');
             const callIds = new Set();
             for (const [index, call] of calls.entries()) {
                 const args = parseArguments(call);

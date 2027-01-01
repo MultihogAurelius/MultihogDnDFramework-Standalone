@@ -1,5 +1,5 @@
 /**
- * Map Evolution testing ground — time, entities, and independent ticks
+ * World Evolution testing ground — time, entities, and independent ticks
  * without playing through a campaign. Logic lives here; the popup UI is
  * src/ui/panel/panel-map-evolution-debug.js.
  */
@@ -295,7 +295,7 @@ async function runSimulateTicks({
 
 /**
  * Advance in-world time by the configured interval (or a supplied hour count)
- * and run Map Evolution that many times. This is the simulation loop.
+ * and run World Evolution that many times. This is the simulation loop.
  */
 export async function debugSimulateTicks({
     siteId,

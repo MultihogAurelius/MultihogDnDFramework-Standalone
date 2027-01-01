@@ -300,9 +300,9 @@ export function getSnapshotCategoryBlocks(snap, category) {
         return [
             { label: 'Map Architect System', text: snap.world?.mapArchitectSystemPrompt || '' },
             { label: 'Map Updater System', text: snap.world?.mapUpdaterSystemPrompt || '' },
-            { label: 'Map Evolution System', text: snap.world?.mapEvolutionSystemPrompt || '' },
-            { label: 'Map Evolution History Compression', text: snap.world?.mapEvolutionCompressSystemPrompt || '' },
-            { label: 'World Progression System', text: snap.world?.worldProgressionSystemPrompt || '' },
+            { label: 'World Evolution System', text: snap.world?.mapEvolutionSystemPrompt || '' },
+            { label: 'World Evolution History Compression', text: snap.world?.mapEvolutionCompressSystemPrompt || '' },
+            { label: 'World Currents System', text: snap.world?.worldProgressionSystemPrompt || '' },
             { label: 'Skeleton System Prompt', text: snap.world?.worldProgressionSkeletonSystemPrompt || '' },
         ];
     }
@@ -414,15 +414,15 @@ export function getLivePromptCategoryBlocks(settings, category, opts = {}) {
                 text: s.mapUpdaterSystemPrompt ?? defaults.mapUpdaterSystemPrompt ?? '',
             },
             {
-                label: 'Map Evolution System',
+                label: 'World Evolution System',
                 text: s.mapEvolutionSystemPrompt ?? defaults.mapEvolutionSystemPrompt ?? '',
             },
             {
-                label: 'Map Evolution History Compression',
+                label: 'World Evolution History Compression',
                 text: s.mapEvolutionCompressSystemPrompt ?? defaults.mapEvolutionCompressSystemPrompt ?? '',
             },
             {
-                label: 'World Progression System',
+                label: 'World Currents System',
                 text: s.worldProgressionSystemPrompt ?? defaults.worldProgressionSystemPrompt ?? '',
             },
             {
@@ -586,7 +586,7 @@ const CARTRIDGE_PAYLOAD_KEYS = [
     'routerRelSectionAgentTemplate',
     'routerModules',
     'routerCustomTags',
-    // ── Map Architect / Evolution / World Progression ─────────────────────
+    // ── Map Architect / Evolution / World Currents ─────────────────────
     'mapArchitectSystemPrompt',
     'mapUpdaterSystemPrompt',
     'mapEvolutionSystemPrompt',
@@ -720,7 +720,7 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
     },
     {
         id: 'worldProgression',
-        label: 'World Progression',
+        label: 'World Currents',
         description: 'Report generation, runtime contract, skeleton, consolidation, skeleton source, and drift settings',
         keys: [
             'worldProgressionSystemPrompt', 'worldProgressionRuntimePrompt',

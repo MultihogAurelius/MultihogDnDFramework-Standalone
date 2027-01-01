@@ -171,7 +171,7 @@ describe('explicitly hydrated fresh-install defaults', () => {
         expect(s.mapEvolutionOnSitePreset).toBe('dynamic');
     });
 
-    it('preserves current Map Evolution cadence overrides', () => {
+    it('preserves current World Evolution cadence overrides', () => {
         Object.assign(rendererSettings, {
             mapEvolutionIntervalHours: 8,
             mapEvolutionOnSiteIntervalHours: 4,

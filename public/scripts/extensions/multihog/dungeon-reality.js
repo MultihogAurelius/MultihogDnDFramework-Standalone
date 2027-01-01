@@ -128,7 +128,7 @@ export function findStaleAreaPhraseInDetail(detail, sourceArea, destinationArea)
     }
     return null;
 }
-/** Outcomes established by play. Map Evolution may not reverse them. */
+/** Outcomes established by play. World Evolution may not reverse them. */
 export const PLAY_CANON_LOCKED_STATES = [
     'DEAD', 'DESTROYED', 'DEACTIVATED', 'TAKEN', 'CLEARED', 'REMOVED', 'EXPIRED', 'DISMISSED',
 ];
@@ -170,7 +170,7 @@ function normalizeThreadStatus(value) {
 function readCausalCause(operation, path, errors) {
     const cause = String(operation?.cause || '').trim();
     if (!cause) {
-        errors.push(mapError('MISSING_CAUSE', `${path}.cause`, operation?.cause, 'Supply a concise in-world cause so later Map Evolution can continue this thread.'));
+        errors.push(mapError('MISSING_CAUSE', `${path}.cause`, operation?.cause, 'Supply a concise in-world cause so later World Evolution can continue this thread.'));
         return '';
     }
     if (cause.length > MAX_CAUSE_LENGTH) {
@@ -2472,7 +2472,7 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
             continue;
         }
         if (evidence === 'EVOLVED' && !EVOLVED_OPERATIONS.includes(op)) {
-            errors.push(mapError('EVOLUTION_OP_NOT_ALLOWED', `${path}.evidence`, evidence, `${op} is not allowed for Map Evolution. Use ADD_ASSET, MOVE_ASSET, SET_ASSET, REMOVE_ASSET, SET_CONNECTION, or SET_AREA (geometry_append only).`));
+            errors.push(mapError('EVOLUTION_OP_NOT_ALLOWED', `${path}.evidence`, evidence, `${op} is not allowed for World Evolution. Use ADD_ASSET, MOVE_ASSET, SET_ASSET, REMOVE_ASSET, SET_CONNECTION, or SET_AREA (geometry_append only).`));
             continue;
         }
         const violation = evidence === 'EVOLVED' && frozenAreaViolation(working, operation, frozenAreaIds);
@@ -2585,7 +2585,7 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                 continue;
             }
             if (evidence === 'EVOLVED' && (operation.knowledge != null || operation.geometry_replace != null)) {
-                errors.push(mapError('EVOLUTION_SET_AREA_LIMITED', path, operation, 'Map Evolution may only append durable geometry (geometry_append). Do not change area knowledge or replace geometry.'));
+                errors.push(mapError('EVOLUTION_SET_AREA_LIMITED', path, operation, 'World Evolution may only append durable geometry (geometry_append). Do not change area knowledge or replace geometry.'));
                 continue;
             }
             if (operation.knowledge != null) {
@@ -2762,7 +2762,7 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                     continue;
                 }
                 if ((evidence === 'AUTONOMOUS' || evidence === 'EVOLVED') && (!connection || ['LOCKED', 'BLOCKED', 'DESTROYED'].includes(connection.state))) {
-                    errors.push(mapError('DESTINATION_NOT_CONNECTED', `${path}.to`, operation.to, `${evidence === 'EVOLVED' ? 'Map Evolution' : 'Autonomous'} movement must follow an open mapped connection.`, { allowed: (sourceArea?.connections || []).filter(item => ['OPEN', 'UNKNOWN'].includes(item.state)).map(item => item.to) }));
+                    errors.push(mapError('DESTINATION_NOT_CONNECTED', `${path}.to`, operation.to, `${evidence === 'EVOLVED' ? 'World Evolution' : 'Autonomous'} movement must follow an open mapped connection.`, { allowed: (sourceArea?.connections || []).filter(item => ['OPEN', 'UNKNOWN'].includes(item.state)).map(item => item.to) }));
                     continue;
                 }
                 if (evidence === 'EVOLVED' && destination.container?.kind === 'BUILDING' && destination.container.notEntered !== false) {
@@ -2842,7 +2842,7 @@ export function applyDungeonMapTransaction(document, transaction, options = {}) 
                     const evolutionOwnedUnrevealed = asset.origin === 'MAP_EVOLUTION' && asset.knowledge === 'UNREVEALED';
                     if (evidence === 'EVOLVED' && isPlayCanonLockedState(asset.state) && !isPlayCanonLockedState(state)
                         && (permanentlyLocked || !evolutionOwnedUnrevealed)) {
-                        errors.push(mapError('PLAY_CANON_LOCKED', `${path}.state`, state, `Asset state is ${asset.state}. Map Evolution cannot revive play-established outcomes; add a new distinct entity instead.`));
+                        errors.push(mapError('PLAY_CANON_LOCKED', `${path}.state`, state, `Asset state is ${asset.state}. World Evolution cannot revive play-established outcomes; add a new distinct entity instead.`));
                         continue;
                     }
                     if (state === 'LEFT' && asset.location) asset.last_location = asset.location;
@@ -3156,7 +3156,7 @@ export function buildDungeonMapCommitSchema() {
         },
         {
             type: 'object', additionalProperties: false,
-            properties: { op: { type: 'string', enum: ['SET_ASSET'] }, recover_critical: { type: 'boolean' }, evidence, observed, cause, actor, thread_status, asset_id: { type: 'string' }, name: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'New quantity or living headcount. Use TRANSFER_STOCK for tracked deliveries. Reduce count for attrition; DESTROYED/DEAD only when none remain. Do not split a pack into singleton CREATUREs.' }, local_producer: { type: 'string', description: 'Map Evolution only. Exact co-located living asset ID producing this increase from local resources. Give the production cause.' }, notEntered: { type: 'boolean', description: 'BUILDING-only first-entry population gate. Set false explicitly after successful population or an intentionally empty resolution.' } },
+            properties: { op: { type: 'string', enum: ['SET_ASSET'] }, recover_critical: { type: 'boolean' }, evidence, observed, cause, actor, thread_status, asset_id: { type: 'string' }, name: { type: 'string' }, state: { type: 'string', enum: ASSET_STATE_INPUT_ENUM }, knowledge: { type: 'string', enum: ASSET_KNOWLEDGE }, detail: ASSET_DETAIL_SCHEMA, behavior: { type: 'string' }, route: { type: 'array', items: { type: 'string' } }, faction: { type: 'string' }, owner: { type: 'string' }, duration: ASSET_DURATION_SCHEMA, count: { type: 'integer', minimum: 1, maximum: 99, description: 'New quantity or living headcount. Use TRANSFER_STOCK for tracked deliveries. Reduce count for attrition; DESTROYED/DEAD only when none remain. Do not split a pack into singleton CREATUREs.' }, local_producer: { type: 'string', description: 'World Evolution only. Exact co-located living asset ID producing this increase from local resources. Give the production cause.' }, notEntered: { type: 'boolean', description: 'BUILDING-only first-entry population gate. Set false explicitly after successful population or an intentionally empty resolution.' } },
             required: ['op', 'evidence', 'asset_id', 'cause'],
         },
         {
@@ -3342,7 +3342,7 @@ export function formatDungeonMapForUpdater(document, currentLocation = '', optio
     return sections.join('\n') + interiorHint;
 }
 
-/** Compact occupancy snapshot for Map Evolution: no occupancy interior hints, no current-room geometry dump. */
+/** Compact occupancy snapshot for World Evolution: no occupancy interior hints, no current-room geometry dump. */
 export function formatDungeonMapForEvolution(document, currentLocation = '') {
     const snapshot = formatDungeonMapForUpdater(document, currentLocation, {
         includeCurrentGeometry: false,
@@ -3519,7 +3519,7 @@ export function buildDungeonSitesFromLocationEntries(entries, bookName = '') {
 
 /**
  * Every attached [MAP] in a Locations book, with parsed documents.
- * Used by Map Evolution to select sites without requiring the party to be inside.
+ * Used by World Evolution to select sites without requiring the party to be inside.
  */
 export function listMappedSiteDocuments(entries, bookName = '') {
     const records = [];

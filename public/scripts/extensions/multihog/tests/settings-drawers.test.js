@@ -23,7 +23,7 @@ describe('General & UI settings', () => {
             '<b>State Tracker & Modules</b>',
             '<b>Lorebook Agent</b>',
             '<b>Persistent Local Maps</b>',
-            '<b>World Progression</b>',
+            '<b>World Currents</b>',
             '<b>Adventure Companion</b>',
         ];
         const expectedDepth = divDepthAt(primaryHeaders[0]);
@@ -123,7 +123,7 @@ describe('General & UI settings', () => {
         expect(indexSource).toContain("control: '#rpg_world_connection_source'");
         expect(indexSource).toContain("control: '#rpg_portrait_connection_source'");
         expect(indexSource).not.toContain('rt-connection-recommendation');
-        expect(indexSource).toMatch(/key: 'map_evolution'[^\n]+label: 'Map Evolution' \}/);
+        expect(indexSource).toMatch(/key: 'map_evolution'[^\n]+label: 'World Evolution' \}/);
         expect(settingsMarkup).toContain('id="rpg_connection_apply_all_box"');
         expect(settingsMarkup).toContain('Apply Connection Setup to All');
 
@@ -206,7 +206,7 @@ describe('General & UI settings', () => {
     it('places Persistent Maps directly below Lorebook Agent', () => {
         const agentStart = settingsMarkup.indexOf('<b>Lorebook Agent</b>');
         const mapStart = settingsMarkup.indexOf('<b>Persistent Local Maps</b>');
-        const worldStart = settingsMarkup.indexOf('<b>World Progression</b>');
+        const worldStart = settingsMarkup.indexOf('<b>World Currents</b>');
 
         expect(agentStart).toBeGreaterThanOrEqual(0);
         expect(mapStart).toBeGreaterThan(agentStart);
@@ -217,9 +217,9 @@ describe('General & UI settings', () => {
 
     it('places editable map themes at the bottom of Persistent Maps', () => {
         const mapStart = settingsMarkup.indexOf('<b>Persistent Local Maps</b>');
-        const evolutionStart = settingsMarkup.indexOf('<b>Map Evolution</b>', mapStart);
+        const evolutionStart = settingsMarkup.indexOf('<b>World Evolution</b>', mapStart);
         const themesStart = settingsMarkup.indexOf('<b>Map Themes</b>', mapStart);
-        const worldStart = settingsMarkup.indexOf('<b>World Progression</b>');
+        const worldStart = settingsMarkup.indexOf('<b>World Currents</b>');
         const mapMarkup = settingsMarkup.slice(mapStart, worldStart);
 
         expect(themesStart).toBeGreaterThan(evolutionStart);
@@ -235,8 +235,8 @@ describe('General & UI settings', () => {
         expect(mapMarkup).toContain('id="rpg_map_theme_bg_overlay"');
     });
 
-    it('places Adventure Companion directly below World Progression', () => {
-        const worldStart = settingsMarkup.indexOf('<b>World Progression</b>');
+    it('places Adventure Companion directly below World Currents', () => {
+        const worldStart = settingsMarkup.indexOf('<b>World Currents</b>');
         const companionStart = settingsMarkup.indexOf('<b>Adventure Companion</b>');
 
         expect(worldStart).toBeGreaterThanOrEqual(0);

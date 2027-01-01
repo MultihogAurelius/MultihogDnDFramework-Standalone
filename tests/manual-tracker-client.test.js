@@ -37,7 +37,7 @@ describe('manual Tracker controller', () => {
         expect(await controller.submit()).toEqual({ detached: true, chatId: 'A' });
         expect(f.deps.session.submitTracker).not.toHaveBeenCalled();
     });
-    test.each([['Map Evolution', 'map-evolution'], ['Lorebook Agent', 'lorebook-agent'], ['Map Updater', 'map-updater']])
+    test.each([['World Evolution', 'map-evolution'], ['Lorebook Agent', 'lorebook-agent'], ['Map Updater', 'map-updater']])
     ('%s controller captures intent, refuses navigation and stops only its own task', async (label, kind) => {
         const f = fixture();
         const submitTask = jest.fn(async () => ({ status: 'finalized', chatId: 'A' }));
@@ -83,7 +83,7 @@ describe('manual Tracker controller', () => {
         const f = fixture();
         const stop = new AbortController();
         const submitTask = jest.fn();
-        const controller = createManualTaskController({ ...f.deps, submitTask, kind: 'map-evolution', label: 'Map Evolution' });
+        const controller = createManualTaskController({ ...f.deps, submitTask, kind: 'map-evolution', label: 'World Evolution' });
         f.deps.resolveProfile.mockImplementation(async () => { stop.abort(); return { id: 'evolution', revision: 1 }; });
         await expect(controller.submit({ stopSignal: stop.signal })).resolves.toEqual({ status: 'aborted' });
         expect(submitTask).not.toHaveBeenCalled();

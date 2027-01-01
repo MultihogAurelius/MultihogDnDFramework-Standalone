@@ -465,7 +465,7 @@ export function buildParentAndSiblingMapContext({
 }
 
 /**
- * Load recent World Progression reports and the campaign Economy Anchor (if set).
+ * Load recent World Currents reports and the campaign Economy Anchor (if set).
  */
 export function buildWorldContextAnchors({
     lore = null,
@@ -569,7 +569,7 @@ export function formatHydratedMapContext(dossier, {
     }
 
     if (Array.isArray(dossier.worldAnchors?.worldReports) && dossier.worldAnchors.worldReports.length) {
-        sections.push(`### WORLD PROGRESSION REPORTS\n${dossier.worldAnchors.worldReports.join('\n\n')}`);
+        sections.push(`### WORLD CURRENTS REPORTS\n${dossier.worldAnchors.worldReports.join('\n\n')}`);
     }
 
     if (text(dossier.worldAnchors?.economyAnchor)) {
@@ -755,7 +755,7 @@ export function hydrateMapCreationContext({
         maxChars: mergedLimits.maxMapContextChars,
     });
 
-    // 5. World Progression reports + Economy Anchor.
+    // 5. World Currents reports + Economy Anchor.
     const worldAnchors = buildWorldContextAnchors({
         lore,
         catalog,

@@ -18,7 +18,7 @@ import { recordEvolutionHistory } from '../src/multihog/evolution-history.js';
 import { MAP_EVOLUTION_CURVEBALL_DEFAULTS } from '../public/scripts/extensions/multihog/map-evolution-curveballs.js';
 import { simulationBranches, simulationTimeline } from '../src/multihog/simulation-timeline.js';
 
-describe('durable manual Map Evolution', () => {
+describe('durable manual World Evolution', () => {
     let directories, app, chats, lore, state, chat, profile, siteId;
     const transaction = { operation_id: 'manual-evolution-1', operations: [{ op: 'SET_AREA', area_id: 'square',
         geometry_append: ['A ration notice.'], evidence: 'EVOLVED', cause: 'New restrictions.' }] };
@@ -670,7 +670,7 @@ describe('durable manual Map Evolution', () => {
         expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite).toBeUndefined();
     });
 
-    test('background Map Evolution skips frozen-area operations without blocking play', async () => {
+    test('background World Evolution skips frozen-area operations without blocking play', async () => {
         field('global-config', 'mapEvolutionEnabled', true);
         field('global-config', 'routerEnabled', true);
         field('global-config', 'mapEvolutionIntervalHours', 1);

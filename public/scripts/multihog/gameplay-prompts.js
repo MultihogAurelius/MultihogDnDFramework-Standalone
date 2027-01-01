@@ -92,7 +92,7 @@ export const DEFAULT_WORLD_PROGRESSION_RUNTIME_PROMPT = `## LOCATION-CENTRIC RUN
 - Use one "## <Location Name>" heading per designated location with exact spelling, then one "## Wider Currents". Use only these headings.
 - Each section is 1–2 short paragraphs, with a 120-word maximum per location and a 130-word maximum for Wider Currents.
 - Give each location 1–2 directional macro pressures. Use entity and sub-location facts as read-only constraints. Do not change individual subjects, recap local events, or decide encounters or map changes.
-- Keep Wider Currents relevant to travel, wilderness, and settlements. Build causally on prior conditions and leave several plausible local responses open to the GM and Map Evolution.
+- Keep Wider Currents relevant to travel, wilderness, and settlements. Build causally on prior conditions and leave several plausible local responses open to the GM and World Evolution.
 
 ## PROGRESSION ACROSS REPORTS
 - Silently compare each section with its own latest available account. Locations may skip reports. With no prior account, establish a baseline from the supplied context. Treat earlier forecasts and rumors as uncertain.

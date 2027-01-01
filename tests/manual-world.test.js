@@ -10,7 +10,7 @@ import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { executeWorldProgressionJob } from '../src/multihog/world-progression-executor.js';
 
-describe('durable manual World Progression', () => {
+describe('durable manual World Currents', () => {
     let directories, app, chats, lore, state, chat, profile;
     function open() {
         app = new AppStateRepository(directories.root); lore = new LorebookRepository(directories.root);

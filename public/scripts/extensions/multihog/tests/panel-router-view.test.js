@@ -80,7 +80,7 @@ describe('panel router view', () => {
         expect(mutate).toHaveBeenCalledWith(view, { action: 'set-pin', id: 'NPC:1', pinned: false });
         expect(button.disabled).toBe(false); expect(refreshManifest).toHaveBeenCalledWith('set-pin'); expect(reportError).not.toHaveBeenCalled();
     });
-    it('renders an empty router state and refreshes the linked World Progression fields', async () => {
+    it('renders an empty router state and refreshes the linked World Currents fields', async () => {
         const keys = { innerHTML: '', querySelectorAll: () => [], style: {} };
         const log = { innerHTML: '', style: {} };
         const chevron = { style: {} };

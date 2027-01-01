@@ -110,7 +110,7 @@ describe('URGENT.txt audit fixes', () => {
         const messages = composeNarratorMessages(snapshot);
         const userInput = messages.find(m => String(m.content || '').includes('### CURRENT USER INPUT'));
         expect(userInput.content).not.toContain('## ACTIVE LORE (AGENT)');
-        expect(userInput.content).not.toContain('## WORLD PROGRESSION REPORTS');
+        expect(userInput.content).not.toContain('## WORLD CURRENTS REPORTS');
         expect(messages.some(m => m.role === 'user' && m.content.includes('The innkeeper.'))).toBe(true);
         expect(messages.some(m => m.role === 'assistant' && m.content.includes('Leaves turn.'))).toBe(true);
     });

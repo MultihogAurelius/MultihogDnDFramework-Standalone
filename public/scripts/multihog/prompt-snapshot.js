@@ -330,7 +330,7 @@ function formatLore(snapshot, settings) {
     const parts = [];
     if (keyword.length) parts.push(`## ACTIVE LORE (KEYWORD)\n${keyword.join('\n\n')}`);
     if (agent.length) parts.push(`## ACTIVE LORE (AGENT)\n${agent.join('\n\n')}`);
-    if (world.length) parts.push(`## WORLD PROGRESSION REPORTS\n${world.join('\n\n')}`);
+    if (world.length) parts.push(`## WORLD CURRENTS REPORTS\n${world.join('\n\n')}`);
     return parts.join('\n\n');
 }
 
@@ -792,9 +792,9 @@ export function composePromptContributions(snapshot, options = {}) {
             role: roleFromNumeric(settings.worldProgressionInjectionRole),
             priority: 100,
         } : undefined;
-        const worldMatch = loreText.match(/## WORLD PROGRESSION REPORTS\n([\s\S]*)$/);
+        const worldMatch = loreText.match(/## WORLD CURRENTS REPORTS\n([\s\S]*)$/);
         const timeNote = !source.spatialScene && loreText ? LORE_TIME_READER + '\n\n' : '';
-        if (worldMatch && loreText.startsWith('## WORLD PROGRESSION REPORTS')) {
+        if (worldMatch && loreText.startsWith('## WORLD CURRENTS REPORTS')) {
             add('world-progression', timeNote + loreText, wpDepthExtra);
         } else if (worldMatch) {
             add('lore', timeNote + loreText.slice(0, worldMatch.index).trim(), loreDepthExtra);

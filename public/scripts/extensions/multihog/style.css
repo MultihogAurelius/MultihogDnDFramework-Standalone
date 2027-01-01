@@ -13125,7 +13125,7 @@ dialog.popup.rt-help-popup {
 }
 
 /* Defaults only â no !important, so accent inline styles on action buttons
-   (Game System Wizard, World Progression, Theme Wizard, factory actions, etc.) win. */
+   (Game System Wizard, World Currents, Theme Wizard, factory actions, etc.) win. */
 .rt-settings-overlay .rt-so-panel .menu_button:not(.rt-tag-library-button),
 .rt-settings-overlay .rt-so-panel button.menu_button:not(.rt-tag-library-button) {
     display: inline-flex;

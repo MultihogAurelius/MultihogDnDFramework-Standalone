@@ -68,7 +68,7 @@ const books = {
     },
 };
 
-describe('location-centric World Progression', () => {
+describe('location-centric World Currents', () => {
     it('keeps roles and categories after books are renamed or mixed', () => {
         const entries = Object.values(books).flatMap(book => Object.values(book.entries));
         const renamed = { Misleading_World: { entries: Object.fromEntries(entries.map((entry, index) => [index, entry])) } };

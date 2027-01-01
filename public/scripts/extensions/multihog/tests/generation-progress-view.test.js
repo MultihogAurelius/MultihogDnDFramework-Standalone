@@ -67,7 +67,7 @@ it.each(['lore', 'updater'])('includes the %s manual-task owner without a callba
     fixture[owner] = false; updateAgentStatusIndicator();
     expect(stop.disabled).toBe(true);
 });
-it('keeps the global Stop button hidden during background Map Evolution', () => {
+it('keeps the global Stop button hidden during background World Evolution', () => {
     fixture.evolution = true; updateAgentStatusIndicator();
     expect(stop.disabled).toBe(true); expect(play.style.opacity).toBe('');
     syncServerGenerationProgress(run('streaming', [{ id: 'evo-a', kind: 'map-evolution', status: 'running' }], { updatedAt: 1 }));

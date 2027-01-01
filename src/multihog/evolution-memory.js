@@ -181,5 +181,5 @@ export async function compressEvolutionThreads({
         }
         error = parsed.error || 'No valid digests or map compactions.';
     }
-    throw new MultihogStateError('Map Evolution returned invalid history compression.', 'MAP_EVOLUTION_COMPRESSION_INVALID', 502);
+    throw new MultihogStateError('World Evolution returned invalid history compression.', 'MAP_EVOLUTION_COMPRESSION_INVALID', 502);
 }

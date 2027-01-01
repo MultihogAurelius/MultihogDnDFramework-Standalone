@@ -30,7 +30,7 @@ export function readWorldPanelState({ identity = getChatIdentity, read = readSta
     for (const [component, selected] of [['campaign-config', fields['campaign-config']],
         ['scheduler', [...fields.scheduler, 'use24hTime', 'useDdMmYyFormat']], ['tracker', ['currentMemo']]]) {
         const view = read(component, { chatId: target.chatId, fields: selected });
-        if (view.scopeId !== target.chatId) throw new Error('The World Progression campaign is not loaded.');
+        if (view.scopeId !== target.chatId) throw new Error('The World Currents campaign is not loaded.');
         Object.assign(result, view.value);
     }
     return { ...result, chatId: target.chatId, available: true };

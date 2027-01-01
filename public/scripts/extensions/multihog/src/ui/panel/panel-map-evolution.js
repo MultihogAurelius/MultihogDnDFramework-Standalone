@@ -16,14 +16,14 @@ function syncTickRows(agentPanel, scope) {
     if (hint) hint.style.display = scope === 'selected' ? 'block' : 'none';
 }
 
-/** Wires the Lorebook Agent's Map Evolution controls and status readout. */
+/** Wires the Lorebook Agent's World Evolution controls and status readout. */
 export function wireAgentMapEvolution({
     agentPanel,
 }) {
     const editors = new Map();
     const report = error => {
-        console.error('[Multihog] Could not save Map Evolution:', error);
-        toastr.error(error.message, 'Map Evolution change was not saved');
+        console.error('[Multihog] Could not save World Evolution:', error);
+        toastr.error(error.message, 'World Evolution change was not saved');
     };
     const editor = component => {
         if (!editors.get(component)?.isCurrent()) editors.set(component, createEvolutionPanelEditor(component, {
@@ -141,7 +141,7 @@ export function wireAgentMapEvolution({
             const identity = getChatIdentity(), fence = getChatViewSignal();
             const isCurrent = () => !fence.aborted && getChatIdentity().state === 'loaded' && getChatIdentity().chatId === identity.chatId;
             if (isLorebookTaskRunning() || isUpdaterTaskRunning() || isMapEvolutionRunning()) {
-                toastr.warning('An agent is already running.', 'Map Evolution');
+                toastr.warning('An agent is already running.', 'World Evolution');
                 return;
             }
             const release = holdScheduleControl(fireNowBtn, fence, () => {
@@ -157,26 +157,26 @@ export function wireAgentMapEvolution({
                 renderEvolutionScheduleStatus();
                 const skipped = result?.skipped;
                 if (skipped === 'location_mapping_off' || skipped === 'dungeon_reality_off') {
-                    toastr.warning('Persistent Maps is off.', 'Map Evolution');
+                    toastr.warning('Persistent Maps is off.', 'World Evolution');
                 } else if (skipped === 'no_maps' || skipped === 'no_active_map' || skipped === 'no_matching_sites' || skipped === 'no_selection') {
-                    toastr.warning('No mapped site to evolve.', 'Map Evolution');
+                    toastr.warning('No mapped site to evolve.', 'World Evolution');
                 } else if (skipped === 'disabled') {
-                    toastr.warning('Map Evolution is disabled.', 'Map Evolution');
+                    toastr.warning('World Evolution is disabled.', 'World Evolution');
                 } else if (skipped === 'busy') {
-                    toastr.warning('An agent is already running.', 'Map Evolution');
+                    toastr.warning('An agent is already running.', 'World Evolution');
                 } else if (skipped === 'stopped') {
-                    toastr['info']('Stopped.', 'Map Evolution');
+                    toastr['info']('Stopped.', 'World Evolution');
                 } else if (result?.baseline) {
-                    toastr['info']('Interval baseline stamped. Evolution will fire after the interval elapses.', 'Map Evolution');
+                    toastr['info']('Interval baseline stamped. Evolution will fire after the interval elapses.', 'World Evolution');
                 } else if (result?.ok && result?.applied === 0) {
-                    toastr['info']('Nothing durable changed.', 'Map Evolution');
+                    toastr['info']('Nothing durable changed.', 'World Evolution');
                 } else if (result?.ok) {
-                    toastr['success']('Map Evolution applied.', 'Map Evolution');
+                    toastr['success']('World Evolution applied.', 'World Evolution');
                 } else {
-                    toastr.error(result?.error || 'Could not apply a valid evolution update.', 'Map Evolution');
+                    toastr.error(result?.error || 'Could not apply a valid evolution update.', 'World Evolution');
                 }
             } catch (e) {
-                if (isCurrent()) toastr.error(`Map Evolution error: ${e.message}`, 'Map Evolution');
+                if (isCurrent()) toastr.error(`World Evolution error: ${e.message}`, 'World Evolution');
             } finally {
                 release();
             }
@@ -191,7 +191,7 @@ export function wireAgentMapEvolution({
             try {
                 const target = editor('scheduler');
                 await target.save({ mapEvolutionLastFiredBySite: {}, mapEvolutionNextDueBySite: {} });
-                if (target.isCurrent()) toastr.info('Map Evolution timeline reset. Next interval starts from the current time.', 'Map Evolution');
+                if (target.isCurrent()) toastr.info('World Evolution timeline reset. Next interval starts from the current time.', 'World Evolution');
             } catch { /* The captured editor reports failed acknowledgements. */ }
             finally { release(); }
         });

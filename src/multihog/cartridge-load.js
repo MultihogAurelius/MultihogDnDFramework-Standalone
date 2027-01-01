@@ -341,10 +341,10 @@ function readCartridgeGroups(settings, stored, groups, { updateExistingModules =
             fail('Invalid bench trigger mode in stored cartridge.');
         }
         if (key === 'worldProgressionDrift' && !validWorldDriftSettings(value)) {
-            fail('Invalid world progression drift settings in stored cartridge.');
+            fail('Invalid World Currents drift settings in stored cartridge.');
         }
         if (key === 'mapEvolutionCurveballs' && !validEvolutionCurveballSettings(value)) {
-            fail('Invalid Map Evolution curveball settings in stored cartridge.');
+            fail('Invalid World Evolution curveball settings in stored cartridge.');
         }
         if (key === 'narratorHiddenModules') {
             if (!isPlainObject(value) || Object.entries(value).some(([tag, hidden]) => !/^[A-Z][A-Z0-9_]{0,63}$/.test(tag) || typeof hidden !== 'boolean')) {

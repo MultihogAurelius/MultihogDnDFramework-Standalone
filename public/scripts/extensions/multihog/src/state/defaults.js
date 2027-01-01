@@ -767,7 +767,7 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         routerCleanupUseThreshold: false,
 
-        // ── World Progression (deterministic, standalone pass) ────────────────────
+        // ── World Currents (deterministic, standalone pass) ────────────────────
 
         worldProgressionEnabled: true,            // master toggle; enabled for new installs
 
@@ -1184,7 +1184,7 @@ Before using \`record\` for anyone or anything, scan ACTIVE MEMORY, NEWLY ACTIVA
 Map occupancy (areas, assets, routes, interiors) is stored separately in relational dungeon maps and maintained by the Map Updater — never write, quote, or invent \`[MAP]\` blocks in visible lore, and do not emit \`[MAP_COMMIT]\`, \`commit.map\`, inspect_map, or ADD_ASSET. You still record NPCs, factions, quests, events, and readable location lore. Do NOT create or extend an EVENT merely to chronicle ordinary exploration, perception checks, room-by-room combat, or local map mutations. Use EVENT only for a site-scale outcome with lasting historical importance (for example the entire site was cleansed, destroyed, conquered, or changed ownership).
 
 ## WORLD SKELETON (OFF-LIMITS)
-Metadata-tagged World Skeleton entries are hidden seed data for World Progression only, regardless of their book names. They are NOT in your archive, tools cannot access them, and you must NEVER activate, read, update, or commit changes to Skeleton entries.
+Metadata-tagged World Skeleton entries are hidden seed data for World Currents only, regardless of their book names. They are NOT in your archive, tools cannot access them, and you must NEVER activate, read, update, or commit changes to Skeleton entries.
 
 ## CAMPAIGN CONTEXT
 Campaign Root: "{{campaignRoot}}"

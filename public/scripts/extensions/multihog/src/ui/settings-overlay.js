@@ -32,7 +32,7 @@ const TAB_DEFS = [
     { id: 'portraits', icon: 'fa-image', label: 'Portraits' },
     { id: 'agent', icon: 'fa-route', label: 'Lorebook Agent', match: /Lorebook Agent/i },
     { id: 'maparchitect', icon: 'fa-map', label: 'Persistent Local Maps', match: /Persistent Local Maps/i },
-    { id: 'worldprog', icon: 'fa-globe', label: 'World Progression', match: /World Progression/i },
+    { id: 'worldprog', icon: 'fa-globe', label: 'World Currents', match: /World Currents/i },
     { id: 'companion', icon: 'fa-comments', label: 'Adventure Companion', match: /Adventure Companion/i },
 ];
 

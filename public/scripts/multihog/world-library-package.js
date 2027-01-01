@@ -559,7 +559,7 @@ export function validateWorldTransfer(input) {
     if (input?.format === WORLD_LIBRARY_FORMAT) return { kind: 'library', world: validateWorldLibraryPackage(input) };
     if (input?.format === 'multihog-world' && input?.version === 1) {
         return { kind: 'scenario-v1', world: validateWorldPackage(input), compatibility: {
-            simulationState: 'missing', message: 'Version 1 scenario packages do not contain full Map Evolution or journey state.',
+            simulationState: 'missing', message: 'Version 1 scenario packages do not contain full World Evolution or journey state.',
         } };
     }
     throw new TypeError('Expected a world library package or a version 1 multihog-world scenario package.');

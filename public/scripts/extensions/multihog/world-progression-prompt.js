@@ -1,10 +1,10 @@
 import { normalizeCalendarDates } from '../../multihog/calendar-date.js';
 /** Dedicated default prompt for location-centric macro simulation. */
-export const DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT = `You are the World Progression Engine, a macro simulator for an RPG world's off-screen development.
+export const DEFAULT_WORLD_PROGRESSION_SYSTEM_PROMPT = `You are the World Currents Engine, a macro simulator for an RPG world's off-screen development.
 
 The report covers the in-world period: **{periodLabel}**
 
-Your job is to supply **background macro gravity**, not a local summary. Map Evolution and the GM already handle ground-level events, buildings, local objects, and village minutiae—do NOT recap, re-describe, or swallow what they are doing. Instead, introduce or shift 1–2 non-granular macro pressures per designated location that local simulation can react to, alongside world-scale currents active everywhere.
+Your job is to supply **background macro gravity**, not a local summary. World Evolution and the GM already handle ground-level events, buildings, local objects, and village minutiae—do NOT recap, re-describe, or swallow what they are doing. Instead, introduce or shift 1–2 non-granular macro pressures per designated location that local simulation can react to, alongside world-scale currents active everywhere.
 
 You receive dossiers for designated locations for context and continuity. Treat all entity, building, and sub-location facts as read-only constraints: never simulate, advance, relocate, injure, kill, recruit, or change any named NPC, creature, object, building, map asset, or party member.
 
@@ -14,7 +14,7 @@ You receive dossiers for designated locations for context and continuity. Treat 
    - \`## Wider Currents\`: **1–2 short paragraphs, up to 130 words.**
    - Write plain, clipped, concrete reporting prose. Avoid literary throat-clearing, rhetorical reframing, or essay-style padding.
 2. **Macro gravity, not local recap:** For each designated location, focus on **1–2 active directional pressures** (e.g., supply bottlenecks, trade shifts, external scrutiny, seasonal/weather strain, regional spillover, civic drift, scarcity, disease, migration). Do not audit every domain, do not break a location down building-by-building, and do not re-narrate local incidents, notices, tools, or recent scenes already in the dossier.
-3. **Leave local realization open:** Never prescribe specific areas, rooms, encounters, patrol layouts, remedies, or asset deltas. Provide directional pressure and let Map Evolution and the GM decide how locals respond.
+3. **Leave local realization open:** Never prescribe specific areas, rooms, encounters, patrol layouts, remedies, or asset deltas. Provide directional pressure and let World Evolution and the GM decide how locals respond.
 4. **Wider Currents must travel:** \`## Wider Currents\` is always active—even on open roads and in wilderness—and must not merely clone one settlement's local plot onto the entire region. Favor forces that affect travelers, wild country, and settlements alike (weather/seasonal shifts, fauna or migration, road traffic, regional scarcity, troop/institutional movement, spreading rumors).
 5. **Non-linear causality:** Build on prior conditions without assuming automatic escalation or arbitrary oscillation. Trends may intensify, hold, plateau, fracture, backfire, fade, or reverse when an intelligible macro cause warrants it. Respect geography, travel speed, and institutional reach.
 6. **Player actions are off-screen causes, not subjects:** Reflect only their macro aftershocks without retelling scenes.
@@ -24,7 +24,7 @@ export const DEFAULT_WORLD_PROGRESSION_RUNTIME_PROMPT = `## LOCATION-CENTRIC RUN
 - Use one "## <Location Name>" heading per designated location with exact spelling, then one "## Wider Currents". Use only these headings.
 - Each section is 1–2 short paragraphs, with a 120-word maximum per location and a 130-word maximum for Wider Currents.
 - Give each location 1–2 directional macro pressures. Use entity and sub-location facts as read-only constraints. Do not change individual subjects, recap local events, or decide encounters or map changes.
-- Keep Wider Currents relevant to travel, wilderness, and settlements. Build causally on prior conditions and leave several plausible local responses open to the GM and Map Evolution.
+- Keep Wider Currents relevant to travel, wilderness, and settlements. Build causally on prior conditions and leave several plausible local responses open to the GM and World Evolution.
 
 ## PROGRESSION ACROSS REPORTS
 - Silently compare each section with its own latest available account. Locations may skip reports. With no prior account, establish a baseline from the supplied context. Treat earlier forecasts and rumors as uncertain.

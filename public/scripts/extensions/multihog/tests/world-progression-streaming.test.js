@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 
 const routerSource = readFileSync(new URL('../router.js', import.meta.url), 'utf8');
 
-describe('World Progression request transport', () => {
+describe('World Currents request transport', () => {
     it('has no browser report or consolidation dispatch', () => {
         const streamingCalls = routerSource.match(
-            /sendStateRequest\(routerSettings, [^;]+, null, \{ stream: true, debugSource: 'World Progression', callerId: '[^']+', scope: 'campaign' \}\)/g,
+            /sendStateRequest\(routerSettings, [^;]+, null, \{ stream: true, debugSource: 'World Currents', callerId: '[^']+', scope: 'campaign' \}\)/g,
         ) || [];
 
         expect(streamingCalls).toHaveLength(0);

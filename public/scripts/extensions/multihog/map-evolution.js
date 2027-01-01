@@ -1,4 +1,4 @@
-/** Map Evolution UI intent only. SQLite jobs own prompts, maps and clocks. */
+/** World Evolution UI intent only. SQLite jobs own prompts, maps and clocks. */
 import { readStateComponent } from './src/state/sqlite-state-store.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { submitEvolutionTask, stopEvolutionTask } from '../../chat-submission-service.js';
@@ -33,7 +33,7 @@ function mappingEnabled() {
 }
 export function isMapEvolutionRunning() { return pending; }
 export function stopMapEvolutionPass() {
-    return stopEvolutionTask().catch(error => console.warn('[Multihog] Map Evolution could not be stopped:', error));
+    return stopEvolutionTask().catch(error => console.warn('[Multihog] World Evolution could not be stopped:', error));
 }
 
 /** Capture immutable targets before handing this manual task to the core controller. */
@@ -86,8 +86,8 @@ export async function runMapEvolutionPass({ trigger = 'manual', isManual = false
         return { ...result, ok: result.status === 'finalized', results, timeLabel: output.timeLabel,
             applied: results.filter(site => site.changed).length, noops: results.filter(site => !site.changed).length,
             failed: result.status === 'finalized' ? 0 : 1, skipped: result.status === 'aborted' ? 'stopped' : output.skipped,
-            error: result.status === 'finalized' ? undefined : 'Map Evolution was stopped.' };
-    } catch (error) { return { ok: false, code: error.code, error: error.message || 'Map Evolution failed.' }; }
+            error: result.status === 'finalized' ? undefined : 'World Evolution was stopped.' };
+    } catch (error) { return { ok: false, code: error.code, error: error.message || 'World Evolution failed.' }; }
     finally { pending = false; }
 }
 

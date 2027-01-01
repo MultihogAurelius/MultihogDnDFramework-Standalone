@@ -7,7 +7,7 @@ const audiences = {
     premise: 'Location premise',
     architect: 'Map Architect · construction and expansion',
     updater: 'Map Updater · active exploration',
-    evolution: 'Map Evolution · elapsed time',
+    evolution: 'World Evolution · elapsed time',
 };
 
 /** Unmapped locations use the same compact identity before and after generation. */
@@ -34,7 +34,7 @@ export async function openWorldInstructions(siteId = '') {
     root.innerHTML = `
         <h3>Standing instructions</h3>
         <p>These private notes guide agents on future runs. Current facts take precedence. Leave fields blank for standard behavior.</p>
-        <label>Campaign · Narrator, World Progression and map agents<textarea data-campaign maxlength="8000" rows="3"></textarea></label>
+        <label>Campaign · Narrator, World Currents and map agents<textarea data-campaign maxlength="8000" rows="3"></textarea></label>
         <label>Location<select></select></label>
         <div class="rt-studio-fields">${Object.entries(audiences).map(([key, label]) =>
         `<label>${label}<textarea data-key="${key}" maxlength="8000" rows="4"></textarea></label>`).join('')}</div>

@@ -1618,7 +1618,7 @@
                 <div class="inline-drawer-content">
                     <div class="flex-container flexFlowColumn gap-1">
                         <div style="font-size: 0.8em; opacity: 0.72; line-height: 1.4; margin-bottom: 8px;">
-                            Persistent maps for dungeons and significant interiors (room-scale) and settlements (district-scale). Ordinary settlement buildings stay on their district until <b>CreateAreaMap</b> explicitly promotes one. <b>Map Architect</b>, <b>Map Updater</b>, and <b>Map Evolution</b> each have their own connection.
+                            Persistent maps for dungeons and significant interiors (room-scale) and settlements (district-scale). Ordinary settlement buildings stay on their district until <b>CreateAreaMap</b> explicitly promotes one. <b>Map Architect</b>, <b>Map Updater</b>, and <b>World Evolution</b> each have their own connection.
                         </div>
 
                         <div class="inline-drawer">
@@ -1745,16 +1745,16 @@
 
                         <div class="inline-drawer">
                             <div class="inline-drawer-toggle inline-drawer-header">
-                                <b>Map Evolution</b>
+                                <b>World Evolution</b>
                                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
                             </div>
                             <div class="inline-drawer-content">
-                                <button id="rpg_map_evolution_testing_ground" class="menu_button interactable" title="Open the Map Evolution sandbox: advance time, spawn entities, and run ticks without playing" style="margin: 0 0 8px; padding: 5px 10px; width: auto; max-width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; font-size: 0.8em; font-weight: bold; align-self: flex-start;">
-                                    <i class="fa-solid fa-flask" aria-hidden="true"></i> Map Evolution Sandbox
+                                <button id="rpg_map_evolution_testing_ground" class="menu_button interactable" title="Open the World Evolution sandbox: advance time, spawn entities, and run ticks without playing" style="margin: 0 0 8px; padding: 5px 10px; width: auto; max-width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; font-size: 0.8em; font-weight: bold; align-self: flex-start;">
+                                    <i class="fa-solid fa-flask" aria-hidden="true"></i> World Evolution Sandbox
                                 </button>
                                 <div class="flex-container flexFlowColumn gap-1">
                                     <div style="font-size: 0.8em; opacity: 0.72; line-height: 1.4;">
-                                        Separate from occupancy. Advances mapped sites off-screen on in-world time. During an ordinary interval, site-exit, or manual pass, each map also interprets any relevant unconsumed World Report prose. Reports never trigger an immediate map fan-out. Uses the Map Evolution connection.
+                                        World Evolution advances one mapped site at a time. Groups can leave a site, travel along roads and reach other sites. During an ordinary interval, site-exit, or manual pass, each map also interprets any relevant unconsumed World Report prose. Reports never trigger an immediate map fan-out. Uses the World Evolution connection.
                                     </div>
                                     <label class="checkbox_label">
                                         <input id="rpg_map_evolution_enabled" type="checkbox" checked />
@@ -1778,7 +1778,7 @@
                                                 </div>
                                             </div>
                                         </div>
-                                        <button id="rpg_map_evolution_reset_timeline" class="menu_button interactable" title="Clears per-site last-evolved timestamps so Map Evolution starts fresh from the current time" style="margin: 0; background: rgba(234, 67, 53, 0.08); border-color: rgba(234, 67, 53, 0.3); color: rgba(234,67,53,0.8); font-size: 0.8em; font-weight: bold; width: 100%;">
+                                        <button id="rpg_map_evolution_reset_timeline" class="menu_button interactable" title="Clears per-site last-evolved timestamps so World Evolution starts fresh from the current time" style="margin: 0; background: rgba(234, 67, 53, 0.08); border-color: rgba(234, 67, 53, 0.3); color: rgba(234,67,53,0.8); font-size: 0.8em; font-weight: bold; width: 100%;">
                                             <i class="fa-solid fa-clock-rotate-left" style="margin-right: 5px;"></i> Reset Timeline
                                         </button>
                                     </div>
@@ -1817,10 +1817,10 @@
                                         <input id="rpg_map_evolution_compress_threshold" type="text" inputmode="numeric" pattern="[0-9]*" min="500" max="100000" value="3500" class="text_pole" title="After each Evolution pass, if aging closed-thread history exceeds this many tokens (~4 characters each), compress it. Open threads and recent closed events are kept verbatim. Default 3500." />
                                     </label>
                                     <label>GM material-commit ceiling (tokens)
-                                        <input id="rpg_map_evolution_narrator_commit_tokens" type="text" inputmode="numeric" pattern="[0-9]*" min="200" max="20000" value="2000" class="text_pole" title="How much Map Evolution memory — recent material commits from this site — is transferred to the narrator while the party is inside. Count is unlimited; this is a token ceiling (~4 characters each, so 2000 ≈ 8000 characters). The latest commit is always kept whole. Default 2000." />
+                                        <input id="rpg_map_evolution_narrator_commit_tokens" type="text" inputmode="numeric" pattern="[0-9]*" min="200" max="20000" value="2000" class="text_pole" title="How much World Evolution memory — recent material commits from this site — is transferred to the narrator while the party is inside. Count is unlimited; this is a token ceiling (~4 characters each, so 2000 ≈ 8000 characters). The latest commit is always kept whole. Default 2000." />
                                     </label>
                                     <div style="font-size:0.78em; opacity:0.65; line-height:1.35; margin-top:-4px;">
-                                        Caps how much <b>Map Evolution memory</b> (recent material commits for the current site) is transferred to the <b>narrator</b> in the Recent site activity briefing. This does not limit Evolution’s own stored backlog or compression.
+                                        Caps how much <b>World Evolution memory</b> (recent material commits for the current site) is transferred to the <b>narrator</b> in the Recent site activity briefing. This does not limit Evolution’s own stored backlog or compression.
                                     </div>
                                     <label style="font-size:0.85em;">World Report Lookback
                                         <input id="rpg_map_evolution_world_report_lookback" type="text" inputmode="numeric" pattern="[0-9]*" min="1" max="20" class="text_pole" value="5" title="How many recent reports and latest reports explicitly targeted at this location each map checks for unconsumed prose." />
@@ -1871,14 +1871,14 @@
                                     </div>
                                     <div class="flex-container gap-1" style="align-items:center; margin-bottom:4px;">
                                         <span style="font-size:0.78em; opacity:0.65; flex:1;">Used for off-screen evolution and agentic realization of report prose.</span>
-                                        <button id="rpg_map_evolution_reset_prompt" class="menu_button interactable" style="font-size:0.75em; padding:2px 8px;" title="Reset to the shipped Map Evolution prompt"><i class="fa-solid fa-arrow-rotate-left"></i> Reset</button>
+                                        <button id="rpg_map_evolution_reset_prompt" class="menu_button interactable" style="font-size:0.75em; padding:2px 8px;" title="Reset to the shipped World Evolution prompt"><i class="fa-solid fa-arrow-rotate-left"></i> Reset</button>
                                     </div>
-                                    <textarea id="rpg_map_evolution_system_prompt" class="text_pole" rows="10" style="width:100%; font-size:0.78em; font-family:monospace; resize:vertical; box-sizing:border-box;" placeholder="Dedicated Map Evolution system prompt"></textarea>
+                                    <textarea id="rpg_map_evolution_system_prompt" class="text_pole" rows="10" style="width:100%; font-size:0.78em; font-family:monospace; resize:vertical; box-sizing:border-box;" placeholder="Dedicated World Evolution system prompt"></textarea>
                                     <div class="flex-container gap-1" style="align-items:center; margin:8px 0 4px;">
                                         <span style="font-size:0.78em; opacity:0.65; flex:1;">Used only when closed-thread history exceeds the token threshold. Open threads are never compressed.</span>
                                         <button id="rpg_map_evolution_reset_compress_prompt" class="menu_button interactable" style="font-size:0.75em; padding:2px 8px;" title="Reset to the shipped history-compression prompt"><i class="fa-solid fa-arrow-rotate-left"></i> Reset</button>
                                     </div>
-                                    <textarea id="rpg_map_evolution_compress_prompt" class="text_pole" rows="6" style="width:100%; font-size:0.78em; font-family:monospace; resize:vertical; box-sizing:border-box;" placeholder="Dedicated Map Evolution history-compression system prompt"></textarea>
+                                    <textarea id="rpg_map_evolution_compress_prompt" class="text_pole" rows="6" style="width:100%; font-size:0.78em; font-family:monospace; resize:vertical; box-sizing:border-box;" placeholder="Dedicated World Evolution history-compression system prompt"></textarea>
                                 </div>
                             </div>
                         </div>
@@ -1933,17 +1933,17 @@
                 </div>
             </div>
 
-            <!-- SUB-DRAWER 4: WORLD PROGRESSION -->
+            <!-- SUB-DRAWER 4: WORLD CURRENTS -->
             <div class="inline-drawer">
                 <div class="inline-drawer-toggle inline-drawer-header">
                     <i class="fa-solid fa-globe" style="margin-right: 8px; opacity: 0.7;"></i>
-                    <b>World Progression</b>
+                    <b>World Currents</b>
                     <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
                 </div>
                 <div class="inline-drawer-content">
                     <div class="flex-container flexFlowColumn gap-1">
                         <div style="font-size: 0.8em; opacity: 0.65; line-height: 1.4; margin-bottom: 8px; border: 1px solid rgba(100,160,255,0.2); border-radius: 6px; padding: 8px 10px; background: rgba(100,160,255,0.04);">
-                            World Progression automatically generates off-screen world simulation reports at a fixed in-world time interval.
+                            World Currents tracks wider events and writes World Reports at a fixed in-world interval. World Evolution draws on relevant reports as each site evolves.
                             Reports are written by durable server jobs and stored in this campaign's SQLite lore scope. Book titles can change without breaking ownership.
                             The trigger is <b>deterministic</b> — JavaScript checks the <code>[TIME]</code> block after every State Tracker update;
                             the AI only writes the report, never decides whether to generate one.
@@ -1957,19 +1957,19 @@
                                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down"></div>
                             </div>
                             <div class="inline-drawer-content" style="padding: 10px; font-size: 0.82em; line-height: 1.45; background: rgba(0, 0, 0, 0.15);">
-                                <p style="margin: 0 0 10px; opacity: 0.85;">The optional World Skeleton is mainly for empty or sparse worlds. It seeds locations, factions, and conflicts so there is something happening in the background beyond the player's immediate surroundings. If you brought in an existing setting with <b>Create or Import World</b>, you can usually skip the first two steps. World Reports already draw on the imported campaign lore for the locations they cover. World Progression reads each selected location's lore dossier and omits its hidden map.</p>
+                                <p style="margin: 0 0 10px; opacity: 0.85;">The optional World Skeleton is mainly for empty or sparse worlds. It seeds locations, factions, and conflicts so there is something happening in the background beyond the player's immediate surroundings. If you brought in an existing setting with <b>Create or Import World</b>, you can usually skip the first two steps. World Reports already draw on the imported campaign lore for the locations they cover. World Currents reads each selected location's lore dossier and omits its hidden map.</p>
                                 <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px;">
                                     <li><b>Create the Skeleton Source</b>: Write anything from a short thematic seed to a granular world description. <i>Auto-Generate</i> safely extracts only a generalized world backdrop from recent chat, without carrying named story entities into the skeleton. You can also source existing lorebooks below.</li>
-                                    <li><b>Generate the Skeleton</b>: Click <i>Generate Skeleton</i>. Locations become potential macro-simulation subjects; factions and conflicts provide wider-world context. Named entities may inform a location dossier but are never advanced independently by World Progression.</li>
+                                    <li><b>Generate the Skeleton</b>: Click <i>Generate Skeleton</i>. Locations become potential macro-simulation subjects; factions and conflicts provide wider-world context. Named entities may inform a location dossier but are never advanced independently by World Currents.</li>
                                     <li><b>Set up Location Rotation</b>: Choose how many locations a report covers. The oldest-unadvanced locations are selected first, with optional randomization only among equally old candidates.</li>
-                                    <li><b>Generate the First Report</b>: Trigger a report immediately using <i>Generate Now</i>, or let it fire automatically. Its prose biases the narrator immediately; relevant maps realize it later when their normal Map Evolution pass runs.</li>
+                                    <li><b>Generate the First Report</b>: Trigger a report immediately using <i>Generate Now</i>, or let it fire automatically. Its prose biases the narrator immediately; relevant maps realize it later when their normal World Evolution pass runs.</li>
                                 </ol>
                                 <div style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed rgba(255,255,255,0.1);">
                                     <div style="font-size: 0.78em; font-weight: bold; opacity: 0.65; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px;">Miscellaneous</div>
                                     <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; opacity: 0.9;">
-                                        <li>World Progression may read named people, buildings, and sublocations as constraints inside a location dossier, but does not advance those granular entities.</li>
+                                        <li>World Currents may read named people, buildings, and sublocations as constraints inside a location dossier, but does not advance those granular entities.</li>
                                         <li>24h seems to be a decent interval for World Report auto-generation, but you are encouraged to experiment with shorter intervals (or longer, for that matter).</li>
-                                        <li>You can always also trigger World Progression manually whenever you like.</li>
+                                        <li>You can always also trigger World Currents manually whenever you like.</li>
                                         <li>Injection Position affects the prominence of World Reports (adjustable from <b>Context Injection Settings</b> below). The lower the report is positioned (closer to the most recent message), the more prominent the report will be to the narrator.</li>
                                     </ul>
                                 </div>
@@ -2004,8 +2004,8 @@
                         <!-- ENABLE CHECKBOX -->
                         <label class="checkbox_label" style="font-size: 0.92em; font-weight: bold; margin-bottom: 6px;">
                             <input id="rpg_world_progression_enabled" type="checkbox" />
-                            <span>Enable World Progression</span>
-                            <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="When enabled, World Progression fires automatically after State Tracker updates whenever the in-world interval has elapsed. Requires the Lorebook Agent to be enabled."></i>
+                            <span>Enable World Currents</span>
+                            <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="When enabled, World Currents fires automatically after State Tracker updates whenever the in-world interval has elapsed. Requires the Lorebook Agent to be enabled."></i>
                         </label>
 
                         <div id="rpg_world_progression_drift_menu"></div>
@@ -2036,10 +2036,10 @@
                                 <button id="rpg_world_progression_fire_with_instructions" class="menu_button interactable" style="margin: 0; background: rgba(0, 180, 216, 0.12); border-color: rgba(0, 180, 216, 0.35); font-size: 0.85em; font-weight: bold; width: 100%;">
                                     <i class="fa-solid fa-wand-magic-sparkles" style="margin-right: 5px;"></i> Fire with Extra Instructions
                                 </button>
-                                <button id="rpg_world_progression_reset_timeline" class="menu_button interactable" title="Clears the last-fired timestamp so World Progression starts fresh from the current time" style="margin: 0; background: rgba(234, 67, 53, 0.08); border-color: rgba(234, 67, 53, 0.3); color: rgba(234,67,53,0.8); font-size: 0.8em; font-weight: bold; width: 100%;">
+                                <button id="rpg_world_progression_reset_timeline" class="menu_button interactable" title="Clears the last-fired timestamp so World Currents starts fresh from the current time" style="margin: 0; background: rgba(234, 67, 53, 0.08); border-color: rgba(234, 67, 53, 0.3); color: rgba(234,67,53,0.8); font-size: 0.8em; font-weight: bold; width: 100%;">
                                     <i class="fa-solid fa-clock-rotate-left" style="margin-right: 5px;"></i> Reset Timeline
                                 </button>
-                                <button id="rpg_world_progression_purge_history" class="menu_button interactable" title="Deletes this campaign’s World Progression reports and skeleton entries and resets its World Progression timers." style="margin: 0; background: rgba(234, 67, 53, 0.12); border-color: rgba(234, 67, 53, 0.38); color: rgba(234,67,53,0.92); font-size: 0.8em; font-weight: bold; width: 100%;">
+                                <button id="rpg_world_progression_purge_history" class="menu_button interactable" title="Deletes this campaign’s World Currents reports and skeleton entries and resets its World Currents timers." style="margin: 0; background: rgba(234, 67, 53, 0.12); border-color: rgba(234, 67, 53, 0.38); color: rgba(234,67,53,0.92); font-size: 0.8em; font-weight: bold; width: 100%;">
                                     <i class="fa-solid fa-trash-can" style="margin-right: 5px;"></i> Purge World History for this Chat
                                 </button>
                             </div>
@@ -2165,7 +2165,7 @@
                             <div class="inline-drawer-content">
                                 <div class="flex-container flexFlowColumn gap-1">
                                     <div style="font-size: 0.75em; opacity: 0.65; margin-bottom: 6px;">
-                                        World Progression advances location-scale conditions, not entity timelines. It selects the least recently covered location dossiers first.
+                                        World Currents advances location-scale conditions, not entity timelines. It selects the least recently covered location dossiers first.
                                     </div>
                                     <label style="font-size:0.85em; font-weight:bold;">Locations per report
                                         <input id="rpg_world_progression_locations_per_report" type="text" inputmode="numeric" pattern="[0-9]*" min="1" max="12" class="text_pole" value="3" title="How many location dossiers receive their own section in each report." />
@@ -2177,7 +2177,7 @@
                                     <div style="font-size:0.75em; opacity:0.6;">Randomization never lets a recently covered location jump ahead of an older one.</div>
                                     <div style="margin-top:6px;">
                                         <label style="font-size:0.85em; font-weight:bold; display:block; margin-bottom:2px;">Location Exclusion List</label>
-                                        <input id="rpg_world_progression_exclusion_list" type="text" class="text_pole" placeholder="e.g. tutorial island, dream realm" title="Comma-separated location titles or keys to exclude from World Progression rotation" style="width:100%; box-sizing:border-box;" />
+                                        <input id="rpg_world_progression_exclusion_list" type="text" class="text_pole" placeholder="e.g. tutorial island, dream realm" title="Comma-separated location titles or keys to exclude from World Currents rotation" style="width:100%; box-sizing:border-box;" />
                                     </div>
                                 </div>
                             </div>
@@ -2195,13 +2195,13 @@
                                     <label style="font-size: 0.85em; font-weight: bold;">Interval (in-world hours)
                                         <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="How many in-world hours must pass before a new report is generated. 24 = once per day, 12 = twice per day, 8 = three times per day. Sub-day intervals produce entries like 'Day 3, 06:00–12:00'."></i>
                                     </label>
-                                    <input id="rpg_world_progression_interval" type="text" inputmode="numeric" pattern="[0-9]*" class="text_pole" value="24" style="max-width: 100px;" title="In-world hours between World Progression reports (24 = daily)" />
+                                    <input id="rpg_world_progression_interval" type="text" inputmode="numeric" pattern="[0-9]*" class="text_pole" value="24" style="max-width: 100px;" title="In-world hours between World Currents reports (24 = daily)" />
                                     <div style="font-size: 0.75em; opacity: 0.55; margin-top: -2px; margin-bottom: 6px;">e.g. 24 = daily, 12 = twice/day, 8 = 3×/day</div>
 
                                     <label style="font-size: 0.85em; font-weight: bold;">Recent Narrative Lookback
-                                        <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="How many recent chat messages are sent to the World Progression engine. 0 = none. Allows the engine to pick up on recent developments, though player-specific events are ignored."></i>
+                                        <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="How many recent chat messages are sent to the World Currents engine. 0 = none. Allows the engine to pick up on recent developments, though player-specific events are ignored."></i>
                                     </label>
-                                    <input id="rpg_world_progression_lookback" type="text" inputmode="numeric" pattern="[0-9]*" class="text_pole" value="20" style="max-width: 100px;" title="Number of recent chat messages to include in World Progression" />
+                                    <input id="rpg_world_progression_lookback" type="text" inputmode="numeric" pattern="[0-9]*" class="text_pole" value="20" style="max-width: 100px;" title="Number of recent chat messages to include in World Currents" />
                                     <div style="font-size: 0.75em; opacity: 0.55; margin-top: -2px;">0 = disabled (defaults to 20)</div>
                                 </div>
                             </div>
@@ -2217,9 +2217,9 @@
                             <div class="inline-drawer-content">
                                 <div class="flex-container flexFlowColumn gap-1">
                                     <label style="font-size: 0.85em; font-weight: bold;">Rolling Window (active reports)
-                                        <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="How many of the most recent World Progression reports remain active (injected into context). Older reports are automatically deactivated."></i>
+                                        <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="How many of the most recent World Currents reports remain active (injected into context). Older reports are automatically deactivated."></i>
                                     </label>
-                                    <input id="rpg_world_progression_keep_active" type="text" inputmode="numeric" pattern="[0-9]*" class="text_pole" value="1" style="max-width: 100px;" title="Number of recent World Progression reports kept active in context" />
+                                    <input id="rpg_world_progression_keep_active" type="text" inputmode="numeric" pattern="[0-9]*" class="text_pole" value="1" style="max-width: 100px;" title="Number of recent World Currents reports kept active in context" />
 
                                     <label style="font-size: 0.85em; font-weight: bold; margin-top: 4px;">Injection Position</label>
                                     <select id="rpg_world_progression_injection_position" class="text_pole">
@@ -2247,9 +2247,9 @@
                             <div class="inline-drawer-content">
                                 <div class="flex-container flexFlowColumn gap-1">
                                     <label style="font-size: 0.85em; font-weight: bold;">Historical Reports Lookback
-                                        <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="How many of the previous World Progression reports are shown/fed to the LLM when generating a new report. 0 = include all."></i>
+                                        <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="How many of the previous World Currents reports are shown/fed to the LLM when generating a new report. 0 = include all."></i>
                                     </label>
-                                    <input id="rpg_world_progression_history_lookback" type="text" inputmode="numeric" pattern="[0-9]*" class="text_pole" value="0" style="max-width: 100px;" title="Number of historical World Progression reports included in generation context (0 = all)" />
+                                    <input id="rpg_world_progression_history_lookback" type="text" inputmode="numeric" pattern="[0-9]*" class="text_pole" value="0" style="max-width: 100px;" title="Number of historical World Currents reports included in generation context (0 = all)" />
                                     <div style="font-size: 0.75em; opacity: 0.55; margin-top: -2px; margin-bottom: 6px;">0 = include all previous reports</div>
 
                                     <label class="checkbox_label">
@@ -2292,20 +2292,20 @@
                                 <div class="flex-container flexFlowColumn gap-1">
                                     <div style="display:flex; align-items:center; gap:6px; margin-bottom: 2px;">
                                         <label style="font-size: 0.85em; font-weight: bold; flex:1; margin:0;">Report Generation Prompt
-                                            <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="The system prompt sent to the LLM for every World Progression report. Tokens: {periodLabel} is replaced with the period label (e.g. 'Day 3')."></i>
+                                            <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="The system prompt sent to the LLM for every World Currents report. Tokens: {periodLabel} is replaced with the period label (e.g. 'Day 3')."></i>
                                         </label>
                                         <button id="rpg_world_progression_btn_reset_prompt" class="menu_button interactable" style="font-size:0.75em; padding:2px 8px;" title="Reset to default prompt">
                                             <i class="fa-solid fa-arrow-rotate-left"></i> Reset
                                         </button>
                                     </div>
                                     <div style="font-size: 0.72em; opacity: 0.5; margin-bottom: 3px;">Available tokens: <code>{periodLabel}</code> (e.g. "Day 3")</div>
-                                    <textarea id="rpg_world_progression_system_prompt" class="text_pole" rows="10" style="width:100%; font-size:0.78em; font-family:monospace; resize:vertical; background:rgba(0,0,0,0.3); color:var(--SmartThemeBodyColor); border:1px solid rgba(255,255,255,0.1); border-radius:4px; padding:6px; box-sizing:border-box;" placeholder="System prompt for the World Progression LLM pass…"></textarea>
+                                    <textarea id="rpg_world_progression_system_prompt" class="text_pole" rows="10" style="width:100%; font-size:0.78em; font-family:monospace; resize:vertical; background:rgba(0,0,0,0.3); color:var(--SmartThemeBodyColor); border:1px solid rgba(255,255,255,0.1); border-radius:4px; padding:6px; box-sizing:border-box;" placeholder="System prompt for the World Currents LLM pass…"></textarea>
                                 </div>
                             </div>
                         </div>
                     </div><!-- /.flex-container -->
                 </div><!-- /.inline-drawer-content -->
-            </div><!-- /.inline-drawer (World Progression) -->
+            </div><!-- /.inline-drawer (World Currents) -->
 
             <!-- SUB-DRAWER: CREATE ADVENTURE WIZARD PROMPTS -->
             <div class="inline-drawer">

@@ -155,7 +155,7 @@ export async function executeWorldSkeleton({ repository, lore, job, run, provide
 - The World Skeleton contains only FACTIONS, LOCATIONS, and CONFLICTS/EVENTS.
 - Never create an NPC/NPCS section or a named-individual skeleton entry.
 - Named individuals in source material are canon constraints only. Do not extract, duplicate, or transform them into skeleton entries.
-- World Progression advances locations and wider currents; ordinary NPC lore is created by the GM and Lorebook Agent when an individual becomes real in play.`;
+- World Currents advances locations and wider currents; ordinary NPC lore is created by the GM and Lorebook Agent when an individual becomes real in play.`;
     if (settings.worldProgressionSkeletonLorebookOnly) system += `\n\n## LOREBOOK-ONLY MODE — OVERRIDES EXACT COUNTS
 Only output factions, locations, and conflicts explicitly mentioned in the supplied lorebook source material. Do not invent, infer, or extrapolate premises. Ignore the requested category counts; output the eligible macro premises established by the source material, and omit an empty category section. Never output named individuals.`;
     const output = await requestWorldText({ provider, job, run, profile, secrets,

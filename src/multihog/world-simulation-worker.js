@@ -6,7 +6,7 @@ function workerError(error) {
     return { code: 'MAP_EVOLUTION_EXECUTION_FAILED', message: 'The independent world tick failed unexpectedly.' };
 }
 
-/** Execute one claimed production Map Evolution job with chats = null. */
+/** Execute one claimed production World Evolution job with chats = null. */
 export async function runWorldSimulationTick({ runtime, coordinator, worldId, jobId = null, runId = null,
     provider: suppliedProvider = null, signal } = {}) {
     let requestedRun = null;

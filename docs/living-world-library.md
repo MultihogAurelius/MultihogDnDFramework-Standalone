@@ -4,7 +4,7 @@
 
 ## Status — shipped world library and independent simulation
 
-New Cathedral of Ash worlds built by `buildDiabloBootlegWorld` in [world-library-package.js](../public/scripts/multihog/world-library-package.js) place Hearthwick beside Tristram in Khanduras. The 6 km Grain Road connects East Gate and Stone Bridge. Site instructions give Map Evolution a disputed shipment to resolve. Grain consumption and delivery depend on agent decisions, with no automatic transfer or fixed rest charge. Existing saves retain their maps. [World library boundary tests](../tests/world-library-boundary.test.js) check the imported route, launched villagers, initial stocks and dungeon nesting.
+New Cathedral of Ash worlds built by `buildDiabloBootlegWorld` in [world-library-package.js](../public/scripts/multihog/world-library-package.js) place Hearthwick beside Tristram in Khanduras. The 6 km Grain Road connects East Gate and Stone Bridge. Site instructions give World Evolution a disputed shipment to resolve. Grain consumption and delivery depend on agent decisions, with no automatic transfer or fixed rest charge. Existing saves retain their maps. [World library boundary tests](../tests/world-library-boundary.test.js) check the imported route, launched villagers, initial stocks and dungeon nesting.
 
 The per-user SQLite document store, versioned library package, snapshot capture, strict import validation, identity-remapping installer, revision/mutation receipts, fresh-chat reuse checks, launch rollback/retry handling, and `/api/multihog/worlds/*` routes are implemented. Offline Jest coverage includes full-map round trips, absolute-time journeys, migration/raw-map preservation, HTTP isolation, concurrent retries, rollback recovery, independent runtime isolation, lease recovery, and scheduler recovery.
 
@@ -12,7 +12,7 @@ The saved-world manager, campaign **Export World As…**, saved-only adventure p
 
 **Audit hardening shipped:** export confirmation pins the chat UUID, revision, load token, and view signal through the popup and import awaits; scope inspection separately pins the lore scope and component/global revisions. Navigation, retargeting, or revision changes at those guarded boundaries reject the export before a request is sent. Launch/export retries reuse the original mutation identity while its receipt is retained, and destructive chat navigation flushes pending saves or refuses to proceed. Canonical lore scope writes preserve forward-compatible unknown fields but never persist the reserved `injectedPrompt` payload.
 
-Independent simulation uses separate world tables and a world-owned scope/clock, never a hidden chat. Manual ticks and durable continuous schedules run through the production Map Evolution executor with no chat rows, messages, player bubble, or Narrator turn. The server scheduler resumes durable jobs after restart-style recovery and preserves revision-checked schedule state. Due schedule claims and their job creation commit in one transaction, and schedule rows are included in recovery tracking. Native acknowledged connections can be used without creating a saved generation profile; its reserved fallback ID cannot be shadowed by a saved profile.
+Independent simulation uses separate world tables and a world-owned scope/clock, never a hidden chat. Manual ticks and durable continuous schedules run through the production World Evolution executor with no chat rows, messages, player bubble, or Narrator turn. The server scheduler resumes durable jobs after restart-style recovery and preserves revision-checked schedule state. Due schedule claims and their job creation commit in one transaction, and schedule rows are included in recovery tracking. Native acknowledged connections can be used without creating a saved generation profile; its reserved fallback ID cannot be shadowed by a saved profile.
 
 The [independent simulation panel](../public/scripts/multihog/world-simulation-panel.js) adds a gap between the event field and action row, and shows activity beside the clock while a tick request is pending, the server reports an active tick, or a continuous schedule is starting or enabled. The indicator stays still with reduced motion enabled. Run the extension's `world-simulation-panel.test.js` to verify the activity state through manual advancement and server status refreshes.
 
@@ -22,7 +22,7 @@ World creation in the library UI offers three tabs: **Generate with AI** (reusin
 
 ## The contract
 
-A saved world is a deliberately named, reusable copy of the world map, its local maps, associated permanent location lore and the Map Evolution state required to continue from that moment. It has its own immutable world UUID and revision. A campaign can supply the data without becoming the world's identity.
+A saved world is a deliberately named, reusable copy of the world map, its local maps, associated permanent location lore and the World Evolution state required to continue from that moment. It has its own immutable world UUID and revision. A campaign can supply the data without becoming the world's identity.
 
 **Exporting from a chat is optional and individual.** A chat contributes a world to the library only when the user opens that chat's World Map, chooses **Export World As…**, names the world and confirms the export. Canceling leaves the library unchanged. The user can keep playing indefinitely without exporting.
 
@@ -33,7 +33,7 @@ The world picker lists saved library entries only. Never scan chats to populate 
 | World map | All territories, overlaps, coordinates, radii, sites, roads, bends, distances, gateways and spatial references, including unplaced or unmapped locations belonging to the world |
 | Location lore | Associated T1–T3 LOC entries, permanent fields verbatim, hierarchy and world-owned links. Follow authoritative relationships, including parents and sublocations without local maps |
 | Local maps | Complete current documents, including rooms, connections, inhabitants, assets, changes, author edits, extensions and unknown fields |
-| Map Evolution | World-owned instructions, cadence, timing, pending effects, active journeys and encounter state needed for the next step. Include the campaign clock needed to interpret them |
+| World Evolution | World-owned instructions, cadence, timing, pending effects, active journeys and encounter state needed for the next step. Include the campaign clock needed to interpret them |
 
 Hosted maps preserve their optional `document.entranceAreaId` through export, import and launch. The import response reports missing or stale hosted entrances as warnings while keeping the original document available. See the [spatial implementation handoff](spatial-authority-and-dungeon-benchmark.md#implementation-progress-and-handoff) for how the Narrator uses valid links.
 
@@ -136,6 +136,6 @@ The independent-runtime suite additionally covers zero chat rows/messages, mappe
 - **Metadata-only queued writes and deletion refresh remain review items.** Full message snapshots are pinned against stale identities, but metadata-only writes retain their existing successive-revision behavior. Library deletion refresh can also leave stale panel state until the next explicit refresh.
 - No production CLI dyno or browser/UI validation has been run; these offline suites do not claim live interaction or live-model behavior. Use the dyno only with the required simulation opt-in.
 - Blank-world creation is a deterministic seed with optional map-flavor and lore notes, not an AI world-generation wizard.
-- Independent mode intentionally suppresses player chronicles, World Report stamping, and player/party operations. It evolves world-owned Map Evolution state only.
+- Independent mode intentionally suppresses player chronicles, World Report stamping, and player/party operations. It evolves world-owned World Evolution state only.
 - HTTP timelines return bounded metadata/output by default. Full before/after payloads are opt-in and capped; direct runtime inspection remains available to authors and tests.
 - Opening narration after installation remains a separate explicit step. Closing the independent simulation panel does not stop a continuous server schedule; **Stop continuous** preserves the current world.

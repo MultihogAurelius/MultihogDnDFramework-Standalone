@@ -646,7 +646,7 @@ describe('Map Agent Stage A LOC tree and Stage B lazy context hydration', () => 
                 op: 'create',
                 book: 'Campaign_World',
                 category: 'WORLD',
-                label: 'Day 2 World Progression',
+                label: 'Day 2 World Currents',
                 role: 'world_report',
                 extensions: { rpgWorldProgression: { periodLabel: 'Day 2' } },
                 content: 'Harbor patrols doubled after the Syndicate bribed the night sluice-keeper.',
@@ -1123,7 +1123,7 @@ describe('Map Agent Stage A LOC tree and Stage B lazy context hydration', () => 
         expect(cappedHistory.text).not.toContain('Player turn 1 ');
         expect(cappedHistory.text.length).toBeLessThanOrEqual(1650);
 
-        // 2. Empty quests / Turn-1 empty lorebook / unset World Progression & Economy Anchor.
+        // 2. Empty quests / Turn-1 empty lorebook / unset World Currents & Economy Anchor.
         expect(extractHydratedActiveQuests({ currentMemo: '[QUESTS]\nNone.\n[/QUESTS]' })).toBe('');
         const emptyDossier = hydrateMapCreationContext({
             lore,

@@ -85,7 +85,7 @@ export const AGENT_CONNECTION_SETUPS = [
     },
     {
         key: 'world_progression',
-        label: 'World Progression',
+        label: 'World Currents',
         settingsKeys: {
             connectionSource: 'worldConnectionSource',
             connectionProfileId: 'worldConnectionProfileId',
@@ -157,7 +157,7 @@ export const AGENT_CONNECTION_SETUPS = [
     },
     {
         key: 'map_evolution',
-        label: 'Map Evolution',
+        label: 'World Evolution',
         settingsKeys: {
             connectionSource: 'mapEvolutionConnectionSource',
             connectionProfileId: 'mapEvolutionConnectionProfileId',

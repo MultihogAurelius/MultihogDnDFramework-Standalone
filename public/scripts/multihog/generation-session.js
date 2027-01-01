@@ -10,7 +10,7 @@ import { latestRunningActivity } from './generation-activity.js';
 
 const REQUIRED_FAILURES = run => (run?.jobs || []).filter(job => job.required && job.status === 'failed');
 const UNWAIVABLE_JOBS = new Set(['narrator', 'prompt-snapshot', 'derived-rebuild-context']);
-const MANUAL_LABELS = { 'state-tracker': 'State Tracker', 'map-evolution': 'Map Evolution', 'lorebook-agent': 'Lorebook Agent', 'map-updater': 'Map Updater', 'world-progression': 'World Progression', 'map-architect': 'Map Architect' };
+const MANUAL_LABELS = { 'state-tracker': 'State Tracker', 'map-evolution': 'World Evolution', 'lorebook-agent': 'Lorebook Agent', 'map-updater': 'Map Updater', 'world-progression': 'World Currents', 'map-architect': 'Map Architect' };
 const manualLabel = run => MANUAL_LABELS[run.agentKind] || MANUAL_LABELS[(run.jobs || []).find(job => MANUAL_LABELS[job.kind])?.kind] || 'Agent';
 const isMapArchitectRun = run => run?.mode === 'manual'
     && (run.agentKind === 'map-architect' || (run.jobs || []).some(job => job.kind === 'map-architect'));

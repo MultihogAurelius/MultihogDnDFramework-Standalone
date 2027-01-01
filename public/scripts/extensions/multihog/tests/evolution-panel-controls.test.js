@@ -87,7 +87,7 @@ it('restores browser-local drawer state without a writer and contains no legacy 
     expect(source).not.toContain('getSettings'); expect(source).not.toContain('saveSettingsFields');
     expect(source).not.toContain('applyMapEvolutionTickSettingsToUiRef');
 });
-it('wires curveball RNG controls in the Map Evolution drawer through campaign-config', async () => {
+it('wires curveball RNG controls in the World Evolution drawer through campaign-config', async () => {
     const toggle = Object.assign(new Control(), { type: 'checkbox', checked: false });
     const mean = Object.assign(new Control(), { type: 'number', value: '96' });
     const weights = MAP_EVOLUTION_CURVEBALL_DEFAULTS.weights.map((value, index) => Object.assign(new Control(), {

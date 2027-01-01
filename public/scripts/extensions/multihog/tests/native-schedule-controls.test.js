@@ -107,7 +107,7 @@ describe('native owning schedule inputs', () => {
         await vi.waitFor(() => expect(toggle.checked).toBe(true));
         expect(preset.value).toBe(WORLD_DRIFT_DEFAULTS.preset);
     });
-    it('saves the Map Evolution curveball menu through campaign configuration', async () => {
+    it('saves the World Evolution curveball menu through campaign configuration', async () => {
         const f = fixture();
         const { toggle, mean, weights, save, reset } = f.curveballs;
         expect(toggle.checked).toBe(true);
@@ -165,7 +165,7 @@ describe('native owning schedule inputs', () => {
     });
     it('resets World timeline atomically and never announces a failed reset', async () => {
         const f = fixture(); const node = f.nodes.get('#rpg_world_progression_reset_timeline'); node.dispatchEvent(new Event('click'));
-        await vi.waitFor(() => expect(f.notify).toHaveBeenCalledWith('World Progression'));
+        await vi.waitFor(() => expect(f.notify).toHaveBeenCalledWith('World Currents'));
         expect(f.write.mock.calls[0][1]).toEqual({ worldProgressionLastFiredAtMinutes: -1, worldProgressionLastFiredPeriodLabel: '', worldProgressionNextDueAtMinutes: -1 });
         f.write.mockRejectedValueOnce(new Error('conflict')); const reset = f.nodes.get('#rpg_map_evolution_reset_timeline'); reset.dispatchEvent(new Event('click'));
         await vi.waitFor(() => expect(f.report).toHaveBeenCalledOnce()); expect(f.notify).toHaveBeenCalledTimes(1);

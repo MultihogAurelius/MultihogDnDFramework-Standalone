@@ -1,5 +1,5 @@
 /**
- * Pure map detail & spent-prop compaction helpers shared by Map Evolution
+ * Pure map detail & spent-prop compaction helpers shared by World Evolution
  * compression on the server and Vitest unit tests.
  * No browser or Node-only imports.
  */

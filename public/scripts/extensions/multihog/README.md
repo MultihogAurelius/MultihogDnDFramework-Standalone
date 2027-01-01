@@ -27,8 +27,8 @@ I know it started as a D&D framework, but in addition to fantasy, the system wor
    - RNG Queue: Pre-seeded deterministic dice injected into every turn. Cheaper than using tool calls and very smooth when a lot of rolls are used in sequence such as in combat.
    - Tool Call RNG: Enables a commitment logic where the AI must declare a DC before seeing the result, completely preventing sycophancy.
 3. 🤖 **Lorebook Agent** - Automatically creates, activates/deactivates, updates, consolidates, etc, lorebook entries, ensuring long-term memory despite summarization.
-4. 🌍 **World Progression** - A location-centric macro simulator that creates daily (or more frequent) prose reports from readable location lore and an optional world skeleton. Reports steer the narrator immediately and are realized lazily by Map Evolution; granular entities and hidden maps remain outside WP authority.
-5. 🗺️ **Map Evolution** - Dungeons and settlements evolve autonomously. Enemies may repopulate or set up ambushes, third-party scavengers may enter, etc.
+4. 🌍 **World Currents** - A location-centric macro simulator that creates daily (or more frequent) prose reports from readable location lore and an optional world skeleton. Reports steer the narrator immediately and are realized lazily by World Evolution; granular entities and hidden maps remain outside WP authority.
+5. 🗺️ **World Evolution** - Dungeons and settlements evolve autonomously. Enemies may repopulate or set up ambushes, third-party scavengers may enter, etc.
 
 Together they solve the four core problems of LLM tabletop RP: the AI forgetting your inventory/spells, the AI forgetting long-term context, you always winning (aka. plot armor), and the world being static outside of the immediate player's bubble. I have high confidence in the system's reliability—you can just play and not worry about tinkering with much of anything.
 
@@ -37,7 +37,7 @@ Together they solve the four core problems of LLM tabletop RP: the AI forgetting
 <p align="center">
   <img src="https://github.com/user-attachments/assets/ea7d9ff2-9c32-4a81-9c28-d4f11a7e26f7" width="60%" alt="Combat in progress" />
   <br>
-  <em>What is even Map Evolution? Well, this screenshot illustrates it quite well!</em>
+  <em>What is even World Evolution? Well, this screenshot illustrates it quite well!</em>
 </p>
 
 ---
@@ -84,7 +84,7 @@ Install and update Multihog as a standalone fork by following the repository-roo
 1. **Initial Setup:** Use the archetype buttons on the empty tracker to roll a new character, or paste an existing sheet into the "Raw View" (if your sheet doesn't align with what the UI expects, ask the State Tracker model through its 💬 Direct Prompt to fix the formatting). Configure the narrator in **Narrator Configuration**, or choose a saved narrator in **Narrator Library**.
 2. **Auto-Tracking:** As you roleplay, Multihog intelligently parses narrator responses. It detects losses of HP, new loot, or combat triggers, stitching together multi-part tool-call responses and running background passes to update the state.
 3. **Prompt Injection & Execution:** The State Memo and RNG Queue are injected into your outgoing prompt as the mechanical source of truth. For narrative actions, Multihog catches and resolves the narrator's `RollTheDice` tool calls.
-4. **World Progression Skeleton & Settings:** Optionally create a macro-only world skeleton of locations, factions, and conflicts. Locations become simulation subjects while factions and conflicts provide wider context; named NPCs are established through play and ordinary lore instead.
+4. **World Currents Skeleton & Settings:** Optionally create a macro-only world skeleton of locations, factions, and conflicts. Locations become simulation subjects while factions and conflicts provide wider context; named NPCs are established through play and ordinary lore instead.
 
 ### Initial Setup Video Guide
 

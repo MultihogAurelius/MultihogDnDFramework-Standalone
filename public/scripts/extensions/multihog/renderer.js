@@ -2719,9 +2719,9 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
                                 <div><b style="color: var(--rt-accent);">Built-In Context Compression (Summaryception):</b> Bundled natively to compress older turns and hide them from raw context. Configure its model under <button type="button" class="rt-onboarding-open-chat rt-onboarding-open-summaryception">Extensions → Summaryception</button>. Keeping only the last ~10 turns verbatim—while Lorebook Agent and Summaryception handle long-term memory—keeps token costs low and stops the AI from drowning in raw chat history.</div>
 
-                                <div><b style="color: var(--rt-accent);">World Progression 🌍:</b> Enabled by default on new installations. It simulates off-screen location developments and regional currents at in-world intervals, feeding directional prose to the Narrator and Map Evolution. Configure or turn it off under <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-worldprog">Boar Icon → World Progression</button>.</div>
+                                <div><b style="color: var(--rt-accent);">World Currents 🌍:</b> Enabled by default on new installations. It simulates off-screen location developments and regional currents at in-world intervals, feeding directional prose to the Narrator and World Evolution. Configure or turn it off under <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-worldprog">Boar Icon → World Currents</button>.</div>
 
-                                <div><b style="color: var(--rt-accent);">Map Evolution 🗺️:</b> Advances mapped dungeons and settlements off-screen. Survivors may regroup, relocate, or set ambushes while the party is away. Configure it under <b>Persistent Local Maps</b>.</div>
+                                <div><b style="color: var(--rt-accent);">World Evolution 🗺️:</b> Advances mapped dungeons and settlements off-screen. Survivors may regroup, relocate, or set ambushes while the party is away. Configure it under <b>Persistent Local Maps</b>.</div>
                             </div>
                         </div>
                     </details>

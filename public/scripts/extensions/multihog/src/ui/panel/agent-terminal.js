@@ -4,7 +4,7 @@ export const AGENT_TERMINAL_TABS = [
     { id: 'state_tracker', label: 'State Tracker' },
     { id: 'lorebook_agent', label: 'Lorebook Agent' },
     { id: 'map_updater', label: 'Map Updater' },
-    { id: 'map_evolution', label: 'Map Evolution' },
+    { id: 'map_evolution', label: 'World Evolution' },
     { id: 'map_architect', label: 'Map Architect' },
 ];
 

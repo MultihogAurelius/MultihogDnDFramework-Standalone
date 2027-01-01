@@ -97,7 +97,7 @@ describe('resolveRecordCategoryTag', () => {
 
     it('does not let a custom substring tag steal an exact WORLD category', () => {
         // applyAction appends WORLD after custom tags; first-match includes()
-        // previously routed World Progression reports into e.g. prefix_Or.
+        // previously routed World Currents reports into e.g. prefix_Or.
         expect(resolveRecordCategoryTag({
             label: 'Day 3 Morning',
             category: 'WORLD',

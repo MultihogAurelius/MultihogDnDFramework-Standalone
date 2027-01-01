@@ -90,7 +90,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     const manual = run.mode === 'manual' ? run.promptSnapshot?.manualWorld : null;
     const consolidating = manual?.mode === 'consolidate';
     if (run.mode === 'manual' && !manual) throw new MultihogStateError(
-        'The manual World Progression intent is missing.', 'MANUAL_WORLD_PLAN_REQUIRED', 409);
+        'The manual World Currents intent is missing.', 'MANUAL_WORLD_PLAN_REQUIRED', 409);
     if (['source', 'skeleton'].includes(manual?.mode)) {
         const profile = generationProfileFor(run, 'world-progression');
         resolveProviderEndpoint(profile);
@@ -131,7 +131,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
     const scopeId = String(settings.lorebookScopeId || run.chatId);
     const scope = lore.getScopeState(scopeId);
     const scopeBooks = lore.listScopeBooks(scopeId);
-    if (scopeBooks.length > 64) throw new MultihogStateError('World Progression scope exceeds the inspected-book limit.',
+    if (scopeBooks.length > 64) throw new MultihogStateError('World Currents scope exceeds the inspected-book limit.',
         'WORLD_PROGRESSION_CONTEXT_TOO_LARGE', 413);
     const expectedBookRevisions = Object.fromEntries(scopeBooks.map(name => [name, lore.getBookRevision(name)]));
     const expectedScopeBookIds = repository.database.prepare('SELECT lorebook_id FROM scope_books WHERE scope_id = ? ORDER BY lorebook_id')
@@ -169,7 +169,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
             currentLocation: resolveCommittedLocation(repository.database, { chatId: run.chatId, scopeId }).locationText,
         });
     if (drift && (drift.nowMinutes !== nowMinutes || selected.some(row => !row))) {
-        throw new MultihogStateError('The in-world time or designated World Progression locations changed after rolling.',
+        throw new MultihogStateError('The in-world time or designated World Currents locations changed after rolling.',
             'REVISION_CONFLICT', 409);
     }
     const locations = selected.map(row => row.name);
@@ -202,7 +202,7 @@ export async function executeWorldProgressionJob({ repository, chats, lore, job,
         (SELECT count(*) FROM scope_books s WHERE s.lorebook_id = b.id AND s.scope_id = ?) AS owned
         FROM lorebooks b WHERE b.name = ? COLLATE NOCASE`).get(scopeId, book);
     if (existingTarget && (!existingTarget.owned || Number(existingTarget.scope_count) !== 1)) {
-        throw new MultihogStateError('World Progression cannot write a foreign or shared report book.', 'WORLD_REPORT_SCOPE_CONFLICT', 409);
+        throw new MultihogStateError('World Currents cannot write a foreign or shared report book.', 'WORLD_REPORT_SCOPE_CONFLICT', 409);
     }
     const writeBookRevisions = { ...expectedBookRevisions, [book]: existingTarget ? lore.getBookRevision(book) : 0 };
     const threshold = Math.max(2, Math.min(128, Number(settings.worldProgressionConsolidateInterval) || 7));

@@ -511,7 +511,7 @@ describe('native agent configuration ownership', () => {
         await vi.waitFor(() => expect(f.report).toHaveBeenCalledOnce());
         expect(f.nodes.get('#rpg_world_progression_system_prompt').value).toBe('Custom World'); expect(f.notify).not.toHaveBeenCalled();
         await vi.waitFor(() => expect(button.disabled).toBe(false)); button.dispatchEvent(new Event('click'));
-        await vi.waitFor(() => expect(f.notify).toHaveBeenCalledWith('World Progression'));
+        await vi.waitFor(() => expect(f.notify).toHaveBeenCalledWith('World Currents'));
         expect(f.write.mock.calls[0]).toEqual(f.write.mock.calls[1]);
     });
     it('writes Skeleton source and category counts as map leaves, including valid zero counts', async () => {

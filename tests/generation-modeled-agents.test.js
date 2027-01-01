@@ -1175,7 +1175,7 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(multihog.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionNextDueBySite).toEqual({});
     });
 
-    test('Map Evolution preserves null-brief hosting through its reconstructed setMap write', async () => {
+    test('World Evolution preserves null-brief hosting through its reconstructed setMap write', async () => {
         const area = (id, name) => ({ id, name, knowledge: 'UNREVEALED', geometry: ['Cold stone.'], connections: [] });
         const seeded = lore.commitEntries({
             scopeId: chat.chatId,

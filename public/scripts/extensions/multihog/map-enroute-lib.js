@@ -1,6 +1,6 @@
 /**
  * Pure mid-transit overland encounter geometry and resolution helpers shared
- * by server Map Evolution execution and Vitest unit tests.
+ * by server World Evolution execution and Vitest unit tests.
  * No browser or Node-only imports.
  */
 

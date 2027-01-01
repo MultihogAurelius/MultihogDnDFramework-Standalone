@@ -11,7 +11,7 @@ const AGENT_TERMINALS = {
     'lorebook-agent': ['lorebook_agent', 'Lorebook Agent'],
     'lorebook-cleanup': ['lorebook_agent', 'Lorebook Cleanup'],
     'map-updater': ['map_updater', 'Map Updater'],
-    'map-evolution': ['map_evolution', 'Map Evolution'],
+    'map-evolution': ['map_evolution', 'World Evolution'],
     'map-architect': ['map_architect', 'Map Architect'],
 };
 const TERMINAL_TAB_BY_JOB_KIND = {

@@ -40,7 +40,7 @@ export function readEvolutionPanelState({ identity = getChatIdentity, read = rea
         ['scheduler', [...fields.scheduler, 'mapEvolutionIntervalHoursBySite', 'mapEvolutionLastSiteId', 'use24hTime', 'useDdMmYyFormat']],
         ['tracker', ['currentMemo']]]) {
         const view = read(component, { chatId: target.chatId, fields: selected });
-        if (view.scopeId !== target.chatId) throw new Error('The Map Evolution campaign is not loaded.');
+        if (view.scopeId !== target.chatId) throw new Error('The World Evolution campaign is not loaded.');
         Object.assign(result, view.value);
     }
     return { ...result, chatId: target.chatId, available: true };

@@ -27,19 +27,19 @@ export function requestArchitectReferences(identity) {
 
 export function registerWorldTaskController(controller) {
     if (typeof controller?.submit !== 'function' || typeof controller?.stop !== 'function' || typeof controller?.isRunning !== 'function') {
-        throw new TypeError('World Progression submit, stop and running handlers are required.');
+        throw new TypeError('World Currents submit, stop and running handlers are required.');
     }
     worldController = controller;
     return () => { if (worldController === controller) worldController = null; };
 }
 
 export function submitWorldTask(options = {}) {
-    if (!worldController) return Promise.reject(new Error('The World Progression task controller is not ready.'));
+    if (!worldController) return Promise.reject(new Error('The World Currents task controller is not ready.'));
     return worldController.submit({ options: structuredClone(options) });
 }
 
 export function stopWorldTask() {
-    if (!worldController) return Promise.reject(new Error('The World Progression task controller is not ready.'));
+    if (!worldController) return Promise.reject(new Error('The World Currents task controller is not ready.'));
     return worldController.stop();
 }
 

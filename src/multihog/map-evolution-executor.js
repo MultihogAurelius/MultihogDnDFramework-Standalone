@@ -203,7 +203,7 @@ function mapStateWrites(documents, operations) {
     for (const operation of operations) {
         const owner = campaignComponentForKey(operation.path.split('.')[0]);
         if (![MULTIHOG_COMPONENTS.MAP, MULTIHOG_COMPONENTS.SCHEDULER].includes(owner)) {
-            throw new Error(`Map Evolution does not own ${operation.path}.`);
+            throw new Error(`World Evolution does not own ${operation.path}.`);
         }
         if (!groups.has(owner)) groups.set(owner, []);
         groups.get(owner).push(operation);
@@ -366,7 +366,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
     const currentTime = memoTime(settings);
     const currentMinutes = parseInWorldTime(currentTime);
     if (!currentTime || !Number.isFinite(currentMinutes)) {
-        if (manual) throw new MultihogStateError('Set a valid campaign time before running Map Evolution.', 'MAP_TIME_REQUIRED', 409);
+        if (manual) throw new MultihogStateError('Set a valid campaign time before running World Evolution.', 'MAP_TIME_REQUIRED', 409);
         return complete(repository, job, { changed: false, skipped: 'time-unavailable' });
     }
     const occupiedSite = worldMode ? null
@@ -948,7 +948,7 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
                 if (filtered) {
                     transaction = filtered.transaction;
                     skippedFrozen = filtered.skipped;
-                    console.warn('[Multihog] Map Evolution skipped frozen-area operation(s)', {
+                    console.warn('[Multihog] World Evolution skipped frozen-area operation(s)', {
                         jobId: job.id, siteRoot: site.siteRoot, skipped: skippedFrozen,
                     });
                     committed = isEvolutionNoop(transaction)
@@ -986,11 +986,11 @@ export async function executeMapEvolutionJob({ repository, chats, lore, job, pro
             if (manual?.simulation) rejections.push({ attempt: attempt + 1, code: error?.code, path: error?.path,
                 hint: String(error?.hint || '').slice(0, 512) });
             const exhausted = committed.retryable === false || attempt === 2;
-            console.warn('[Multihog] Map Evolution validation rejected', {
+            console.warn('[Multihog] World Evolution validation rejected', {
                 jobId: job.id, attempt: attempt + 1, correcting: !exhausted,
                 errors: committed.errors?.map(({ code, path, field, frozenAreaId }) => ({ code, path, field, frozenAreaId })),
             });
-            if (exhausted) throw new MultihogStateError(error?.hint || 'Map Evolution transaction was rejected.',
+            if (exhausted) throw new MultihogStateError(error?.hint || 'World Evolution transaction was rejected.',
                 error?.code || 'MAP_EVOLUTION_COMMIT_FAILED', error?.code === 'REVISION_CONFLICT' ? 409 : 502, committed.errors);
             userPrompt = correctionPrompt({ ...prompt.options, priorOutput: raw, errors: committed.errors, attempt: attempt + 1, clashReceipts });
             repository.renewJobLease({ jobId: job.id, leaseToken: job.leaseToken, leaseMs: MAP_EVOLUTION_LEASE_MS });

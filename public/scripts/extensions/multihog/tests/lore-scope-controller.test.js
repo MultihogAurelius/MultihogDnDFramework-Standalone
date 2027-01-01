@@ -103,7 +103,7 @@ describe('owned active-lore scope controller', () => {
         await expect(g.controller.mutate(view, { action: 'deactivate', id: 'NPC:1' })).rejects.toThrow('acknowledgement');
         expect(g.refresh).not.toHaveBeenCalled(); expect(g.notify).not.toHaveBeenCalled();
     });
-    it('reads World Progression status only from owning configuration, scheduler and tracker fields', () => {
+    it('reads World Currents status only from owning configuration, scheduler and tracker fields', () => {
         const read = vi.fn((_component, options) => ({ scopeId: options.chatId, value: {} }));
         readRouterStatus({ read, context: () => ({ chatId: 'chat-a' }) });
         expect(read.mock.calls).toEqual([

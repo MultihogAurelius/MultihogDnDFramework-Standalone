@@ -9,7 +9,7 @@ vi.mock('../../../multihog/world-panel-state.js', () => ({
 }));
 import { wireAgentWorldProgression } from '../src/ui/panel/panel-world-progression.js';
 
-describe('World Progression panel controls', () => {
+describe('World Currents panel controls', () => {
     it('queues captured durable tasks instead of loading a browser-owned report loop', () => {
         const source = readFileSync(new URL('../src/ui/panel/panel-world-progression.js', import.meta.url), 'utf8');
 

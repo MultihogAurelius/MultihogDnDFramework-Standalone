@@ -15,7 +15,7 @@ export function bindWorldNextDueControl(button, { identity = getChatIdentity, si
     read = readStateComponent, flush = flushStateSaves, createEditor = options => createOwnedPreferenceEditor('scheduler', schema, options),
     prompt = promptScheduleTime, parse = parseInWorldTime,
     render = renderWorldScheduleStatus,
-    notify = message => globalThis.toastr?.success(message, 'World Progression'),
+    notify = message => globalThis.toastr?.success(message, 'World Currents'),
     report = error => globalThis.toastr?.error(error.message, 'World schedule was not changed'),
 } = {}) {
     if (!button) return null;

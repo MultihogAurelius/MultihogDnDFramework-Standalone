@@ -211,9 +211,9 @@ describe('server-owned run status', () => {
 
         expect(onAgentProgress.mock.calls.map(([type, content, meta]) => [type, content, meta.source, meta.jobId])).toEqual([
             ['progress', 'Checking the site the party just left…', 'map_updater', 'upd-exit'],
-            ['finish', 'Map Evolution finished with no changes.', 'map_evolution', 'evo-noop'],
+            ['finish', 'World Evolution finished with no changes.', 'map_evolution', 'evo-noop'],
             ['finish', 'Map Updater finished with no changes.', 'map_updater', 'upd-noop'],
-            ['finish', 'Map Evolution saved changes.', 'map_evolution', 'evo-chg'],
+            ['finish', 'World Evolution saved changes.', 'map_evolution', 'evo-chg'],
             ['finish', 'Map Updater finished with no changes.', 'map_updater', 'upd-exit'],
             ['finish', 'Lorebook Cleanup finished with no changes.', 'lorebook_agent', 'clean-man'],
         ]);

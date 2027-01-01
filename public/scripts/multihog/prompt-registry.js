@@ -935,7 +935,7 @@ function buildStaticEntries() {
             purpose: `Instructions governing how the Lorebook Agent records ${def.tag} entries.`,
             whenSent: `Included in {{fieldInstructions}} when ${def.tag} is enabled.`,
             access: isReadonly ? 'readonly' : 'editable',
-            readonlyReason: isReadonly ? 'World Report entries are managed by the World Progression Engine and are read-only in Lore Definitions.' : '',
+            readonlyReason: isReadonly ? 'World Report entries are managed by the World Currents Engine and are read-only in Lore Definitions.' : '',
             authority: isReadonly
                 ? { kind: 'readonly', scope: 'fixed', component: null, key: `lorebook.module.${id}` }
                 : { kind: 'lore-module', scope: 'global', component: 'global-config', key: id },
@@ -954,7 +954,7 @@ function buildStaticEntries() {
         });
     }
 
-    // 7. Adventure Wizard & World Progression
+    // 7. Adventure Wizard & World Currents
     entries.push(
         makeFieldEntry({
             id: 'world.adventureEntity',
@@ -964,7 +964,7 @@ function buildStaticEntries() {
             purpose: 'Generates initial LOC, FAC, and NPC lore entries for a new campaign.',
             whenSent: 'Instant Action Advanced entity generation stage.',
             key: 'adventureWizardEntitySystemPrompt',
-            originalLocation: { tabId: 'worldprog', label: 'World Progression → Adventure Wizard Prompts', selector: '#rpg_adventure_entity_system_prompt' },
+            originalLocation: { tabId: 'worldprog', label: 'World Currents → Adventure Wizard Prompts', selector: '#rpg_adventure_entity_system_prompt' },
         }),
         makeFieldEntry({
             id: 'world.adventureIntegration',
@@ -974,7 +974,7 @@ function buildStaticEntries() {
             purpose: 'Weaves generated entities into a connected setting with loyalties, rivalries, and dependencies.',
             whenSent: 'Instant Action Advanced integration pass.',
             key: 'adventureWizardIntegrationSystemPrompt',
-            originalLocation: { tabId: 'worldprog', label: 'World Progression → Adventure Wizard Prompts', selector: '#rpg_adventure_integration_system_prompt' },
+            originalLocation: { tabId: 'worldprog', label: 'World Currents → Adventure Wizard Prompts', selector: '#rpg_adventure_integration_system_prompt' },
         }),
         makeFieldEntry({
             id: 'world.adventureScenario',
@@ -984,7 +984,7 @@ function buildStaticEntries() {
             purpose: 'Drafts the initial starting scene brief for the campaign opening.',
             whenSent: 'Instant Action Advanced scenario generation stage.',
             key: 'adventureWizardScenarioSystemPrompt',
-            originalLocation: { tabId: 'worldprog', label: 'World Progression → Adventure Wizard Prompts', selector: '#rpg_adventure_scenario_system_prompt' },
+            originalLocation: { tabId: 'worldprog', label: 'World Currents → Adventure Wizard Prompts', selector: '#rpg_adventure_scenario_system_prompt' },
         }),
         makeFieldEntry({
             id: 'world.adventureEconomy',
@@ -994,7 +994,7 @@ function buildStaticEntries() {
             purpose: 'Generates structured currency tier slots (unit, aliases, emoji, value ratio, badge tone), USD peg, price benchmarks, and trade rules for the Economy Anchor.',
             whenSent: 'Adventure Wizard, Quick Start, or Character Creator economy generation.',
             key: 'adventureWizardEconomySystemPrompt',
-            originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
+            originalLocation: { tabId: 'worldprog', label: 'World Currents', selector: '' },
         }),
         makeFieldEntry({
             id: 'world.adventureAutofill',
@@ -1004,7 +1004,7 @@ function buildStaticEntries() {
             purpose: 'Drafts editable campaign setup fields (premise, world instructions, tiered map counts and flavor, character setup, and opening hooks) from scratch or from user instructions.',
             whenSent: 'Instant Action Advanced — Fill for Me, Fill with Instructions, or Fill Section.',
             key: 'adventureWizardAutofillSystemPrompt',
-            originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
+            originalLocation: { tabId: 'worldprog', label: 'World Currents', selector: '' },
         }),
         makeFieldEntry({
             id: 'world.adventureOpening',
@@ -1015,18 +1015,18 @@ function buildStaticEntries() {
             whenSent: 'For Advanced, empty-chat and Companion opening scenes.',
             key: 'adventureOpeningInstructionPrompt',
             placeholders: [{ token: '{{#connectToWorld}}', description: 'Included when player character is a local needing plain-English setting briefings.' }],
-            originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
+            originalLocation: { tabId: 'worldprog', label: 'World Currents', selector: '' },
         }),
         makeFieldEntry({
             id: 'world.progressionSystem',
-            name: 'World Progression: Report Generation',
+            name: 'World Currents: Report Generation',
             category: 'world',
-            subcategory: 'World Progression Engine',
+            subcategory: 'World Currents Engine',
             purpose: 'Macro off-screen simulation prompt generating location reports and Wider Currents.',
-            whenSent: 'Every World Progression run.',
+            whenSent: 'Every World Currents run.',
             key: 'worldProgressionSystemPrompt',
             placeholders: [{ token: '{periodLabel}', description: 'In-world period covered.' }, { token: '{wordTarget}', description: 'Target report length (600).' }],
-            originalLocation: { tabId: 'worldprog', label: 'World Progression → System Prompt', selector: '#rpg_world_progression_system_prompt' },
+            originalLocation: { tabId: 'worldprog', label: 'World Currents → System Prompt', selector: '#rpg_world_progression_system_prompt' },
             preview: state => ({
                 text: composeWorldProgressionSystemPrompt({ ...getDefaults(), ...(state || {}) }, 'Days 1–7'),
                 usesSampleData: true,
@@ -1035,13 +1035,13 @@ function buildStaticEntries() {
         }),
         makeFieldEntry({
             id: 'world.progressionRuntime',
-            name: 'World Progression: Runtime & Continuity Rules',
+            name: 'World Currents: Runtime & Continuity Rules',
             category: 'world',
-            subcategory: 'World Progression Engine',
-            purpose: 'Length caps (120/130 words), heading format, and cross-report continuity instructions appended to World Progression.',
-            whenSent: 'Every World Progression run.',
+            subcategory: 'World Currents Engine',
+            purpose: 'Length caps (120/130 words), heading format, and cross-report continuity instructions appended to World Currents.',
+            whenSent: 'Every World Currents run.',
             key: 'worldProgressionRuntimePrompt',
-            originalLocation: { tabId: 'worldprog', label: 'World Progression → System Prompt', selector: '#rpg_world_progression_system_prompt' },
+            originalLocation: { tabId: 'worldprog', label: 'World Currents → System Prompt', selector: '#rpg_world_progression_system_prompt' },
         }),
         makeFieldEntry({
             id: 'world.skeletonSystem',
@@ -1052,18 +1052,18 @@ function buildStaticEntries() {
             whenSent: 'World Skeleton generation pass.',
             key: 'worldProgressionSkeletonSystemPrompt',
             placeholders: [{ token: '{factionCount}', description: 'Number of factions.' }, { token: '{locationCount}', description: 'Number of locations.' }, { token: '{conflictCount}', description: 'Number of conflicts.' }],
-            originalLocation: { tabId: 'worldprog', label: 'World Progression → Skeleton Prompt', selector: '#rpg_world_progression_skeleton_system_prompt' },
+            originalLocation: { tabId: 'worldprog', label: 'World Currents → Skeleton Prompt', selector: '#rpg_world_progression_skeleton_system_prompt' },
         }),
         makeFieldEntry({
             id: 'world.consolidation',
-            name: 'World Progression: Report Consolidation',
+            name: 'World Currents: Report Consolidation',
             category: 'world',
-            subcategory: 'World Progression Engine',
+            subcategory: 'World Currents Engine',
             purpose: 'World Archivist prompt compressing older macro reports into consolidated summaries.',
-            whenSent: 'When consolidating World Progression reports.',
+            whenSent: 'When consolidating World Currents reports.',
             key: 'worldConsolidationSystemPrompt',
             placeholders: [{ token: '{{periodLabel}}', description: 'Combined period label.' }],
-            originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
+            originalLocation: { tabId: 'worldprog', label: 'World Currents', selector: '' },
         }),
         makeFieldEntry({
             id: 'world.skeletonSource',
@@ -1073,7 +1073,7 @@ function buildStaticEntries() {
             purpose: 'Distills recent chat history into a generalized single-paragraph Skeleton Source.',
             whenSent: 'When extracting Skeleton Source from chat history.',
             key: 'worldSkeletonSourceSystemPrompt',
-            originalLocation: { tabId: 'worldprog', label: 'World Progression', selector: '' },
+            originalLocation: { tabId: 'worldprog', label: 'World Currents', selector: '' },
         }),
     );
 
@@ -1081,7 +1081,7 @@ function buildStaticEntries() {
         ['LOCATION_OVERVIEW_REVIEW', 'Lorebook Agent: Permanent Location Overview', LOCATION_OVERVIEW_REVIEW],
         ['LOCATION_OVERVIEW_INSPECTION', 'Lorebook Agent: Overview inspection', LOCATION_OVERVIEW_INSPECTION,
             'When an ordinary Lorebook Agent pass offers read_entry and location_fields.'],
-        ['LOCATION_OVERVIEW_AUTONOMOUS', 'Lorebook Agent: Map Evolution review', LOCATION_OVERVIEW_AUTONOMOUS],
+        ['LOCATION_OVERVIEW_AUTONOMOUS', 'Lorebook Agent: World Evolution review', LOCATION_OVERVIEW_AUTONOMOUS],
     ]) {
         entries.push(makeReadonlyEntry({
             id: 'readonly.' + id, name, category: 'lorebook', subcategory: 'Runtime Fragments',
@@ -1131,7 +1131,7 @@ function buildStaticEntries() {
         makeFieldEntry({
             id: 'maps.worldInstructions', name: 'Standing world instructions', category: 'maps', subcategory: 'Map Architect',
             purpose: 'Sets the priority of campaign and location guidance against established facts.',
-            whenSent: 'With nonblank guidance in World Progression, Map Architect, Map Updater, Map Evolution and Map Studio. The Narrator receives campaign guidance only.',
+            whenSent: 'With nonblank guidance in World Currents, Map Architect, Map Updater, World Evolution and Map Studio. The Narrator receives campaign guidance only.',
             key: 'worldInstructionsPrompt', emptyMeansDefault: true,
         }),
         makeFieldEntry({
@@ -1207,33 +1207,33 @@ function buildStaticEntries() {
         }),
         makeFieldEntry({
             id: 'maps.evolution',
-            name: 'Map Evolution: System Prompt',
+            name: 'World Evolution: System Prompt',
             category: 'maps',
-            subcategory: 'Map Evolution',
+            subcategory: 'World Evolution',
             purpose: 'Drives off-screen simulation and autonomous developments on mapped sites.',
-            whenSent: 'Every Map Evolution pass (unless a direct command is issued).',
+            whenSent: 'Every World Evolution pass (unless a direct command is issued).',
             key: 'mapEvolutionSystemPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Evolution', selector: '#rpg_map_evolution_system_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → World Evolution', selector: '#rpg_map_evolution_system_prompt' },
         }),
         makeFieldEntry({
             id: 'maps.evolutionAuthority',
-            name: 'Map Evolution: Authority & Evolution Rules',
+            name: 'World Evolution: Authority & Evolution Rules',
             category: 'maps',
-            subcategory: 'Map Evolution',
-            purpose: 'Detailed autonomous evolution rules appended after the Map Evolution System Prompt. Clear or edit if you want full control over evolution style.',
-            whenSent: 'Every non-direct Map Evolution pass.',
+            subcategory: 'World Evolution',
+            purpose: 'Detailed autonomous evolution rules appended after the World Evolution System Prompt. Clear or edit if you want full control over evolution style.',
+            whenSent: 'Every non-direct World Evolution pass.',
             key: 'mapEvolutionAuthorityContractPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Evolution', selector: '#rpg_map_evolution_system_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → World Evolution', selector: '#rpg_map_evolution_system_prompt' },
         }),
         makeFieldEntry({
             id: 'maps.evolutionCompress',
-            name: 'Map Evolution: History Compression',
+            name: 'World Evolution: History Compression',
             category: 'maps',
-            subcategory: 'Map Evolution',
-            purpose: 'Compresses old Map Evolution threads into concise digests.',
+            subcategory: 'World Evolution',
+            purpose: 'Compresses old World Evolution threads into concise digests.',
             whenSent: 'When thread memory crosses the configured compression threshold.',
             key: 'mapEvolutionCompressSystemPrompt',
-            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → Map Evolution', selector: '#rpg_map_evolution_compress_prompt' },
+            originalLocation: { tabId: 'maparchitect', label: 'Persistent Local Maps → World Evolution', selector: '#rpg_map_evolution_compress_prompt' },
         }),
     );
 
@@ -1444,21 +1444,21 @@ function buildStaticEntries() {
         }),
         makeReadonlyEntry({
             id: 'readonly.mapEvolutionDirect',
-            name: 'Map Evolution Direct Command Prompt',
+            name: 'World Evolution Direct Command Prompt',
             category: 'maps',
             subcategory: 'Fixed Technical Contracts',
-            purpose: 'Compact JSON-operation prompt used only when executing an explicit Map Evolution Direct Command.',
-            whenSent: 'Manual Map Evolution Direct Command runs.',
+            purpose: 'Compact JSON-operation prompt used only when executing an explicit World Evolution Direct Command.',
+            whenSent: 'Manual World Evolution Direct Command runs.',
             readonlyReason: 'Enforces exact transaction operation schema and player-bubble freeze safety invariants.',
             getText: () => DEFAULT_MAP_EVOLUTION_DIRECT_SYSTEM_PROMPT,
         }),
         makeReadonlyEntry({
             id: 'readonly.mapEnrouteEncounter',
-            name: 'Map Evolution En-Route Encounter Prompt',
+            name: 'World Evolution En-Route Encounter Prompt',
             category: 'maps',
             subcategory: 'Fixed Technical Contracts',
             purpose: 'Resolves mid-transit overland meetings (pass, parley, trade, or clash via ResolveClash) when two traveling parties cross on the same route.',
-            whenSent: 'During Map Evolution whenever two in-transit overland journeys cross paths and pass the encounter roll.',
+            whenSent: 'During World Evolution whenever two in-transit overland journeys cross paths and pass the encounter roll.',
             readonlyReason: 'Enforces the en-route encounter JSON schema, cargo custody rules, and mandatory ResolveClash combat contract.',
             getText: () => DEFAULT_MAP_ENROUTE_SYSTEM_PROMPT,
         }),

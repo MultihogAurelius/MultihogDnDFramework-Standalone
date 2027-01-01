@@ -30,7 +30,7 @@ describe('panel markup', () => {
         expect(markup).toContain('id="rt-research-map-updater"');
         expect(markup).toContain('id="rt-research-map-evolution"');
         expect(markup).toContain('<b>Map Updater</b>');
-        expect(markup).toContain('<b>Map Evolution</b>');
+        expect(markup).toContain('<b>World Evolution</b>');
         expect(markup).toContain('id="rt-agent-map-evo-header"');
         expect(markup).toContain('id="rt-agent-map-evo-testing-ground"');
         expect(markup).toContain('id="rt-agent-map-evo-drawer"');
@@ -55,7 +55,7 @@ describe('panel markup', () => {
         expect(markup).not.toContain('id="rt-agent-prompt-bar"');
     });
 
-    it('renders Map Evolution and World Progression agent controls from settings', () => {
+    it('renders World Evolution and World Currents agent controls from settings', () => {
         const markup = buildPanelMarkup({
             agentPanelCollapsedClass: '',
             settings: {

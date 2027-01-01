@@ -449,7 +449,7 @@ function escapePopupText(value) {
 export function renderMapEvolutionHistoryHtml(backlogBySite, siteId, { revealAll = false, siteRoot = '' } = {}) {
     const history = describeEvolutionBacklog(backlogBySite, siteId, -1, { lookback: 20 });
     if (!history.entries.length) {
-        return '<div class="rt-dungeon-map-evolution-empty">No Map Evolution passes have been recorded for this site.</div>';
+        return '<div class="rt-dungeon-map-evolution-empty">No World Evolution passes have been recorded for this site.</div>';
     }
     const rows = history.entries.map(entry => {
         const material = entry.kind === 'commit';
@@ -513,7 +513,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         <div class="rt-dungeon-map-toolbar">
             <label class="rt-dungeon-map-reveal-toggle"><input type="checkbox" class="rt-dungeon-map-reveal-all"${revealAll ? ' checked' : ''}> Reveal All</label>
             <button type="button" class="menu_button rt-map-manage-assets" aria-pressed="false">Manage Entities / Assets</button>
-            <button type="button" class="menu_button interactable rt-dungeon-map-testing-ground"><i class="fa-solid fa-flask"></i> Map Evolution Sandbox</button>
+            <button type="button" class="menu_button interactable rt-dungeon-map-testing-ground"><i class="fa-solid fa-flask"></i> World Evolution Sandbox</button>
             <span class="rt-map-studio"><button type="button" class="rt-dungeon-map-simulation"><i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> Simulation</button></span>
         </div>
         <div class="rt-map-asset-tools" hidden>
@@ -565,8 +565,8 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         </div>
         <section class="rt-dungeon-map-evolution-section">
             <div class="rt-dungeon-map-evolution-header">
-                <div class="rt-dungeon-map-evolution-title"><i class="fa-solid fa-clock-rotate-left"></i> Map Evolution History</div>
-                <button type="button" class="menu_button interactable rt-dungeon-map-evolve-now"><i class="fa-solid fa-wand-magic-sparkles"></i> Map Evolution: Run Now</button>
+                <div class="rt-dungeon-map-evolution-title"><i class="fa-solid fa-clock-rotate-left"></i> World Evolution History</div>
+                <button type="button" class="menu_button interactable rt-dungeon-map-evolve-now"><i class="fa-solid fa-wand-magic-sparkles"></i> World Evolution: Run Now</button>
             </div>
             <div class="rt-dungeon-map-run-status" role="status" aria-live="polite"></div>
             <div class="rt-dungeon-map-evolution-privacy">Material summaries follow Reveal All; quiet checkpoints never reveal hidden map contents.</div>
@@ -861,7 +861,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
             return;
         }
         runButton.disabled = true;
-        if (runStatus) runStatus.textContent = `Running Map Evolution for ${site}…`;
+        if (runStatus) runStatus.textContent = `Running World Evolution for ${site}…`;
         try {
             const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true, siteIds: [siteId] });
             if (result?.ok) {
@@ -869,20 +869,20 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
                 const applied = Number(result.applied) || 0;
                 const noops = Number(result.noops) || 0;
                 if (runStatus) runStatus.textContent = applied
-                    ? `Map Evolution committed ${applied} material update${applied === 1 ? '' : 's'} for ${site}.`
+                    ? `World Evolution committed ${applied} material update${applied === 1 ? '' : 's'} for ${site}.`
                     : noops
-                        ? `Map Evolution considered ${site} and made no material change.`
-                        : `Map Evolution completed for ${site}.`;
+                        ? `World Evolution considered ${site} and made no material change.`
+                        : `World Evolution completed for ${site}.`;
             } else {
                 const skipped = String(result?.skipped || '');
                 if (runStatus) runStatus.textContent = skipped === 'busy'
                     ? 'Another lore or map agent is already running.'
                     : skipped === 'location_mapping_off'
                         ? 'Persistent Maps is off.'
-                        : `Map Evolution could not complete for ${site}.`;
+                        : `World Evolution could not complete for ${site}.`;
             }
         } catch (error) {
-            if (runStatus) runStatus.textContent = `Map Evolution failed: ${String(error?.message || error)}`;
+            if (runStatus) runStatus.textContent = `World Evolution failed: ${String(error?.message || error)}`;
         } finally {
             runButton.disabled = false;
         }

@@ -1,6 +1,6 @@
 /**
  * Pure Jagged Alliance / Total War-style combat autoresolve helpers for
- * Map Evolution. Shared by the server executor and Vitest unit tests.
+ * World Evolution. Shared by the server executor and Vitest unit tests.
  * No browser or Node-only imports.
  */
 

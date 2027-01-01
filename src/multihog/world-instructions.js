@@ -1,7 +1,7 @@
 import { GAMEPLAY_GLOBAL_PROMPT_DEFAULTS } from '../../public/scripts/multihog/gameplay-prompts.js';
 import { MultihogStateError } from './errors.js';
 
-const audiences = { architect: 'Map Architect', updater: 'Map Updater', evolution: 'Map Evolution' };
+const audiences = { architect: 'Map Architect', updater: 'Map Updater', evolution: 'World Evolution' };
 const text = value => typeof value === 'string' ? value.trim() : '';
 
 /** Preserve the original prompt byte-for-byte when no guidance applies. */

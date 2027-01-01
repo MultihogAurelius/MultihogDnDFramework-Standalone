@@ -1488,7 +1488,7 @@ describe('Step 3 combined threats — simultaneous overland + gateway arrivals',
     });
 });
 
-describe('Map Evolution ResolveClash autoresolve tool', () => {
+describe('World Evolution ResolveClash autoresolve tool', () => {
     test('enforces 1-round tool cap, pins receipt on retry, and reconciles forgotten counts authoritatively', async () => {
         const localRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'map-clash-exec-'));
         const localDirs = {

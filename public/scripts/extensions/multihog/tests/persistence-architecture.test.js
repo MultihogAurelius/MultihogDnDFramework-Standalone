@@ -301,11 +301,11 @@ describe('SQLite-only persistence architecture', () => {
         expect(source).not.toContain('persistMapAgentFields');
     });
 
-    it('persists World Progression controls through their owning fields', () => {
+    it('persists World Currents controls through their owning fields', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const controls = source.slice(
-            source.indexOf('// ── World Progression settings'),
-            source.indexOf('// ── Override Next Report button', source.indexOf('// ── World Progression settings')),
+            source.indexOf('// ── World Currents settings'),
+            source.indexOf('// ── Override Next Report button', source.indexOf('// ── World Currents settings')),
         );
         expect(controls).not.toContain('saveSettings(');
         expect(source).toContain('bindNativeScheduleControls(document');
@@ -342,7 +342,7 @@ describe('SQLite-only persistence architecture', () => {
         expect(controls).not.toContain("persistWorldProgressionFields(['worldProgressionSkeletonSystemPrompt']");
     });
 
-    it('commits World Progression timeline edits through scheduler fields only', () => {
+    it('commits World Currents timeline edits through scheduler fields only', () => {
         const source = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const timeline = source.slice(
             source.indexOf('// ── Override Next Report button'),

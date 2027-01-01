@@ -82,7 +82,7 @@ describe('Testing Ground popup owns its campaign view', () => {
         expect(mocks.stop).toHaveBeenCalledOnce();
         pass.resolve({ ok: false, skipped: 'stopped' });
         await evolution;
-        expect(popup.innerHTML).toContain('Map Evolution stopped.');
+        expect(popup.innerHTML).toContain('World Evolution stopped.');
         expect(evolve.disabled).toBe(false);
         expect(mocks.describe).toHaveBeenCalledTimes(2);
         close(); await pending;

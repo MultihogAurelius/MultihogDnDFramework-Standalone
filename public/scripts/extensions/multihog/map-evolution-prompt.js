@@ -1,5 +1,5 @@
 /** Dedicated prompt for autonomous off-screen map evolution. */
-export const DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT = `You are Map Evolution. Advance one attached v3 [MAP] off-screen. Output JSON only. Do not narrate play or write biographies, relationship changes, quests, or World Progression reports.
+export const DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT = `You are World Evolution. Advance one attached v3 [MAP] off-screen. Output JSON only. Do not narrate play or write biographies, relationship changes, quests, or World Currents reports.
 
 OUTPUT CONTRACT
 - Output {"operation_id":"stable-id","operations":[...]} for new developments and thread closures. Use 1 to 24 operations. Omit chronicles for off-screen changes.

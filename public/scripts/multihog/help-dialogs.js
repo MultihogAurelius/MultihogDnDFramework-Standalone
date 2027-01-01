@@ -214,7 +214,7 @@ export async function showLorebookAgentDocumentation() {
                             <p style="margin-top:4px;"><b>Max Active</b> caps how many entries can be active simultaneously (FIFO pruning keeps token cost predictable).</p>
 
                             <h4 style="margin-bottom: 5px;">📂 Campaign Records</h4>
-                            <p>The Agent writes into the active campaign's SQLite lore scope. Book titles are human-readable labels, not ownership identifiers. All scoped records are shown here, grouped by entry category. Click any folder to expand it; click any entry to read its full content. Entry activation is campaign-local and never globally activates or disables books. World Progression reports belong to the same scope and remain linked when books or chats are renamed.</p>
+                            <p>The Agent writes into the active campaign's SQLite lore scope. Book titles are human-readable labels, not ownership identifiers. All scoped records are shown here, grouped by entry category. Click any folder to expand it; click any entry to read its full content. Entry activation is campaign-local and never globally activates or disables books. World Currents reports belong to the same scope and remain linked when books or chats are renamed.</p>
                             <p style="margin-top:4px;">When <b>Show Location Images</b> is enabled or the party is inside a mapped site, the panel header switches between <b>Campaign Records</b> and <b>Visuals/Map</b>. Otherwise only the standard Campaign Records tree is shown.</p>
 
                             <h4 style="margin-bottom: 5px;">🗺️ Location Images &amp; Visuals/Map</h4>
@@ -234,7 +234,7 @@ export async function showLorebookAgentDocumentation() {
                                 <li><b>Active Key Pruning:</b> When the active entry count exceeds the configured limit, the oldest activated entries are automatically deactivated (pruned) to make room for new ones.</li>
                                 <li><b>Archivist Compression:</b> You can trigger a cleanup pass globally (via the broom button in the agent header) or on a targeted entry. The <b>Lorebook Archivist</b> will compress bloated entries and consolidate duplicates to save tokens while keeping unique facts and timelines intact.</li>
                             </ul>
-                            <p style="margin-top:4px;"><i>Note: Standard Agent passes and standard cleanup/pruning do not process the World book reports. Those are managed independently via World Progression settings.</i></p>
+                            <p style="margin-top:4px;"><i>Note: Standard Agent passes and standard cleanup/pruning do not process the World book reports. Those are managed independently via World Currents settings.</i></p>
 
                             <h4 style="margin-bottom: 5px;">↩ History Navigation</h4>
                             <p>The <b>← [ LIVE ] →</b> bar at the bottom undoes and redoes affected lore rows and scope changes. Up to 5 passes per campaign are retained within the user's bounded undo storage. A new pass discards that campaign's redo tail; a pass too large for the undo budget can commit without an undo record.</p>

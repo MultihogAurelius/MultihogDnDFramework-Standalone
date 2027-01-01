@@ -132,11 +132,11 @@ export function wireAgentTerminalDirectPrompts({
         const skipped = result?.skipped;
         if (skipped === 'location_mapping_off') return { kind: 'warning', message: 'Persistent Maps is off.' };
         if (skipped === 'no_maps' || skipped === 'no_matching_sites') return { kind: 'warning', message: 'No mapped site to evolve.' };
-        if (skipped === 'disabled') return { kind: 'warning', message: 'Map Evolution is disabled.' };
+        if (skipped === 'disabled') return { kind: 'warning', message: 'World Evolution is disabled.' };
         if (skipped === 'busy') return { kind: 'warning', message: 'Another agent is already running.' };
         if (result?.ok && result?.baseline) return { kind: 'info', message: 'Baseline stamps only — nothing to evolve yet.' };
-        if (result?.ok) return { kind: 'success', message: 'Map Evolution pass complete.' };
-        return { kind: 'error', message: 'Map Evolution could not complete.' };
+        if (result?.ok) return { kind: 'success', message: 'World Evolution pass complete.' };
+        return { kind: 'error', message: 'World Evolution could not complete.' };
     };
 
     const resolveCurrentSiteRoot = async () => {
@@ -225,7 +225,7 @@ export function wireAgentTerminalDirectPrompts({
                 : [];
             if (!view.isCurrent()) return;
             if (!sites.length) {
-                toastr.warning('No mapped site to evolve.', 'Map Evolution');
+                toastr.warning('No mapped site to evolve.', 'World Evolution');
                 return;
             }
             let siteRoots = sites.filter(site => site.current).map(site => site.entryId);
@@ -234,11 +234,11 @@ export function wireAgentTerminalDirectPrompts({
                 if (!view.isCurrent()) return;
                 if (!siteRoots) return;
                 if (!siteRoots.length) {
-                    toastr.warning('Check at least one mapped site.', 'Map Evolution');
+                    toastr.warning('Check at least one mapped site.', 'World Evolution');
                     return;
                 }
             }
-            toastr['info']('Running Map Evolution with specific command...');
+            toastr['info']('Running World Evolution with specific command...');
             if (typeof updateAgentStatusIndicator === 'function' && typeof isRouterRunning === 'function') {
                 updateAgentStatusIndicator(isRouterRunning());
             }
@@ -256,7 +256,7 @@ export function wireAgentTerminalDirectPrompts({
             const summary = summarizeMapEvolution(result);
             toastr[summary.kind === 'success' ? 'success' : summary.kind === 'warning' ? 'warning' : summary.kind === 'error' ? 'error' : 'info'](
                 summary.message,
-                'Map Evolution',
+                'World Evolution',
             );
             return;
         }

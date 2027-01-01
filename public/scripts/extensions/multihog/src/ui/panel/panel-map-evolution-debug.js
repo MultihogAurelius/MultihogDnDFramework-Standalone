@@ -254,7 +254,7 @@ function assetOptions(document) {
 }
 
 /**
- * Open the Map Evolution sandbox for simulation and balancing.
+ * Open the World Evolution sandbox for simulation and balancing.
  * @param {{ siteId?: string }} [options]
  */
 export async function openMapEvolutionTestingGround({ siteId = '' } = {}) {
@@ -284,7 +284,7 @@ export async function openMapEvolutionTestingGround({ siteId = '' } = {}) {
         const hint = evolutionAttentionHint(sandbox.backlog, sandbox.threads);
         const redoPass = [...(sandbox.history || [])].reverse().find(row => row.undone);
         popup.innerHTML = `
-            <div class="rt-map-evo-debug-title"><i class="fa-solid fa-flask"></i> Map Evolution Sandbox</div>
+            <div class="rt-map-evo-debug-title"><i class="fa-solid fa-flask"></i> World Evolution Sandbox</div>
             <div class="rt-map-studio rt-studio-bar"><button type="button" data-debug-action="simulation">
                 <i class="fa-solid fa-hourglass-half" aria-hidden="true"></i> World Simulation
             </button></div>
@@ -419,13 +419,13 @@ export async function openMapEvolutionTestingGround({ siteId = '' } = {}) {
         paint();
     };
 
-    const detachedMessage = 'This campaign is no longer open. Close and reopen the Map Evolution Sandbox.';
+    const detachedMessage = 'This campaign is no longer open. Close and reopen the World Evolution Sandbox.';
     const on = (selector, eventName, listener) => popup.querySelector(selector)?.addEventListener(eventName, async event => {
         if (detached()) { setStatus(detachedMessage); return; }
         try {
             await listener(event);
         } catch (error) {
-            setStatus(error.message || 'Map Evolution Sandbox operation failed.');
+            setStatus(error.message || 'World Evolution Sandbox operation failed.');
         }
     });
 
@@ -467,9 +467,9 @@ export async function openMapEvolutionTestingGround({ siteId = '' } = {}) {
             if (result.ok) await reload();
         });
         on('[data-debug-action="evolve"]', 'click', () => runEvolution(async () => {
-            setStatus(`Running Map Evolution for ${sandbox.siteRoot}…`);
+            setStatus(`Running World Evolution for ${sandbox.siteRoot}…`);
             const result = await debugRunEvolution(sandbox.siteId);
-            if (result?.skipped === 'stopped') setStatus('Map Evolution stopped.');
+            if (result?.skipped === 'stopped') setStatus('World Evolution stopped.');
             else if (result?.skipped === 'busy') setStatus('An agent is already running.');
             else if (result?.ok && result?.applied) setStatus(`Evolution applied ${result.applied} material update(s). Undo to rewind that pass.`);
             else if (result?.ok) setStatus('Evolution ran; no material change. Undo to rewind that pass.');
@@ -497,15 +497,15 @@ export async function openMapEvolutionTestingGround({ siteId = '' } = {}) {
             const wasRunning = runningEvolution;
             stoppingEvolution = true;
             syncEvolutionButtons();
-            setStatus('Stopping Map Evolution…');
+            setStatus('Stopping World Evolution…');
             try {
                 const result = await debugStopEvolution();
                 if (wasRunning && (!runningEvolution || result.stopped)) return;
                 if (result.stopped) {
-                    setStatus('Map Evolution stopped.');
+                    setStatus('World Evolution stopped.');
                     await reload();
                 } else {
-                    setStatus(result.requested ? 'Stop requested. Waiting for the current pass.' : 'No Map Evolution pass is running.');
+                    setStatus(result.requested ? 'Stop requested. Waiting for the current pass.' : 'No World Evolution pass is running.');
                 }
             } finally {
                 stoppingEvolution = false;

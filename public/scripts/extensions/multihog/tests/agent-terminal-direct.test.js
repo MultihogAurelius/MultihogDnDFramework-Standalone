@@ -57,13 +57,13 @@ describe('agent terminal direct prompts', () => {
 
 describe('map evolution direct prompt', () => {
     it('selects the compact direct prompt only for non-empty instructions', () => {
-        expect(DEFAULT_MAP_EVOLUTION_DIRECT_SYSTEM_PROMPT).toContain('Map Evolution Direct Command');
+        expect(DEFAULT_MAP_EVOLUTION_DIRECT_SYSTEM_PROMPT).toContain('World Evolution Direct Command');
         expect(DEFAULT_MAP_EVOLUTION_DIRECT_SYSTEM_PROMPT).toContain('Never ADD_ASSET with only a bare name');
         expect(selectMapEvolutionSystemPrompt('Move the patrol.', 'NORMAL')).toBe(DEFAULT_MAP_EVOLUTION_DIRECT_SYSTEM_PROMPT);
         expect(selectMapEvolutionSystemPrompt('   ', 'NORMAL')).toBe('NORMAL');
     });
 
-    it('injects directInstruction into Map Evolution passes', () => {
+    it('injects directInstruction into World Evolution passes', () => {
         const evolution = readFileSync(new URL('../map-evolution.js', import.meta.url), 'utf8');
         const executor = readFileSync(new URL('../../../../../src/multihog/map-evolution-executor.js', import.meta.url), 'utf8');
         const prompt = readFileSync(new URL('../map-evolution-prompt-builder.js', import.meta.url), 'utf8');

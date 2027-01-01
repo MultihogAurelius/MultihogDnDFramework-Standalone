@@ -6,7 +6,7 @@ import { validEvolutionCurveballSettings } from '../../public/scripts/extensions
 export function validateManualEvolutionOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
         || Object.keys(value).some(key => !['siteIds', 'instruction', 'lookback', 'advanceMinutes', 'historyGroupId', 'simulation'].includes(key))) {
-        throw new ChatStateError('Invalid manual Map Evolution options.', 'INVALID_AGENT_OPTIONS', 400);
+        throw new ChatStateError('Invalid manual World Evolution options.', 'INVALID_AGENT_OPTIONS', 400);
     }
     const { siteIds = null, instruction = '', lookback = null, advanceMinutes = 0, historyGroupId = null } = value;
     if ((siteIds !== null && (!Array.isArray(siteIds) || !siteIds.length || siteIds.length > 64
@@ -17,7 +17,7 @@ export function validateManualEvolutionOptions(value = {}) {
         || !Number.isSafeInteger(advanceMinutes) || advanceMinutes < 0 || advanceMinutes > 52560000
         || (historyGroupId !== null && (typeof historyGroupId !== 'string'
             || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(historyGroupId)))) {
-        throw new ChatStateError('Invalid manual Map Evolution targets or instruction.', 'INVALID_AGENT_OPTIONS', 400);
+        throw new ChatStateError('Invalid manual World Evolution targets or instruction.', 'INVALID_AGENT_OPTIONS', 400);
     }
     const simulation = value.simulation;
     if (simulation !== undefined && (!simulation || !advanceMinutes || historyGroupId

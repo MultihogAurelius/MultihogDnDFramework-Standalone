@@ -91,7 +91,7 @@ export function wireExternalDrift(root, { savePolicy, readState = readWorldPanel
     }
     async function saveDrift(policy, { refreshFields = true } = {}) {
         if (!validWorldDriftSettings(policy)) {
-            toastr.error('Set a reference interval of at least 0.01 hours and make each probability table total 100%. Use up to two decimals per weight.', 'World Progression');
+            toastr.error('Set a reference interval of at least 0.01 hours and make each probability table total 100%. Use up to two decimals per weight.', 'World Currents');
             return;
         }
         if (driftSaving) return;

@@ -1770,7 +1770,7 @@ export class MultihogRepository {
         }
         if (component === MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG && Object.hasOwn(value, 'mapEvolutionCurveballs')
             && !validEvolutionCurveballSettings(value.mapEvolutionCurveballs)) {
-            throw new MultihogStateError('Map Evolution curveballs require a mean interval of at least 0.01 hours and weights totaling 100%.',
+            throw new MultihogStateError('World Evolution curveballs require a mean interval of at least 0.01 hours and weights totaling 100%.',
                 'INVALID_MAP_EVOLUTION_CURVEBALL_SETTINGS', 400);
         }
         if (value.benchTriggerMode !== undefined && !BENCH_TRIGGER_MODES.includes(value.benchTriggerMode)) {

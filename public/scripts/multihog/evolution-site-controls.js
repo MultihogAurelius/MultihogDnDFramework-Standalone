@@ -10,15 +10,15 @@ import { runMapEvolutionPass, isMapEvolutionRunning } from '../extensions/multih
 
 function notifyMapEvolutionPassResult(result) {
     const skipped = result?.skipped;
-    if (skipped === 'location_mapping_off' || skipped === 'dungeon_reality_off') toastr.warning('Persistent Maps is off.', 'Map Evolution');
-    else if (skipped === 'no_maps' || skipped === 'no_active_map' || skipped === 'no_matching_sites' || skipped === 'no_selection') toastr.warning('No mapped site to evolve.', 'Map Evolution');
-    else if (skipped === 'disabled') toastr.warning('Map Evolution is disabled.', 'Map Evolution');
-    else if (skipped === 'busy') toastr.warning('An agent is already running.', 'Map Evolution');
-    else if (skipped === 'stopped') toastr['info']('Stopped.', 'Map Evolution');
-    else if (result?.baseline) toastr['info']('Interval baseline stamped. Evolution will fire after the interval elapses.', 'Map Evolution');
-    else if (result?.ok && result?.applied === 0) toastr['info']('Nothing durable changed.', 'Map Evolution');
-    else if (result?.ok) toastr['success']('Map Evolution applied.', 'Map Evolution');
-    else toastr.error('Could not apply a valid evolution update.', 'Map Evolution');
+    if (skipped === 'location_mapping_off' || skipped === 'dungeon_reality_off') toastr.warning('Persistent Maps is off.', 'World Evolution');
+    else if (skipped === 'no_maps' || skipped === 'no_active_map' || skipped === 'no_matching_sites' || skipped === 'no_selection') toastr.warning('No mapped site to evolve.', 'World Evolution');
+    else if (skipped === 'disabled') toastr.warning('World Evolution is disabled.', 'World Evolution');
+    else if (skipped === 'busy') toastr.warning('An agent is already running.', 'World Evolution');
+    else if (skipped === 'stopped') toastr['info']('Stopped.', 'World Evolution');
+    else if (result?.baseline) toastr['info']('Interval baseline stamped. Evolution will fire after the interval elapses.', 'World Evolution');
+    else if (result?.ok && result?.applied === 0) toastr['info']('Nothing durable changed.', 'World Evolution');
+    else if (result?.ok) toastr['success']('World Evolution applied.', 'World Evolution');
+    else toastr.error('Could not apply a valid evolution update.', 'World Evolution');
 }
 
 
@@ -64,7 +64,7 @@ export async function refreshMapEvolutionSelectedList({ editor: acceptedEditor }
         editor = acceptedEditor || await openEvolutionSiteEditor();
     } catch (error) {
         if (fence.aborted || getChatIdentity().chatId !== target.chatId || sequence !== evolutionSiteReadSequence) return;
-        console.warn('[RPG Tracker] Failed to list mapped sites for Map Evolution:', error);
+        console.warn('[RPG Tracker] Failed to list mapped sites for World Evolution:', error);
         $list.empty().append($('<i>').text('Mapped sites unavailable. Reload before editing.'));
         return;
     }
@@ -210,21 +210,21 @@ export function bindEvolutionSiteControls() {
             const roots = await persistMapEvolutionSelectedRootsFromUi(editor);
             if (!roots || !editor.isCurrent() || evolutionSiteEditor !== editor) return;
             if (!roots.length) {
-                toastr.warning('Check at least one mapped site.', 'Map Evolution');
+                toastr.warning('Check at least one mapped site.', 'World Evolution');
                 return;
             }
             if (isRouterRunning() || isMapUpdaterRunning() || isMapEvolutionRunning()) {
-                toastr.warning('An agent is already running.', 'Map Evolution');
+                toastr.warning('An agent is already running.', 'World Evolution');
                 return;
             }
-            toastr.info('Starting Map Evolution pass...');
+            toastr.info('Starting World Evolution pass...');
             const result = await runMapEvolutionPass({ trigger: 'manual', isManual: true, siteIds: roots });
             if (editor.isCurrent() && evolutionSiteEditor === editor) {
                 notifyMapEvolutionPassResult(result);
                 updateMapEvolutionScheduleDisplay();
             }
         } catch (error) {
-            if (!editor || editor.isCurrent()) toastr.error(error.message, 'Map Evolution failed');
+            if (!editor || editor.isCurrent()) toastr.error(error.message, 'World Evolution failed');
         } finally { release(); }
     });
     bindEvolutionNextDueControl(document.getElementById('rpg_map_evolution_btn_override_next'));
