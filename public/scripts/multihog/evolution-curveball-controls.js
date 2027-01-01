@@ -28,7 +28,7 @@ export function renderEvolutionCurveballMenu() {
             </summary>
             <fieldset data-curveball-settings disabled style="min-width:0; display:grid; gap:6px; padding:6px;">
                 <div style="font-size:0.78em; opacity:0.8;">
-                    <a href="https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions/11" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i> Curveball &amp; RNG Guide</a>
+                    <a href="https://github.com/MultihogAurelius/MultihogRPGWorldSim/discussions/11" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-book-open" aria-hidden="true"></i> Curveball &amp; RNG Guide</a>
                 </div>
                 <label style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">Mean interval
                     <span style="white-space:nowrap;">

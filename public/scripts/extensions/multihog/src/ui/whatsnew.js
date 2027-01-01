@@ -56,7 +56,7 @@ async function showNotes() {
         content.innerHTML = `
             <header>
                 <h1>What's New</h1>
-                <a href="https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions" target="_blank" rel="noopener noreferrer">GitHub Discussions <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+                <a href="https://github.com/MultihogAurelius/MultihogRPGWorldSim/discussions" target="_blank" rel="noopener noreferrer">GitHub Discussions <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
             </header>
             <nav aria-label="Patch notes">
                 <select aria-label="Choose an entry"></select>

@@ -2,7 +2,7 @@ import { attackProgression } from '../../multihog/progression.js';
 import { MAX_XP_LEVEL, clampXpLevel, formatXpTablePromptBlock, getXpFloorForLevel, normalizeXpForLevel } from '../../multihog/xp-progression.js';
 import { normalizeCalendarDate } from '../../multihog/calendar-date.js';
 /**
- * constants.js — Multihog Simulation Sandbox
+ * constants.js — Multihog: RPG World Simulator
  * All static, hardcoded data. No logic, no side effects.
  * Imported by: state-manager.js, memo-processor.js, renderer.js, panel.js, settings-ui.js
  */

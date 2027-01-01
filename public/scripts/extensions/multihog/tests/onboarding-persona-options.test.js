@@ -132,8 +132,8 @@ describe('onboarding Player Card options', () => {
     it('links the startup welcome note to the dev blogs in GitHub Discussions', () => {
         const html = renderMemoAsCards('', null, {});
 
-        expect(html).toContain('Welcome to Multihog Simulation Sandbox!');
-        expect(html).toContain('href="https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions"');
+        expect(html).toContain('Welcome to Multihog: RPG World Simulator!');
+        expect(html).toContain('href="https://github.com/MultihogAurelius/MultihogRPGWorldSim/discussions"');
         expect(html).toContain('GitHub Discussions</a>');
     });
 

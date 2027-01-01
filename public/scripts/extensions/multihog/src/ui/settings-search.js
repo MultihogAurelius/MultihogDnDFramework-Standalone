@@ -1,5 +1,5 @@
 /**
- * settings-search.js — Multihog Simulation Sandbox
+ * settings-search.js — Multihog: RPG World Simulator
  *
  * Keyword search for the floating settings window. Filters nested drawers
  * across tabs so a setting can be found without knowing which section it lives in.

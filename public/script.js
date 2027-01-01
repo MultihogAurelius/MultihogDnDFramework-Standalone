@@ -867,7 +867,7 @@ async function firstLoadInit() {
 
     const splashTagline = document.createElement('p');
     splashTagline.className = 'splash-tagline';
-    splashTagline.textContent = 'Multihog Simulation Sandbox: A Systemic Multi-Agent RPG Engine';
+    splashTagline.textContent = 'Multihog: RPG World Simulator';
 
     initLoaderOverlay.prepend(splashLogo);
     initLoaderOverlay.appendChild(splashMessage);

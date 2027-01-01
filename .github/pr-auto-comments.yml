@@ -7,7 +7,7 @@ labels:
           Hey @{{ pull_request.user.login }}, thanks for your contribution!
           Unfortunately, this PR has been marked as invalid.
 
-          Please read the [10-second rule for pull requests and boons](https://github.com/MultihogAurelius/MultihogSimulationSandbox/blob/main/CONTRIBUTING.md) before resubmitting.
+          Please read the [10-second rule for pull requests and boons](https://github.com/MultihogAurelius/MultihogRPGWorldSim/blob/main/CONTRIBUTING.md) before resubmitting.
 
           If you need help, feel free to ask!
 

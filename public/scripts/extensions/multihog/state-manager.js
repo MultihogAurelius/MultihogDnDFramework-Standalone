@@ -1,5 +1,5 @@
 /**
- * state-manager.js — Multihog Simulation Sandbox
+ * state-manager.js — Multihog: RPG World Simulator
  * Public barrel for game state schema, defaults, persistence, migration, and profile I/O.
  * Implementation lives under src/state/; consumers keep importing from this file.
  *

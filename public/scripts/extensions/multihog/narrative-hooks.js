@@ -8,7 +8,7 @@ import { runManualDiceRoll } from '../../multihog/manual-dice.js';
 import { readLocationMappingPreferences } from '../../multihog/campaign-records-view.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 /**
- * narrative-hooks.js — Multihog Simulation Sandbox
+ * narrative-hooks.js — Multihog: RPG World Simulator
  * RNG engine, dice tools, swipe/relationship handlers, and narrative collector.
  * Server-owned generation owns prompt composition and post-turn agent cadence.
  *

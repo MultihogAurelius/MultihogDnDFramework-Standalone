@@ -2185,8 +2185,8 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     <div class="rt-empty-icon rt-onboarding-crest">
                         <img class="rt-onboarding-crest-logo" src="/img/multihog-192.png" alt="Multihog" width="112" height="112">
                     </div>
-                    <div style="font-size: 16px; font-weight: bold; color: var(--rt-text);">Multihog Simulation Sandbox</div>
-                    <div style="margin: 8px auto 0; max-width: 520px; color: var(--rt-text-muted); font-size: 0.9em; line-height: 1.4;">Welcome to Multihog Simulation Sandbox!</div>
+                    <div style="font-size: 16px; font-weight: bold; color: var(--rt-text);">Multihog: RPG World Simulator</div>
+                    <div style="margin: 8px auto 0; max-width: 520px; color: var(--rt-text-muted); font-size: 0.9em; line-height: 1.4;">Welcome to Multihog: RPG World Simulator!</div>
                 </div>
 
                 <section class="rt-map-studio rt-world-bar" id="rt-world-bar" aria-label="Active world">
@@ -2746,7 +2746,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         <div class="rt-onboarding-info-body">
                             <div class="rt-onboarding-chat-tip" role="note">
                                 <ul class="rt-onboarding-help-list">
-                                    <li>Talk to the <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-chat">Adventure Companion</button> with <b>Tutorial Mode</b> enabled for guided help grounded in the current Multihog manual. The complete development and release history is in <a href="https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>; <a href="https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions" target="_blank" rel="noopener noreferrer">GitHub Discussions</a> has community help and selected post-fork development blogs.</li>
+                                    <li>Talk to the <button type="button" class="rt-onboarding-open-chat" id="rt-onboarding-open-chat">Adventure Companion</button> with <b>Tutorial Mode</b> enabled for guided help grounded in the current Multihog manual. The complete development and release history is in <a href="https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a>; <a href="https://github.com/MultihogAurelius/MultihogRPGWorldSim/discussions" target="_blank" rel="noopener noreferrer">GitHub Discussions</a> has community help and selected post-fork development blogs.</li>
                                     <li>Join the <a href="https://discord.gg/df66uFQYU6" target="_blank" rel="noopener noreferrer">Multihog Discord</a> to ask questions and share your campaigns.</li>
                                 </ul>
                             </div>

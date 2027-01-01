@@ -1,4 +1,4 @@
-# Multihog — RPG & Simulation Sandbox
+# Multihog: RPG World Simulator
 
 Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** built on SillyTavern. Play a campaign with an AI game master, watch a world develop on its own, or give a character a mission and see how far they get without you.
 
@@ -18,7 +18,7 @@ Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** bu
 
 **Run it locally without API fees.** Multihog works with models as modest as **Qwen 35B A3B**. A mid-range GPU can be enough with a quantized model and enough system RAM. Speed depends on how much of the model fits in VRAM and how much context you use.
 
-[Installation](#installation) · [Player guide](public/scripts/extensions/multihog/docs/multihogDnDdoc.md) · [Discord](https://discord.gg/df66uFQYU6) · [Dev blogs](https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions)
+[Installation](#installation) · [Player guide](public/scripts/extensions/multihog/docs/multihogDnDdoc.md) · [Discord](https://discord.gg/df66uFQYU6) · [Dev blogs](https://github.com/MultihogAurelius/MultihogRPGWorldSim/discussions)
 
 <div align="center">
 
@@ -41,7 +41,7 @@ https://github.com/user-attachments/assets/d60295d1-c54d-44da-9702-b6c27e6232d0
 2. Clone the repository in a terminal.
 
    ~~~sh
-   git clone https://github.com/MultihogAurelius/MultihogSimulationSandbox.git
+   git clone https://github.com/MultihogAurelius/MultihogRPGWorldSim.git
    ~~~
 
 3. Open the cloned folder and run `Start.bat` (Windows) or `bash start.sh` (macOS/Linux).

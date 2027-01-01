@@ -1,5 +1,5 @@
 /**
- * quests.js — Multihog Simulation Sandbox
+ * quests.js — Multihog: RPG World Simulator
  * Pure quest display and deadline calculations; no browser state authority.
  */
 

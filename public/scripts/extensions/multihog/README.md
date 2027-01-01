@@ -1,4 +1,4 @@
-# Multihog Simulation Sandbox
+# Multihog: RPG World Simulator
 
 This directory contains the Multihog framework integrated into the standalone SillyTavern fork. It is not installed as a separate third-party extension. For installation and updates, follow the repository-root [README](../../../README.md); for current feature behavior, see the [Adventure Companion manual](docs/multihogDnDdoc.md).
 

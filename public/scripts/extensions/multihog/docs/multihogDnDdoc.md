@@ -1,6 +1,6 @@
-# Multihog Simulation Sandbox
+# Multihog: RPG World Simulator
 
-Welcome to **Multihog Simulation Sandbox**, a SillyTavern-shaped fork focused on simulation-driven AI roleplay. Your imagination is the ceiling.
+Welcome to **Multihog: RPG World Simulator**, a SillyTavern-shaped fork focused on simulation-driven AI roleplay. Your imagination is the ceiling.
 
 This document is written so the Adventure Companion (or a new player) can explain **what the system is**, **how a turn actually runs**, and **how to use each major feature** without inventing behavior.
 
@@ -41,7 +41,7 @@ The D&D setup is the default plug-and-play cartridge. You can scrap the stock sy
 This system is neither a full version of 5e nor 3.5e. It's rather a hybrid system that streamlines in places. Multihog Core grants a second, third and fourth primary attack at BAB +6, +11 and +16. Each successive attack takes another âˆ’5. Offhand attacks and abilities can add more. A full attack allows a 5-foot step. Moving farther normally leaves one attack. Meanwhile, the LLM may use 5e spells and such. A lot of the system rides on LLMs' vast inherent knowledge about D&D, which enables Multihog to keep the system lean and not define every rule. A big part of the system prompt focuses on constraints, what NOT to allow the player to do, which is a crucial part of keeping the simulation feeling authentic. This is stuff such as resting limits (only every 9 hours by default) and forbidding the player from using items they don't have, etc.
 
 ### What This System is
-Multihog Simulation Sandbox is a "simulation autism"-focused platform. It seeks to give you an experience where choices matter, consequence is real, and failure is entirely possible. It seeks to give weight to your choices and actions.
+Multihog: RPG World Simulator is a "simulation autism"-focused platform. It seeks to give you an experience where choices matter, consequence is real, and failure is entirely possible. It seeks to give weight to your choices and actions.
 
 ### What This System NOT
 It isn't a 1:1 D&D-faithful virtual tabletop engine. In fact, I don't even care about D&D in particular. D&D is just a means to an end, a convenient set of constraints because it's baked into every single LLM to an extreme degree, almost making it deterministically reliable. Models can also adapt the system dynamically to all sorts of homebrew. Do not expect a 1:1 D&D replica. This is more akin to the Infinity Engine games such as Icewind Dale an Baldur's Gate 1 and 2, where they took all sorts of liberties to adapt the system to a Real-Time With Pause engine. I am taking similar liberties, except the substrate is roleplaying with AI/LLMs.
@@ -61,7 +61,7 @@ Multihog keeps SillyTavern's familiar shape while adding its own simulation spin
 - **Bulk Deletion in Chat History:** The **Manage chat files** ("Chat History") menu now includes a **Bulk Delete** button to select and delete multiple chats at once.
 - **Narrator Configuration:** Set the narratorâ€™s name and picture, or open **Narrator Library** to switch narrators.
 
-The full development and release history is in [GitHub Releases](https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework/releases). [GitHub Discussions](https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions) contains selected post-fork development blogs, not the complete history.
+The full development and release history is in [GitHub Releases](https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework/releases). [GitHub Discussions](https://github.com/MultihogAurelius/MultihogRPGWorldSim/discussions) contains selected post-fork development blogs, not the complete history.
 
 ---
 
@@ -942,7 +942,7 @@ Living forces on mapped sites can also depart along mapped overland routes or ho
 
 Both Map Updater and Map Evolution see stored asset durations and route details, including lock and break DCs. On their next applicable pass, they can resolve effects whose deadlines have passed in game time. Map Evolution leaves effects in the party’s frozen area to Map Updater.
 
-To prevent off-screen evolution from stalling into repetitive loops, Map Evolution also includes **Curveball RNG** (enabled by default). When a site evolves over an elapsed window, the code backend automatically rolls against a configurable mean interval (default **96 in-world hours**, independent of tick cadence) and, if triggered, selects one of seven weighted evolution directions (Independent development, Personal initiative, Unintended consequence, External development, Historical resurgence, Opportunity or discovery, or Major disruption). The LLM does not make any tool calls for thisâ€”it simply receives the rolled curveball direction in its prompt. Both the toggle, mean interval, and category weights (totaling 100%) can be customized per campaign in Settings â†’ Persistent Maps â†’ Map Evolution or the Lorebook Agent's Map Evolution drawer (which also link to the [Curveball & RNG Guide](https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions/11)); the defaults are tuned for balanced variety across short and long runs.
+To prevent off-screen evolution from stalling into repetitive loops, Map Evolution also includes **Curveball RNG** (enabled by default). When a site evolves over an elapsed window, the code backend automatically rolls against a configurable mean interval (default **96 in-world hours**, independent of tick cadence) and, if triggered, selects one of seven weighted evolution directions (Independent development, Personal initiative, Unintended consequence, External development, Historical resurgence, Opportunity or discovery, or Major disruption). The LLM does not make any tool calls for thisâ€”it simply receives the rolled curveball direction in its prompt. Both the toggle, mean interval, and category weights (totaling 100%) can be customized per campaign in Settings â†’ Persistent Maps â†’ Map Evolution or the Lorebook Agent's Map Evolution drawer (which also link to the [Curveball & RNG Guide](https://github.com/MultihogAurelius/MultihogRPGWorldSim/discussions/11)); the defaults are tuned for balanced variety across short and long runs.
 
 Each selected map also receives any relevant unconsumed World Report prose and decides how to realize it locally. A report never launches an immediate all-map reconciliation. Lorebook Agent continues NPC/location/relationship records on a separate cadence and no longer emits `commit.map` or `[MAP_COMMIT]`.
 
@@ -1071,7 +1071,7 @@ Previous trends are causal state, not a command to escalate. WP may intensify, p
 
 To prevent World Progression from settling into repetitive loops, WP includes **External Drift** (enabled by default). Whenever WP runs, the code backend automatically rolls development types, magnitudes, and optional domain/origin constraintsâ€”with optional temporal scaling around a reference interval (default **24 in-world hours**)â€”and injects only the final rolled results into the WP prompt. The LLM is never burdened with tool calls or extra turns for these rolls.
 
-Both Settings â†’ Persistent Maps â†’ World Progression and the Lorebook Agent's World Progression drawer expose the External Drift menu (with a link to the [Curveball & RNG Guide](https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions/11)):
+Both Settings â†’ Persistent Maps â†’ World Progression and the Lorebook Agent's World Progression drawer expose the External Drift menu (with a link to the [Curveball & RNG Guide](https://github.com/MultihogAurelius/MultihogRPGWorldSim/discussions/11)):
 - **Dynamism Preset**: `Stable`, `Dynamic` (default), `Volatile`, or `Custom` (which unlocks editable **Custom Development Probabilities** and **Custom Magnitude Probabilities** tables, each totaling 100%).
 - **Roll toggles & Reference Interval**: Toggle Domain Rolls, Origin Rolls, and Temporal Scaling, or adjust the reference interval.
 - **Force development**: Optionally force development rolls even when no in-world time has elapsed.
@@ -1275,4 +1275,4 @@ The **System Prompt** teaches the narrator how to simulate. **Hybrid RNG** suppl
 These are recommendations, not rules â€” experiment. Different models shine for different styles of play.
 
 ## Note to Adventure Companion
-If the user has questions you cannot answer from this document, suggest **Tutorial Mode**, the **onboarding guide**, the [GitHub Releases](https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework/releases) for the full release history, or [GitHub Discussions](https://github.com/MultihogAurelius/MultihogSimulationSandbox/discussions) for community help and selected post-fork development blogs.
+If the user has questions you cannot answer from this document, suggest **Tutorial Mode**, the **onboarding guide**, the [GitHub Releases](https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework/releases) for the full release history, or [GitHub Discussions](https://github.com/MultihogAurelius/MultihogRPGWorldSim/discussions) for community help and selected post-fork development blogs.

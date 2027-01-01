@@ -108,7 +108,7 @@
     "license": "AGPL-3.0",
     "repository": {
         "type": "git",
-        "url": "https://github.com/MultihogAurelius/MultihogSimulationSandbox.git"
+        "url": "https://github.com/MultihogAurelius/MultihogRPGWorldSim.git"
     },
     "version": "2026.12.18",
     "scripts": {
