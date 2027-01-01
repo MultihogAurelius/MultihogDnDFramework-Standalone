@@ -962,6 +962,10 @@ export const multihogReady = (async function init() {
 
         // Inject settings into the overlay BEFORE ID-based jQuery bindings below.
         initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME, readUpdateDialogPreference: getShowMultihogUpdateDialog });
+        $('#multihog_campaign_cleanup').on('click', async () => {
+            const { reviewWorldCleanup } = await import('./src/ui/campaign-cleanup.js');
+            await reviewWorldCleanup();
+        });
         const updateButton = document.getElementById('multihog_update_button');
         if (isAdmin()) {
             const updateDialog = document.getElementById('multihog_show_update_dialog');

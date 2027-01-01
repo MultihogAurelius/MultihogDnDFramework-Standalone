@@ -630,6 +630,22 @@ router.post('/redo-rewind', (request, response) => {
     catch (error) { return sendChatStateError(response, error); }
 });
 
+router.post('/purge/preview', (request, response) => {
+    try {
+        return response.json(sqliteChats(request).previewDeletedCampaigns());
+    } catch (error) {
+        return sendChatStateError(response, error);
+    }
+});
+
+router.post('/purge/selected', (request, response) => {
+    try {
+        return response.json(sqliteChats(request).purgeDeletedCampaigns(request.body || {}));
+    } catch (error) {
+        return sendChatStateError(response, error);
+    }
+});
+
 router.post('/purge', (request, response) => {
     try {
         const result = sqliteChats(request).purgeChat(request.body || {});

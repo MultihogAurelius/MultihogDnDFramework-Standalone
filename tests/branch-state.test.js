@@ -60,6 +60,75 @@ describe('historical isolated campaign branches', () => {
     });
     afterEach(() => { close(); fs.rmSync(directories.root, { recursive: true, force: true }); });
 
+    function deletedCampaign() {
+        const chat = chats.createChat({ kind: 'character', ownerKey: 'sera', name: crypto.randomUUID(),
+            mutationId: crypto.randomUUID(), messages: [{ mes: 'Remember this.' }] });
+        const book = seedWorld(chat.chatId);
+        const deleted = chats.deleteChat({ ...chat, expectedRevision: chat.revision, mutationId: crypto.randomUUID() });
+        return { ...deleted, book };
+    }
+
+    function selection(...plans) {
+        return { confirm: 'PURGE_SELECTED', mutationId: crypto.randomUUID(),
+            campaigns: plans.map(({ chatId, token }) => ({ chatId, token })) };
+    }
+
+    test('selected purge removes private data once and preserves shared lore and unselected chats', () => {
+        const target = deletedCampaign();
+        const keep = deletedCampaign();
+        lore.attachBookToScope(target.chatId, 'People');
+        const plan = chats.previewDeletedCampaigns().find(c => c.chatId === target.chatId);
+        expect(plan.messages).toBe(1);
+        expect(plan.books).toEqual(expect.arrayContaining([
+            expect.objectContaining({ name: 'People', shared: 1 }),
+            expect.objectContaining({ name: target.book, entries: 1, shared: 0 }),
+        ]));
+        const payload = selection(plan);
+        expect(() => chats.purgeDeletedCampaigns({ ...payload, confirm: '' })).toThrow(/confirm/i);
+        expect(chats.purgeDeletedCampaigns(payload).purged).toEqual([target.chatId]);
+        expect(chats.purgeDeletedCampaigns(payload).purged).toEqual([target.chatId]);
+        expect(chats.previewDeletedCampaigns().map(c => c.chatId)).toEqual([keep.chatId]);
+        expect(lore.listBooks().map(b => b.name).sort()).toEqual(['People', keep.book].sort());
+        expect(lore.getScopeState(target.chatId).revision).toBe(0);
+        expect(lore.getScopeState(source.chatId).value.campaignBooks).toEqual(['People']);
+    });
+
+    test('a restored chat or changed book ownership invalidates the entire selection', () => {
+        const a = deletedCampaign();
+        const b = deletedCampaign();
+        const plans = chats.previewDeletedCampaigns();
+        lore.attachBookToScope(source.chatId, a.book);
+        expect(() => chats.purgeDeletedCampaigns(selection(...plans))).toThrow(/review/i);
+        const refreshed = chats.previewDeletedCampaigns();
+        chats.restoreChat({ ...b, expectedRevision: b.revision, mutationId: 'restore' });
+        expect(() => chats.purgeDeletedCampaigns(selection(...refreshed))).toThrow(/only deleted/i);
+        expect(chats.previewDeletedCampaigns().map(c => c.chatId)).toEqual([a.chatId]);
+        expect(chats.getChat(b.chatId).chatId).toBe(b.chatId);
+    });
+
+    test('a shared scope cannot be purged through either endpoint', () => {
+        const target = deletedCampaign();
+        const before = chats.previewDeletedCampaigns();
+        // Simulate an ambiguous legacy binding that current scope writers refuse to create.
+        field('campaign-config', 'lorebookScopeId', source.chatId, secondVariant, 'shared-scope');
+        lore.database.prepare(`UPDATE multihog_components SET payload=json_set(payload,'$.lorebookScopeId',?)
+            WHERE scope_id=? AND component_name='campaign-config'`).run(target.chatId, source.chatId);
+        expect(chats.previewDeletedCampaigns()[0].blocked).toMatch(/shared/);
+        expect(() => chats.purgeDeletedCampaigns(selection(...before))).toThrow(/review/i);
+        expect(() => chats.purgeChat({ chatId: target.chatId, mutationId: 'direct',
+            confirm: `PURGE-${target.chatId}` })).toThrow(/shared/i);
+        expect(lore.getScopeState(target.chatId).value.campaignBooks).toEqual([target.book]);
+    });
+
+    test('selecting every owner of a shared book rolls back the batch', () => {
+        const a = deletedCampaign();
+        const b = deletedCampaign();
+        lore.attachBookToScope(b.chatId, a.book);
+        expect(() => chats.purgeDeletedCampaigns(selection(...chats.previewDeletedCampaigns()))).toThrow(/one owner/);
+        expect(chats.previewDeletedCampaigns()).toHaveLength(2);
+        expect(lore.listBooks().map(book => book.name)).toEqual(expect.arrayContaining([a.book, b.book]));
+    });
+
     function seedWorld(scopeId = crypto.randomUUID()) {
         const book = `World ${scopeId}`;
         lore.commitEntries({ scopeId, mutationId: crypto.randomUUID(),

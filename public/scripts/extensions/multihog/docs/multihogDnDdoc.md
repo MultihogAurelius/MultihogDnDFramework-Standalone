@@ -741,11 +741,14 @@ The chat also formats recognized skill, attack, damage and custom RNG results as
 
 ---
 
-## Clean up orphaned chat worlds
+## Clean up chat data
 
-Open **World Info** and choose the **broom** beside the trash can. Review the exact world names, entry counts and history counts before choosing **Delete permanently**. Cancel leaves everything intact. Deletion removes the listed lorebooks, their maps and lore history. If the list changes while you review it, reopen the preview.
+Open **Multihog Settings → General & UI → Clean up chat data**. Normal deletion keeps a chat recoverable. This tool permanently removes selected data from the live database. It does not erase backups.
 
-Cleanup only offers a generated `World <UUID>` when its campaign has no chat record and its scope belongs exclusively to that book. Recoverable deleted chats still own their worlds. Shared books, independent simulations, unscoped books and uncertain matches stay in the list.
+- **Deleted campaigns** includes deleted chats, even ones without Multihog data. Check the names, owners, deletion dates and chat IDs. Select the campaigns you want to purge, then choose **Review selected**. The second screen lists messages, campaign components, history, private lorebooks, entries and maps. Shared books are marked **Keep**. Leave at least one owner of every shared book. A parent with branches, a redirected or shared lore scope, or conflicting ownership prevents purging.
+- **Worlds with a missing chat record** covers only a generated `World <UUID>` whose sole campaign binding and manifest match but whose chat record is gone. **Review worlds** opens a separate confirmation for that list. Ordinary chat deletion never puts a world here. Old names like `chatname_NPCs` cannot establish ownership and are never used to infer a missing chat.
+
+Choose **Delete permanently** only after reviewing the list. Cancel leaves everything intact. If ownership or the reviewed revisions change, reopen cleanup to review the new list. Saved library worlds and independent simulations are separate from deleted campaigns.
 
 ## The Lorebook Agent
 

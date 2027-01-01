@@ -1,5 +1,16 @@
 /* Light palette for Multihog panels and floating popups. */
 
+.rt-settings-overlay.rt-so-mode-light #multihog_campaign_cleanup {
+    color: #704012;
+    border-color: #93662a66;
+    background: #e8ab5326;
+}
+
+.rt-settings-overlay.rt-so-mode-light #multihog_campaign_cleanup:hover,
+.rt-settings-overlay.rt-so-mode-light #multihog_campaign_cleanup:focus-visible {
+    background: #e8ab5340;
+}
+
 body.rt-theme-light-active .mh-journey {
     --journey-accent: #754609;
     color: #342915;

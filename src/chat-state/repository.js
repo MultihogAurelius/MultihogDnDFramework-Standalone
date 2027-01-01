@@ -1680,47 +1680,122 @@ export class ChatStateRepository {
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
     }
 
+    #purgePlan(id) {
+        const db = this.database;
+        const row = db.prepare(`SELECT c.id AS chatId, c.display_name AS name, o.external_key AS owner,
+            c.kind, c.deleted_at AS deletedAt, c.revision,
+            (SELECT count(*) FROM chat_messages WHERE chat_id=c.id) AS messages,
+            (SELECT count(*) FROM campaign_history WHERE campaign_key=c.id) AS history,
+            (SELECT count(*) FROM campaign_redo WHERE campaign_key=c.id) AS redo,
+            (SELECT count(*) FROM multihog_evolution_history WHERE chat_id=c.id) AS evolution
+            FROM chats c JOIN chat_owners o ON o.id=c.owner_id WHERE c.id=?`).get(id);
+        if (!row?.deletedAt) throw new ChatStateError('Only deleted chats can be purged.', 'CHAT_NOT_DELETED', 409);
+        const child = db.prepare('SELECT id FROM chats WHERE parent_chat_id=? LIMIT 1').get(id);
+        if (child) return { ...row, blocked: 'A branch still depends on this chat.', child: child.id };
+
+        // Only a private, chat-owned scope can be removed. Redirects and aliases
+        // may outlive this chat, even if they have just one scope_books binding.
+        const conflict = db.prepare(`SELECT 1 FROM multihog_components
+            WHERE scope_type='campaign' AND component_name='campaign-config' AND (
+                (scope_id=? AND coalesce(nullif(json_extract(payload,'$.lorebookScopeId'),''),scope_id)<>?)
+                OR (scope_id<>? AND trim(json_extract(payload,'$.lorebookScopeId'))=? COLLATE NOCASE))
+            UNION ALL SELECT 1 FROM multihog_world_simulations WHERE id=? COLLATE NOCASE`).get(id, id, id, id, id);
+        if (conflict) return { ...row, blocked: 'The lore scope is shared or redirected.' };
+
+        const components = db.prepare(`SELECT component_name AS name, revision FROM multihog_components
+            WHERE scope_type='campaign' AND scope_id=? ORDER BY component_name`).all(id);
+        const scope = db.prepare('SELECT revision FROM scope_state WHERE scope_id=?').get(id);
+        const loreHistory = db.prepare('SELECT count(*) AS n FROM lore_change_sets WHERE scope_id=?').get(id).n;
+        const books = db.prepare(`SELECT b.id, b.name, b.revision,
+            (SELECT count(*) FROM entries WHERE lorebook_id=b.id) AS entries,
+            (SELECT count(*) FROM map_sites m JOIN entries e ON e.id=m.entry_id WHERE e.lorebook_id=b.id) AS maps,
+            EXISTS(SELECT 1 FROM scope_books x WHERE x.lorebook_id=b.id AND x.scope_id<>s.scope_id) AS shared
+            FROM scope_books s JOIN lorebooks b ON b.id=s.lorebook_id WHERE s.scope_id=? ORDER BY b.id`).all(id);
+        for (const book of books) {
+            if (book.shared) continue;
+            const referenced = db.prepare(`SELECT 1 FROM scope_state s, json_each(s.state_json, '$.campaignBooks') j
+                WHERE s.scope_id<>? AND j.value=? COLLATE NOCASE LIMIT 1`).get(id, book.name);
+            const filename = sanitize(`${book.name}.json`);
+            if (referenced || fs.existsSync(path.join(this.directories.worlds || path.join(this.userRoot, 'worlds'), filename))) {
+                return { ...row, blocked: 'A lorebook has another reference or a conflicting World Info file.' };
+            }
+        }
+        const related = db.prepare(`SELECT
+            (SELECT count(*) FROM chat_stream_drafts WHERE chat_id=$id) AS drafts,
+            (SELECT count(*) FROM multihog_chat_rewind_redo WHERE chat_id=$id) AS rewinds,
+            (SELECT count(*) FROM multihog_message_variants WHERE chat_id=$id) AS variants,
+            (SELECT count(*) FROM multihog_chronicle_accounts WHERE chat_id=$id) AS chronicles,
+            (SELECT count(*) FROM multihog_generation_runs WHERE chat_id=$id) AS generations,
+            (SELECT count(*) FROM multihog_generation_jobs WHERE chat_id=$id) AS jobs,
+            (SELECT count(*) FROM multihog_utility_runs WHERE chat_id=$id) AS utilities,
+            (SELECT count(*) FROM multihog_image_jobs WHERE chat_id=$id) AS images,
+            (SELECT count(*) FROM multihog_visual_subjects WHERE chat_id=$id) AS subjects,
+            (SELECT count(*) FROM multihog_llm_io_log WHERE chat_id=$id) AS logs,
+            (SELECT count(*) FROM multihog_bench_timers WHERE chat_id=$id) AS timers,
+            (SELECT count(*) FROM multihog_spectator_sessions WHERE chat_id=$id) AS sessions`).get({ $id: id });
+        const plan = { ...row, components, scopeRevision: scope?.revision ?? null, loreHistory, books, related };
+        return { ...plan, token: checksum(plan) };
+    }
+
+    previewDeletedCampaigns() {
+        return this.database.prepare('SELECT id FROM chats WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id')
+            .all().map(({ id }) => this.#purgePlan(id));
+    }
+
+    purgeDeletedCampaigns({ campaigns, mutationId, confirm }) {
+        if (confirm !== 'PURGE_SELECTED' || !Array.isArray(campaigns) || !campaigns.length
+            || campaigns.some(item => !item?.chatId || typeof item.token !== 'string')
+            || new Set(campaigns.map(item => item.chatId)).size !== campaigns.length) {
+            throw new ChatStateError('Select and confirm deleted campaigns.', 'PURGE_CONFIRMATION_REQUIRED', 400);
+        }
+        return this.#mutation({ mutationId, payload: { action: 'chat.purge-selected', campaigns }, apply: () => {
+            const plans = campaigns.map(({ chatId, token }) => {
+                const plan = this.#purgePlan(chatId);
+                if (plan.blocked || token !== plan.token) {
+                    throw new ChatStateError('Review the changed campaign list.', 'STALE_PURGE', 409);
+                }
+                return plan;
+            });
+            for (const plan of plans) this.#applyPurge(plan);
+            return { purged: plans.map(plan => plan.chatId) };
+        } });
+    }
+
     purgeChat({ chatId, mutationId, confirm }) {
         const id = String(chatId || '');
         if (confirm !== `PURGE-${id}`) throw new ChatStateError('Exact purge confirmation is required.', 'PURGE_CONFIRMATION_REQUIRED', 400);
         return this.#mutation({ mutationId, chatId: id, payload: { action: 'chat.purge', chatId: id }, apply: () => {
-            const row = this.#chatRow(id, true);
-            if (row.deleted_at === null) throw new ChatStateError('Delete the chat before permanently purging it.', 'CHAT_NOT_DELETED', 409);
-            const child = this.database.prepare('SELECT id FROM chats WHERE parent_chat_id = ? LIMIT 1').get(id);
-            if (child) {
-                throw new ChatStateError('Cannot permanently purge a chat while branched chats still reference it.',
-                    'CHAT_HAS_BRANCHES', 409, { childChatId: child.id });
-            }
-            const firstPartyCampaign = this.database.prepare(`SELECT payload FROM multihog_components
-                WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(id);
-            const scopeId = parse(firstPartyCampaign?.payload, {})?.lorebookScopeId
-                || this.database.prepare('SELECT scope_id FROM scope_state WHERE scope_id=? AND json_type(state_json,\'$.spatial\')=\'object\'').get(id)?.scope_id;
-            this.database.prepare(`DELETE FROM multihog_mutation_receipts
-                WHERE scope_type = 'campaign' AND scope_id = ?`).run(id);
-            this.database.prepare(`DELETE FROM multihog_components
-                WHERE scope_type = 'campaign' AND scope_id = ?`).run(id);
-            this.database.prepare('DELETE FROM multihog_lifecycle_events WHERE chat_id = ?').run(id);
-            this.database.prepare('DELETE FROM campaign_history WHERE campaign_key = ?').run(id);
-            this.database.prepare('DELETE FROM campaign_redo WHERE campaign_key = ?').run(id);
-            if (scopeId) {
-                const books = this.database.prepare(`SELECT l.id, l.name FROM scope_books sb
-                    JOIN lorebooks l ON l.id = sb.lorebook_id WHERE sb.scope_id = ?`).all(scopeId);
-                this.database.prepare('DELETE FROM lore_change_sets WHERE scope_id = ?').run(scopeId);
-                this.database.prepare('DELETE FROM mutation_receipts WHERE scope_id = ?').run(scopeId);
-                this.database.prepare('DELETE FROM scope_books WHERE scope_id = ?').run(scopeId);
-                this.database.prepare('DELETE FROM scope_state WHERE scope_id = ?').run(scopeId);
-                for (const book of books) {
-                    if (this.database.prepare('SELECT 1 FROM scope_books WHERE lorebook_id = ? LIMIT 1').get(book.id)) continue;
-                    this.database.prepare(`INSERT OR REPLACE INTO projection_tombstones(filename, created_at)
-                        VALUES (?, ?)`).run(sanitize(`${book.name}.json`), Date.now());
-                    this.database.prepare('DELETE FROM lorebooks WHERE id = ?').run(book.id);
-                }
-            }
-            this.database.prepare('UPDATE chat_owner_state SET current_chat_id = NULL, revision = revision + 1, updated_at = ? WHERE current_chat_id = ?')
-                .run(Date.now(), id);
-            this.database.prepare('DELETE FROM chats WHERE id = ?').run(id);
+            const plan = this.#purgePlan(id);
+            if (plan.child) throw new ChatStateError(plan.blocked, 'CHAT_HAS_BRANCHES', 409, { childChatId: plan.child });
+            if (plan.blocked) throw new ChatStateError(plan.blocked, 'SHARED_SCOPE', 409);
+            this.#applyPurge(plan);
             return { chatId: id, purged: true };
         } });
+    }
+
+    #applyPurge({ chatId: id, books }) {
+        const db = this.database;
+        db.prepare('DELETE FROM multihog_mutation_receipts WHERE scope_type=? AND scope_id=?').run('campaign', id);
+        db.prepare('DELETE FROM multihog_components WHERE scope_type=? AND scope_id=?').run('campaign', id);
+        db.prepare('DELETE FROM multihog_lifecycle_events WHERE chat_id=?').run(id);
+        db.prepare('DELETE FROM campaign_history WHERE campaign_key=?').run(id);
+        db.prepare('DELETE FROM campaign_redo WHERE campaign_key=?').run(id);
+        db.prepare('DELETE FROM lore_change_sets WHERE scope_id=?').run(id);
+        db.prepare('DELETE FROM mutation_receipts WHERE scope_id=?').run(id);
+        db.prepare('DELETE FROM scope_books WHERE scope_id=?').run(id);
+        db.prepare('DELETE FROM scope_state WHERE scope_id=?').run(id);
+        for (const book of books) {
+            if (book.shared) {
+                if (!db.prepare('SELECT 1 FROM scope_books WHERE lorebook_id=?').get(book.id)) {
+                    throw new ChatStateError('Keep at least one owner of a shared book.', 'SHARED_BOOK', 409);
+                }
+                continue;
+            }
+            db.prepare('DELETE FROM lorebooks WHERE id=?').run(book.id);
+        }
+        db.prepare('UPDATE chat_owner_state SET current_chat_id=NULL, revision=revision+1, updated_at=? WHERE current_chat_id=?')
+            .run(Date.now(), id);
+        db.prepare('DELETE FROM chats WHERE id=?').run(id);
     }
 
     branchChat({ sourceChatId, throughMessageId, throughVariantId, name, mutationId, targetChatId, expectedRevision, loadToken,

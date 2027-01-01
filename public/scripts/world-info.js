@@ -6225,48 +6225,17 @@ function updateAuxBooks(fileName, computeNext) {
     saveSettingsDebounced();
 }
 
-async function reviewOrphanWorlds() {
-    async function request(action, body) {
-        const response = await fetch(`/api/worldinfo/orphans/${action}`, {
-            method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body),
-        });
-        if (response.status === 409) throw new Error(t`The cleanup list changed. Review it again.`);
-        if (!response.ok) throw new Error(t`Could not complete world cleanup. Refresh the list and try again.`);
-        return response.json();
+export async function refreshRemovedWorlds(removed) {
+    for (const { name } of removed) {
+        worldInfoCache.delete(name);
+        worldInfoRevisions.delete(name);
+        worldInfoIds.delete(name);
     }
-
-    try {
-        const { worlds, token } = await request('preview', {});
-        if (!worlds.length) {
-            toastr.info(t`No orphaned worlds found. Recoverable chats and uncertain matches are protected.`);
-            return;
-        }
-        const body = document.createElement('div');
-        body.textContent = t`This permanently deletes the listed lorebooks, their entries, maps and lore history. Recoverable chats are excluded.`;
-        const list = body.appendChild(document.createElement('ul'));
-        for (const world of worlds) {
-            list.appendChild(document.createElement('li')).textContent =
-                t`${world.name} — ${world.entries} entries, ${world.history} history records`;
-        }
-        const result = await Popup.show.confirm(t`Delete orphaned worlds (${worlds.length})?`, body,
-            { okButton: t`Delete permanently`, cancelButton: t`Cancel`, defaultResult: POPUP_RESULT.NEGATIVE });
-        if (result !== POPUP_RESULT.AFFIRMATIVE) return;
-        const { deleted } = await request('delete', { token });
-        for (const { name } of worlds) {
-            worldInfoCache.delete(name);
-            worldInfoRevisions.delete(name);
-            worldInfoIds.delete(name);
-        }
-        toastr.success(t`Deleted ${deleted} orphaned worlds.`);
-        await updateWorldInfoList();
-        $('#world_editor_select').trigger('change');
-    } catch (error) {
-        toastr.error(error.message);
-    }
+    await updateWorldInfoList();
+    $('#world_editor_select').trigger('change');
 }
 
 export function initWorldInfo() {
-    $('#world_cleanup_orphans').on('click', reviewOrphanWorlds);
     $('#world_info').on('mousedown change', async function (e) {
         // If there's no world names, don't do anything
         if (globallyAvailableWorldNames.size === 0) {
