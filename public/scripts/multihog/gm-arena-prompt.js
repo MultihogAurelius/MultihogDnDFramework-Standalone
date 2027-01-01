@@ -29,11 +29,12 @@ Output contract — respond with a single JSON object only:
   "operations": [
     // Valid dungeon map operations reflecting only what actually occurred in this interval.
     // Omit or leave empty if nothing changed.
-    // Move each asset at most ONE connected hop per transaction (validated against its starting location; do not chain A->B then B->C for the same asset).
-    // On MOVE_ASSET, pass an updated "detail" if the existing detail mentions the old location.
+    // Multi-hop movement IS allowed when physically feasible in the interval: emit ONE MOVE_ASSET per connected hop in sequence (e.g. approach->orchard, then orchard->square).
+    // Do NOT move directly through a LOCKED/BLOCKED gate unless you first open it with SET_ASSET.
+    // On MOVE_ASSET, pass an updated "detail" if the existing detail mentions the old location. Never put "count" on MOVE_ASSET; use a separate SET_ASSET for casualty counts.
     // Use valid state enums only: ACTIVE, ALERT, IDLE, DORMANT, FLEEING, LEFT, CAPTURED, DEAD, DESTROYED, DISABLED, DEACTIVATED, ARMED, TRIGGERED, LOCKED, UNLOCKED, OPEN, CLOSED, BLOCKED, CLEARED, INTACT, DAMAGED, TAKEN, AVAILABLE, EXHAUSTED, EXPIRED, DISMISSED, REMOVED, UNKNOWN.
     // Example MOVE_ASSET: {"op":"MOVE_ASSET","asset_id":"<id>","to":"<adjacent_area_id>","evidence":"EVOLVED","cause":"<concise in-world cause>","detail":"<updated detail>"}
-    // Example SET_ASSET:  {"op":"SET_ASSET","asset_id":"<id>","state":"<VALID_STATE>","evidence":"EVOLVED","cause":"<concise in-world cause>"}
+    // Example SET_ASSET:  {"op":"SET_ASSET","asset_id":"<id>","state":"<VALID_STATE>","count":<n>,"evidence":"EVOLVED","cause":"<concise in-world cause>"}
   ],
   "observations": {
     "side_a": {
@@ -144,5 +145,5 @@ export function buildRefereeUserMessage({
 /** Build a correction message for a referee response that failed validation. */
 export function buildRefereeCorrectionPrompt({ errors, clashReceiptsText = '' }) {
     const errorLines = (Array.isArray(errors) ? errors : []).map(err => `- ${typeof err === 'string' ? err : JSON.stringify(err)}`);
-    return `Your previous adjudication could not be committed because of these validation errors:\n${errorLines.join('\n')}${clashReceiptsText}\n\nReturn a corrected single JSON object matching the output contract.`;
+    return `Your previous adjudication could not be committed because of these validation errors:\n${errorLines.join('\n')}${clashReceiptsText}\n\nReturn a corrected single JSON object matching the output contract. Make sure BOTH "operations" and "observations" strictly match the committed positions, surviving counts, casualties, and custody — do not describe an outcome or movement in observations that is not committed by operations or binding clash receipts.`;
 }

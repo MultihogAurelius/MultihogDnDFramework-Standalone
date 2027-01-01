@@ -5,7 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createWestGateFixture, WEST_GATE_SIDE_IDS } from '../src/multihog/gm-arena-fixture.js';
-import { createArenaMatch, executeArenaRound, loadArenaMatch, validateRefereeOperations } from '../src/multihog/gm-arena-executor.js';
+import {
+    createArenaMatch,
+    executeArenaRound,
+    loadArenaMatch,
+    validateRefereeOperations,
+    findOpenPath,
+    checkClashSpatialEligibility,
+} from '../src/multihog/gm-arena-executor.js';
 
 function createArenaDb() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-arena-test-'));
@@ -412,5 +419,105 @@ describe('GM Arena (isolated West Gate slice)', () => {
         expect(r2.match.document.assets.find(a => a.id === 'ossuary-knights').location).toBe('square');
         // Allegiance must never change when moving into village square.
         expect(r2.match.controllers['ossuary-knights']).toBe('ossuary');
+    });
+
+    test('spatial eligibility respects locked gates while allowing open orchard flanking and multi-hop moves', () => {
+        const fixture = createWestGateFixture();
+        // With west-gate-bar LOCKED, approach -> chapel must route via orchard -> square -> chapel (never through gate).
+        const openPath = findOpenPath(fixture.document, 'approach', 'chapel');
+        expect(openPath).toEqual(['approach', 'orchard', 'square', 'chapel']);
+
+        const eligible = checkClashSpatialEligibility({
+            clashes: [{ attacker_ids: ['ossuary-skeletons'], defender_ids: ['brackenford-guards'] }],
+        }, fixture.document);
+        expect(eligible.ok).toBe(true);
+        expect(eligible.paths[0].path).toEqual(['approach', 'orchard', 'square']);
+
+        // If the orchard route is also blocked, approach cannot reach chapel/square behind the locked gate.
+        const blockedDoc = structuredClone(fixture.document);
+        const approachArea = blockedDoc.areas.find(a => a.id === 'approach');
+        approachArea.connections.find(c => c.to === 'orchard').state = 'BLOCKED';
+        const ineligible = checkClashSpatialEligibility({
+            clashes: [{ attacker_ids: ['ossuary-skeletons'], defender_ids: ['brackenford-guards'] }],
+        }, blockedDoc);
+        expect(ineligible.ok).toBe(false);
+        expect(ineligible.errors[0]).toMatch(/SPATIALLY_INELIGIBLE/);
+
+        // Sequential multi-hop MOVE_ASSET succeeds natively without arbitrary hop limits.
+        const multiHop = validateRefereeOperations({
+            document: fixture.document,
+            controllers: fixture.controllers,
+            operations: [
+                { op: 'MOVE_ASSET', asset_id: 'ossuary-skeletons', to: 'orchard', evidence: 'EVOLVED', cause: 'Flanked through orchard.', detail: 'Skeletons moving through the orchard.' },
+                { op: 'MOVE_ASSET', asset_id: 'ossuary-skeletons', to: 'square', evidence: 'EVOLVED', cause: 'Entered square from orchard.', detail: 'Skeletons entering the village square.' },
+            ],
+            operationId: 'multi-hop-reg-1',
+            currentTime: 'Day 1, 09:00',
+        });
+        expect(multiHop.ok).toBe(true);
+        expect(multiHop.document.assets.find(a => a.id === 'ossuary-skeletons').location).toBe('square');
+    });
+
+    test('committed observations include ownCommittedForces matching authoritative clash casualties (gm-arena-live-2r regression)', async () => {
+        const match = createArenaMatch(env.db, createWestGateFixture());
+        const provider = makeProvider({
+            forum: () => ({ forum: [] }),
+            order: (req) => req.meta.sideId === 'brackenford'
+                ? 'Hold the west gate barred; guards cover the chapel.'
+                : 'Send skeletons through the orchard to contest the square.',
+            referee: (req) => {
+                const hasTool = req.messages.some(m => m.role === 'tool');
+                if (!hasTool) {
+                    return {
+                        toolCalls: [{
+                            id: 'reg-c1',
+                            name: 'ResolveClash',
+                            arguments: JSON.stringify({
+                                clashes: [{
+                                    attacker_ids: ['ossuary-skeletons'],
+                                    defender_ids: ['brackenford-guards'],
+                                    attacker_quality: 'irregular',
+                                    defender_quality: 'trained',
+                                    fortification: 'light',
+                                    tactical_edge: 'attacker_edge',
+                                    engagement: 'assault',
+                                    objective: 'seize the village square via the orchard flank',
+                                }],
+                            }),
+                        }],
+                    };
+                }
+                return {
+                    text: JSON.stringify({
+                        operations: [
+                            { op: 'MOVE_ASSET', asset_id: 'ossuary-skeletons', to: 'orchard', evidence: 'EVOLVED', cause: 'Entered orchard.', detail: 'Skeletons moving through the orchard.' },
+                            { op: 'MOVE_ASSET', asset_id: 'ossuary-skeletons', to: 'square', evidence: 'EVOLVED', cause: 'Emerged in square.', detail: 'Skeletons contesting the village square.' },
+                        ],
+                        observations: {
+                            side_a: { summary: 'Orchard flank hit the square.', events: [], enemySightings: [], uncertainty: [] },
+                            side_b: { summary: 'Skeletons pushed through the orchard into the square.', events: [], enemySightings: [], uncertainty: [] },
+                        },
+                        status: 'ongoing',
+                    }),
+                };
+            },
+        });
+
+        const res = await executeArenaRound({
+            database: env.db,
+            matchId: match.id,
+            round: 1,
+            provider,
+            rollClashDie: fixedDie([6, 5, 2, 2, 20, 40, 60, 80]),
+        });
+        expect(res.ok).toBe(true);
+        const receipt = res.trace.rulings.clashReceipts[0];
+        const guardObs = res.trace.rulings.observationsBySide.brackenford.ownCommittedForces.find(f => f.id === 'brackenford-guards');
+        const skelObs = res.trace.rulings.observationsBySide.ossuary.ownCommittedForces.find(f => f.id === 'ossuary-skeletons');
+        expect(guardObs.count).toBe(receipt.defender.surviving_count);
+        expect(skelObs.count).toBe(receipt.attacker.surviving_count);
+        expect(skelObs.location).toBe('square');
+        // Brackenford's ownCommittedForces must never include Ossuary units.
+        expect(res.trace.rulings.observationsBySide.brackenford.ownCommittedForces.some(f => f.id === 'ossuary-skeletons')).toBe(false);
     });
 });

@@ -301,6 +301,81 @@ function releaseArenaLease(database, matchId, leaseToken) {
 }
 
 /**
+ * Find the shortest open traversable path between two area IDs on the map.
+ * Respects LOCKED/BLOCKED/DESTROYED connections and any LOCKED/BLOCKED gate FEATURE
+ * sitting on an intermediate area when moving through it.
+ */
+export function findOpenPath(document, fromAreaId, toAreaId) {
+    if (!fromAreaId || !toAreaId) return null;
+    if (fromAreaId === toAreaId) return [fromAreaId];
+    const areas = new Map((document?.areas || []).map(a => [a.id, a]));
+    if (!areas.has(fromAreaId) || !areas.has(toAreaId)) return null;
+
+    // Areas hosting a LOCKED/BLOCKED barrier feature cannot be transited through (though either side can engage the barrier itself).
+    const barredAreas = new Set(
+        (document?.assets || [])
+            .filter(a => !['CREATURE', 'GROUP', 'ITEM'].includes(a.kind) && ['LOCKED', 'BLOCKED'].includes(String(a.state || '').toUpperCase()))
+            .map(a => a.location),
+    );
+
+    const queue = [[fromAreaId]];
+    const visited = new Set([fromAreaId]);
+    while (queue.length) {
+        const path = queue.shift();
+        const current = path[path.length - 1];
+        const area = areas.get(current);
+        for (const conn of (area?.connections || [])) {
+            const state = String(conn?.state || 'OPEN').toUpperCase();
+            if (['LOCKED', 'BLOCKED', 'DESTROYED'].includes(state)) continue;
+            const next = conn?.to;
+            if (!next || visited.has(next) || !areas.has(next)) continue;
+            // Allow entering the barred area itself, but forbid passing THROUGH it to reach beyond.
+            if (current !== fromAreaId && barredAreas.has(current)) continue;
+            const nextPath = [...path, next];
+            if (next === toAreaId) return nextPath;
+            visited.add(next);
+            queue.push(nextPath);
+        }
+    }
+    return null;
+}
+
+/**
+ * Verify spatial eligibility for a ResolveClash batch before rolling dice.
+ * Rejects clashes where attackers have no open traversable path to reach defenders.
+ */
+export function checkClashSpatialEligibility(rawArgs, document) {
+    const items = Array.isArray(rawArgs?.clashes)
+        ? rawArgs.clashes
+        : (rawArgs?.attacker_ids ? [rawArgs] : []);
+    if (!items.length) return { ok: true, paths: [] };
+
+    const assets = new Map((document?.assets || []).map(a => [a.id, a]));
+    const errors = [];
+    const paths = [];
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const attIds = Array.isArray(item?.attacker_ids) ? item.attacker_ids : [];
+        const defIds = Array.isArray(item?.defender_ids) ? item.defender_ids : [];
+        for (const aid of attIds) {
+            const att = assets.get(aid);
+            if (!att) continue;
+            for (const did of defIds) {
+                const def = assets.get(did);
+                if (!def) continue;
+                const openPath = findOpenPath(document, att.location, def.location);
+                if (!openPath) {
+                    errors.push(`Clash ${i + 1} (${aid} at ${att.location} vs ${did} at ${def.location}): SPATIALLY_INELIGIBLE — no open traversable path connects them (locked gate or disconnected areas).`);
+                } else {
+                    paths.push({ clashIndex: i, attackerId: aid, defenderId: did, path: openPath });
+                }
+            }
+        }
+    }
+    return { ok: errors.length === 0, errors, paths };
+}
+
+/**
  * Validate referee operations against authority, reach/existence, duplicate bell custody,
  * and invented forces before applying through applyDungeonMapTransaction.
  */
@@ -828,6 +903,14 @@ export async function executeArenaRound({
                             toolResults.push({ call, content: JSON.stringify({ error: 'Invalid JSON tool arguments.' }) });
                             continue;
                         }
+                        const spatialCheck = checkClashSpatialEligibility(parsedArgs, pinnedDoc);
+                        if (!spatialCheck.ok) {
+                            toolResults.push({
+                                call,
+                                content: JSON.stringify({ ok: false, error: spatialCheck.errors.join(' ') }),
+                            });
+                            continue;
+                        }
                         const resolved = executeResolveClashBatch(parsedArgs, pinnedDoc, {
                             rollDie: rollClashDie,
                             cache: clashCache,
@@ -850,7 +933,7 @@ export async function executeArenaRound({
                             }
                             clashReceipts = [...clashCache.values()];
                         }
-                        toolResults.push({ call, content: JSON.stringify(resolved) });
+                        toolResults.push({ call, content: JSON.stringify({ ...resolved, openPaths: spatialCheck.paths }) });
                     }
                     messages = appendToolExchange(messages, turn.text, turn.toolCalls, toolResults);
                 }
@@ -931,10 +1014,16 @@ export async function executeArenaRound({
         const filteredObsBySide = {};
         for (const neutralKey of ['side_a', 'side_b']) {
             const sid = allowlist.neutralToSide[neutralKey];
-            filteredObsBySide[sid] = filterObservationForSide(
-                finalParsed.observations?.[neutralKey],
-                { clockLabel: nextClockLabel },
-            );
+            const ownCommitted = (finalValidatedDoc.assets || [])
+                .filter(a => match.controllers[a.id] === sid && ['CREATURE', 'GROUP'].includes(a.kind))
+                .map(a => ({ id: a.id, location: a.location, state: a.state, count: a.count ?? null }));
+            filteredObsBySide[sid] = {
+                ...filterObservationForSide(
+                    finalParsed.observations?.[neutralKey],
+                    { clockLabel: nextClockLabel },
+                ),
+                ownCommittedForces: ownCommitted,
+            };
         }
 
         const committedDiff = diffDocuments(pinnedDoc, finalValidatedDoc);
