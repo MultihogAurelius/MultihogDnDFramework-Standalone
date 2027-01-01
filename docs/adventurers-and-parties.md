@@ -2,6 +2,8 @@
 
 Design proposal for [world simulation and scenario authoring](world-simulation-and-scenario-authoring.md). The entity kinds, membership operations and recruitment scheduler below are proposed features.
 
+For implementation order and verification, follow the [staged Map Evolution plan](map-evolution-entity-xp-spec.md#9-staged-delivery-and-dynos). It extends the anonymous GROUP below with stable individual identities behind the collective presentation. Group continuity can ship independently of adventurer roles or recruitment scheduling.
+
 ## Why adventurers belong in the world
 
 A player hears that the Ashen Company has gone after the same reliquary. By the time the player reaches the abbey, the company might have cleared the entrance, lost its cleric or fled with the prize. The author can inspect the expedition history. The player learns what happened through witnesses, tracks and encounters.
