@@ -22,6 +22,8 @@ After spatial integration, follow the [autonomous optimization and QA loop](docs
 
 **Multihog is a world simulator. Playing an RPG is one way to use it.** Treat creating a world, observing and shaping its history, and living in it as a character as equally important ways to use the same persistent world. Design new simulation features so time can advance without a player character, player action, chat message, or Narrator turn. Make changes and their causes easy to inspect while preserving what characters can discover in play. See [World simulation and scenario authoring](docs/world-simulation-and-scenario-authoring.md).
 
+> **Could you generate a world on Friday evening, leave it running over the weekend, and be genuinely excited on Monday morning to find out what happened?**
+
 **Know what Multihog already does.** Before proposing a new system, investigate how Multihog handles the same problem today. Walk the contributor through a concrete gap, how to check it, and whether a smaller change would suffice. Ignoring existing capabilities triggers [immediate rejection](CONTRIBUTING.md#know-what-multihog-already-does).
 
 **Negative engineering. Do the most with the least.** Before submission, check what each new dependency, abstraction or setting contributes. Reuse existing capabilities and remove additions that serve no purpose for the feature. Flag any new dependency to the contributor and explain why it’s necessary. Non-load-bearing additions trigger immediate rejection under the [negative engineering rule](CONTRIBUTING.md#negative-engineering).
