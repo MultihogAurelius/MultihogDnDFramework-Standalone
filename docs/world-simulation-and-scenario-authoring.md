@@ -34,7 +34,7 @@ The [player guide](../public/scripts/extensions/multihog/docs/multihogDnDdoc.md)
 
 Saved worlds have replaced the standalone Scenario Library in onboarding. Existing chats retain their opening metadata. A packaged world needs to establish durable starting facts before the first turn and remain usable even if nobody requests an opening.
 
-The largest unknown is how World Progression, Map Evolution and [cross-map transit](cross-map-transit-spec.md) coordinate when time advances independently of play. Trace that handoff in the dyno before promising unattended world simulation.
+The campaign World Progression and Map Evolution handoff is measured in the [progression dyno](#world-progression-and-map-evolution-dyno). The independent-world runtime remains a separate no-report boundary, and longer unattended [cross-map transit](cross-map-transit-spec.md) histories still require semantic evaluation before promising unattended world simulation.
 
 ## Give each location its own instructions
 
@@ -241,6 +241,48 @@ node server.js --configPath (Join-Path $fixture.FullName 'config.yaml') --dataRo
 2. Use the local model at `http://127.0.0.1:8080/v1`. Run one short, scoped tick on the copy, then a short run with regional reports. Check the clock and committed changes in the timeline. Try **Stop After Tick** during a continuous run, then resume. Run a second copy from the source with a different event, reveal the author view and compare the copies. Confirm the chart and dated feed stay hidden until opt-in. If the model sends a real journey, delay it in the author view and check the new ETA.
 3. Export a baseline with two route endpoints selected. Review and reinstall the package as a separate campaign. Check its selected maps, connecting route, current clock and guidance, then return to the source. Try the Map and Instructions workflows in both themes, including a named unmapped location and save/reopen. Live ticks in the browser, comparison, baseline export and both-theme coverage remain open.
 4. **Enter Play** hides the author view and returns to the simulation copy. Walk into the Provisioner and ask what a bundle costs before buying any. Compare the Narrator response, player map, merchant inventory and party memo. Treat purchasing as an exploratory check while the issues below are open.
+
+### World Progression and Map Evolution dyno
+
+The transit dyno now measures the report handoff through the production queue, executors, prompt composer, validators, retry loop, and disposable SQLite repositories. The focused cases live in `scripts/transit-progression.js` and are registered by `scripts/test-transit-prompt.js`; no production prompt or persistence behavior was changed to add the telemetry.
+
+| Execution path | Order and report effect | Evidence boundary |
+| --- | --- | --- |
+| Automatic campaign turn | World Progression and Map Evolution are dependency siblings. The serialized coordinator claims World Progression first, so the mechanical case measures same-turn report delivery. | Real post-turn graph with unrelated post-turn agents marked complete; any Evolution-triggered Overview review still runs. |
+| Manual paired campaign simulation | Map Evolution commits the advanced clock and map first, then World Progression writes a report for the next tick. A report cannot affect the tick that created it. | Three ticks verify previous-report-only delivery; an injected report rejection verifies that a World Progression retry does not replay Map Evolution or advance the clock twice. |
+| Independent world runtime | The runtime queues Map Evolution only. `worldMode` suppresses report loading, pressures, and application stamps by design. | Static code and documented boundary, not a model-quality score or a claim that independent World Progression works. |
+
+Run from the repository root with Node 24:
+
+```sh
+# Deterministic delivery, restraint, retry, and automatic-order checks
+node scripts/test-transit-prompt.js --suite progression-mechanical --save node_modules/.mh-node/progression-mechanical.json
+
+# Capture exact A/B requests without inference
+node scripts/test-transit-prompt.js --case progression_effect --dry-run --save node_modules/.mh-node/progression-effect-dry.json
+
+# Three matched live pairs, sequentially on the local one-slot endpoint
+node scripts/test-transit-prompt.js --case progression_effect --runs 3 --save node_modules/.mh-node/progression-effect-live.json
+```
+
+The mechanical suite intentionally injects an invalid `[MAP]` World Progression response and a missing-asset Map Evolution response. Their exact `WORLD_PROGRESSION_INVALID_REPORT` and `ASSET_NOT_FOUND` rejections and rejected outputs are expected in the log. The World Progression retry must recover with one Map Evolution call and one tracker-revision increment; the Map Evolution correction must retain and stamp the supplied report exactly once.
+
+The live A/B case starts matched report and no-report worlds from the same map, clock, settings, and stable route ID. Arm order alternates between repeats. Curveballs, World Drift, history compression, and narrative lookback are disabled. Calls are sequential and have no output-token cap. The harness records:
+
+- exact report IDs and excerpt characters delivered to each Map Evolution prompt;
+- system-prompt equality and user-prompt equality outside the report block;
+- immediate correction rounds separately from durable job attempts, with first-shot rate, exact first rejection, and rejected output;
+- provider latency and prompt/completion tokens when the endpoint supplies them (`null`, not zero, when absent). Aggregate A/B totals cover Map Evolution calls only; World Progression and Overview Review usage remains separate per call;
+- model-supplied `report_outcomes` separately from committed before/after map diffs, operation causes, causal threads, pending reports, and application stamps;
+- same-tick delivery, next-tick delivery, redelivery after a bare noop, unrelated-site leakage, and Map Evolution/tracker replay counts after a World Progression retry.
+
+**Current deterministic evidence.** All four mechanical cases pass. Automatic delivery is World Progression → Map Evolution → Overview review; manual delivery is Map Evolution → World Progression, with only the previous report delivered on the next tick. A bare noop leaves pressure pending, an explicit `considered` outcome consumes it, and an unrelated site receives no excerpt. The dry A/B pair has identical system prompts and identical user prompts outside the report block, one treatment delivery, and zero control leakage.
+
+**Live evidence.** Three sequential pairs on `Qwen4-35B-A3B-Unbound v2.0` produced three isolated prompt pairs, treatment delivery in 3/3, and control leakage in 0/3. Every Map Evolution and Overview Review job ultimately succeeded. Map Evolution first-shot rates were 1/3 control and 2/3 treatment; this small, varied sample does not establish a reliability improvement. Pair 2 also required one durable Overview Review retry in each arm. Raw evidence is in `node_modules/.mh-node/progression-effect-live.json`, with a compact derived summary in `progression-effect-live-summary.json` and report/operation causes in `progression-effect-live-causes.txt`. A final smoke pair on the exact final harness also passed with every job first-shot and `allJobsSucceeded: true` (`progression-effect-final-smoke.json`); its control independently chose the granary raid again.
+
+All three treatment passes stamped their supplied report `materialized` and committed a granary departure plus local rationing, preservation, or defense work consistent with the report; all three final maps differed from their controls. The controls also chose a granary departure in pairs 2 and 3 because the baseline map already advertised low provisions and the village granary. Pair 1 was the clearest divergence: the control produced an internal clash and scouts, while the treatment produced the raid, grain drying, and spoiled-grain handling. This supports report delivery and report-consistent realization, not proof that reports are necessary or that one operation was caused by one report. Token totals are retained but are not a clean cost comparison because correction rounds and cache state differ.
+
+A `materialized` stamp is the model's account, not proof of causation. Semantic effect requires reviewing the retained raw outputs and committed diffs across repeated pairs. Report-book rename/move identity, consolidation `sourceIds`, and long-run cross-site consequences remain separate checks; this dyno does not claim to cover them.
 
 ### Winter dyno evidence
 

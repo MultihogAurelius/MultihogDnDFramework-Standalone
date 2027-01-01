@@ -25,6 +25,7 @@
  */
 
 import { championCases } from './transit-champions.js';
+import { progressionCases } from './transit-progression.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -78,6 +79,7 @@ const { values: args } = parseArgs({
         suite: { type: 'string', default: 'mechanical' },
         case: { type: 'string', default: 'all' },
         retries: { type: 'string', default: '1' },
+        runs: { type: 'string', default: '1' },
         cot: { type: 'boolean', default: false },
         'save': { type: 'string' },
         'from-save': { type: 'string' },
@@ -88,7 +90,7 @@ const { values: args } = parseArgs({
 });
 
 if (args.help) {
-    console.log('Usage: node scripts/test-transit-prompt.js [--suite all|control-room|winter|baseline|champions|mechanical|siege|long|tristram|combined|enroute|feudal|feudal_narrator|delve] [--case <name>] [--from-save <path>] [--dry-run] [--base-url <url>] [--model <id>] [--compress-threshold <n>] [--days <n>] [--tick-hours <n>] [--reasoning-effort <tier>] [--reasoning-budget <n>] [--retries <n>] [--cot] [--save <path>] [--verbose]');
+    console.log('Usage: node scripts/test-transit-prompt.js [--suite all|control-room|winter|baseline|champions|mechanical|progression-mechanical|progression|siege|long|tristram|combined|enroute|feudal|feudal_narrator|delve] [--case <name>] [--from-save <path>] [--dry-run] [--base-url <url>] [--model <id>] [--compress-threshold <n>] [--days <n>] [--tick-hours <n>] [--reasoning-effort <tier>] [--reasoning-budget <n>] [--retries <n>] [--runs <n>] [--cot] [--save <path>] [--verbose]');
     process.exit(0);
 }
 
@@ -3863,6 +3865,7 @@ const REGISTRY = [
     { name: 'winter_dispatch', suite: 'winter', run: ep => runWinterRoad(ep, { liveDispatch: true }) },
     { name: 'winter_purchase', suite: 'winter', run: ep => runWinterRoad(ep, { purchase: true }) },
     ...championCases({ args, createFixture, buildEnRouteScenarioJourneys, makeLiveProvider }),
+    ...progressionCases({ args, createFixture, makeLiveProvider, extractCorrectionExcerpt, assert, GenerationCoordinator }),
     { name: 'baseline_legacy_left', suite: 'baseline', run: runBaseline },
     { name: 'roundtrip_short_steps', suite: 'mechanical', run: runRoundtripShortSteps },
     { name: 'long_advance_equivalence', suite: 'mechanical', run: runLongAdvanceEquivalence },
@@ -3896,7 +3899,7 @@ if (!selected.length) {
     process.exit(1);
 }
 
-const LIVE_SUITES = ['control-room', 'winter', 'champions', 'siege', 'long', 'tristram', 'combined', 'enroute', 'feudal', 'feudal_narrator', 'delve'];
+const LIVE_SUITES = ['control-room', 'winter', 'champions', 'progression', 'siege', 'long', 'tristram', 'combined', 'enroute', 'feudal', 'feudal_narrator', 'delve'];
 const needsLive = !args['dry-run'] && selected.some(entry => LIVE_SUITES.includes(entry.suite));
 const endpoint = needsLive ? await discoverEndpoint() : null;
 const results = [];
@@ -3913,7 +3916,9 @@ for (const entry of selected) {
     }
     const result = await entry.run(endpoint);
     results.push(result);
-    if (result.suite === 'control-room') {
+    if (result.suite?.startsWith('progression')) {
+        console.log(JSON.stringify(result.consoleSummary || { name: result.name, suite: result.suite, passed: result.passed }));
+    } else if (result.suite === 'control-room') {
         const { trace: _trace, prompts, stages, ...summary } = result;
         void _trace;
         console.log(JSON.stringify({ ...summary, stages: stages.length, capturedPrompts: prompts.length }));
@@ -3931,10 +3936,11 @@ for (const entry of selected) {
 if (args.save) {
     fs.writeFileSync(args.save, JSON.stringify({ model: endpoint?.model || null, results }, null, 2));
 }
+const failed = results.filter(result => result.passed === false);
 if (args['dry-run']) {
-    console.log(`DRY RUN OK (${results.length} case(s))`);
+    console.log(`${failed.length ? 'DRY RUN FAILED' : 'DRY RUN OK'} (${results.length - failed.length}/${results.length} case(s))`);
+    if (failed.length) process.exitCode = 1;
 } else {
-    const failed = results.filter(result => result.passed === false);
     console.log(`PASSED ${results.length - failed.length}/${selected.length} case(s)`);
     if (failed.length) process.exitCode = 1;
 }
