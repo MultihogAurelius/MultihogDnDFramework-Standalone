@@ -999,13 +999,13 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(multihog.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     }, 15_000);
 
-    test('chat deletion signals the active worker only after explicit confirmation and commit', async () => {
+    test.each([false, true])('chat deletion signals the active worker only after confirmation and commit (purge=%s)', async purge => {
         const { body: turn } = await queue();
         const request = await started;
         const { chatId, revision, loadToken } = chats.getChat(chat.chatId);
         const remove = (mutationId, cancelRunIds) => fetch(new URL('/api/chats/delete', url), {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ chatId, expectedRevision: revision, loadToken, mutationId, cancelRunIds }),
+            body: JSON.stringify({ chatId, expectedRevision: revision, loadToken, mutationId, cancelRunIds, purge }),
         });
         const challenge = await remove('delete');
         expect(challenge.status).toBe(409);
@@ -1016,7 +1016,12 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         const confirmed = await remove('confirm-delete', details.runIds);
         expect(confirmed.status).toBe(200);
         expect(request.signal.aborted).toBe(true);
-        expect(chats.getChat(chatId, { includeDeleted: true })).toMatchObject({ drafts: [], revision: revision + 1 });
+        const result = await confirmed.json();
+        expect(result).toMatchObject({ chatId, deleted: true, revision: revision + 1 });
+        expect(Boolean(result.purged)).toBe(purge);
+        const retained = chats.listChats({ includeDeleted: true }).filter(row => row.chatId === chatId)
+            .map(row => chats.getChat(row.chatId, { includeDeleted: true }));
+        expect(retained).toMatchObject(purge ? [] : [{ drafts: [], revision: revision + 1 }]);
     });
 
     test('the public abort route cancels the actual worker instead of only changing its database status', async () => {

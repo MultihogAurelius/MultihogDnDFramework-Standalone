@@ -1441,7 +1441,7 @@ router.post('/delete', validateAvatarUrlMiddleware, async function (request, res
     if (request.body.delete_chats == true) {
         try {
             getChatStateRepository(request.user.directories).deleteOwnerChats({ kind: 'character', ownerKey: dir_name,
-                mutationId: crypto.randomUUID() });
+                mutationId: crypto.randomUUID(), purge: request.body.purge_campaigns === true });
             await fs.promises.rm(path.join(request.user.directories.chats, sanitize(dir_name)), { recursive: true, force: true });
         } catch (err) {
             console.error(err);

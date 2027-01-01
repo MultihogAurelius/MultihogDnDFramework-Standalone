@@ -26,6 +26,7 @@ test('delete waits for explicit cancellation and never redirects the retry to a 
     await deleteSqliteChat({ headers: {}, confirmCancel });
     const [first, retry] = global.fetch.mock.calls.map(([, options]) => JSON.parse(options.body));
     expect(first.cancelRunIds).toBeUndefined();
+    expect(first.purge).toBe(true);
     expect(retry).toEqual({ ...first, mutationId: expect.any(String), cancelRunIds: ['turn'] });
     expect(retry.mutationId).not.toEqual(first.mutationId);
     expect(getChatIdentity().chatId).toBe('another-chat');

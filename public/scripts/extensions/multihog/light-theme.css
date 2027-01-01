@@ -1,5 +1,10 @@
 /* Light palette for Multihog panels and floating popups. */
 
+.rt-settings-popup[data-rt-theme="light"] .popup-controls .rt-purge-all {
+    color: #842d16;
+    border-color: #ab462a88;
+}
+
 .rt-settings-overlay.rt-so-mode-light #multihog_campaign_cleanup {
     color: #704012;
     border-color: #93662a66;

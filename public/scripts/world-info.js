@@ -6225,17 +6225,27 @@ function updateAuxBooks(fileName, computeNext) {
     saveSettingsDebounced();
 }
 
-export async function refreshRemovedWorlds(removed) {
-    for (const { name } of removed) {
+export async function refreshRemovedWorlds() {
+    const previous = world_names;
+    const selected = String($('#world_editor_select').find(':selected').text());
+    await updateWorldInfoList();
+    const live = new Set(world_names);
+    for (const name of previous) {
+        if (live.has(name)) continue;
         worldInfoCache.delete(name);
         worldInfoRevisions.delete(name);
         worldInfoIds.delete(name);
     }
-    await updateWorldInfoList();
-    $('#world_editor_select').trigger('change');
+    if (previous.includes(selected) && !live.has(selected)) $('#world_editor_select').val('').trigger('change');
 }
 
 export function initWorldInfo() {
+    const refreshAfterDelete = debounce(() => {
+        refreshRemovedWorlds().catch(error => console.warn('Could not refresh World Info after chat deletion.', error));
+    }, debounce_timeout.relaxed);
+    eventSource.on(event_types.CHAT_DELETED, refreshAfterDelete);
+    eventSource.on(event_types.GROUP_CHAT_DELETED, refreshAfterDelete);
+
     $('#world_info').on('mousedown change', async function (e) {
         // If there's no world names, don't do anything
         if (globallyAvailableWorldNames.size === 0) {

@@ -799,7 +799,7 @@ class BulkEditOverlay {
             <div id="bulk_delete_options" class="m-b-1">
                 <label for="del_char_checkbox" class="checkbox_label justifyCenter">
                     <input type="checkbox" id="del_char_checkbox" />
-                    <span>Also delete the chat files</span>
+                    <span>Permanently delete chats and private campaign data</span>
                 </label>
             </div>`;
     };

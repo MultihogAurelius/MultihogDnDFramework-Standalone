@@ -9983,7 +9983,7 @@ async function confirmNarratorDeletion() {
         okButton: t`Delete`,
         cancelButton: t`Cancel`,
         defaultResult: POPUP_RESULT.NEGATIVE,
-        customInputs: [{ id: deleteChatsId, label: t`Also delete this narrator's chats` }],
+        customInputs: [{ id: deleteChatsId, label: t`Permanently delete this narrator's chats and private campaign data` }],
     });
 
     narratorMutationInProgress = true;
@@ -10428,7 +10428,7 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
         const chid = characters.indexOf(character);
         const pastChats = await getPastCharacterChats(chid);
 
-        const msg = { avatar_url: character.avatar, delete_chats: deleteChats };
+        const msg = { avatar_url: character.avatar, delete_chats: deleteChats, purge_campaigns: deleteChats };
 
         const response = await fetch('/api/characters/delete', {
             method: 'POST',
@@ -10872,7 +10872,9 @@ jQuery(async function () {
             return;
         }
 
-        const result = await callGenericPopup('<h3>' + t`Delete the Chat File?` + '</h3>', POPUP_TYPE.CONFIRM);
+        const result = await Popup.show.confirm(t`Permanently delete this chat?`,
+            t`This also deletes private campaign data, lore and maps. Shared books and data needed by branches are protected.`,
+            { defaultResult: POPUP_RESULT.NEGATIVE });
         if (result === POPUP_RESULT.AFFIRMATIVE) {
             await handleDeleteChat(deleteFileName, selected_group, false, identity);
         }
@@ -10924,7 +10926,7 @@ jQuery(async function () {
             ? t`Delete 1 Chat File?`
             : t`Delete ${items.length} Chat Files?`;
         popupContent.append($('<h3></h3>').text(headingText));
-        popupContent.append($('<p></p>').text(t`Are you sure you want to delete the selected chat files? This cannot be undone.`));
+        popupContent.append($('<p></p>').text(t`Permanently delete these chats and their private campaign data, lore and maps? Shared books and data needed by branches are protected.`));
 
         const includesCurrent = items.some(item =>
             (currentChatId && item.chatId === currentChatId)

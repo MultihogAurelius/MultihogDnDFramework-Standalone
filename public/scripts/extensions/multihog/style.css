@@ -13578,6 +13578,31 @@ dialog.popup.rt-help-popup {
     background: color-mix(in srgb, white 10%, var(--rt-so-accent));
 }
 
+.rt-settings-popup .popup-controls:has(.rt-purge-all) {
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.rt-settings-popup .popup-controls:has(.rt-purge-all) .menu_button {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.3;
+    padding: 7px 10px;
+    border-radius: 8px;
+    white-space: nowrap;
+    width: auto;
+}
+
+.rt-settings-popup .popup-controls .rt-purge-all {
+    border-color: #df896c99;
+    background: #df896c22;
+}
+
+.rt-settings-popup .popup-controls .rt-purge-all:is(:hover, :focus-visible) {
+    background: #df896c44;
+    outline: 1px solid currentColor;
+}
+
 .rt-settings-popup .rt-cleanup-list {
     max-height: min(65vh, calc(100vh - 180px));
     max-height: min(65dvh, calc(100dvh - 180px));

@@ -743,7 +743,11 @@ The chat also formats recognized skill, attack, damage and custom RNG results as
 
 ## Clean up chat data
 
-Open **Multihog Settings → General & UI → Clean up chat data**. Scroll the list and expand **Details** for a chat ID and data breakdown. The confirmation opens with details expanded. Normal deletion keeps a chat recoverable. This tool permanently removes selected data from the live database. It does not erase backups.
+**Deleting a chat permanently removes its messages and private campaign data**, including lorebooks, maps and history. This also applies to bulk deletion, deleting chats with a narrator, and chat deletion commands. Shared books stay with their other owners. If a branch still needs the chat or ownership is uncertain, the chat stays in the recycle bin. Existing backups are unaffected.
+
+Open **Multihog Settings → General & UI → Clean up chat data** to review earlier deletions. Scroll the list and expand **Details** for a chat ID and data breakdown. The confirmation opens with details expanded.
+
+Choose **Purge all eligible** to review all eligible deleted chats at once, regardless of the checkboxes. The summary counts private books, entries, maps and messages. Protected campaigns are skipped, including one remaining owner when every owner of a shared book is in the list. Review the list again after removing a dependent branch. No existing deleted campaign is purged just by installing the update.
 
 - **Deleted campaigns** includes deleted chats, even ones without Multihog data. Check the names, owners, deletion dates and chat IDs. Select the campaigns you want to purge, then choose **Review selected**. The second screen lists messages, campaign components, history, private lorebooks, entries and maps. Shared books are marked **Keep**. Leave at least one owner of every shared book. A parent with branches, a redirected or shared lore scope, or conflicting ownership prevents purging.
 - **Worlds with a missing chat record** covers only a generated `World <UUID>` whose sole campaign binding and manifest match but whose chat record is gone. **Review worlds** opens a separate confirmation for that list. Ordinary chat deletion never puts a world here. Old names like `chatname_NPCs` cannot establish ownership and are never used to infer a missing chat.

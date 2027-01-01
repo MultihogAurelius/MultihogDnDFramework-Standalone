@@ -429,13 +429,15 @@ export class ChatStateRepository {
         return response;
     }
 
-    deleteOwnerChats({ kind, ownerKey, mutationId }) {
+    deleteOwnerChats({ kind, ownerKey, mutationId, purge = false }) {
         const key = String(ownerKey || '');
-        const rows = this.listChats({ kind, ownerKey: key });
-        const paths = rows.map(item => this.#projectionPath(this.#chatRow(item.chatId)));
-        const response = this.#mutation({ mutationId, payload: { action: 'owner.delete-chats', kind, ownerKey: key }, apply: () => {
+        const payload = { action: 'owner.delete-chats', kind, ownerKey: key };
+        if (purge === true) payload.purge = true;
+        const response = this.#mutation({ mutationId, payload, apply: () => {
             const owner = this.resolveOwner(kind, key);
             if (!owner) return { deleted: 0, chatIds: [] };
+            const rows = this.database.prepare('SELECT * FROM chats WHERE owner_id=? AND deleted_at IS NULL ORDER BY id').all(owner.id);
+            const paths = rows.map(row => this.#projectionPath({ ...row, owner_key: owner.external_key }));
             const now = Date.now();
             this.database.prepare(`UPDATE chats SET deleted_at = ?, revision = revision + 1,
                 projection_dirty = 1, updated_at = ? WHERE owner_id = ? AND deleted_at IS NULL`).run(now, now, owner.id);
@@ -445,7 +447,13 @@ export class ChatStateRepository {
                 this.database.prepare('INSERT OR REPLACE INTO chat_projection_tombstones(projection_path, created_at) VALUES (?, ?)')
                     .run(projectionPath, now);
             }
-            return { deleted: rows.length, chatIds: rows.map(item => item.chatId) };
+            const chatIds = rows.map(row => row.id);
+            if (payload.purge) {
+                for (const plan of this.#planPurgeBatch(chatIds)) {
+                    if (!plan.blocked && !plan.keepForSharedBook) this.#applyPurge(plan);
+                }
+            }
+            return { deleted: rows.length, chatIds };
         } });
         this.#processProjectionTombstones();
         return response;
@@ -1396,13 +1404,15 @@ export class ChatStateRepository {
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
     }
 
-    deleteChat({ chatId, expectedRevision, mutationId, loadToken, cancelRunIds = [] }) {
+    deleteChat({ chatId, expectedRevision, mutationId, loadToken, cancelRunIds = [], purge = false }) {
         const id = String(chatId || '');
         this.#verifyLoadToken(loadToken, id, expectedRevision);
         if (!Array.isArray(cancelRunIds) || cancelRunIds.some(value => typeof value !== 'string')) {
             throw new ChatStateError('Expected generation IDs for cancellation.', 'INVALID_CANCEL_RUN_IDS', 400);
         }
         const payload = { action: 'chat.delete', chatId: id, expectedRevision };
+        // Previously queued requests only authorized recoverable deletion.
+        if (purge === true) payload.purge = true;
         if (cancelRunIds.length) payload.cancelRunIds = cancelRunIds;
         const response = this.#mutation({ mutationId, chatId: id, payload, apply: () => {
             const row = this.#chatRow(id);
@@ -1417,11 +1427,18 @@ export class ChatStateRepository {
                 projection_dirty = 1, updated_at = ? WHERE id = ?`).run(now, now, id);
             this.database.prepare(`INSERT OR REPLACE INTO chat_projection_tombstones(projection_path, created_at)
                 VALUES (?, ?)`).run(this.#projectionPath(row), now);
-            return { chatId: id, revision: expectedRevision + 1, deleted: true,
+            const result = { chatId: id, revision: expectedRevision + 1, deleted: true,
                 ...(cancelledRunIds.length ? { cancelledRunIds } : {}) };
+            if (payload.purge) {
+                const plan = this.#purgePlan(id);
+                if (plan.blocked) return { ...result, purged: false, retainedReason: plan.blocked };
+                this.#applyPurge(plan);
+                return { ...result, purged: true };
+            }
+            return result;
         } });
         this.#processProjectionTombstones();
-        return { ...response, ...this.#loadResponseIdentity(id, response.revision) };
+        return response.purged ? response : { ...response, ...this.#loadResponseIdentity(id, response.revision) };
     }
 
     restoreChat({ chatId, expectedRevision, mutationId, loadToken }) {
@@ -1709,7 +1726,8 @@ export class ChatStateRepository {
         const books = db.prepare(`SELECT b.id, b.name, b.revision,
             (SELECT count(*) FROM entries WHERE lorebook_id=b.id) AS entries,
             (SELECT count(*) FROM map_sites m JOIN entries e ON e.id=m.entry_id WHERE e.lorebook_id=b.id) AS maps,
-            EXISTS(SELECT 1 FROM scope_books x WHERE x.lorebook_id=b.id AND x.scope_id<>s.scope_id) AS shared
+            EXISTS(SELECT 1 FROM scope_books x WHERE x.lorebook_id=b.id AND x.scope_id<>s.scope_id) AS shared,
+            (SELECT count(*) FROM scope_books x WHERE x.lorebook_id=b.id) AS owners
             FROM scope_books s JOIN lorebooks b ON b.id=s.lorebook_id WHERE s.scope_id=? ORDER BY b.id`).all(id);
         for (const book of books) {
             if (book.shared) continue;
@@ -1737,9 +1755,25 @@ export class ChatStateRepository {
         return { ...plan, token: checksum(plan) };
     }
 
+    #planPurgeBatch(ids) {
+        // Evaluate the whole set before detaching anything. Keep one binding
+        // when all owners of a shared book would otherwise disappear together.
+        const removing = new Map();
+        return ids.map(id => {
+            const plan = this.#purgePlan(id);
+            if (plan.blocked) return plan;
+            const shared = plan.books.filter(book => book.shared);
+            if (shared.some(book => removing.get(book.id) === book.owners - 1)) {
+                return { ...plan, keepForSharedBook: true };
+            }
+            for (const book of shared) removing.set(book.id, (removing.get(book.id) || 0) + 1);
+            return plan;
+        });
+    }
+
     previewDeletedCampaigns() {
-        return this.database.prepare('SELECT id FROM chats WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id')
-            .all().map(({ id }) => this.#purgePlan(id));
+        const rows = this.database.prepare('SELECT id FROM chats WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id').all();
+        return this.#planPurgeBatch(rows.map(row => row.id));
     }
 
     purgeDeletedCampaigns({ campaigns, mutationId, confirm }) {
@@ -1775,6 +1809,11 @@ export class ChatStateRepository {
 
     #applyPurge({ chatId: id, books }) {
         const db = this.database;
+        // Capture only this chat's content-addressed data. Other campaigns and
+        // branches may hold the same checksums in either undo or redo.
+        const history = db.prepare(`SELECT memo_checksum, map_checksum FROM campaign_history WHERE campaign_key=?
+            UNION SELECT memo_checksum, map_checksum FROM campaign_redo WHERE campaign_key=?`).all(id, id);
+        const effects = db.prepare('SELECT DISTINCT checksum FROM multihog_variant_effect_sets WHERE chat_id=?').all(id);
         db.prepare('DELETE FROM multihog_mutation_receipts WHERE scope_type=? AND scope_id=?').run('campaign', id);
         db.prepare('DELETE FROM multihog_components WHERE scope_type=? AND scope_id=?').run('campaign', id);
         db.prepare('DELETE FROM multihog_lifecycle_events WHERE chat_id=?').run(id);
@@ -1796,6 +1835,17 @@ export class ChatStateRepository {
         db.prepare('UPDATE chat_owner_state SET current_chat_id=NULL, revision=revision+1, updated_at=? WHERE current_chat_id=?')
             .run(Date.now(), id);
         db.prepare('DELETE FROM chats WHERE id=?').run(id);
+        const dropHistory = db.prepare(`DELETE FROM history_blobs WHERE checksum=$hash
+            AND NOT EXISTS (SELECT 1 FROM campaign_history WHERE memo_checksum=$hash OR map_checksum=$hash)
+            AND NOT EXISTS (SELECT 1 FROM campaign_redo WHERE memo_checksum=$hash OR map_checksum=$hash)`);
+        for (const hash of new Set(history.flatMap(row => [row.memo_checksum, row.map_checksum]))) {
+            if (hash) dropHistory.run({ $hash: hash });
+        }
+        const dropEffect = db.prepare(`DELETE FROM multihog_variant_effect_blobs WHERE checksum=$hash
+            AND NOT EXISTS (SELECT 1 FROM multihog_variant_effect_sets WHERE checksum=$hash)`);
+        for (const { checksum } of effects) {
+            if (checksum) dropEffect.run({ $hash: checksum });
+        }
     }
 
     branchChat({ sourceChatId, throughMessageId, throughVariantId, name, mutationId, targetChatId, expectedRevision, loadToken,

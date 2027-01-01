@@ -485,7 +485,7 @@ async function renameRecentCharacterChat(avatarId, fileName) {
 async function deleteRecentCharacterChat(selected) {
     const { avatar: avatarId, chat_name: fileName, chat_id: chatId, revision, load_token: loadToken } = selected;
     try {
-        const confirm = await callGenericPopup(t`Delete the Chat File?`, POPUP_TYPE.CONFIRM);
+        const confirm = await callGenericPopup(t`Permanently delete this chat and its private campaign data, lore and maps? Shared books and data needed by branches are protected.`, POPUP_TYPE.CONFIRM);
         if (!confirm) {
             console.log('Deletion cancelled by user');
             return;

@@ -60,6 +60,85 @@ describe('historical isolated campaign branches', () => {
     });
     afterEach(() => { close(); fs.rmSync(directories.root, { recursive: true, force: true }); });
 
+    test('permanent chat delete removes private state atomically and retries from its receipt', () => {
+        const command = { chatId: source.chatId, expectedRevision: source.revision, loadToken: source.loadToken,
+            mutationId: 'auto-purge', purge: true };
+        expect(() => chats.deleteChat({ ...command, expectedRevision: source.revision - 1 })).toThrow();
+        expect(lore.listBooks().map(b => b.name)).toContain('People');
+        const result = chats.deleteChat(command);
+        expect(result).toMatchObject({ deleted: true, purged: true });
+        expect(result.loadToken).toBeUndefined();
+        expect(chats.deleteChat(command)).toEqual(result);
+        expect(chats.previewDeletedCampaigns()).toEqual([]);
+        expect(lore.listBooks()).toEqual([]);
+        expect(lore.getScopeState(source.chatId).revision).toBe(0);
+        expect(lore.database.prepare('SELECT 1 FROM multihog_components WHERE scope_id=?').get(source.chatId)).toBeUndefined();
+        expect(lore.database.prepare('SELECT 1 FROM chat_messages WHERE chat_id=?').get(source.chatId)).toBeUndefined();
+    });
+
+    test('automatic purge only reclaims this campaign’s unreferenced undo and variant data', () => {
+        const db = lore.database;
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Keep', mutationId: 'keep-history' });
+        for (const hash of ['shared', 'private', 'unrelated']) {
+            db.prepare('INSERT INTO history_blobs VALUES (?, ?, 1, 1)').run(hash, Buffer.from('x'));
+        }
+        db.prepare('INSERT INTO campaign_history VALUES (?, 9, ?, ?, 1)').run(source.chatId, 'shared', 'private');
+        db.prepare('INSERT INTO campaign_redo VALUES (?, 0, ?, NULL, 1)').run(other.chatId, 'shared');
+        const effects = db.prepare(`SELECT b.checksum FROM multihog_variant_effect_blobs b
+            JOIN multihog_variant_effect_sets s ON s.checksum=b.checksum WHERE s.chat_id=?`).all(source.chatId);
+        expect(effects.length).toBeGreaterThan(0);
+        chats.deleteChat({ ...source, expectedRevision: source.revision, mutationId: 'purge-history', purge: true });
+        expect(db.prepare('SELECT checksum FROM history_blobs WHERE checksum IN (?, ?, ?) ORDER BY checksum')
+            .all('shared', 'private', 'unrelated').map(row => row.checksum))
+            .toEqual(['shared', 'unrelated']);
+        for (const effect of effects) {
+            expect(db.prepare('SELECT 1 FROM multihog_variant_effect_blobs WHERE checksum=?').get(effect.checksum)).toBeUndefined();
+        }
+    });
+
+    test('automatic deletion keeps a branch parent even if the child has been recycled', () => {
+        const branch = chats.branchChat(request());
+        const child = chats.getChat(branch.chatId);
+        chats.deleteChat({ ...child, expectedRevision: child.revision, mutationId: 'recycle-child' });
+        const result = chats.deleteChat({ ...source, expectedRevision: source.revision, mutationId: 'keep-parent', purge: true });
+        expect(result.purged).toBe(false);
+        expect(chats.previewDeletedCampaigns().find(c => c.chatId === source.chatId).child).toBe(branch.chatId);
+        expect(lore.getScopeState(source.chatId).value.campaignBooks).toEqual(['People']);
+    });
+
+    test('automatic delete purges private books while keeping another campaign’s shared book', () => {
+        const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Private', mutationId: 'other' });
+        const privateName = seedWorld(other.chatId);
+        lore.attachBookToScope(other.chatId, 'People');
+        expect(chats.deleteChat({ ...other, expectedRevision: other.revision, mutationId: 'auto', purge: true }).purged).toBe(true);
+        expect(lore.listBooks().map(b => b.name)).not.toContain(privateName);
+        expect(lore.getScopeState(source.chatId).value.campaignBooks).toEqual(['People']);
+        expect(chats.getChat(source.chatId).chatId).toBe(source.chatId);
+    });
+
+    test('purge all preview reserves a shared owner and can purge the remaining eligible set', () => {
+        const a = deletedCampaign();
+        const b = deletedCampaign();
+        const c = deletedCampaign();
+        lore.attachBookToScope(b.chatId, a.book);
+        const preview = chats.previewDeletedCampaigns();
+        const eligible = preview.filter(plan => !plan.blocked && !plan.keepForSharedBook);
+        expect(eligible).toHaveLength(2);
+        expect(chats.purgeDeletedCampaigns(selection(...eligible)).purged).toContain(c.chatId);
+        expect(chats.previewDeletedCampaigns()).toHaveLength(1);
+        expect(lore.listBooks().map(book => book.name)).toContain(a.book);
+    });
+
+    test('narrator deletion only purges newly deleted chats and protects branch parents', () => {
+        const recycled = deletedCampaign();
+        const branch = chats.branchChat(request());
+        const result = chats.deleteOwnerChats({ kind: 'character', ownerKey: 'sera', mutationId: 'narrator', purge: true });
+        expect(result.deleted).toBe(2);
+        expect(chats.previewDeletedCampaigns().map(c => c.chatId).sort()).toEqual([source.chatId, recycled.chatId].sort());
+        expect(chats.listChats({ includeDeleted: true }).map(c => c.chatId)).not.toContain(branch.chatId);
+        expect(lore.listBooks().map(b => b.name)).toContain(recycled.book);
+    });
+
     function deletedCampaign() {
         const chat = chats.createChat({ kind: 'character', ownerKey: 'sera', name: crypto.randomUUID(),
             mutationId: crypto.randomUUID(), messages: [{ mes: 'Remember this.' }] });

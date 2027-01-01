@@ -35,6 +35,9 @@ function describeDeletedCampaign(parent, campaign, selectable) {
         row.appendChild(document.createElement('p')).textContent = campaign.blocked;
         return checkbox;
     }
+    if (campaign.keepForSharedBook) {
+        row.appendChild(document.createElement('p')).textContent = t`Skipped by Purge all eligible to keep an owner of a shared book.`;
+    }
     const list = details.appendChild(document.createElement('ul'));
     const line = text => { list.appendChild(document.createElement('li')).textContent = text; };
     line(t`${campaign.messages} messages, ${campaign.history} history records, ${campaign.redo} redo records, ${campaign.evolution} evolution records`);
@@ -71,19 +74,23 @@ export async function reviewWorldCleanup() {
 
     try {
         const campaigns = await request('chats/purge/preview');
+        const eligible = campaigns.filter(c => !c.blocked && !c.keepForSharedBook);
         const { worlds, token } = await request('worldinfo/orphans/preview');
         const body = cleanupList();
         body.appendChild(document.createElement('h3')).textContent = t`Deleted campaigns (${campaigns.length})`;
         body.appendChild(document.createElement('p')).textContent = campaigns.length
-            ? t`Select chats to review. Unselected chats stay recoverable.`
+            ? t`Select chats or review all ${eligible.length} eligible campaigns. Nothing is removed until you confirm.`
             : t`No deleted chats.`;
         const controls = campaigns.map(c => describeDeletedCampaign(body, c, true));
         body.appendChild(document.createElement('h3')).textContent = t`Worlds with a missing chat record (${worlds.length})`;
         body.appendChild(document.createElement('p')).textContent =
             t`These generated lorebooks have no surviving chat record. They are reviewed separately.`;
         const cancel = withSettingsPopupTheme({ cancelButton: t`Cancel`, defaultResult: POPUP_RESULT.NEGATIVE });
+        const customButtons = [];
+        if (eligible.length) customButtons.push({ text: t`Purge all eligible`, result: POPUP_RESULT.CUSTOM1, classes: ['rt-purge-all'] });
+        if (worlds.length) customButtons.push({ text: t`Review worlds`, result: POPUP_RESULT.CUSTOM2 });
         const choice = await Popup.show.confirm(t`Campaign cleanup`, body, {
-            ...cancel, okButton: t`Review selected`, customButtons: worlds.length ? [t`Review worlds`] : [],
+            ...cancel, okButton: t`Review selected`, customButtons,
             onClosing: popup => {
                 if (popup.result !== POPUP_RESULT.AFFIRMATIVE || controls.some(c => c.checked)) return true;
                 toastr.info(t`Select a deleted campaign first.`);
@@ -91,16 +98,25 @@ export async function reviewWorldCleanup() {
             },
         });
         const review = cleanupList();
-        const selected = campaigns.filter((c, i) => controls[i].checked);
-        const orphaned = choice === 2;
+        const all = choice === POPUP_RESULT.CUSTOM1;
+        const selected = all ? eligible : campaigns.filter((c, i) => controls[i].checked);
+        const orphaned = choice === POPUP_RESULT.CUSTOM2;
         if (orphaned) {
             review.textContent = t`Permanently delete these lorebooks, entries, maps and lore history. No chats will be purged.`;
             for (const world of worlds) {
                 review.appendChild(document.createElement('p')).textContent =
                     t`${world.name} — ${world.entries} entries, ${world.history} history records`;
             }
-        } else if (choice === POPUP_RESULT.AFFIRMATIVE && selected.length) {
+        } else if ((all || choice === POPUP_RESULT.AFFIRMATIVE) && selected.length) {
             review.textContent = t`These chats cannot be restored after purging. Their attached records and history will also be removed. Saved library worlds, shared books and backups stay intact.`;
+            if (all) {
+                const books = selected.flatMap(c => c.books.filter(book => !book.shared));
+                const messages = selected.reduce((sum, c) => sum + c.messages, 0);
+                const entries = books.reduce((sum, book) => sum + book.entries, 0);
+                const maps = books.reduce((sum, book) => sum + book.maps, 0);
+                review.appendChild(document.createElement('p')).textContent =
+                    t`${messages} messages · ${books.length} private books · ${entries} entries · ${maps} maps · ${campaigns.length - selected.length} protected campaigns skipped`;
+            }
             for (const campaign of selected) describeDeletedCampaign(review, campaign, false);
         } else return;
         const title = orphaned ? t`Delete worlds (${worlds.length})?` : t`Purge deleted campaigns (${selected.length})?`;
@@ -116,8 +132,7 @@ export async function reviewWorldCleanup() {
             });
             toastr.success(t`Purged ${selected.length} campaigns.`);
         }
-        const removed = orphaned ? worlds : selected.flatMap(c => c.books.filter(book => !book.shared));
-        await refreshRemovedWorlds(removed);
+        await refreshRemovedWorlds();
     } catch (error) {
         toastr.error(error.message);
     }

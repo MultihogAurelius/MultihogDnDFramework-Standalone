@@ -585,13 +585,14 @@ export async function deleteSqliteChat({ headers, identity = getChatIdentity(), 
     const url = '/api/chats/delete';
     async function attempt(cancelRunIds) {
         const mutationId = generateUuid();
-        const body = { ...target, mutationId, cancelRunIds };
+        const body = { ...target, mutationId, cancelRunIds, purge: true };
         await outboxWrite({ mutationId, url, body, chatId: target.chatId, createdAt: Date.now() });
         try {
             const result = await post(url, body, headers);
             if (!result.deleted || result.chatId !== target.chatId) throw new Error('Chat deletion could not be verified.');
             await outboxDelete(mutationId);
             if (current.chatId === target.chatId) clearChatIdentity();
+            if (result.retainedReason) globalThis.toastr?.info(`Chat retained for recovery. ${result.retainedReason}`);
             return result;
         } catch (error) {
             // A refused request must not be retried on reload after the user chose to keep the chat.

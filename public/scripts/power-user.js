@@ -3235,7 +3235,7 @@ jQuery(() => {
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({
                 name: 'delete',
-                description: 'delete the current chat',
+                description: 'permanently delete the current chat and private campaign data',
                 typeList: [ARGUMENT_TYPE.BOOLEAN],
                 defaultValue: 'false',
                 enumList: commonEnumProviders.boolean('trueFalse')(),

@@ -366,7 +366,7 @@ export function initDefaultSlashCommands() {
                 $(currentChatDeleteButton).trigger('click', { fromSlashCommand: true });
             }));
         },
-        helpString: t`Deletes the current chat.`,
+        helpString: t`Permanently deletes the current chat and private campaign data. Shared books and branch dependencies are protected.`,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'renamechat',
@@ -1056,7 +1056,7 @@ export function initDefaultSlashCommands() {
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'deleteChats',
-                description: t`Whether to also delete all chats with this character`,
+                description: t`Whether to permanently delete this character's chats and private campaign data`,
                 typeList: [ARGUMENT_TYPE.BOOLEAN],
                 defaultValue: 'false',
                 enumProvider: commonEnumProviders.boolean('trueFalse'),
@@ -4918,7 +4918,7 @@ async function deleteCharacterCallback(args) {
     // Show confirmation popup unless silent mode
     if (!silent) {
         const confirmMessage = deleteChats
-            ? t`Are you sure you want to delete "${character.name}" and all associated chats? This action cannot be undone.`
+            ? t`Permanently delete "${character.name}", all associated chats and their private campaign data?`
             : t`Are you sure you want to delete "${character.name}"? This action cannot be undone.`;
 
         const result = await callGenericPopup(confirmMessage, POPUP_TYPE.CONFIRM);
