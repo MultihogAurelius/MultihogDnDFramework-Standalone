@@ -326,6 +326,7 @@ export class WorldSimulationRuntime {
 
     getComponent(scope, scopeId, component) { return this.repository.getComponent(scope, scopeId, component); }
     getStoredComponent(scope, scopeId, component, options) { return this.repository.getStoredComponent(scope, scopeId, component, options); }
+    sealEvolutionResult({ jobId, leaseToken, key, result }) { return this.repository.sealEvolutionResult({ jobId, leaseToken, key, result }); }
 
     #mutation(mutationId, request, apply) {
         requiredMutationId(mutationId);
