@@ -1,5 +1,5 @@
 /**
- * quests.js — Multihog: RPG World Simulator
+ * quests.js — Multihog: RPG & Agentic World Sim
  * Pure quest display and deadline calculations; no browser state authority.
  */
 

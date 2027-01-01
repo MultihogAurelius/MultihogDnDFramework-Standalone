@@ -59,13 +59,13 @@ export async function createOrSelectGameMasterCard(options = {}) {
         const selected = index >= 0;
         if (selected) {
             await selectCharacterById(index);
-            if (created) globalThis.toastr?.success?.(`Created and selected "${name}".`, 'Multihog: RPG World Simulator');
-            else globalThis.toastr?.info?.(`"${name}" already exists — selected it.`, 'Multihog: RPG World Simulator');
+            if (created) globalThis.toastr?.success?.(`Created and selected "${name}".`, 'Multihog: RPG & Agentic World Sim');
+            else globalThis.toastr?.info?.(`"${name}" already exists — selected it.`, 'Multihog: RPG & Agentic World Sim');
         }
         return { ok: true, created, selected, avatar, name };
     } catch (err) {
         const msg = String(err?.message || err || 'Failed to open the narrator card.');
-        globalThis.toastr?.error?.(msg.substring(0, 180), 'Multihog: RPG World Simulator');
+        globalThis.toastr?.error?.(msg.substring(0, 180), 'Multihog: RPG & Agentic World Sim');
         return { ok: false, created, selected: false, avatar, name };
     }
 }

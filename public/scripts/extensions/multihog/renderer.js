@@ -2185,8 +2185,8 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     <div class="rt-empty-icon rt-onboarding-crest">
                         <img class="rt-onboarding-crest-logo" src="/img/multihog-192.png" alt="Multihog" width="112" height="112">
                     </div>
-                    <div style="font-size: 16px; font-weight: bold; color: var(--rt-text);">Multihog: RPG World Simulator</div>
-                    <div style="margin: 8px auto 0; max-width: 520px; color: var(--rt-text-muted); font-size: 0.9em; line-height: 1.4;">Welcome to Multihog: RPG World Simulator!</div>
+                    <div style="font-size: 16px; font-weight: bold; color: var(--rt-text);">Multihog: RPG & Agentic World Sim</div>
+                    <div style="margin: 8px auto 0; max-width: 520px; color: var(--rt-text-muted); font-size: 0.9em; line-height: 1.4;">Welcome to Multihog: RPG & Agentic World Sim!</div>
                 </div>
 
                 <section class="rt-map-studio rt-world-bar" id="rt-world-bar" aria-label="Active world">

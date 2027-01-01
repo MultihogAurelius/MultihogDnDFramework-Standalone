@@ -1,6 +1,6 @@
-# Multihog: RPG World Simulator
+# Multihog: RPG & Agentic World Sim
 
-Welcome to **Multihog: RPG World Simulator**, a SillyTavern-shaped fork focused on simulation-driven AI roleplay. Your imagination is the ceiling.
+Welcome to **Multihog: RPG & Agentic World Sim**, a SillyTavern-shaped fork focused on simulation-driven AI roleplay. Your imagination is the ceiling.
 
 This document is written so the Adventure Companion (or a new player) can explain **what the system is**, **how a turn actually runs**, and **how to use each major feature** without inventing behavior.
 
@@ -41,7 +41,7 @@ The D&D setup is the default plug-and-play cartridge. You can scrap the stock sy
 This system is neither a full version of 5e nor 3.5e. It's rather a hybrid system that streamlines in places. Multihog Core grants a second, third and fourth primary attack at BAB +6, +11 and +16. Each successive attack takes another âˆ’5. Offhand attacks and abilities can add more. A full attack allows a 5-foot step. Moving farther normally leaves one attack. Meanwhile, the LLM may use 5e spells and such. A lot of the system rides on LLMs' vast inherent knowledge about D&D, which enables Multihog to keep the system lean and not define every rule. A big part of the system prompt focuses on constraints, what NOT to allow the player to do, which is a crucial part of keeping the simulation feeling authentic. This is stuff such as resting limits (only every 9 hours by default) and forbidding the player from using items they don't have, etc.
 
 ### What This System is
-Multihog: RPG World Simulator is a "simulation autism"-focused platform. It seeks to give you an experience where choices matter, consequence is real, and failure is entirely possible. It seeks to give weight to your choices and actions.
+Multihog: RPG & Agentic World Sim is a "simulation autism"-focused platform. It seeks to give you an experience where choices matter, consequence is real, and failure is entirely possible. It seeks to give weight to your choices and actions.
 
 ### What This System NOT
 It isn't a 1:1 D&D-faithful virtual tabletop engine. In fact, I don't even care about D&D in particular. D&D is just a means to an end, a convenient set of constraints because it's baked into every single LLM to an extreme degree, almost making it deterministically reliable. Models can also adapt the system dynamically to all sorts of homebrew. Do not expect a 1:1 D&D replica. This is more akin to the Infinity Engine games such as Icewind Dale an Baldur's Gate 1 and 2, where they took all sorts of liberties to adapt the system to a Real-Time With Pause engine. I am taking similar liberties, except the substrate is roleplaying with AI/LLMs.

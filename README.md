@@ -1,6 +1,6 @@
-# Multihog: RPG World Simulator
+# Multihog: RPG & Agentic World Sim
 
-Multihog is a **tabletop RPG platform** and an **agentic simulation sandbox** built on SillyTavern. Play a campaign with an AI game master, watch a world develop on its own, or give a character a mission and see how far they get without you.
+Multihog is a **tabletop RPG and world simulator** built on SillyTavern. As time advances, AI agents decide how people and factions respond to events. Multihog records the consequences on the map and in the Chronicle, even if you never create a character. Play a campaign with an AI game master, watch a world develop on its own, or give a character a mission and see how far they get without you.
 
 > Early snow closes the only mountain pass. The town has a week's worth of grain. Who gets fed?
 

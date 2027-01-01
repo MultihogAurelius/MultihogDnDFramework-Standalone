@@ -1,5 +1,5 @@
 /**
- * debug-viewer.js — Multihog: RPG World Simulator
+ * debug-viewer.js — Multihog: RPG & Agentic World Sim
  * A high-fidelity context viewer for inspecting LLM input and output.
  */
 
