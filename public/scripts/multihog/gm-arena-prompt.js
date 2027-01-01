@@ -29,8 +29,11 @@ Output contract — respond with a single JSON object only:
   "operations": [
     // Valid dungeon map operations reflecting only what actually occurred in this interval.
     // Omit or leave empty if nothing changed.
-    // Example MOVE_ASSET: {"op":"MOVE_ASSET","asset_id":"<id>","to":"<area_id>","evidence":"EVOLVED","cause":"<concise in-world cause>"}
-    // Example SET_ASSET:  {"op":"SET_ASSET","asset_id":"<id>","state":"<STATE>","evidence":"EVOLVED","cause":"<concise in-world cause>"}
+    // Move each asset at most ONE connected hop per transaction (validated against its starting location; do not chain A->B then B->C for the same asset).
+    // On MOVE_ASSET, pass an updated "detail" if the existing detail mentions the old location.
+    // Use valid state enums only: ACTIVE, ALERT, IDLE, DORMANT, FLEEING, LEFT, CAPTURED, DEAD, DESTROYED, DISABLED, DEACTIVATED, ARMED, TRIGGERED, LOCKED, UNLOCKED, OPEN, CLOSED, BLOCKED, CLEARED, INTACT, DAMAGED, TAKEN, AVAILABLE, EXHAUSTED, EXPIRED, DISMISSED, REMOVED, UNKNOWN.
+    // Example MOVE_ASSET: {"op":"MOVE_ASSET","asset_id":"<id>","to":"<adjacent_area_id>","evidence":"EVOLVED","cause":"<concise in-world cause>","detail":"<updated detail>"}
+    // Example SET_ASSET:  {"op":"SET_ASSET","asset_id":"<id>","state":"<VALID_STATE>","evidence":"EVOLVED","cause":"<concise in-world cause>"}
   ],
   "observations": {
     "side_a": {

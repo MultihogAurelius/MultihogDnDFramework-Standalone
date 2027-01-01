@@ -156,7 +156,7 @@ export function createWestGateFixture() {
                 kind: 'FEATURE',
                 name: 'West Gate Bar',
                 location: 'gate',
-                state: 'BARRED',
+                state: 'LOCKED',
                 knowledge: 'VISITED',
                 detail: 'Heavy timber beam barring the west gate from inside.',
             },

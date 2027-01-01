@@ -4,12 +4,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
+import { setConfigFilePath } from '../src/util.js';
 import { createWestGateFixture } from '../src/multihog/gm-arena-fixture.js';
 import { createArenaMatch, executeArenaRound } from '../src/multihog/gm-arena-executor.js';
 
 const { values: args } = parseArgs({
     options: {
         'dry-run': { type: 'boolean' },
+        live: { type: 'boolean' },
+        'base-url': { type: 'string', default: 'http://127.0.0.1:8080/v1' },
+        model: { type: 'string' },
+        rounds: { type: 'string', default: '1' },
         case: { type: 'string' },
         save: { type: 'string' },
         'reverse-order': { type: 'boolean' },
@@ -25,10 +30,11 @@ const CASES = [
     'boundaries',
     'restraint',
     'resume_after_commit',
+    'live_west_gate',
 ];
 
 if (args.help) {
-    console.log(`Usage: node scripts/test-gm-arena.js [--dry-run] [--case <${CASES.join('|')}>] [--reverse-order] [--swap-labels] [--save <new path>]`);
+    console.log(`Usage: node scripts/test-gm-arena.js [--dry-run | --live] [--base-url <url>] [--model <id>] [--rounds <n>] [--case <${CASES.join('|')}>] [--reverse-order] [--swap-labels] [--save <new path>]`);
     process.exit(0);
 }
 
@@ -366,13 +372,98 @@ async function runCase(name) {
             return { case: name, ok: true, callsAfterFirst, callsAfterReplay: calls };
         }
 
+        if (name === 'live_west_gate') {
+            const base = args['base-url'].replace(/\/+$/, '');
+            let model = args.model;
+            if (!model) {
+                const resp = await fetch(`${base}/models`, { signal: AbortSignal.timeout(10000) });
+                assert(resp.ok, `Local model discovery returned HTTP ${resp.status}.`);
+                model = (await resp.json()).data?.[0]?.id;
+            }
+            assert(model, 'No model was returned by the local endpoint.');
+            const totalRounds = Number(args.rounds);
+            assert(Number.isSafeInteger(totalRounds) && totalRounds >= 1 && totalRounds <= 6, '--rounds must be 1..6.');
+
+            setConfigFilePath(path.resolve(import.meta.dirname, '../default/config.yaml'));
+            const { createProviderDispatcher } = await import('../src/multihog/provider-dispatch.js');
+            const liveDispatcher = createProviderDispatcher({ readSecret: () => '', logProviderTraffic: false });
+            const profile = {
+                provider: 'custom',
+                config: {
+                    model,
+                    endpoint: `${base}/chat/completions`,
+                    stream: true,
+                    temperature: 0.3,
+                },
+                secretRefs: {},
+            };
+            const callLog = [];
+            const wrappedProvider = {
+                async *dispatch(request) {
+                    const t0 = Date.now();
+                    let rawText = '';
+                    const toolCalls = [];
+                    for await (const event of liveDispatcher.dispatch({ ...request, profile })) {
+                        if (event.type === 'delta' && event.text) rawText += event.text;
+                        if (event.type === 'tool_call' && event.name) toolCalls.push({ id: event.id, name: event.name, arguments: event.arguments });
+                        yield event;
+                    }
+                    callLog.push({
+                        purpose: request.purpose,
+                        meta: request.meta || {},
+                        elapsedMs: Date.now() - t0,
+                        toolCalls,
+                        rawText,
+                    });
+                },
+            };
+
+            const roundResults = [];
+            for (let r = 1; r <= totalRounds; r++) {
+                const res = await executeArenaRound({
+                    database: db,
+                    matchId: match.id,
+                    round: r,
+                    provider: wrappedProvider,
+                    profile,
+                    reverseOrder: Boolean(args['reverse-order']),
+                    swapLabels: Boolean(args['swap-labels']),
+                    maxRetries: 2,
+                });
+                roundResults.push({
+                    round: r,
+                    ok: res.ok,
+                    status: res.match?.status,
+                    error: res.error || null,
+                    clockLabel: res.match?.clockLabel,
+                    publicThread: res.trace.publicThread,
+                    sealedOrders: res.trace.sealedOrders,
+                    rulings: res.trace.rulings,
+                    committedDiff: res.trace.committedDiff,
+                    telemetry: res.trace.telemetry,
+                });
+                if (!res.ok || ['resolved', 'horizon', 'paused'].includes(res.match?.status)) break;
+            }
+            return {
+                case: name,
+                ok: roundResults.every(r => r.ok),
+                model,
+                endpoint: base,
+                reverseOrder: Boolean(args['reverse-order']),
+                swapLabels: Boolean(args['swap-labels']),
+                rounds: roundResults,
+                callLog,
+            };
+        }
+
         throw new Error(`Unknown case: ${name}`);
     } finally {
         cleanup();
     }
 }
 
-const selected = args.case ? CASES.filter(c => c === args.case) : CASES;
+const defaultCases = args.live ? ['live_west_gate'] : CASES.filter(c => c !== 'live_west_gate');
+const selected = args.case ? CASES.filter(c => c === args.case) : defaultCases;
 assert(selected.length, `Unknown case: ${args.case}. Available: ${CASES.join(', ')}`);
 
 const results = [];
@@ -380,7 +471,7 @@ for (const name of selected) {
     results.push(await runCase(name));
 }
 
-const output = { ok: true, mode: args['dry-run'] ? 'dry-run' : 'scripted', results };
+const output = { ok: results.every(r => r.ok), mode: args.live ? 'live' : (args['dry-run'] ? 'dry-run' : 'scripted'), results };
 if (args.save) {
     assert(!fs.existsSync(args.save), 'Choose a new artifact path.');
     fs.mkdirSync(path.dirname(args.save), { recursive: true });
