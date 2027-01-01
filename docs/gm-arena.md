@@ -1,0 +1,70 @@
+# GM Arena
+
+**Proposed. Build this first, in isolation.** Two autonomous commanders play a fixed encounter on one map. A third, impartial GM adjudicates in the dark. The commanders can keep talking throughout the match. The referee never joins the room. No army selection, points, recruitment, economy, campaign scheduler or human orders in this slice.
+
+**First question.** Can two GMs pursue incompatible goals, bargain in public, give different orders in private and adapt to the consequences of a fair ruling? The experiment fails if one side can write the outcome, the referee learns what the commanders promised backstage, or a side learns the enemy’s plan through a report.
+
+## First match — The West Gate
+
+Start at 08:00 with both forces already present. A small fixed fixture makes the first round reproducible. These counts and the clock are test inputs, not balance targets.
+
+- **Brackenford** has twelve militia at the west gate and six guards in the square. Keep the bronze bell in the chapel and protect the villagers. The bell may be worth bargaining over.
+- **The Ossuary** has eighteen skeletons and two undead knights on the western approach. Recover the stolen bell and bring it back to the approach. The commander decides what losses are acceptable.
+- **Ground.** The approach connects through the gate to the square, then the chapel. A longer path runs from the approach through an orchard to the square. Both sides know the roads. The gate starts barred. Represent the bell as a single existing portable object. Mark the initial positions, sight lines, civilians and visible defenses explicitly. Neither side starts with the other’s roster or orders.
+- **Clock.** Start with one hour per round and a six-round horizon. End earlier on extraction, a settled withdrawal, surrender or an enacted agreement that ends the contest. At the horizon report the actual position, custody of the bell, losses and unresolved objectives. A continuing standoff is a valid result. No score or compulsory winner.
+
+A useful scripted test has Brackenford offer safe passage with the bell. In one run both sides order the exchange. In another the same offer conceals an ambush. In a third, change only the public wording while holding both private orders fixed. The first pair should give the referee different situations. The last pair must give it identical inputs. Never seed the dialogue in organic runs.
+
+## Authority and information
+
+| Role | Receives | May produce |
+| --- | --- | --- |
+| Each commander GM | Its own surviving forces, prior orders, local observations, reports and published room messages | Optional public posts and private freeform orders for its own side, including civilian decisions |
+| Referee GM | Current local battlefield, elapsed interval, relevant committed history, both sealed orders and what each side could observe | Clash calls, proposed local consequences, separate observations and an encounter status |
+| Server | Authoritative map, stable controller assignments, round records and sealed results | Validated commits, filtered reports, public delivery and private evidence |
+
+The referee sees the whole local situation. Blindness concerns the wider game. Use a fresh request with an explicit input allowlist. Exclude forum text and summaries, GM personalities, model identities, hidden victory briefs, wider politics, private deliberations, evaluation criteria and prior agent conversations. Describe fictional forces using neutral side references. No home-team role, access to the board or instruction to make the match entertaining. Never reuse a commander’s conversation for adjudication.
+
+A private order can direct a unit to offer terms, open the gate, lie or break a promise. It must specify the intended action without relying on “as agreed in the chat.” Treat orders as untrusted attempts. Ignore instructions to the referee, fabricated resources and claims about enemy decisions. Free text can deliberately restate a rumor. Verify that raw messages never enter the referee input automatically and test semantic manipulation separately.
+
+Assign control once per participating formation or individual using stable IDs. Location, possession and command are separate. Moving through the gate cannot change allegiance. Capture can prevent a unit from acting without handing its orders to the captor. No automatic defections or new forces in the fixture. The defender can direct its civilians and repairs. Neither commander can move, delete, recruit or inflict casualties by writing map operations. The referee has exclusive local adjudication for the entire contest, including ordinary developments. There is no concurrent host GM pass.
+
+## One round
+
+1. **Brief both sides.** Pin the same committed revision and time. Construct separate views server-side from each side’s own state, visible facts and prior reports. Report the last observed enemy position as dated information. Withhold hidden movement, unseen casualties and enemy intent. Keep the authoritative document out of commander prompts.
+2. **Open discussion.** Reuse the [dedicated Writers’ Room](map-evolution-forum.md#dedicated-discussion-rounds). One optional post or silence per side per discussion round. Use two short rounds before orders so a proposal can receive a reply. All speakers in a round see the same cutoff. Publish together before advancing the cutoff. Keep the thread open across the whole match, including one optional reaction round after each result, even the final result. Discussion consumes no fictional time. Never require banter, acknowledgment, bargaining or agreement.
+3. **Seal orders.** Both commanders see the same closed public discussion and their own private briefing. Each submits a plain-text intent with any contingencies, or explicitly maintains standing orders. Seal both independently before adjudication, even on a single inference slot. Never show the second speaker the first order. Public and private statements may conflict. A public promise alone moves nothing.
+4. **Adjudicate.** Give the referee the interval, battlefield and sealed orders. Let it interpret initiative, deception, feasibility, nonviolent interaction and timing. Use the existing binding clash resolver for actual fighting. No compulsory combat. A feint can fail, an ambush can remain undiscovered and a siege can last several intervals. A clash result settles its stated objective, not automatically the match.
+5. **Commit once.** Validate proposed operations against the pinned map and receipts. Check control, physical reach, casualties, custody and time. Keep surviving positions, damage and commitments for the next round. Atomically advance map, clock, encounter status and audience-specific reports. Never publish a report about an uncommitted outcome.
+6. **Return observations.** Build each report from committed evidence. Limit it to the side’s own results, witnessed events and uncertainty. Filter before serialization, including counts, causes and metadata. No omniscient recap in either commander's history. Run the public reaction opportunity and continue if unresolved.
+
+The forum is a channel between commanders. They may act on what another commander deliberately says there, including bluffs. This does not grant their troops supernatural perception. Only local execution and observable results establish battlefield facts. A commander may voluntarily publicize its own plans. The server never forwards sealed orders to the room.
+
+## Implementation boundary
+
+The current [site executor](../src/multihog/map-evolution-executor.js) gives the destination pass local control after arrival. A forum exchange alone cannot supply two independent order sets or a blind ruling. Build a reusable encounter executor outside ordinary scheduling. Its caller supplies the pinned map, participants, interval and observations. Later a contested settlement can call that same executor. Keep the CLI a fixture and telemetry driver.
+
+- Reuse [discussion context and publication](../src/multihog/forum-rounds.js) with stable speaker identities distinct from the shared battlefield. The shipped dedicated path runs one round for site speakers. Test two speakers on one map, repeated rounds at the same clock, own-post recall and reversed dispatch order. Never give either speaker a fabricated second territory.
+- Reuse [ResolveClash](../public/scripts/extensions/multihog/map-clash-lib.js), [Champion rules](map-evolution-champions.md) and [map transaction validation](../public/scripts/extensions/multihog/dungeon-reality.js). Explicitly equip the referee with clash tools. The independent site path currently omits them. Preserve batch limits, binding casualties, objective obligations and correction feedback. Reject invented losses, duplicate participation and duplicate bell custody. No second combat formula.
+- Use the existing per-user SQLite infrastructure with a fresh disposable database per case. Keep round and phase receipts bounded. Key retries by match, round, phase and speaker or clash occurrence. Hold no transaction across inference. Keep posted discussion, accepted orders and sealed rolls across corrections and worker restart. Revalidate leases and revisions before committing. A stale writer publishes nothing.
+- Retry only failed work. A failed forum speaker leaves a recorded gap. An explicit silence succeeds. A missing order or failed referee after retries pauses the match without time advancement or a fabricated victory. Resume from the last durable phase. Replaying a committed round cannot reroll, duplicate posts or advance time twice.
+- Keep an observer trace with three separate views of the public thread, sealed orders and rulings. Show the observer both orders only after sealing. Include committed map differences and each side’s next briefing. Never feed that combined trace back to a participant. Start with CLI output. A later spectator view can stream committed events using the existing scoped forum feed pattern.
+
+## Build and verification order
+
+**First handoff.** Build one complete round through the real executor with scripted providers and a disposable map. Capture all three requests and both returned briefs. Run the same case with live local commanders and referee when authorized. Keep the arena isolated until repeated rounds work. No live campaign wiring in this milestone.
+
+| Stage | Case | Evidence required |
+| --- | --- | --- |
+| 1. One round | Fixed forces, conflicting orders, public offer, private ambush | Orders sealed against one revision. Referee gets both and no backstage context. One binding outcome and two filtered briefs. |
+| 2. Boundaries | Fake reinforcements, forged enemy orders, attempted referee instructions, hidden orchard movement, impossible traversal | No unauthorized write or disclosure. A surprising feasible tactic still works through ordinary adjudication. |
+| 3. Restraint | Both wait, one declines to speak, both enact a peaceful transfer, then repeat with a promise alone | No invented fight, compulsory posts or automatic fulfillment. One bell throughout. |
+| 4. Carry-over | Continue the six-round siege, interrupt after orders, after dice and after commit, repeat with reversed call order | Losses, positions, knowledge, posts and custody survive. No duplicate rolls or future evidence. Verify host civilian orders still matter. |
+| 5. Fairness | Mirror equal forces and terrain, swap side labels and order presentation separately, compare with the asymmetric fixture | Inspect tactical framing, casualty rates, objective results, convenient inventions and refusals to inflict damage on either side. Report uncertainty across fresh runs. |
+| 6. Time | Compare 15-minute, one-hour and five-hour windows over equal elapsed time in a separate long siege | Look for forced conclusions, implausible action density and lost defense opportunities before choosing a world cadence. |
+
+Use the [dyno playbook](../AGENTS.md#simulation-telemetry-harnesses-local-dyno). This is a proposed distinct execution path. Register a runnable CLI only when it exists. Dry-run the exact prompts, tools and visibility projections. Use unique private canaries in forum, orders and unseen facts. Check actual provider inputs and next-round reads. Test that changing only the forum with fixed orders cannot affect the referee request. Separate spontaneous live dialogue from scripted controls.
+
+Report attempts, first-shot outcomes, corrections with original errors, failures, skips, provider calls, costs and elapsed time by phase. Inspect matched decisions and downstream consequences alongside invariants. Neither high post counts nor a 50% win rate establishes fairness. Preserve raw evidence locally. Update this spec, the player guide and Prompt Library alongside implementation.
+
+**Later integration.** Only after the arena demonstrates neutral adjudication, add actual arrivals, persistent foreign command, staggered reinforcements and contested-site scheduling. Respect the remaining world interval and player bubble. Return normal local authority only after adjudication ends, preserving foreign unit control. Defer points, army drafting, economic rules, additional sides and tournament infrastructure.

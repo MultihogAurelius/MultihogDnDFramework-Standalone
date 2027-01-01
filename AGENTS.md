@@ -12,7 +12,9 @@ Pass questions directly to the contributor to answer personally. Never silently 
 
 ## Design philosophy
 
-**Next simulation priority.** Evaluate the independent [Map Evolution Forum](docs/map-evolution-forum.md) on the three-site baseline and the paired knowledge-leakage cases. Consult it before changing cross-site GM communication, faction dispatches or forum visibility. The Writers’ Room is implemented for independent simulations. Campaign activation and other channels remain proposals independent of World Currents.
+**Next simulation priority.** Build the [GM Arena](docs/gm-arena.md) first. Consult it for contested locations, command authority and blind adjudication. Start with one isolated round, fixed forces, two commander GMs, an open forum and an impartial referee. Keep live world integration and army drafting out of the first slice.
+
+Consult the [Map Evolution Forum](docs/map-evolution-forum.md) before changing cross-site GM communication, faction dispatches or forum visibility. Preserve the three-site baseline and paired knowledge-leakage tests. The Writers’ Room is implemented for independent simulations. Campaign activation and other channels remain proposals independent of World Currents.
 
 **Spatial work.** Consult [Spatial authority and the Cathedral of Ash benchmark](docs/spatial-authority-and-dungeon-benchmark.md) before changing Narrator map access, occupancy, footer authority or spatial evaluation. The default Diablo Bootleg campaign is the end-to-end benchmark. The plan distinguishes proposed work from shipped behavior.
 

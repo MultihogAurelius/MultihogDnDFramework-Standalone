@@ -2,7 +2,7 @@
 
 **Implemented for independent worlds.** The Writers’ Room is available in **Simulate a World** as an opt-in experiment. Campaign support, Reports, Faction Dispatches, and semantic evaluation are follow-up work. The room precedes [persistent groups and XP](map-evolution-entity-xp-spec.md#9-staged-delivery-and-dynos).
 
-**Next design.** [Dedicated discussion rounds](#dedicated-discussion-rounds) separate GM correspondence from map generation and publication. This is a proposal. Keep the integrated path as the experimental control.
+**Next experiment.** The [GM Arena](gm-arena.md) will reuse [dedicated discussion](#dedicated-discussion-rounds) between two commanders while keeping the referee blind. One dedicated round is available in independent worlds. Keep the integrated path as the experimental control.
 
 ## What shipped
 
@@ -169,4 +169,4 @@ Use [the Forum dyno](../scripts/test-evolution-forum.js) for the standalone runt
 
 Report first-shot success, correction recovery, unresolved cases, skips, infrastructure failures, token usage, calls and latency by arm. Preserve local artifacts and exact settings. Run offline invariants before authorized local inference. Block release on authority, persistence or visibility failures. Treat cost as a measurement for this opt-in experiment. Update this spec, the player guide and Prompt Library alongside implementation.
 
-**Next handoff.** Diagnose tick 2 and preserve the integrated baseline. Build one dedicated round with independent recovery, then test multiple rounds and the discussion-only control. Run the paired knowledge cases before campaign expansion.
+**Next handoff.** Start with the [isolated arena](gm-arena.md#build-and-verification-order). Keep the integrated baseline and tick failure investigation separate. Test multiple rounds, recovery, the discussion-only control and paired knowledge cases before campaign expansion.
