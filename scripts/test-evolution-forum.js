@@ -14,10 +14,11 @@ const { values: args } = parseArgs({ options: {
     model: { type: 'string' }, runs: { type: 'string', default: '1' }, retries: { type: 'string', default: '1' },
     cot: { type: 'boolean' }, save: { type: 'string' }, help: { type: 'boolean' },
     'no-boundary': { type: 'boolean' }, dedicated: { type: 'boolean' },
+    ticks: { type: 'string' }, 'advance-minutes': { type: 'string' },
 } });
 const cases = ['baseline_quiet', 'baseline_contested', 'room_quiet', 'room_contested', 'room_reversed', 'room_interrupted', 'room_rollback'];
 if (args.help) {
-    console.log(`Usage: node scripts/test-evolution-forum.js [--dry-run] [--case <${cases.join('|')}>] [--base-url <url>] [--model <id>] [--runs <n>] [--retries <n>] [--cot] [--save <new path>] [--no-boundary] [--dedicated]`);
+    console.log(`Usage: node scripts/test-evolution-forum.js [--dry-run] [--case <${cases.join('|')}>] [--base-url <url>] [--model <id>] [--runs <n>] [--retries <n>] [--cot] [--save <new path>] [--no-boundary] [--dedicated] [--ticks <n>] [--advance-minutes <n>]`);
 } else {
     await main();
 }
@@ -70,6 +71,10 @@ async function main() {
     const effectiveSelected = args.dedicated ? selected.filter(n => !dedicatedSkip.has(n)) : selected;
     const runs = Number(args.runs), retries = Number(args.retries);
     assert(Number.isSafeInteger(runs) && runs >= 1 && Number.isSafeInteger(retries) && retries >= 0);
+    const tickCount = args.ticks ? Number(args.ticks) : 3;
+    const baseAdvanceMinutes = args['advance-minutes'] ? Number(args['advance-minutes']) : null;
+    assert(Number.isSafeInteger(tickCount) && tickCount >= 1 && tickCount <= 100);
+    if (baseAdvanceMinutes !== null) assert(Number.isSafeInteger(baseAdvanceMinutes) && baseAdvanceMinutes >= 1);
     if (args.save) assert(!fs.existsSync(args.save), 'Choose a new artifact path.');
     const base = args['base-url'].replace(/\/+$/, '');
     const allScripted = args['dry-run'] || selected.every(name => ['room_interrupted', 'room_rollback'].includes(name));
@@ -141,11 +146,12 @@ async function main() {
                         }
                     };
                 }
-                for (let step = 0; step < 3; step++) {
+                for (let step = 0; step < tickCount; step++) {
                     const tick = { step, calls: [] };
                     trace.ticks.push(tick);
+                    const advanceMinutes = baseAdvanceMinutes ?? (step === 1 ? 240 : 480);
                     const queued = runtime.queueTick({ worldId, expectedRevision: runtime.get(worldId).revision, mutationId: `tick-${step}`,
-                        profileId: profile.id, expectedProfileRevision: profile.revision, options: { advanceMinutes: step === 1 ? 240 : 480 } });
+                        profileId: profile.id, expectedProfileRevision: profile.revision, options: { advanceMinutes } });
                     let interrupted = false;
                     const provider = { async* dispatch(request) {
                         const started = Date.now();
@@ -193,7 +199,8 @@ async function main() {
                             if (room && !args.dedicated) {
                                 assert.equal(runtime.getLiveProgress(worldId)?.reasoning, '');
                                 assert.equal(runtime.getLiveProgress(worldId)?.output, '');
-                                assert.equal(runtime.readForum(worldId).sequence, step);
+                                // Scripted posts only occur on steps 0-2; sequence caps at 3.
+                                assert.equal(runtime.readForum(worldId).sequence, Math.min(step, 3));
                             }
                             if (name === 'room_interrupted' && step === 1 && !interrupted) {
                                 interrupted = true;
@@ -277,7 +284,8 @@ async function main() {
                             assert(!raw?.forum?.length, 'Dedicated map passes must not produce forum output');
                         }
                     } else {
-                        assert(trace.deliveries.some(pass => pass.outcome === 'undelivered_parent'));
+                        const allDeliveries = trace.ticks.flatMap(t => t.delivery || []);
+                        assert(allDeliveries.some(pass => pass.outcome === 'undelivered_parent'));
                     }
                 }
                 if (scripted && name === 'room_reversed') {
